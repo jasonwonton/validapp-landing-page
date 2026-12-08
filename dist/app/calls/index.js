@@ -5,6 +5,7 @@ import { createRingback, createRingtone } from './ringback.js';
 import { reportCallStartBlocked } from './start-blocked.js';
 import { AUDIO_SAMPLE_INTERVAL_MS, CallAudioHealth, readIncomingAudioStats, readOutgoingAudioStats } from './audio-health.js';
 import { sendCallQualitySummary } from './call-diagnostics.js';
+import { callFailureEvent, disconnectReasonLabel, reportCallFailure } from './call-failures.js';
 const TERMINAL_STATES = new Set(["ended", "declined", "missed", "cancelled", "failed"]);
 const callOutcome = state => ({ declined: 'Call declined', missed: 'No answer', cancelled: 'Call cancelled', failed: 'Could not connect' }[state] || 'Call ended');
 
@@ -51,6 +52,9 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     let ringbackFinished = false;
     let mediaReady = false;
     let reconnecting = false;
+    // For call-failures.js: the step a call is on while it sets up, and when
+    // its media became ready.
+    let callStage = null, mediaReadyAt = 0;
     let facingMode = 'user';
     let cameraPausedForBackground = false;
     let wakeLock = null, wantWakeLock = false;
@@ -542,6 +546,22 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         } catch (error) { if (error?.name !== 'NotAllowedError') showToast?.('Could not change audio output. Use your device’s audio controls.'); }
     }
 
+    // Reports a call that stopped without a hang-up (call-failures.js). Call
+    // it before finish(), which forgets the call.
+    function reportFailure(event, stage, { call = currentCall, direction = outgoing ? 'outgoing' : 'incoming', mediaType = call?.media_type, error = null, disconnectReason = null } = {}) {
+        reportCallFailure(event, stage, {
+            callId: call?.id, callState: call?.state, direction, mediaType, error, disconnectReason,
+            connectedSeconds: mediaReadyAt ? (Date.now() - mediaReadyAt) / 1000 : null, roomState: room?.state,
+        });
+    }
+
+    // A failed step of starting, answering or joining a call. The microphone
+    // check reports itself as call.start_blocked.
+    function reportSetupFailure(error, options = {}) {
+        const event = callFailureEvent(callStage);
+        if (event) reportFailure(event, callStage, { ...options, error });
+    }
+
     function bindRoomEvents() {
         const token = generation;
         const rerender = () => { if (isCurrent(token)) renderParticipants(); };
@@ -560,14 +580,18 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         if (liveKit.RoomEvent.AudioPlaybackStatusChanged) room.on(liveKit.RoomEvent.AudioPlaybackStatusChanged, () => {
             if (isCurrent(token) && playbackRoom.canPlaybackAudio === false) setSoundBlocked(true);
         });
-        room.on(liveKit.RoomEvent.Disconnected, () => {
-            if (isCurrent(token) && currentCall && !TERMINAL_STATES.has(currentCall.state)) void finish({ notifyBackend: true, outcome: 'Call disconnected' });
+        room.on(liveKit.RoomEvent.Disconnected, (reason) => {
+            if (!isCurrent(token) || !currentCall || TERMINAL_STATES.has(currentCall.state)) return;
+            reportFailure('call.unexpected_disconnect', 'room_disconnected', { disconnectReason: disconnectReasonLabel(reason, liveKit.DisconnectReason) });
+            void finish({ notifyBackend: true, outcome: 'Call disconnected' });
         });
     }
 
     async function connectToCall(call, token) {
+        callStage = 'livekit_load';
         liveKit ||= await loadLiveKit();
         if (!isCurrent(token)) return;
+        callStage = 'join_credentials';
         const credentials = await api.joinCall(userId(), call.id);
         if (!isCurrent(token)) return;
         currentCall = credentials.call;
@@ -576,15 +600,20 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         room = new liveKit.Room({ adaptiveStream: true, dynacast: true });
         const connectingRoom = room;
         bindRoomEvents();
+        callStage = 'room_connect';
         await room.connect(credentials.server_url, credentials.access_token, { autoSubscribe: true });
         if (!isCurrent(token)) { await connectingRoom.disconnect(); return; }
+        callStage = 'microphone_publish';
         await room.localParticipant.setMicrophoneEnabled(true);
         if (!isCurrent(token)) { await connectingRoom.disconnect(); return; }
         muted = false;
         mediaReady = true;
+        mediaReadyAt = Date.now();
         outputDeviceId = '';
+        callStage = 'camera_publish';
         if (currentCall.media_type === "video") await setCamera(true, { insideOperation: true });
         if (!isCurrent(token)) { await connectingRoom.disconnect(); return; }
+        callStage = null;
         updateControls();
         renderParticipants();
         void enableAudioPlayback();
@@ -614,8 +643,10 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         startRequestIds.set(key, requestId);
         if (startRequestIds.size > 32) startRequestIds.delete(startRequestIds.keys().next().value);
         try {
+            callStage = 'preflight';
             await preflightPermissions(mediaType, { chatId: chat.id });
             if (!isCurrent(token)) return;
+            callStage = 'start_request';
             const call = await api.startCall(callerId, chat.id, mediaType, requestId);
             if (!isCurrent(token)) {
                 await api.endCall(callerId, call.id, { keepalive: true });
@@ -635,6 +666,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         } catch (error) {
             if (!isCurrent(token)) return;
             if (error?.status && error.status !== 408 && error.status < 500) startRequestIds.delete(key);
+            reportSetupFailure(error, { direction: 'outgoing', mediaType });
             await finish({ notifyBackend: true, outcome: 'Could not connect' });
             showToast?.(permissionMessage(error, mediaType));
         } finally {
@@ -666,6 +698,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         const token = ++generation;
         operationInFlight = true;
         try {
+            callStage = 'call_lookup';
             const call = await api.getCall(userId(), callId);
             if (!isCurrent(token)) return;
             if (TERMINAL_STATES.has(call.state)) return showToast?.("That call has ended.");
@@ -678,6 +711,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
                 titleNode.textContent = call.caller_name || "Valid call";
                 setIncomingMode(false);
                 showDialog();
+                callStage = 'preflight';
                 await preflightPermissions(call.media_type, { chatId: call.chat_id });
                 if (!isCurrent(token)) return;
                 await connectToCall(call, token);
@@ -689,7 +723,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             }
         } catch (error) {
             if (!isCurrent(token)) return;
-            if (currentCall) await finish({ notifyBackend: true });
+            if (currentCall) { reportSetupFailure(error); await finish({ notifyBackend: true }); }
             const permission = ["MicrophoneTimeoutError", "NotAllowedError", "SecurityError", "NotFoundError", "NotSupportedError"].includes(error?.name);
             showToast?.(permission ? permissionMessage(error, currentCall?.media_type || "audio") : userMessage(error, "That call is no longer available."));
         } finally { if (isCurrent(token)) { operationInFlight = false; updateControls(); } }
@@ -702,8 +736,10 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         const token = generation, call = currentCall;
         updateControls();
         try {
+            callStage = 'preflight';
             await preflightPermissions(call.media_type, { chatId: call.chat_id, direction: 'incoming' });
             if (!isCurrent(token)) return;
+            callStage = 'accept_request';
             const accepted = await api.acceptCall(userId(), call.id);
             if (!isCurrent(token)) return;
             currentCall = accepted;
@@ -713,6 +749,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             await connectToCall(currentCall, token);
         } catch (error) {
             if (!isCurrent(token)) return;
+            reportSetupFailure(error, { call: currentCall || call, direction: 'incoming' });
             showToast?.(permissionMessage(error, currentCall?.media_type || "audio"));
             if (currentCall?.state === "active") await finish({ notifyBackend: true });
             else if ([404, 410].includes(error?.status)) await finish({ notifyBackend: false });
@@ -874,6 +911,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         cameraPausedForBackground = false;
         ringback.dispose(); outgoing = false; ringbackFinished = false;
         mediaReady = false; reconnecting = false;
+        callStage = null; mediaReadyAt = 0;
         stopAudioChecks();
         currentCall = null;
         clearTimeout(lifecycleTimer);
@@ -972,9 +1010,13 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         else void confirmLeave();
     });
     window.addEventListener("pagehide", (event) => {
+        // A reload, a closed tab or a navigation ends the call; a ringing
+        // prompt that was never answered is not a call the person was in.
+        if (currentCall && currentCall.viewer_invitation_state !== 'invited') reportFailure('call.unexpected_disconnect', 'page_closed');
         if (currentCall || operationInFlight) void finish({ notifyBackend: true, keepalive: true });
     });
     window.addEventListener("valid:session-expired", () => {
+        if (currentCall && currentCall.viewer_invitation_state !== 'invited') reportFailure('call.unexpected_disconnect', 'session_expired');
         if (currentCall || operationInFlight) void finish({ notifyBackend: false });
     });
     // Reloading or closing the tab ends the call: ask first, but only during one.
