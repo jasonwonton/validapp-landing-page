@@ -32,6 +32,7 @@ const staticFiles = [
     "manage-subscription.html",
     "creatorprogram.html",
     "validchallenge.html",
+    "askme-challenge.html",
     "index.html",
     "privacy-policy.html",
     "terms.html",
