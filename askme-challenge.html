@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ask Me Challenge | Valid</title>
+    <meta name="description" content="Post your Valid Ask Me link on your Snapchat and Instagram Story. The person who gets the most anonymous messages by December 18 wins God Mode.">
+    <link rel="canonical" href="https://validapp.lol/askme-challenge.html">
+    <link rel="icon" type="image/png" href="assets/AppIconV2.png">
+    <link rel="apple-touch-icon" href="assets/AppIconV2.png">
+    <meta property="og:url" content="https://validapp.lol/askme-challenge.html">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Valid">
+    <meta property="og:title" content="Ask Me Challenge: most messages wins God Mode">
+    <meta property="og:description" content="Post your Ask Me link on your Snapchat and Instagram Story. Most anonymous messages by December 18 wins God Mode.">
+    <meta property="og:image" content="https://validapp.lol/assets/AppIconV2.png">
+    <meta property="og:image:secure_url" content="https://validapp.lol/assets/AppIconV2.png">
+    <meta property="og:image:width" content="1024">
+    <meta property="og:image:height" content="1024">
+    <meta property="og:image:alt" content="Valid App Icon">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Ask Me Challenge: most messages wins God Mode">
+    <meta name="twitter:description" content="Post your Ask Me link on your Snapchat and Instagram Story. Most anonymous messages by December 18 wins God Mode.">
+    <meta name="twitter:image" content="https://validapp.lol/assets/AppIconV2.png">
+    <meta name="theme-color" content="#ccf7f4">
+    <meta name="apple-mobile-web-app-title" content="Valid">
+    <style>
+        @font-face {
+            font-family: "Jua-Regular";
+            src: url("assets/Jua-Latin.woff2") format("woff2");
+            font-display: swap;
+        }
+        /* The app's look: Jua, white cards with a thick black outline, peach
+           pill buttons and teal secondary text (brandAqua / brandPeachMid). */
+        :root {
+            color-scheme: light;
+            --bg: #ccf7f4;
+            --card: #ffffff;
+            --ink: #000000;
+            --teal: #38676a;
+            --peach: #ffb15e;
+            --pink: #ff4f9a;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--ink);
+            font-family: "Jua-Regular", "SF Pro Rounded", ui-rounded, -apple-system, sans-serif;
+            font-size: 1.05rem;
+            line-height: 1.45;
+            overflow-wrap: anywhere;
+        }
+        a { color: inherit; }
+        a:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+        h1, h2, p { margin: 0; font-weight: 400; }
+
+        .nav, main, .footer-inner { width: min(520px, calc(100% - 32px)); margin: 0 auto; }
+        .nav { min-height: 64px; display: flex; align-items: center; }
+        .brand { display: flex; }
+        .brand img { width: 72px; height: auto; }
+
+        main { padding: 20px 0 48px; display: grid; gap: 18px; }
+
+        /* The campaign poster, like the app's: cream, ink outline, the Ask Me bubble. */
+        .poster {
+            text-align: center; background: #fff3e3; border: 4px solid var(--ink); border-radius: 32px;
+            padding: 18px 20px 22px; box-shadow: 0 6px 0 rgba(0, 0, 0, 0.18);
+        }
+        .bubble { width: 132px; height: 132px; display: block; margin: 0 auto -2px; }
+        .eyebrow { color: #c2185b; font-size: 0.92rem; letter-spacing: 0.04em; text-transform: uppercase; }
+        .poster h1 { font-size: clamp(2.3rem, 11vw, 3.2rem); line-height: 1.05; margin-top: 4px; }
+        .pitch { margin-top: 10px; font-size: 1.12rem; color: #4a3b2e; }
+        .chips { display: flex; justify-content: center; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+        .chips span { padding: 6px 14px; border-radius: 999px; background: rgba(255, 79, 154, 0.16); border: 2px solid var(--pink); }
+        .poster .to { margin-top: 12px; color: #4a3b2e; font-size: 0.95rem; }
+        .poster .to a { text-underline-offset: 3px; }
+        .tip {
+            margin-top: 16px; padding: 12px 14px; background: #fff3e3; border: 3px solid var(--ink); border-radius: 16px;
+        }
+        .tip small { display: block; margin-top: 4px; color: var(--teal); font-size: 0.85rem; }
+        .prize { text-align: center; }
+        .prize p { color: var(--teal); }
+
+        .card {
+            background: var(--card);
+            border: 4px solid var(--ink);
+            border-radius: 32px;
+            padding: 22px 20px;
+            box-shadow: 0 6px 0 rgba(0, 0, 0, 0.18);
+        }
+        .card h2 { font-size: 1.45rem; text-align: center; margin-bottom: 14px; }
+
+
+        .pill-button {
+            display: block;
+            text-align: center;
+            padding: 16px 24px;
+            border-radius: 999px;
+            background: var(--peach);
+            color: var(--ink);
+            font-size: 1.3rem;
+            text-decoration: none;
+        }
+        .pill-button:hover { filter: brightness(0.96); }
+
+        .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+        .steps li { display: grid; grid-template-columns: 48px 1fr; gap: 12px; align-items: center; }
+        .steps .num {
+            width: 48px; height: 48px;
+            display: grid; place-items: center;
+            border: 3px solid var(--ink);
+            border-radius: 50%;
+            background: var(--pink);
+            color: #fff;
+            font-size: 1.4rem;
+        }
+        .steps b { font-weight: 400; }
+
+
+
+
+        .rules { padding: 0 8px; color: var(--teal); font-size: 0.92rem; }
+        .rules summary { cursor: pointer; color: var(--ink); font-size: 1rem; }
+        .rules ul { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 4px; }
+        .footer-inner {
+            display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px;
+            padding: 20px 0 28px; color: var(--teal); font-size: 0.9rem;
+        }
+    </style>
+<script defer src="/assets/public-analytics.js"></script>
+</head>
+<body>
+    <header>
+        <nav class="nav" aria-label="Primary navigation">
+            <a class="brand" href="index.html" aria-label="Valid home"><img src="assets/valid_logo.png" alt="Valid"></a>
+        </nav>
+    </header>
+
+    <main>
+        <section class="poster" aria-labelledby="title">
+            <svg class="bubble" viewBox="0 0 100 100" aria-hidden="true">
+                <path d="M50 14 C27 14 12 28 12 46 C12 57 18 66 28 72 L24 88 L42 77 C45 77.6 47 78 50 78 C73 78 88 64 88 46 C88 28 73 14 50 14 Z" fill="#ff4f9a" stroke="#000" stroke-width="5" stroke-linejoin="round"/>
+                <path d="M40 38 C40 31 45 27 51 27 C57 27 62 31 62 37 C62 45 51 45 51 54" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="51" cy="65" r="4.4" fill="#fff"/>
+            </svg>
+            <p class="eyebrow">Ends Friday, December 18</p>
+            <h1 id="title">Ask Me Challenge</h1>
+            <p class="pitch">Post your Ask Me link. Most anonymous messages wins God Mode.</p>
+            <div class="chips"><span>Snapchat + Instagram</span><span>Win God Mode</span></div>
+        </section>
+
+        <a class="pill-button" id="open-valid" href="validapp://" data-analytics-event="download_ios">Open Valid</a>
+
+        <section class="card" aria-labelledby="how-title">
+            <h2 id="how-title">How it works</h2>
+            <ol class="steps">
+                <li><span class="num">1</span><p>Open Valid and tap <b>Ask Me</b> in your inbox</p></li>
+                <li><span class="num">2</span><p>Post your link on your <b>Snapchat</b> and <b>Instagram</b> Story</p></li>
+                <li><span class="num">3</span><p>Get the most anonymous messages by Friday, December 18</p></li>
+            </ol>
+            <div class="tip">
+                Add the link to your Story
+                <small>No link, no messages. Valid shows you where it goes.</small>
+            </div>
+        </section>
+
+        <section class="card prize" aria-labelledby="prize-title">
+            <h2 id="prize-title">The prize</h2>
+            <p>The person with the most messages wins 1 month of God Mode. We'll message the winner in Valid.</p>
+        </section>
+
+        <details class="rules">
+            <summary>The rules</summary>
+            <ul>
+                <li>Messages sent through your Ask Me link until Friday, December 18, 11:59 PM Pacific count.</li>
+                <li>Each person who messages you counts once.</li>
+                <li>Spam and messages you send yourself don't count.</li>
+                <li>Free to enter. You never pay anything.</li>
+                <li>Messages have to follow the <a href="community-guidelines.html">Community Guidelines</a>.</li>
+                <li>Snapchat, Instagram and Apple don't sponsor or run this challenge.</li>
+            </ul>
+        </details>
+    </main>
+
+    <footer>
+        <div class="footer-inner">
+            <span>Valid</span>
+            <span><a href="index.html">Home</a> &nbsp; <a href="privacy-policy.html">Privacy</a> &nbsp; <a href="terms.html">Terms</a></span>
+        </div>
+    </footer>
+<script>
+    // Open the app when it is installed; otherwise go to the App Store (same pattern as the Ask Me link page).
+    document.getElementById('open-valid').addEventListener('click', (event) => {
+        event.preventDefault();
+        let opened = false;
+        const markOpened = () => { opened = true; };
+        window.addEventListener('blur', markOpened, { once: true });
+        document.addEventListener('visibilitychange', () => { if (document.hidden) markOpened(); }, { once: true });
+        window.location.href = 'validapp://';
+        window.setTimeout(() => {
+            if (!opened && !document.hidden) window.location.href = 'https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062';
+        }, 1800);
+    });
+</script>
+</body>
+</html>
