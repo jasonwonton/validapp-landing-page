@@ -519,6 +519,164 @@ test('taps stopped before the microphone check report their reason', async ({ pa
     await expect.poll(() => reports.map(report => report.context.stage).sort()).toEqual(['chat_unavailable', 'unsupported_browser']);
 });
 
+// call-failures.js: a call the server knows of that stops without a hang-up
+// reports which step failed, under the iOS app's event names.
+const CALL_FAILURE_EVENTS = ['call.start_failed', 'call.accept_failed', 'call.media_connect_failed', 'call.unexpected_disconnect'];
+const REAL_CALL_ID = '0b6f6a52-3c1d-4f7e-9a51-2f6f0d9c7e11';
+
+async function captureCallFailures(page) {
+    const reports = [];
+    await page.route('**/api/v1/client-logs', async route => {
+        const body = route.request().postDataJSON();
+        if (CALL_FAILURE_EVENTS.includes(body?.event)) reports.push(body);
+        await route.fulfill({ status: 201, contentType: 'application/json', body: '{}' });
+    });
+    return reports;
+}
+
+// The harness's calls are named "call-1"; real ids are UUIDs, and only those are sent.
+async function useRealCallId(page, id = REAL_CALL_ID) {
+    await page.evaluate(id => {
+        const start = __callAPI.startCall, join = __callAPI.joinCall;
+        __callAPI.startCall = async (...args) => ({ ...(await start(...args)), id });
+        __callAPI.joinCall = async (user, callId) => { const joined = await join(user, callId); return { ...joined, call: { ...joined.call, id } }; };
+    }, id);
+}
+
+test('a room that will not connect reports call.media_connect_failed at room_connect', async ({ page }) => {
+    const reports = await captureCallFailures(page);
+    await installCallHarness(page);
+    await useRealCallId(page);
+    await page.evaluate(async () => {
+        const loader = window.__VALID_LIVEKIT_LOADER__;
+        window.__VALID_LIVEKIT_LOADER__ = async () => {
+            const kit = await loader();
+            class UnreachableRoom extends kit.Room {
+                async connect() { throw Object.assign(new Error('could not establish signal connection: wss://livekit.test secret-token'), { name: 'ConnectionError', reason: 1, status: 503 }); }
+            }
+            return { ...kit, Room: UnreachableRoom };
+        };
+        await __calls.start('audio', { id: 'chat-1', accepted_count: 2 });
+    });
+    await expect(page.locator('[data-call-status]')).toHaveText('Could not connect');
+    await expect.poll(() => reports.length).toBe(1);
+    const [report] = reports;
+    expect(report.event).toBe('call.media_connect_failed');
+    expect(report.severity).toBe('warning');
+    expect(report.context).toMatchObject({
+        flow: 'voice_video_call', stage: 'room_connect', distribution_channel: 'web_pwa',
+        call_direction: 'outgoing', call_media_type: 'audio', call_id: REAL_CALL_ID, call_state: 'ringing',
+        error_code: 'ConnectionError', http_status: '503', underlying_error_code: 'livekit.1',
+    });
+    expect(report.context).not.toHaveProperty('call_connected_seconds');
+    const sent = JSON.stringify(report);
+    for (const secret of ['livekit.test', 'secret-token', 'chat-1', 'could not establish']) expect(sent).not.toContain(secret);
+    expect(await page.evaluate(() => __callLog.some(([name]) => name === 'end'))).toBe(true);
+});
+
+test('a microphone that will not publish reports microphone_publish, once per call', async ({ page }) => {
+    const reports = await captureCallFailures(page);
+    await installCallHarness(page);
+    await useRealCallId(page);
+    await page.evaluate(async () => {
+        const loader = window.__VALID_LIVEKIT_LOADER__;
+        window.__VALID_LIVEKIT_LOADER__ = async () => {
+            const kit = await loader();
+            class MutedRoom extends kit.Room {
+                constructor() { super(); this.state = 'connected'; this.localParticipant.setMicrophoneEnabled = async () => { throw new DOMException('Permission denied', 'NotAllowedError'); }; }
+            }
+            return { ...kit, Room: MutedRoom };
+        };
+        await __calls.start('audio', { id: 'chat-1', accepted_count: 2 });
+        await __calls.start('audio', { id: 'chat-1', accepted_count: 2 });
+    });
+    await expect.poll(() => reports.length).toBe(1);
+    expect(reports[0].event).toBe('call.media_connect_failed');
+    expect(reports[0].context).toMatchObject({ stage: 'microphone_publish', error_code: 'NotAllowedError', livekit_connection_state: 'connected' });
+    expect(await page.evaluate(() => __callLog)).toContainEqual(['toast', 'Allow microphone access in your browser settings, then try again.']);
+});
+
+test('a start the server refuses reports call.start_failed with its status and code', async ({ page }) => {
+    const reports = await captureCallFailures(page);
+    await installCallHarness(page);
+    await page.evaluate(async () => {
+        __callAPI.startCall = async () => { throw Object.assign(new Error('There is already an active call in this chat'), { name: 'APIError', status: 409, detail: { code: 'call_conflict', message: 'There is already an active call in this chat' } }); };
+        await __calls.start('video', { id: 'chat-1', accepted_count: 2 });
+    });
+    await expect.poll(() => reports.length).toBe(1);
+    expect(reports[0].event).toBe('call.start_failed');
+    expect(reports[0].context).toMatchObject({ stage: 'start_request', call_media_type: 'video', error_code: 'APIError', http_status: '409', underlying_error_code: 'api.call_conflict' });
+    expect(reports[0].context).not.toHaveProperty('call_id');
+    expect(JSON.stringify(reports[0])).not.toContain('already an active call');
+});
+
+test('an answer the server refuses reports call.accept_failed as an incoming call', async ({ page }) => {
+    const reports = await captureCallFailures(page);
+    await installCallHarness(page);
+    await page.evaluate(async () => {
+        __callAPI.acceptCall = async () => { throw Object.assign(new Error('gone'), { name: 'APIError', status: 410 }); };
+        await __calls.open('incoming-1');
+    });
+    await page.locator('[data-call-accept]').click();
+    await expect.poll(() => reports.length).toBe(1);
+    expect(reports[0].event).toBe('call.accept_failed');
+    expect(reports[0].context).toMatchObject({ stage: 'accept_request', call_direction: 'incoming', http_status: '410' });
+});
+
+test('a room that drops mid-call reports call.unexpected_disconnect with LiveKit\'s reason', async ({ page }) => {
+    const reports = await captureCallFailures(page);
+    await installCallHarness(page);
+    await useRealCallId(page);
+    await page.evaluate(async () => {
+        const loader = window.__VALID_LIVEKIT_LOADER__;
+        window.__VALID_LIVEKIT_LOADER__ = async () => ({ ...(await loader()), DisconnectReason: { 2: 'DUPLICATE_IDENTITY', DUPLICATE_IDENTITY: 2 } });
+        await __calls.start('audio', { id: 'chat-1', accepted_count: 2 });
+        __fakeRoom.state = 'disconnected';
+        __fakeRoom.handlers.get('disconnected')(2);
+    });
+    await expect(page.locator('[data-call-status]')).toHaveText('Call disconnected');
+    await expect.poll(() => reports.length).toBe(1);
+    expect(reports[0].event).toBe('call.unexpected_disconnect');
+    expect(reports[0].context).toMatchObject({
+        stage: 'room_disconnected', call_end_reason: 'duplicate_identity', call_id: REAL_CALL_ID,
+        livekit_connection_state: 'disconnected',
+    });
+    expect(reports[0].context.call_connected_seconds).toMatch(/^[0-9]+$/);
+});
+
+test('hanging up, a declined call and a failed microphone check report no call failure', async ({ page }) => {
+    const reports = await captureCallFailures(page);
+    await installCallHarness(page);
+    await useRealCallId(page);
+    await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 2 }));
+    await page.locator('[data-call-hangup]').click();
+    await expect(page.locator('.call-overlay')).not.toBeVisible();
+    await page.evaluate(async id => {
+        await __calls.start('audio', { id: 'chat-1', accepted_count: 2 });
+        __callAPI.getCall = async () => ({ id, state: 'declined' });
+        await __calls.handleRealtimeEvent({ type: 'call_ended', call_id: id });
+    }, REAL_CALL_ID);
+    await expect(page.locator('[data-call-status]')).toHaveText('Call declined');
+    await page.locator('[data-call-dismiss]').click();
+    await page.evaluate(async () => {
+        navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Permission denied', 'NotAllowedError'); };
+        await __calls.start('audio', { id: 'chat-2', accepted_count: 2 });
+    });
+    await page.waitForTimeout(300);
+    expect(reports).toEqual([]);
+});
+
+test('closing the page during a call reports page_closed', async ({ page }) => {
+    const reports = await captureCallFailures(page);
+    await installCallHarness(page);
+    await useRealCallId(page);
+    await page.evaluate(async () => {
+        await __calls.start('audio', { id: 'chat-1', accepted_count: 2 });
+        window.dispatchEvent(new Event('pagehide'));
+    });
+    await expect.poll(() => reports.map(report => [report.event, report.context.stage])).toEqual([['call.unexpected_disconnect', 'page_closed']]);
+});
+
 // In-call audio checks (audio-health.js): a silent mic or blocked sound shows
 // a warning, and every connected call sends call.quality_summary at the end.
 async function captureCallReports(page, { rejectWebKeys = false } = {}) {
