@@ -195,6 +195,8 @@
                     <input id="suPayout" name="payout_handle" type="text" maxlength="128" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@your-venmo" required>
                 </div>
                 <label class="agree"><input type="checkbox" name="agreed" required><span>I'll keep my Story up for 24 hours, mark it as an ad, and only send real views.</span></label>
+                <!-- Checked in the browser only for now: nothing is sent or stored. -->
+                <label class="agree"><input type="checkbox" name="parent_ok" required><span>I'm 18 or older, or my parent or guardian said yes.</span></label>
                 <button class="pill-button" type="submit">Sign up</button>
                 <p class="status" role="status" aria-live="polite"></p>
             </form>
@@ -241,6 +243,8 @@
                         <span class="drop-text">Add your screenshot</span>
                     </label>
                 </div>
+                <!-- Checked in the browser only for now: nothing is sent or stored. -->
+                <label class="agree"><input type="checkbox" name="parent_ok" required><span>I'm 18 or older, or my parent or guardian said yes.</span></label>
                 <button class="pill-button" type="submit">Send my views</button>
                 <p class="status" role="status" aria-live="polite"></p>
             </form>
@@ -340,7 +344,8 @@
     signup.addEventListener('submit', function (event) {
         event.preventDefault();
         if (!signup.checkValidity()) {
-            setStatus(signup, signup.agreed.checked ? 'Fill in every box.' : 'Fill in every box and tick the rules.', 'error');
+            var ticked = signup.agreed.checked && signup.parent_ok.checked;
+            setStatus(signup, ticked ? 'Fill in every box.' : 'Fill in every box and tick both boxes.', 'error');
             signup.reportValidity();
             return;
         }
@@ -408,7 +413,11 @@
         event.preventDefault();
         var file = shotInput.files && shotInput.files[0];
         if (!proof.checkValidity()) {
-            setStatus(proof, file ? 'Fill in every box.' : 'Add your screenshot and fill in every box.', 'error');
+            var message = file ? 'Fill in every box.' : 'Add your screenshot and fill in every box.';
+            if (!proof.parent_ok.checked) {
+                message = file ? 'Fill in every box and tick the box.' : 'Add your screenshot, fill in every box and tick the box.';
+            }
+            setStatus(proof, message, 'error');
             proof.reportValidity();
             return;
         }
