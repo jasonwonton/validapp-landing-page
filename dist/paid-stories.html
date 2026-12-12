@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Get paid to post your Ask Me link | Valid</title>
+    <meta name="description" content="Post your Valid Ask Me link on your Instagram Story and get $5 for every 1,000 views.">
+    <!-- Invite-only offer sent to creators by email: kept out of search and the sitemap. -->
+    <meta name="robots" content="noindex">
+    <link rel="canonical" href="https://validapp.lol/paid-stories.html">
+    <link rel="icon" type="image/png" href="assets/AppIconV2.png">
+    <link rel="apple-touch-icon" href="assets/AppIconV2.png">
+    <meta property="og:url" content="https://validapp.lol/paid-stories.html">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Valid">
+    <meta property="og:title" content="Get paid to post your Ask Me link">
+    <meta property="og:description" content="$5 for every 1,000 Instagram Story views.">
+    <meta property="og:image" content="https://validapp.lol/assets/AppIconV2.png">
+    <meta property="og:image:alt" content="Valid App Icon">
+    <meta name="theme-color" content="#ccf7f4">
+    <meta name="apple-mobile-web-app-title" content="Valid">
+    <style>
+        @font-face {
+            font-family: "Jua-Regular";
+            src: url("assets/Jua-Latin.woff2") format("woff2");
+            font-display: swap;
+        }
+        /* Same look as the Ask Me Challenge page: Jua, white cards with a thick
+           black outline, peach pill buttons, pink step numbers. */
+        :root {
+            color-scheme: light;
+            --bg: #ccf7f4;
+            --card: #ffffff;
+            --ink: #000000;
+            --teal: #38676a;
+            --peach: #ffb15e;
+            --pink: #ff4f9a;
+            --error: #a4161a;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--ink);
+            font-family: "Jua-Regular", "SF Pro Rounded", ui-rounded, -apple-system, sans-serif;
+            font-size: 1.05rem;
+            line-height: 1.35;
+            overflow-wrap: anywhere;
+        }
+        a { color: inherit; }
+        a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+        h1, h2, p { margin: 0; font-weight: 400; }
+        img { display: block; max-width: 100%; height: auto; }
+        [hidden] { display: none !important; }
+        .nav, main, .footer-inner { width: min(520px, calc(100% - 32px)); margin: 0 auto; }
+        .nav { min-height: 64px; display: flex; align-items: center; }
+        .brand { display: flex; }
+        .brand img { width: 72px; height: auto; }
+        main { padding: 12px 0 40px; display: grid; gap: 18px; }
+
+        .poster {
+            text-align: center; background: #fff3e3; border: 4px solid var(--ink); border-radius: 32px;
+            padding: 20px 20px 22px; box-shadow: 0 6px 0 rgba(0, 0, 0, 0.18);
+        }
+        .eyebrow { color: #c2185b; font-size: 0.95rem; letter-spacing: 0.04em; text-transform: uppercase; }
+        .poster h1 { margin-top: 6px; font-size: clamp(2rem, 9.5vw, 2.7rem); line-height: 1.05; }
+        /* Sized so "$5 per 1,000 Story views" stays on one line on a 375 pt phone. */
+        .rate { margin-top: 14px; font-size: clamp(1.2rem, 6.2vw, 2rem); }
+        .rate strong { font-weight: 400; background: var(--peach); border: 3px solid var(--ink); border-radius: 14px; padding: 0 10px; }
+        .example { margin-top: 10px; color: #4a3b2e; font-size: 1.1rem; }
+
+        .pill-button {
+            display: block; width: 100%; text-align: center; padding: 15px 24px; border-radius: 999px;
+            background: var(--peach); color: var(--ink); font: inherit; font-size: 1.3rem; text-decoration: none;
+            border: 3px solid var(--ink); box-shadow: 0 4px 0 rgba(0, 0, 0, 0.18); cursor: pointer;
+        }
+        .pill-button:hover { filter: brightness(0.96); }
+        .pill-button:disabled { opacity: 0.5; cursor: progress; }
+
+        .step {
+            background: var(--card); border: 4px solid var(--ink); border-radius: 32px;
+            padding: 16px 16px 18px; box-shadow: 0 6px 0 rgba(0, 0, 0, 0.18);
+        }
+        .step-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+        .num {
+            flex: 0 0 auto; width: 44px; height: 44px; display: grid; place-items: center;
+            border: 3px solid var(--ink); border-radius: 50%; background: var(--pink); color: #fff; font-size: 1.35rem;
+        }
+        .step h2 { font-size: 1.4rem; line-height: 1.15; }
+        .lead { color: var(--teal); margin: -4px 0 14px; }
+        .lead a { color: var(--ink); }
+
+        .shot { border-radius: 18px; margin: 0 auto; }
+        .shot.wide { width: 100%; }
+        .shot.story { width: min(58%, 230px); border: 3px solid var(--ink); border-radius: 22px; }
+        .slides { display: grid; gap: 10px; margin-top: 10px; }
+        .slides img { width: 100%; border: 3px solid var(--ink); border-radius: 18px; }
+        .callout {
+            margin-top: 12px; padding: 12px 14px; border-radius: 18px; background: #fff3e3;
+            border: 3px solid var(--ink); font-size: 1rem;
+        }
+
+        form { display: grid; gap: 14px; }
+        .field { display: grid; gap: 6px; }
+        .field > label, .field-label { font-size: 1rem; }
+        .hint { color: var(--teal); font-size: 0.88rem; }
+        input[type="text"], input[type="email"], input[type="number"] {
+            width: 100%; padding: 12px 14px; font: inherit; font-size: 1.05rem; color: var(--ink);
+            background: var(--card); border: 3px solid var(--ink); border-radius: 14px;
+        }
+        input::placeholder { color: #8a9a9b; }
+        /* Three payout pills. The radios stay in the DOM for keyboard use; only
+           their box is hidden. .is-selected is also set by script for browsers
+           without :has(). */
+        .methods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .method {
+            display: grid; place-items: center; padding: 11px 6px; border-radius: 999px; cursor: pointer;
+            background: var(--card); border: 3px solid var(--ink); font-size: 1rem; text-align: center;
+        }
+        .method input { position: absolute; opacity: 0; pointer-events: none; }
+        .method:has(input:checked), .method.is-selected { background: var(--peach); }
+        .method:has(input:focus-visible) { outline: 3px solid var(--ink); outline-offset: 3px; }
+        .agree { display: flex; gap: 10px; align-items: flex-start; font-size: 0.95rem; color: #2b2b2b; }
+        .agree input { flex: 0 0 auto; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--pink); }
+
+        /* Screenshot picker: a big dashed box, then a preview of the picture. */
+        .drop {
+            display: grid; place-items: center; gap: 6px; min-height: 120px; padding: 14px;
+            border: 3px dashed var(--ink); border-radius: 18px; background: #f4fbfb; text-align: center; cursor: pointer;
+        }
+        .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+        .drop:has(input:focus-visible) { outline: 3px solid var(--ink); outline-offset: 3px; }
+        .drop .plus { font-size: 2rem; line-height: 1; }
+        .drop img { max-height: 260px; width: auto; border-radius: 12px; border: 2px solid var(--ink); }
+
+        .status { min-height: 1.4em; font-size: 0.95rem; text-align: center; }
+        .status[data-tone="error"] { color: var(--error); }
+        .done {
+            padding: 14px 16px; border-radius: 18px; background: #e3f8e9; border: 3px solid var(--ink);
+            font-size: 1.05rem; text-align: center;
+        }
+
+        .rules { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
+        .fine { text-align: center; color: var(--teal); font-size: 0.85rem; padding: 0 8px; }
+        .footer-inner {
+            display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px;
+            padding: 20px 0 28px; color: var(--teal); font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <nav class="nav" aria-label="Primary navigation">
+            <a class="brand" href="index.html" aria-label="Valid home"><img src="assets/valid_logo.png" alt="Valid"></a>
+        </nav>
+    </header>
+
+    <main>
+        <section class="poster" aria-labelledby="title">
+            <p class="eyebrow">Valid Story partners</p>
+            <h1 id="title">Get paid to post your Ask Me link</h1>
+            <p class="rate"><strong>$5</strong> per 1,000 Story views</p>
+            <p class="example">20,000 views = $100</p>
+        </section>
+
+        <noscript><p class="done">Turn on JavaScript to sign up, or reply to our email and we'll sign you up by hand.</p></noscript>
+
+        <!-- 1. Sign up: tells us where to pay before anything is posted. -->
+        <section class="step" id="sign-up" aria-labelledby="s1">
+            <div class="step-head"><span class="num">1</span><h2 id="s1">Sign up</h2></div>
+            <p class="lead">No Valid account yet? <a href="https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062">Get the app</a> and make one first.</p>
+            <form id="signupForm" novalidate>
+                <div class="field">
+                    <label for="suHandle">Instagram username</label>
+                    <input id="suHandle" name="instagram_handle" type="text" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@yourhandle" required>
+                </div>
+                <div class="field">
+                    <label for="suUsername">Valid username</label>
+                    <input id="suUsername" name="valid_username" type="text" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@youonvalid" required>
+                </div>
+                <div class="field">
+                    <label for="suEmail">Email</label>
+                    <input id="suEmail" name="email" type="email" maxlength="254" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="you@email.com" required>
+                </div>
+                <div class="field">
+                    <span class="field-label" id="payLabel">Pay me with</span>
+                    <div class="methods" role="radiogroup" aria-labelledby="payLabel">
+                        <label class="method"><input type="radio" name="payout_method" value="venmo" checked><span>Venmo</span></label>
+                        <label class="method"><input type="radio" name="payout_method" value="paypal"><span>PayPal</span></label>
+                        <label class="method"><input type="radio" name="payout_method" value="cashapp"><span>Cash App</span></label>
+                    </div>
+                </div>
+                <div class="field">
+                    <label for="suPayout" id="payoutLabel">Your Venmo username</label>
+                    <input id="suPayout" name="payout_handle" type="text" maxlength="128" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@your-venmo" required>
+                </div>
+                <label class="agree"><input type="checkbox" name="agreed" required><span>I'll keep my Story up for 24 hours, mark it as an ad, and only send real views.</span></label>
+                <button class="pill-button" type="submit">Sign up</button>
+                <p class="status" role="status" aria-live="polite"></p>
+            </form>
+            <p class="done" id="signupDone" hidden>You're signed up! Now post your link 👇</p>
+        </section>
+
+        <!-- 2. Post: the same pictures as the Ask Me Challenge page, Instagram only. -->
+        <section class="step" aria-labelledby="s2">
+            <div class="step-head"><span class="num">2</span><h2 id="s2">Post your Ask Me link</h2></div>
+            <p class="lead">In Valid, open Ask Me in your inbox and tap Instagram Story.</p>
+            <img class="shot wide" src="assets/askme-challenge/card.webp" width="900" height="706" loading="lazy" alt="The Ask Me card in Valid, with an Instagram Story button.">
+            <div class="slides">
+                <img src="assets/askme-challenge/instagram-1.webp" width="720" height="480" loading="lazy" alt="Go back to Valid. Your link copies itself.">
+                <img src="assets/askme-challenge/instagram-2.webp" width="720" height="480" loading="lazy" alt="In Instagram, tap the sticker button, then pick Link.">
+                <img src="assets/askme-challenge/instagram-3.webp" width="720" height="480" loading="lazy" alt="Paste your link and put the sticker on the dashed box.">
+            </div>
+            <p class="callout">Before you share, add Instagram's <strong>Paid partnership</strong> label, or write <strong>#ad</strong> on your Story.</p>
+        </section>
+
+        <!-- 3. Proof: one screenshot per Story, 24-48 hours after posting
+             (Instagram stops showing the viewer count after 48 hours). -->
+        <section class="step" id="send-views" aria-labelledby="s3">
+            <div class="step-head"><span class="num">3</span><h2 id="s3">After 24 hours, send your views</h2></div>
+            <p class="lead">Swipe up on your Story and screenshot the view count. Send it within 2 days of posting.</p>
+            <form id="proofForm" novalidate>
+                <div class="field">
+                    <label for="prHandle">Instagram username</label>
+                    <input id="prHandle" name="instagram_handle" type="text" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@yourhandle" required>
+                </div>
+                <div class="field">
+                    <label for="prUsername">Valid username</label>
+                    <input id="prUsername" name="valid_username" type="text" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@youonvalid" required>
+                </div>
+                <div class="field">
+                    <label for="prViews">Views on that Story</label>
+                    <input id="prViews" name="story_views" type="number" inputmode="numeric" min="0" max="100000000" step="1" placeholder="12000" required>
+                </div>
+                <div class="field">
+                    <span class="field-label">Screenshot</span>
+                    <label class="drop" for="prShot">
+                        <input id="prShot" name="screenshot" type="file" accept="image/*" required>
+                        <span class="plus" aria-hidden="true">+</span>
+                        <img alt="Your screenshot" hidden>
+                        <span class="drop-text">Add your screenshot</span>
+                    </label>
+                </div>
+                <button class="pill-button" type="submit">Send my views</button>
+                <p class="status" role="status" aria-live="polite"></p>
+            </form>
+            <p class="done" id="proofDone" hidden>Got it! We'll check it and pay you within 7 days. Posted another Story? <a href="#send-views" id="proofAgain">Send that one too.</a></p>
+        </section>
+
+        <!-- 4. Payout -->
+        <section class="step" aria-labelledby="s4">
+            <div class="step-head"><span class="num">4</span><h2 id="s4">Get paid</h2></div>
+            <p class="lead" style="margin:0">We check every Story and pay you on Venmo, PayPal or Cash App within 7 days.</p>
+        </section>
+
+        <section class="step" aria-labelledby="rulesTitle">
+            <div class="step-head"><h2 id="rulesTitle">The rules</h2></div>
+            <ul class="rules">
+                <li>Use your own Ask Me link in the link sticker.</li>
+                <li>Keep the Story up for 24 hours.</li>
+                <li>Mark it as an ad: the Paid partnership label or #ad.</li>
+                <li>One screenshot per Story, sent within 2 days.</li>
+                <li>We don't pay for bought or fake views.</li>
+            </ul>
+        </section>
+
+        <p class="fine">Instagram and Apple don't run or sponsor this program. By signing up you agree to our <a href="terms.html">Terms</a> and <a href="privacy-policy.html">Privacy Policy</a>.</p>
+    </main>
+
+    <footer>
+        <div class="footer-inner">
+            <span>Valid</span>
+            <span><a href="index.html">Home</a> &nbsp; <a href="privacy-policy.html">Privacy</a> &nbsp; <a href="terms.html">Terms</a></span>
+        </div>
+    </footer>
+<script>
+(function () {
+    'use strict';
+    // validapp.lol routes /api/v1 to the backend, so these are same-origin.
+    var SIGNUP_ENDPOINT = '/api/v1/story-partners/signups';
+    var PROOF_ENDPOINT = '/api/v1/story-partners/proofs';
+    var MAX_SCREENSHOT_BYTES = 10 * 1024 * 1024;
+    var SAVED_KEY = 'validStoryPartner';
+
+    var PAYOUT = {
+        venmo: { label: 'Your Venmo username', placeholder: '@your-venmo' },
+        paypal: { label: 'Your PayPal email or username', placeholder: 'you@email.com' },
+        cashapp: { label: 'Your Cash App $cashtag', placeholder: '$yourcashtag' }
+    };
+
+    function bare(value) { return String(value || '').trim().replace(/^@+/, ''); }
+
+    function setStatus(form, message, tone) {
+        var status = form.querySelector('.status');
+        status.textContent = message || '';
+        if (tone) { status.setAttribute('data-tone', tone); } else { status.removeAttribute('data-tone'); }
+    }
+
+    // The API explains what is wrong with the typed text (422); everything else
+    // stays generic on purpose.
+    function failure(response) {
+        return response.json().catch(function () { return {}; }).then(function (body) {
+            var detail = body && typeof body.detail === 'string' ? body.detail : '';
+            if (response.status === 422 && detail) { throw new Error(detail); }
+            if (response.status === 413) { throw new Error('That picture is too big. Send a screenshot, not a photo.'); }
+            if (response.status === 429) { throw new Error('Too many tries. Please wait a bit and try again.'); }
+            if (response.status === 404) { throw new Error('Sign-ups are closed right now.'); }
+            throw new Error("That didn't send. Please try again in a minute.");
+        });
+    }
+
+    function remember(handle, username) {
+        try { localStorage.setItem(SAVED_KEY, JSON.stringify({ handle: handle, username: username })); } catch (e) {}
+    }
+    function recall() {
+        try { return JSON.parse(localStorage.getItem(SAVED_KEY) || 'null'); } catch (e) { return null; }
+    }
+
+    // --- 1. Sign up -------------------------------------------------------
+    var signup = document.getElementById('signupForm');
+    var payoutLabel = document.getElementById('payoutLabel');
+    var payoutInput = document.getElementById('suPayout');
+    function paintMethods() {
+        var chosen = signup.querySelector('input[name="payout_method"]:checked').value;
+        signup.querySelectorAll('.method').forEach(function (tile) {
+            tile.classList.toggle('is-selected', tile.querySelector('input').checked);
+        });
+        payoutLabel.textContent = PAYOUT[chosen].label;
+        payoutInput.placeholder = PAYOUT[chosen].placeholder;
+    }
+    signup.querySelectorAll('input[name="payout_method"]').forEach(function (radio) {
+        radio.addEventListener('change', paintMethods);
+    });
+    paintMethods();
+
+    signup.addEventListener('submit', function (event) {
+        event.preventDefault();
+        if (!signup.checkValidity()) {
+            setStatus(signup, signup.agreed.checked ? 'Fill in every box.' : 'Fill in every box and tick the rules.', 'error');
+            signup.reportValidity();
+            return;
+        }
+        var handle = bare(signup.instagram_handle.value);
+        var username = bare(signup.valid_username.value);
+        var payload = {
+            instagram_handle: handle,
+            valid_username: username,
+            email: signup.email.value.trim(),
+            payout_method: signup.querySelector('input[name="payout_method"]:checked').value,
+            payout_handle: signup.payout_handle.value.trim(),
+            agreed: true
+        };
+        var button = signup.querySelector('button[type="submit"]');
+        button.disabled = true;
+        setStatus(signup, 'Sending…');
+        fetch(SIGNUP_ENDPOINT, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        }).then(function (response) {
+            if (!response.ok) { return failure(response); }
+            remember(handle, username);
+            prefillProof();
+            signup.hidden = true;
+            document.getElementById('signupDone').hidden = false;
+        }).catch(function (error) {
+            button.disabled = false;
+            setStatus(signup, error && error.message ? error.message : "That didn't send. Please try again in a minute.", 'error');
+        });
+    });
+
+    // --- 3. Send views ----------------------------------------------------
+    var proof = document.getElementById('proofForm');
+    var shotInput = document.getElementById('prShot');
+    var preview = proof.querySelector('.drop img');
+    var dropText = proof.querySelector('.drop-text');
+    var plus = proof.querySelector('.drop .plus');
+    var previewUrl = null;
+
+    function prefillProof() {
+        var saved = recall();
+        if (!saved) { return; }
+        if (!proof.instagram_handle.value && saved.handle) { proof.instagram_handle.value = '@' + saved.handle; }
+        if (!proof.valid_username.value && saved.username) { proof.valid_username.value = '@' + saved.username; }
+    }
+    prefillProof();
+
+    function showPicked() {
+        var file = shotInput.files && shotInput.files[0];
+        if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
+        if (!file) {
+            preview.hidden = true; plus.hidden = false; dropText.textContent = 'Add your screenshot';
+            return;
+        }
+        previewUrl = URL.createObjectURL(file);
+        preview.src = previewUrl;
+        preview.hidden = false;
+        plus.hidden = true;
+        dropText.textContent = 'Tap to change';
+    }
+    shotInput.addEventListener('change', showPicked);
+
+    proof.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var file = shotInput.files && shotInput.files[0];
+        if (!proof.checkValidity()) {
+            setStatus(proof, file ? 'Fill in every box.' : 'Add your screenshot and fill in every box.', 'error');
+            proof.reportValidity();
+            return;
+        }
+        if (file.size > MAX_SCREENSHOT_BYTES) {
+            setStatus(proof, 'That picture is too big. Send a screenshot, not a photo.', 'error');
+            return;
+        }
+        var handle = bare(proof.instagram_handle.value);
+        var username = bare(proof.valid_username.value);
+        var data = new FormData();
+        data.append('instagram_handle', handle);
+        data.append('valid_username', username);
+        data.append('story_views', String(parseInt(proof.story_views.value, 10)));
+        data.append('screenshot', file, file.name || 'screenshot.png');
+        var button = proof.querySelector('button[type="submit"]');
+        button.disabled = true;
+        setStatus(proof, 'Sending…');
+        fetch(PROOF_ENDPOINT, { method: 'POST', body: data }).then(function (response) {
+            if (!response.ok) { return failure(response); }
+            remember(handle, username);
+            proof.hidden = true;
+            document.getElementById('proofDone').hidden = false;
+        }).catch(function (error) {
+            button.disabled = false;
+            setStatus(proof, error && error.message ? error.message : "That didn't send. Please try again in a minute.", 'error');
+        });
+    });
+
+    // "Send that one too": reopen the form for the next Story, keeping who you are.
+    document.getElementById('proofAgain').addEventListener('click', function () {
+        proof.story_views.value = '';
+        shotInput.value = '';
+        showPicked();
+        proof.querySelector('button[type="submit"]').disabled = false;
+        setStatus(proof, '');
+        document.getElementById('proofDone').hidden = true;
+        proof.hidden = false;
+    });
+})();
+</script>
+</body>
+</html>
