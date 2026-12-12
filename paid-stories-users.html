@@ -195,7 +195,7 @@
                     <input id="suPayout" name="payout_handle" type="text" maxlength="128" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@your-venmo" required>
                 </div>
                 <label class="agree"><input type="checkbox" name="agreed" required><span>I'll keep my Story up for 24 hours, mark it as an ad, and only send real views.</span></label>
-                <!-- Checked in the browser only for now: nothing is sent or stored. -->
+                <!-- Required; sent as adult_or_parent_ok and stored with the time. -->
                 <label class="agree"><input type="checkbox" name="parent_ok" required><span>I'm 18 or older, or my parent or guardian said yes.</span></label>
                 <button class="pill-button" type="submit">Sign up</button>
                 <p class="status" role="status" aria-live="polite"></p>
@@ -258,7 +258,7 @@
                         <span class="drop-text">Add your screenshot</span>
                     </label>
                 </div>
-                <!-- Checked in the browser only for now: nothing is sent or stored. -->
+                <!-- Required; sent as adult_or_parent_ok and stored with the time. -->
                 <label class="agree"><input type="checkbox" name="parent_ok" required><span>I'm 18 or older, or my parent or guardian said yes.</span></label>
                 <button class="pill-button" type="submit">Send my views</button>
                 <p class="status" role="status" aria-live="polite"></p>
@@ -378,6 +378,7 @@
             agreed: true,
             program: PROGRAM
         };
+        if (signup.parent_ok.checked) { payload.adult_or_parent_ok = true; }
         var button = signup.querySelector('button[type="submit"]');
         button.disabled = true;
         setStatus(signup, 'Sending…');
@@ -452,6 +453,7 @@
         data.append('valid_username', username);
         data.append('story_views', String(parseInt(proof.story_views.value, 10)));
         data.append('program', PROGRAM);
+        if (proof.parent_ok.checked) { data.append('adult_or_parent_ok', 'true'); }
         // Optional: only sent when a payout username was typed.
         var payoutHandle = proof.payout_handle.value.trim();
         if (payoutHandle) {
