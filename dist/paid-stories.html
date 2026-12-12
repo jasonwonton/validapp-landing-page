@@ -232,6 +232,21 @@
                     <label for="prViews">Views on that Story</label>
                     <input id="prViews" name="story_views" type="number" inputmode="numeric" min="0" max="100000000" step="1" placeholder="12000" required>
                 </div>
+                <!-- Same payout chooser as step 1, optional here: a creator who skipped
+                     sign-up still says where to be paid. Sent only when filled. -->
+                <div class="field">
+                    <span class="field-label" id="prPayLabel">Pay me with</span>
+                    <p class="hint" id="prPayHint">Already signed up? You can skip this.</p>
+                    <div class="methods" role="radiogroup" aria-labelledby="prPayLabel" aria-describedby="prPayHint">
+                        <label class="method"><input type="radio" name="payout_method" value="venmo" checked><span>Venmo</span></label>
+                        <label class="method"><input type="radio" name="payout_method" value="paypal"><span>PayPal</span></label>
+                        <label class="method"><input type="radio" name="payout_method" value="cashapp"><span>Cash App</span></label>
+                    </div>
+                </div>
+                <div class="field">
+                    <label for="prPayout" id="prPayoutLabel">Your Venmo username</label>
+                    <input id="prPayout" name="payout_handle" type="text" maxlength="128" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@your-venmo" aria-describedby="prPayHint">
+                </div>
                 <div class="field">
                     <span class="field-label">Screenshot</span>
                     <label class="drop" for="prShot">
@@ -316,22 +331,26 @@
         try { return JSON.parse(localStorage.getItem(SAVED_KEY) || 'null'); } catch (e) { return null; }
     }
 
+    // The payout pills in a form (steps 1 and 3) switch the username box's
+    // label and placeholder to match the chosen app.
+    function wireMethods(form, label, input) {
+        function paint() {
+            var chosen = form.querySelector('input[name="payout_method"]:checked').value;
+            form.querySelectorAll('.method').forEach(function (tile) {
+                tile.classList.toggle('is-selected', tile.querySelector('input').checked);
+            });
+            label.textContent = PAYOUT[chosen].label;
+            input.placeholder = PAYOUT[chosen].placeholder;
+        }
+        form.querySelectorAll('input[name="payout_method"]').forEach(function (radio) {
+            radio.addEventListener('change', paint);
+        });
+        paint();
+    }
+
     // --- 1. Sign up -------------------------------------------------------
     var signup = document.getElementById('signupForm');
-    var payoutLabel = document.getElementById('payoutLabel');
-    var payoutInput = document.getElementById('suPayout');
-    function paintMethods() {
-        var chosen = signup.querySelector('input[name="payout_method"]:checked').value;
-        signup.querySelectorAll('.method').forEach(function (tile) {
-            tile.classList.toggle('is-selected', tile.querySelector('input').checked);
-        });
-        payoutLabel.textContent = PAYOUT[chosen].label;
-        payoutInput.placeholder = PAYOUT[chosen].placeholder;
-    }
-    signup.querySelectorAll('input[name="payout_method"]').forEach(function (radio) {
-        radio.addEventListener('change', paintMethods);
-    });
-    paintMethods();
+    wireMethods(signup, document.getElementById('payoutLabel'), document.getElementById('suPayout'));
 
     signup.addEventListener('submit', function (event) {
         event.preventDefault();
@@ -376,6 +395,7 @@
     var dropText = proof.querySelector('.drop-text');
     var plus = proof.querySelector('.drop .plus');
     var previewUrl = null;
+    wireMethods(proof, document.getElementById('prPayoutLabel'), document.getElementById('prPayout'));
 
     function prefillProof() {
         var saved = recall();
@@ -418,6 +438,12 @@
         data.append('instagram_handle', handle);
         data.append('valid_username', username);
         data.append('story_views', String(parseInt(proof.story_views.value, 10)));
+        // Optional: only sent when a payout username was typed.
+        var payoutHandle = proof.payout_handle.value.trim();
+        if (payoutHandle) {
+            data.append('payout_method', proof.querySelector('input[name="payout_method"]:checked').value);
+            data.append('payout_handle', payoutHandle);
+        }
         data.append('screenshot', file, file.name || 'screenshot.png');
         var button = proof.querySelector('button[type="submit"]');
         button.disabled = true;
