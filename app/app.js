@@ -1066,6 +1066,7 @@ function showSignedOut(message = "") {
     void votesAreInPromise?.then((recap) => recap.reset()).catch(() => null);
     void friendsPromise?.then((people) => people.reset()).catch(() => null);
     void playFriendsPromise?.then((friends) => friends.reset()).catch(() => null);
+    void activityInboxPromise?.then((inbox) => inbox.reset()).catch(() => null);
     state.feedLoadedAt = 0;
     state.playTransition = null;
     state.personalFeedItems = [];
@@ -1172,6 +1173,8 @@ async function showSignedIn() {
         await handleNotificationRoute();
         await handleGodModeManagementRoute();
         if (api.user?.deletion_requested_at) showPendingDeletion();
+        // The bell's count (on the Chats header), read now and on each return to the app.
+        if (chatsEnabled) void activityInbox().then((inbox) => inbox.start()).catch(() => null);
         void deferredAccountState.then(([askAccess, askSafetyNotices, askSafetyNoticeHistory, passkeyStatus]) => {
             state.askAccess = askAccess;
             state.askSafetyNotices = askSafetyNotices;
@@ -1842,6 +1845,36 @@ function renderTabBadges() {
     const picture = state.profile?.profile_picture_url;
     const needsPicture = Boolean(state.profile) && (!picture || String(picture).includes("default.png"));
     $("#profileTabBadge").classList.toggle("hidden", !needsPicture);
+}
+
+// The bell (activity/, six7 docs/activity-inbox.md): the Chats header's bell,
+// its count and the Notifications list. Loaded on demand after sign-in.
+let activityInboxPromise = null;
+function activityInbox() {
+    activityInboxPromise ||= import("./activity/index.js").then(({ createActivityInbox }) => createActivityInbox({
+        getAPI: () => api,
+        demoMode,
+        getUserId: () => api?.user?.id || null,
+        getConfig: () => state.config,
+        openScreen: (screen) => openDetailScreen(screen),
+        // Leaving for another screen: the list's history entry stays, so Back returns to it.
+        closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
+        routeTo: (url) => routeToAppURL(url),
+        openChat: openChatFromElsewhere,
+        openInboxFilter: openFeedInboxFilter,
+    })).catch((error) => {
+        activityInboxPromise = null;
+        throw error;
+    });
+    return activityInboxPromise;
+}
+
+/** The Feed's Inbox on a filter (polls, tbhs, ask_me); a locked Feed shows its gate. */
+function openFeedInboxFilter(filter) {
+    switchPanel("feed");
+    if (isFeedVoteLocked()) return;
+    if (state.feedType !== "personal") $('.segment[data-feed="personal"]')?.click();
+    if (state.personalInboxFilter !== filter) $(`[data-inbox-filter="${filter}"]`)?.click();
 }
 
 function renderChatUnreadBadge(count) {
@@ -9094,6 +9127,7 @@ function activatePanelRoute(panel) {
     if (panel === "chats") Object.assign(context, chatsRouteContext());
     if (panel === "profile") context.load = loadProfilePanel;
     if (panel === "chats" && friendsMayShow()) void friends().then((people) => people.mountChats($("#chatsRoot"))).catch(() => null);
+    if (panel === "chats") void activityInbox().then((inbox) => inbox.mountBell($("#chatsRoot"))).catch(() => null);
     return activateRoute(panel, context).catch(() => {
         if (!context.isCurrent()) return;
         if (panel === "feed") return context.refreshGate().then(() => {
