@@ -16,7 +16,7 @@ import {
 import { hourglassMarkup, inboxStatusLineMarkup, streakLabelMarkup } from "./inbox-status.js";
 import { thumbHashDataURL } from "./thumbhash.js";
 import { confirmSheet } from "../ui-dialogs.js";
-import { confirmBlock, confirmUnblock } from "../safety/person-safety.js";
+import { SAFETY_FLOWS_UNAVAILABLE, confirmBlock, confirmUnblock } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
 import { createChatStore } from "./store.js";
 import {
@@ -4653,7 +4653,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 presence?.invalidate();
                 await openChat(store.state.activeChatId, { updateHistory: false, force: true });
                 renderSettings();
-            } catch (error) { showToast?.(userMessage(error, "Could not unblock this person.")); }
+            } catch (error) { showToast?.(userMessage(error, "Couldn’t unblock this person. Please try again.")); }
             return;
         }
         if (target.dataset.reportChatMember) {
@@ -4669,7 +4669,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 if (!sent) return;
                 await openChat(store.state.activeChatId, { updateHistory: false, force: true });
                 renderSettings();
-            } catch (_) { showToast?.("Reporting is unavailable offline. Try again."); }
+            } catch (_) { showToast?.(SAFETY_FLOWS_UNAVAILABLE); }
             return;
         }
         if (target.matches("[data-cancel-reply]")) { store.state.replyToMessageId = null; return renderReplyDraft(); }
@@ -4721,7 +4721,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         reportingChat = true;
         try {
             const tools = await loadRoomTools();
-            if (!tools) return void showToast?.("Reporting is unavailable offline. Try again.");
+            if (!tools) return void showToast?.(SAFETY_FLOWS_UNAVAILABLE);
             await tools.reportChatFlow({
                 chatName: chat?.display_name || "this chat",
                 isGroup: isGroupChat(chat),

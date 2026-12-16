@@ -32,7 +32,8 @@ export function openBlockedUsers({ api, userId, backLabel = 'Back to profile' })
             button.setAttribute('aria-label', `Unblock ${fullName}`);
             button.onclick = async () => {
                 if (pending || !current()) return;
-                if (!await confirmUnblock({ firstName: (profile.first_name || '').trim() || 'them', anonymousSender: profile.anonymous_sender === true })) return;
+                // Opened from Privacy: closes with it on a sign-out (privacy-confirm); the account is checked again below.
+                if (!await confirmUnblock({ firstName: (profile.first_name || '').trim() || 'them', anonymousSender: profile.anonymous_sender === true, className: 'privacy-confirm' })) return;
                 if (pending || !current()) return;
                 pending = true; render(); status.textContent = 'Unblocking…';
                 try {

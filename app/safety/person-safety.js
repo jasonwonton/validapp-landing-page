@@ -4,15 +4,20 @@
 
 import { confirmSheet } from "../ui-dialogs.js";
 
+/** When the report flows can't load (offline): chat's existing line, shared by every entry point. */
+export const SAFETY_FLOWS_UNAVAILABLE = "Reporting is unavailable offline. Try again.";
+
 export const PERSON_SAFETY_COPY = Object.freeze({
     report: "Report",
     block: "Block",
     unblock: "Unblock",
-    blockTitle: (firstName) => `Block ${firstName || "them"}?`,
+    // No name: iOS's "Block this person?" (PersonSafetyCopy.blockHiddenTitle).
+    blockTitle: (firstName) => (firstName ? `Block ${firstName}?` : "Block this person?"),
     blockMessage: "They won't be able to message you or see your Story. They won't be told. You both stay in any groups you share.",
     // A sender whose name is hidden (a poll's or Play's).
     blockHiddenTitle: "Block this person?",
     blockHiddenSenderMessage: "You won't see their questions anymore. They won't be told.",
+    // No name: "Unblock them?", as iOS BlockedUsersView (`.unblock(name: name.isEmpty ? "them" : name)`).
     unblockTitle: (firstName) => `Unblock ${firstName || "them"}?`,
     unblockMessage: "They can find and message you again, based on your privacy settings. They won’t be told.",
     unblockSenderTitle: "Unblock this sender?",
@@ -43,8 +48,9 @@ export function confirmBlockHiddenSender() {
 }
 
 /** "Unblock {first}?" (or the anonymous poll sender's); Unblock is not red. */
-export function confirmUnblock({ firstName, anonymousSender = false } = {}) {
+export function confirmUnblock({ firstName, anonymousSender = false, className = "" } = {}) {
     return confirmSheet({
+        className,
         title: anonymousSender ? PERSON_SAFETY_COPY.unblockSenderTitle : PERSON_SAFETY_COPY.unblockTitle(firstName),
         message: anonymousSender ? PERSON_SAFETY_COPY.unblockSenderMessage : PERSON_SAFETY_COPY.unblockMessage,
         confirmLabel: PERSON_SAFETY_COPY.unblock,

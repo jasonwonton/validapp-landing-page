@@ -3,6 +3,7 @@
 import { uiIcon } from "../ui-icons.js";
 import { setRuntimeStyles } from "../runtime-style.js";
 import { confirmSheet } from "../ui-dialogs.js";
+import { SAFETY_FLOWS_UNAVAILABLE } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
 
 const VOICE_SPEEDS = [1, 1.5, 2];
@@ -147,7 +148,7 @@ export async function reportChatFlow({ api, viewerId, photosEnabled = false, cha
     try {
         flows = await import("../safety/index.js");
     } catch {
-        showToast?.("Reporting is unavailable offline. Try again.");
+        showToast?.(SAFETY_FLOWS_UNAVAILABLE);
         return false;
     }
     if (!await flows.reportChat({ api, viewerId, chatName, photosEnabled, submit, userMessage })) return false;

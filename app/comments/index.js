@@ -1,5 +1,5 @@
 import { confirmSheet } from "../ui-dialogs.js";
-import { confirmBlock } from "../safety/person-safety.js";
+import { SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
 import { uiIcon } from "../ui-icons.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
@@ -9,7 +9,15 @@ const ROOT_PAGE_SIZE = 30;
 const THREAD_CACHE_TTL_MS = 30_000;
 const threadCache = new Map();
 // Report reasons: iOS CommentActionSheets (safety/index.js), loaded when Report is tapped.
-const safetyFlows = () => import("../safety/index.js");
+// Offline, they can't load: say so (chat's line), never a silent tap.
+async function safetyFlows(showToast) {
+    try {
+        return await import("../safety/index.js");
+    } catch (_) {
+        showToast?.(SAFETY_FLOWS_UNAVAILABLE);
+        return null;
+    }
+}
 const REPLY_PAGE_SIZE = 50;
 const REACTOR_PAGE_SIZE = 50;
 const MAX_ROOTS = 100;
@@ -510,7 +518,9 @@ export function createCommentsView(context) {
         if (!comment) return;
         let reason = null;
         if (report) {
-            const { pickCommentReportReason } = await safetyFlows();
+            const flows = await safetyFlows(showToast);
+            if (!flows) return;
+            const { pickCommentReportReason } = flows;
             reason = await pickCommentReportReason({ replyCount: comment.parent_comment_id ? 0 : Number(comment.visible_reply_count || 0) });
             if (!reason) return;
         } else if (!await confirmSheet({ title: "Delete this comment?", confirmLabel: "Delete", destructive: true })) return;
@@ -523,17 +533,18 @@ export function createCommentsView(context) {
         try {
             await call(report ? "report" : "delete", commentId, ...(report ? [reason] : []));
             storeThread();
-            // CommentActionNotice.reported: "Thanks for reporting" / "You won't see this comment again. We'll review it."
-            showToast(report ? "Thanks for reporting. You won't see this comment again. We'll review it." : "Comment deleted");
+            // CommentActionNotice.reported: its title and detail, shown as title and detail.
+            if (report) showToast("Thanks for reporting", { detail: "You won't see this comment again. We'll review it." });
+            else showToast("Comment deleted");
         } catch (error) {
             if (target !== threadTarget) return;
             roots = snapshot.roots;
             replies = snapshot.replies;
             threadTarget.onCountChange?.(removed);
             render();
-            showToast(report
-                ? `Couldn't send your report. ${error?.status === 429 ? "You've sent a lot of reports. Try again in a little while." : "It's back in the list. Check your connection and try again."}`
-                : userMessage(error, "Could not delete comment."));
+            // CommentActionNotice.reportFailed: title and detail.
+            if (report) showToast("Couldn't send your report", { detail: error?.status === 429 ? "You've sent a lot of reports. Try again in a little while." : "It's back in the list. Check your connection and try again." });
+            else showToast(userMessage(error, "Could not delete comment."));
         }
     }
 
@@ -541,7 +552,9 @@ export function createCommentsView(context) {
     async function openCommentActions(commentId) {
         const comment = commentById(commentId);
         if (!comment) return;
-        const { actionSheet } = await safetyFlows();
+        const flows = await safetyFlows(showToast);
+        if (!flows) return;
+        const { actionSheet } = flows;
         const firstName = comment.first_name || displayName(comment);
         const body = String(comment.body || "");
         const choice = await actionSheet({

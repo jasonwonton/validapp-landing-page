@@ -68,7 +68,8 @@ export const REPORT_FLOW_COPY = Object.freeze({
 /** Report {name}: a user report, which also blocks them (PersonSafetyCopy.reportConfiguration). */
 export function userReportConfiguration(firstName) {
     return {
-        title: `Report ${firstName || "this person"}`,
+        // No name: iOS's row title, "Report".
+        title: firstName ? `Report ${firstName}` : "Report",
         message: "A human will review your report, and this account will be blocked for you.",
         categories: CATEGORIES_FOR.user,
         submitTitle: "Report & Block",
@@ -79,7 +80,8 @@ export function userReportConfiguration(firstName) {
 /** Report {chat} (ChatReportReasonView). */
 export function chatReportConfiguration(chatName) {
     return {
-        title: `Report ${chatName || "this chat"}`,
+        // No name: iOS's row title, "Report chat".
+        title: chatName ? `Report ${chatName}` : "Report chat",
         message: "Your report is sent for review. After reporting, you can choose whether to leave this chat.",
         categories: CATEGORIES_FOR.chat,
         submitTitle: "Send Report",
