@@ -184,19 +184,22 @@ test("Invite Friends, Purchases and the School card use iOS copy", async ({ page
 });
 
 test("God Mode card, Earn chooser and paywall terms match iOS", async ({ page }) => {
-    await openProfile(page);
+    // The weekly-only paywall (the server lists no yearly).
+    await openProfile(page, "&plans=0");
     const card = page.locator("#godModeCard");
     await expect(card).toContainText("$6.99/week");
     await expect(card).toContainText("2 weekly reveals for voters or anonymous question authors.");
     await expect(card.getByRole("button", { name: "Start God Mode" })).toHaveText("Start God Mode");
     await card.getByRole("button", { name: "Start God Mode" }).click();
     const pitch = page.getByRole("dialog", { name: "God Mode", exact: true });
-    await expect(pitch).toContainText("Reveal voters or anonymous school-question authors up to 2 times every week.");
+    await expect(pitch).toContainText("Reveal 2 voters or anonymous question authors every week.");
     await expect(pitch).toContainText("Payment is charged by Stripe at checkout and renews every week until you cancel.");
+    await expect(pitch).not.toContainText("qualifying");
     await expect(pitch.getByRole("button", { name: /Earn God Mode/ })).toContainText("Invite friends or join our Creator program");
     await pitch.getByRole("button", { name: /Earn God Mode/ }).click();
     const earn = page.getByRole("dialog", { name: "Earn God Mode" });
-    await expect(earn.getByRole("button", { name: /Invite 5 friends/ })).toContainText("1 / 5 qualifying invites");
+    await expect(earn.getByRole("button", { name: /Invite 5 friends/ })).toContainText("1/5");
+    await expect(earn).not.toContainText("qualifying");
     await expect(earn.getByText("OR", { exact: true })).toBeVisible();
     await expect(earn.getByRole("button", { name: /Join our Creator program/ })).toContainText("Post a reel, hit 10k views");
 });

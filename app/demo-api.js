@@ -1365,7 +1365,13 @@ export class DemoAPI {
     async createInvite() {
         this.inviteStatus.sent_today += 1;
         this.inviteStatus.remaining = Math.max(0, this.inviteStatus.remaining - 1);
-        return { share_url: `https://validapp.lol/invite/demo-${Date.now().toString(36)}` };
+        return { id: crypto.randomUUID(), share_url: `https://validapp.lol/invite/demo-${Date.now().toString(36)}` };
+    }
+
+    async recordInviteSent(_userId, inviteId) {
+        // Demo only: lets the UI tests see that a completed share was reported.
+        (window.__validDemoInviteSends ||= []).push(inviteId);
+        return { invite_id: inviteId, sent_at: new Date().toISOString(), recipient_count: 1, recorded: true };
     }
 
     async updateBio(_userId, bio) {
@@ -1544,8 +1550,9 @@ export class DemoAPI {
         };
     }
 
-    async createGodModeCheckout() {
-        return { id: "cs_demo", url: "https://checkout.stripe.com/demo" };
+    async createGodModeCheckout(_userId, plan = null) {
+        (window.__validDemoCheckoutPlans ||= []).push(plan);
+        return { id: "cs_demo", url: "https://checkout.stripe.com/demo", plan };
     }
 
     async confirmGodModeCheckout() {
@@ -1563,7 +1570,24 @@ export class DemoAPI {
             stripe_status: pastDue ? "past_due" : stripe ? "active" : null,
             cancel_at_period_end: false,
             manage: pastDue ? "stripe_portal" : null,
-            web_checkout: { available: !this.demoGodMode, reason: this.demoGodMode ? "subscribed" : null, price_label: this.demoGodMode ? null : "$6.99/week", price_cents: 699, price_interval: "week" },
+            web_checkout: this.demoWebCheckout(),
+        };
+    }
+
+    // Production's web prices: weekly $9.99 (Stripe adds its $0.69 fee at
+    // checkout) and, while GOD_MODE_YEARLY_PLAN_ENABLED is on, yearly $79.99
+    // listed first. ?plans=0: the server sells only the weekly.
+    demoWebCheckout() {
+        if (this.demoGodMode) return { available: false, reason: "subscribed", price_label: null, price_cents: null, price_interval: null };
+        const weekly = { plan: "weekly", price_label: "$9.99/week", price_cents: 999, price_interval: "week" };
+        const yearly = new URLSearchParams(location.search).get("plans") !== "0";
+        return {
+            available: true,
+            reason: null,
+            price_label: weekly.price_label,
+            price_cents: weekly.price_cents,
+            price_interval: weekly.price_interval,
+            ...(yearly ? { plans: [{ plan: "yearly", price_label: "$79.99/year", price_cents: 7999, price_interval: "year" }, weekly] } : {}),
         };
     }
 
