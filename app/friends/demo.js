@@ -21,7 +21,7 @@
 //   friends=under13      can_add_people false (under 13, or a parent's switch):
 //                        no lookup or quota (403), Add outside reach is 404
 //   friends=off          /config friends_enabled off (read in index.js)
-//   friends=fail         the first reads fail (503), later ones answer
+//   friends=fail         the first friends read fails (503), Try again answers
 //   friends=paged        12 friends, 5 a page (the list's next pages)
 
 import { demoError } from "../feature-request.js";
@@ -80,7 +80,7 @@ export function createDemo(api) {
         suggestions: [],
         dismissed: new Set(),
         blocked: new Set(["person-dana"]),
-        failuresLeft: mode === "fail" ? 3 : 0,
+        failuresLeft: mode === "fail" ? 1 : 0,
     };
 
     if (mode !== "empty") {
@@ -215,7 +215,6 @@ export function createDemo(api) {
         const body = options.body ? JSON.parse(options.body) : null;
 
         if (route[0] === "people" && route[1] === "requests" && route.length === 2 && method === "GET") {
-            maybeFail();
             return {
                 can_add_people: state.canAddPeople,
                 incoming: [...state.incoming.entries()].sort((a, b) => b[1].requested_at.localeCompare(a[1].requested_at)).map(([id, extra]) => requestCard(id, extra)),
@@ -228,7 +227,6 @@ export function createDemo(api) {
             return friendsPage(Number(url.searchParams.get("limit") || 100), url.searchParams.get("cursor"));
         }
         if (route[0] === "friends" && route[1] === "suggestions" && route.length === 2 && method === "GET") {
-            maybeFail();
             if (mode === "nosuggest") return { enabled: false, suggestions: [] };
             return {
                 enabled: true,
@@ -253,7 +251,7 @@ export function createDemo(api) {
             const id = String(body?.user_id || "");
             if (mode === "limit") throw demoError(429, { code: "people_daily_limit", message: "You've reached today's limit for adding people. You can add more in about 3 hours.", limit: 100, resets_at: new Date(Date.now() + 3 * 3_600_000).toISOString() });
             if (mode === "ratelimited") throw demoError(429, { code: "people_rate_limited", message: "Too many tries. Wait a moment and try again." }, { retryAfterSeconds: 30 });
-            if (!people.has(id) || state.blocked.has(id) || (!state.canAddPeople && !(api.classmates || []).some((item) => item.user_id === id))) {
+            if (!people.has(id) || state.blocked.has(id) || (!state.canAddPeople && people.get(id).school_name !== SCHOOL)) {
                 throw demoError(404, { code: "people_not_found", message: "We couldn't find that person." });
             }
             if (state.incoming.has(id)) {

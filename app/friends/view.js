@@ -109,7 +109,7 @@ export function emptyCardMarkup({ icon, title, detail = null, retry = false }) {
 
 function sectionTitle(text, count = null, { red = false, label = null } = {}) {
     const badge = count == null ? "" : red
-        ? `<span class="friends-count-badge" aria-hidden="true">${escapeHTML(badgeText(count))}</span>`
+        ? `<span class="tab-badge friends-count-badge" aria-hidden="true">${escapeHTML(badgeText(count))}</span>`
         : `<span class="friends-count-plain" aria-hidden="true">${escapeHTML(String(count))}</span>`;
     return `<h2 class="friends-section-title"${label ? ` aria-label="${attr(label)}"` : ""}>${escapeHTML(text)}${badge}</h2>`;
 }
@@ -331,19 +331,19 @@ export function profileActionMarkup({ action, name, isPublic = false, busy = fal
     case "loading":
         return `<div class="friend-profile-actions"><span class="friend-profile-placeholder" role="status" aria-label="${attr(COPY.loading)}">${spinner}</span></div>`;
     case "add":
-        return `<div class="friend-profile-actions"><button class="friend-profile-button is-add" type="button" data-friend-profile-act="add" aria-label="${attr(profileLabel(action, name, { isPublic }))}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? spinner : `${uiIcon(isPublic ? "plus" : "person-badge-plus")}<span>${escapeHTML(title)}</span>`}</button></div>${errorLine}`;
+        return `<div class="friend-profile-actions"><button class="primary-button friend-profile-button is-add" type="button" data-friend-profile-act="add" aria-label="${attr(profileLabel(action, name, { isPublic }))}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? spinner : `${uiIcon(isPublic ? "plus" : "person-badge-plus")}<span>${escapeHTML(title)}</span>`}</button></div>${errorLine}`;
     case "requested":
     case "following":
-        return `<div class="friend-profile-actions"><button class="friend-profile-button is-quiet" type="button" data-friend-profile-act="${action === "following" ? "unfollow" : "cancel"}" aria-description="${attr(action === "following" ? COPY.unfollow : COPY.cancelYourRequest)}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? spinner : `${uiIcon(action === "following" ? "check" : "clock")}<span>${escapeHTML(title)}</span>`}</button></div>${errorLine}`;
+        return `<div class="friend-profile-actions"><button class="secondary-button friend-profile-button is-quiet" type="button" data-friend-profile-act="${action === "following" ? "unfollow" : "cancel"}" aria-description="${attr(action === "following" ? COPY.unfollow : COPY.cancelYourRequest)}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? spinner : `${uiIcon(action === "following" ? "check" : "clock")}<span>${escapeHTML(title)}</span>`}</button></div>${errorLine}`;
     case "accept":
         return `<div class="friend-profile-actions is-pair">
-            <button class="friend-profile-button is-remove" type="button" data-friend-profile-act="remove" aria-label="${attr(COPY.removeLabel(name))}" ${busy ? "disabled" : ""}>${escapeHTML(COPY.remove)}</button>
-            <button class="friend-profile-button is-accept" type="button" data-friend-profile-act="accept" aria-label="${attr(profileLabel(action, name))}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? spinner : `${uiIcon("check")}<span>${escapeHTML(title)}</span>`}</button>
+            <button class="secondary-button friend-profile-button is-remove" type="button" data-friend-profile-act="remove" aria-label="${attr(COPY.removeLabel(name))}" ${busy ? "disabled" : ""}>${escapeHTML(COPY.remove)}</button>
+            <button class="primary-button friend-profile-button is-accept" type="button" data-friend-profile-act="accept" aria-label="${attr(profileLabel(action, name))}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? spinner : `${uiIcon("check")}<span>${escapeHTML(title)}</span>`}</button>
         </div>${errorLine}`;
     case "friends":
         return `<div class="friend-profile-actions is-friends">
             <span class="friend-profile-badge">${uiIcon("check")}<span>${escapeHTML(COPY.friendsBadge)}</span></span>
-            ${chatAvailable ? `<button class="friend-profile-button is-quiet" type="button" data-friend-profile-act="chat" aria-label="${attr(COPY.chatWith(name))}" ${opening ? 'disabled aria-busy="true"' : ""}>${opening ? spinner : `${uiIcon("chat")}<span>${escapeHTML(COPY.chat)}</span>`}</button>` : ""}
+            ${chatAvailable ? `<button class="secondary-button friend-profile-button is-quiet" type="button" data-friend-profile-act="chat" aria-label="${attr(COPY.chatWith(name))}" ${opening ? 'disabled aria-busy="true"' : ""}>${opening ? spinner : `${uiIcon("chat")}<span>${escapeHTML(COPY.chat)}</span>`}</button>` : ""}
         </div>${errorLine}`;
     case "unavailable":
         return `<div class="friend-profile-actions"><span class="friend-profile-button is-unavailable" aria-disabled="true">${escapeHTML(title)}</span></div>`;

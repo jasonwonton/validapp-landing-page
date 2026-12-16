@@ -393,8 +393,8 @@ export function createFriends({
     }
 
     function bindProfileDialog(dialog) {
-        if (dialog.dataset.friendsBound) return;
-        dialog.dataset.friendsBound = "";
+        if (dialog.dataset.friendsBound === "1") return;
+        dialog.dataset.friendsBound = "1";
         dialog.addEventListener("click", (event) => {
             const button = event.target.closest("[data-friend-profile-act]");
             if (!button || button.disabled || !profile.person) return;

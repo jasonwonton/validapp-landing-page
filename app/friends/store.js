@@ -137,6 +137,8 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
             void loadAddQuota();
             emit({ kind: "limit" });
         }, wait);
+        // Never keeps a process (node tests) alive.
+        limitTimer?.unref?.();
     }
 
     // MARK: - Loading
