@@ -121,7 +121,7 @@ test("a chat member can be reported or blocked, and a group says what leaving do
     await expect(settings.getByRole("button", { name: "Leave and delete chat" })).toBeVisible();
 });
 
-test("a poll's hidden sender is blocked as 'this person'", async ({ page }) => {
+test("a poll whose anonymous sender you revealed can block them as 'this person'", async ({ page }) => {
     await signIn(page);
     await page.locator("[data-feed-detail='9002']").locator(".feed-question").click();
     const detail = page.getByRole("dialog", { name: "Poll details" });
@@ -134,7 +134,7 @@ test("a poll's hidden sender is blocked as 'this person'", async ({ page }) => {
     await expect(page.locator("[data-feed-detail='9002']")).toHaveCount(0);
 });
 
-test("a poll with no sender (Valid's own question) offers no block", async ({ page }) => {
+test("an anonymous poll you haven't revealed has no sender id and offers no block", async ({ page }) => {
     await signIn(page);
     await page.locator("[data-feed-detail='9001']").locator(".feed-question").click();
     const detail = page.getByRole("dialog", { name: "Poll details" });

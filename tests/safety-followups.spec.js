@@ -177,3 +177,44 @@ test("Report this Story reports every segment of a recording, as iOS", async ({ 
         { kind: "reportStory", storyId: "story-noah-2", reason: "inappropriate_content" },
     ]);
 });
+
+test("Sign out forgets polls-off on this device", async ({ page }) => {
+    await signIn(page, "&pollsoff=1&tab=profile");
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await page.locator("#playCard [data-choice]").first().click();
+    await expect(page.getByRole("region", { name: "Polls are off" })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem("valid.privacy.pollsOffUserIds"))).not.toBeNull();
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("#profileSignOutButton").click();
+    await page.waitForURL(/signin=1/);
+    expect(await page.evaluate(() => localStorage.getItem("valid.privacy.pollsOffUserIds"))).toBeNull();
+});
+
+test("Polls are off removes only Play's own aura flight", async ({ page }) => {
+    await signIn(page, "&pollsoff=1");
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    // Another surface's reward (Ask Me answers use the same class) mid-flight.
+    await page.evaluate(() => {
+        const other = document.createElement("span");
+        other.className = "aura-flight";
+        other.id = "otherFlight";
+        document.body.append(other);
+    });
+    await page.locator("#playCard [data-choice]").first().click();
+    await expect(page.getByRole("region", { name: "Polls are off" })).toBeVisible();
+    await expect(page.locator('.aura-flight[data-aura-source="play"]')).toHaveCount(0);
+    await expect(page.locator("#otherFlight")).toHaveCount(1);
+});
+
+test("a Privacy confirmation closes on an in-place sign-out and sends nothing", async ({ page }) => {
+    await signIn(page, "&tab=profile");
+    await page.locator("#privacyButton").click();
+    const screen = page.getByRole("dialog", { name: "Privacy", exact: true });
+    await screen.getByRole("switch", { name: /Appear in polls/ }).click();
+    const confirm = page.getByRole("dialog", { name: "Turn polls off?" });
+    await expect(confirm).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:session-expired")));
+    await expect(confirm).toHaveCount(0);
+    await expect(screen).toHaveCount(0);
+    expect((await calls(page)).filter((call) => call.kind === "setPollParticipation")).toEqual([]);
+});

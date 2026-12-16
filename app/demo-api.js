@@ -140,6 +140,9 @@ export class DemoAPI {
                 timestamp: ago(8),
                 question_id: 101,
                 question_text: "Who always knows how to make people laugh?",
+                // An anonymous question not revealed: the server sends no sender id, so there is no block.
+                question_submitted_by_user_id: null,
+                question_is_anonymous: true,
                 image_url: "../assets/app/pencil-clipboard.webp",
                 question_answer_id: 9001,
                 voted_for_name: "Jules",
@@ -163,9 +166,13 @@ export class DemoAPI {
                 timestamp: ago(95),
                 question_id: 102,
                 question_text: "Who would make the best podcast host?",
-                // A classmate's anonymous question: the server sends its sender's id, and iOS offers "Block the sender".
+                // A classmate's anonymous question this viewer revealed with God Mode: the one anonymous
+                // state where the server sends the sender's id (app/api/common.py
+                // resolve_question_submitter_identity), and iOS offers "Block the sender".
                 question_submitted_by_user_id: "classmate-3",
+                question_submitted_by_display_name: "Ava Patel",
                 question_is_anonymous: true,
+                question_submitter_revealed: true,
                 image_url: "../assets/app/lock.webp",
                 question_answer_id: 9002,
                 voted_for_name: "Jules",

@@ -48,8 +48,9 @@ export function confirmBlockHiddenSender() {
 }
 
 /** "Unblock {first}?" (or the anonymous poll sender's); Unblock is not red. */
-export function confirmUnblock({ firstName, anonymousSender = false } = {}) {
+export function confirmUnblock({ firstName, anonymousSender = false, className = "" } = {}) {
     return confirmSheet({
+        className,
         title: anonymousSender ? PERSON_SAFETY_COPY.unblockSenderTitle : PERSON_SAFETY_COPY.unblockTitle(firstName),
         message: anonymousSender ? PERSON_SAFETY_COPY.unblockSenderMessage : PERSON_SAFETY_COPY.unblockMessage,
         confirmLabel: PERSON_SAFETY_COPY.unblock,
