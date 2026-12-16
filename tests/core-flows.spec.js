@@ -633,10 +633,10 @@ test("non-subscribers can reach God Mode from a received vote", async ({ page })
     const pitch = page.getByRole("dialog", { name: "God Mode", exact: true });
     await expect(pitch.getByText("See who likes you with")).toBeVisible();
     await expect(pitch.getByText("2 Reveals / Week")).toBeVisible();
-    await expect(pitch.getByRole("button", { name: /Earn God Mode/ })).toBeVisible();
+    await expect(pitch.getByRole("button", { name: /Invite friends to earn God Mode/ })).toBeVisible();
     await expect(pitch.getByRole("button", { name: /Start God Mode/ })).toBeVisible();
     await expect(page.locator("#feedDetailDialog")).toBeVisible();
-    await pitch.getByRole("button", { name: /Earn God Mode/ }).click();
+    await pitch.getByRole("button", { name: /Invite friends to earn God Mode/ }).click();
     await expect(pitch).toBeHidden();
     // GodModeEarnView: choose invites or the Creator program first.
     const earn = page.getByRole("dialog", { name: "Earn God Mode" });
