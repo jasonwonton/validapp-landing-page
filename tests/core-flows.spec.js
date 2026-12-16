@@ -1017,3 +1017,23 @@ test("settings hides account deletion and policy shortcuts", async ({ page }) =>
     await expect(page.getByText("Privacy policy", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Safety & support", { exact: true })).toHaveCount(0);
 });
+
+test("a Chats route that fails to load shows a retry state and recovers on reconnect", async ({ page, context }) => {
+    let blocked = true;
+    await context.route("**/app/routes/chats.js*", (route) => (blocked ? route.abort("internetdisconnected") : route.continue()));
+    await signInToDemo(page);
+    await page.getByRole("button", { name: "Chats", exact: true }).click();
+    const retry = page.locator("#chatsRoot [data-route-retry-card]");
+    await expect(retry).toContainText("Couldn't load chats");
+    await expect(page.getByRole("button", { name: /Noah Williams/ })).toHaveCount(0);
+
+    // Try again while still failing keeps the retry state.
+    await retry.getByRole("button", { name: "Try again" }).click();
+    await expect(page.locator("#chatsRoot [data-route-retry-card]")).toBeVisible();
+
+    // Reconnecting retries the import without another tap.
+    blocked = false;
+    await page.evaluate(() => dispatchEvent(new Event("online")));
+    await expect(page.getByRole("button", { name: /Noah Williams/ })).toBeVisible();
+    await expect(page.locator("#chatsRoot [data-route-retry-card]")).toHaveCount(0);
+});

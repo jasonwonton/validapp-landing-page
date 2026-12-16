@@ -4630,6 +4630,9 @@ function prepareFeedView() {
                 openStoryCamera: () => openCamera({ startsWithStory: true }),
             });
             return feedView;
+        }).catch((error) => {
+            feedViewPromise = null;
+            throw error;
         });
     }
     return feedViewPromise;
@@ -4666,7 +4669,10 @@ function prepareCommentsView() {
         commentsViewPromise = import("./comments/index.js").then(({ createCommentsView }) => createCommentsView({
             root: $("#commentsRoot"), api, getUser: () => api.user, getProfile: () => state.profile || api.user,
             escapeHTML, avatarMarkup, relativeTime: shortRelativeTime, openDetailScreen, closeDetailScreen, showToast,
-        }));
+        })).catch((error) => {
+            commentsViewPromise = null;
+            throw error;
+        });
     }
     return commentsViewPromise;
 }
@@ -5035,6 +5041,9 @@ function shareCards() {
     shareCardsPromise ||= import("./share-cards.js").then((module) => {
         module.configureShareCards({ api, state, displayName, formatVoterDemographicsStatement });
         return module;
+    }).catch((error) => {
+        shareCardsPromise = null;
+        throw error;
     });
     return shareCardsPromise;
 }
@@ -8911,6 +8920,9 @@ async function openCamera({ startsWithStory = false } = {}) {
     });
 }
 
+// Tabs whose route code failed to load; the next visit or reconnect retries.
+const failedPanelRoutes = new Set();
+
 function activatePanelRoute(panel) {
     const context = { isCurrent: () => state.activePanel === panel };
     if (panel === "feed") Object.assign(context, {
@@ -8923,13 +8935,36 @@ function activatePanelRoute(panel) {
     if (panel === "play") context.load = loadPlay;
     if (panel === "chats") Object.assign(context, chatsRouteContext());
     if (panel === "profile") context.load = loadProfilePanel;
-    return activateRoute(panel, context).catch(() => {
+    return activateRoute(panel, context).then(() => {
+        failedPanelRoutes.delete(panel);
+        $(`#${panel}Panel [data-route-retry-card]`)?.remove();
+    }, () => {
         if (!context.isCurrent()) return;
+        failedPanelRoutes.add(panel);
+        // Chats is drawn only by its route; the other tabs still render from app.js.
+        if (panel === "chats") return showRouteRetryCard(panel);
         if (panel === "feed") return context.refreshGate().then(() => {
             if (!context.isLocked() && !context.hasItems()) return context.load(true);
         });
         return context.load();
     });
+}
+
+function showRouteRetryCard(panel) {
+    const root = panel === "chats" ? $("#chatsRoot") : $(`#${panel}Panel`);
+    if (!root || root.querySelector("[data-route-retry-card]")) return;
+    root.insertAdjacentHTML("afterbegin", `<div class="empty-card" data-route-retry-card role="status"><strong>Couldn't load chats</strong><p>Please try again.</p><button class="secondary-button" type="button" data-route-retry="${escapeHTML(panel)}">Try again</button></div>`);
+    root.querySelector("[data-route-retry]").addEventListener("click", () => {
+        root.querySelector("[data-route-retry-card]")?.remove();
+        void activatePanelRoute(panel);
+    });
+}
+
+function retryFailedPanelRoute() {
+    if (failedPanelRoutes.has(state.activePanel) && api.user?.id) {
+        $(`#${state.activePanel}Panel [data-route-retry-card]`)?.remove();
+        void activatePanelRoute(state.activePanel);
+    }
 }
 
 async function refreshActivePanel() {
@@ -10614,6 +10649,7 @@ function bindEvents() {
     addEventListener("popstate", handleAppPopState);
     addEventListener("offline", updateNetworkStatus);
     addEventListener("online", updateNetworkStatus);
+    addEventListener("online", retryFailedPanelRoute);
     addEventListener("online", retryPendingPlaySkips);
     addEventListener("online", () => { if (sessionRestorePending) void restoreOrStartAuthFlow(); });
     $("#retrySessionButton").addEventListener("click", restoreOrStartAuthFlow);
