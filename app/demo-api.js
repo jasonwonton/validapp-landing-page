@@ -1196,8 +1196,26 @@ export class DemoAPI {
         };
     }
 
-    async createGodModeCheckout() {
-        return { id: "cs_demo", url: "https://checkout.stripe.com/demo" };
+    async createGodModeCheckout(_userId, plan = null) {
+        return { id: "cs_demo", url: "https://checkout.stripe.com/demo", plan };
+    }
+
+    async getGodModeBilling() {
+        // ?plans=0 shows the paywall without the yearly option (today's web paywall).
+        const yearly = new URLSearchParams(window.location.search).get("plans") !== "0";
+        const weekly = { plan: "weekly", price_label: "$9.99/week", price_cents: 999, price_interval: "week" };
+        return {
+            subscribed: this.demoGodMode,
+            provider: this.demoGodMode ? "stripe" : "none",
+            web_checkout: {
+                available: !this.demoGodMode,
+                reason: this.demoGodMode ? "subscribed" : null,
+                price_label: weekly.price_label,
+                price_cents: weekly.price_cents,
+                price_interval: weekly.price_interval,
+                ...(yearly ? { plans: [{ plan: "yearly", price_label: "$79.99/year", price_cents: 7999, price_interval: "year" }, weekly] } : {}),
+            },
+        };
     }
 
     async confirmGodModeCheckout() {
