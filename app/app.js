@@ -4523,8 +4523,10 @@ function preloadNotificationSoftPrompt() {
     if (notificationSoftPrompt !== null) return Promise.resolve(notificationSoftPrompt);
     notificationSoftPromptLoad ||= import("./notification-soft-prompt.js")
         .then((module) => { notificationSoftPrompt = typeof module?.askForNotifications === "function" ? module : false; })
-        .catch(() => { notificationSoftPrompt = false; })
-        .then(() => notificationSoftPrompt);
+        // A failed import is forgotten: this ask goes straight to the browser,
+        // and the next one fetches the module again.
+        .catch(() => { notificationSoftPromptLoad = null; })
+        .then(() => notificationSoftPrompt || false);
     return notificationSoftPromptLoad;
 }
 

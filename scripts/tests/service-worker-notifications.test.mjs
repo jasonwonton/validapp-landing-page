@@ -226,8 +226,13 @@ test("no system notification for the chat the user is looking at", async () => {
     await worker.push({ title: "Noah", body: "yo", type: "chat_message", url: "/app/?tab=chats&chat=c2", tag: "valid-chat-c2", data: { chat_id: "c2" } });
     assert.equal(worker.shown.length, 0);
     assert.equal(page.messages.at(-1).type, "VALID_PUSH_FOREGROUND");
-    // The same chat once the app is in the background notifies.
+    // The page says it left the chat (visible: false) while Valid stays in
+    // front: the same chat is no longer treated as open; it gets the banner.
     await worker.message({ type: "VALID_ACTIVE_CHAT", chatId: "c1", visible: false }, "a");
+    await worker.push({ title: "Weekend Crew", body: "left", type: "chat_message", url: "/app/?tab=chats&chat=c1", data: { chat_id: "c1" } });
+    assert.equal(worker.shown.length, 0);
+    assert.equal(page.messages.at(-1).type, "VALID_PUSH_FOREGROUND");
+    // The same chat once the app is in the background notifies.
     Object.assign(page, { focused: false, visibilityState: "hidden" });
     await worker.push({ title: "Weekend Crew", body: "again", type: "chat_message", url: "/app/?tab=chats&chat=c1", data: { chat_id: "c1" } });
     assert.equal(worker.shown.length, 1);

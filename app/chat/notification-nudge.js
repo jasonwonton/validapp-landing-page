@@ -8,7 +8,6 @@
 // The web has no Settings deep link, so a blocked browser gets "How to turn
 // on" steps instead of iOS's "Open Settings", and its "Not now" lasts a week.
 import { uiIcon } from "../ui-icons.js";
-import { setRuntimeStyles } from "../runtime-style.js";
 
 export const NUDGE_SNOOZE_MS = 24 * 60 * 60 * 1000;
 export const BLOCKED_NUDGE_SNOOZE_MS = 7 * NUDGE_SNOOZE_MS;
@@ -208,15 +207,6 @@ export function createNotificationNudge({ notifications, getUserId, slots, showT
         if (!slot || slot.dataset.nudgeBound) return;
         slot.dataset.nudgeBound = "1";
         slot.hidden = true;
-        // The room's "Latest" button floats a fixed distance above the
-        // composer; lift it over the card (whose height depends on the width).
-        if (placement === "conversation" && typeof ResizeObserver === "function") {
-            const screen = slot.parentElement;
-            new ResizeObserver(() => {
-                // Through the runtime stylesheet: the strict CSP allows no style attributes.
-                if (screen) setRuntimeStyles(screen, { "--chat-nudge-height": `${slot.hidden ? 0 : slot.offsetHeight}px` });
-            }).observe(slot);
-        }
         // Not delegated through a listener that awaits: enable() must run in the tap.
         slot.addEventListener("click", (event) => {
             if (event.target.closest("[data-nudge-primary]")) accept(placement);
