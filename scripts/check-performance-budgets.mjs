@@ -92,11 +92,13 @@ for (const entry of shellEntries) {
 // sign-up (~67 KB, mostly app.js and chat/index.js). Precache only.
 // 915 KB (web-v118): the Camera tab, Send to and the capture queue (~13 KB);
 // precached so a capture can still be queued offline. Precache only.
-// 920 KB (web/parity-20261216): the integration branch was already at ~916 KB
-// (the recap entry, the yearly paywall, invite reports: ~2.7 KB, mostly
-// app.js); the reliability fixes add ~2 KB (comment deep links paging the
-// thread, route retry, update checks on resume, busy-profile retry). Precache only.
-assert.ok(shellTransferEstimate <= 920_000, `Estimated app-shell transfer exceeds 920 KB (${shellTransferEstimate} bytes)`);
+// 930 KB (web/parity-20261216): the integration branch was already at
+// 925,365 bytes (the recap entry, the yearly paywall, invite reports and the
+// safety screens: block, report categories, privacy, locked states; ~12 KB,
+// mostly app.js); the reliability fixes add ~2 KB (comment deep links paging
+// the thread, route retry, update checks on resume, busy-profile retry).
+// Precache only. The integrator should re-check this after the release build.
+assert.ok(shellTransferEstimate <= 930_000, `Estimated app-shell transfer exceeds 930 KB (${shellTransferEstimate} bytes)`);
 
 console.log(JSON.stringify({
     fontBytes,
