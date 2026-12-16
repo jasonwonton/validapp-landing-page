@@ -36,6 +36,8 @@
 
 /* GettingStartedView */
 .signup-age-step .signup-terms { order: 0; }
+/* "How old are you?" stays on one line, so Log in is never pushed off a small phone. */
+.signup-age-picker > strong.is-question { font-size: clamp(1.9rem, 8.6vw, 3rem); white-space: nowrap; }
 .signup-step-logo { width: 150px; height: auto; justify-self: center; }
 .signup-entry-step:has(> .signup-step-logo) { padding-top: clamp(40px, 9vh, 96px); }
 .signup-entry-step > .signup-step-logo { margin-bottom: 4px; }

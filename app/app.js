@@ -3506,10 +3506,10 @@ async function finishSignIn() {
     void runPostAuthSheets({ reason: "signin" });
 }
 
+// January 1 of (this year − age), as iOS sends it; "55+" is 55 (app/signup/model.js).
+// The grade step loads app/signup/, so it is always here by account creation.
 function dateOfBirthFromAge(value) {
-    const age = Number(value);
-    if (!Number.isInteger(age) || age < SIGNUP_MIN_AGE || age > SIGNUP_MAX_AGE) return null;
-    return `${new Date().getFullYear() - age}-01-01T00:00:00Z`;
+    return signupParity ? signupParity.dateOfBirth(value) : null;
 }
 
 function signupPhoneDigits(value) {
@@ -3535,39 +3535,59 @@ const signupGradeCatalog = [
     { name: "Senior", gradeNumber: 12 },
 ];
 
-// AgeWheelPicker.ages: 13...35.
+// AgeWheelPicker.ages: 0 ("Select your age"), 13...55 ("55+").
 const SIGNUP_MIN_AGE = 13;
-const SIGNUP_MAX_AGE = 35;
+const SIGNUP_MAX_AGE = 55;
 // OnboardingFlowView order.
 const SIGNUP_STEP = Object.freeze({
     age: 0, contacts: 1, school: 2, grade: 3, phone: 4, code: 5, firstName: 6,
     lastName: 7, username: 8, gender: 9, photo: 10, passkey: 11, welcome: 12,
 });
 
+// GettingStartedView: "How old are you?" until a row is picked, then its
+// label; Get Started stays off on "Select your age" (0).
 function selectSignupAge(value, { scroll = true, smooth = false } = {}) {
-    const age = Math.max(SIGNUP_MIN_AGE, Math.min(SIGNUP_MAX_AGE, Number(value) || SIGNUP_MIN_AGE));
+    const rows = $$('[data-signup-age]');
+    const wanted = Number(value) || 0;
+    let index = rows.findIndex((option) => Number(option.dataset.signupAge) === wanted);
+    if (index < 0) index = wanted > SIGNUP_MAX_AGE ? rows.length - 1 : 0;
+    const age = Number(rows[index].dataset.signupAge);
     $("#signupAge").value = String(age);
-    $("#signupAgeValue").textContent = String(age);
-    $$('[data-signup-age]').forEach((option) => {
-        const selected = Number(option.dataset.signupAge) === age;
-        option.setAttribute("aria-selected", String(selected));
-    });
+    $("#signupAgeValue").textContent = age ? rows[index].textContent : "How old are you?";
+    $("#signupAgeValue").classList.toggle("is-question", !age);
+    rows.forEach((option, rowIndex) => option.setAttribute("aria-selected", String(rowIndex === index)));
+    $('[data-signup-step="0"] [data-signup-next]').disabled = age === 0;
     if (scroll) {
-        $("#signupAgeWheel").scrollTo({ top: (age - 13) * 40, behavior: smooth ? "smooth" : "auto" });
+        $("#signupAgeWheel").scrollTo({ top: index * 40, behavior: smooth ? "smooth" : "auto" });
     }
+}
+
+// Sign-up at parity with iOS (app/signup/): the grade step's school-kind
+// check, graduation years for a college and the optional major. Loaded on
+// demand once a school is picked; until then nothing of it runs.
+let signupParity = null;
+let signupParityPromise = null;
+function loadSignupParity() {
+    signupParityPromise ||= import("./signup/index.js").then(({ loadSignupParity: load }) => load({
+        getAPI: () => api,
+        demoMode,
+        getSchool: () => state.signupSelectedSchool,
+        getGrade: () => $("#signupGrade").value,
+        setGrade: selectSignupGrade,
+        isGradeStepShowing: () => state.signupStep === SIGNUP_STEP.grade,
+        goToSchool: () => setSignupStep(SIGNUP_STEP.school),
+        finishGradeStep: () => setSignupStep(SIGNUP_STEP.phone),
+        setStatus: (text) => { $("#signupStatus").textContent = text; },
+    })).then((module) => (signupParity = module), (error) => {
+        signupParityPromise = null;
+        throw error;
+    });
+    return signupParityPromise;
 }
 
 function signupGraduationYear(gradeNumber, date = new Date()) {
     const academicYearEnd = date.getFullYear() + (date.getMonth() >= 6 ? 1 : 0);
     return academicYearEnd + (12 - gradeNumber);
-}
-
-function availableSignupGrades() {
-    const school = state.signupSelectedSchool;
-    const minGrade = Number.isFinite(Number(school?.min_grade)) ? Number(school.min_grade) : 6;
-    const maxGrade = Number.isFinite(Number(school?.max_grade)) ? Number(school.max_grade) : 12;
-    const available = signupGradeCatalog.filter(({ gradeNumber }) => gradeNumber >= minGrade && gradeNumber <= maxGrade);
-    return available.length ? available : signupGradeCatalog;
 }
 
 function selectSignupGrade(value) {
@@ -3581,16 +3601,15 @@ function selectSignupGrade(value) {
     $("#signupStatus").textContent = "";
 }
 
+// GradeSelectionView: drawn by app/signup/ from the school's kind (it never
+// guesses); a picked school starts that lookup before the step shows.
 function renderSignupGradeOptions() {
-    const grades = availableSignupGrades();
-    const currentGrade = $("#signupGrade").value;
-    const currentGradeAvailable = grades.some(({ name }) => name === currentGrade);
-    $("#signupGradeOptions").innerHTML = grades.map(({ name, gradeNumber }) => {
-        const selected = currentGradeAvailable && name === currentGrade;
-        return `<button class="signup-grade-option ${selected ? "selected" : ""}" type="button" role="radio" aria-checked="${selected}" data-signup-grade="${escapeHTML(name)}"><span><strong>${escapeHTML(name)}</strong><small>C/O ${signupGraduationYear(gradeNumber)}</small></span></button>`;
-    }).join("");
-    if (!currentGradeAvailable) $("#signupGrade").value = "";
-    $("#signupGradeContinue").disabled = !currentGradeAvailable;
+    if (signupParity) return void signupParity.renderGrade();
+    if (!state.signupSelectedSchool) return;
+    $("#signupGradeContinue").disabled = true;
+    void loadSignupParity().then((module) => module.renderGrade()).catch(() => {
+        if (state.signupStep === SIGNUP_STEP.grade) $("#signupStatus").textContent = "Couldn't check your school";
+    });
 }
 
 function selectSignupGender(value) {
@@ -3643,7 +3662,8 @@ function openSignupDialog() {
     $("#signupUsernameStatus").replaceChildren();
     $("#signupPasskeyExplainer").classList.remove("hidden");
     $("#signupPasskeyDone").classList.add("hidden");
-    selectSignupAge($("#signupAge").value || SIGNUP_MIN_AGE, { scroll: false });
+    selectSignupAge($("#signupAge").value || 0, { scroll: false });
+    signupParity?.reset();
     renderSignupGradeOptions();
     setSignupStep(SIGNUP_STEP.age);
     $("#signupDialog").showModal();
@@ -4114,6 +4134,7 @@ function setSignupStep(index) {
 }
 
 function signupStepBack() {
+    if (state.signupStep === SIGNUP_STEP.grade && signupParity?.backFromMajor()) return;
     let previous = state.signupStep - 1;
     // A verified number skips its code step on the way back.
     if (previous === SIGNUP_STEP.code && (state.signupPhoneVerified || demoMode)) previous = SIGNUP_STEP.phone;
@@ -4245,6 +4266,8 @@ async function advanceSignup(button) {
         $("#signupStatus").textContent = "Choose your grade before continuing.";
         return;
     }
+    // A college goes on to the optional major; an unknown kind goes nowhere.
+    if (stepIndex === SIGNUP_STEP.grade && (!signupParity || signupParity.interceptGradeContinue())) return;
     if (stepIndex === SIGNUP_STEP.phone) {
         const phoneNumber = signupPhoneDigits($("#signupPhone").value);
         if (phoneNumber.length !== 10) {
@@ -4391,7 +4414,7 @@ async function createAccount(event) {
     const button = $("#signupCreatePasskey");
     const dateOfBirth = dateOfBirthFromAge($("#signupAge").value);
     if (!dateOfBirth) {
-        $("#signupStatus").textContent = `Choose an age between ${SIGNUP_MIN_AGE} and ${SIGNUP_MAX_AGE}.`;
+        $("#signupStatus").textContent = "Choose your age and complete parent approval if required.";
         return;
     }
     const username = $("#signupUsername").value.trim().toLowerCase();
@@ -4405,6 +4428,12 @@ async function createAccount(event) {
     if (!school?.id) {
         setSignupStep(SIGNUP_STEP.school);
         $("#signupStatus").textContent = "Choose your school before continuing.";
+        return;
+    }
+    const gradeProblem = signupParity?.gradeProblem();
+    if (gradeProblem) {
+        setSignupStep(SIGNUP_STEP.grade);
+        $("#signupStatus").textContent = gradeProblem;
         return;
     }
     const profilePicture = state.signupPhotoFile;
@@ -4422,6 +4451,7 @@ async function createAccount(event) {
             grade: $("#signupGrade").value,
             username,
             profile_picture_filename: null,
+            ...signupParity?.profileExtras(),
         };
         let login;
         if (demoMode) {
@@ -4466,6 +4496,12 @@ async function createAccount(event) {
             $("#signupStatus").textContent = "Your phone verification expired. Request a new code to finish signup. Your other details are still here.";
             return;
         }
+        const gradeRefusal = signupParity?.gradeRefusal(error);
+        if (gradeRefusal) {
+            setSignupStep(SIGNUP_STEP.grade);
+            $("#signupStatus").textContent = gradeRefusal;
+            return;
+        }
         showAuthBrowserHelp(error, true);
         state.signupCompletionUncertain = error.code === 'signup_result_unknown';
         $('#signupRecoverAccount').classList.toggle('hidden', !state.signupCompletionUncertain);
@@ -4501,7 +4537,8 @@ async function finishSignupOnboarding(button) {
 
 function resetSignupForm() {
     $("#signupForm").reset();
-    selectSignupAge(SIGNUP_MIN_AGE, { scroll: false });
+    selectSignupAge(0, { scroll: false });
+    signupParity?.reset();
     selectSignupGrade("");
     selectSignupGender("");
     state.signupPhoneVerified = false;
@@ -7419,7 +7456,19 @@ function availableProfileGrades() {
 }
 
 function profileGradeIsValid() {
-    return availableProfileGrades().some(({ name }) => name === state.profileDraft?.grade);
+    const grade = state.profileDraft?.grade;
+    const original = profileOriginalInformation();
+    // The grade the account already has stays valid at its own school: a
+    // college's "Class of 2029 (C/O 2029)", or "Junior (C/O 2028)" as iOS and
+    // web sign-up store it, neither of which is a bare label below.
+    if (grade && grade === original.grade && String(state.profileDraft?.school_id ?? "") === String(original.school_id ?? "")) return true;
+    return availableProfileGrades().some(({ name }) => name === profileGradeLabel(grade));
+}
+
+// "Junior" from either shape an account may hold: the bare label (web
+// sign-ups before 2026-12-16) or "Junior (C/O 2028)" (iOS, and web since).
+function profileGradeLabel(grade) {
+    return String(grade || "").split(" (C/O ")[0].trim();
 }
 
 function profileChangeFlags() {
@@ -7685,7 +7734,12 @@ function renderProfileGradeOptions() {
     $("#profileGradeHint").textContent = state.profileDraft?.school_name
         ? `Grades available at ${state.profileDraft.school_name}`
         : "Choose a school first.";
-    $("#profileGradeOptions").innerHTML = grades.map(({ name, gradeNumber }) => `<button class="signup-grade-option ${selected === name ? "selected" : ""}" type="button" role="radio" aria-checked="${selected === name}" data-profile-grade="${escapeHTML(name)}"><span><strong>${escapeHTML(name)}</strong><small>C/O ${signupGraduationYear(gradeNumber)}</small></span></button>`).join("");
+    // InformationEditSheet submits "Junior (C/O 2028)", as sign-up does.
+    $("#profileGradeOptions").innerHTML = grades.map(({ name, gradeNumber }) => {
+        const value = `${name} (C/O ${signupGraduationYear(gradeNumber)})`;
+        const isSelected = profileGradeLabel(selected) === name;
+        return `<button class="signup-grade-option ${isSelected ? "selected" : ""}" type="button" role="radio" aria-checked="${isSelected}" data-profile-grade="${escapeHTML(isSelected ? selected : value)}"><span><strong>${escapeHTML(name)}</strong><small>C/O ${signupGraduationYear(gradeNumber)}</small></span></button>`;
+    }).join("");
     $("#profileGrade").value = selected;
     $("#profileGradeStatus").textContent = profileGradeIsValid() ? "" : "Choose a grade available at this school.";
     $('[data-profile-done="grade"]').disabled = !profileGradeIsValid();
@@ -10221,8 +10275,9 @@ function bindEvents() {
                 signupAgeScrollFrame = null;
                 return;
             }
-            const age = SIGNUP_MIN_AGE + Math.round(wheel.scrollTop / 40);
-            selectSignupAge(age, { scroll: false });
+            const rows = $$('[data-signup-age]');
+            const row = rows[Math.max(0, Math.min(rows.length - 1, Math.round(wheel.scrollTop / 40)))];
+            selectSignupAge(row.dataset.signupAge, { scroll: false });
             signupAgeScrollFrame = null;
         });
     }, { passive: true });
@@ -10230,7 +10285,9 @@ function bindEvents() {
         if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
         event.preventDefault();
         const direction = event.key === 'ArrowDown' ? 1 : -1;
-        selectSignupAge(Number($("#signupAge").value) + direction);
+        const rows = $$('[data-signup-age]');
+        const index = rows.findIndex((option) => option.getAttribute("aria-selected") === "true");
+        selectSignupAge(rows[Math.max(0, Math.min(rows.length - 1, index + direction))].dataset.signupAge);
     });
     $("#signupDialog").addEventListener("cancel", (event) => {
         // The age screen is the signed-out root: Escape never closes it.
