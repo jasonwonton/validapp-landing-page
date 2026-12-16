@@ -521,7 +521,8 @@ function mountUIRoot(root) {
 }
 
 function initializeParkedUI() {
-    document.querySelectorAll("#anonymousAnswerDetailDialog").forEach(parkUIRoot);
+    // Detail screens mount on first open (openDetailScreen, renderFeedDetail).
+    document.querySelectorAll("#anonymousAnswerDetailDialog, #feedDetailDialog").forEach(parkUIRoot);
     document.querySelectorAll("dialog:not(#deleteAccountDialog):not(#signInDialog)").forEach((dialog) => {
         dialog.addEventListener("close", () => requestAnimationFrame(() => {
             if (!dialog.open) parkUIRoot(dialog);
@@ -5110,6 +5111,8 @@ async function revealQuestionSubmitter(button) {
 function renderFeedDetail() {
     const item = selectedFeedItem();
     if (!item) return;
+    // Parked at startup: its rows are queried through the screen's own id below.
+    mountUIRoot(document.querySelector("#feedDetailDialog"));
     const selectedName = item.selected_contact_name
         || item.voted_for_name
         || item.contact_name
