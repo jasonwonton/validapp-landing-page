@@ -133,6 +133,9 @@ const state = {
     pendingAuraPurchase: null,
     targetedBoostClassmates: null,
     stripeCheckoutSessionId: null,
+    // The server's web plans when it sells a yearly ({ yearly, weekly }), else null.
+    godModeWebPlans: null,
+    godModePlan: "yearly",
     stripeCheckoutPollTimer: null,
     stripeCheckoutPollInFlight: false,
     godModeCancellation: null,
@@ -1074,14 +1077,90 @@ function renderGodModePitch() {
             <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image rocket" src="../assets/app/rocket.webp" alt=""><h3>Get boosted</h3><p>Get boosted to the top of your classmates' polls to see what they think of you.</p></article>
         </div>
         <div class="god-mode-page-dots" aria-hidden="true"><span class="active"></span><span></span><span></span><span></span></div>
-        <div class="god-mode-pitch-actions">
+        <div class="god-mode-pitch-actions">${godModePitchActionsHTML(weeklyPrice)}</div>`;
+    $(".god-mode-benefit-carousel")?.addEventListener("scroll", syncGodModeCarouselDots, { passive: true });
+}
+
+// { yearly, weekly } when the server sells both on the web, else null (today's paywall).
+function godModeWebPlansFrom(billing) {
+    const checkout = billing?.web_checkout;
+    if (!checkout?.available || !Array.isArray(checkout.plans)) return null;
+    const find = (name, interval) => checkout.plans.find((plan) => plan?.plan === name
+        && plan.price_interval === interval
+        && Number.isInteger(plan.price_cents) && plan.price_cents > 0);
+    const yearly = find("yearly", "year");
+    const weekly = find("weekly", "week");
+    return yearly && weekly ? { yearly, weekly } : null;
+}
+
+function formatCents(cents) {
+    return `$${(cents / 100).toFixed(2)}`;
+}
+
+function godModeYearlySavingsPercent(plans) {
+    const weeklyForAYear = plans.weekly.price_cents * 52;
+    return Math.floor((1 - plans.yearly.price_cents / weeklyForAYear) * 100);
+}
+
+function godModePlanSwitchHTML(plans) {
+    const yearly = state.godModePlan === "yearly";
+    const savings = godModeYearlySavingsPercent(plans);
+    const price = yearly ? plans.yearly.price_cents : plans.weekly.price_cents;
+    const period = yearly ? "year" : "week";
+    const perWeek = yearly ? `<small>${formatCents(Math.round(plans.yearly.price_cents / 52))} per week</small>` : "";
+    return `<div class="god-mode-plan-switch" role="radiogroup" aria-label="God Mode plan">
+            <button type="button" role="radio" aria-checked="${yearly}" class="${yearly ? "active" : ""}" data-god-mode-plan="yearly">Yearly${savings >= 5 ? `<span class="god-mode-plan-save">Save ${savings}%</span>` : ""}</button>
+            <button type="button" role="radio" aria-checked="${!yearly}" class="${yearly ? "" : "active"}" data-god-mode-plan="weekly">Weekly</button>
+        </div>
+        <p class="god-mode-plan-price"><strong>${formatCents(price)} / ${period}</strong>${perWeek}</p>`;
+}
+
+function godModeDisclosureHTML(plans) {
+    const yearly = state.godModePlan === "yearly";
+    const price = formatCents(yearly ? plans.yearly.price_cents : plans.weekly.price_cents);
+    const period = yearly ? "year" : "week";
+    return `<p class="god-mode-disclosure">${price} a ${period}. Renews automatically every ${period} until you cancel. Cancel anytime in Profile › Profile information.</p>`;
+}
+
+function godModePitchActionsHTML(weeklyPrice) {
+    const plans = state.godModeWebPlans;
+    const checkoutButton = plans
+        ? `<button class="god-mode-checkout-button" type="button" data-start-god-mode><span><strong>Start God Mode</strong></span></button>`
+        : `<button class="god-mode-checkout-button" type="button" data-start-god-mode><span><strong>Start God Mode</strong><small>$${weeklyPrice.toFixed(2)} per week</small></span></button>`;
+    return `
             <button class="god-mode-earn-button" type="button" data-earn-god-mode><strong>Earn God Mode</strong><small id="godModeInviteProgress">${escapeHTML(godModeInviteProgressLabel())}</small></button>
-            <button class="god-mode-checkout-button" type="button" data-start-god-mode><span><strong>Start God Mode</strong><small>$${weeklyPrice.toFixed(2)} per week</small></span></button>
+            ${plans ? godModePlanSwitchHTML(plans) : ""}${checkoutButton}${plans ? godModeDisclosureHTML(plans) : ""}
             <button class="god-mode-maybe-button" type="button" data-close-dialog>Maybe later</button>
             <p id="godModeCheckoutStatus" class="status-message" role="status"></p>
             <p class="god-mode-legal"><a href="/terms.html">Terms</a><span>·</span><a href="/privacy-policy.html">Privacy Policy</a></p>
-        </div>`;
-    $(".god-mode-benefit-carousel")?.addEventListener("scroll", syncGodModeCarouselDots, { passive: true });
+        `;
+}
+
+function renderGodModePitchActions() {
+    const actions = $("#godModePitchBody .god-mode-pitch-actions");
+    if (!actions) return;
+    const status = $("#godModeCheckoutStatus")?.textContent || "";
+    actions.innerHTML = godModePitchActionsHTML(Math.max(0, Number(state.config?.god_mode_price || 6.99)));
+    $("#godModeCheckoutStatus").textContent = status;
+}
+
+function selectGodModePlan(plan) {
+    if (!state.godModeWebPlans || (plan !== "yearly" && plan !== "weekly") || plan === state.godModePlan) return;
+    state.godModePlan = plan;
+    renderGodModePitchActions();
+    $(`[data-god-mode-plan="${plan}"]`)?.focus();
+}
+
+async function refreshGodModeWebPlans() {
+    if (!api.user?.id || typeof api.getGodModeBilling !== "function") return;
+    try {
+        const plans = godModeWebPlansFrom(await api.getGodModeBilling(api.user.id));
+        const changed = Boolean(plans) !== Boolean(state.godModeWebPlans);
+        state.godModeWebPlans = plans;
+        if (changed && $("#godModePitchDialog").open) renderGodModePitchActions();
+    } catch {
+        // Unknown: keep the last answer (none at first, so today's paywall).
+    }
 }
 
 function openGodModePitch() {
@@ -1090,9 +1169,12 @@ function openGodModePitch() {
         showToast("God Mode is already active");
         return;
     }
+    // Yearly is pre-selected each time the paywall opens.
+    state.godModePlan = "yearly";
     renderGodModePitch();
     const dialog = $("#godModePitchDialog");
     if (!dialog.open) dialog.showModal();
+    refreshGodModeWebPlans();
     api.getInviteStatus(api.user.id).then((inviteStatus) => {
         state.inviteStatus = inviteStatus;
         const progress = $("#godModeInviteProgress");
@@ -1150,7 +1232,8 @@ async function startGodModeCheckout(button) {
             showToast("God Mode is already active");
             return;
         }
-        const checkout = await api.createGodModeCheckout(api.user.id);
+        const plan = state.godModeWebPlans ? state.godModePlan : null;
+        const checkout = await api.createGodModeCheckout(api.user.id, plan);
         state.stripeCheckoutSessionId = checkout.id;
         if (checkoutWindow) checkoutWindow.location.href = checkout.url;
         else window.location.href = checkout.url;
@@ -1159,6 +1242,13 @@ async function startGodModeCheckout(button) {
         status.textContent = "Finish checkout, then return here. God Mode will unlock automatically.";
     } catch (error) {
         checkoutWindow?.close();
+        if (error.status === 409 && error.message === "plan_unavailable") {
+            // The yearly stopped being offered since the paywall opened.
+            state.godModeWebPlans = null;
+            renderGodModePitchActions();
+            $("#godModeCheckoutStatus").textContent = "Yearly isn't available right now. Try weekly.";
+            return;
+        }
         status.textContent = error.message || "Could not start Stripe checkout.";
     } finally {
         button.disabled = false;
@@ -6701,6 +6791,11 @@ function bindEvents() {
     $("#godModePitchDialog").addEventListener("click", (event) => {
         if (event.target.closest("[data-close-dialog]")) {
             $("#godModePitchDialog").close();
+            return;
+        }
+        const planButton = event.target.closest("[data-god-mode-plan]");
+        if (planButton) {
+            selectGodModePlan(planButton.dataset.godModePlan);
             return;
         }
         const checkoutButton = event.target.closest("[data-start-god-mode]");

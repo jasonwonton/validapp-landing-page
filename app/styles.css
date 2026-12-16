@@ -697,6 +697,16 @@ h3 { font-size: 1.45rem; }
 .god-mode-maybe-button { min-height: 40px; border: 0; background: transparent; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .god-mode-legal { display: flex; justify-content: center; gap: 8px; margin: 0; font-size: .78rem; }
 .god-mode-legal a { color: inherit; }
+/* Yearly | Weekly: shown only when the server sells both on the web. */
+.god-mode-plan-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border: 2px solid var(--ink); border-radius: var(--button-radius-small); background: var(--white); }
+.god-mode-plan-switch button { min-height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: calc(var(--button-radius-small) - 4px); background: transparent; color: var(--ink); cursor: pointer; font-size: 1rem; font-weight: 700; transition: background-color .12s ease, opacity .12s ease; }
+.god-mode-plan-switch button.active { background: var(--peach); color: #000; }
+.god-mode-plan-switch button:active { opacity: var(--button-pressed-opacity); }
+.god-mode-plan-save { padding: 1px 7px; border: 1.5px solid currentColor; border-radius: 999px; font-size: .72rem; font-weight: 700; }
+.god-mode-plan-price { display: grid; justify-items: center; gap: 1px; margin: 2px 0 0; text-align: center; }
+.god-mode-plan-price strong { font-size: 1.35rem; line-height: 1.1; }
+.god-mode-plan-price small { color: var(--muted); font-size: .875rem; }
+.god-mode-disclosure { margin: 0; color: var(--muted); font-size: .78rem; line-height: 1.35; text-align: center; }
 .earn-god-mode-dialog { width: min(520px, calc(var(--visual-viewport-width, 100%) - 24px)); max-height: min(760px, calc(var(--visual-viewport-height, 100dvh) - 34px)); border: 3px solid var(--ink); border-radius: 28px; }
 .earn-god-mode-content { display: grid; gap: 18px; padding: 18px 18px 22px; }
 .earn-god-mode-heading { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: start; }
