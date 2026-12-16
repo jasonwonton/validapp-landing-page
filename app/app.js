@@ -1222,6 +1222,7 @@ async function startGodModeCheckout(button) {
     button.innerHTML = `<span><strong>Opening payment…</strong><small>Apple Pay, Google Pay, or card</small></span>`;
     const status = $("#godModeCheckoutStatus");
     status.textContent = "";
+    let plan = null;
     try {
         const currentUser = await api.getUser(api.user.id).catch(() => api.user);
         api.user = { ...api.user, ...currentUser };
@@ -1232,7 +1233,7 @@ async function startGodModeCheckout(button) {
             showToast("God Mode is already active");
             return;
         }
-        const plan = state.godModeWebPlans ? state.godModePlan : null;
+        plan = state.godModeWebPlans ? state.godModePlan : null;
         const checkout = await api.createGodModeCheckout(api.user.id, plan);
         state.stripeCheckoutSessionId = checkout.id;
         if (checkoutWindow) checkoutWindow.location.href = checkout.url;
@@ -1242,11 +1243,13 @@ async function startGodModeCheckout(button) {
         status.textContent = "Finish checkout, then return here. God Mode will unlock automatically.";
     } catch (error) {
         checkoutWindow?.close();
-        if (error.status === 409 && error.message === "plan_unavailable") {
-            // The yearly stopped being offered since the paywall opened.
+        if (error.status === 409 && plan === "yearly") {
+            // The yearly stopped being offered since the paywall opened: the
+            // server's detail says so ("Yearly isn't available right now. Try
+            // weekly."); a weekly 409 keeps its own message below.
             state.godModeWebPlans = null;
             renderGodModePitchActions();
-            $("#godModeCheckoutStatus").textContent = "Yearly isn't available right now. Try weekly.";
+            $("#godModeCheckoutStatus").textContent = error.message || "Yearly isn't available right now. Try weekly.";
             return;
         }
         status.textContent = error.message || "Could not start Stripe checkout.";
