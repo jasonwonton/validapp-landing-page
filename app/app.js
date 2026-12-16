@@ -4231,7 +4231,8 @@ async function advanceSignup(button) {
         // Keep this transition inside the tap gesture so mobile Safari and
         // Chrome can open the numeric code keyboard without requiring a second tap.
         setSignupStep(demoMode ? SIGNUP_STEP.firstName : SIGNUP_STEP.code);
-        $("#signupCodeHint").textContent = `Sent to ${formatSignupPhone(phoneNumber)}`;
+        // "Sent to" only once the text is really sent (renderSignupCodeSession).
+        $("#signupCodeHint").textContent = "Sending…";
         setButtonLoading(button, true, "Checking...");
         try {
             const result = await api.checkPhoneRegistration(phoneNumber, deviceInstallationId());
