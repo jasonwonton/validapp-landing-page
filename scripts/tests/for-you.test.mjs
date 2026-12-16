@@ -145,7 +145,8 @@ test("video: 480p on cellular or Save-Data, else 720p, never the master", () => 
 test("the switch: /config only, a local flag on local hosts only", () => {
     const loc = (hostname, search = "") => ({ hostname, search });
     const storage = memoryStorage();
-    assert.equal(forYouEnabled({ enable_web_for_you: true }, { location: loc("validapp.lol"), storage }), true);
+    assert.equal(forYouEnabled({ enable_web_for_you: true, for_you_enabled: true }, { location: loc("validapp.lol"), storage }), true);
+    assert.equal(forYouEnabled({ enable_web_for_you: true, for_you_enabled: false }, { location: loc("validapp.lol"), storage }), false);
     assert.equal(forYouEnabled({ enable_web_for_you: false }, { location: loc("validapp.lol", "?foryou=1"), storage }), false);
     assert.equal(forYouEnabled({}, { location: loc("127.0.0.1", "?foryou=1"), storage }), true);
     assert.equal(forYouEnabled({}, { location: loc("127.0.0.1"), storage }), false);

@@ -15,12 +15,13 @@ export function clientVersion(doc = globalThis.document) {
 }
 
 /**
- * Shown only when the signed-in /config says so. On a local development host
+ * Shown only when the signed-in /config says so: `enable_web_for_you` and
+ * `for_you_enabled` (For You itself on for the account; contract draft 2). On a local development host
  * only, `?foryou=1` (or the saved local flag) turns it on before the server
  * flag exists; production never reads the local flag.
  */
 export function forYouEnabled(config, { location: loc = globalThis.location, storage = globalThis.localStorage } = {}) {
-    if (config?.[FLAG] === true) return true;
+    if (config?.[FLAG] === true && config?.for_you_enabled === true) return true;
     if (!loc || !LOCAL_HOSTS.has(loc.hostname)) return false;
     const query = new URLSearchParams(loc.search || "").get("foryou");
     if (query === "0") return false;

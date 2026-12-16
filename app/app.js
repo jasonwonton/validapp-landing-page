@@ -53,7 +53,7 @@ function votesAreIn() {
 // a local-host ?foryou=1 for development). With it off nothing loads.
 let forYouPromise = null;
 function forYouMayShow() {
-    if (state.config?.enable_web_for_you === true) return true;
+    if (state.config?.enable_web_for_you === true && state.config?.for_you_enabled === true) return true;
     return ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && /[?&]foryou=(?!0)/.test(location.search);
 }
 function syncForYou() {
@@ -485,7 +485,7 @@ async function refreshConfig({ force = false } = {}) {
             state.config = { ...before, ...fresh };
             const changed = ["enable_web_comments", "enable_stories", "enable_web_stories", "enable_tbh_requests", "enable_web_media_ingest"]
                 .some((key) => before[key] !== state.config[key]);
-            if (before.enable_web_for_you !== state.config.enable_web_for_you) syncForYou();
+            if (before.enable_web_for_you !== state.config.enable_web_for_you || before.for_you_enabled !== state.config.for_you_enabled) syncForYou();
             if (changed && document.body.classList.contains("authenticated")) {
                 if (state.activePanel === "feed") renderFeed();
                 void feedView?.refreshStories?.();

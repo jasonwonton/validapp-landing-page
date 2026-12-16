@@ -235,7 +235,7 @@ self.addEventListener("message", (event) => {
 // (a `v=` query) need the viewer's x-valid-media-key header, which <video>
 // and <img> can't send. The page hands the key over per origin
 // (VALID_MEDIA_KEY); this worker re-fetches those GETs with it (and the
-// Range header), uncached, and passes the answer through. Keys live in memory
+// Range header) and passes the answer through; nothing here caches it. Keys live in memory
 // and IndexedDB (the worker restarts at any time); signing out clears them.
 const KEYED_MEDIA_ORIGINS = new Set(["https://stories.validappcdn.com"]);
 const mediaKeys = new Map();
@@ -272,7 +272,9 @@ function forYouKeyedMedia(event, url) {
         const headers = new Headers(stored);
         const range = event.request.headers.get("range");
         if (range) headers.set("range", range);
-        return fetch(event.request.url, { mode: "cors", credentials: "omit", cache: "no-store", headers });
+        // No `cache: "no-store"`: it disables Chrome's preflight cache (contract
+        // draft 2). The edge answers viewer-bound media private, no-store anyway.
+        return fetch(event.request.url, { mode: "cors", credentials: "omit", headers });
     }));
     return true;
 }
