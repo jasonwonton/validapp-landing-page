@@ -9263,6 +9263,13 @@ const APP_UPDATE_AUTO_COOLDOWN_MS = 10 * 60_000;
 const APP_UPDATE_PENDING_KEY = "valid:app-update-pending";
 const APP_UPDATE_PENDING_MS = 60_000;
 const APP_UPDATE_GIVE_UP_MS = 15_000;
+// Browsers re-check the worker only on a navigation, so an installed app that
+// is resumed from the background would never hear of a new version. Check on
+// resume and every 30 minutes while visible; a found update only shows the
+// card (it never reloads by itself mid-use).
+const APP_UPDATE_CHECK_INTERVAL_MS = 30 * 60_000;
+const APP_UPDATE_CHECK_MIN_GAP_MS = 60_000;
+let appUpdateCheckedAt = 0;
 const modalDialogOpenOrder = new Map();
 let modalDialogOpenCounter = 0;
 let appUpdatePlacementQueued = false;
@@ -9506,6 +9513,20 @@ function resumePendingAppUpdate(registration) {
     }, APP_UPDATE_GIVE_UP_MS));
 }
 
+function checkForAppUpdate(registration) {
+    if (document.visibilityState !== "visible" || navigator.onLine === false || state.appUpdateRequested) return;
+    if (Date.now() - appUpdateCheckedAt < APP_UPDATE_CHECK_MIN_GAP_MS) return;
+    appUpdateCheckedAt = Date.now();
+    registration.update().catch(() => null);
+}
+
+function watchForAppUpdates(registration) {
+    const check = () => checkForAppUpdate(registration);
+    document.addEventListener("visibilitychange", check);
+    addEventListener("online", check);
+    setInterval(check, APP_UPDATE_CHECK_INTERVAL_MS);
+}
+
 function noteAppUserInteraction() {
     appUserInteracted = true;
 }
@@ -9548,6 +9569,7 @@ function registerAppServiceWorker() {
                 if (worker.state === "installed" && navigator.serviceWorker.controller) showAppUpdatePrompt(worker);
             });
         });
+        watchForAppUpdates(registration);
     }).catch(() => null);
     navigator.serviceWorker.addEventListener("controllerchange", () => {
         if (!state.appUpdateRequested) return;

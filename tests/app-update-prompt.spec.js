@@ -140,6 +140,32 @@ test.describe("app update prompt", () => {
         }
     });
 
+    test("returning to an open app finds a new version and shows the card without reloading", async ({ page }) => {
+        const fixture = await updateFixture();
+        try {
+            await fixture.writeVersion(CURRENT_VERSION);
+            await signIn(page, fixture.origin);
+            await page.goto(`${fixture.origin}/app/`);
+            await waitForController(page);
+            await expect.poll(() => version(page)).toBe(CURRENT_VERSION);
+
+            // No navigation and no manual registration.update(): only a resume.
+            await fixture.writeVersion(NEXT_VERSION);
+            await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+            const updateButton = page.locator("#applyAppUpdate");
+            await expect(updateButton).toBeVisible({ timeout: 20_000 });
+            // The update waits for a tap: whatever the kid is doing stays put.
+            expect(await version(page)).toBe(CURRENT_VERSION);
+
+            await updateButton.click();
+            await expect.poll(() => version(page)).toBe(NEXT_VERSION);
+            await waitForController(page);
+            await expect(updateButton).toBeHidden();
+        } finally {
+            await fixture.close();
+        }
+    });
+
     test("a worker that ignores SKIP_WAITING never leaves the button stuck", async ({ page }) => {
         const fixture = await updateFixture();
         try {
