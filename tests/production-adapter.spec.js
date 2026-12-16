@@ -77,13 +77,13 @@ async function fillProductionSignup(dialog) {
     await dialog.getByRole("button", { name: "Continue" }).click();
 }
 
-test("local integration mode uses only the same-origin API proxy", async ({ page }) => {
+test("local integration mode uses only the same-origin API proxy", async ({ page, baseURL: origin }) => {
     await page.goto("/app/?local-api=1");
     const baseURL = await page.evaluate(async () => {
         const { ValidAPI } = await import("/app/api.js");
         return new ValidAPI().baseURL;
     });
-    expect(baseURL).toBe("http://127.0.0.1:4173/api/v1");
+    expect(baseURL).toBe(`${origin}/api/v1`);
 });
 
 test("real adapter preserves the released poll and TBH comment contracts", async ({ page }) => {

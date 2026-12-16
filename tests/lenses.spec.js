@@ -188,7 +188,7 @@ test('live camera: real tracking draws Dog on the preview and into the captured 
     const frame = Buffer.from(i420, 'base64');
     const file = testInfo.outputPath('solo.y4m');
     writeFileSync(file, Buffer.concat([Buffer.from('YUV4MPEG2 W360 H480 F15:1 Ip A1:1 C420jpeg\n'), Buffer.from('FRAME\n'), frame, Buffer.from('FRAME\n'), frame]));
-    const browser = await playwright.chromium.launch({ channel: 'chromium', args: [...fakeCamera, `--use-file-for-fake-video-capture=${file}`] });
+    const browser = await playwright.chromium.launch({ channel: testInfo.project.use.channel || 'chromium', args: [...fakeCamera, `--use-file-for-fake-video-capture=${file}`] });
     try {
         const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL, serviceWorkers: 'block', viewport: { width: 375, height: 812 } });
         const live = await context.newPage();
