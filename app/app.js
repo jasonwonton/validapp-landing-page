@@ -3412,7 +3412,7 @@ async function sendSignInCode(button = $("#signInSendCode")) {
     }
     if (state.signInSending) return;
     state.signInSending = true;
-    setButtonLoading(button, true, "Sending...");
+    setButtonLoading(button, true, "Sending…");
     status.textContent = "";
     try {
         const turnstileToken = await getSignupTurnstileToken("#signInTurnstile");
@@ -4343,7 +4343,7 @@ async function resendSignupPhoneCode(button) {
         $("#signupStatus").textContent = "Enter a valid 10-digit phone number.";
         return;
     }
-    setButtonLoading(button, true, "Sending...");
+    setButtonLoading(button, true, "Sending…");
     $("#signupStatus").textContent = "";
     let verification = null;
     try {
@@ -8004,7 +8004,7 @@ async function submitFeedback(event) {
         return;
     }
     const button = $("#feedbackSubmitButton");
-    setButtonLoading(button, true, "Sending...");
+    setButtonLoading(button, true, "Sending…");
     status.textContent = "";
     try {
         await api.submitFeedback(text, photo);
