@@ -141,10 +141,12 @@ test.describe("poll detail", () => {
         await detail.getByRole("button", { name: "More poll actions" }).click();
         await expect(detail.getByRole("menuitem", { name: "Delete This Question" })).toBeVisible();
         await detail.getByRole("menuitem", { name: "Report a Safety Issue" }).click();
-        const confirm = page.getByRole("dialog", { name: "Report a Safety Issue" });
-        await expect(confirm).toContainText("Reporting hides the question across your feeds and sends it for review.");
-        await confirm.getByPlaceholder("Explain why you're reporting this question...").fill("Mean to a classmate");
-        await confirm.getByRole("button", { name: "Report for Review" }).click();
+        await expect(page.getByRole("dialog", { name: "Report this question" })).toBeVisible();
+        const confirm = page.locator("dialog.report-flow");
+        await confirm.getByRole("button", { name: "Bullying or harassment" }).click();
+        await expect(confirm).toContainText("It's hidden across your feeds and sent for review.");
+        await confirm.getByPlaceholder("Add details (optional)").fill("Mean to a classmate");
+        await confirm.getByRole("button", { name: "Send Report" }).click();
         await expect(detail).toBeHidden();
     });
 

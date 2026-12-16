@@ -631,10 +631,6 @@ h3 { font-size: 1.45rem; }
 .ask-safety-history-button { margin: 12px auto 0; color: var(--peach-pressed); font-family: var(--app-font); text-decoration: none; }
 .app-symbol { width: 20px; height: 20px; display: block; flex: 0 0 auto; }
 .icon-text-button { display: inline-flex !important; align-items: center; justify-content: center; gap: 7px; }
-.ask-report-reasons { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
-.ask-report-reasons legend { margin-bottom: 4px; font-weight: 800; }
-.ask-report-reasons label { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 10px 12px; border: 2px solid rgba(5,9,20,.18); border-radius: 12px; background: var(--white); cursor: pointer; }
-.ask-report-reasons input { width: 20px; height: 20px; accent-color: var(--ink); }
 .ask-safety-notice-dialog { width: min(480px, calc(var(--visual-viewport-width, 100%) - 28px)); }
 .ask-safety-notice-content, .ask-safety-history-content { display: grid; gap: 14px; padding: 24px; font-family: var(--app-font); }
 .ask-safety-notice-content { justify-items: center; text-align: center; }
@@ -2339,7 +2335,13 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .blocked-users-dialog [data-close] { width: 44px; height: 44px; border: 0; background: transparent; color: var(--ink); font-size: 32px; }
 .blocked-users-list { display: grid; gap: 12px; }
 .blocked-user-row { display: flex; align-items: center; gap: 12px; padding: 14px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); }
-.blocked-user-row strong { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.blocked-user-text { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.blocked-user-text strong { overflow-wrap: anywhere; }
+.blocked-user-text small { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.blocked-users-empty { display: grid; gap: 6px; padding: 32px; text-align: center; }
+.blocked-users-empty[hidden] { display: none; }
+.blocked-users-empty strong { font-size: 20px; font-weight: 400; }
+.blocked-users-empty p { margin: 0; color: var(--muted); }
 .blocked-user-row button { flex: 0 0 auto; width: auto; }
 .blocked-user-avatar { display: grid; place-items: center; flex: 0 0 46px; width: 46px; height: 46px; overflow: hidden; border: 2px solid var(--outline); border-radius: 50%; background: var(--aqua); }
 .blocked-user-avatar img { width: 100%; height: 100%; object-fit: cover; }

@@ -1,0 +1,220 @@
+// Settings > Privacy (iOS PrivacySettingsView): the "Who can…" card (Add
+// me, Message me, See my posts and stories, Comment on my posts, each where
+// the server offers it, each opening its sheet), then Appear in polls, Show
+// when I'm active (with chats on) and Blocked, then what always holds. A
+// setting a linked parent holds is shown, can't change, and says so.
+
+import { confirmSheet, alertSheet } from "../ui-dialogs.js";
+import {
+    LOCKED_BY_PARENT, POLL_PARTICIPATION_COPY, PRIVACY_COPY, WHO_CAN, audienceDetail, loadPollParticipation,
+    rowSubtitle, saveWhoCan, savePollParticipation, whoCanFooters,
+} from "./privacy-model.js";
+import { ensureSafetyStylesheet } from "./report.js";
+import { audienceSheetMarkup, privacyScreenMarkup } from "./privacy-view.js";
+
+const KINDS = ["add", "message", "posts", "comments"];
+
+/**
+ * @param {{ api: object, userId: string, showsActivityStatus?: boolean, presence?: { invalidate(): void }, openBlocked: () => void }} options
+ */
+export async function openPrivacy({ api, userId, showsActivityStatus = false, presence, openBlocked }) {
+    const existing = document.querySelector("dialog.privacy-screen");
+    if (existing) return void existing.focus();
+    await ensureSafetyStylesheet();
+    const previousFocus = document.activeElement;
+    const dialog = document.createElement("dialog");
+    dialog.className = "privacy-screen";
+    dialog.setAttribute("aria-labelledby", "privacyScreenTitle");
+    const current = () => dialog.isConnected && api.user?.id === userId;
+
+    const state = {
+        whoCan: Object.fromEntries(KINDS.map((kind) => [kind, { settings: null, answered: false, saving: false, error: "" }])),
+        polls: { settings: null, saving: false, error: "" },
+        activity: showsActivityStatus ? { settings: null, saving: false, error: "", failed: false } : null,
+    };
+    // The card waits for Add me, posts and comments (iOS FriendRequestsCardLayout), so it never grows a row at a time.
+    const cardReady = () => ["add", "posts", "comments"].every((kind) => state.whoCan[kind].answered);
+    const reach = () => state.whoCan.posts.settings || {};
+
+    const rows = () => KINDS.filter((kind) => cardReady() && WHO_CAN[kind].shows(state.whoCan[kind].settings)).map((kind) => {
+        const entry = state.whoCan[kind];
+        const spec = WHO_CAN[kind];
+        return {
+            kind,
+            title: PRIVACY_COPY[`${kind}Title`],
+            audience: spec.audience(entry.settings),
+            subtitle: rowSubtitle(spec.audience(entry.settings), {
+                lockedByParent: spec.lockedByParent(entry.settings) || (kind !== "add" && spec.isLocked(entry.settings)),
+                under13: spec.under13(entry.settings), saving: entry.saving,
+            }),
+            locked: spec.lockedByParent(entry.settings) || spec.under13(entry.settings),
+            error: entry.error,
+        };
+    });
+
+    const draw = () => {
+        if (!dialog.isConnected && dialog.childElementCount) return;
+        const scroll = dialog.querySelector(".privacy-screen-body")?.scrollTop || 0;
+        dialog.innerHTML = privacyScreenMarkup({
+            copy: PRIVACY_COPY, pollsCopy: POLL_PARTICIPATION_COPY, lockedText: LOCKED_BY_PARENT,
+            rows: rows(), polls: state.polls, activity: state.activity,
+        });
+        const body = dialog.querySelector(".privacy-screen-body");
+        if (body) body.scrollTop = scroll;
+    };
+
+    async function loadWhoCan() {
+        await Promise.all(KINDS.map(async (kind) => {
+            const entry = state.whoCan[kind];
+            entry.settings = await api[WHO_CAN[kind].get](userId).catch(() => null);
+            entry.answered = true;
+            if (current()) draw();
+        }));
+    }
+    async function loadPolls() {
+        state.polls.settings = await loadPollParticipation(api, userId);
+        if (current()) draw();
+    }
+    async function loadActivity() {
+        if (!state.activity) return;
+        state.activity.failed = false;
+        try {
+            const settings = await api.getActivityStatus(userId);
+            if (typeof settings?.enabled !== "boolean") throw new Error("activity");
+            state.activity.settings = settings;
+            state.activity.error = "";
+        } catch {
+            state.activity.failed = true;
+            state.activity.error = PRIVACY_COPY.activityLoadFailed;
+        }
+        if (current()) draw();
+    }
+
+    async function setPolls(inPolls) {
+        const polls = state.polls;
+        if (polls.saving || polls.settings?.locked_by_parent) return;
+        if (!inPolls && !await confirmSheet({
+            title: POLL_PARTICIPATION_COPY.confirmTitle, message: POLL_PARTICIPATION_COPY.confirmMessage,
+            confirmLabel: POLL_PARTICIPATION_COPY.confirmAction, destructive: true,
+        })) return void draw();
+        polls.saving = true;
+        polls.error = "";
+        draw();
+        const outcome = await savePollParticipation(api, userId, inPolls);
+        if (!current()) return;
+        polls.saving = false;
+        if (outcome.settings) polls.settings = outcome.settings;
+        polls.error = outcome.error;
+        draw();
+    }
+
+    async function setActivity(enabled) {
+        const activity = state.activity;
+        if (!activity || activity.saving || activity.settings?.locked_by_parent) return;
+        activity.saving = true;
+        activity.error = "";
+        draw();
+        try {
+            activity.settings = await api.setActivityStatus(userId, enabled);
+        } catch (failure) {
+            const locked = failure?.detail?.code === "activity_status_locked_by_parent";
+            // Reconcile a lost response instead of guessing; a parent's lock shows as the lock.
+            activity.settings = await api.getActivityStatus(userId).catch(() => activity.settings);
+            if (locked && activity.settings) activity.settings = { ...activity.settings, locked_by_parent: true };
+            activity.error = locked ? "" : PRIVACY_COPY.saveFailed;
+        }
+        presence?.invalidate?.();
+        if (!current()) return;
+        activity.saving = false;
+        draw();
+    }
+
+    async function openSheet(kind) {
+        const spec = WHO_CAN[kind];
+        const entry = state.whoCan[kind];
+        const sheet = document.createElement("dialog");
+        sheet.className = "ui-sheet privacy-audience-sheet";
+        sheet.setAttribute("aria-labelledby", "privacyAudienceTitle");
+        const drawSheet = () => {
+            sheet.innerHTML = audienceSheetMarkup({
+                title: PRIVACY_COPY[`${kind}SheetTitle`], kind,
+                choices: spec.choices(entry.settings).map((audience) => ({
+                    audience,
+                    detail: kind === "comments" && audience === "everyone" ? PRIVACY_COPY.commentsEveryoneDetail : audienceDetail(audience, reach()),
+                })),
+                selected: spec.audience(entry.settings),
+                locked: spec.isLocked(entry.settings), lockedByParent: spec.lockedByParent(entry.settings) || (kind !== "add" && spec.isLocked(entry.settings)),
+                lockedText: LOCKED_BY_PARENT, saving: entry.saving, error: entry.error,
+                footers: whoCanFooters(kind, entry.settings), doneLabel: PRIVACY_COPY.done,
+            });
+        };
+        const pick = async (audience) => {
+            if (audience === spec.audience(entry.settings) || spec.isLocked(entry.settings) || entry.saving) return;
+            // Everyone is the opt-in to followers, so it asks first (WhoCanSeePostsSheet).
+            if (kind === "posts" && audience === "everyone" && !await confirmSheet({
+                title: PRIVACY_COPY.everyoneConfirmTitle, message: PRIVACY_COPY.everyoneConfirmMessage,
+                confirmLabel: PRIVACY_COPY.everyoneConfirmAction,
+            })) return;
+            entry.saving = true;
+            entry.error = "";
+            drawSheet();
+            draw();
+            const outcome = await saveWhoCan(api, userId, kind, audience);
+            entry.saving = false;
+            if (outcome.settings) entry.settings = outcome.settings;
+            entry.error = outcome.error;
+            if (sheet.isConnected) drawSheet();
+            if (current()) draw();
+        };
+        sheet.addEventListener("click", (event) => {
+            const choice = event.target.closest("[data-audience]");
+            if (choice) return void pick(choice.dataset.audience);
+            if (event.target.closest("[data-sheet-done]")) return void sheet.close();
+            if (event.target === sheet) {
+                const box = sheet.getBoundingClientRect();
+                if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) sheet.close();
+            }
+        });
+        sheet.addEventListener("close", () => {
+            sheet.remove();
+            dialog.querySelector(`[data-who-can="${kind}"]`)?.focus({ preventScroll: true });
+        }, { once: true });
+        drawSheet();
+        document.body.append(sheet);
+        sheet.showModal();
+        sheet.querySelector("#privacyAudienceTitle")?.focus({ preventScroll: true });
+    }
+
+    dialog.addEventListener("click", (event) => {
+        const target = event.target;
+        if (target.closest("[data-privacy-back]")) return void dialog.close();
+        const row = target.closest("[data-who-can]");
+        if (row) return void openSheet(row.dataset.whoCan);
+        const info = target.closest("[data-privacy-info]");
+        if (info) {
+            const polls = info.dataset.privacyInfo === "polls";
+            return void alertSheet({
+                title: polls ? POLL_PARTICIPATION_COPY.title : PRIVACY_COPY.activityInfoTitle,
+                message: polls ? POLL_PARTICIPATION_COPY.info : PRIVACY_COPY.activityInfo,
+                confirmLabel: PRIVACY_COPY.done,
+            });
+        }
+        const toggle = target.closest("[data-privacy-toggle]");
+        if (toggle && !toggle.disabled) {
+            const on = toggle.getAttribute("aria-checked") !== "true";
+            return void (toggle.dataset.privacyToggle === "polls" ? setPolls(on) : setActivity(on));
+        }
+        if (target.closest("[data-activity-retry]")) return void loadActivity();
+        if (target.closest("[data-privacy-blocked]")) return void openBlocked?.();
+    });
+    dialog.addEventListener("close", () => {
+        dialog.remove();
+        if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
+    }, { once: true });
+
+    draw();
+    document.body.append(dialog);
+    dialog.showModal();
+    dialog.querySelector("#privacyScreenTitle")?.focus({ preventScroll: true });
+    await Promise.all([loadWhoCan(), loadPolls(), loadActivity()]);
+}
