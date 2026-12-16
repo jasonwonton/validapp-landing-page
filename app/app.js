@@ -1234,6 +1234,8 @@ async function handleNotificationRoute() {
     const params = new URLSearchParams(location.search);
     const notification = params.get("notification");
     const commentId = params.get("comment_id");
+    // iOS pushes name a reply's thread (PushTapRoute rootCommentId); web pushes may too.
+    const rootCommentId = params.get("root_comment_id");
     if (!notification) return;
     if (notification === "streak_warning") {
         switchPanel("play");
@@ -1322,7 +1324,7 @@ async function handleNotificationRoute() {
             .flat()
             .find((item) => String(item.id) === String(responseId))?.activity_id;
         if (commentId && activityId && commentsEnabled()) {
-            await openCommentsForTarget("activity", activityId, { commentId });
+            await openCommentsForTarget("activity", activityId, { commentId, rootCommentId });
         }
     } else if (notification === "feed_item") {
         switchPanel("feed");
@@ -1333,7 +1335,7 @@ async function handleNotificationRoute() {
         }
         if (state.feedItems.some((item) => String(item.question_answer_id) === String(answerId))) {
             openFeedDetail(answerId);
-            if (commentId && commentsEnabled()) await openCommentsForTarget("poll", answerId, { commentId });
+            if (commentId && commentsEnabled()) await openCommentsForTarget("poll", answerId, { commentId, rootCommentId });
         }
     }
     params.delete("notification");
@@ -1345,6 +1347,7 @@ async function handleNotificationRoute() {
     params.delete("feedback_id");
     params.delete("activity_id");
     params.delete("comment_id");
+    params.delete("root_comment_id");
     params.delete("boost_type");
     params.delete("target_user_id");
     params.delete("anonymous_question_id");
@@ -4668,7 +4671,7 @@ function prepareCommentsView() {
     return commentsViewPromise;
 }
 
-async function openCommentsForTarget(type, targetId, { commentId = null } = {}) {
+async function openCommentsForTarget(type, targetId, { commentId = null, rootCommentId = null } = {}) {
     if (!targetId) return;
     if (!commentsEnabled()) await refreshConfig({ force: true });
     if (!commentsEnabled()) return void showToast("Comments aren't available right now. Try again soon.");
@@ -4682,7 +4685,7 @@ async function openCommentsForTarget(type, targetId, { commentId = null } = {}) 
         id: targetId,
         subject,
         onCountChange: (delta) => updateCommentCount(type, targetId, delta),
-    }, { commentId });
+    }, { commentId, rootCommentId });
 }
 
 function openCommentsFromValue(value, options = {}) {

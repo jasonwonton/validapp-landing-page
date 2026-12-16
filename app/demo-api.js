@@ -858,7 +858,6 @@ export class DemoAPI {
     }
 
     async listPollComments(_userId, targetId, before, limit) { return this.listDemoComments("poll", targetId, before, limit); }
-    async getPollComment(_userId, targetId, commentId) { return this.getDemoComment("poll", targetId, commentId); }
     async listPollCommentReplies(_userId, targetId, rootId, after, limit) { return this.listDemoReplies("poll", targetId, rootId, after, limit); }
     async createPollComment(_userId, targetId, body, requestId, parentId) { return this.createDemoComment("poll", targetId, body, requestId, parentId); }
     async setPollCommentReaction(_userId, targetId, commentId, reaction) { return this.mutateDemoCommentReaction("poll", targetId, commentId, reaction); }
@@ -867,7 +866,6 @@ export class DemoAPI {
     async reportPollComment(_userId, targetId, commentId, reason) { this.lastCommentReportReason = reason; return this.hideDemoComment("poll", targetId, commentId, "reported_hidden"); }
     async deletePollComment(_userId, targetId, commentId) { return this.hideDemoComment("poll", targetId, commentId, "author_deleted"); }
     async listFeedActivityComments(_userId, targetId, before, limit) { return this.listDemoComments("activity", targetId, before, limit); }
-    async getFeedActivityComment(_userId, targetId, commentId) { return this.getDemoComment("activity", targetId, commentId); }
     async listFeedActivityCommentReplies(_userId, targetId, rootId, after, limit) { return this.listDemoReplies("activity", targetId, rootId, after, limit); }
     async createFeedActivityComment(_userId, targetId, body, requestId, parentId) { return this.createDemoComment("activity", targetId, body, requestId, parentId); }
     async setFeedActivityCommentReaction(_userId, targetId, commentId, reaction) { return this.mutateDemoCommentReaction("activity", targetId, commentId, reaction); }

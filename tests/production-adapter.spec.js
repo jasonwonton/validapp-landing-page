@@ -113,7 +113,6 @@ test("real adapter preserves the released poll and TBH comment contracts", async
         await api.getCommentModerationState(userId);
         await api.acknowledgeCommentModerationNotice(userId, 9);
         await api.listPollComments(userId, pollId, cursor, 30);
-        await api.getPollComment(userId, pollId, commentId);
         await api.listPollCommentReplies(userId, pollId, commentId, cursor, 50);
         await api.createPollComment(userId, pollId, "Named comment", requestId, commentId);
         await api.setPollCommentReaction(userId, pollId, commentId, "love");
@@ -122,7 +121,6 @@ test("real adapter preserves the released poll and TBH comment contracts", async
         await api.reportPollComment(userId, pollId, commentId, "inappropriate");
         await api.deletePollComment(userId, pollId, commentId);
         await api.listFeedActivityComments(userId, activityId, cursor, 30);
-        await api.getFeedActivityComment(userId, activityId, commentId);
         await api.listFeedActivityCommentReplies(userId, activityId, commentId, cursor, 50);
         await api.createFeedActivityComment(userId, activityId, "TBH reply", requestId, commentId);
         await api.setFeedActivityCommentReaction(userId, activityId, commentId, "fire");
@@ -132,7 +130,7 @@ test("real adapter preserves the released poll and TBH comment contracts", async
         await api.deleteFeedActivityComment(userId, activityId, commentId);
     }, { userId: USER_ID });
 
-    expect(requests).toHaveLength(20);
+    expect(requests).toHaveLength(18);
     expect(requests).toContainEqual({
         method: "GET",
         path: `/api/v1/users/${USER_ID}/comment-moderation/notice`,
@@ -152,11 +150,8 @@ test("real adapter preserves the released poll and TBH comment contracts", async
             parent_comment_id: "31111111-1111-4111-8111-111111111111",
         },
     });
-    expect(requests).toContainEqual({
-        method: "GET",
-        path: `/api/v1/users/${USER_ID}/feed/polls/42/comments/31111111-1111-4111-8111-111111111111`,
-        body: null,
-    });
+    // The server registers no single-comment GET (only DELETE answers there).
+    expect(requests.some((request) => request.method === "GET" && /\/comments\/[0-9a-f-]+$/.test(request.path))).toBe(false);
     expect(requests).toContainEqual({
         method: "PUT",
         path: `/api/v1/users/${USER_ID}/feed/activities/21111111-1111-4111-8111-111111111111/comments/31111111-1111-4111-8111-111111111111/reaction`,

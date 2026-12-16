@@ -20,6 +20,8 @@ const REACTOR_PAGE_SIZE = 50;
 const MAX_ROOTS = 100;
 const MAX_REPLIES_PER_ROOT = 100;
 const MAX_REACTORS = 100;
+const FOCUS_MAX_ROOT_PAGES = 5;
+const FOCUS_MAX_REPLY_THREADS = 10;
 
 const REACTIONS = [
     { type: "thumbs_down", emoji: "👎", label: "Thumbs Down" },
@@ -136,14 +138,14 @@ export function createCommentsView(context) {
     function targetMethods() {
         if (target?.type === "poll") {
             return {
-                list: "listPollComments", get: "getPollComment", replies: "listPollCommentReplies",
+                list: "listPollComments", replies: "listPollCommentReplies",
                 create: "createPollComment", setReaction: "setPollCommentReaction",
                 removeReaction: "removePollCommentReaction", reactors: "getPollCommentReactors",
                 report: "reportPollComment", delete: "deletePollComment",
             };
         }
         return {
-            list: "listFeedActivityComments", get: "getFeedActivityComment", replies: "listFeedActivityCommentReplies",
+            list: "listFeedActivityComments", replies: "listFeedActivityCommentReplies",
             create: "createFeedActivityComment", setReaction: "setFeedActivityCommentReaction",
             removeReaction: "removeFeedActivityCommentReaction", reactors: "getFeedActivityCommentReactors",
             report: "reportFeedActivityComment", delete: "deleteFeedActivityComment",
@@ -354,24 +356,48 @@ export function createCommentsView(context) {
         }
     }
 
-    async function resolveExactComment(commentId) {
-        if (!commentId) return;
-        try {
-            const comment = await call("get", commentId);
-            if (comment.root_comment_id) {
-                const rootId = String(comment.root_comment_id);
-                if (!roots.some((item) => String(item.id) === rootId)) roots.unshift(await call("get", rootId));
-                await loadReplies(rootId);
-                if (!commentById(comment.id)) replies.set(rootId, uniqueById([...(replies.get(rootId) || []), comment]).slice(0, MAX_REPLIES_PER_ROOT));
-            } else if (!roots.some((item) => String(item.id) === String(comment.id))) {
-                roots.unshift(comment);
-            }
-            highlightedCommentId = String(comment.id);
-            render();
-            requestAnimationFrame(() => list.querySelector(`[data-comment-id="${CSS.escape(String(comment.id))}"]`)?.scrollIntoView({ block: "center" }));
-        } catch (_) {
-            showToast("That comment is no longer available.");
+    // PollCommentsModel+Focus.swift loadFocusedComment: the server has no
+    // single-comment GET, so a push or Activity row pages the thread to the
+    // comment: at most FOCUS_MAX_ROOT_PAGES more pages of roots, then the
+    // replies of its root (rootCommentId, when the link names one) or of the
+    // newest threads that have replies.
+    async function findFocusedComment(commentId, rootCommentId) {
+        const targetAtStart = target;
+        const rootId = String(rootCommentId || commentId);
+        const hasRoot = () => roots.some((item) => String(item.id) === rootId);
+        for (let pages = 0; !hasRoot() && hasMoreRoots && pages < FOCUS_MAX_ROOT_PAGES; pages += 1) {
+            const loaded = roots.length;
+            await loadRoots({ append: true, quiet: true });
+            if (target !== targetAtStart || roots.length <= loaded) break;
         }
+        if (target !== targetAtStart) return null;
+        if (!rootCommentId && hasRoot()) return commentById(commentId);
+        const candidates = rootCommentId
+            ? roots.filter((item) => String(item.id) === rootId)
+            : roots.filter((item) => !item.pending && Number(item.visible_reply_count || 0) > 0).slice(0, FOCUS_MAX_REPLY_THREADS);
+        for (const root of candidates) {
+            const inThread = () => (replies.get(String(root.id)) || []).some((item) => String(item.id) === String(commentId));
+            if (!inThread()) await loadReplies(root.id);
+            if (target !== targetAtStart) return null;
+            if (inThread()) return commentById(commentId);
+        }
+        return null;
+    }
+
+    async function resolveExactComment(commentId, rootCommentId = null) {
+        if (!commentId) return;
+        const targetAtStart = target;
+        const comment = await findFocusedComment(commentId, rootCommentId).catch(() => null);
+        if (target !== targetAtStart) return;
+        if (!comment) {
+            highlightedCommentId = null;
+            render();
+            showToast("That comment is no longer available.");
+            return;
+        }
+        highlightedCommentId = String(comment.id);
+        render();
+        requestAnimationFrame(() => list.querySelector(`[data-comment-id="${CSS.escape(String(comment.id))}"]`)?.scrollIntoView({ block: "center" }));
     }
 
     function insertComment(comment) {
@@ -605,7 +631,7 @@ export function createCommentsView(context) {
     draft.addEventListener("input", updateComposer);
     reactorsDialog.addEventListener("cancel", () => reactorsDialog.close());
 
-    async function open(nextTarget, { commentId = null } = {}) {
+    async function open(nextTarget, { commentId = null, rootCommentId = null } = {}) {
         target = nextTarget;
         roots = [];
         replies = new Map();
@@ -625,7 +651,7 @@ export function createCommentsView(context) {
         render();
         openDetailScreen(dialog);
         await Promise.all([loadRoots({ quiet: Boolean(cached) }), loadModeration()]);
-        await resolveExactComment(commentId);
+        await resolveExactComment(commentId, rootCommentId);
     }
 
     function clear() {

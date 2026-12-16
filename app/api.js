@@ -411,9 +411,6 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/polls/${questionAnswerId}/comments?${params}`);
     }
 
-    getPollComment(userId, questionAnswerId, commentId) {
-        return this.request(`/users/${userId}/feed/polls/${questionAnswerId}/comments/${commentId}`);
-    }
 
     listPollCommentReplies(userId, questionAnswerId, rootCommentId, after = null, limit = 50) {
         const params = new URLSearchParams({ limit: String(limit) });
@@ -481,9 +478,6 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/activities/${activityId}/comments?${params}`);
     }
 
-    getFeedActivityComment(userId, activityId, commentId) {
-        return this.request(`/users/${userId}/feed/activities/${activityId}/comments/${commentId}`);
-    }
 
     listFeedActivityCommentReplies(userId, activityId, rootCommentId, after = null, limit = 50) {
         const params = new URLSearchParams({ limit: String(limit) });
