@@ -6,7 +6,7 @@ import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { setRuntimeStyles } from "../runtime-style.js";
 import { confirmSheet } from "../ui-dialogs.js";
-import { confirmBlock } from "../safety/person-safety.js";
+import { SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
 
 export const PHOTO_DURATION_MS = 5_000;
@@ -774,9 +774,14 @@ export function createStoryViewer({
     async function reportCurrent() {
         const item = currentItem();
         if (!item || currentAuthor()?.is_owner) return;
+        // A recording goes whole, as iOS (StoryViewerModel.perform(.report)): every segment of its clip group.
+        const group = item.clip_group_id;
+        const ids = group && Number(item.clip_count) > 1
+            ? (currentAuthor()?.items || []).filter((candidate) => candidate.clip_group_id === group).map((candidate) => candidate.id)
+            : [item.id];
         await whilePaused("action", async () => {
             try {
-                await api.reportStory(getUser().id, item.id, STORY_REPORT_REASON);
+                for (const id of ids) await api.reportStory(getUser().id, id, STORY_REPORT_REASON);
                 close();
                 haptic("success");
                 showToast?.("Story reported");
@@ -793,13 +798,17 @@ export function createStoryViewer({
         const author = currentAuthor();
         if (!author || author.is_owner) return;
         const sent = await whilePaused("dialog", async () => {
-            const { reportPerson } = await import("../safety/index.js");
-            return reportPerson({
+            let flows;
+            try { flows = await import("../safety/index.js"); } catch (_) {
+                showToast?.(SAFETY_FLOWS_UNAVAILABLE);
+                return false;
+            }
+            return flows.reportPerson({
                 api, viewerId: getUser().id, reportedUserId: author.user_id,
                 firstName: author.first_name || displayName(author),
                 photosEnabled: getConfig?.()?.enable_report_photos === true, userMessage,
             });
-        }).catch(() => false);
+        });
         if (!sent) return;
         close();
         haptic("success");
