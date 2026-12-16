@@ -865,6 +865,25 @@ export class ValidAPI {
         return this.request(`/users/${userId}/god-mode/unsubscribe`, { method: "POST" });
     }
 
+    // The votes are in (six7 docs/votes-are-in.md): the recap, the share
+    // mark (idempotent) and the one reveal (asking again returns the same voter).
+    getVotesAreIn(userId) {
+        return this.request(`/users/${userId}/votes-are-in`);
+    }
+
+    shareVotesAreIn(userId) {
+        return this.request(`/users/${userId}/votes-are-in/share`, { method: "POST" });
+    }
+
+    revealVotesAreIn(userId) {
+        return this.request(`/users/${userId}/votes-are-in/reveal`, { method: "POST" });
+    }
+
+    // Client counts, as the iOS app sends them (always 204; unknown names dropped).
+    sendOnboardingEvents(body) {
+        return this.request("/onboarding-events", { method: "POST", body: JSON.stringify(body), silentAuthFailure: true });
+    }
+
     trackAskShare(userId, platform) {
         return this.request(`/users/${userId}/ask-shares`, {
             method: "POST",

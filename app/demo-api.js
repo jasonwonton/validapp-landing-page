@@ -1479,6 +1479,70 @@ export class DemoAPI {
         if (notice) notice.acknowledged_at ||= new Date().toISOString();
     }
 
+    // The votes are in. `?recap=` picks the state: total (default; 115
+    // picks), low (one pick: no total, polls only), one (a single poll),
+    // used (the reveal opened, 14 picks), usedfew (opened, no count
+    // and no photo),
+    // noreveal (no real voter: no envelope), off (not available), 404.
+    votesAreInState() {
+        const mode = new URLSearchParams(window.location.search).get("recap") || "total";
+        this.votesAreIn ??= {
+            mode,
+            revealed: mode === "used" || mode === "usedfew",
+            shared: false,
+        };
+        return this.votesAreIn;
+    }
+
+    votesAreInReveal() {
+        const recap = this.votesAreInState();
+        if (recap.mode === "noreveal") return { state: "unavailable", voter: null, picks: null };
+        if (!recap.revealed) return { state: "available", voter: null, picks: null };
+        return {
+            state: "used",
+            voter: { user_id: "classmate-1", full_name: "Maya Chen", profile_picture_url: recap.mode === "usedfew" ? null : "../assets/app/anonymous.webp" },
+            picks: recap.mode === "usedfew" ? null : 14,
+        };
+    }
+
+    async getVotesAreIn() {
+        const recap = this.votesAreInState();
+        if (recap.mode === "404") throw Object.assign(new Error("Not available."), { status: 404 });
+        const base = { year: 2026, ends_at: "2027-01-15T08:00:00Z" };
+        if (recap.mode === "off") return { ...base, available: false, reason: "no_picks" };
+        const polls = {
+            low: ["Would always have your back", "Most unapologetically themselves"],
+            one: ["Most likely to make the whole class laugh"],
+        }[recap.mode] || ["Would always have your back", "Most unapologetically themselves", "Aces the vibe check"];
+        return {
+            ...base,
+            available: true,
+            reason: null,
+            username: this.profile.username,
+            total_picks: ["low", "one"].includes(recap.mode) ? null : 115,
+            top_polls: polls,
+            share_url: `https://validapp.lol/votes/${this.profile.username}`,
+            reveal: this.votesAreInReveal(),
+        };
+    }
+
+    async shareVotesAreIn() {
+        this.votesAreInState().shared = true;
+        return { share_url: `https://validapp.lol/votes/${this.profile.username}` };
+    }
+
+    async revealVotesAreIn() {
+        const recap = this.votesAreInState();
+        if (recap.mode === "noreveal") throw Object.assign(new Error("No real voter."), { status: 409, detail: { code: "no_real_voter" } });
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        recap.revealed = true;
+        return this.votesAreInReveal();
+    }
+
+    async sendOnboardingEvents(body) {
+        (this.sentOnboardingEvents ??= []).push(body);
+    }
+
     async trackAskShare(_userId, platform = "other") {
         return {
             id: `demo-ask-share-${Date.now()}`,

@@ -26,6 +26,28 @@ let api = demoMode ? null : new ValidAPI();
 configureMediaFallback({ apiBase: api?.baseURL });
 installMediaImageFallback();
 let chatPresence = null;
+// The votes are in (six7 docs/votes-are-in.md): the Profile entry, the recap
+// screen and its one open on its own per account. Loaded on demand (with its
+// stylesheet), so it stays out of the startup shell.
+let votesAreInPromise = null;
+function votesAreIn() {
+    votesAreInPromise ||= import("./votes-are-in/index.js").then(({ createVotesAreIn }) => createVotesAreIn({
+        getAPI: () => api,
+        getUserId: () => api?.user?.id || null,
+        getConfig: () => state.config,
+        getInstallId: () => deviceInstallationId(),
+        openScreen: (screen) => openDetailScreen(screen),
+        // Leaving for a chat: that route replaces this history entry.
+        closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
+        openChat: openChatFromElsewhere,
+        chatsEnabled: () => state.config?.enable_chats === true && state.config?.enable_web_chats === true,
+        shareCards: () => shareCards(),
+    })).catch((error) => {
+        votesAreInPromise = null;
+        throw error;
+    });
+    return votesAreInPromise;
+}
 let presenceLifecycle = null;
 let callListenerStarted = false;
 let weeklyGame = null;
@@ -1030,6 +1052,7 @@ function showSignedOut(message = "") {
     document.body.classList.remove("authenticated", "play-active");
     state.navigationInitialized = false;
     state.tabScrollPositions = { feed: 0, play: 0, chats: 0, profile: 0 };
+    void votesAreInPromise?.then((recap) => recap.reset()).catch(() => null);
     state.feedLoadedAt = 0;
     state.playTransition = null;
     state.personalFeedItems = [];
@@ -1158,6 +1181,10 @@ async function showSignedIn() {
             if (!api.user?.deletion_requested_at) showNextAskSafetyNotice();
             maybePromptForPasskeyEnrollment();
         });
+        // Not yet seen on this browser: load the recap after the open settles.
+        if (!api.user?.deletion_requested_at && votesAreInMayAutoOpen()) {
+            void votesAreIn().then((recap) => recap.maybeAutoOpen({ isBusy: votesAreInWouldCover })).catch(() => null);
+        }
     } catch (error) {
         if (!error.confirmedSessionInvalid) $("#feedStatus").textContent = userMessage(error, "Could not load your profile.");
     }
@@ -1173,6 +1200,37 @@ async function handleGodModeManagementRoute() {
     history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
     switchPanel("profile");
     openProfileDialog();
+}
+
+/**
+ * The recap opens on its own only over a quiet app (VotesAreInLaunchHost):
+ * no dialog, sheet or detail screen, banner prompt, notification route or
+ * chat about to open. Otherwise it waits for the next open.
+ */
+function votesAreInWouldCover() {
+    const params = new URLSearchParams(location.search);
+    let popoverUp = false;
+    try { popoverUp = Boolean(document.querySelector(":popover-open:not(#toast)")); } catch (_) { /* No popovers here. */ }
+    return popoverUp || Boolean(document.querySelector("dialog[open], .detail-screen:not(.hidden), .app-banner.visible"))
+        || params.has("notification") || params.has("chat") || params.has("manage")
+        || !document.body.classList.contains("authenticated") || document.hidden;
+}
+
+/** The once-per-account flag (votes-are-in/model.js launchGateKey), read without loading the recap. */
+function votesAreInMayAutoOpen() {
+    if (state.config?.votes_are_in_enabled === false || !api.user?.id) return false;
+    try { return localStorage.getItem(`valid:votesAreIn.autoShown.2026.${String(api.user.id).toLowerCase()}`) !== "1"; }
+    catch (_) { return false; }
+}
+
+/** A chat opened from outside the Chats tab (the recap's "chat with"). */
+function openChatFromElsewhere(chatId) {
+    const url = new URL(location.href);
+    url.searchParams.set("tab", "chats");
+    url.searchParams.set("chat", chatId);
+    url.hash = "";
+    history.replaceState(history.state, "", `${url.pathname}${url.search}`);
+    switchPanel("chats", { historyMode: "replace", restoreScroll: false });
 }
 
 async function handleNotificationRoute() {
@@ -3018,6 +3076,8 @@ async function moderateSelectedClassmate(action) {
 
 async function loadProfilePanel({ force = false } = {}) {
     renderProfilePanel();
+    // Read on every visit, never waited on (the server caches the answer).
+    if (state.config?.votes_are_in_enabled !== false) void votesAreIn().then((recap) => recap.refreshEntry($("#votesAreInEntry"))).catch(() => null);
     if (!force && Date.now() - state.profilePanelLoadedAt < 60_000) return;
     if (state.profilePanelLoading) return state.profilePanelLoading;
     state.profilePanelLoading = refreshProfilePanelData();
@@ -10391,6 +10451,7 @@ function bindEvents() {
         }
         if (event.target.closest("[data-edit-bio]")) openBioDialog();
         if (event.target.closest("[data-edit-profile]")) openProfileDialog();
+        if (event.target.closest("[data-votes-are-in-entry]")) void votesAreIn().then((recap) => recap.open({ source: "settings" }));
         if (event.target.closest("#viewClassmatesButton")) openClassmateDirectory();
         if (event.target.closest("#findContactsButton")) openClassmatesDialog();
         if (event.target.closest("#profileSignOutButton")) void confirmSignOut();
