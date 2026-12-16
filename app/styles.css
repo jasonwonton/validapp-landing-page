@@ -921,6 +921,41 @@ h3 { font-size: 1.45rem; }
 .god-mode-earn-button small, .god-mode-checkout-button small { font-size: .875rem; }
 .god-mode-earn-button:active { background: rgba(var(--surface-rgb),.85); opacity: var(--button-pressed-opacity); }
 .god-mode-checkout-button:active { background: var(--peach-pressed); opacity: var(--button-pressed-opacity); }
+/* Yearly | Weekly (#54 v5): shown only when the server sells both on the web. */
+.god-mode-pitch-actions:has(.god-mode-plan-switch) .god-mode-earn-button { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 8px; border: 0; }
+.god-mode-pitch-actions:has(.god-mode-plan-switch) .god-mode-earn-button strong { font-size: 1rem; }
+.god-mode-pitch-actions:has(.god-mode-plan-switch) #godModeInviteProgress { color: var(--muted); }
+#godModeInviteProgress:empty { display: none; }
+.god-mode-plan-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: var(--button-radius-small); background: var(--white); }
+.god-mode-plan-switch button { min-height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: calc(var(--button-radius-small) - 4px); background: transparent; color: var(--ink); cursor: pointer; font-size: 1rem; font-weight: 700; transition: background-color .12s ease, opacity .12s ease; }
+.god-mode-plan-switch button.active { background: var(--peach); color: var(--on-peach); }
+.god-mode-plan-switch button:active { opacity: var(--button-pressed-opacity); }
+.god-mode-plan-save { padding: 1px 7px; border: 1.5px solid currentColor; border-radius: 999px; font-size: .72rem; font-weight: 700; }
+.god-mode-plan-switch + .god-mode-checkout-button { min-height: var(--button-height-large); }
+.god-mode-checkout-price { white-space: nowrap; }
+.god-mode-checkout-price b { font-size: 1.1rem; }
+/* An empty status line left a dead band between Maybe later and the links. */
+#godModeCheckoutStatus:empty { display: none; }
+/* Short screens: the benefit card gives up height first so Start God Mode
+   stays on screen without scrolling (iPhone SE 320x568 through 360x740). */
+@media (max-height: 800px) {
+    .god-mode-benefit-card { min-height: 0; gap: 10px; padding: 20px; }
+    .god-mode-benefit-image { height: 130px; }
+    .god-mode-reveal-preview { zoom: .72; }
+}
+@media (max-height: 640px) {
+    .god-mode-pitch-content { gap: 12px; }
+    .god-mode-pitch-hero { gap: 2px; }
+    .god-mode-pitch-hero h2 { font-size: 1.15rem; }
+    .god-mode-pitch-brand { font-size: 2.1rem; }
+    .god-mode-pitch-brand img { width: 40px; height: 40px; }
+    .god-mode-benefit-card { gap: 6px; padding: 14px 16px; border-radius: 26px; }
+    .god-mode-benefit-card h3 { font-size: 1.4rem; }
+    .god-mode-benefit-card p { font-size: .95rem; }
+    .god-mode-benefit-image { height: 80px; }
+    .god-mode-reveal-preview { zoom: .45; }
+    .god-mode-pitch-actions { gap: 8px; }
+}
 .god-mode-maybe-button { min-height: 40px; border: 0; background: transparent; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .god-mode-legal { display: flex; justify-content: center; gap: 14px; margin: 0; font-size: 14px; }
 .god-mode-legal a { color: inherit; }
