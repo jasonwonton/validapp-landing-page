@@ -4878,6 +4878,9 @@ function renderFeed() {
     void prepareFeedView().then((view) => {
         pendingFeedRender = false;
         view.renderFeed();
+    }, () => {
+        // The route failed to load; the next render (a retry) tries again.
+        pendingFeedRender = false;
     });
 }
 
@@ -9109,8 +9112,10 @@ function activatePanelRoute(panel) {
     if (panel === "chats") Object.assign(context, chatsRouteContext());
     if (panel === "profile") context.load = loadProfilePanel;
     return activateRoute(panel, context).then(() => {
-        failedPanelRoutes.delete(panel);
+        const recovered = failedPanelRoutes.delete(panel);
         $(`#${panel}Panel [data-route-retry-card]`)?.remove();
+        // Rows loaded while the Feed's code was missing were never drawn.
+        if (recovered && panel === "feed" && context.isCurrent()) renderFeed();
     }, () => {
         if (!context.isCurrent()) return;
         failedPanelRoutes.add(panel);

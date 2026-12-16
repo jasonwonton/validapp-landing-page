@@ -1044,3 +1044,14 @@ test("a Chats route that fails to load shows a retry state and recovers on recon
     await expect(page.getByRole("button", { name: /Noah Williams/ })).toBeVisible();
     await expect(page.locator("#chatsRoot [data-route-retry-card]")).toHaveCount(0);
 });
+
+test("a Feed route that fails to load draws the feed once it reconnects", async ({ page, context }) => {
+    let blocked = true;
+    await context.route("**/app/routes/feed.js*", (route) => (blocked ? route.abort("internetdisconnected") : route.continue()));
+    await signInToDemo(page);
+    await expect(page.locator("#feedList [data-feed-detail]")).toHaveCount(0);
+
+    blocked = false;
+    await page.evaluate(() => dispatchEvent(new Event("online")));
+    await expect(page.locator("#feedList [data-feed-detail]").first()).toBeVisible();
+});
