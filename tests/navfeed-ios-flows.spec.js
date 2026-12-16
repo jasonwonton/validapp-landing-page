@@ -211,7 +211,7 @@ test("another person's profile reads again while the server is busy (retryable 5
         DemoAPI.prototype.getProfile = async function (userId) {
             if (userId !== this.user?.id && window.__profileBusyReads < 2) {
                 window.__profileBusyReads++;
-                throw new APIError("Profile statistics are temporarily unavailable", 503, null, 1);
+                throw new APIError("Profile statistics are temporarily unavailable", 503, "Profile statistics are temporarily unavailable", 1);
             }
             return getProfile.call(this, userId);
         };
@@ -222,4 +222,40 @@ test("another person's profile reads again while the server is busy (retryable 5
     await expect(dialog).toBeVisible();
     await expect(page.locator("#classmateProfileStatus")).toHaveText("", { timeout: 10_000 });
     expect(await page.evaluate(() => window.__profileBusyReads)).toBe(2);
+});
+
+async function profileFailsWith(page, detail) {
+    await signIn(page, "&nominations=1");
+    await page.evaluate(async (detail) => {
+        window.__profileBusyReads = 0;
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+        const getProfile = DemoAPI.prototype.getProfile;
+        DemoAPI.prototype.getProfile = async function (userId) {
+            if (userId !== this.user?.id) {
+                window.__profileBusyReads++;
+                throw new APIError(detail, 503, detail, 1);
+            }
+            return getProfile.call(this, userId);
+        };
+    }, detail);
+    await page.getByRole("button", { name: "School", exact: true }).click();
+    await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
+    await expect(page.locator("#classmateProfileDialog")).toBeVisible();
+}
+
+test("another 503 (load shedding) is not retried by the profile", async ({ page }) => {
+    await profileFailsWith(page, "Service temporarily overloaded");
+    await expect(page.locator("#classmateProfileStatus")).not.toHaveText("");
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => window.__profileBusyReads)).toBe(1);
+});
+
+test("closing the profile stops its busy retries", async ({ page }) => {
+    await profileFailsWith(page, "Profile statistics are temporarily unavailable");
+    await expect.poll(() => page.evaluate(() => window.__profileBusyReads)).toBe(1);
+    await page.locator("#backToClassmatesButton").click();
+    await expect(page.locator("#classmateProfileDialog")).toBeHidden();
+    await page.waitForTimeout(3500);
+    expect(await page.evaluate(() => window.__profileBusyReads)).toBe(1);
 });

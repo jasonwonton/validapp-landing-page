@@ -3021,6 +3021,9 @@ function renderClassmateProfile() {
 // retryable 503 (Retry-After) while their vote counts can't be read in time.
 // Read it again quietly inside the same 8 s budget before saying it failed.
 const PROFILE_BUSY_RETRY_DELAYS_MS = [1000, 2000, 4000];
+// app/api/errors.py: the profile-statistics 503 (Retry-After: 1). Any other
+// 503 (load shedding) is not retried here.
+const PROFILE_BUSY_DETAIL = "Profile statistics are temporarily unavailable";
 
 async function getProfileRetryingBusy(userId, isCurrent) {
     for (let attempt = 0; ; attempt++) {
@@ -3028,7 +3031,7 @@ async function getProfileRetryingBusy(userId, isCurrent) {
             return await api.getProfile(userId);
         } catch (error) {
             const delay = PROFILE_BUSY_RETRY_DELAYS_MS[attempt];
-            if (error?.status !== 503 || delay === undefined || !isCurrent()) throw error;
+            if (error?.status !== 503 || error.detail !== PROFILE_BUSY_DETAIL || delay === undefined || !isCurrent()) throw error;
             await new Promise((resolve) => setTimeout(resolve, delay));
             if (!isCurrent()) throw error;
         }
@@ -3050,7 +3053,8 @@ async function openClassmateProfile(userId) {
     $("#classmateProfileStatus").textContent = "Loading profile...";
     openDetailScreen($("#classmateProfileDialog"));
     const requests = await Promise.allSettled([
-        getProfileRetryingBusy(userId, () => generation === state.classmateProfileGeneration),
+        getProfileRetryingBusy(userId, () => generation === state.classmateProfileGeneration
+            && !$("#classmateProfileDialog").classList.contains("hidden")),
         api.getTopQuestions(userId, "weekly", 10),
         api.getTopQuestions(userId, "all_time", 3),
         api.getProfileAskTarget(userId),
