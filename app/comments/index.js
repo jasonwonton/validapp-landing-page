@@ -159,9 +159,10 @@ export function createCommentsView(context) {
 
     function restrictionText() {
         if (!restrictionActive()) return "";
+        // PollCommentsView: the composer's place says when commenting comes back.
         const expires = moderation.restriction?.expires_at;
-        if (!expires) return "Commenting is disabled for this account.";
-        return `Commenting is paused until ${new Date(expires).toLocaleString()}.`;
+        if (!expires) return "Commenting is currently restricted.";
+        return `Commenting available again ${new Date(expires).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}.`;
     }
 
     function commentById(commentId) {
@@ -224,7 +225,7 @@ export function createCommentsView(context) {
                 <div class="comment-heading"><strong>${escapeHTML(displayName(comment))}</strong><time>${escapeHTML(relativeTime(comment.created_at))}</time></div>
                 <p>${escapeHTML(comment.body || "Comment unavailable")}</p>
                 <div class="comment-actions">
-                    <button type="button" data-reply-comment="${escapeHTML(comment.id)}">Reply</button>
+                    ${restrictionActive() ? "" : `<button type="button" data-reply-comment="${escapeHTML(comment.id)}">Reply</button>`}
                     <button class="${selected ? "selected" : ""}" type="button" data-toggle-comment-reactions="${escapeHTML(comment.id)}" ${busy ? "disabled" : ""}>${selected ? `${selected.emoji} ${escapeHTML(selected.label)}` : "React"}</button>
                     ${ownAction}
                     ${renderReactionSummary(comment)}
@@ -252,7 +253,7 @@ export function createCommentsView(context) {
         const container = $("#commentModerationNotice");
         const notice = moderation.notice;
         container.classList.toggle("hidden", !notice);
-        container.innerHTML = notice ? `<div><strong>${escapeHTML(notice.title || "Comment update")}</strong><p>${escapeHTML(notice.message || "Your comment access was updated.")}</p></div><button type="button" data-acknowledge-comment-notice>Got it</button>` : "";
+        container.innerHTML = notice ? `<div><strong>${escapeHTML(notice.title || "Comment update")}</strong><p>${escapeHTML(notice.message || "Your comment access was updated.")}</p></div><button type="button" data-acknowledge-comment-notice>I understand</button>` : "";
     }
 
     function render() {
@@ -269,6 +270,9 @@ export function createCommentsView(context) {
         replyContext.innerHTML = replyingTo ? `<span>Replying to <strong>${escapeHTML(displayName(replyingTo))}</strong></span><button type="button" data-cancel-comment-reply aria-label="Cancel reply">×</button>` : "";
         const restriction = restrictionText();
         $("#commentRestriction").textContent = restriction;
+        // Restricted: the composer is replaced by that line (no field, no Reply).
+        $("#commentComposer").classList.toggle("is-restricted", restrictionActive());
+        if (restrictionActive() && replyingTo) replyingTo = null;
         draft.disabled = restrictionActive();
         draft.placeholder = restrictionActive() ? "Commenting is paused" : replyingTo ? `Reply to ${displayName(replyingTo)}…` : "Add a comment…";
         updateComposer();

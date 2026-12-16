@@ -14,6 +14,8 @@ import { ensureSafetyStylesheet, openReportFlow } from "./report.js";
 import { actionSheet } from "./action-sheet.js";
 
 export { ensureSafetyStylesheet };
+export { mountPollsOff } from "./polls-off.js";
+export { showModerationNotice } from "./notice.js";
 
 const message = (userMessage, fallback) => (error) => (userMessage ? userMessage(error, fallback) : error?.message || fallback);
 

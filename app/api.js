@@ -401,6 +401,20 @@ export class ValidAPI {
         return this.request(`/users/${userId}/comment-moderation/notice`);
     }
 
+    /** A comment pause's one "Ask for a review" (409 not_paused / appeal_already_requested). */
+    appealCommentModeration(userId) {
+        return this.request(`/users/${userId}/comment-moderation/appeal`, { method: "POST", body: JSON.stringify({}) });
+    }
+
+    // Privacy: Appear in polls (GET answers {in_polls, available, locked_by_parent}).
+    getPollParticipation(userId) {
+        return this.request(`/users/${userId}/poll-participation`);
+    }
+
+    setPollParticipation(userId, inPolls) {
+        return this.request(`/users/${userId}/poll-participation`, { method: "PUT", body: JSON.stringify({ in_polls: inPolls }) });
+    }
+
     acknowledgeCommentModerationNotice(userId, noticeId) {
         return this.request(`/users/${userId}/comment-moderation/notices/${noticeId}/acknowledge`, { method: "POST" });
     }

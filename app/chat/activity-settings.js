@@ -10,6 +10,12 @@ export async function openActivitySettings({ api, userId, presence }) {
     const current = () => dialog.isConnected && api.user?.id === userId;
     const valid = response => typeof response?.enabled === 'boolean';
     let confirmed = null;
+    // A linked parent's choice (locked_by_parent): off, can't change, and says who set it (iOS SettingsLockedByParentRow).
+    let locked = false;
+    const showLock = (response) => {
+        locked = response?.locked_by_parent === true;
+        if (locked) status.textContent = 'Set by your parent.';
+    };
     async function load() {
         retry.hidden = true;
         toggle.disabled = true;
@@ -20,8 +26,9 @@ export async function openActivitySettings({ api, userId, presence }) {
             if (!valid(response)) throw new Error();
             confirmed = response.enabled;
             toggle.checked = confirmed;
-            toggle.disabled = false;
+            toggle.disabled = response.locked_by_parent === true;
             status.textContent = '';
+            showLock(response);
         } catch (_) {
             if (!current()) return;
             status.textContent = 'Activity status couldn’t be loaded. Please try again.';
@@ -40,8 +47,9 @@ export async function openActivitySettings({ api, userId, presence }) {
             confirmed = response.enabled;
             toggle.checked = confirmed;
             status.textContent = confirmed ? 'Activity status is on.' : 'Activity status is off.';
-        } catch (_) {
+        } catch (error) {
             if (!current()) return;
+            const lockedByParent = error?.detail?.code === 'activity_status_locked_by_parent';
             // A lost response may have committed. Reconcile before showing a value.
             try {
                 const response = await api.getActivityStatus(userId);
@@ -49,14 +57,16 @@ export async function openActivitySettings({ api, userId, presence }) {
                 if (!valid(response)) throw new Error();
                 confirmed = response.enabled;
                 toggle.checked = confirmed;
-                status.textContent = 'Showing your current setting. The change couldn’t be confirmed.';
+                // A parent's lock shows as the lock (the re-read says so), not as an error.
+                status.textContent = lockedByParent ? '' : 'Couldn’t save your change. Try again.';
+                showLock(lockedByParent ? { ...response, locked_by_parent: true } : response);
             } catch (_) {
                 confirmed = null;
                 status.textContent = 'Your setting couldn’t be confirmed. Please try again.';
                 retry.hidden = false;
             }
         } finally {
-            if (current()) { toggle.disabled = confirmed == null; presence.invalidate(); }
+            if (current()) { toggle.disabled = confirmed == null || locked; presence.invalidate(); }
         }
     });
     retry.addEventListener('click', load);

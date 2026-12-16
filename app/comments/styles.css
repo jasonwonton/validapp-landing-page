@@ -69,3 +69,9 @@
 @keyframes comments-sheet-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
 @keyframes comments-backdrop-in { from { background: rgba(0, 0, 0, 0); } to { background: rgba(0, 0, 0, .4); } }
 @media (prefers-reduced-motion: reduce) { .comments-screen:not(.hidden), .comments-sheet { animation: none; } }
+
+/* Commenting restricted (PollCommentsView): the line takes the composer's place. */
+.comment-composer.is-restricted .comment-composer-row,
+.comment-composer.is-restricted .comment-reply-context { display: none; }
+.comment-composer.is-restricted .comment-composer-meta { margin: 0 auto; padding: 0; font-size: .94rem; color: var(--danger-text); }
+.comment-composer.is-restricted #commentRestriction { display: flex; align-items: center; gap: 8px; min-height: 44px; }

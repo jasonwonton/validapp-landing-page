@@ -256,3 +256,27 @@
 /* The title takes focus when a sheet or step opens: read first, never outlined. */
 .report-flow h2:focus,
 .safety-action-sheet h2:focus { outline: none; }
+
+/* Play's "Polls are off" (PlayPollsOffView) and the locked-by-parent row. */
+.polls-off { display: grid; justify-items: center; gap: 14px; max-width: 420px; margin: 0 auto; padding: 32px 20px; text-align: center; }
+.polls-off-icon { display: grid; place-items: center; width: 72px; height: 72px; border: var(--line); border-radius: 50%; background: var(--white); color: var(--dark-teal); }
+.polls-off-icon .privacy-glyph { width: 34px; height: 34px; }
+.polls-off h2 { margin: 0; font-size: 26px; font-weight: 400; }
+.polls-off-message { margin: 0; color: var(--muted); font-size: 16px; line-height: 1.4; }
+.polls-off-action { width: 100%; min-height: var(--button-height-small); margin-top: 6px; }
+.privacy-locked-row { display: flex; align-items: flex-start; gap: 12px; width: 100%; margin: 0; padding: 14px; border-radius: 14px; background: rgba(var(--surface-rgb), .9); color: var(--ink); font-size: 14px; line-height: 1.35; text-align: left; }
+.privacy-locked-row .privacy-glyph { flex: 0 0 22px; width: 22px; height: 22px; color: var(--dark-teal); }
+.privacy-error { margin: 0; color: var(--danger-text); font-size: 14px; line-height: 1.35; }
+
+/* The moderation notice (CommentModerationNoticeView). */
+.moderation-notice-content { display: grid; justify-items: center; gap: 12px; padding: 24px; text-align: center; }
+.moderation-notice-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; color: var(--peach-pressed); }
+.moderation-notice-content.is-restriction .moderation-notice-icon { color: var(--danger-text); }
+.moderation-notice-icon .notice-glyph { width: 34px; height: 34px; }
+.moderation-notice h2 { margin: 0; font-size: 22px; font-weight: 400; }
+.moderation-notice h2:focus { outline: none; }
+.moderation-notice-message, .moderation-notice-returns, .moderation-notice-appeal-done { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.4; }
+.moderation-notice-returns { color: var(--ink); }
+.moderation-notice-acknowledge { width: 100%; min-height: var(--button-height-small); margin-top: 4px; }
+.moderation-notice-appeal { min-height: 44px; border: 0; background: none; color: var(--dark-teal); font-size: 15px; text-decoration: underline; cursor: pointer; }
+.moderation-notice-error { margin: 0; color: var(--danger-text); font-size: 13px; }

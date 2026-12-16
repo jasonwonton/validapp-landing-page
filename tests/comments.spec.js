@@ -59,15 +59,22 @@ test("poll comments support bounded threads, replies, reactions, deletion, and r
 
 test("comment moderation notice can be acknowledged while restrictions remain authoritative", async ({ page }) => {
     await signIn(page, "&commentnotice=1&commentrestricted=1");
+    // iOS CommentModerationNoticeView: over the app at launch, closed only by "I understand".
+    const notice = page.getByRole("dialog", { name: "Comment removed" });
+    await expect(notice).toContainText("One of your comments was reported and hidden.");
+    await page.keyboard.press("Escape");
+    await expect(notice).toBeVisible();
+    await notice.getByRole("button", { name: "I understand" }).click();
+    await expect(notice).toBeHidden();
     await page.getByRole("button", { name: "School", exact: true }).click();
     await openPollComments(page);
 
     const comments = page.getByRole("dialog", { name: "Comments" });
-    await expect(comments.getByRole("alert")).toContainText("One of your comments was reported and hidden.");
-    await comments.getByRole("button", { name: "Got it" }).click();
     await expect(comments.getByRole("alert")).toBeHidden();
-    await expect(comments.getByLabel("Add a comment")).toBeDisabled();
-    await expect(comments).toContainText("Commenting is paused until");
+    // PollCommentsView: the composer is replaced by when commenting comes back, and Reply goes.
+    await expect(comments.getByLabel("Add a comment")).toBeHidden();
+    await expect(comments).toContainText("Commenting available again");
+    await expect(comments.getByRole("button", { name: "Reply" })).toHaveCount(0);
 });
 
 test("a lost create response retries with one stable comment request ID", async ({ page }) => {

@@ -84,7 +84,7 @@ test('activity privacy persists via PUT and reconciles a lost save response', as
     await expect(toggle).toBeEnabled();
     await expect(toggle).not.toBeChecked();
     expect(state.puts).toEqual([false]);
-    await expect(dialog.getByRole('status')).toContainText('current setting');
+    await expect(dialog.getByRole('status')).toContainText('Couldn’t save your change. Try again.');
     await dialog.getByRole('button',{name:'Close activity status'}).click();
     await page.getByRole('button',{name:'Chats',exact:true}).click();
     await expect.poll(()=>state.requests.some(r=>r.chat_ids.includes('chat-noah'))).toBe(true);

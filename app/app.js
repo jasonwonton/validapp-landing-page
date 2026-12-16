@@ -10,6 +10,7 @@ import { activateRoute, preloadRoute } from "./routes/route-loader.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "./runtime-style.js";
 import { configureMediaFallback, imageCandidates, installMediaImageFallback, mediaImageMarkup, setMediaImageSource } from "./media-url.js";
 import { choiceSheet, confirmSheet } from "./ui-dialogs.js";
+import { isPollsOffRefusal, pollsOff, recordPollParticipation } from "./safety/privacy-model.js";
 import { showToast } from "./toast.js";
 import { userMessage } from "./user-message.js";
 import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, selectPlayChoices, summarizeContactSync } from "./play-choices.js";
@@ -1185,6 +1186,8 @@ async function showSignedIn() {
             state.passkeyStatus = passkeyStatus;
             renderPasskeyStatus();
             if (!api.user?.deletion_requested_at) showNextAskSafetyNotice();
+            // Launch: a comment warning or pause, or a read-only account, shows at once (iOS RootModel).
+            if (!api.user?.deletion_requested_at && new URL(location.href).searchParams.get("notification") !== "comment_moderation_notice") void showCommentModerationNotice();
             maybePromptForPasskeyEnrollment();
         });
         // Not yet seen on this browser: load the recap after the open settles.
@@ -1377,19 +1380,15 @@ async function openAskInboxFromPush(params) {
     }
 }
 
-// comment_moderation_notice: iOS shows the notice overlay at once.
+// The moderation notice (iOS CommentModerationNoticeView): at launch and
+// from its push. A read-only account's notice comes this way too.
 async function showCommentModerationNotice() {
     const userId = api.user?.id;
-    const moderation = await api.getCommentModerationState?.(userId).catch(() => null);
-    const notice = moderation?.notice;
-    if (!notice || api.user?.id !== userId) return;
-    const acknowledged = await confirmSheet({
-        title: notice.title || "Comment update",
-        message: notice.message || "Your comment access was updated.",
-        confirmLabel: "Got it",
-        cancelLabel: "Close",
-    });
-    if (acknowledged && notice.id) await api.acknowledgeCommentModerationNotice(userId, notice.id).catch(() => null);
+    if (!userId) return;
+    try {
+        const { showModerationNotice } = await safety();
+        await showModerationNotice({ api, userId, isCurrent: () => api.user?.id === userId });
+    } catch (_) { /* shown again at the next launch */ }
 }
 
 // Notification taps route inside the running app (no reload). The URL contract
@@ -5496,8 +5495,9 @@ function renderAnonymousQuestionDialog() {
     const answered = question.status === "answered";
     const restricted = Boolean(state.askAccess && state.askAccess.status !== "allowed");
     $("#anonymousAnswerRestriction").classList.toggle("hidden", !restricted);
-    $("#anonymousAnswerRestriction").textContent = restricted
-        ? (state.askAccess.message || "Your Ask Me access is currently unavailable.")
+    // AnonymousQuestionDetailView: "Ask Me access removed" (banned) or "Ask Me access paused".
+    $("#anonymousAnswerRestriction").innerHTML = restricted
+        ? `<strong>${state.askAccess.status === "banned" ? "Ask Me access removed" : "Ask Me access paused"}</strong><span>${escapeHTML(state.askAccess.message || "You cannot reply through Ask Me right now.")}</span>`
         : "";
     $("#anonymousAnswerText").value = question.answer_text || "";
     $("#anonymousAnswerText").readOnly = false;
@@ -6359,6 +6359,9 @@ function renderPlayCongrats() {
 
 function renderPlay() {
     const card = $("#playCard");
+    // Appear in polls is off: "Polls are off" instead of cards (iOS PlayPollsOffView).
+    if (pollsOff(api.user?.id)) return renderPollsOff();
+    delete card.dataset.pollsOff;
     if (state.playNeedsFriends) return renderNotEnoughFriends();
     if (state.playLocked) return renderLockedPlay();
     if (state.playComplete) return renderPlayCongrats();
@@ -6439,7 +6442,31 @@ const PLAY_CONFIG_FALLBACK = {
 
 // PlayViewModel+QuestionLoading: count the pool first. GET /questions/unanswered
 // starts the server's play lock, so it is only requested once four people exist.
+function renderPollsOff() {
+    const card = $("#playCard");
+    setPlayHeaderVisible(false);
+    $("#playProgress").textContent = "";
+    if (card.dataset.pollsOff === "1") return;
+    card.dataset.pollsOff = "1";
+    delete card.dataset.questionId;
+    card.innerHTML = "";
+    const userId = api.user?.id;
+    void safety().then(({ mountPollsOff }) => mountPollsOff(card, {
+        api, userId,
+        onTurnedOn: () => {
+            if (api.user?.id !== userId) return;
+            delete card.dataset.pollsOff;
+            card.innerHTML = "";
+            state.questions = [];
+            state.questionIndex = 0;
+            state.playLocked = null;
+            void loadPlay();
+        },
+    })).catch(() => { delete card.dataset.pollsOff; });
+}
+
 async function loadPlay() {
+    if (pollsOff(api.user?.id)) return renderPollsOff();
     if (state.questions.length || state.playLocked) return renderPlay();
     // One request chain at a time: a timer, an invite and a return to the
     // page can all ask for the next set at once.
@@ -6681,6 +6708,8 @@ async function answerPlayQuestion(choiceId) {
         refreshProfile();
         refreshFeedGateStatus();
     } catch (error) {
+        // A vote refused because polls are off: remember it and show "Polls are off" (iOS drops the card quietly).
+        if (isPollsOffRefusal(error)) recordPollParticipation(api.user?.id, false);
         // Keep moving like iOS; only take back the aura this vote promised.
         state.playAuraEarned = Math.max(0, state.playAuraEarned - expectedAura);
         if (state.profile && expectedAura > 0) {
@@ -6690,6 +6719,7 @@ async function answerPlayQuestion(choiceId) {
             animateAuraChange(-expectedAura);
         }
         if (state.playComplete && !state.playTransition) renderPlayCongrats();
+        if (isPollsOffRefusal(error)) return void renderPlay();
         const fallback = "Your vote didn't go through. That poll will come back in a later set.";
         showToast(error?.status >= 400 && error.status < 500 ? userMessage(error, fallback) : fallback);
     }
@@ -6965,7 +6995,7 @@ function renderAskLink() {
         : "Your profile and shared links will not accept messages.";
     $("#askLinkCard").innerHTML = `<article class="ask-link-card">
         <div class="ask-link-heading"><div><strong>Ask Me</strong><span>Allow people with your Ask Me link to send you private questions. You'll see their grade and gender, but not their name. Nothing is posted to your school.</span></div></div>
-        ${restricted ? `<div class="ask-safety-restriction"><strong>Ask Me access restricted</strong><span>${escapeHTML(state.askAccess.message || "Your Ask Me access is currently unavailable.")}</span></div>` : ""}
+        ${restricted ? `<div class="ask-safety-restriction"><span>${escapeHTML(state.askAccess.message || "Your Ask Me access is currently unavailable.")}</span></div>` : ""}
         <button class="ask-link-toggle-row" type="button" role="switch" aria-label="Allow private questions" aria-checked="${link.is_active && !restricted}" data-toggle-link ${restricted ? "disabled" : ""}>
             <span><strong>${link.is_active && !restricted ? "Ask Me is on" : "Ask Me is off"}</strong><small>${escapeHTML(activeDescription)}</small></span>
             <span class="settings-switch" aria-hidden="true"><span></span></span>

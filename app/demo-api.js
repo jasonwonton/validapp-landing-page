@@ -379,7 +379,16 @@ export class DemoAPI {
             "activity-tbh-1": [{ user_id: "classmate-4", first_name: "Eli", last_name: "Brooks", profile_picture_url: "../assets/AppIconV2.png", reaction_type: "fire", reacted_at: ago(8) }],
         };
         this.commentModerationState = {
-            notice: demoParams.get("commentnotice") === "1" ? {
+            // ?commentnotice=readonly: a read-only suspension's notice; =pause: a comment pause that can be appealed.
+            notice: demoParams.get("commentnotice") === "readonly" ? {
+                id: 72, type: "restricted", title: "Your account is read-only",
+                message: "Your Valid account is read-only until December 20. Threats, slurs and sexual messages aren't allowed on Valid. You can still read. Questions? Email support@validapp.lol.",
+                restriction_expires_at: null, created_at: new Date().toISOString(),
+            } : demoParams.get("commentnotice") === "pause" ? {
+                id: 73, type: "restricted", title: "Commenting paused",
+                message: "Your commenting on other people's posts is paused because several of your comments went against our rules. You can still comment on your own posts.",
+                restriction_expires_at: new Date(Date.now() + 2 * 86_400_000).toISOString(), can_appeal: true, created_at: new Date().toISOString(),
+            } : demoParams.get("commentnotice") === "1" ? {
                 id: 71,
                 type: "warning",
                 title: "Comment removed",
@@ -743,7 +752,12 @@ export class DemoAPI {
     }
 
     async getCommentModerationState() { return structuredClone(this.commentModerationState); }
+    async appealCommentModeration() {
+        this.recordSafetyCall("appealCommentModeration", {});
+        return { requested: true };
+    }
     async acknowledgeCommentModerationNotice(_userId, noticeId) {
+        this.recordSafetyCall("acknowledgeCommentModerationNotice", { noticeId });
         if (Number(this.commentModerationState.notice?.id) === Number(noticeId)) this.commentModerationState.notice = null;
         return { acknowledged: true };
     }
@@ -1103,12 +1117,15 @@ export class DemoAPI {
     }
 
     async getActivityStatus() {
-        return { enabled: this.demoActivityEnabled ?? (new URLSearchParams(location.search).get('presence') === '1') };
+        const locked = this.privacyState().activity.locked_by_parent;
+        return { enabled: locked ? false : this.demoActivityEnabled ?? (new URLSearchParams(location.search).get('presence') === '1'), locked_by_parent: locked };
     }
 
     async setActivityStatus(userId, enabled) {
+        this.recordSafetyCall("setActivityStatus", { enabled });
+        if (this.privacyState().activity.locked_by_parent) this.privacyRefusal("activity_status_locked_by_parent");
         this.demoActivityEnabled = enabled;
-        return { enabled };
+        return { enabled, locked_by_parent: false };
     }
 
     async getChats() { return { items: structuredClone(this.chats) }; }
@@ -1318,7 +1335,40 @@ export class DemoAPI {
         });
     }
 
+    // Privacy fixtures. ?pollsoff=1: Appear in polls is off (a vote is refused as the server does);
+    // ?parentlock=polls,activity,add,message,posts,comments: a linked parent holds those; ?under13=1.
+    privacyState() {
+        if (this.privacy) return this.privacy;
+        const query = new URLSearchParams(location.search);
+        const locks = new Set((query.get("parentlock") || "").split(",").filter(Boolean));
+        const under13 = query.get("under13") === "1";
+        this.privacy = {
+            locks, under13,
+            pollParticipation: { in_polls: query.get("pollsoff") !== "1", available: true, locked_by_parent: locks.has("polls") },
+            friendReach: { school_contacts_only: under13 || locks.has("add"), available: !under13, forced: under13, locked_by_parent: locks.has("add") },
+            messageRequests: { from_anyone: false, available: !under13, age_band: "teen", locked_by_parent: locks.has("message"), audience: "school_contacts" },
+            contentAudience: { audience: "school_contacts", available: true, everyone_allowed: !under13, locked_by_parent: locks.has("posts"), per_post_everyone_enabled: false, friends_count: 62, school_count: 1243, school_name: "Lincoln High School" },
+            commentAudience: { audience: "everyone", available: true, locked_by_parent: locks.has("comments") },
+            activity: { enabled: true, locked_by_parent: locks.has("activity") },
+        };
+        return this.privacy;
+    }
+    privacyRefusal(code, status = 403, message = "Set by your parent.") {
+        throw Object.assign(new Error(message), { name: "APIError", status, detail: { code, message } });
+    }
+    async getPollParticipation() { return structuredClone(this.privacyState().pollParticipation); }
+    async setPollParticipation(_userId, inPolls) {
+        const state = this.privacyState();
+        this.recordSafetyCall("setPollParticipation", { in_polls: inPolls });
+        if (state.pollParticipation.locked_by_parent) this.privacyRefusal("polls_off_locked_by_parent");
+        state.pollParticipation.in_polls = inPolls;
+        return structuredClone(state.pollParticipation);
+    }
+
     async answerQuestion() {
+        if (this.privacyState().pollParticipation.in_polls === false) {
+            throw Object.assign(new Error("Polls are off for your account"), { name: "APIError", status: 403, detail: "Polls are off for your account" });
+        }
         this.feedVotesCast = Math.min(3, this.feedVotesCast + 1);
         this.profile.aura_points += 5;
         return {
