@@ -541,7 +541,8 @@ function mountUIRoot(root) {
 }
 
 function initializeParkedUI() {
-    document.querySelectorAll("#anonymousAnswerDetailDialog").forEach(parkUIRoot);
+    // Detail screens mount on first open (openDetailScreen, renderFeedDetail).
+    document.querySelectorAll("#anonymousAnswerDetailDialog, #feedDetailDialog").forEach(parkUIRoot);
     document.querySelectorAll("dialog:not(#deleteAccountDialog):not(#signInDialog)").forEach((dialog) => {
         dialog.addEventListener("close", () => requestAnimationFrame(() => {
             if (!dialog.open) parkUIRoot(dialog);
@@ -1254,6 +1255,8 @@ async function handleNotificationRoute() {
     const params = new URLSearchParams(location.search);
     const notification = params.get("notification");
     const commentId = params.get("comment_id");
+    // iOS pushes name a reply's thread (PushTapRoute rootCommentId); web pushes may too.
+    const rootCommentId = params.get("root_comment_id");
     if (!notification) return;
     if (notification === "streak_warning") {
         switchPanel("play");
@@ -1342,7 +1345,7 @@ async function handleNotificationRoute() {
             .flat()
             .find((item) => String(item.id) === String(responseId))?.activity_id;
         if (commentId && activityId && commentsEnabled()) {
-            await openCommentsForTarget("activity", activityId, { commentId });
+            await openCommentsForTarget("activity", activityId, { commentId, rootCommentId });
         }
     } else if (notification === "feed_item") {
         switchPanel("feed");
@@ -1353,7 +1356,7 @@ async function handleNotificationRoute() {
         }
         if (state.feedItems.some((item) => String(item.question_answer_id) === String(answerId))) {
             openFeedDetail(answerId);
-            if (commentId && commentsEnabled()) await openCommentsForTarget("poll", answerId, { commentId });
+            if (commentId && commentsEnabled()) await openCommentsForTarget("poll", answerId, { commentId, rootCommentId });
         }
     }
     params.delete("notification");
@@ -1365,6 +1368,7 @@ async function handleNotificationRoute() {
     params.delete("feedback_id");
     params.delete("activity_id");
     params.delete("comment_id");
+    params.delete("root_comment_id");
     params.delete("boost_type");
     params.delete("target_user_id");
     params.delete("anonymous_question_id");
@@ -3013,6 +3017,27 @@ function renderClassmateProfile() {
     }
 }
 
+// UserProfileModel.loadBudgetSeconds: another person's profile answers a
+// retryable 503 (Retry-After) while their vote counts can't be read in time.
+// Read it again quietly inside the same 8 s budget before saying it failed.
+const PROFILE_BUSY_RETRY_DELAYS_MS = [1000, 2000, 4000];
+// app/api/errors.py: the profile-statistics 503 (Retry-After: 1). Any other
+// 503 (load shedding) is not retried here.
+const PROFILE_BUSY_DETAIL = "Profile statistics are temporarily unavailable";
+
+async function getProfileRetryingBusy(userId, isCurrent) {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await api.getProfile(userId);
+        } catch (error) {
+            const delay = PROFILE_BUSY_RETRY_DELAYS_MS[attempt];
+            if (error?.status !== 503 || error.detail !== PROFILE_BUSY_DETAIL || delay === undefined || !isCurrent()) throw error;
+            await new Promise((resolve) => setTimeout(resolve, delay));
+            if (!isCurrent()) throw error;
+        }
+    }
+}
+
 async function openClassmateProfile(userId) {
     const preview = [...(state.classmateDirectory || []), ...(state.classmates || [])]
         .find((classmate) => String(classmate.user_id) === String(userId));
@@ -3028,7 +3053,8 @@ async function openClassmateProfile(userId) {
     $("#classmateProfileStatus").textContent = "Loading profile...";
     openDetailScreen($("#classmateProfileDialog"));
     const requests = await Promise.allSettled([
-        api.getProfile(userId),
+        getProfileRetryingBusy(userId, () => generation === state.classmateProfileGeneration
+            && !$("#classmateProfileDialog").classList.contains("hidden")),
         api.getTopQuestions(userId, "weekly", 10),
         api.getTopQuestions(userId, "all_time", 3),
         api.getProfileAskTarget(userId),
@@ -3386,7 +3412,7 @@ async function sendSignInCode(button = $("#signInSendCode")) {
     }
     if (state.signInSending) return;
     state.signInSending = true;
-    setButtonLoading(button, true, "Sending...");
+    setButtonLoading(button, true, "Sending…");
     status.textContent = "";
     try {
         const turnstileToken = await getSignupTurnstileToken("#signInTurnstile");
@@ -4231,7 +4257,8 @@ async function advanceSignup(button) {
         // Keep this transition inside the tap gesture so mobile Safari and
         // Chrome can open the numeric code keyboard without requiring a second tap.
         setSignupStep(demoMode ? SIGNUP_STEP.firstName : SIGNUP_STEP.code);
-        $("#signupCodeHint").textContent = `Sent to ${formatSignupPhone(phoneNumber)}`;
+        // "Sent to" only once the text is really sent (renderSignupCodeSession).
+        $("#signupCodeHint").textContent = "Sending…";
         setButtonLoading(button, true, "Checking...");
         try {
             const result = await api.checkPhoneRegistration(phoneNumber, deviceInstallationId());
@@ -4316,7 +4343,7 @@ async function resendSignupPhoneCode(button) {
         $("#signupStatus").textContent = "Enter a valid 10-digit phone number.";
         return;
     }
-    setButtonLoading(button, true, "Sending...");
+    setButtonLoading(button, true, "Sending…");
     $("#signupStatus").textContent = "";
     let verification = null;
     try {
@@ -4496,8 +4523,10 @@ function preloadNotificationSoftPrompt() {
     if (notificationSoftPrompt !== null) return Promise.resolve(notificationSoftPrompt);
     notificationSoftPromptLoad ||= import("./notification-soft-prompt.js")
         .then((module) => { notificationSoftPrompt = typeof module?.askForNotifications === "function" ? module : false; })
-        .catch(() => { notificationSoftPrompt = false; })
-        .then(() => notificationSoftPrompt);
+        // A failed import is forgotten: this ask goes straight to the browser,
+        // and the next one fetches the module again.
+        .catch(() => { notificationSoftPromptLoad = null; })
+        .then(() => notificationSoftPrompt || false);
     return notificationSoftPromptLoad;
 }
 
@@ -4778,6 +4807,9 @@ function prepareFeedView() {
                 openStoryCamera: () => openCamera({ startsWithStory: true }),
             });
             return feedView;
+        }).catch((error) => {
+            feedViewPromise = null;
+            throw error;
         });
     }
     return feedViewPromise;
@@ -4814,12 +4846,15 @@ function prepareCommentsView() {
         commentsViewPromise = import("./comments/index.js").then(({ createCommentsView }) => createCommentsView({
             root: $("#commentsRoot"), api, getUser: () => api.user, getProfile: () => state.profile || api.user,
             escapeHTML, avatarMarkup, relativeTime: shortRelativeTime, openDetailScreen, closeDetailScreen, showToast,
-        }));
+        })).catch((error) => {
+            commentsViewPromise = null;
+            throw error;
+        });
     }
     return commentsViewPromise;
 }
 
-async function openCommentsForTarget(type, targetId, { commentId = null } = {}) {
+async function openCommentsForTarget(type, targetId, { commentId = null, rootCommentId = null } = {}) {
     if (!targetId) return;
     if (!commentsEnabled()) await refreshConfig({ force: true });
     if (!commentsEnabled()) return void showToast("Comments aren't available right now. Try again soon.");
@@ -4833,7 +4868,7 @@ async function openCommentsForTarget(type, targetId, { commentId = null } = {}) 
         id: targetId,
         subject,
         onCountChange: (delta) => updateCommentCount(type, targetId, delta),
-    }, { commentId });
+    }, { commentId, rootCommentId });
 }
 
 function openCommentsFromValue(value, options = {}) {
@@ -4849,6 +4884,9 @@ function renderFeed() {
     void prepareFeedView().then((view) => {
         pendingFeedRender = false;
         view.renderFeed();
+    }, () => {
+        // The route failed to load; the next render (a retry) tries again.
+        pendingFeedRender = false;
     });
 }
 
@@ -5103,6 +5141,8 @@ async function revealQuestionSubmitter(button) {
 function renderFeedDetail() {
     const item = selectedFeedItem();
     if (!item) return;
+    // Parked at startup: its rows are queried through the screen's own id below.
+    mountUIRoot(document.querySelector("#feedDetailDialog"));
     const selectedName = item.selected_contact_name
         || item.voted_for_name
         || item.contact_name
@@ -5184,6 +5224,9 @@ function shareCards() {
     shareCardsPromise ||= import("./share-cards.js").then((module) => {
         module.configureShareCards({ api, state, displayName, formatVoterDemographicsStatement });
         return module;
+    }).catch((error) => {
+        shareCardsPromise = null;
+        throw error;
     });
     return shareCardsPromise;
 }
@@ -7961,7 +8004,7 @@ async function submitFeedback(event) {
         return;
     }
     const button = $("#feedbackSubmitButton");
-    setButtonLoading(button, true, "Sending...");
+    setButtonLoading(button, true, "Sending…");
     status.textContent = "";
     try {
         await api.submitFeedback(text, photo);
@@ -9059,6 +9102,9 @@ async function openCamera({ startsWithStory = false } = {}) {
     });
 }
 
+// Tabs whose route code failed to load; the next visit or reconnect retries.
+const failedPanelRoutes = new Set();
+
 function activatePanelRoute(panel) {
     const context = { isCurrent: () => state.activePanel === panel };
     if (panel === "feed") Object.assign(context, {
@@ -9071,13 +9117,38 @@ function activatePanelRoute(panel) {
     if (panel === "play") context.load = loadPlay;
     if (panel === "chats") Object.assign(context, chatsRouteContext());
     if (panel === "profile") context.load = loadProfilePanel;
-    return activateRoute(panel, context).catch(() => {
+    return activateRoute(panel, context).then(() => {
+        const recovered = failedPanelRoutes.delete(panel);
+        $(`#${panel}Panel [data-route-retry-card]`)?.remove();
+        // Rows loaded while the Feed's code was missing were never drawn.
+        if (recovered && panel === "feed" && context.isCurrent()) renderFeed();
+    }, () => {
         if (!context.isCurrent()) return;
+        failedPanelRoutes.add(panel);
+        // Chats is drawn only by its route; the other tabs still render from app.js.
+        if (panel === "chats") return showRouteRetryCard(panel);
         if (panel === "feed") return context.refreshGate().then(() => {
             if (!context.isLocked() && !context.hasItems()) return context.load(true);
         });
         return context.load();
     });
+}
+
+function showRouteRetryCard(panel) {
+    const root = panel === "chats" ? $("#chatsRoot") : $(`#${panel}Panel`);
+    if (!root || root.querySelector("[data-route-retry-card]")) return;
+    root.insertAdjacentHTML("afterbegin", `<div class="empty-card" data-route-retry-card role="status"><strong>Couldn't load chats</strong><p>Please try again.</p><button class="secondary-button" type="button" data-route-retry="${escapeHTML(panel)}">Try again</button></div>`);
+    root.querySelector("[data-route-retry]").addEventListener("click", () => {
+        root.querySelector("[data-route-retry-card]")?.remove();
+        void activatePanelRoute(panel);
+    });
+}
+
+function retryFailedPanelRoute() {
+    if (failedPanelRoutes.has(state.activePanel) && api.user?.id) {
+        $(`#${state.activePanel}Panel [data-route-retry-card]`)?.remove();
+        void activatePanelRoute(state.activePanel);
+    }
 }
 
 async function refreshActivePanel() {
@@ -9376,6 +9447,13 @@ const APP_UPDATE_AUTO_COOLDOWN_MS = 10 * 60_000;
 const APP_UPDATE_PENDING_KEY = "valid:app-update-pending";
 const APP_UPDATE_PENDING_MS = 60_000;
 const APP_UPDATE_GIVE_UP_MS = 15_000;
+// Browsers re-check the worker only on a navigation, so an installed app that
+// is resumed from the background would never hear of a new version. Check on
+// resume and every 30 minutes while visible; a found update only shows the
+// card (it never reloads by itself mid-use).
+const APP_UPDATE_CHECK_INTERVAL_MS = 30 * 60_000;
+const APP_UPDATE_CHECK_MIN_GAP_MS = 60_000;
+let appUpdateCheckedAt = 0;
 const modalDialogOpenOrder = new Map();
 let modalDialogOpenCounter = 0;
 let appUpdatePlacementQueued = false;
@@ -9619,6 +9697,20 @@ function resumePendingAppUpdate(registration) {
     }, APP_UPDATE_GIVE_UP_MS));
 }
 
+function checkForAppUpdate(registration) {
+    if (document.visibilityState !== "visible" || navigator.onLine === false || state.appUpdateRequested) return;
+    if (Date.now() - appUpdateCheckedAt < APP_UPDATE_CHECK_MIN_GAP_MS) return;
+    appUpdateCheckedAt = Date.now();
+    registration.update().catch(() => null);
+}
+
+function watchForAppUpdates(registration) {
+    const check = () => checkForAppUpdate(registration);
+    document.addEventListener("visibilitychange", check);
+    addEventListener("online", check);
+    setInterval(check, APP_UPDATE_CHECK_INTERVAL_MS);
+}
+
 function noteAppUserInteraction() {
     appUserInteracted = true;
 }
@@ -9661,6 +9753,7 @@ function registerAppServiceWorker() {
                 if (worker.state === "installed" && navigator.serviceWorker.controller) showAppUpdatePrompt(worker);
             });
         });
+        watchForAppUpdates(registration);
     }).catch(() => null);
     navigator.serviceWorker.addEventListener("controllerchange", () => {
         if (!state.appUpdateRequested) return;
@@ -10778,6 +10871,7 @@ function bindEvents() {
     addEventListener("popstate", handleAppPopState);
     addEventListener("offline", updateNetworkStatus);
     addEventListener("online", updateNetworkStatus);
+    addEventListener("online", retryFailedPanelRoute);
     addEventListener("online", retryPendingPlaySkips);
     addEventListener("online", () => { if (sessionRestorePending) void restoreOrStartAuthFlow(); });
     $("#retrySessionButton").addEventListener("click", restoreOrStartAuthFlow);

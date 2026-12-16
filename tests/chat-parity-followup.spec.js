@@ -95,6 +95,9 @@ test('inbox has pending photo/video actions and Memento indicator; settings are 
  await page.getByRole('button',{name:'View 1 unopened snap'}).click();
  await expect(page.getByRole('dialog',{name:'Chat media'})).toBeVisible();
  await page.getByRole('dialog',{name:'Chat media'}).getByRole('button',{name:'Close',exact:true}).click();
+ // Viewing from the inbox no longer opens the room (chats-ios-flows); the
+ // Memento toolbar lives in the room header.
+ await page.getByRole('button',{name:/Noah Williams/}).first().click();
  await expect(page.locator('[data-open-memento-gallery] [data-ui-icon="memento"]')).toBeVisible();
 });
 

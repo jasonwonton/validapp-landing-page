@@ -38,6 +38,16 @@ function retryMessage(seconds) {
     return `Too many requests. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
 }
 
+let cachedWebClientVersion;
+
+function webClientVersion() {
+    if (cachedWebClientVersion === undefined) {
+        const version = globalThis.document?.querySelector('meta[name="valid-app-version"]')?.content || "";
+        cachedWebClientVersion = /^web-v\d{1,6}$/.test(version) ? version : null;
+    }
+    return cachedWebClientVersion;
+}
+
 export class ValidAPI {
     constructor() {
         this.baseURL = apiBaseURL();
@@ -82,10 +92,12 @@ export class ValidAPI {
         delete fetchOptions.validationOnly;
         const headers = new Headers(options.headers || {});
         headers.set("Accept", "application/json");
-        if (authStage(path)) {
-            const version = document.querySelector('meta[name="valid-app-version"]')?.content;
-            if (/^web-v\d{1,6}$/.test(version || '')) headers.set('X-Client-Version', version);
-        }
+        // Every call says which web build it is (web-v<N>), as iOS sends its
+        // version: the server then knows a browser for flag targeting, banners
+        // and metrics. Version gates (version_at_least) still read web-v<N>
+        // as below every iOS minimum, exactly as with no header.
+        const version = webClientVersion();
+        if (version) headers.set('X-Client-Version', version);
         if (instance) headers.set(CLIENT_INSTANCE_HEADER, instance);
 
         if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
@@ -451,9 +463,6 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/polls/${questionAnswerId}/comments?${params}`);
     }
 
-    getPollComment(userId, questionAnswerId, commentId) {
-        return this.request(`/users/${userId}/feed/polls/${questionAnswerId}/comments/${commentId}`);
-    }
 
     listPollCommentReplies(userId, questionAnswerId, rootCommentId, after = null, limit = 50) {
         const params = new URLSearchParams({ limit: String(limit) });
@@ -521,9 +530,6 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/activities/${activityId}/comments?${params}`);
     }
 
-    getFeedActivityComment(userId, activityId, commentId) {
-        return this.request(`/users/${userId}/feed/activities/${activityId}/comments/${commentId}`);
-    }
 
     listFeedActivityCommentReplies(userId, activityId, rootCommentId, after = null, limit = 50) {
         const params = new URLSearchParams({ limit: String(limit) });
@@ -646,11 +652,9 @@ export class ValidAPI {
     // Public, optionally authenticated. The web client identifies itself so the
     // server never sends it an iOS force-update (min_app_version) banner.
     async getActiveBanner() {
-        const version = document.querySelector('meta[name="valid-app-version"]')?.content;
         try {
             return await this.request("/banner-notifications/active", {
                 silentAuthFailure: true,
-                headers: /^web-v\d{1,6}$/.test(version || "") ? { "X-Client-Version": version } : {},
             });
         } catch (error) {
             if (error.status === 404) return null;
@@ -680,10 +684,8 @@ export class ValidAPI {
     // actions). Callers fire and forget: an older API answers 422 for the
     // web sources, which must never surface.
     recordNotificationPreferencesAction(action, source = null) {
-        const version = document.querySelector('meta[name="valid-app-version"]')?.content;
         return this.request("/notification-preferences", {
             method: "POST",
-            headers: /^web-v\d{1,6}$/.test(version || "") ? { "X-Client-Version": version } : {},
             body: JSON.stringify(source ? { action, source } : { action }),
             keepalive: true,
         });

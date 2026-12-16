@@ -137,3 +137,64 @@ test("session expiry removes private comment state from the DOM", async ({ page 
     await expect(page.locator("#commentsRoot")).not.toContainText("This one is so accurate.");
     await expect(page.locator("#commentsDialog")).toBeHidden();
 });
+
+async function recordToasts(page) {
+    await page.addInitScript(() => {
+        window.toasts = [];
+        addEventListener("DOMContentLoaded", () => {
+            const toast = document.getElementById("toast");
+            new MutationObserver(() => { if (toast.textContent) window.toasts.push(toast.textContent); })
+                .observe(toast, { childList: true, characterData: true, subtree: true });
+        });
+    });
+}
+
+test("closing the comments stops a comment-link search without a late toast", async ({ page }) => {
+    await recordToasts(page);
+    // A link to a reply the thread no longer has: the search reads replies.
+    await page.goto("/app/?demo=1&signin=1&notification=feed_item&question_answer_id=9003&comment_id=11111111-1111-4111-8111-999999999999");
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const replies = DemoAPI.prototype.listPollCommentReplies;
+        window.replyReads = 0;
+        DemoAPI.prototype.listPollCommentReplies = async function (...args) {
+            window.replyReads++;
+            await new Promise((resolve) => { window.releaseReplies = resolve; });
+            return replies.apply(this, args);
+        };
+    });
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    const comments = page.getByRole("dialog", { name: "Comments" });
+    await expect(comments).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.replyReads)).toBe(1);
+    await comments.getByRole("button", { name: "Done" }).click();
+    await expect(comments).toBeHidden();
+    await page.evaluate(() => window.releaseReplies());
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.replyReads)).toBe(1);
+    expect(await page.evaluate(() => window.toasts)).not.toContain("That comment is no longer available.");
+});
+
+test("a comment-link search shows one replies error, however many threads fail", async ({ page }) => {
+    await recordToasts(page);
+    await page.goto("/app/?demo=1&signin=1&notification=feed_item&question_answer_id=9003&comment_id=11111111-1111-4111-8111-999999999999");
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const list = DemoAPI.prototype.listPollComments;
+        // Three threads with replies, and every replies read fails.
+        DemoAPI.prototype.listPollComments = async function (...args) {
+            const page = await list.apply(this, args);
+            return page.map((comment) => ({ ...comment, visible_reply_count: Math.max(1, Number(comment.visible_reply_count || 0)) }));
+        };
+        window.replyReads = 0;
+        DemoAPI.prototype.listPollCommentReplies = async () => { window.replyReads++; throw Object.assign(new Error("offline"), { status: 0 }); };
+    });
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.getByRole("dialog", { name: "Comments" })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.toasts.length)).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.replyReads)).toBeGreaterThan(1);
+    const toasts = await page.evaluate(() => window.toasts);
+    expect(new Set(toasts).size).toBe(1);
+    expect(toasts.join(" ")).not.toContain("no longer available");
+});
