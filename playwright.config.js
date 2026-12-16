@@ -17,6 +17,16 @@ function installed(browserType) {
 // Google Chrome (`npx playwright install` isn't run on every machine).
 const chromiumChannel = installed(chromium) ? "chromium" : "chrome";
 
+// Firefox and WebKit have no installed-browser channel: they run only where
+// Playwright's own builds are installed. Say so loudly; CI must have them.
+const missingProjects = [["desktop-firefox", firefox], ["desktop-webkit", webkit]]
+    .filter(([, browserType]) => !installed(browserType)).map(([name]) => name);
+if (missingProjects.length) {
+    const message = `Playwright: skipping ${missingProjects.join(" and ")}: browser not installed (npx playwright install firefox webkit).`;
+    if (process.env.CI) throw new Error(`${message} CI must run every project.`);
+    console.warn(`\n*** ${message} This run has no ${missingProjects.join("/")} coverage. ***\n`);
+}
+
 export default defineConfig({
     testDir: "./tests",
     testIgnore: "**/deployed-origin.spec.js",
@@ -34,8 +44,6 @@ export default defineConfig({
         // repeatedly crashed in browser.newContext before loading the app.
         { name: "android", use: { ...devices["Pixel 7"], channel: chromiumChannel } },
         { name: "desktop", use: { ...devices["Desktop Chrome"], channel: chromiumChannel } },
-        // Firefox and WebKit have no installed-browser channel: they run only
-        // where Playwright's own builds are installed.
         ...(installed(firefox) ? [{ name: "desktop-firefox", use: { ...devices["Desktop Firefox"], serviceWorkers: "block" } }] : []),
         ...(installed(webkit) ? [{ name: "desktop-webkit", workers: 1, use: { ...devices["Desktop Safari"], serviceWorkers: "block" } }] : []),
     ],
