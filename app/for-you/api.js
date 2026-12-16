@@ -1,0 +1,102 @@
+// For You's calls (for-you-web-contract.md §2, §4, §5), each with
+// `X-Client-Version: web-vNN`. They go through the app's ValidAPI.request
+// (cookie session, timeouts, friendly errors); on the localhost demo they go
+// to for-you/demo.js instead. Nothing here touches api.js.
+
+import { clientVersion } from "./contract.js";
+
+const enc = encodeURIComponent;
+
+export function createForYouAPI({ getAPI, getUserId, demo = null }) {
+    const headers = () => {
+        const version = clientVersion();
+        return version ? { "X-Client-Version": version } : {};
+    };
+
+    async function call(path, { method = "GET", body, keepalive = false } = {}) {
+        const options = { method, headers: headers() };
+        if (body !== undefined) options.body = JSON.stringify(body);
+        if (demo) return demo.request(path, { ...options, body });
+        if (keepalive) return beacon(path, options);
+        return getAPI().request(path, options);
+    }
+
+    // The final checkpoint as the tab hides or closes: fetch keepalive keeps
+    // the version header; a beacon is the fallback (§4 allows it).
+    function beacon(path, options) {
+        const url = `${getAPI().baseURL}${path}`;
+        try {
+            return fetch(url, {
+                ...options, keepalive: true, credentials: "include",
+                headers: { ...options.headers, "Content-Type": "application/json", Accept: "application/json" },
+            }).catch(() => (navigator.sendBeacon?.(url, new Blob([options.body], { type: "application/json" })) ? null : Promise.reject(new Error("beacon failed"))));
+        } catch (_) {
+            return Promise.resolve(navigator.sendBeacon?.(url, new Blob([options.body], { type: "application/json" })));
+        }
+    }
+
+    const u = () => enc(getUserId());
+
+    return {
+        page({ cursor = null, entry = null } = {}) {
+            const query = new URLSearchParams({ ring: "for_you" });
+            if (cursor) query.set("cursor", cursor);
+            if (entry) query.set("entry", entry);
+            return call(`/users/${u()}/for-you?${query}`);
+        },
+        refreshPosts(postIds) {
+            return call(`/users/${u()}/for-you-profile-posts/refresh`, { method: "POST", body: { post_ids: postIds } });
+        },
+        postEvents(body, { keepalive = false } = {}) {
+            return call(`/users/${u()}/post-events`, { method: "POST", body, keepalive });
+        },
+        like(post) { return call(`/users/${u()}/posts/${enc(post.id)}/like`, { method: "PUT" }); },
+        unlike(post) { return call(`/users/${u()}/posts/${enc(post.id)}/like`, { method: "DELETE" }); },
+        report(post, reason, details = "") {
+            const body = { reason };
+            const trimmed = String(details || "").trim().slice(0, 500);
+            if (trimmed) body.details = trimmed;
+            return call(`/users/${u()}/posts/${enc(post.id)}/reports`, { method: "POST", body });
+        },
+        comments(post, { cursor = null } = {}) {
+            const query = new URLSearchParams(cursor ? { cursor } : { offset: "0" });
+            return call(`/users/${u()}/posts/${enc(post.id)}/comments?${query}`);
+        },
+        replies(commentId, { cursor = null } = {}) {
+            const query = new URLSearchParams(cursor ? { cursor } : { offset: "0" });
+            return call(`/users/${u()}/post-comments/${enc(commentId)}/replies?${query}`);
+        },
+        profileSelection() { return call(`/users/${u()}/for-you-profile-selection`); },
+        createProfile() { return call(`/users/${u()}/for-you-profiles/auto`, { method: "POST" }); },
+        /** `source` is the post it was opened from (or null: public). */
+        profile(identityId, { sourcePostId = null, prefetch = false } = {}) {
+            const base = sourcePostId ? `from-post/${enc(sourcePostId)}` : "public";
+            return call(`/users/${u()}/posting-identities/${enc(identityId)}/${base}?prefetch=${prefetch}`);
+        },
+        profilePosts(identityId, { sourcePostId = null, cursor = null } = {}) {
+            const base = sourcePostId ? `from-post/${enc(sourcePostId)}` : "public";
+            const query = new URLSearchParams({ tab: "posts" });
+            if (cursor) query.set("cursor", cursor);
+            return call(`/users/${u()}/posting-identities/${enc(identityId)}/${base}/posts?${query}`);
+        },
+        follow(identityId, { sourcePostId = null, followerIdentityId = null } = {}) {
+            const body = { follower_identity_id: followerIdentityId };
+            if (sourcePostId) body.source_post_id = sourcePostId;
+            const path = sourcePostId ? "follow" : "public/follow";
+            return call(`/users/${u()}/posting-identities/${enc(identityId)}/${path}`, { method: "PUT", body });
+        },
+        unfollow(identityId, { followerIdentityId = null } = {}) {
+            return call(`/users/${u()}/posting-identities/${enc(identityId)}/unfollow`, { method: "POST", body: { follower_identity_id: followerIdentityId } });
+        },
+        blockProfile(identityId, { sourcePostId = null } = {}) {
+            return sourcePostId
+                ? call(`/users/${u()}/posting-identities/${enc(identityId)}/block`, { method: "PUT", body: { source_post_id: sourcePostId } })
+                : call(`/users/${u()}/posting-identities/${enc(identityId)}/public/block`, { method: "PUT" });
+        },
+        /** A main account's post: the app's person block (`/users/{u}/blocks/{id}`). */
+        blockAccount(userId) {
+            if (demo) return demo.request(`/users/${u()}/blocks/${enc(userId)}`, { method: "POST" });
+            return getAPI().blockUser(getUserId(), userId);
+        },
+    };
+}

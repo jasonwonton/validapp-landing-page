@@ -1,0 +1,152 @@
+// For You markup. Behaviour hooks are `data-fy-*` attributes only; classes
+// are presentation and may change freely.
+
+import {
+    COPY, followBadge, formatShort, isVideoPost, likeCount, likedByLine, ownerLine, relationTag, spokenCount,
+} from "./model.js";
+
+export const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+
+const svg = (body, viewBox = "0 0 24 24") => `<svg class="fy-icon" viewBox="${viewBox}" aria-hidden="true" focusable="false">${body}</svg>`;
+export const ICONS = {
+    heart: svg('<path d="M12 21.2 10.6 20C5.4 15.3 2 12.2 2 8.4 2 5.3 4.4 3 7.4 3c1.7 0 3.4.8 4.6 2.1C13.2 3.8 14.9 3 16.6 3 19.6 3 22 5.3 22 8.4c0 3.8-3.4 6.9-8.6 11.6L12 21.2Z" fill="currentColor"/>'),
+    comment: svg('<path d="M12 3c5.5 0 9.5 3.6 9.5 8.2 0 4.6-4 8.2-9.5 8.2-1 0-2-.1-2.9-.4L4 21l1.3-4.2C3.5 15.3 2.5 13.4 2.5 11.2 2.5 6.6 6.5 3 12 3Z" fill="currentColor"/><circle cx="7.8" cy="11.2" r="1.3" fill="#000" opacity=".55"/><circle cx="12" cy="11.2" r="1.3" fill="#000" opacity=".55"/><circle cx="16.2" cy="11.2" r="1.3" fill="#000" opacity=".55"/>'),
+    more: svg('<circle cx="5" cy="12" r="2.1" fill="currentColor"/><circle cx="12" cy="12" r="2.1" fill="currentColor"/><circle cx="19" cy="12" r="2.1" fill="currentColor"/>'),
+    play: svg('<path d="M7 4.5v15l12.5-7.5L7 4.5Z" fill="currentColor"/>'),
+    muted: svg('<path d="M3 9.5h3.8L11.5 5v14l-4.7-4.5H3v-5Z" fill="currentColor"/><path d="m15.5 9.5 5 5m0-5-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/>'),
+    plus: svg('<path d="M12 6v12M6 12h12" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/>'),
+    check: svg('<path d="m6.5 12.5 3.5 3.5 7.5-8" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
+    person: svg('<circle cx="12" cy="12" r="11" fill="currentColor" opacity=".35"/><circle cx="12" cy="9.5" r="4" fill="currentColor"/><path d="M4.8 19.2c1.6-3 4.1-4.4 7.2-4.4s5.6 1.4 7.2 4.4" fill="currentColor"/>'),
+    close: svg('<path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/>'),
+    back: svg('<path d="M15 5 8 12l7 7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
+    eye: svg('<path d="M12 5.5c4.6 0 8.3 3.3 9.5 6.5-1.2 3.2-4.9 6.5-9.5 6.5S3.7 15.2 2.5 12C3.7 8.8 7.4 5.5 12 5.5Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="currentColor"/>'),
+    flag: svg('<path d="M5 21V4m0 0h11l-2 4 2 4H5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
+    heartSlash: svg('<path d="M12 20.5 10.6 19.3C5.6 14.8 2.5 12 2.5 8.4 2.5 5.6 4.7 3.5 7.4 3.5c1.7 0 3.4.8 4.6 2.1 1.2-1.3 2.9-2.1 4.6-2.1 2.7 0 4.9 2.1 4.9 4.9 0 3.6-3.1 6.4-8.1 10.9L12 20.5Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 3.5 20 20" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'),
+    hand: svg('<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V4a1.5 1.5 0 0 1 3 0v7m0-6a1.5 1.5 0 0 1 3 0v7m0-4a1.5 1.5 0 0 1 3 0v5c0 4.4-3.1 8-7.5 8-3 0-4.8-1.4-6.3-3.6L3.4 13a1.6 1.6 0 0 1 2.6-1.8L8 14" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
+    grid: svg('<path d="M3 3h5v5H3zM9.5 3h5v5h-5zM16 3h5v5h-5zM3 9.5h5v5H3zM9.5 9.5h5v5h-5zM16 9.5h5v5h-5zM3 16h5v5H3zM9.5 16h5v5h-5zM16 16h5v5h-5z" fill="currentColor"/>'),
+    stack: svg('<rect x="7" y="7" width="13" height="13" rx="2.5" fill="currentColor"/><path d="M4 16V6.5A2.5 2.5 0 0 1 6.5 4H16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>'),
+    lock: svg('<rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" stroke="currentColor" stroke-width="2.2" fill="none"/>'),
+};
+
+export function avatarMarkup(owner, { size = "rail", className = "" } = {}) {
+    const url = owner?.avatar_url || owner?.profile_picture_url;
+    const inner = url
+        ? `<img class="fy-avatar-image" src="${esc(url)}" alt="" decoding="async" loading="lazy" width="96" height="96" referrerpolicy="no-referrer">`
+        : ICONS.person;
+    return `<span class="fy-avatar fy-avatar-${size} ${className}" aria-hidden="true">${inner}</span>`;
+}
+
+function captionMarkup(post) {
+    const caption = String(post.caption || "").trim();
+    if (!caption) return "";
+    return `<div class="fy-caption" data-fy-caption>
+        <p class="fy-caption-text" data-fy-caption-text>${esc(caption)}</p>
+        <button class="fy-caption-toggle" type="button" data-fy-action="caption" aria-label="${COPY.showCaption}" hidden>${COPY.more}</button>
+    </div>`;
+}
+
+export function railLikeMarkup(post, { watchOnly = false } = {}) {
+    const liked = Boolean(post.liked_by_me);
+    const count = likeCount(post);
+    const label = watchOnly ? COPY.likes : liked ? COPY.unlike : COPY.like;
+    return `<button class="fy-rail-button fy-like${liked ? " is-liked" : ""}" type="button" data-fy-action="like" aria-pressed="${liked}" aria-label="${label}" aria-description="${esc(spokenCount(count, "like"))}"${watchOnly ? " disabled" : ""}>${ICONS.heart}<span class="fy-rail-count" data-fy-like-count>${formatShort(count)}</span></button>`;
+}
+
+export function followBadgeMarkup(post) {
+    const badge = followBadge(post);
+    if (!badge) return "";
+    return `<button class="fy-follow-badge${badge.state === "requested" ? " is-requested" : ""}" type="button" data-fy-action="follow" aria-label="${esc(badge.label)}">${badge.state === "requested" ? ICONS.check : ICONS.plus}</button>`;
+}
+
+function mediaMarkup(post) {
+    if (isVideoPost(post)) {
+        const media = post.media[0];
+        return `<div class="fy-media fy-media-video" data-fy-media>
+            <img class="fy-poster" data-fy-poster data-src="${esc(media.thumbnail_url || "")}" alt="" decoding="async" width="${Number(media.width) || 720}" height="${Number(media.height) || 1280}">
+        </div>`;
+    }
+    const photos = post.media || [];
+    const counter = photos.length > 1 ? `<span class="fy-counter" data-fy-counter aria-label="Photo 1 of ${photos.length}">1/${photos.length}</span>` : "";
+    return `<div class="fy-media fy-media-photos" data-fy-media>
+        <div class="fy-carousel" data-fy-carousel>${photos.map((photo, index) => `<div class="fy-photo-frame"><img class="fy-photo" data-fy-photo="${index}" data-src="${esc(photo.url || photo.thumbnail_url || "")}" alt="" decoding="async" width="${Number(photo.width) || 720}" height="${Number(photo.height) || 960}"></div>`).join("")}</div>
+        ${counter}
+    </div>`;
+}
+
+/** One post page. `watchOnlyLine`: the iOS watch-only line, when the viewer can't interact. */
+export function postPageMarkup(post, { watchOnlyLine = null } = {}) {
+    const owner = post.owner || {};
+    const handle = ownerLine(owner);
+    const tag = relationTag(post.feed_source);
+    const likedBy = likedByLine(post.liked_by_friends || [], post.liked_by_friends_count);
+    const photos = post.kind === "carousel" ? (post.media || []).length : 0;
+    const dots = photos > 1 && photos <= 10
+        ? `<span class="fy-dots" data-fy-dots aria-hidden="true">${post.media.map((_, index) => `<i${index === 0 ? ' class="is-current"' : ""}></i>`).join("")}</span>` : "";
+    const profileLabel = owner.identity_kind === "alt" ? `Open @${owner.username || "For You"} profile${owner.creator_badge ? ", Verified" : ""}` : handle;
+    return `<article class="fy-page" data-fy-page="${esc(post.id)}" aria-roledescription="post" aria-label="${esc(handle ? `Post by ${handle}` : "Post")}">
+        ${mediaMarkup(post)}
+        <div class="fy-scrim" aria-hidden="true"></div>
+        <button class="fy-tap" type="button" data-fy-tap aria-label="${isVideoPost(post) ? "Video" : "Photos"}"></button>
+        <span class="fy-sound-hint" data-fy-sound-hint aria-hidden="true">${ICONS.muted}</span>
+        <span class="fy-paused" data-fy-paused aria-label="${COPY.videoPaused}" role="img" hidden>${ICONS.play}</span>
+        <p class="fy-pill" data-fy-pill role="status" hidden></p>
+        <div class="fy-info">
+            ${dots}
+            ${likedBy ? `<p class="fy-liked-by">${ICONS.heart}<span>${esc(likedBy)}</span></p>` : ""}
+            <div class="fy-owner-row">
+                <button class="fy-owner" type="button" data-fy-action="profile">${esc(handle)}</button>
+                ${tag ? `<span class="fy-relation">${esc(tag)}</span>` : ""}
+            </div>
+            ${captionMarkup(post)}
+            ${post.music_credit?.title ? `<p class="fy-music" aria-label="Music: ${esc(post.music_credit.title)}${post.music_credit.artist ? ` – ${esc(post.music_credit.artist)}` : ""}">♫ ${esc(post.music_credit.title)}${post.music_credit.artist ? ` – ${esc(post.music_credit.artist)}` : ""}</p>` : ""}
+            ${watchOnlyLine ? `<p class="fy-watch-only">${ICONS.eye}<span>${esc(watchOnlyLine)}</span></p>` : ""}
+        </div>
+        <div class="fy-rail">
+            <div class="fy-rail-avatar">
+                <button class="fy-avatar-button" type="button" data-fy-action="profile" aria-label="${esc(profileLabel)}">${avatarMarkup(owner)}</button>
+                <span data-fy-follow-slot>${followBadgeMarkup(post)}</span>
+            </div>
+            ${railLikeMarkup(post, { watchOnly: Boolean(watchOnlyLine) })}
+            <button class="fy-rail-button" type="button" data-fy-action="comments" aria-label="${COPY.comments}" aria-description="${esc(spokenCount(post.counts?.comments, "comment"))}">${ICONS.comment}<span class="fy-rail-count">${formatShort(post.counts?.comments)}</span></button>
+            ${owner.is_mine ? "" : `<button class="fy-rail-button fy-more" type="button" data-fy-action="more" aria-label="More options">${ICONS.more}</button>`}
+        </div>
+        ${isVideoPost(post) ? '<div class="fy-progress" aria-hidden="true"><span data-fy-progress></span></div>' : ""}
+        <span class="fy-burst" data-fy-burst aria-hidden="true">${ICONS.heart}</span>
+    </article>`;
+}
+
+/** The feed's states (ForYouScreen): loading, empty or failed card, and the end page. */
+export function stateMarkup(state, { watchOnly = false } = {}) {
+    if (state === "loading") return `<div class="fy-state fy-state-loading" role="status"><span class="fy-spinner" aria-hidden="true"></span><span class="visually-hidden">${COPY.loadingPosts}</span></div>`;
+    const failed = state === "failed";
+    const title = failed ? COPY.failedTitle : state === "pending" ? COPY.pendingTitle : COPY.emptyTitle;
+    const message = failed ? COPY.failedMessage : state === "pending" ? COPY.pendingMessage : watchOnly ? COPY.emptyMessageWatchOnly : COPY.emptyMessage;
+    const button = failed || state === "pending" ? COPY.tryAgain : COPY.refresh;
+    return `<div class="fy-state fy-state-card" role="status">
+        <div class="fy-empty-card">
+            <span class="fy-empty-icon" aria-hidden="true">${failed ? "!" : ICONS.play}</span>
+            <h2>${esc(title)}</h2>
+            <p>${esc(message)}</p>
+            <button class="fy-state-button" type="button" data-fy-action="reload">${esc(button)}</button>
+        </div>
+    </div>`;
+}
+
+export function endPageMarkup({ failed = false, hasMore = false, loading = false } = {}) {
+    const title = failed ? COPY.endFailedTitle : hasMore ? COPY.pendingTitle : COPY.endTitle;
+    const message = failed ? COPY.failedMessage : hasMore ? COPY.pendingMessage : COPY.endMessage;
+    return `<section class="fy-page fy-end" data-fy-end aria-label="${esc(title)}">
+        <div class="fy-end-inner">
+            <span class="fy-end-icon" aria-hidden="true">${failed ? "!" : ICONS.check}</span>
+            <h2>${esc(title)}</h2>
+            <p>${esc(message)}</p>
+            ${loading ? `<span class="fy-spinner" role="status" aria-label="${COPY.loadingMore}"></span>`
+                : `<button class="fy-state-button" type="button" data-fy-action="${hasMore || failed ? "more-posts" : "reload"}">${hasMore || failed ? COPY.tryAgain : COPY.refresh}</button>`}
+        </div>
+    </section>`;
+}
+
+export function modeSwitchMarkup(mode) {
+    const item = (value, label) => `<button class="fy-mode${mode === value ? " is-selected" : ""}" type="button" data-fy-mode="${value}" aria-pressed="${mode === value}">${label}</button>`;
+    return `<div class="fy-mode-switch" role="group" aria-label="${COPY.forYou} or ${COPY.feed}">${item("for-you", COPY.forYou)}${item("feed", COPY.feed)}</div>`;
+}

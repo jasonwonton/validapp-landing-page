@@ -48,6 +48,30 @@ function votesAreIn() {
     });
     return votesAreInPromise;
 }
+// For You (the Feed tab's For You page and For You profiles): loaded on
+// demand, only while /config's enable_web_for_you is on (for-you/contract.js;
+// a local-host ?foryou=1 for development). With it off nothing loads.
+let forYouPromise = null;
+function forYouMayShow() {
+    if (state.config?.enable_web_for_you === true) return true;
+    return ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && /[?&]foryou=(?!0)/.test(location.search);
+}
+function syncForYou() {
+    if (!forYouPromise && !(forYouMayShow() && api?.user?.id)) return;
+    forYouPromise ||= import("./for-you/index.js").then(({ createForYou }) => createForYou({
+        getAPI: () => api,
+        getUserId: () => api?.user?.id || null,
+        getConfig: () => state.config,
+        switchHost: $("#feedPanel"),
+        feedTabActive: () => state.activePanel === "feed" && document.body.classList.contains("authenticated"),
+        openScreen: (screen) => openDetailScreen(screen),
+        closeScreen: (screen) => closeDetailScreen(screen),
+    })).catch((error) => {
+        forYouPromise = null;
+        throw error;
+    });
+    void forYouPromise.then((forYou) => forYou.sync()).catch(() => null);
+}
 let presenceLifecycle = null;
 let callListenerStarted = false;
 let weeklyGame = null;
@@ -461,6 +485,7 @@ async function refreshConfig({ force = false } = {}) {
             state.config = { ...before, ...fresh };
             const changed = ["enable_web_comments", "enable_stories", "enable_web_stories", "enable_tbh_requests", "enable_web_media_ingest"]
                 .some((key) => before[key] !== state.config[key]);
+            if (before.enable_web_for_you !== state.config.enable_web_for_you) syncForYou();
             if (changed && document.body.classList.contains("authenticated")) {
                 if (state.activePanel === "feed") renderFeed();
                 void feedView?.refreshStories?.();
@@ -1050,6 +1075,7 @@ function showSignedOut(message = "") {
     state.navigationInitialized = false;
     state.tabScrollPositions = { feed: 0, play: 0, chats: 0, profile: 0 };
     void votesAreInPromise?.then((recap) => recap.reset()).catch(() => null);
+    void forYouPromise?.then((forYou) => forYou.reset()).catch(() => null);
     state.feedLoadedAt = 0;
     state.playTransition = null;
     state.personalFeedItems = [];
@@ -1162,6 +1188,7 @@ async function showSignedIn() {
         renderProfileHeader();
         renderFeedGate();
         initializeAppNavigation();
+        syncForYou();
         void refreshBanner({ force: true });
         refreshWebPushStatus({ sync: true });
         if (!isFeedVoteLocked()) await loadFeed(true);
@@ -8804,6 +8831,7 @@ function switchPanel(panel, { historyMode = "push", restoreScroll = true } = {})
     const targetScroll = restoreScroll ? state.tabScrollPositions[panel] || 0 : 0;
     restorePanelScroll(panel, targetScroll);
     renderTabBadges();
+    syncForYou();
     // A return to the Inbox starts a new visit; redraw its chip counts.
     if (panel === "feed" && previousPanel !== panel && state.feedItems.length) renderFeed();
     void activatePanelRoute(panel);

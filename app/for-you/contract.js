@@ -1,0 +1,114 @@
+// The one place the web client follows the server's For You contract
+// (Six7 Files/Reports/pwa-parity-2026-12-16/for-you-web-contract.md): the
+// switch, which media file to play, the media key handed to the service
+// worker, and what counts as "For You is off". Everything else in for-you/
+// codes against these helpers, so a contract change lands here.
+
+export const FLAG = "enable_web_for_you";
+const LOCAL_FLAG_KEY = "valid:forYou.localFlag";
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** The page's web build (`web-vNN`), sent on every For You call. */
+export function clientVersion(doc = globalThis.document) {
+    const version = doc?.querySelector?.('meta[name="valid-app-version"]')?.content || "";
+    return /^web-v\d{1,6}$/.test(version) ? version : null;
+}
+
+/**
+ * Shown only when the signed-in /config says so. On a local development host
+ * only, `?foryou=1` (or the saved local flag) turns it on before the server
+ * flag exists; production never reads the local flag.
+ */
+export function forYouEnabled(config, { location: loc = globalThis.location, storage = globalThis.localStorage } = {}) {
+    if (config?.[FLAG] === true) return true;
+    if (!loc || !LOCAL_HOSTS.has(loc.hostname)) return false;
+    const query = new URLSearchParams(loc.search || "").get("foryou");
+    if (query === "0") return false;
+    if (query && query !== "0") return true;
+    try { return storage?.getItem(LOCAL_FLAG_KEY) === "1"; } catch (_) { return false; }
+}
+
+/** A For You read answered "off" for this account: hide For You (§1). */
+export function isOffAnswer(error) {
+    if (!error) return false;
+    const code = error.detail?.code || error.detail?.detail?.code;
+    if (code === "for_you_web_off" || code === "for_you_parent_off") return true;
+    if (code === "post_unavailable" && error.detail?.reason === "for_you_parent_off") return true;
+    if (error.status === 404 && (!code || code === "for_you_web_off")) return true;
+    return error.status === 403 && code === "for_you_parent_off";
+}
+
+/** The connection the viewer is on, as the browser says (Chrome/Android only). */
+export function connectionHint(nav = globalThis.navigator) {
+    const connection = nav?.connection;
+    return {
+        saveData: connection?.saveData === true,
+        cellular: connection?.type === "cellular" || ["slow-2g", "2g", "3g"].includes(connection?.effectiveType),
+    };
+}
+
+/**
+ * The video file to play (§2): 480p on cellular or Save-Data, else 720p;
+ * `media.url` (already the web's H.264 file) when there are no variants.
+ * Never anything else, so never the phone's original.
+ * @returns {{ url: string, rendition: string } | null}
+ */
+export function pickVideo(media, hint = connectionHint()) {
+    if (!media) return null;
+    const variants = (media.variants || []).filter((variant) => variant?.url && /^(480p|720p)$/.test(variant.quality));
+    const want = hint.saveData || hint.cellular ? "480p" : "720p";
+    const chosen = variants.find((variant) => variant.quality === want) || variants[0];
+    if (chosen) return { url: chosen.url, rendition: chosen.quality };
+    if (!media.url) return null;
+    return { url: media.url, rendition: "720p" };
+}
+
+/** The expiry (`e=` unix seconds) of a viewer-bound link, or null. */
+export function linkExpiry(url) {
+    try {
+        const value = Number(new URL(url).searchParams.get("e"));
+        return Number.isFinite(value) && value > 0 ? value * 1000 : null;
+    } catch (_) { return null; }
+}
+
+export function needsMediaKey(post) {
+    return Boolean((post?.media || []).some((item) => hasHeaders(item?.request_headers))
+        || hasHeaders(post?.owner?.avatar_request_headers));
+}
+
+function hasHeaders(headers) {
+    return Boolean(headers && typeof headers === "object" && Object.keys(headers).length);
+}
+
+/**
+ * Hands viewer-bound media keys to the service worker (§3), once per value.
+ * Returns false when keyed media can't load (no worker controls the page).
+ */
+export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceWorker } = {}) {
+    const sent = new Map();
+    function handHeaders(url, headers) {
+        if (!hasHeaders(headers) || !url) return true;
+        let origin;
+        try { origin = new URL(url).origin; } catch (_) { return true; }
+        const controller = serviceWorker?.controller;
+        if (!controller) return false;
+        const value = JSON.stringify(headers);
+        if (sent.get(origin) === value) return true;
+        controller.postMessage({ type: "VALID_MEDIA_KEY", origin, headers });
+        sent.set(origin, value);
+        return true;
+    }
+    return {
+        /** False when the post's media can't be loaded in this browser. */
+        hand(post) {
+            let ok = true;
+            for (const item of post?.media || []) ok = handHeaders(item?.url || item?.thumbnail_url, item?.request_headers) && ok;
+            const owner = post?.owner;
+            if (owner?.avatar_url) handHeaders(owner.avatar_url, owner.avatar_request_headers);
+            return ok;
+        },
+        handHeaders,
+        controlled: () => Boolean(serviceWorker?.controller),
+        reset: () => sent.clear(),
+    };
+}

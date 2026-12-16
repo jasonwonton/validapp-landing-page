@@ -116,6 +116,7 @@ self.addEventListener("sync", (event) => {
 
 self.addEventListener("fetch", (event) => {
     const url = new URL(event.request.url);
+    if (forYouKeyedMedia(event, url)) return;
     const mediaKey = mediaCacheKey(event.request);
     if (mediaKey) {
         event.respondWith(cachedMedia(event, mediaKey));
@@ -221,12 +222,60 @@ async function storeLoadedMedia(value) {
 
 self.addEventListener("message", (event) => {
     if (event.data?.type === "VALID_MEDIA_LOADED") event.waitUntil(storeLoadedMedia(event.data.url));
+    else if (event.data?.type === "VALID_MEDIA_KEY") event.waitUntil(storeMediaKey(event.data));
     else if (event.data?.type === "VALID_CLEAR_MEDIA_CACHE") {
+        event.waitUntil(clearMediaKeys());
         pendingMedia.clear();
         touchedMedia.clear();
         event.waitUntil(caches.delete(MEDIA_CACHE).catch(() => null));
     }
 });
+
+// For You profile media (six7 for-you-web-contract §3): viewer-bound links
+// (a `v=` query) need the viewer's x-valid-media-key header, which <video>
+// and <img> can't send. The page hands the key over per origin
+// (VALID_MEDIA_KEY); this worker re-fetches those GETs with it (and the
+// Range header), uncached, and passes the answer through. Keys live in memory
+// and IndexedDB (the worker restarts at any time); signing out clears them.
+const KEYED_MEDIA_ORIGINS = new Set(["https://stories.validappcdn.com"]);
+const mediaKeys = new Map();
+let mediaKeysRead = null;
+
+function readMediaKeys() {
+    mediaKeysRead ||= badgeStore("readonly", (store) => store.get("mediaKeys"))
+        .then((saved) => { for (const [origin, headers] of Object.entries(saved || {})) if (!mediaKeys.has(origin)) mediaKeys.set(origin, headers); })
+        .catch(() => null);
+    return mediaKeysRead;
+}
+
+async function storeMediaKey({ origin, headers } = {}) {
+    if (typeof origin !== "string" || !headers || typeof headers !== "object") return;
+    const clean = Object.fromEntries(Object.entries(headers).filter(([name, value]) => /^x-valid-media-key$/i.test(name) && typeof value === "string" && value.length <= 512));
+    if (!Object.keys(clean).length) return;
+    await readMediaKeys();
+    mediaKeys.set(origin, clean);
+    await badgeStore("readwrite", (store) => store.put(Object.fromEntries(mediaKeys), "mediaKeys")).catch(() => null);
+}
+
+async function clearMediaKeys() {
+    mediaKeys.clear();
+    mediaKeysRead = Promise.resolve();
+    await badgeStore("readwrite", (store) => store.delete("mediaKeys")).catch(() => null);
+}
+
+function forYouKeyedMedia(event, url) {
+    if (event.request.method !== "GET" || !url.searchParams.has("v")) return false;
+    if (!KEYED_MEDIA_ORIGINS.has(url.origin) && !mediaKeys.has(url.origin)) return false;
+    event.respondWith(readMediaKeys().then(() => {
+        const stored = mediaKeys.get(url.origin);
+        if (!stored) return fetch(event.request);
+        const headers = new Headers(stored);
+        const range = event.request.headers.get("range");
+        if (range) headers.set("range", range);
+        return fetch(event.request.url, { mode: "cors", credentials: "omit", cache: "no-store", headers });
+    }));
+    return true;
+}
 
 function safeNotificationURL(value) {
     try {

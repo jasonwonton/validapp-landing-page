@@ -24,6 +24,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["vault/index.js", "Memories and Vault read signed media from the API"],
     ["share-cards.js", "share images are drawn only when sharing, which needs the network"],
     ["votes-are-in/index.js", "the year-end recap reads the server's recap before it shows anything"],
+    ["for-you/index.js", "For You plays network media from the server's feed; it loads only while /config turns it on"],
     ["avatar-crop.js", "the crop step precedes an upload"],
     ["notification-soft-prompt.js", "the notification ask ends in a Web Push subscription, which needs the network"],
     ["media-delivery.js", "delivers queued media; runs only online"],

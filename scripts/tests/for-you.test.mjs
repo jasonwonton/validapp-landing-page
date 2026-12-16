@@ -1,0 +1,376 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+    COPY, FeedList, REPORT_REASONS, commentsTitle, compactTime, followBadge, formatShort, formatStat, likedByLine,
+    profileFollowButton, profileStats, refusalText, repliesToggle, watchOnlyLine,
+} from "../../app/for-you/model.js";
+import { ProfileDwell, VideoMeasure, Visits, WatchSession, isQuickSkip } from "../../app/for-you/measure.js";
+import { createOutbox } from "../../app/for-you/outbox.js";
+import { createMediaKeys, forYouEnabled, isOffAnswer, linkExpiry, needsMediaKey, pickVideo } from "../../app/for-you/contract.js";
+
+const post = (id, extra = {}) => ({
+    id, kind: "video", owner: { user_id: `owner-${id}`, identity_kind: "alt", username: `u${id}` },
+    media: [{ content_type: "video/mp4", url: "https://x/720.mp4", variants: [] }],
+    recommendation: { token: `t-${id}` }, ...extra,
+});
+
+function memoryStorage() {
+    const values = new Map();
+    return { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, String(value)), removeItem: (key) => values.delete(key) };
+}
+
+function fakeTimers() {
+    let clock = 0;
+    const timers = [];
+    return {
+        now: () => clock,
+        setTimer: (fn, ms) => { const timer = { fn, at: clock + ms }; timers.push(timer); return timer; },
+        clearTimer: (timer) => { const index = timers.indexOf(timer); if (index >= 0) timers.splice(index, 1); },
+        async advance(ms) {
+            clock += ms;
+            for (const timer of timers.filter((item) => item.at <= clock)) {
+                timers.splice(timers.indexOf(timer), 1);
+                await timer.fn();
+            }
+            await new Promise((resolve) => setImmediate(resolve));
+        },
+    };
+}
+
+// ---- copy and formatting (iOS word for word) ---------------------------------
+
+test("counts read like the iPhone's (ForYouCountFormat.short)", () => {
+    assert.equal(formatShort(0), "0");
+    assert.equal(formatShort(999), "999");
+    assert.equal(formatShort(1000), "1K");
+    assert.equal(formatShort(1049), "1K");
+    assert.equal(formatShort(1250), "1.2K");
+    assert.equal(formatShort(9999), "9.9K");
+    assert.equal(formatShort(12_400), "12K");
+    assert.equal(formatShort(999_999), "999K");
+    assert.equal(formatShort(1_500_000), "1.5M");
+    assert.equal(formatStat(null), "–");
+    assert.equal(formatStat(1204), "1.2K");
+});
+
+test("comment titles, times and reply toggles", () => {
+    assert.equal(commentsTitle(0), "Comments");
+    assert.equal(commentsTitle(1), "1 comment");
+    assert.equal(commentsTitle(1500), "1.5K comments");
+    const now = Date.parse("2026-12-16T12:00:00Z");
+    assert.equal(compactTime("2026-12-16T11:59:30Z", now), "now");
+    assert.equal(compactTime("2026-12-16T11:15:00Z", now), "45m");
+    assert.equal(compactTime("2026-12-16T09:00:00Z", now), "3h");
+    assert.equal(compactTime("2026-12-13T12:00:00Z", now), "3d");
+    assert.equal(compactTime("2026-11-16T12:00:00Z", now), "4w");
+    assert.equal(repliesToggle(1), "View 1 reply");
+    assert.equal(repliesToggle(5), "View 5 replies");
+    assert.equal(repliesToggle(5, 2), "View 3 more");
+});
+
+test("liked-by, refusal and watch-only lines are the iPhone's", () => {
+    assert.equal(likedByLine([{ first_name: "Maya" }]), "Liked by Maya");
+    assert.equal(likedByLine([{ first_name: "Maya" }, { username: "leo" }]), "Liked by Maya and leo");
+    assert.equal(likedByLine([{ first_name: "Maya" }, { first_name: "Leo" }], 4), "Liked by Maya and 3 others");
+    assert.equal(likedByLine([{ }], 2), "Liked by A friend and 1 other");
+    assert.equal(refusalText("comments_off"), "Comments are off for this post.");
+    assert.equal(refusalText("mystery"), "You can't comment on this post.");
+    assert.equal(watchOnlyLine({ for_you_mode: "profile" }), null);
+    assert.equal(watchOnlyLine({ for_you_mode: "watch_only", for_you_mode_reason: "age" }), COPY.watchOnlyAge);
+    assert.equal(watchOnlyLine({ for_you_mode: "watch_only", for_you_mode_reason: "parent" }), "A parent turned off For You profiles.");
+});
+
+test("the report reasons and wire values match ForYouReportSheet, in order", () => {
+    assert.deepEqual(REPORT_REASONS.map((reason) => reason.value),
+        ["nudity", "bullying", "violence", "self_harm", "hate", "spam", "impersonation", "minor_safety", "other"]);
+    assert.equal(REPORT_REASONS[7].label, "Someone under 13 / a child's safety");
+});
+
+test("follow badge and profile button states", () => {
+    const owner = (follow) => ({ owner: { identity_kind: "alt", username: "maya", user_id: "i1", follow } });
+    assert.equal(followBadge(owner({ following: true, can_follow: true })), null);
+    assert.equal(followBadge(owner({ following: false, can_follow: true })).label, "Follow @maya");
+    assert.equal(followBadge(owner({ following: false, can_follow: true, follows_you: true })).label, "Follow back @maya");
+    assert.equal(followBadge(owner({ following: false, can_follow: true, is_private: true })).label, "Request to follow @maya");
+    assert.equal(followBadge(owner({ following: false, requested: true })).state, "requested");
+    assert.equal(followBadge({ owner: { identity_kind: "main", follow: { can_follow: true } } }), null);
+    assert.equal(profileFollowButton({ is_following: true }).label, "Unfollow");
+    assert.equal(profileFollowButton({ requested: true }).label, "Requested");
+    assert.equal(profileFollowButton({ can_follow: true, follows_you: true }).label, "Follow back");
+    assert.equal(profileFollowButton({ can_follow: false }), null);
+    // Under-18 owners: the server sends null counts and the row is hidden.
+    assert.deepEqual(profileStats({ followers: null, following: null }), []);
+    assert.deepEqual(profileStats({ posts: 1, followers: 1, following: 2, likes: 1204 }).map((stat) => `${stat.value} ${stat.label}`),
+        ["1 Post", "1 Follower", "2 Following", "1.2K Likes"]);
+});
+
+// ---- the client-side removals ---------------------------------------------------
+
+test("Not interested and reported posts leave at once and never come back", () => {
+    const list = new FeedList();
+    list.append({ posts: [post("a"), post("b"), post("c")], next_cursor: "n1" });
+    assert.equal(list.removePost("b"), 1);
+    assert.deepEqual(list.posts.map((item) => item.id), ["a", "c"]);
+    list.append({ posts: [post("b"), post("d")], next_cursor: null });
+    assert.deepEqual(list.posts.map((item) => item.id), ["a", "c", "d"]);
+    assert.equal(list.hasMore, false);
+});
+
+test("a blocked profile's posts leave at once, and later pages drop them too", () => {
+    const list = new FeedList();
+    const mine = (id) => post(id, { owner: { user_id: "creator", identity_kind: "alt" } });
+    list.append({ posts: [post("a"), mine("b"), post("c"), mine("d")] });
+    assert.deepEqual(list.blockOwner("creator"), ["b", "d"]);
+    assert.deepEqual(list.posts.map((item) => item.id), ["a", "c"]);
+    list.append({ posts: [mine("e"), post("f")] });
+    assert.deepEqual(list.posts.map((item) => item.id), ["a", "c", "f"]);
+    // A main-account block is separate from a profile block with the same id.
+    const accounts = new FeedList();
+    accounts.append({ posts: [post("m", { owner: { user_id: "creator", identity_kind: "main" } }), mine("p")] });
+    accounts.blockOwner("creator", { alt: false });
+    assert.deepEqual(accounts.posts.map((item) => item.id), ["p"]);
+});
+
+// ---- the contract adapter --------------------------------------------------------
+
+test("video: 480p on cellular or Save-Data, else 720p, never the master", () => {
+    const media = { url: "https://x/web.mp4", variants: [{ quality: "720p", url: "https://x/720.mp4" }, { quality: "480p", url: "https://x/480.mp4" }] };
+    assert.deepEqual(pickVideo(media, { saveData: false, cellular: false }), { url: "https://x/720.mp4", rendition: "720p" });
+    assert.deepEqual(pickVideo(media, { saveData: true, cellular: false }), { url: "https://x/480.mp4", rendition: "480p" });
+    assert.deepEqual(pickVideo(media, { saveData: false, cellular: true }), { url: "https://x/480.mp4", rendition: "480p" });
+    assert.deepEqual(pickVideo({ url: "https://x/web.mp4", variants: [] }, {}), { url: "https://x/web.mp4", rendition: "720p" });
+    assert.deepEqual(pickVideo({ url: null, variants: [{ quality: "hevc", url: "https://x/master.mov" }] }, {}), null);
+});
+
+test("the switch: /config only, a local flag on local hosts only", () => {
+    const loc = (hostname, search = "") => ({ hostname, search });
+    const storage = memoryStorage();
+    assert.equal(forYouEnabled({ enable_web_for_you: true }, { location: loc("validapp.lol"), storage }), true);
+    assert.equal(forYouEnabled({ enable_web_for_you: false }, { location: loc("validapp.lol", "?foryou=1"), storage }), false);
+    assert.equal(forYouEnabled({}, { location: loc("127.0.0.1", "?foryou=1"), storage }), true);
+    assert.equal(forYouEnabled({}, { location: loc("127.0.0.1"), storage }), false);
+    assert.equal(forYouEnabled({}, { location: loc("127.0.0.1", "?foryou=0"), storage }), false);
+});
+
+test("off answers hide For You; other errors don't", () => {
+    assert.equal(isOffAnswer({ status: 404, detail: { code: "for_you_web_off" } }), true);
+    assert.equal(isOffAnswer({ status: 404, detail: "Not found" }), true);
+    assert.equal(isOffAnswer({ status: 403, detail: { code: "for_you_parent_off" } }), true);
+    assert.equal(isOffAnswer({ status: 404, detail: { code: "post_unavailable", reason: "for_you_parent_off" } }), true);
+    assert.equal(isOffAnswer({ status: 404, detail: { code: "identity_unavailable" } }), false);
+    assert.equal(isOffAnswer({ status: 503, detail: "Retry" }), false);
+});
+
+test("media keys go to the service worker once per value, never in a URL", () => {
+    const messages = [];
+    const keys = createMediaKeys({ serviceWorker: { controller: { postMessage: (message) => messages.push(message) } } });
+    const keyed = { media: [{ url: "https://stories.validappcdn.com/a.mp4?v=1&e=99", request_headers: { "x-valid-media-key": "k1" } }], owner: {} };
+    assert.equal(needsMediaKey(keyed), true);
+    assert.equal(keys.hand(keyed), true);
+    assert.equal(keys.hand(keyed), true);
+    assert.deepEqual(messages, [{ type: "VALID_MEDIA_KEY", origin: "https://stories.validappcdn.com", headers: { "x-valid-media-key": "k1" } }]);
+    assert.equal(createMediaKeys({ serviceWorker: { controller: null } }).hand(keyed), false);
+    assert.equal(linkExpiry("https://stories.validappcdn.com/a.mp4?v=1&e=1800000000"), 1_800_000_000_000);
+});
+
+// ---- measuring (ForYouPlaybackMeasurement, ForYouWatchSession) ---------------------
+
+test("watch time counts only real progress while playing and visible", () => {
+    const measure = new VideoMeasure();
+    const at = (position, host, playing = true, visible = true) => measure.advance({ position, host, duration: 10, playing, visible });
+    at(0, 0); at(0.25, 0.25); at(0.5, 0.5);
+    assert.equal(measure.watchedMs, 500);
+    at(0.5, 3.0, false); at(0.5, 4.0, false);          // paused: nothing
+    at(0.5, 4.25); at(0.75, 4.5);                       // the first sample after a pause only restarts
+    assert.equal(measure.watchedMs, 750);
+    at(0.75, 5, true, false); at(1.75, 6, true, false); // tab hidden: nothing
+    at(1.75, 6.25); at(6, 6.5);                         // a seek forward is not watching
+    assert.equal(measure.watchedMs, 750);
+    at(6.2, 8.8);                                       // a 2.3 s gap (timer throttled) counts nothing
+    assert.equal(measure.watchedMs, 750);
+});
+
+test("first pass is coverage capped at the length; loops add watch time only", () => {
+    const measure = new VideoMeasure();
+    let host = 0;
+    for (let position = 0; position <= 4; position += 0.25) measure.advance({ position, host: (host += 0.25), duration: 4, playing: true, visible: true });
+    measure.loop();
+    for (let position = 0; position <= 2; position += 0.25) measure.advance({ position, host: (host += 0.25), duration: 4, playing: true, visible: true });
+    assert.equal(measure.firstPassMs, 4000);
+    assert.equal(measure.watchedMs, 6000);
+    assert.equal(measure.loops, 1);
+});
+
+test("quick skips use the server's rule (min 2 s, 20% of the length; 3 s a photo)", () => {
+    assert.equal(isQuickSkip({ firstPassMs: 1999, durationMs: 30_000 }), true);
+    assert.equal(isQuickSkip({ firstPassMs: 2000, durationMs: 30_000 }), false);
+    assert.equal(isQuickSkip({ firstPassMs: 900, durationMs: 5_000 }), true);
+    assert.equal(isQuickSkip({ firstPassMs: 1000, durationMs: 5_000 }), false);
+    assert.equal(isQuickSkip({ firstPassMs: 500, photos: 1 }), true);
+    assert.equal(isQuickSkip({ firstPassMs: 600, photos: 1 }), false);
+});
+
+test("a showing makes 5 s checkpoints and one final event, with rising sequences", () => {
+    const session = new WatchSession(post("v"), { visit: { position: 2, entry: "feed" } });
+    const measure = new VideoMeasure();
+    session.shown(0);
+    session.firstFrame(180);
+    let host = 0.2, events = [];
+    for (let position = 0; position <= 11; position += 0.25) {
+        measure.advance({ position, host: (host += 0.25), duration: 20, playing: true, visible: true });
+        session.video(measure, { rendition: "720p", muted: true });
+        if (session.checkpointDue) events.push(session.event("playback", host * 1000, { wallClock: 1_800_000_000_000 }));
+    }
+    session.end(host * 1000 + 50, { pagedAway: true });
+    events.push(session.event("playback", host * 1000 + 50, { wallClock: 1_800_000_000_000 }));
+    assert.deepEqual(events.map((event) => [event.sequence, event.watch_ms, event.ended]), [[1, 5000, false], [2, 10000, false], [3, 11000, true]]);
+    const last = events.at(-1);
+    assert.equal(last.impression_token, "t-v");
+    assert.equal(last.first_frame_ms, 180);
+    assert.equal(last.sound_on, false);
+    assert.equal(last.rendition, "720p");
+    assert.equal(last.visit_position, 2);
+    assert.equal(last.visit_entry, "feed");
+    assert.equal(last.playback_at, 1_800_000_000);
+    assert.equal(last.left_app, undefined);
+});
+
+test("hiding the tab ends the showing with left_app; unmuting is counted", () => {
+    const session = new WatchSession(post("v"));
+    session.shown(0);
+    session.sound({ muted: true });
+    session.sound({ muted: false });
+    session.end(1000, { leftApp: true });
+    const event = session.event("playback", 1000);
+    assert.equal(event.left_app, true);
+    assert.equal(event.unmutes, 1);
+    assert.equal(event.sound_on, true);
+});
+
+test("photos: dwell ticks, depth at 0.5 s a photo, first pass capped at 3 s each", () => {
+    const session = new WatchSession(post("p", { kind: "carousel" }), { photos: 2 });
+    session.shown(0);
+    for (let tick = 1; tick <= 16; tick++) session.dwell(250, 0, tick * 250);
+    session.photoShown(1);
+    session.dwell(250, 1, 4250);
+    const event = session.event("playback", 4250);
+    assert.equal(event.watch_ms, 4250);
+    assert.equal(event.first_pass_ms, 3250);
+    assert.equal(event.photo_depth, 1);
+    assert.equal(event.photo_swipes, 1);
+    assert.equal(event.rendition, "photo");
+    assert.equal(session.dwell(250, 5, 4500), false);
+});
+
+test("pauses and comments are counted with their time", () => {
+    const session = new WatchSession(post("v"));
+    session.shown(0);
+    session.paused(true, 1000);
+    session.paused(false, 3000);
+    session.commentsOpened(4000);
+    const open = session.event("playback", 6000);
+    assert.equal(open.pauses, 1);
+    assert.equal(open.pause_ms, 2000);
+    assert.equal(open.comment_opens, 1);
+    assert.equal(open.comment_ms, 2000);
+});
+
+test("a stall counts only after the first frame", () => {
+    const session = new WatchSession(post("v"));
+    session.shown(0);
+    session.stallStarted(100);
+    session.stallEnded(400);
+    session.firstFrame(500);
+    session.stallStarted(1000);
+    session.stallEnded(1600);
+    const event = session.event("playback", 2000);
+    assert.equal(event.stalls, 1);
+    assert.equal(event.stall_ms, 600);
+});
+
+test("visits: a new one after a 2-minute gap, places in order", () => {
+    const visits = new Visits();
+    assert.equal(visits.playing(0, "feed"), true);
+    assert.deepEqual(visits.place("a"), { position: 1, entry: "feed" });
+    assert.deepEqual(visits.place("b"), { position: 2, entry: "feed" });
+    assert.deepEqual(visits.place("a"), { position: 1, entry: "feed" });
+    visits.stopped(1000);
+    assert.equal(visits.playing(60_000, "other"), false);
+    visits.stopped(70_000);
+    assert.equal(visits.playing(200_000, "other"), true);
+    assert.deepEqual(visits.place("a"), { position: 1, entry: "other" });
+});
+
+test("profile dwell splits profile and post-viewer time, pauses while hidden", () => {
+    const dwell = new ProfileDwell(0);
+    dwell.sawTile(0); dwell.sawTile(5);
+    dwell.move("postViewer", 2000);
+    dwell.openedPost();
+    dwell.setActive(false, 3000);
+    dwell.setActive(true, 10_000);
+    dwell.move("profile", 11_000);
+    assert.deepEqual(dwell.values(12_000), { profile_ms: 3000, profile_post_ms: 2000, profile_posts_opened: 1, profile_rows_seen: 2 });
+});
+
+// ---- the outbox (PostEventOutbox) ----------------------------------------------------
+
+const playback = (token, sequence, extra = {}) => ({ post_id: `p-${token}`, type: "playback", impression_token: token, sequence, ...extra });
+
+test("the first event waits 60 s; a newer checkpoint replaces the queued one", async () => {
+    const timers = fakeTimers();
+    const sent = [];
+    const outbox = createOutbox({ send: async (body) => sent.push(body), ...timers, storage: memoryStorage(), storageKey: "k" });
+    outbox.record(playback("a", 1));
+    outbox.record(playback("a", 2));
+    outbox.record(playback("b", 1));
+    await timers.advance(59_000);
+    assert.equal(sent.length, 0);
+    await timers.advance(1_000);
+    assert.deepEqual(sent[0].events.map((event) => [event.impression_token, event.sequence]), [["a", 2], ["b", 1]]);
+});
+
+test("actions go at once; events without a token are never sent", async () => {
+    const timers = fakeTimers();
+    const sent = [];
+    const outbox = createOutbox({ send: async (body) => sent.push(body), ...timers, storage: memoryStorage() });
+    outbox.record({ post_id: "p", type: "like", impression_token: null });
+    outbox.record({ post_id: "p", type: "like", impression_token: "t", sequence: 1 });
+    await timers.advance(0);
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0].events.map((event) => event.type), ["like"]);
+});
+
+test("batches of 50; 429 waits for Retry-After; a 4xx batch is split to drop the bad event", async () => {
+    const timers = fakeTimers();
+    const calls = [];
+    let mode = "busy";
+    const outbox = createOutbox({
+        ...timers, storage: memoryStorage(),
+        send: async (body) => {
+            calls.push(body.events.length);
+            if (mode === "busy") throw Object.assign(new Error("busy"), { status: 429, retryAfterSeconds: 30 });
+            if (body.events.some((event) => event.bad)) throw Object.assign(new Error("bad"), { status: 422 });
+        },
+    });
+    for (let index = 0; index < 51; index++) outbox.record(playback(`t${index}`, 1, index === 7 ? { bad: true } : {}));
+    await timers.advance(0);
+    assert.deepEqual(calls, [50]);
+    mode = "ok";
+    await timers.advance(29_000);
+    assert.deepEqual(calls, [50]);
+    await timers.advance(1_000);
+    assert.equal(outbox.pending().length, 0);
+    assert.equal(calls[1], 50);
+});
+
+test("the queue survives a reload; a hide sends with keepalive and keeps it until answered", async () => {
+    const storage = memoryStorage();
+    const timers = fakeTimers();
+    const first = createOutbox({ send: async () => { throw Object.assign(new Error("offline"), { status: 0 }); }, ...timers, storage, storageKey: "k" });
+    first.record(playback("a", 1));
+    const beacons = [];
+    first.flushOnHide((body) => { beacons.push(body); return new Promise(() => {}); });
+    assert.equal(beacons.length, 1);
+    const second = createOutbox({ send: async () => {}, ...fakeTimers(), storage, storageKey: "k" });
+    assert.deepEqual(second.pending().map((event) => event.impression_token), ["a"]);
+});
