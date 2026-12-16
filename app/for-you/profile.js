@@ -5,7 +5,7 @@
 
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { isOffAnswer } from "./contract.js";
-import { COPY, formatShort, isVideoPost, profileFollowButton, profileStats } from "./model.js";
+import { COPY, canFollow, formatShort, isVideoPost, profileFollowButton, profileStats } from "./model.js";
 import { createPostPlayer } from "./controller.js";
 import { ICONS, avatarMarkup, esc } from "./view.js";
 
@@ -108,7 +108,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         screen.querySelector("[data-fy-profile-menu]").hidden = false;
         const stats = profileStats(profile);
         const button = profileFollowButton(profile);
-        const watchOnly = selection()?.for_you_mode && selection().for_you_mode !== "profile";
+        // No Follow without a selected For You profile (model.js canFollow).
+        const watchOnly = !canFollow(selection());
         const header = `<div class="fy-profile-header">
             ${avatarMarkup(profile, { size: "profile" })}
             <h2 class="fy-profile-handle"><span>${esc(handle)}</span>${profile.creator_badge ? `<span class="fy-creator-star" aria-label="Verified">★</span>` : ""}</h2>
@@ -241,6 +242,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             dialog.addEventListener("close", () => { dialog.remove(); resolve(result); }, { once: true });
             document.body.append(dialog);
             dialog.showModal();
+            dialog.tabIndex = -1;
+            dialog.focus({ preventScroll: true });
         });
         if (choice !== "block") return;
         const hasProfile = Boolean(selection()?.identity_id);

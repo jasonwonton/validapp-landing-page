@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    COPY, FeedList, REPORT_REASONS, commentsTitle, compactTime, followBadge, formatShort, formatStat, likedByLine,
+    COPY, FeedList, REPORT_REASONS, canFollow, commentsTitle, compactTime, followBadge, formatShort, formatStat, likedByLine,
     profileFollowButton, profileStats, refusalText, repliesToggle, watchOnlyLine,
 } from "../../app/for-you/model.js";
 import { ProfileDwell, VideoMeasure, Visits, WatchSession, isQuickSkip } from "../../app/for-you/measure.js";
@@ -78,6 +78,13 @@ test("liked-by, refusal and watch-only lines are the iPhone's", () => {
     assert.equal(watchOnlyLine({ for_you_mode: "profile" }), null);
     assert.equal(watchOnlyLine({ for_you_mode: "watch_only", for_you_mode_reason: "age" }), COPY.watchOnlyAge);
     assert.equal(watchOnlyLine({ for_you_mode: "watch_only", for_you_mode_reason: "parent" }), "A parent turned off For You profiles.");
+});
+
+test("Follow is offered only with a selected For You profile; never made silently", () => {
+    assert.equal(canFollow({ identity_id: "i1", for_you_mode: "profile" }), true);
+    assert.equal(canFollow({ identity_id: null, for_you_mode: "profile" }), false);
+    assert.equal(canFollow({ identity_id: "i1", for_you_mode: "watch_only" }), false);
+    assert.equal(canFollow(null), false);
 });
 
 test("the report reasons and wire values match ForYouReportSheet, in order", () => {

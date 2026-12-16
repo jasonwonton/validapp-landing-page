@@ -134,15 +134,27 @@ test("blocking a For You profile drops all its posts at once", async ({ page }) 
     expect(block.body).toEqual({ source_post_id: id });
 });
 
-test("follow from the rail makes a For You profile first when the account has none", async ({ page }) => {
-    await openForYou(page, "foryou=noprofile");
+test("follow from the rail follows as the selected For You profile", async ({ page }) => {
+    await openForYou(page);
     const id = await currentId(page);
     await pageOf(page, id).locator("[data-fy-action=follow]").click();
     await expect(pageOf(page, id).locator("[data-fy-action=follow]")).toHaveCount(0);
-    const paths = (await debug(page)).requests.map((request) => `${request.method} ${request.path.replace(/\/users\/[^/]+/, "")}`);
-    const auto = paths.findIndex((path) => path === "POST /for-you-profiles/auto");
-    expect(auto).toBeGreaterThan(-1);
-    expect(paths.slice(auto + 1).some((path) => path.startsWith("PUT /posting-identities/") && path.endsWith("/follow"))).toBe(true);
+    const follow = (await debug(page)).requests.find((request) => request.method === "PUT" && request.path.endsWith("/follow"));
+    expect(follow.body).toEqual({ follower_identity_id: "d4000000-0000-4000-8000-000000000001", source_post_id: id });
+});
+
+test("no For You profile: no Follow anywhere, and nothing makes one", async ({ page }) => {
+    await openForYou(page, "foryou=noprofile");
+    const id = await currentId(page);
+    await expect(pageOf(page, id).locator("[data-fy-action=like]")).toBeEnabled();
+    await expect(page.locator("[data-fy-action=follow]")).toHaveCount(0);
+    await pageOf(page, id).locator(".fy-avatar-button").click();
+    const profile = page.locator(".fy-profile-screen:not(.hidden)");
+    await expect(profile.locator(".fy-tile").first()).toBeVisible();
+    await expect(profile.locator("[data-fy-follow-action]")).toHaveCount(0);
+    const paths = (await debug(page)).requests.map((request) => request.path);
+    expect(paths.some((path) => path.includes("/for-you-profiles"))).toBe(false);
+    expect(paths.some((path) => path.endsWith("/follow"))).toBe(false);
 });
 
 test("events: honest watch time, a final checkpoint on swipe, and none while the tab is hidden", async ({ page }) => {

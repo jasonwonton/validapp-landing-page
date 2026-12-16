@@ -1,7 +1,9 @@
 /* For You (loaded on demand with for-you/index.js). Uses the app's tokens. */
 
 /* Keep the same label spacing on the Feed canvas and over the player. */
-.fy-switch-host { display: flex; justify-content: center; padding-bottom: 8px; }
+/* Lines up with the For You page's switch (.fy-header), so the labels don't jump
+   when the page changes: main's top padding is max(18px, safe area). */
+.fy-switch-host { display: flex; justify-content: center; margin-top: calc(env(safe-area-inset-top, 0px) + 6px - max(18px, env(safe-area-inset-top, 0px))); padding-bottom: 8px; }
 .fy-mode-switch { display: inline-flex; gap: 28px; }
 .fy-mode {
     position: relative; min-width: 44px; min-height: 44px; padding: 4px 0 10px;
@@ -267,8 +269,12 @@ body:not(.fy-sound-on) .fy-media-video ~ .fy-sound-hint { display: grid; }
 .fy-profile-stats > span { opacity: .55; }
 .fy-profile-bio { max-width: 34ch; margin: 0; font-size: 16px; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
 .fy-profile-note { max-width: 34ch; margin: 0; color: var(--muted); font-size: 14px; }
-.fy-follow-button { width: min(352px, 100%); min-height: 46px; border: 2px solid var(--outline); border-radius: var(--button-radius-capsule); background: var(--white); color: var(--ink); font-size: 18px; cursor: pointer; }
-.fy-follow-button.is-primary { border: 0; background: var(--peach); color: var(--on-peach); }
+/* The iPhone's For You profile Follow is Six7ActionButtonStyle, raised: a 3 pt
+   outline and a solid offset shadow, peach to follow and white otherwise
+   (AltPostProfileScreen.swift). */
+.fy-follow-button { width: min(352px, calc(100% - 4px)); min-height: 46px; margin-bottom: 4px; border: 3px solid var(--outline); border-radius: var(--button-radius-capsule); background: var(--white); color: var(--ink); box-shadow: 3px 4px 0 var(--outline); font-size: 18px; cursor: pointer; }
+.fy-follow-button.is-primary { background: var(--peach); color: var(--on-peach); }
+.fy-follow-button:active { box-shadow: 1px 1px 0 var(--outline); transform: translate(2px, 3px); }
 .fy-follow-button:disabled { opacity: var(--button-disabled-opacity); }
 .fy-grid-tabs { position: relative; display: grid; place-items: center; height: 40px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 20%, transparent); }
 .fy-grid-tabs::after { content: ""; position: absolute; bottom: -1px; width: 44px; height: 2px; border-radius: 1px; background: currentColor; }
@@ -312,3 +318,7 @@ body:not(.fy-sound-on) .fy-media-video ~ .fy-sound-hint { display: grid; }
     .fy-burst.is-bursting { animation-duration: .01s; }
     .fy-pager { scroll-behavior: auto; }
 }
+
+/* Sheets take focus on their container (sheets.js); rows ring only for the keyboard. */
+.fy-sheet:focus, .fy-sheet:focus-visible { outline: none; }
+.fy-sheet button:focus:not(:focus-visible) { outline: none; }

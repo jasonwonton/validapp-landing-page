@@ -7,7 +7,7 @@ import { confirmSheet, alertSheet } from "../ui-dialogs.js";
 import { setRuntimeStyles } from "../runtime-style.js";
 import { isOffAnswer, linkExpiry, needsMediaKey } from "./contract.js";
 import { VideoMeasure, WatchSession } from "./measure.js";
-import { COPY, followBadge, isVideoPost, ownerLine, watchOnlyLine } from "./model.js";
+import { COPY, canFollow, followBadge, isVideoPost, ownerLine, watchOnlyLine } from "./model.js";
 import { createPager } from "./player.js";
 import { commentsSheet, optionsSheet } from "./sheets.js";
 import { endPageMarkup, followBadgeMarkup, railLikeMarkup } from "./view.js";
@@ -45,7 +45,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         root,
         soundOn: () => sound.on,
         isShown: () => shown && !document.hidden,
-        pageOptions: () => ({ watchOnlyLine: watchOnlyLine(selection()) }),
+        pageOptions: () => ({ watchOnlyLine: watchOnlyLine(selection()), canFollow: canFollow(selection()) }),
         onActive: ({ post, previous }) => {
             if (!shown) return;
             if (previous && previous.id !== post?.id) endShowing({ pagedAway: true });
@@ -355,7 +355,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }
 
     async function followFromPost(post) {
-        const badge = followBadge(post);
+        const badge = canFollow(selection()) ? followBadge(post) : null;
         if (!badge) return;
         if (badge.state === "requested") {
             const ok = await confirmSheet({ title: `Cancel your request to follow ${ownerLine(post.owner)}?`, message: COPY.unfollowPublic, confirmLabel: COPY.cancelRequest, cancelLabel: COPY.cancel, destructive: true });
@@ -472,7 +472,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 if (post.owner?.user_id !== identityId || !post.owner.follow) continue;
                 post.owner.follow = { ...post.owner.follow, following: Boolean(state?.following), requested: Boolean(state?.requested) };
                 const slot = pager.page(post.id)?.querySelector("[data-fy-follow-slot]");
-                if (slot) slot.innerHTML = followBadgeMarkup(post);
+                if (slot) slot.innerHTML = canFollow(selection()) ? followBadgeMarkup(post) : "";
             }
         },
         /** Removes posts at once (Not interested, report, block); the next one takes the place. */

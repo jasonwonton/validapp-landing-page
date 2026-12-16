@@ -26,6 +26,10 @@ function openSheet({ className = "", label, html, onReady = () => {} }) {
         }, { once: true });
         document.body.append(dialog);
         dialog.showModal();
+        // Focus the sheet itself, not its first row, so every row looks the
+        // same at rest; rows show a ring only for keyboard focus.
+        dialog.tabIndex = -1;
+        dialog.focus({ preventScroll: true });
         onReady({ dialog, done });
     });
 }
@@ -47,7 +51,6 @@ export function optionsSheet({ canNotInterested }) {
                 const choice = event.target.closest("[data-fy-choice]");
                 if (choice) done(choice.dataset.fyChoice || null);
             });
-            dialog.querySelector("[data-fy-choice]")?.focus({ preventScroll: true });
         },
     });
 }

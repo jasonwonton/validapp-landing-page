@@ -74,7 +74,7 @@ function mediaMarkup(post) {
 }
 
 /** One post page. `watchOnlyLine`: the iOS watch-only line, when the viewer can't interact. */
-export function postPageMarkup(post, { watchOnlyLine = null } = {}) {
+export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true } = {}) {
     const owner = post.owner || {};
     const handle = ownerLine(owner);
     const tag = relationTag(post.feed_source);
@@ -104,7 +104,7 @@ export function postPageMarkup(post, { watchOnlyLine = null } = {}) {
         <div class="fy-rail">
             <div class="fy-rail-avatar">
                 <button class="fy-avatar-button" type="button" data-fy-action="profile" aria-label="${esc(profileLabel)}">${avatarMarkup(owner)}</button>
-                <span data-fy-follow-slot>${followBadgeMarkup(post)}</span>
+                <span data-fy-follow-slot>${canFollow ? followBadgeMarkup(post) : ""}</span>
             </div>
             ${railLikeMarkup(post, { watchOnly: Boolean(watchOnlyLine) })}
             <button class="fy-rail-button" type="button" data-fy-action="comments" aria-label="${COPY.comments}" aria-description="${esc(spokenCount(post.counts?.comments, "comment"))}">${ICONS.comment}<span class="fy-rail-count">${formatShort(post.counts?.comments)}</span></button>

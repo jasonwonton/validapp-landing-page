@@ -4,8 +4,8 @@
 //
 // `?foryou=` picks a state: 1 (posts), empty, off (the page says
 // for_you_off), webOff (404 for_you_web_off), fail (the first page fails),
-// watch (an under-13 watch-only account), noprofile (no For You profile yet:
-// the first follow makes one), short (one page only).
+// watch (an under-13 watch-only account), noprofile (no For You profile:
+// Follow is hidden), short (one page only).
 
 const FIXTURES = "/tests/fixtures/for-you";
 const PAGE_SIZE = 6;
@@ -152,10 +152,6 @@ export function createDemoBackend({ getUserId }) {
             return { replies: [{ id: "r1", body: "same", created_at: new Date(Date.now() - 600_000).toISOString(), like_count: 0, author: { username: "kai" }, reply_to_username: "ava.r" }, { id: "r2", body: "fr", created_at: new Date(Date.now() - 300_000).toISOString(), like_count: 1, author: { username: "ivy" } }], next_cursor: null };
         }
         if (p.endsWith("/for-you-profile-selection")) return structuredClone(selection);
-        if (p.endsWith("/for-you-profiles/auto")) {
-            selection = { identity_id: "d4000000-0000-4000-8000-000000000001", for_you_mode: "profile" };
-            return { created: true, identity: { id: selection.identity_id, username: "you.on.foryou" }, selection };
-        }
         if ((match = p.match(/\/posting-identities\/([^/]+)\/(?:from-post\/[^/]+|public)(\/posts)?$/))) {
             const creator = CREATORS.find((item) => item.id === match[1]);
             if (!creator || blocked.has(creator.id)) throw error(404, { code: "identity_unavailable", message: "This profile isn't available." });

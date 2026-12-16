@@ -325,7 +325,13 @@ export async function createForYou(context) {
         if (!list.posts.length && list.loadedOnce) render();
     }
 
-    /** §5: following needs a selected For You profile; the first follow makes one. */
+    /**
+     * §5: following needs a selected For You profile. The web never makes one:
+     * iOS asks first with its full setup screen (handle, bio, photo), which the
+     * web doesn't have yet, so Follow is hidden for viewers with no profile
+     * (model.js canFollow) and a stale "profile required" answer only refreshes
+     * the selection.
+     */
     async function follow(identityId, { sourcePostId = null, followerIdentityId = null, unfollow = false } = {}) {
         try {
             const mine = followerIdentityId || (await ensureSelection())?.identity_id || null;
@@ -336,10 +342,8 @@ export async function createForYou(context) {
                     state = await api.follow(identityId, { sourcePostId, followerIdentityId: mine });
                 } catch (error) {
                     const code = error?.detail?.code || error?.detail?.detail?.code;
-                    if (code !== "for_you_profile_required") throw error;
-                    const created = await api.createProfile();
-                    selection = created?.selection || { identity_id: created?.identity?.id || null, for_you_mode: "profile" };
-                    state = await api.follow(identityId, { sourcePostId, followerIdentityId: selection.identity_id });
+                    if (code === "for_you_profile_required") selection = undefined;
+                    throw error;
                 }
             }
             const next = { following: Boolean(state?.following), requested: Boolean(state?.requested) };

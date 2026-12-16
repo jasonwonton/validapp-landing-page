@@ -67,7 +67,6 @@ export function createForYouAPI({ getAPI, getUserId, demo = null }) {
             return call(`/users/${u()}/post-comments/${enc(commentId)}/replies?${query}`);
         },
         profileSelection() { return call(`/users/${u()}/for-you-profile-selection`); },
-        createProfile() { return call(`/users/${u()}/for-you-profiles/auto`, { method: "POST" }); },
         /** `source` is the post it was opened from (or null: public). */
         profile(identityId, { sourcePostId = null, prefetch = false } = {}) {
             const base = sourcePostId ? `from-post/${enc(sourcePostId)}` : "public";
