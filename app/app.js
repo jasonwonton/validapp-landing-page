@@ -8215,9 +8215,10 @@ function questionResultsProgress(voteCount, minimumVotes) {
     return `${voteCount} of ${minimumVotes} votes received. ${needed} more votes will reveal the results.`;
 }
 
+// QuestionSubmissionHistoryViews: the same three states and words as iOS.
 function questionSubmissionStateMarkup(question) {
     if (question.status === "pending") {
-        return `<div class="question-history-state pending"><strong>Waiting for review</strong><span>Your school’s moderators are reviewing it. We’ll notify you when they decide.</span></div>`;
+        return `<div class="question-history-state pending"><strong>Waiting for review</strong><span>Valid's moderation team is reviewing your question.</span></div>`;
     }
     if (question.status === "rejected") {
         const reason = String(question.rejection_reason || "").trim();
