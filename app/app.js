@@ -1064,6 +1064,7 @@ function showSignedOut(message = "") {
     state.navigationInitialized = false;
     state.tabScrollPositions = { feed: 0, play: 0, chats: 0, profile: 0 };
     void votesAreInPromise?.then((recap) => recap.reset()).catch(() => null);
+    void friendsPromise?.then((people) => people.reset()).catch(() => null);
     state.feedLoadedAt = 0;
     state.playTransition = null;
     state.personalFeedItems = [];
@@ -1182,6 +1183,8 @@ async function showSignedIn() {
             if (!api.user?.deletion_requested_at && new URL(location.href).searchParams.get("notification") !== "comment_moderation_notice") void showCommentModerationNotice();
             maybePromptForPasskeyEnrollment();
         });
+        // Friends' request count (the Chats header), read now and on each return to the app.
+        if (chatsEnabled && friendsMayShow()) void friends().then((people) => people.start()).catch(() => null);
         // Not yet seen on this browser: load the recap after the open settles.
         if (!api.user?.deletion_requested_at && votesAreInMayAutoOpen()) {
             void votesAreIn().then((recap) => recap.maybeAutoOpen({ isBusy: votesAreInWouldCover })).catch(() => null);
@@ -2970,6 +2973,25 @@ async function openClassmateDirectory() {
     }
 }
 
+// Friends and Add (friends/): the Chats header's Add friends button and count,
+// the Friends page and list, Quick Add and the profile's friend button. Loaded
+// after sign-in with /config friends_enabled (the demo's /config has no flag).
+let friendsPromise = null;
+const friendsMayShow = () => Boolean(api?.user?.id) && (state.config?.friends_enabled === true || (demoMode && state.config?.friends_enabled !== false));
+function friends() {
+    friendsPromise ||= import("./friends/index.js").then(({ createFriends }) => createFriends({
+        getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getConfig: () => state.config,
+        getClassmates: async () => (state.classmateDirectory ||= await api.getClassmates(api.user.id, "", 500)),
+        openScreen: (screen) => openDetailScreen(screen),
+        closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
+        openChat: openChatFromElsewhere, openProfile: (person) => openClassmateProfile(person.user_id, person), safety,
+    })).catch((error) => {
+        friendsPromise = null;
+        throw error;
+    });
+    return friendsPromise;
+}
+
 function renderClassmateProfile() {
     const profile = state.selectedClassmateProfile;
     if (!profile) return;
@@ -2979,6 +3001,7 @@ function renderClassmateProfile() {
         <div class="profile-handle">${profile.username ? `@${escapeHTML(profile.username)}` : "Valid classmate"}</div>
         ${profile.bio ? `<p class="profile-bio">${escapeHTML(profile.bio)}</p>` : ""}
         <div class="profile-school-meta"><span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(profile.school_name || state.profile?.school_name || "Your school")}</span></span>${profile.grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(formatGrade(profile.grade))}</span></span>` : ""}</div>
+        <div class="friend-profile-slot" data-friend-profile-slot hidden></div>
         ${state.selectedClassmateAskTarget?.public_token ? `<a class="primary-button classmate-ask-button" href="../a/${encodeURIComponent(state.selectedClassmateAskTarget.public_token)}">${appSymbolMarkup("ask", "ask-me-symbol")}<span>Ask anonymously</span></a>` : ""}
         <div class="profile-stats-grid ${tbhRequestsEnabled() ? "" : "single"}">
             <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart")}</span>${Number(profile.vote_count || 0).toLocaleString()}</strong><span>Votes Received</span></div>
@@ -2995,11 +3018,12 @@ function renderClassmateProfile() {
     } else {
         renderProfilePolls($("#classmateAllTimePolls"), state.selectedClassmateTopQuestionsAllTime, "No polls yet");
     }
+    if (friendsMayShow()) void friends().then((people) => people.renderProfileAction($("#classmateProfileDialog"), profile)).catch(() => null);
 }
 
-async function openClassmateProfile(userId) {
+async function openClassmateProfile(userId, fallbackPreview = null) {
     const preview = [...(state.classmateDirectory || []), ...(state.classmates || [])]
-        .find((classmate) => String(classmate.user_id) === String(userId));
+        .find((classmate) => String(classmate.user_id) === String(userId)) || fallbackPreview;
     if (!preview) return;
     const generation = ++state.classmateProfileGeneration;
     state.classmateProfileReturnToDirectory = $("#classmateDirectoryDialog").open;
@@ -3058,6 +3082,7 @@ async function moderateSelectedClassmate(action) {
             photosEnabled: state.config?.enable_report_photos === true, userMessage,
         });
         if (!sent) return;
+        void friendsPromise?.then((people) => people.forget(profile.user_id)).catch(() => null);
         state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(profile.user_id));
         closeDetailScreen($("#classmateProfileDialog"));
         return;
@@ -3067,6 +3092,7 @@ async function moderateSelectedClassmate(action) {
     $("#classmateProfileStatus").textContent = "Blocking profile…";
     try {
         await api.blockUser(api.user.id, profile.user_id);
+        void friendsPromise?.then((people) => people.forget(profile.user_id)).catch(() => null);
         state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(profile.user_id));
         closeDetailScreen($("#classmateProfileDialog"));
         showToast("Profile blocked");
@@ -9039,6 +9065,7 @@ function activatePanelRoute(panel) {
     if (panel === "play") context.load = loadPlay;
     if (panel === "chats") Object.assign(context, chatsRouteContext());
     if (panel === "profile") context.load = loadProfilePanel;
+    if (panel === "chats" && friendsMayShow()) void friends().then((people) => people.mountChats($("#chatsRoot"))).catch(() => null);
     return activateRoute(panel, context).catch(() => {
         if (!context.isCurrent()) return;
         if (panel === "feed") return context.refreshGate().then(() => {

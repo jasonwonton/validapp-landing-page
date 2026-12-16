@@ -32,6 +32,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["stories/viewer.js", "Stories are network media"],
     ["lenses/index.js", "face lenses need the MediaPipe model download"],
     ["safety/index.js", "report sheets and Privacy send to the API; they open only online"],
+    ["friends/index.js", "Friends and Add read and write people links on the server; nothing shows offline"],
 ]);
 
 const appRoot = fileURLToPath(new URL("../../app/", import.meta.url));
