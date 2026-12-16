@@ -1477,13 +1477,15 @@ export class DemoAPI {
         if (notice) notice.acknowledged_at ||= new Date().toISOString();
     }
 
-    // The votes are in. `?recap=` picks the state: total (default; 115
-    // picks), low (one pick: no total, polls only), one (a single poll),
-    // used (the reveal opened, 14 picks), usedfew (opened, no count
-    // and no photo),
-    // noreveal (no real voter: no envelope), off (not available), 404.
+    // The votes are in. Off unless asked for: the recap opens by itself once
+    // per account and would cover every other demo screen. `?recap=` picks
+    // the state: on or total (115 picks), low (one pick: no total, polls
+    // only), one (a single poll), used (the reveal opened, 14 picks),
+    // usedfew (opened, no count and no photo), noreveal (no real voter: no
+    // envelope), off (not available; the default), 404.
     votesAreInState() {
-        const mode = new URLSearchParams(window.location.search).get("recap") || "total";
+        const requested = new URLSearchParams(window.location.search).get("recap") || "off";
+        const mode = requested === "on" ? "total" : requested;
         this.votesAreIn ??= {
             mode,
             revealed: mode === "used" || mode === "usedfew",
