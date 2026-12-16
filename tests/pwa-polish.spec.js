@@ -401,7 +401,8 @@ test("Ask Me restriction copy does not invite a timed-out user to turn it on", a
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     const askCard = page.locator("#askLinkCard");
 
-    await expect(askCard.getByText("Ask Me access restricted")).toBeVisible();
+    // AskLinkCard: the server's line alone, no title (iOS).
+    await expect(askCard.getByText("Ask Me access restricted")).toHaveCount(0);
     await expect(askCard.getByText("paused for 14 days", { exact: false })).toBeVisible();
     await expect(askCard.getByRole("switch", { name: "Allow private questions" })).toBeDisabled();
     await expect(askCard.getByText("Turn it on whenever", { exact: false })).toHaveCount(0);
@@ -429,18 +430,18 @@ test("Ask Me reports distinguish guests from signed-in member senders", async ({
 
     await page.locator(".anonymous-question-row").filter({ hasText: "genuinely proud" }).click();
     await page.getByRole("button", { name: "More message actions" }).click();
-    await page.getByRole("menuitem", { name: "Report and remove" }).click();
-    let reportDialog = page.getByRole("dialog", { name: "Report and remove" });
-    await expect(reportDialog).toContainText("no person, browser, or device will be blocked");
-    await reportDialog.getByLabel("Harassment or bullying").check();
-    await reportDialog.getByRole("button", { name: "Report and remove" }).click();
+    // AnonymousQuestionDetailView: "Report a safety issue", worded for who sent it.
+    await page.getByRole("menuitem", { name: "Report a safety issue" }).click();
+    let reportDialog = page.getByRole("dialog", { name: "Report a safety issue" });
+    await expect(reportDialog).toContainText("There is no Valid member account to block.");
+    await reportDialog.getByRole("button", { name: "Harassment or bullying" }).click();
     await expect(page.locator("#toast")).toContainText("Reported and removed");
 
     await page.locator(".anonymous-question-row").filter({ hasText: "making school better" }).click();
     await page.getByRole("button", { name: "More message actions" }).click();
-    await page.getByRole("menuitem", { name: "Report and block sender" }).click();
-    reportDialog = page.getByRole("dialog", { name: "Report and block sender" });
-    await expect(reportDialog).toContainText("block this account");
+    await page.getByRole("menuitem", { name: "Report a safety issue" }).click();
+    reportDialog = page.getByRole("dialog", { name: "Report a safety issue" });
+    await expect(reportDialog).toContainText("the hidden asker will be blocked.");
 });
 
 test("Settings feedback form accepts a message and optional screenshot", async ({ page }) => {

@@ -4,18 +4,30 @@ import { createRealtimeList } from "../app/realtime-list.js";
 import { MAX_MESSAGES_PER_CHAT, createChatStore } from "../app/chat/store.js";
 import { chatAttentionPriority, chatNeedsMemento } from '../app/chat/models.js';
 
+// ChatInboxOrder (app/chat/store.js): most recent activity only. Unread,
+// invites, view-once media and Mementos highlight a row; they never move it.
 const inbox = createChatStore({ attentionPriority: chat => chatAttentionPriority(chat, { dailyLedgerEnabled: true, callsEnabled: true }) });
 const summary = (id, extra = {}) => ({ id, membership_status: 'accepted', accepted_count: 2, has_posted_today_memento: true, last_room_sequence: 1, updated_at: '2026-09-07T00:00:00Z', ...extra });
-const initial = [summary('normal'), summary('memento', { has_posted_today_memento: false }), summary('unread', { unread_count: 1 }), summary('invite', { membership_status: 'invited' }), summary('media', { unopened_view_once_count: 1, next_view_once_room_sequence: 4 }), summary('call', { unacknowledged_missed_call_id: 'call-1' })];
+const at = hour => `2026-09-07T${String(hour).padStart(2, '0')}:00:00Z`;
+const initial = [
+    summary('normal', { last_message_at: at(6) }),
+    summary('memento', { has_posted_today_memento: false, last_message_at: at(1) }),
+    summary('unread', { unread_count: 1, last_message_at: at(2) }),
+    summary('invite', { membership_status: 'invited', last_message_at: at(3) }),
+    summary('media', { unopened_view_once_count: 1, next_view_once_room_sequence: 4, last_message_at: at(4) }),
+    summary('call', { unacknowledged_missed_call_id: 'call-1', unacknowledged_missed_call_at: at(5), last_message_at: at(0) }),
+];
 const ids = () => inbox.state.chats.map(chat => chat.id);
 inbox.replaceChats(initial);
-assert.deepEqual(ids(), ['call', 'unread', 'invite', 'media', 'memento', 'normal']);
+assert.deepEqual(ids(), ['normal', 'call', 'media', 'invite', 'unread', 'memento'], 'Rows follow their latest message or missed call; attention never ranks a row first');
 inbox.replaceChats([...initial].reverse());
-assert.deepEqual(ids(), ['call', 'unread', 'invite', 'media', 'memento', 'normal'], 'A refresh cannot reshuffle a stable inbox');
-inbox.upsertChat(summary('media', { unopened_view_once_count: 1, next_view_once_room_sequence: 4, last_room_sequence: 2, last_message_at: '2026-09-07T01:00:00Z' }));
-assert.deepEqual(ids(), ['call', 'media', 'unread', 'invite', 'memento', 'normal'], 'New activity moves within the native priority tier');
-inbox.upsertChat(summary('unread'));
-assert.deepEqual(ids(), ['call', 'media', 'invite', 'memento', 'normal', 'unread'], 'Reading a chat resolves conversation attention');
+assert.deepEqual(ids(), ['normal', 'call', 'media', 'invite', 'unread', 'memento'], 'A refresh cannot reshuffle a stable inbox');
+inbox.upsertChat(summary('memento', { has_posted_today_memento: false, last_room_sequence: 2, last_message_at: at(7) }));
+assert.deepEqual(ids(), ['memento', 'normal', 'call', 'media', 'invite', 'unread'], 'New activity moves a row to the top');
+inbox.upsertChat(summary('unread', { last_message_at: at(2) }));
+assert.deepEqual(ids(), ['memento', 'normal', 'call', 'media', 'invite', 'unread'], 'Reading a chat never moves it');
+inbox.replaceChats([...initial]);
+assert.deepEqual(ids(), ['memento', 'normal', 'call', 'media', 'invite', 'unread'], 'An older snapshot never moves a row back down');
 inbox.replaceChats([summary('gone', { membership_status: 'left' })]);
 assert.deepEqual(ids(), [], 'Removed membership and its activity history must not remain visible');
 const skipped = summary('skip', { has_posted_today_memento: false, has_skipped_today_memento: true });

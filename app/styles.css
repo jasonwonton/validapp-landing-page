@@ -631,10 +631,6 @@ h3 { font-size: 1.45rem; }
 .ask-safety-history-button { margin: 12px auto 0; color: var(--peach-pressed); font-family: var(--app-font); text-decoration: none; }
 .app-symbol { width: 20px; height: 20px; display: block; flex: 0 0 auto; }
 .icon-text-button { display: inline-flex !important; align-items: center; justify-content: center; gap: 7px; }
-.ask-report-reasons { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
-.ask-report-reasons legend { margin-bottom: 4px; font-weight: 800; }
-.ask-report-reasons label { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 10px 12px; border: 2px solid rgba(5,9,20,.18); border-radius: 12px; background: var(--white); cursor: pointer; }
-.ask-report-reasons input { width: 20px; height: 20px; accent-color: var(--ink); }
 .ask-safety-notice-dialog { width: min(480px, calc(var(--visual-viewport-width, 100%) - 28px)); }
 .ask-safety-notice-content, .ask-safety-history-content { display: grid; gap: 14px; padding: 24px; font-family: var(--app-font); }
 .ask-safety-notice-content { justify-items: center; text-align: center; }
@@ -1659,6 +1655,9 @@ body.detail-screen-open { overflow: hidden; }
 
 .toast { position: fixed; z-index: 80; left: var(--visual-viewport-center, 50%); bottom: calc(98px + var(--visual-viewport-bottom, 0px)); max-width: calc(var(--visual-viewport-width, 100%) - 28px); padding: 11px 18px; border: 2px solid var(--outline); border-radius: 999px; background: var(--ink); color: var(--white); opacity: 0; pointer-events: none; transform: translate(-50%, 12px); transition: .2s ease; }
 .toast.visible { opacity: 1; transform: translate(-50%, 0); }
+.toast.has-detail { display: grid; gap: 2px; border-radius: 18px; text-align: center; }
+.toast .toast-title { font-weight: 400; }
+.toast .toast-detail { font-size: .86em; opacity: .85; }
 /* As a manual popover the toast joins the top layer, above any open modal <dialog>. */
 .toast[popover] { inset: auto; right: auto; top: auto; left: var(--visual-viewport-center, 50%); bottom: calc(98px + var(--visual-viewport-bottom, 0px)); width: max-content; height: auto; margin: 0; overflow: visible; font: inherit; font-family: var(--app-font); }
 .toast[popover]:popover-open.visible { transition: opacity .2s ease, transform .2s ease; }
@@ -2036,28 +2035,14 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
     :root[data-theme="dark"] { --outline: #8aadb0; --control-border: #add1d1; }
 }
 
-.activity-settings-dialog { width: min(92vw, 420px); padding: 24px; border: 2px solid var(--outline); border-radius: 20px; background: var(--white); color: var(--ink); }
-.activity-settings-dialog::backdrop { background: rgba(0,0,0,.55); }
-.activity-settings-dialog form, .activity-settings-dialog label { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.activity-settings-dialog h2 { font-size: 22px; }
-.activity-settings-dialog label { min-height: 48px; }
-.activity-settings-dialog input { width: 24px; height: 24px; accent-color: var(--dark-teal); }
-.activity-settings-dialog p { font-size: 14px; line-height: 1.5; color: var(--muted); }
 
-.activity-settings-dialog form > button { width: auto; flex: 0 0 auto; min-width: 64px; margin: 0; }
-.activity-settings-dialog h2 { margin: 0; }
-.activity-settings-dialog form { margin-bottom: 18px; }
-.activity-settings-dialog input { appearance: none; position: relative; flex: 0 0 48px; width: 48px; height: 28px; margin: 0; border: 2px solid var(--outline); border-radius: 999px; background: var(--muted); cursor: pointer; }
-.activity-settings-dialog input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: #fff; }
-.activity-settings-dialog input:checked { background: var(--dark-teal); }
-.activity-settings-dialog input:checked::after { transform: translateX(20px); }
-.activity-settings-dialog input:disabled { opacity: .5; cursor: wait; }
 
 /* Inbox and opened-content geometry from native Feed / Ask / TBH views. */
 #feedList { gap: 8px; }
 #feedList > .feed-card, #feedList > .tbh-row, #feedList > .anonymous-question-row, #feedList > .anonymous-reply-row { padding: 12px; border: 3px solid var(--outline); border-radius: 12px; background: var(--white); box-shadow: 0 2px 4px rgba(0,0,0,.1); }
 #feedList > .feed-card { gap: 8px; min-height: 80px; }
-#feedList .reaction-control { top: 8px; right: 0; }
+/* 8px clear of the card's 3px outline (the pill used to sit on it at 320-412px). */
+#feedList .reaction-control { top: 8px; right: 8px; }
 #feedList .feed-meta, #feedList .tbh-feed-title, #feedList .anonymous-row-title > strong { font-size: 14px; }
 #feedList .feed-question, #feedList .tbh-feed-body, #feedList .anonymous-row-message { font-size: 16px; }
 #feedList .anonymous-row-copy { gap: 6px; }
@@ -2153,8 +2138,8 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .feed-nomination-card > span { position: absolute; right: 4px; top: -22px; font-size: 36px; }
 
 #feedList > .feed-card:has(.comment-count-button) { min-height: 106px; }
-#feedList .feed-detail-row time, #feedList .tbh-feed-meta time { right: 32px; top: 48px; bottom: auto; }
-#feedList .comment-count-button { right: 0; top: 66px; bottom: auto; }
+#feedList .feed-detail-row time, #feedList .tbh-feed-meta time { right: 40px; top: 48px; bottom: auto; }
+#feedList .comment-count-button { right: 8px; top: 66px; bottom: auto; }
 
 .question-image-placeholder svg { width: 32px; height: 32px; }
 .question-image-placeholder strong { font-size: 15px; }
@@ -2196,9 +2181,6 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .profile-actions h3 { margin: 0 0 10px; font-size: 22px; }
 .profile-actions .settings-row { border: 0; border-radius: 0; background: transparent; padding: 12px 0; }
 .profile-actions .settings-row + .settings-row { border-top: 1px solid color-mix(in srgb, var(--outline) 15%, transparent); }
-#activityStatusButton .settings-icon { color: var(--dark-teal); }
-#activityStatusButton .settings-icon .ui-icon { width: 25px; height: 25px; }
-#activityStatusButton small { font-size: 12px; }
 /* WebKit can reposition content-visibility:auto cards between pointerdown and
    pointerup after scrolling. Keep feed hit targets stable on Apple browsers. */
 @supports (-webkit-touch-callout: none) or (background: -webkit-named-image(i)) {
@@ -2346,7 +2328,13 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .blocked-users-dialog [data-close] { width: 44px; height: 44px; border: 0; background: transparent; color: var(--ink); font-size: 32px; }
 .blocked-users-list { display: grid; gap: 12px; }
 .blocked-user-row { display: flex; align-items: center; gap: 12px; padding: 14px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); }
-.blocked-user-row strong { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.blocked-user-text { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.blocked-user-text strong { overflow-wrap: anywhere; }
+.blocked-user-text small { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.blocked-users-empty { display: grid; gap: 6px; padding: 32px; text-align: center; }
+.blocked-users-empty[hidden] { display: none; }
+.blocked-users-empty strong { font-size: 20px; font-weight: 400; }
+.blocked-users-empty p { margin: 0; color: var(--muted); }
 .blocked-user-row button { flex: 0 0 auto; width: auto; }
 .blocked-user-avatar { display: grid; place-items: center; flex: 0 0 46px; width: 46px; height: 46px; overflow: hidden; border: 2px solid var(--outline); border-radius: 50%; background: var(--aqua); }
 .blocked-user-avatar img { width: 100%; height: 100%; object-fit: cover; }

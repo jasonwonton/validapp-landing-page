@@ -300,7 +300,8 @@ for (const [route, check] of [
     await page.goto(`/app/?demo=1&signin=1&${route}`);
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await check(page);
-    expect(new URL(page.url()).searchParams.get("notification")).toBeNull();
+    // The route is stripped once it has been handled (after sign-in settles).
+    await expect.poll(() => new URL(page.url()).searchParams.get("notification")).toBeNull();
 });
 
 test("a push tap while the app is open routes the vote to its poll", async ({ page }) => {

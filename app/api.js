@@ -4,6 +4,7 @@ import { reportAuthFailure } from './auth-reliability.js';
 import { authStage, authRejectionCode } from './auth-diagnostics.js';
 import { apiErrorMessage, validationMessage } from './user-message.js';
 import { CLIENT_INSTANCE_HEADER, clientInstanceHash, readyClientInstanceHash } from './installation-id.js';
+import { chatReportBody, reportQuery } from './safety/report-model.js';
 
 function apiBaseURL() {
     // Browser auth is first-party: production hosting must reverse-proxy this
@@ -35,6 +36,16 @@ function retryMessage(seconds) {
     if (seconds < 60) return `Too many requests. Try again in ${seconds} second${seconds === 1 ? "" : "s"}.`;
     const minutes = Math.ceil(seconds / 60);
     return `Too many requests. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
+}
+
+let cachedWebClientVersion;
+
+function webClientVersion() {
+    if (cachedWebClientVersion === undefined) {
+        const version = globalThis.document?.querySelector('meta[name="valid-app-version"]')?.content || "";
+        cachedWebClientVersion = /^web-v\d{1,6}$/.test(version) ? version : null;
+    }
+    return cachedWebClientVersion;
 }
 
 export class ValidAPI {
@@ -81,10 +92,12 @@ export class ValidAPI {
         delete fetchOptions.validationOnly;
         const headers = new Headers(options.headers || {});
         headers.set("Accept", "application/json");
-        if (authStage(path)) {
-            const version = document.querySelector('meta[name="valid-app-version"]')?.content;
-            if (/^web-v\d{1,6}$/.test(version || '')) headers.set('X-Client-Version', version);
-        }
+        // Every call says which web build it is (web-v<N>), as iOS sends its
+        // version: the server then knows a browser for flag targeting, banners
+        // and metrics. Version gates (version_at_least) still read web-v<N>
+        // as below every iOS minimum, exactly as with no header.
+        const version = webClientVersion();
+        if (version) headers.set('X-Client-Version', version);
         if (instance) headers.set(CLIENT_INSTANCE_HEADER, instance);
 
         if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
@@ -400,6 +413,45 @@ export class ValidAPI {
         return this.request(`/users/${userId}/comment-moderation/notice`);
     }
 
+    /** A comment pause's one "Ask for a review" (409 not_paused / appeal_already_requested). */
+    appealCommentModeration(userId) {
+        return this.request(`/users/${userId}/comment-moderation/appeal`, { method: "POST", body: JSON.stringify({}) });
+    }
+
+    // Privacy: Appear in polls (GET answers {in_polls, available, locked_by_parent}).
+    getPollParticipation(userId) {
+        return this.request(`/users/${userId}/poll-participation`);
+    }
+
+    setPollParticipation(userId, inPolls) {
+        return this.request(`/users/${userId}/poll-participation`, { method: "PUT", body: JSON.stringify({ in_polls: inPolls }) });
+    }
+
+    // Privacy: Who can add me (school_contacts_only), message me, see my posts and stories, comment on my posts.
+    getFriendReach(userId) { return this.request(`/users/${userId}/friend-reach`); }
+
+    setFriendReach(userId, schoolContactsOnly) {
+        return this.request(`/users/${userId}/friend-reach`, { method: "PUT", body: JSON.stringify({ school_contacts_only: schoolContactsOnly }) });
+    }
+
+    getMessageRequestSettings(userId) { return this.request(`/users/${userId}/message-requests`); }
+
+    setMessageRequestAudience(userId, audience) {
+        return this.request(`/users/${userId}/message-requests`, { method: "PUT", body: JSON.stringify({ audience }) });
+    }
+
+    getContentAudience(userId) { return this.request(`/users/${userId}/content-audience`); }
+
+    setContentAudience(userId, audience) {
+        return this.request(`/users/${userId}/content-audience`, { method: "PUT", body: JSON.stringify({ audience }) });
+    }
+
+    getCommentAudience(userId) { return this.request(`/users/${userId}/comment-audience`); }
+
+    setCommentAudience(userId, audience) {
+        return this.request(`/users/${userId}/comment-audience`, { method: "PUT", body: JSON.stringify({ audience }) });
+    }
+
     acknowledgeCommentModerationNotice(userId, noticeId) {
         return this.request(`/users/${userId}/comment-moderation/notices/${noticeId}/acknowledge`, { method: "POST" });
     }
@@ -411,9 +463,6 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/polls/${questionAnswerId}/comments?${params}`);
     }
 
-    getPollComment(userId, questionAnswerId, commentId) {
-        return this.request(`/users/${userId}/feed/polls/${questionAnswerId}/comments/${commentId}`);
-    }
 
     listPollCommentReplies(userId, questionAnswerId, rootCommentId, after = null, limit = 50) {
         const params = new URLSearchParams({ limit: String(limit) });
@@ -481,9 +530,6 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/activities/${activityId}/comments?${params}`);
     }
 
-    getFeedActivityComment(userId, activityId, commentId) {
-        return this.request(`/users/${userId}/feed/activities/${activityId}/comments/${commentId}`);
-    }
 
     listFeedActivityCommentReplies(userId, activityId, rootCommentId, after = null, limit = 50) {
         const params = new URLSearchParams({ limit: String(limit) });
@@ -551,9 +597,12 @@ export class ValidAPI {
         return this.request(`/users/${userId}/question-submitter-reveals/${questionId}`, { method: 'POST' });
     }
 
-    reportQuestion(userId, questionId, reason = "inappropriate") {
-        const params = new URLSearchParams({ reason });
-        return this.request(`/users/${userId}/questions/${questionId}/report-question?${params}`, { method: "POST" });
+    // Report categories (safety/report-model.js): `{ reason, category }`;
+    // a bare string is the old reason-only call.
+    reportQuestion(userId, questionId, report = {}) {
+        const params = reportQuery(typeof report === "string" ? { reason: report } : report);
+        const query = params.toString();
+        return this.request(`/users/${userId}/questions/${questionId}/report-question${query ? `?${query}` : ""}`, { method: "POST" });
     }
 
     dismissFeedQuestion(userId, questionId) {
@@ -564,9 +613,18 @@ export class ValidAPI {
         return this.request(`/users/${userId}/questions/${questionId}/block-submitter`, { method: "POST" });
     }
 
-    reportUser(userId, reportedUserId, reason = "inappropriate") {
-        const params = new URLSearchParams({ reason });
-        return this.request(`/users/${userId}/reports/users/${reportedUserId}?${params}`, { method: "POST" });
+    // `{ reason, category, photoId }`: the server reports and blocks.
+    reportUser(userId, reportedUserId, report = {}) {
+        const params = reportQuery(typeof report === "string" ? { reason: report } : report);
+        const query = params.toString();
+        return this.request(`/users/${userId}/reports/users/${reportedUserId}${query ? `?${query}` : ""}`, { method: "POST" });
+    }
+
+    /** A report's optional photo (user and chat reports), uploaded first; resolves `{ photo_id }`. */
+    uploadReportPhoto(userId, blob) {
+        const form = new FormData();
+        form.append("photo", blob, "report.jpg");
+        return this.request(`/users/${userId}/report-photos`, { method: "POST", body: form, timeoutMs: 30000 });
     }
 
     blockUser(userId, blockedUserId) {
@@ -594,11 +652,9 @@ export class ValidAPI {
     // Public, optionally authenticated. The web client identifies itself so the
     // server never sends it an iOS force-update (min_app_version) banner.
     async getActiveBanner() {
-        const version = document.querySelector('meta[name="valid-app-version"]')?.content;
         try {
             return await this.request("/banner-notifications/active", {
                 silentAuthFailure: true,
-                headers: /^web-v\d{1,6}$/.test(version || "") ? { "X-Client-Version": version } : {},
             });
         } catch (error) {
             if (error.status === 404) return null;
@@ -628,10 +684,8 @@ export class ValidAPI {
     // actions). Callers fire and forget: an older API answers 422 for the
     // web sources, which must never surface.
     recordNotificationPreferencesAction(action, source = null) {
-        const version = document.querySelector('meta[name="valid-app-version"]')?.content;
         return this.request("/notification-preferences", {
             method: "POST",
-            headers: /^web-v\d{1,6}$/.test(version || "") ? { "X-Client-Version": version } : {},
             body: JSON.stringify(source ? { action, source } : { action }),
             keepalive: true,
         });
@@ -1357,10 +1411,10 @@ export class ValidAPI {
         return this.request(`/users/${userId}/calls/${callId}/leave`, { method: "POST", keepalive });
     }
 
-    reportChat(userId, chatId, reason) {
+    reportChat(userId, chatId, reason, { category, photoId } = {}) {
         return this.request(`/users/${userId}/chats/${chatId}/report`, {
             method: "POST",
-            body: JSON.stringify({ reason }),
+            body: JSON.stringify(chatReportBody({ reason, category, photoId })),
         });
     }
 

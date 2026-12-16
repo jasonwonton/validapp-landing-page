@@ -153,8 +153,13 @@ for (const via of ['Done button', 'history.back()']) {
         await signIn(page);
         await page.getByRole('button', { name: 'School', exact: true }).click();
         await expect(page.locator('#feedList [data-feed-detail]').first()).toBeVisible();
-        await page.evaluate(() => window.scrollTo(0, 500));
-        await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(500);
+        // Late content above the rows (the Stories rail, a banner) moves the page
+        // by scroll anchoring; start from 500 once the layout has settled.
+        await expect.poll(async () => {
+            await page.evaluate(() => window.scrollTo(0, 500));
+            await page.waitForTimeout(100);
+            return page.evaluate(() => Math.round(window.scrollY));
+        }).toBe(500);
         await page.locator('#feedList [data-feed-detail]').last().evaluate((node) => node.click());
         await expect(page.locator('#feedDetailDialog')).toBeVisible();
         if (via === 'Done button') await page.locator('[data-close-feed-detail]').click();
@@ -425,15 +430,15 @@ test('comments show a loading state, post optimistically with rollback, and repo
     await expect(draft).toHaveValue('This one will fail.');
     await expect(page.locator('#feedDetailDialog [data-comment-count]')).toHaveText('5');
 
-    // Reports go through the reason sheet with the iOS safety reasons.
+    // Reports go through iOS's comment menu, then its reasons (CommentActionSheets), one tap each.
     const root = comments.locator("[data-comment-id='11111111-1111-4111-8111-111111111111']");
-    await root.getByRole('button', { name: 'Report' }).click();
-    const sheet = page.locator('.ui-sheet');
-    for (const reason of ['Harassment or bullying', 'Sexual content', 'Threat or violence', 'Personal information', 'Spam', 'Another safety issue']) {
-        await expect(sheet.getByText(reason, { exact: true })).toBeVisible();
+    await root.getByRole('button', { name: /More actions for .+’s comment/ }).click();
+    await page.getByRole('button', { name: 'Report…' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Why are you reporting this?' });
+    for (const reason of ['Bullying or harassment', 'Hate', 'Threats or violence', 'Self-harm or suicide', 'Sexual content', 'Child safety', 'Spam or scam', 'Something else']) {
+        await expect(sheet.getByRole('button', { name: reason, exact: true })).toBeVisible();
     }
-    await sheet.getByText('Threat or violence').click();
-    await sheet.getByRole('button', { name: 'Report and hide' }).click();
+    await sheet.getByRole('button', { name: 'Threats or violence' }).click();
     await expect(root).toHaveCount(0);
 
     // Escape closes the screen; reopening within 30 s shows the cached thread without a spinner.

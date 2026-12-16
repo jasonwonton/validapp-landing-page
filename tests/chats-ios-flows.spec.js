@@ -244,10 +244,13 @@ test("Call back and View N work from the inbox without opening the room", async 
         const getChats = DemoAPI.prototype.getChats;
         DemoAPI.prototype.getChats = async function (...args) {
             const response = await getChats.apply(this, args);
-            // The first list Chats reads (the Camera tab's dot reads one earlier).
-            if (window.serveMissed && !window.missedServed) {
-                window.missedServed = true;
+            // Like the server: every list read after sign-in carries the missed
+            // call (and the unopened snap) until the call is acknowledged; other
+            // startup reads can refresh the list before Chats is opened.
+            if (window.serveMissed && !window.missedAcknowledged) {
                 Object.assign(response.items.find(chat => chat.id === "chat-mateo"), { unacknowledged_missed_call_id: "missed-1", unacknowledged_missed_call_media_type: "audio", unacknowledged_missed_call_at: new Date().toISOString() });
+            }
+            if (window.serveMissed) {
                 Object.assign(response.items.find(chat => chat.id === "chat-noah"), { unopened_view_once_count: 1, next_view_once_room_sequence: 4, next_view_once_kind: "photo" });
             }
             return response;
@@ -255,7 +258,7 @@ test("Call back and View N work from the inbox without opening the room", async 
         window.callLog = [];
         DemoAPI.prototype.startCall = async (_user, chatId) => { window.callLog.push(["start", chatId]); throw Object.assign(new Error("No calls in this test"), { status: 409 }); };
         const acknowledge = DemoAPI.prototype.acknowledgeMissedCall;
-        DemoAPI.prototype.acknowledgeMissedCall = async function (...args) { window.callLog.push(["ack", args[1]]); return acknowledge.apply(this, args); };
+        DemoAPI.prototype.acknowledgeMissedCall = async function (...args) { window.callLog.push(["ack", args[1]]); window.missedAcknowledged = true; return acknowledge.apply(this, args); };
     });
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.evaluate(() => { window.serveMissed = true; });

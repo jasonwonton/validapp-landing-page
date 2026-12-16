@@ -106,7 +106,7 @@ test("day separators, swipe-left time reveal and dated long-press footer", async
     await expect(page.locator(".chat-message-actions[open] .chat-action-time")).toContainText(/^Today at /);
 });
 
-test("report uses the iOS reason sheet and then offers to leave", async ({ page }) => {
+test("report uses the iOS categories sheet and then offers to leave", async ({ page }) => {
     await signIn(page);
     await page.evaluate(async () => {
         const { DemoAPI } = await import("/app/demo-api.js");
@@ -116,20 +116,17 @@ test("report uses the iOS reason sheet and then offers to leave", async ({ page 
     await openNoah(page);
     await page.getByRole("button", { name: "Chat details", exact: true }).click();
     await page.getByRole("button", { name: "Report chat" }).click();
-    const sheet = page.getByRole("dialog", { name: "Why are you reporting Noah Williams?" });
-    await expect(sheet).toBeVisible();
-    for (const reason of ["Harassment or bullying", "Spam or scam", "Inappropriate content", "Something else"]) {
-        await expect(sheet.getByRole("radio", { name: reason })).toBeVisible();
-    }
-    await expect(sheet.getByRole("button", { name: "Submit Report" })).toBeDisabled();
-    await sheet.getByRole("radio", { name: "Something else" }).check();
-    await sheet.getByRole("textbox").fill("They keep sending me spam links");
-    await sheet.getByRole("button", { name: "Submit Report" }).click();
+    await expect(page.getByRole("dialog", { name: "Report Noah Williams" })).toBeVisible();
+    const sheet = page.locator("dialog.report-flow");
+    await expect(sheet.locator("[data-report-category]")).toHaveCount(7);
+    await sheet.getByRole("button", { name: "Spam or scam" }).click();
+    await sheet.getByPlaceholder("Add details (optional)").fill("They keep sending me spam links");
+    await sheet.getByRole("button", { name: "Send Report" }).click();
     const followUp = page.getByRole("dialog", { name: "Report submitted" });
     await expect(followUp).toContainText("Would you also like to leave this chat?");
     await expect(followUp.getByRole("button", { name: "Leave & Delete" })).toBeVisible();
     await followUp.getByRole("button", { name: "Stay" }).click();
-    expect(await page.evaluate(() => window.__reports.map((call) => call.slice(1)))).toEqual([["chat-noah", "They keep sending me spam links"]]);
+    expect(await page.evaluate(() => window.__reports.map((call) => call.slice(1)))).toEqual([["chat-noah", "They keep sending me spam links", { category: "spam" }]]);
     await expect(page.locator('[data-chat-screen="room"]')).toBeVisible();
     await expect(page.locator("dialog.ui-sheet")).toHaveCount(0);
 });

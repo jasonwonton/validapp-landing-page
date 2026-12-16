@@ -9,7 +9,9 @@ import { createRealtimeList } from "./realtime-list.js";
 import { activateRoute, preloadRoute } from "./routes/route-loader.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "./runtime-style.js";
 import { configureMediaFallback, imageCandidates, installMediaImageFallback, mediaImageMarkup, setMediaImageSource } from "./media-url.js";
-import { choiceSheet, confirmReasonSheet, confirmSheet } from "./ui-dialogs.js";
+import { choiceSheet, confirmSheet } from "./ui-dialogs.js";
+import { forgetPollParticipation, isPollsOffRefusal, pollsOff, privacyRowSubtitle, recordPollParticipation } from "./safety/privacy-model.js";
+import { PERSON_SAFETY_COPY, SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "./safety/person-safety.js";
 import { showToast } from "./toast.js";
 import { userMessage } from "./user-message.js";
 import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, selectPlayChoices, summarizeContactSync } from "./play-choices.js";
@@ -29,6 +31,25 @@ let chatPresence = null;
 // The votes are in (six7 docs/votes-are-in.md): the Profile entry, the recap
 // screen and its one open on its own per account. Loaded on demand (with its
 // stylesheet), so it stays out of the startup shell.
+// Safety flows (safety/index.js): report sheets with the iOS categories,
+// Privacy, locked states. Loaded on demand with their stylesheet.
+let safetyPromise = null;
+function safety() {
+    safetyPromise ||= import("./safety/index.js").catch((error) => {
+        safetyPromise = null;
+        throw error;
+    });
+    return safetyPromise;
+}
+// Every report entry point: the flows, or (offline) chat's line and null, never a silent tap.
+async function safetyFlows() {
+    try {
+        return await safety();
+    } catch (_) {
+        showToast(SAFETY_FLOWS_UNAVAILABLE);
+        return null;
+    }
+}
 let votesAreInPromise = null;
 function votesAreIn() {
     votesAreInPromise ||= import("./votes-are-in/index.js").then(({ createVotesAreIn }) => createVotesAreIn({
@@ -335,7 +356,6 @@ const state = {
     askAccess: null,
     askSafetyNotices: [],
     askSafetyNoticeHistory: [],
-    pendingAnonymousReportQuestionId: null,
     pendingAskStoryPlatform: null,
     askStoryFile: null,
     askStoryShareURL: null,
@@ -521,7 +541,8 @@ function mountUIRoot(root) {
 }
 
 function initializeParkedUI() {
-    document.querySelectorAll("#anonymousAnswerDetailDialog").forEach(parkUIRoot);
+    // Detail screens mount on first open (openDetailScreen, renderFeedDetail).
+    document.querySelectorAll("#anonymousAnswerDetailDialog, #feedDetailDialog").forEach(parkUIRoot);
     document.querySelectorAll("dialog:not(#deleteAccountDialog):not(#signInDialog)").forEach((dialog) => {
         dialog.addEventListener("close", () => requestAnimationFrame(() => {
             if (!dialog.open) parkUIRoot(dialog);
@@ -616,6 +637,8 @@ function writeAppCache(name, data) {
 }
 
 function clearCachedAppState(userId = api.user?.id) {
+    // Sign out and Use another account reload instead of running showSignedOut: forget polls-off here too.
+    forgetPollParticipation();
     if (!userId) return;
     for (const name of ["profile", "feed-personal", "classmates", "contact-classmates"]) {
         try { localStorage.removeItem(`valid:pwa:v1:${userId}:${name}`); }
@@ -1040,7 +1063,12 @@ function showSignedOut(message = "") {
     stopPlayInviteRefresh();
     document.querySelector("#playInviteDialog")?.close();
     void presenceLifecycle?.stop();
-    document.querySelectorAll(".activity-settings-dialog").forEach(dialog => dialog.close());
+    // Nothing of this account stays over the sign-in view: Privacy and its sheets, Blocked,
+    // report sheets and the moderation notice close (each checks its account before any write).
+    document.querySelectorAll("dialog.privacy-screen, dialog.privacy-audience-sheet, dialog.privacy-confirm, dialog.blocked-users-dialog, dialog.report-flow, dialog.safety-action-sheet, dialog.moderation-notice")
+        .forEach((dialog) => dialog.close());
+    // Polls-off memory is per device: no account ids stay behind a sign-out.
+    forgetPollParticipation();
     clearInterval(state.playLockTimer);
     state.playLockTimer = state.playLockTick = null;
     stopStripeCheckoutPolling();
@@ -1133,19 +1161,6 @@ async function showSignedIn() {
             const { createChatPresence, bindPresenceLifecycle } = await import('./chat/presence.js');
             chatPresence = createChatPresence({ api });
             presenceLifecycle = bindPresenceLifecycle(chatPresence);
-            const button = document.createElement('button');
-            button.id = 'activityStatusButton';
-            button.setAttribute('aria-label', 'Activity Status');
-            button.type = 'button';
-            button.className = 'settings-row';
-            button.innerHTML = `<span class="settings-icon" aria-hidden="true">${uiIcon('activity')}</span><span><strong>Activity Status</strong><small>Choose whether people see when you’re active</small></span><span aria-hidden="true">›</span>`;
-            button.addEventListener('click', async () => {
-                try {
-                    const { openActivitySettings } = await import('./chat/activity-settings.js');
-                    if (api.user?.id) await openActivitySettings({ api, userId: api.user.id, presence: chatPresence });
-                } catch (_) { showToast("Activity status couldn’t be loaded. Please try again."); }
-            });
-            $('#blockedUsersButton').before(button);
         }
         presenceLifecycle?.setUser(chatsEnabled ? api.user.id : null);
         // Incoming calls ring from any tab, not only after Chats has been opened.
@@ -1155,7 +1170,8 @@ async function showSignedIn() {
                 .then(({ startCallListener }) => startCallListener({ api, getUser: () => api.user, getConfig: () => state.config, showToast }))
                 .catch(() => null);
         }
-        $("#activityStatusButton")?.classList.toggle("hidden", !chatsEnabled);
+        // Privacy holds Activity status (with chats on) and Blocked, as on iOS.
+        $("#privacyStatusText").textContent = privacyRowSubtitle({ showsActivityStatus: chatsEnabled });
         $('.nav-item[data-panel="chats"]').classList.toggle("hidden", !chatsEnabled);
         mementoDay.setUser(api.user.id);
         renderCameraTab();
@@ -1179,6 +1195,8 @@ async function showSignedIn() {
             state.passkeyStatus = passkeyStatus;
             renderPasskeyStatus();
             if (!api.user?.deletion_requested_at) showNextAskSafetyNotice();
+            // Launch: a comment warning or pause, or a read-only account, shows at once (iOS RootModel).
+            if (!api.user?.deletion_requested_at && new URL(location.href).searchParams.get("notification") !== "comment_moderation_notice") void showCommentModerationNotice();
             maybePromptForPasskeyEnrollment();
         });
         // Not yet seen on this browser: load the recap after the open settles.
@@ -1237,6 +1255,8 @@ async function handleNotificationRoute() {
     const params = new URLSearchParams(location.search);
     const notification = params.get("notification");
     const commentId = params.get("comment_id");
+    // iOS pushes name a reply's thread (PushTapRoute rootCommentId); web pushes may too.
+    const rootCommentId = params.get("root_comment_id");
     if (!notification) return;
     if (notification === "streak_warning") {
         switchPanel("play");
@@ -1325,7 +1345,7 @@ async function handleNotificationRoute() {
             .flat()
             .find((item) => String(item.id) === String(responseId))?.activity_id;
         if (commentId && activityId && commentsEnabled()) {
-            await openCommentsForTarget("activity", activityId, { commentId });
+            await openCommentsForTarget("activity", activityId, { commentId, rootCommentId });
         }
     } else if (notification === "feed_item") {
         switchPanel("feed");
@@ -1336,7 +1356,7 @@ async function handleNotificationRoute() {
         }
         if (state.feedItems.some((item) => String(item.question_answer_id) === String(answerId))) {
             openFeedDetail(answerId);
-            if (commentId && commentsEnabled()) await openCommentsForTarget("poll", answerId, { commentId });
+            if (commentId && commentsEnabled()) await openCommentsForTarget("poll", answerId, { commentId, rootCommentId });
         }
     }
     params.delete("notification");
@@ -1348,6 +1368,7 @@ async function handleNotificationRoute() {
     params.delete("feedback_id");
     params.delete("activity_id");
     params.delete("comment_id");
+    params.delete("root_comment_id");
     params.delete("boost_type");
     params.delete("target_user_id");
     params.delete("anonymous_question_id");
@@ -1371,19 +1392,15 @@ async function openAskInboxFromPush(params) {
     }
 }
 
-// comment_moderation_notice: iOS shows the notice overlay at once.
+// The moderation notice (iOS CommentModerationNoticeView): at launch and
+// from its push. A read-only account's notice comes this way too.
 async function showCommentModerationNotice() {
     const userId = api.user?.id;
-    const moderation = await api.getCommentModerationState?.(userId).catch(() => null);
-    const notice = moderation?.notice;
-    if (!notice || api.user?.id !== userId) return;
-    const acknowledged = await confirmSheet({
-        title: notice.title || "Comment update",
-        message: notice.message || "Your comment access was updated.",
-        confirmLabel: "Got it",
-        cancelLabel: "Close",
-    });
-    if (acknowledged && notice.id) await api.acknowledgeCommentModerationNotice(userId, notice.id).catch(() => null);
+    if (!userId) return;
+    try {
+        const { showModerationNotice } = await safety();
+        await showModerationNotice({ api, userId, isCurrent: () => api.user?.id === userId });
+    } catch (_) { /* shown again at the next launch */ }
 }
 
 // Notification taps route inside the running app (no reload). The URL contract
@@ -3000,6 +3017,27 @@ function renderClassmateProfile() {
     }
 }
 
+// UserProfileModel.loadBudgetSeconds: another person's profile answers a
+// retryable 503 (Retry-After) while their vote counts can't be read in time.
+// Read it again quietly inside the same 8 s budget before saying it failed.
+const PROFILE_BUSY_RETRY_DELAYS_MS = [1000, 2000, 4000];
+// app/api/errors.py: the profile-statistics 503 (Retry-After: 1). Any other
+// 503 (load shedding) is not retried here.
+const PROFILE_BUSY_DETAIL = "Profile statistics are temporarily unavailable";
+
+async function getProfileRetryingBusy(userId, isCurrent) {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await api.getProfile(userId);
+        } catch (error) {
+            const delay = PROFILE_BUSY_RETRY_DELAYS_MS[attempt];
+            if (error?.status !== 503 || error.detail !== PROFILE_BUSY_DETAIL || delay === undefined || !isCurrent()) throw error;
+            await new Promise((resolve) => setTimeout(resolve, delay));
+            if (!isCurrent()) throw error;
+        }
+    }
+}
+
 async function openClassmateProfile(userId) {
     const preview = [...(state.classmateDirectory || []), ...(state.classmates || [])]
         .find((classmate) => String(classmate.user_id) === String(userId));
@@ -3015,7 +3053,8 @@ async function openClassmateProfile(userId) {
     $("#classmateProfileStatus").textContent = "Loading profile...";
     openDetailScreen($("#classmateProfileDialog"));
     const requests = await Promise.allSettled([
-        api.getProfile(userId),
+        getProfileRetryingBusy(userId, () => generation === state.classmateProfileGeneration
+            && !$("#classmateProfileDialog").classList.contains("hidden")),
         api.getTopQuestions(userId, "weekly", 10),
         api.getTopQuestions(userId, "all_time", 3),
         api.getProfileAskTarget(userId),
@@ -3052,26 +3091,33 @@ function backToClassmates() {
 async function moderateSelectedClassmate(action) {
     const profile = state.selectedClassmateProfile;
     if (!profile?.user_id) return;
-    const verb = action === "block" ? "block" : "report";
-    if (!await confirmSheet({
-        title: `${verb === "block" ? "Block" : "Report"} ${displayName(profile)}?`,
-        message: verb === "block" ? "They will be removed from your Valid experience." : "Valid will review this profile.",
-        confirmLabel: verb === "block" ? "Block" : "Report",
-        destructive: true,
-    })) return;
-    $("#classmateProfileStatus").textContent = verb === "block" ? "Blocking profile…" : "Sending report…";
+    if (action === "report") {
+        // Report {first}: categories first; the server blocks them too, so the profile closes (iOS UserProfileView).
+        const flows = await safetyFlows();
+        if (!flows) return;
+        const { reportPerson } = flows;
+        const sent = await reportPerson({
+            api, viewerId: api.user.id, reportedUserId: profile.user_id,
+            firstName: profile.first_name || displayName(profile),
+            photosEnabled: state.config?.enable_report_photos === true, userMessage,
+        });
+        if (!sent) return;
+        state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(profile.user_id));
+        closeDetailScreen($("#classmateProfileDialog"));
+        // The web's own line from before the categories: a visible sign it went (iOS gives a haptic).
+        showToast("Report sent. Thank you for helping keep Valid safe.");
+        return;
+    }
+    // Block {first}? (PersonSafetyCopy); the profile closes, as iOS.
+    if (!await confirmBlock(profile.first_name || displayName(profile))) return;
+    $("#classmateProfileStatus").textContent = "Blocking profile…";
     try {
-        if (verb === "block") {
-            await api.blockUser(api.user.id, profile.user_id);
-            state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(profile.user_id));
-            closeDetailScreen($("#classmateProfileDialog"));
-            showToast("Profile blocked");
-        } else {
-            await api.reportUser(api.user.id, profile.user_id);
-            $("#classmateProfileStatus").textContent = "Report sent. Thank you for helping keep Valid safe.";
-        }
+        await api.blockUser(api.user.id, profile.user_id);
+        state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(profile.user_id));
+        closeDetailScreen($("#classmateProfileDialog"));
+        showToast("Profile blocked");
     } catch (error) {
-        $("#classmateProfileStatus").textContent = friendlyErrorMessage(error, `Could not ${verb} this profile.`);
+        $("#classmateProfileStatus").textContent = friendlyErrorMessage(error, "Could not block this profile.");
     }
 }
 
@@ -3289,6 +3335,7 @@ async function useAnotherAccount() {
     } finally {
         button.disabled = false;
     }
+    forgetPollParticipation();
     sessionRestorePending = false;
     showSignedOutRoot();
 }
@@ -3365,7 +3412,7 @@ async function sendSignInCode(button = $("#signInSendCode")) {
     }
     if (state.signInSending) return;
     state.signInSending = true;
-    setButtonLoading(button, true, "Sending...");
+    setButtonLoading(button, true, "Sending…");
     status.textContent = "";
     try {
         const turnstileToken = await getSignupTurnstileToken("#signInTurnstile");
@@ -4210,7 +4257,8 @@ async function advanceSignup(button) {
         // Keep this transition inside the tap gesture so mobile Safari and
         // Chrome can open the numeric code keyboard without requiring a second tap.
         setSignupStep(demoMode ? SIGNUP_STEP.firstName : SIGNUP_STEP.code);
-        $("#signupCodeHint").textContent = `Sent to ${formatSignupPhone(phoneNumber)}`;
+        // "Sent to" only once the text is really sent (renderSignupCodeSession).
+        $("#signupCodeHint").textContent = "Sending…";
         setButtonLoading(button, true, "Checking...");
         try {
             const result = await api.checkPhoneRegistration(phoneNumber, deviceInstallationId());
@@ -4295,7 +4343,7 @@ async function resendSignupPhoneCode(button) {
         $("#signupStatus").textContent = "Enter a valid 10-digit phone number.";
         return;
     }
-    setButtonLoading(button, true, "Sending...");
+    setButtonLoading(button, true, "Sending…");
     $("#signupStatus").textContent = "";
     let verification = null;
     try {
@@ -4475,8 +4523,10 @@ function preloadNotificationSoftPrompt() {
     if (notificationSoftPrompt !== null) return Promise.resolve(notificationSoftPrompt);
     notificationSoftPromptLoad ||= import("./notification-soft-prompt.js")
         .then((module) => { notificationSoftPrompt = typeof module?.askForNotifications === "function" ? module : false; })
-        .catch(() => { notificationSoftPrompt = false; })
-        .then(() => notificationSoftPrompt);
+        // A failed import is forgotten: this ask goes straight to the browser,
+        // and the next one fetches the module again.
+        .catch(() => { notificationSoftPromptLoad = null; })
+        .then(() => notificationSoftPrompt || false);
     return notificationSoftPromptLoad;
 }
 
@@ -4757,6 +4807,9 @@ function prepareFeedView() {
                 openStoryCamera: () => openCamera({ startsWithStory: true }),
             });
             return feedView;
+        }).catch((error) => {
+            feedViewPromise = null;
+            throw error;
         });
     }
     return feedViewPromise;
@@ -4793,12 +4846,15 @@ function prepareCommentsView() {
         commentsViewPromise = import("./comments/index.js").then(({ createCommentsView }) => createCommentsView({
             root: $("#commentsRoot"), api, getUser: () => api.user, getProfile: () => state.profile || api.user,
             escapeHTML, avatarMarkup, relativeTime: shortRelativeTime, openDetailScreen, closeDetailScreen, showToast,
-        }));
+        })).catch((error) => {
+            commentsViewPromise = null;
+            throw error;
+        });
     }
     return commentsViewPromise;
 }
 
-async function openCommentsForTarget(type, targetId, { commentId = null } = {}) {
+async function openCommentsForTarget(type, targetId, { commentId = null, rootCommentId = null } = {}) {
     if (!targetId) return;
     if (!commentsEnabled()) await refreshConfig({ force: true });
     if (!commentsEnabled()) return void showToast("Comments aren't available right now. Try again soon.");
@@ -4812,7 +4868,7 @@ async function openCommentsForTarget(type, targetId, { commentId = null } = {}) 
         id: targetId,
         subject,
         onCountChange: (delta) => updateCommentCount(type, targetId, delta),
-    }, { commentId });
+    }, { commentId, rootCommentId });
 }
 
 function openCommentsFromValue(value, options = {}) {
@@ -4828,6 +4884,9 @@ function renderFeed() {
     void prepareFeedView().then((view) => {
         pendingFeedRender = false;
         view.renderFeed();
+    }, () => {
+        // The route failed to load; the next render (a retry) tries again.
+        pendingFeedRender = false;
     });
 }
 
@@ -5082,6 +5141,8 @@ async function revealQuestionSubmitter(button) {
 function renderFeedDetail() {
     const item = selectedFeedItem();
     if (!item) return;
+    // Parked at startup: its rows are queried through the screen's own id below.
+    mountUIRoot(document.querySelector("#feedDetailDialog"));
     const selectedName = item.selected_contact_name
         || item.voted_for_name
         || item.contact_name
@@ -5103,7 +5164,8 @@ function renderFeedDetail() {
     </article>`;
     $("#feedDetailEngagement").innerHTML = `<div class="detail-engagement-row">${feedView?.reactionControlMarkup(item, "poll", item.question_answer_id) || ""}${commentDetailButtonMarkup(item, "poll", item.question_answer_id, "feed-detail-comment-button")}${detailSendButton("poll", item.question_answer_id)}</div>`;
     renderFeedDetailShareRow();
-    $("#blockFeedSubmitterButton").classList.toggle("hidden", !item.question_submitted_by_user_id || item.question_is_anonymous === true);
+    // QuestionDetailView: "Block the sender" whenever there is a sender who isn't you, named or not.
+    $("#blockFeedSubmitterButton").classList.toggle("hidden", !item.question_submitted_by_user_id || String(item.question_submitted_by_user_id) === String(api.user?.id));
     // QuestionDetailRevealSenderButton: "Sent by …" takes the button's place once revealed.
     const revealButton = $("#revealFeedSenderButton");
     const personalVote = item.item_type === "received_vote";
@@ -5162,6 +5224,9 @@ function shareCards() {
     shareCardsPromise ||= import("./share-cards.js").then((module) => {
         module.configureShareCards({ api, state, displayName, formatVoterDemographicsStatement });
         return module;
+    }).catch((error) => {
+        shareCardsPromise = null;
+        throw error;
     });
     return shareCardsPromise;
 }
@@ -5312,23 +5377,22 @@ async function moderateFeedItem(action) {
     if (!item) return;
     // QuestionDetailModerationConfirmations.
     const sheets = {
-        block: { title: "Block User", message: "You will no longer see questions submitted by this user.", confirmLabel: "Block", destructive: true },
+        block: { title: PERSON_SAFETY_COPY.blockHiddenTitle, message: PERSON_SAFETY_COPY.blockHiddenSenderMessage, confirmLabel: PERSON_SAFETY_COPY.block, destructive: true },
         dismiss: { title: "Delete This Question?", message: "This question and its votes will be deleted from your Inbox and School Feed. It won't be reported or affect anyone else.", confirmLabel: "Delete" },
-        report: { title: "Report a Safety Issue", message: "Report only if this shared question is unsafe or breaks the rules. Reporting hides the question across your feeds and sends it for review.", confirmLabel: "Report for Review", destructive: true, reasonPlaceholder: "Explain why you're reporting this question..." },
+        report: {},
     };
     const sheet = sheets[action];
     if (!sheet) return;
-    let reason = null;
     if (action === "report") {
-        const answer = await confirmReasonSheet(sheet);
-        if (!answer) return;
-        reason = answer.reason;
+        // Report this question: categories, then details; sent from the sheet.
+        const flows = await safetyFlows();
+        if (!flows) return;
+        const { reportQuestion } = flows;
+        if (!await reportQuestion({ api, viewerId: api.user.id, questionId: item.question_id, surface: "feed", userMessage })) return;
     } else if (!await confirmSheet(sheet)) return;
     try {
         if (action === "block") await api.blockQuestionSubmitter(api.user.id, item.question_id);
         else if (action === "dismiss") await api.dismissFeedQuestion(api.user.id, item.question_id);
-        else if (reason) await api.reportQuestion(api.user.id, item.question_id, reason);
-        else await api.reportQuestion(api.user.id, item.question_id);
         state.feedItems = state.feedItems.filter((candidate) => candidate.question_id !== item.question_id);
         state.selectedFeedItemId = null;
         closeDetailScreen($("#feedDetailDialog"));
@@ -5606,12 +5670,11 @@ function renderAnonymousQuestionDialog() {
     $("#anonymousQuestionBody").innerHTML = `<blockquote>${escapeHTML(question.body)}</blockquote><div>${uiIcon(question.sender_type === "valid_member" ? "shield-check" : question.sender_type === "snap_viewer" ? "camera-filled" : "person-question")}<strong>${escapeHTML(question.provenance_label)}</strong></div>`;
     const answered = question.status === "answered";
     const restricted = Boolean(state.askAccess && state.askAccess.status !== "allowed");
-    $("#anonymousReportButton").textContent = question.sender_type === "valid_member"
-        ? "Report and block sender"
-        : "Report and remove";
+    $("#anonymousBlockButton").classList.toggle("hidden", question.sender_type !== "valid_member");
     $("#anonymousAnswerRestriction").classList.toggle("hidden", !restricted);
-    $("#anonymousAnswerRestriction").textContent = restricted
-        ? (state.askAccess.message || "Your Ask Me access is currently unavailable.")
+    // AnonymousQuestionDetailView: "Ask Me access removed" (banned) or "Ask Me access paused".
+    $("#anonymousAnswerRestriction").innerHTML = restricted
+        ? `<strong>${state.askAccess.status === "banned" ? "Ask Me access removed" : "Ask Me access paused"}</strong><span>${escapeHTML(state.askAccess.message || "You cannot reply through Ask Me right now.")}</span>`
         : "";
     $("#anonymousAnswerText").value = question.answer_text || "";
     $("#anonymousAnswerText").readOnly = false;
@@ -5737,69 +5800,50 @@ async function answerAnonymousQuestion(event) {
 
 async function handleAnonymousSafetyAction(action) {
     const question = selectedAnonymousQuestion();
-    if (!question || !["report", "delete"].includes(action)) return;
+    if (!question || !["report", "delete", "block"].includes(action)) return;
+    // AnonymousQuestionDetailView: Remove from inbox (at once), Stop questions from this asker (a member only; no report), Report a safety issue.
     if (action === "report") {
-        openAnonymousReportDialog(question);
-        return;
+        const flows = await safetyFlows();
+        if (!flows) return;
+        const { pickAskReportReason } = flows;
+        const choice = await pickAskReportReason({ canBlockAccount: question.sender_type === "valid_member" });
+        if (!choice) return;
+        if (choice.reason) return void submitAnonymousReport(question, choice.reason);
+    } else if (action === "block") {
+        if (question.sender_type !== "valid_member" || !await confirmSheet({
+            title: PERSON_SAFETY_COPY.stopAskerTitle, message: PERSON_SAFETY_COPY.stopAskerMessage,
+            confirmLabel: PERSON_SAFETY_COPY.stopAskerConfirm, destructive: true,
+        })) return;
     }
-    if (!await confirmSheet({ title: "Delete this question?", message: "This cannot be undone.", confirmLabel: "Delete", destructive: true })) return;
     try {
-        await api.deleteAnonymousQuestion(api.user.id, question.id);
+        if (action === "block") await api.blockAnonymousQuestion(api.user.id, question.id);
+        else await api.deleteAnonymousQuestion(api.user.id, question.id);
         state.anonymousInbox.questions = state.anonymousInbox.questions.filter((item) => String(item.id) !== String(question.id));
         state.selectedAnonymousQuestionId = null;
         closeDetailScreen($("#anonymousQuestionDialog"));
+        // iOS says nothing more: the question leaves and the screen closes.
         renderAnonymousInbox();
-        showToast("Question deleted");
     } catch (error) {
         $("#anonymousAnswerStatus").textContent = userMessage(error, `Could not ${action} this question.`);
     }
 }
 
-function openAnonymousReportDialog(question) {
-    state.pendingAnonymousReportQuestionId = question.id;
-    $("#anonymousReportForm").reset();
-    $("#anonymousReportStatus").textContent = "";
-    const memberSender = question.sender_type === "valid_member";
-    $("#anonymousReportTitle").textContent = memberSender
-        ? "Report and block sender"
-        : "Report and remove";
-    $("#anonymousReportExplanation").textContent = memberSender
-        ? "Valid will record and remove this question and block this account from sending you future Ask Me questions."
-        : "Valid will record and remove this question. Because it came from an anonymous guest link, no person, browser, or device will be blocked.";
-    $("#confirmAnonymousReport").textContent = memberSender
-        ? "Report and block sender"
-        : "Report and remove";
-    $("#confirmAnonymousReport").dataset.label = $("#confirmAnonymousReport").textContent;
-    $("#anonymousReportDialog").showModal();
-}
-
-async function submitAnonymousReport(event) {
-    event.preventDefault();
-    const question = state.anonymousInbox?.questions?.find(
-        (item) => String(item.id) === String(state.pendingAnonymousReportQuestionId)
-    );
-    const reason = new FormData(event.currentTarget).get("anonymousReportReason");
-    if (!question || !reason) return;
-    const button = $("#confirmAnonymousReport");
-    setButtonLoading(button, true, "Reporting…");
-    $("#anonymousReportStatus").textContent = "";
+// AnonymousQuestionDetailView.remove(.report(reason)): removed, sent for review, and a member asker blocked.
+async function submitAnonymousReport(question, reason) {
+    $("#anonymousAnswerStatus").textContent = "";
     try {
         await api.reportAnonymousQuestion(api.user.id, question.id, String(reason));
         state.anonymousInbox.questions = state.anonymousInbox.questions.filter(
             (item) => String(item.id) !== String(question.id)
         );
-        state.pendingAnonymousReportQuestionId = null;
         state.selectedAnonymousQuestionId = null;
-        $("#anonymousReportDialog").close();
         closeDetailScreen($("#anonymousQuestionDialog"));
         renderAnonymousInbox();
         showToast(question.sender_type === "valid_member"
             ? "Reported and sender blocked"
             : "Reported and removed");
     } catch (error) {
-        $("#anonymousReportStatus").textContent = userMessage(error, "Could not report this question.");
-    } finally {
-        setButtonLoading(button, false);
+        $("#anonymousAnswerStatus").textContent = userMessage(error, "Could not report this question.");
     }
 }
 
@@ -5958,6 +6002,7 @@ function animateAuraChange(amount, sourceElement = null) {
         const target = chip.getBoundingClientRect();
         const flight = document.createElement("span");
         flight.className = "aura-flight";
+        if (sourceElement.closest("#playCard")) flight.dataset.auraSource = "play";
         flight.innerHTML = `<img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt=""><strong>+${Number(amount).toLocaleString()}</strong>`;
         setRuntimeStyles(flight, {
             left: `${source.left + source.width / 2}px`,
@@ -6503,6 +6548,9 @@ function renderPlayCongrats() {
 
 function renderPlay() {
     const card = $("#playCard");
+    // Appear in polls is off: "Polls are off" instead of cards (iOS PlayPollsOffView).
+    if (pollsOff(api.user?.id)) return renderPollsOff();
+    delete card.dataset.pollsOff;
     if (state.playNeedsFriends) return renderNotEnoughFriends();
     if (state.playLocked) return renderLockedPlay();
     if (state.playComplete) return renderPlayCongrats();
@@ -6526,7 +6574,7 @@ function renderPlay() {
     const submitter = playQuestionAttribution(question, api.user?.id);
     const reveal = submitter.kind === "anonymous" && !submitter.viewerIsAuthor && question.can_reveal_submitter
         ? `<button class="play-reveal-submitter" type="button" data-play-reveal-submitter aria-label="Reveal who submitted this question"><img src="../assets/app/crown.webp" width="22" height="22" alt="" decoding="async"><span>Reveal</span></button>` : "";
-    const attribution = submitter.kind !== "none" ? `<div class="question-attribution">${submitterAttributionContent(submitter, question.submitted_by_avatar_url)}${reveal}<div class="detail-overflow play-overflow"><button class="detail-overflow-button play-overflow-button" type="button" data-toggle-play-menu aria-label="More question actions" aria-expanded="false">•••</button><div class="detail-overflow-menu hidden" role="menu" aria-label="Question actions"><button type="button" role="menuitem" data-play-question-action="report">Report a Safety Issue</button>${question.is_anonymous ? "" : `<button type="button" role="menuitem" data-play-question-action="block">Block User</button>`}</div></div></div>` : "";
+    const attribution = submitter.kind !== "none" ? `<div class="question-attribution">${submitterAttributionContent(submitter, question.submitted_by_avatar_url)}${reveal}<div class="detail-overflow play-overflow"><button class="detail-overflow-button play-overflow-button" type="button" data-toggle-play-menu aria-label="More question actions" aria-expanded="false">•••</button><div class="detail-overflow-menu hidden" role="menu" aria-label="Question actions"><button type="button" role="menuitem" data-play-question-action="report">${question.is_anonymous ? "Report a Safety Issue" : PERSON_SAFETY_COPY.report}</button>${question.is_anonymous ? "" : `<button type="button" role="menuitem" data-play-question-action="block">${PERSON_SAFETY_COPY.block}</button>`}</div></div></div>` : "";
     const remainingSkips = Math.max(0, Number(state.config?.max_skips_per_set ?? 3) - state.skipsUsedInSet);
     const previousCard = card.dataset.questionId && card.dataset.questionId !== String(question.id) ? card.querySelector(":scope > .play-card") : null;
     card.innerHTML = `<article class="play-card">
@@ -6583,7 +6631,33 @@ const PLAY_CONFIG_FALLBACK = {
 
 // PlayViewModel+QuestionLoading: count the pool first. GET /questions/unanswered
 // starts the server's play lock, so it is only requested once four people exist.
+function renderPollsOff() {
+    const card = $("#playCard");
+    setPlayHeaderVisible(false);
+    $("#playProgress").textContent = "";
+    if (card.dataset.pollsOff === "1") return;
+    card.dataset.pollsOff = "1";
+    // The refused vote's aura was taken back: Play's own "+N" may not keep flying over this screen.
+    document.querySelectorAll('.aura-flight[data-aura-source="play"]').forEach((flight) => flight.remove());
+    delete card.dataset.questionId;
+    const userId = api.user?.id;
+    // Precached, so it draws offline; the card stays as it is until it does.
+    void import("./safety/polls-off.js").then(({ mountPollsOff }) => mountPollsOff(card, {
+        api, userId,
+        onTurnedOn: () => {
+            if (api.user?.id !== userId) return;
+            delete card.dataset.pollsOff;
+            card.innerHTML = "";
+            state.questions = [];
+            state.questionIndex = 0;
+            state.playLocked = null;
+            void loadPlay();
+        },
+    })).catch(() => { delete card.dataset.pollsOff; });
+}
+
 async function loadPlay() {
+    if (pollsOff(api.user?.id)) return renderPollsOff();
     if (state.questions.length || state.playLocked) return renderPlay();
     // One request chain at a time: a timer, an invite and a return to the
     // page can all ask for the next set at once.
@@ -6822,9 +6896,13 @@ async function answerPlayQuestion(choiceId) {
         if (Number(state.profile?.current_streak || 0) > previousStreak) {
             showStreakCelebration(state.profile.current_streak, state.profile.streak_multiplier);
         }
+        // A vote went through: polls are on for this account.
+        recordPollParticipation(api.user?.id, true);
         refreshProfile();
         refreshFeedGateStatus();
     } catch (error) {
+        // A vote refused because polls are off: remember it and show "Polls are off" (iOS drops the card quietly).
+        if (isPollsOffRefusal(error)) recordPollParticipation(api.user?.id, false);
         // Keep moving like iOS; only take back the aura this vote promised.
         state.playAuraEarned = Math.max(0, state.playAuraEarned - expectedAura);
         if (state.profile && expectedAura > 0) {
@@ -6834,6 +6912,7 @@ async function answerPlayQuestion(choiceId) {
             animateAuraChange(-expectedAura);
         }
         if (state.playComplete && !state.playTransition) renderPlayCongrats();
+        if (isPollsOffRefusal(error)) return void renderPlay();
         const fallback = "Your vote didn't go through. That poll will come back in a later set.";
         showToast(error?.status >= 400 && error.status < 500 ? userMessage(error, fallback) : fallback);
     }
@@ -6935,45 +7014,24 @@ function retryPendingPlaySkips() {
     }
 }
 
-// PlayGameView+Overlays: "Report a Safety Issue" with a reason field, and
-// "Block User".
-function playReportSheet() {
-    return new Promise((resolve) => {
-        const dialog = document.createElement("dialog");
-        dialog.className = "ui-sheet play-report-sheet";
-        dialog.setAttribute("aria-labelledby", "playReportTitle");
-        dialog.dataset.destructive = "true";
-        dialog.innerHTML = `<form method="dialog" class="ui-sheet-content">
-            <span class="ui-sheet-grabber" aria-hidden="true"></span>
-            <h2 id="playReportTitle">Report a Safety Issue</h2>
-            <p class="ui-sheet-message">Report only if this question is unsafe or breaks the rules. If you just don't want to answer it, use Skip instead.</p>
-            <label class="ui-sheet-details"><span class="visually-hidden">Reason</span><textarea rows="3" maxlength="500" placeholder="Explain why you're reporting this question..."></textarea></label>
-            <div class="ui-sheet-actions"><button class="danger-button ui-sheet-confirm" type="submit" value="confirm">Report for Review</button><button class="secondary-button ui-sheet-cancel" type="button" data-cancel>Cancel</button></div>
-        </form>`;
-        let result = null;
-        dialog.querySelector("form").addEventListener("submit", (event) => {
-            event.preventDefault();
-            result = { reason: dialog.querySelector("textarea").value.trim() };
-            dialog.close();
-        });
-        dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
-        dialog.addEventListener("close", () => { dialog.remove(); resolve(result); }, { once: true });
-        document.body.append(dialog);
-        dialog.showModal();
-        dialog.querySelector("textarea").focus({ preventScroll: true });
-    });
-}
-
 async function moderatePlayQuestion(action) {
     const question = state.questions[state.questionIndex];
     if (!question?.is_user_submitted) return;
-    const report = action === "block"
-        ? (await confirmSheet({ title: "Block User", message: "You will no longer see this user's questions.", confirmLabel: "Block", destructive: true }) ? {} : null)
-        : await playReportSheet();
-    if (!report) return;
+    if (action !== "block") {
+        // PlayGameView.reportConfiguration: categories, then details; sent from the sheet.
+        const flows = await safetyFlows();
+        if (!flows) return;
+        const { reportQuestion } = flows;
+        if (!await reportQuestion({ api, viewerId: api.user.id, questionId: question.id, surface: "play", userMessage })) return;
+        state.questionIndex += 1;
+        renderPlay();
+        showToast("Reported to Valid");
+        return;
+    }
+    // PlayGameView: a named sender's Block is the standard "Block {first}?".
+    if (!await confirmBlock(String(question.submitted_by_name || "").trim().split(/\s+/)[0])) return;
     try {
-        if (action === "block") await api.blockQuestionSubmitter(api.user.id, question.id);
-        else await api.reportQuestion(api.user.id, question.id, report.reason || undefined);
+        await api.blockQuestionSubmitter(api.user.id, question.id);
         state.questionIndex += 1;
         renderPlay();
         showToast(action === "block" ? "Submitter blocked" : "Reported to Valid");
@@ -7133,7 +7191,7 @@ function renderAskLink() {
         : "Your profile and shared links will not accept messages.";
     $("#askLinkCard").innerHTML = `<article class="ask-link-card">
         <div class="ask-link-heading"><div><strong>Ask Me</strong><span>Allow people with your Ask Me link to send you private questions. You'll see their grade and gender, but not their name. Nothing is posted to your school.</span></div></div>
-        ${restricted ? `<div class="ask-safety-restriction"><strong>Ask Me access restricted</strong><span>${escapeHTML(state.askAccess.message || "Your Ask Me access is currently unavailable.")}</span></div>` : ""}
+        ${restricted ? `<div class="ask-safety-restriction"><span>${escapeHTML(state.askAccess.message || "Your Ask Me access is currently unavailable.")}</span></div>` : ""}
         <button class="ask-link-toggle-row" type="button" role="switch" aria-label="Allow private questions" aria-checked="${link.is_active && !restricted}" data-toggle-link ${restricted ? "disabled" : ""}>
             <span><strong>${link.is_active && !restricted ? "Ask Me is on" : "Ask Me is off"}</strong><small>${escapeHTML(activeDescription)}</small></span>
             <span class="settings-switch" aria-hidden="true"><span></span></span>
@@ -7946,7 +8004,7 @@ async function submitFeedback(event) {
         return;
     }
     const button = $("#feedbackSubmitButton");
-    setButtonLoading(button, true, "Sending...");
+    setButtonLoading(button, true, "Sending…");
     status.textContent = "";
     try {
         await api.submitFeedback(text, photo);
@@ -8364,9 +8422,10 @@ function questionResultsProgress(voteCount, minimumVotes) {
     return `${voteCount} of ${minimumVotes} votes received. ${needed} more votes will reveal the results.`;
 }
 
+// QuestionSubmissionHistoryViews: the same three states and words as iOS.
 function questionSubmissionStateMarkup(question) {
     if (question.status === "pending") {
-        return `<div class="question-history-state pending"><strong>Waiting for review</strong><span>Your school’s moderators are reviewing it. We’ll notify you when they decide.</span></div>`;
+        return `<div class="question-history-state pending"><strong>Waiting for review</strong><span>Valid's moderation team is reviewing your question.</span></div>`;
     }
     if (question.status === "rejected") {
         const reason = String(question.rejection_reason || "").trim();
@@ -9043,6 +9102,9 @@ async function openCamera({ startsWithStory = false } = {}) {
     });
 }
 
+// Tabs whose route code failed to load; the next visit or reconnect retries.
+const failedPanelRoutes = new Set();
+
 function activatePanelRoute(panel) {
     const context = { isCurrent: () => state.activePanel === panel };
     if (panel === "feed") Object.assign(context, {
@@ -9055,13 +9117,38 @@ function activatePanelRoute(panel) {
     if (panel === "play") context.load = loadPlay;
     if (panel === "chats") Object.assign(context, chatsRouteContext());
     if (panel === "profile") context.load = loadProfilePanel;
-    return activateRoute(panel, context).catch(() => {
+    return activateRoute(panel, context).then(() => {
+        const recovered = failedPanelRoutes.delete(panel);
+        $(`#${panel}Panel [data-route-retry-card]`)?.remove();
+        // Rows loaded while the Feed's code was missing were never drawn.
+        if (recovered && panel === "feed" && context.isCurrent()) renderFeed();
+    }, () => {
         if (!context.isCurrent()) return;
+        failedPanelRoutes.add(panel);
+        // Chats is drawn only by its route; the other tabs still render from app.js.
+        if (panel === "chats") return showRouteRetryCard(panel);
         if (panel === "feed") return context.refreshGate().then(() => {
             if (!context.isLocked() && !context.hasItems()) return context.load(true);
         });
         return context.load();
     });
+}
+
+function showRouteRetryCard(panel) {
+    const root = panel === "chats" ? $("#chatsRoot") : $(`#${panel}Panel`);
+    if (!root || root.querySelector("[data-route-retry-card]")) return;
+    root.insertAdjacentHTML("afterbegin", `<div class="empty-card" data-route-retry-card role="status"><strong>Couldn't load chats</strong><p>Please try again.</p><button class="secondary-button" type="button" data-route-retry="${escapeHTML(panel)}">Try again</button></div>`);
+    root.querySelector("[data-route-retry]").addEventListener("click", () => {
+        root.querySelector("[data-route-retry-card]")?.remove();
+        void activatePanelRoute(panel);
+    });
+}
+
+function retryFailedPanelRoute() {
+    if (failedPanelRoutes.has(state.activePanel) && api.user?.id) {
+        $(`#${state.activePanel}Panel [data-route-retry-card]`)?.remove();
+        void activatePanelRoute(state.activePanel);
+    }
 }
 
 async function refreshActivePanel() {
@@ -9360,6 +9447,13 @@ const APP_UPDATE_AUTO_COOLDOWN_MS = 10 * 60_000;
 const APP_UPDATE_PENDING_KEY = "valid:app-update-pending";
 const APP_UPDATE_PENDING_MS = 60_000;
 const APP_UPDATE_GIVE_UP_MS = 15_000;
+// Browsers re-check the worker only on a navigation, so an installed app that
+// is resumed from the background would never hear of a new version. Check on
+// resume and every 30 minutes while visible; a found update only shows the
+// card (it never reloads by itself mid-use).
+const APP_UPDATE_CHECK_INTERVAL_MS = 30 * 60_000;
+const APP_UPDATE_CHECK_MIN_GAP_MS = 60_000;
+let appUpdateCheckedAt = 0;
 const modalDialogOpenOrder = new Map();
 let modalDialogOpenCounter = 0;
 let appUpdatePlacementQueued = false;
@@ -9603,6 +9697,20 @@ function resumePendingAppUpdate(registration) {
     }, APP_UPDATE_GIVE_UP_MS));
 }
 
+function checkForAppUpdate(registration) {
+    if (document.visibilityState !== "visible" || navigator.onLine === false || state.appUpdateRequested) return;
+    if (Date.now() - appUpdateCheckedAt < APP_UPDATE_CHECK_MIN_GAP_MS) return;
+    appUpdateCheckedAt = Date.now();
+    registration.update().catch(() => null);
+}
+
+function watchForAppUpdates(registration) {
+    const check = () => checkForAppUpdate(registration);
+    document.addEventListener("visibilitychange", check);
+    addEventListener("online", check);
+    setInterval(check, APP_UPDATE_CHECK_INTERVAL_MS);
+}
+
 function noteAppUserInteraction() {
     appUserInteracted = true;
 }
@@ -9645,6 +9753,7 @@ function registerAppServiceWorker() {
                 if (worker.state === "installed" && navigator.serviceWorker.controller) showAppUpdatePrompt(worker);
             });
         });
+        watchForAppUpdates(registration);
     }).catch(() => null);
     navigator.serviceWorker.addEventListener("controllerchange", () => {
         if (!state.appUpdateRequested) return;
@@ -10311,7 +10420,6 @@ function bindEvents() {
     });
     $("#anonymousAnswerForm").addEventListener("submit", answerAnonymousQuestion);
     $("#anonymousAnswerText").addEventListener("input", updateAnonymousAnswerButton);
-    $("#anonymousReportForm").addEventListener("submit", submitAnonymousReport);
     $("#acknowledgeAskSafetyNotice").addEventListener("click", acknowledgeAskSafetyNotice);
     $("#askSafetyNoticeDialog").addEventListener("cancel", (event) => event.preventDefault());
     $("#anonymousQuestionDialog").addEventListener("click", (event) => {
@@ -10567,11 +10675,23 @@ function bindEvents() {
     $("#profilePictureInput").addEventListener("change", changeProfilePicture);
     $("#addPasskeyButton").addEventListener("click", () => addBackupPasskey($("#addPasskeyButton")));
     $("#enrollPasskeyButton").addEventListener("click", () => addBackupPasskey($("#enrollPasskeyButton")));
-    $('#blockedUsersButton').addEventListener('click', async () => {
+    $("#privacyButton").addEventListener("click", async () => {
+        const userId = api.user?.id;
+        if (!userId) return;
         try {
-            const { openBlockedUsers } = await import('./blocked-users.js');
-            if (api.user?.id) openBlockedUsers({ api, userId: api.user.id });
-        } catch (_) { showToast('Blocked users could not be loaded. Please try again.'); }
+            const { openPrivacy } = await safety();
+            await openPrivacy({
+                api, userId,
+                showsActivityStatus: state.config?.enable_chats === true && state.config?.enable_web_chats === true,
+                presence: chatPresence,
+                openBlocked: async () => {
+                    try {
+                        const { openBlockedUsers } = await import("./blocked-users.js");
+                        if (api.user?.id === userId) openBlockedUsers({ api, userId, backLabel: "Back to Privacy" });
+                    } catch (_) { showToast("Blocked users could not be loaded. Please try again."); }
+                },
+            });
+        } catch (_) { showToast("Privacy couldn’t be loaded. Please try again."); }
     });
     $("#feedbackButton").addEventListener("click", () => openFeedbackDialog());
     $("#feedbackForm").addEventListener("submit", submitFeedback);
@@ -10751,6 +10871,7 @@ function bindEvents() {
     addEventListener("popstate", handleAppPopState);
     addEventListener("offline", updateNetworkStatus);
     addEventListener("online", updateNetworkStatus);
+    addEventListener("online", retryFailedPanelRoute);
     addEventListener("online", retryPendingPlaySkips);
     addEventListener("online", () => { if (sessionRestorePending) void restoreOrStartAuthFlow(); });
     $("#retrySessionButton").addEventListener("click", restoreOrStartAuthFlow);

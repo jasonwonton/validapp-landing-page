@@ -76,16 +76,17 @@ test('last-active labels do not show green dots, and errors never fabricate offl
 test('activity privacy persists via PUT and reconciles a lost save response', async ({page}) => {
     const state=await setup(page,{ambiguous:true});
     await page.getByRole('button',{name:'Profile',exact:true}).click();
-    await page.getByRole('button',{name:'Activity Status',exact:true}).click();
-    const dialog=page.getByRole('dialog',{name:'Activity status',exact:true});
-    const toggle=dialog.getByRole('switch',{name:'Show activity status'});
-    await expect(toggle).toBeChecked();
-    await toggle.uncheck();
+    await page.locator('#privacyButton').click();
+    const dialog=page.getByRole('dialog',{name:'Privacy',exact:true});
+    const toggle=dialog.getByRole('switch',{name:/Show when I’m active/});
+    await expect(toggle).toHaveAttribute('aria-checked','true');
+    await toggle.click();
     await expect(toggle).toBeEnabled();
-    await expect(toggle).not.toBeChecked();
+    await expect(toggle).toHaveAttribute('aria-checked','false');
     expect(state.puts).toEqual([false]);
-    await expect(dialog.getByRole('status')).toContainText('current setting');
-    await dialog.getByRole('button',{name:'Close activity status'}).click();
+    // The PUT's response was lost but the server saved it: the re-read shows it, so no error.
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+    await dialog.getByRole('button',{name:'Back to profile'}).click();
     await page.getByRole('button',{name:'Chats',exact:true}).click();
     await expect.poll(()=>state.requests.some(r=>r.chat_ids.includes('chat-noah'))).toBe(true);
     await expect(page.locator('[data-presence-label="chat-noah"]')).toBeHidden();

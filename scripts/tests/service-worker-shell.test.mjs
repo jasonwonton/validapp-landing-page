@@ -31,6 +31,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["chat/viewer-gestures.js", "the media viewer shows network media"],
     ["stories/viewer.js", "Stories are network media"],
     ["lenses/index.js", "face lenses need the MediaPipe model download"],
+    ["safety/index.js", "report sheets and Privacy send to the API; they open only online"],
 ]);
 
 const appRoot = fileURLToPath(new URL("../../app/", import.meta.url));
