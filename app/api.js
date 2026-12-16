@@ -830,8 +830,10 @@ export class ValidAPI {
         });
     }
 
-    createGodModeCheckout(userId) {
-        return this.request(`/users/${userId}/stripe/checkout-session`, { method: "POST" });
+    createGodModeCheckout(userId, plan = null) {
+        // No plan (the server offers no choice): exactly the request older builds sent.
+        const options = plan ? { method: "POST", body: JSON.stringify({ plan }) } : { method: "POST" };
+        return this.request(`/users/${userId}/stripe/checkout-session`, options);
     }
 
     confirmGodModeCheckout(userId, sessionId) {

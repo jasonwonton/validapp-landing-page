@@ -337,6 +337,9 @@ const state = {
     stripeCheckoutPollInFlight: false,
     godModeCancellation: null,
     godModeBilling: null,
+    // The Yearly | Weekly switch's plan; yearly is pre-selected each time the
+    // paywall opens. Only read while the server sells both (webPlans).
+    godModePlan: "yearly",
     signupStep: 0,
     signupNearbySchools: [],
     signupSelectedSchool: null,
@@ -2054,6 +2057,7 @@ async function refreshGodModeBilling() {
             expiresAt: billing?.expires_at || null,
             manage: billing?.manage || null,
             webPriceLabel: billing?.web_checkout?.price_label || null,
+            webPlans: godModeWebPlansFrom(billing),
         };
         if (billing?.cancel_at_period_end === true) state.godModeCancellation = billing;
     } catch {
@@ -2083,12 +2087,19 @@ function godModeInviteProgress() {
     return { progress: Math.max(0, Math.min(progress, safeGoal)), goal: safeGoal, reached };
 }
 
+// The one-line Earn button's note (GodModePitchView.compactEarnNote): the
+// invite count ("2/5"), or nothing once the goal is reached or unknown.
 function godModeInviteProgressLabel() {
-    if (state.config?.enable_god_mode_ugc_program === true) return "Invite friends or join our Creator program";
     const invites = godModeInviteProgress();
-    if (!invites) return "Invite friends to unlock God Mode";
-    if (invites.reached) return "God Mode invite goal reached";
-    return `${invites.progress} / ${invites.goal} qualifying invites`;
+    if (!invites || invites.reached) return "";
+    return `${invites.progress}/${invites.goal}`;
+}
+
+// The Earn button's note: the Creator program line when it is on and the
+// paywall has no plan switch (iOS keeps it there), else the invite count.
+function godModeEarnNote() {
+    if (state.config?.enable_god_mode_ugc_program === true && !godModeWebPlans()) return "Invite friends or join our Creator program";
+    return godModeInviteProgressLabel();
 }
 
 function syncGodModeCarouselDots() {
@@ -2108,20 +2119,99 @@ function godModeWebPriceLine() {
     return `$${godModeConfigPrice().toFixed(2)} per week`;
 }
 
+// { yearly, weekly } when the server sells both on the web
+// (web_checkout.plans, sent only while GOD_MODE_YEARLY_PLAN_ENABLED is on and
+// the yearly Stripe price is valid), else null: the weekly-only paywall.
+function godModeWebPlansFrom(billing) {
+    const checkout = billing?.web_checkout;
+    if (!checkout?.available || !Array.isArray(checkout.plans)) return null;
+    const find = (name, interval) => checkout.plans.find((plan) => plan?.plan === name
+        && plan.price_interval === interval
+        && Number.isInteger(plan.price_cents) && plan.price_cents > 0);
+    const yearly = find("yearly", "year");
+    const weekly = find("weekly", "week");
+    return yearly && weekly ? { yearly, weekly } : null;
+}
+
+function godModeWebPlans() {
+    const billing = state.godModeBilling;
+    return billing?.userId === api.user?.id ? billing.webPlans || null : null;
+}
+
+function formatCents(cents) {
+    return `$${(cents / 100).toFixed(2)}`;
+}
+
+function godModeYearlySavingsPercent(plans) {
+    return Math.floor((1 - plans.yearly.price_cents / (plans.weekly.price_cents * 52)) * 100);
+}
+
+function godModePlanSwitchHTML(plans) {
+    const yearly = state.godModePlan === "yearly";
+    const savings = godModeYearlySavingsPercent(plans);
+    return `<div class="god-mode-plan-switch" role="radiogroup" aria-label="God Mode plan">
+            <button type="button" role="radio" aria-checked="${yearly}" class="${yearly ? "active" : ""}" data-god-mode-plan="yearly">Yearly${savings >= 5 ? `<span class="god-mode-plan-save">Save ${savings}%</span>` : ""}</button>
+            <button type="button" role="radio" aria-checked="${!yearly}" class="${yearly ? "" : "active"}" data-god-mode-plan="weekly">Weekly</button>
+        </div>`;
+}
+
+// As on iOS: Start God Mode, then the billed amount (bold) and, for the
+// yearly, the per-week figure ("$79.99/year · $1.54/week").
+function godModeCheckoutLabelHTML() {
+    const plans = godModeWebPlans();
+    if (!plans) return `<strong>Start God Mode</strong><small id="godModeCheckoutPrice">${escapeHTML(godModeWebPriceLine())}</small>`;
+    const plan = plans[state.godModePlan];
+    const billed = `${formatCents(plan.price_cents)}/${plan.price_interval}`;
+    const perWeek = state.godModePlan === "yearly" ? ` · ${formatCents(Math.round(plan.price_cents / 52))}/week` : "";
+    return `<strong>Start God Mode</strong><small id="godModeCheckoutPrice" class="god-mode-checkout-price"><b>${billed}</b>${perWeek}</small>`;
+}
+
+function godModePitchActionsHTML() {
+    const plans = godModeWebPlans();
+    return `
+            <button class="god-mode-earn-button" type="button" data-earn-god-mode><strong>Invite friends to earn God Mode</strong><small id="godModeInviteProgress">${escapeHTML(godModeEarnNote())}</small></button>
+            ${plans ? godModePlanSwitchHTML(plans) : ""}
+            <button class="god-mode-checkout-button" type="button" data-start-god-mode><span>${godModeCheckoutLabelHTML()}</span></button>
+            <button class="god-mode-maybe-button" type="button" data-close-dialog>Maybe later</button>
+            <p id="godModeCheckoutStatus" class="status-message" role="status"></p>
+            <p class="god-mode-legal"><a href="/terms.html">Terms</a><span>·</span><a href="/privacy-policy.html">Privacy Policy</a></p>
+        `;
+}
+
+// The renewal line names the picked plan's period (the weekly-only paywall
+// keeps its weekly line).
+function godModeTermsText() {
+    const period = godModeWebPlans() && state.godModePlan === "yearly" ? "year" : "week";
+    return `Payment is charged by Stripe at checkout and renews every ${period} until you cancel. Cancel anytime from Edit information; God Mode stays on until the end of the paid ${period}.`;
+}
+
+function renderGodModePitchActions() {
+    const actions = $("#godModePitchBody .god-mode-pitch-actions");
+    if (!actions) return;
+    const status = $("#godModeCheckoutStatus")?.textContent || "";
+    actions.innerHTML = godModePitchActionsHTML();
+    $("#godModeCheckoutStatus").textContent = status;
+    const terms = $("#godModePitchBody .god-mode-terms");
+    if (terms) terms.textContent = godModeTermsText();
+}
+
+function selectGodModePlan(plan) {
+    if (!godModeWebPlans() || (plan !== "yearly" && plan !== "weekly") || plan === state.godModePlan) return;
+    state.godModePlan = plan;
+    renderGodModePitchActions();
+    $(`[data-god-mode-plan="${plan}"]`)?.focus();
+}
+
 function renderGodModePitch() {
     const weeklyReveals = Math.max(1, Number(state.config?.max_full_reveals_per_week || 2));
-    if (!state.godModeBilling?.webPriceLabel) {
-        void refreshGodModeBilling().then(() => {
-            const price = $("#godModeCheckoutPrice");
-            if (price) price.textContent = godModeWebPriceLine();
-        });
-    }
+    // Every open reads the server's plans: the yearly can start or stop
+    // being sold between opens.
+    void refreshGodModeBilling().then(() => {
+        if ($("#godModePitchDialog").open) renderGodModePitchActions();
+    });
     const multiplier = Math.max(1, Number(state.profile?.god_mode_aura_multiplier || 2));
     const revealNames = ["Sydney Sweeney", "LaMelo Ball", "Jordan Lee", "Taylor Swift"];
     // GodModePitchView: a sheet with a grabber and no close button; drag down or "Maybe later".
-    const earnSubtitle = state.config?.enable_god_mode_ugc_program === true
-        ? "Invite friends or join our Creator program"
-        : godModeInviteProgressLabel();
     $("#godModePitchBody").innerHTML = `<span class="god-mode-pitch-grabber" aria-hidden="true"></span>
         <section class="god-mode-pitch-hero">
             <h2>See who likes you with</h2>
@@ -2133,21 +2223,15 @@ function renderGodModePitch() {
                     <img loading="lazy" decoding="async" class="god-mode-letter" src="../assets/app/letter_aligned.webp" alt="">
                     <span class="god-mode-lens"><img loading="lazy" decoding="async" src="../assets/app/magnifying_glass.webp" alt=""><span class="god-mode-reveal-names">${revealNames.map((name) => `<strong>${escapeHTML(name).replace(" ", "<br>")}</strong>`).join("")}</span></span>
                 </div>
-                <h3>${weeklyReveals} Reveals / Week</h3><p>Reveal voters or anonymous school-question authors up to ${weeklyReveals} times every week.</p>
+                <h3>${weeklyReveals} Reveals / Week</h3><p>Reveal ${weeklyReveals} voters or anonymous question authors every week.</p>
             </article>
             <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image scroll" src="../assets/app/scroll.webp" alt=""><h3>First-Letter Hints</h3><p>Get the first letter on every personal poll automatically.</p></article>
             <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image aura" src="../assets/app/aura.webp" alt=""><h3>${multiplier}× Aura Boost</h3><p>Earn ${multiplier === 2 ? "double" : `${multiplier}×`} aura for every answer you give in Play.</p></article>
-            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image rocket" src="../assets/app/rocket.webp" alt=""><h3>Get boosted</h3><p>Get boosted to the top of your classmates polls to see what they think of you</p></article>
+            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image rocket" src="../assets/app/rocket.webp" alt=""><h3>Get boosted</h3><p>Get boosted to the top of your classmates' polls to see what they think of you.</p></article>
         </div>
         <div class="god-mode-page-dots" aria-hidden="true"><span class="active"></span><span></span><span></span><span></span></div>
-        <div class="god-mode-pitch-actions">
-            <button class="god-mode-earn-button" type="button" data-earn-god-mode><strong>Earn God Mode</strong><small id="godModeInviteProgress">${escapeHTML(earnSubtitle)}</small></button>
-            <button class="god-mode-checkout-button" type="button" data-start-god-mode><span><strong>Start God Mode</strong><small id="godModeCheckoutPrice">${escapeHTML(godModeWebPriceLine())}</small></span></button>
-            <button class="god-mode-maybe-button" type="button" data-close-dialog>Maybe later</button>
-            <p id="godModeCheckoutStatus" class="status-message" role="status"></p>
-            <p class="god-mode-legal"><a href="/terms.html">Terms</a><span>·</span><a href="/privacy-policy.html">Privacy Policy</a></p>
-        </div>
-        <p class="god-mode-terms">Payment is charged by Stripe at checkout and renews every week until you cancel. Cancel anytime from Edit information; God Mode stays on until the end of the paid week.</p>`;
+        <div class="god-mode-pitch-actions">${godModePitchActionsHTML()}</div>
+        <p class="god-mode-terms">${escapeHTML(godModeTermsText())}</p>`;
     $(".god-mode-benefit-carousel")?.addEventListener("scroll", syncGodModeCarouselDots, { passive: true });
 }
 
@@ -2157,16 +2241,16 @@ function openGodModePitch() {
         showToast("God Mode is already active");
         return;
     }
+    state.godModePlan = "yearly";
     renderGodModePitch();
     const dialog = $("#godModePitchDialog");
     if (!dialog.open) dialog.showModal();
     api.getInviteStatus(api.user.id).then((inviteStatus) => {
         state.inviteStatus = inviteStatus;
         const progress = $("#godModeInviteProgress");
-        if (progress && state.config?.enable_god_mode_ugc_program !== true) progress.textContent = godModeInviteProgressLabel();
+        if (progress) progress.textContent = godModeEarnNote();
     }).catch(() => {
-        const progress = $("#godModeInviteProgress");
-        if (progress && !state.inviteStatus) progress.textContent = "Invite friends for God Mode rewards";
+        // The invite action works without a progress count.
     });
 }
 
@@ -2207,6 +2291,7 @@ async function startGodModeCheckout(button) {
     button.innerHTML = `<span><strong>Opening payment…</strong><small>Apple Pay, Google Pay, or card</small></span>`;
     const status = $("#godModeCheckoutStatus");
     status.textContent = "";
+    let plan = null;
     try {
         const currentUser = await api.getUser(api.user.id).catch(() => api.user);
         api.user = { ...api.user, ...currentUser };
@@ -2217,7 +2302,9 @@ async function startGodModeCheckout(button) {
             showToast("God Mode is already active");
             return;
         }
-        const checkout = await api.createGodModeCheckout(api.user.id);
+        // No plan when the server offers no choice: the request older builds sent.
+        plan = godModeWebPlans() ? state.godModePlan : null;
+        const checkout = await api.createGodModeCheckout(api.user.id, plan);
         state.stripeCheckoutSessionId = checkout.id;
         if (checkoutWindow) checkoutWindow.location.href = checkout.url;
         else window.location.href = checkout.url;
@@ -2232,10 +2319,21 @@ async function startGodModeCheckout(button) {
         status.textContent = "Finish checkout, then return here. God Mode will unlock automatically.";
     } catch (error) {
         checkoutWindow?.close();
+        if (error?.status === 409 && plan === "yearly" && state.godModeBilling) {
+            // The yearly stopped being sold since the paywall opened: back to
+            // the weekly-only paywall, with the server's sentence ("Yearly
+            // isn't available right now. Try weekly.").
+            state.godModeBilling.webPlans = null;
+            renderGodModePitchActions();
+            $("#godModeCheckoutStatus").textContent = userMessage(error, "Yearly isn't available right now. Try weekly.");
+            return;
+        }
         status.textContent = userMessage(error, "Could not start Stripe checkout.");
     } finally {
-        button.disabled = false;
-        button.innerHTML = originalHTML;
+        if (button.isConnected) {
+            button.disabled = false;
+            button.innerHTML = originalHTML;
+        }
     }
 }
 
@@ -2243,13 +2341,13 @@ function renderEarnGodModeProgress() {
     const container = $("#earnGodModeProgress");
     const invites = godModeInviteProgress();
     if (!invites) {
-        container.innerHTML = state.inviteStatus ? "" : `<div class="earn-invite-progress"><span><strong>Qualifying invites</strong><small>Loading…</small></span><progress max="1" value="0" aria-label="Loading invite progress"></progress></div>`;
+        container.innerHTML = state.inviteStatus ? "" : `<div class="earn-invite-progress"><span><strong>Invites</strong><small>Loading…</small></span><progress max="1" value="0" aria-label="Loading invite progress"></progress></div>`;
         return;
     }
     const remaining = Math.max(0, invites.goal - invites.progress);
     container.innerHTML = `<div class="earn-invite-progress">
-        <span><strong>Qualifying invites: ${invites.progress} / ${invites.goal}</strong><small>${invites.reached ? "Reward earned" : `${remaining} to go`}</small></span>
-        <progress max="${invites.goal}" value="${invites.progress}" aria-label="${invites.progress} of ${invites.goal} qualifying invites"></progress>
+        <span><strong>Invites: ${invites.progress}/${invites.goal}</strong><small>${invites.reached ? "Reward earned" : `${remaining} to go`}</small></span>
+        <progress max="${invites.goal}" value="${invites.progress}" aria-label="${invites.progress} of ${invites.goal} invites"></progress>
     </div>`;
 }
 
@@ -2262,8 +2360,8 @@ function renderGodModeEarnChooser() {
     $("#godModeEarnChooserSubtitle").textContent = creator ? "Choose how you want to unlock reveals." : "Invite friends to unlock reveals.";
     $("#godModeEarnInviteTitle").textContent = `Invite ${goal} friends`;
     $("#godModeEarnInviteSubtitle").textContent = invites
-        ? `${invites.progress} / ${invites.goal} qualifying invites`
-        : `Earn God Mode when ${goal} qualifying friends join.`;
+        ? `${invites.progress}/${invites.goal}`
+        : `Earn God Mode when ${goal} friends join.`;
     $("#godModeEarnCreator").classList.toggle("hidden", !creator);
 }
 
@@ -10368,6 +10466,11 @@ function bindEvents() {
     $("#godModePitchDialog").addEventListener("click", (event) => {
         if (event.target.closest("[data-close-dialog]")) {
             $("#godModePitchDialog").close();
+            return;
+        }
+        const planButton = event.target.closest("[data-god-mode-plan]");
+        if (planButton) {
+            selectGodModePlan(planButton.dataset.godModePlan);
             return;
         }
         const checkoutButton = event.target.closest("[data-start-god-mode]");
