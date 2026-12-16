@@ -95,8 +95,10 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
         if (polls.saving || polls.settings?.locked_by_parent) return;
         if (!inPolls && !await confirmSheet({
             title: POLL_PARTICIPATION_COPY.confirmTitle, message: POLL_PARTICIPATION_COPY.confirmMessage,
-            confirmLabel: POLL_PARTICIPATION_COPY.confirmAction, destructive: true,
+            confirmLabel: POLL_PARTICIPATION_COPY.confirmAction, destructive: true, className: "privacy-confirm",
         })) return void draw();
+        // Signed out (or another account) while it was open: send nothing.
+        if (!current()) return;
         polls.saving = true;
         polls.error = "";
         draw();
@@ -121,7 +123,8 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
             // Reconcile a lost response instead of guessing; a parent's lock shows as the lock.
             activity.settings = await api.getActivityStatus(userId).catch(() => activity.settings);
             if (locked && activity.settings) activity.settings = { ...activity.settings, locked_by_parent: true };
-            activity.error = locked ? "" : PRIVACY_COPY.saveFailed;
+            // A lost response whose change the re-read shows saved is no error.
+            activity.error = locked || activity.settings?.enabled === enabled ? "" : PRIVACY_COPY.saveFailed;
         }
         presence?.invalidate?.();
         if (!current()) return;
@@ -153,8 +156,9 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
             // Everyone is the opt-in to followers, so it asks first (WhoCanSeePostsSheet).
             if (kind === "posts" && audience === "everyone" && !await confirmSheet({
                 title: PRIVACY_COPY.everyoneConfirmTitle, message: PRIVACY_COPY.everyoneConfirmMessage,
-                confirmLabel: PRIVACY_COPY.everyoneConfirmAction,
+                confirmLabel: PRIVACY_COPY.everyoneConfirmAction, className: "privacy-confirm",
             })) return;
+            if (!current()) return;
             entry.saving = true;
             entry.error = "";
             drawSheet();
@@ -208,6 +212,8 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
         if (target.closest("[data-privacy-blocked]")) return void openBlocked?.();
     });
     dialog.addEventListener("close", () => {
+        // Its sheets and confirmations go with it.
+        document.querySelectorAll("dialog.privacy-audience-sheet, dialog.privacy-confirm").forEach((open) => open.close());
         dialog.remove();
         if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
     }, { once: true });

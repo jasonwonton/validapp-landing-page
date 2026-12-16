@@ -8,21 +8,9 @@ import {
     REPORT_CATEGORIES, REPORT_FLOW_COPY, REPORT_PHOTO_MAX_PIXELS, offersPhoto, reportSubmission,
 } from "./report-model.js";
 import { categoryStepMarkup, detailsStepMarkup, photoRowMarkup } from "./report-view.js";
+import { ensureSafetyStylesheet } from "./stylesheet.js";
 
-let stylesheet;
-export function ensureSafetyStylesheet() {
-    if (stylesheet) return stylesheet;
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = new URL("./styles.css", import.meta.url).href;
-    link.dataset.safetyStyles = "";
-    stylesheet = new Promise((resolve) => {
-        link.addEventListener("load", resolve, { once: true });
-        link.addEventListener("error", resolve, { once: true });
-    });
-    document.head.append(link);
-    return stylesheet;
-}
+export { ensureSafetyStylesheet };
 
 /**
  * Re-encodes a picked image as a JPEG, longest side at most 1600 px. Drawing

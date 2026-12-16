@@ -5,7 +5,7 @@
 import {
     LOCKED_BY_PARENT, POLL_PARTICIPATION_COPY, loadPollParticipation, recordPollParticipation, savePollParticipation,
 } from "./privacy-model.js";
-import { ensureSafetyStylesheet } from "./report.js";
+import { ensureSafetyStylesheet } from "./stylesheet.js";
 import { pollsOffMarkup } from "./privacy-view.js";
 
 /**

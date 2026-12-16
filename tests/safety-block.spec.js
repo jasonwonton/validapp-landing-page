@@ -121,13 +121,24 @@ test("a chat member can be reported or blocked, and a group says what leaving do
     await expect(settings.getByRole("button", { name: "Leave and delete chat" })).toBeVisible();
 });
 
-test("a poll's hidden sender is blocked as 'this person'", async ({ page }) => {
+test("a poll whose anonymous sender you revealed can block them as 'this person'", async ({ page }) => {
     await signIn(page);
-    await page.locator("[data-feed-detail]").first().locator(".feed-question").click();
+    await page.locator("[data-feed-detail='9002']").locator(".feed-question").click();
     const detail = page.getByRole("dialog", { name: "Poll details" });
     await detail.getByRole("button", { name: "More poll actions" }).click();
-    const block = detail.getByRole("menuitem", { name: "Block the sender" });
-    if (!await block.isVisible()) test.skip(true, "this demo poll has no sender id");
-    await block.click();
-    await expect(page.getByRole("dialog", { name: "Block this person?" })).toContainText("You won't see their questions anymore. They won't be told.");
+    await detail.getByRole("menuitem", { name: "Block the sender" }).click();
+    const confirm = page.getByRole("dialog", { name: "Block this person?" });
+    await expect(confirm).toContainText("You won't see their questions anymore. They won't be told.");
+    await confirm.getByRole("button", { name: "Block" }).click();
+    await expect(detail).toBeHidden();
+    await expect(page.locator("[data-feed-detail='9002']")).toHaveCount(0);
+});
+
+test("an anonymous poll you haven't revealed has no sender id and offers no block", async ({ page }) => {
+    await signIn(page);
+    await page.locator("[data-feed-detail='9001']").locator(".feed-question").click();
+    const detail = page.getByRole("dialog", { name: "Poll details" });
+    await detail.getByRole("button", { name: "More poll actions" }).click();
+    await expect(detail.getByRole("menuitem", { name: "Report a Safety Issue" })).toBeVisible();
+    await expect(detail.getByRole("menuitem", { name: "Block the sender" })).toBeHidden();
 });
