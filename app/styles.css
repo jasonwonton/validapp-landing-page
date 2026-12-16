@@ -631,10 +631,6 @@ h3 { font-size: 1.45rem; }
 .ask-safety-history-button { margin: 12px auto 0; color: var(--peach-pressed); font-family: var(--app-font); text-decoration: none; }
 .app-symbol { width: 20px; height: 20px; display: block; flex: 0 0 auto; }
 .icon-text-button { display: inline-flex !important; align-items: center; justify-content: center; gap: 7px; }
-.ask-report-reasons { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
-.ask-report-reasons legend { margin-bottom: 4px; font-weight: 800; }
-.ask-report-reasons label { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 10px 12px; border: 2px solid rgba(5,9,20,.18); border-radius: 12px; background: var(--white); cursor: pointer; }
-.ask-report-reasons input { width: 20px; height: 20px; accent-color: var(--ink); }
 .ask-safety-notice-dialog { width: min(480px, calc(var(--visual-viewport-width, 100%) - 28px)); }
 .ask-safety-notice-content, .ask-safety-history-content { display: grid; gap: 14px; padding: 24px; font-family: var(--app-font); }
 .ask-safety-notice-content { justify-items: center; text-align: center; }

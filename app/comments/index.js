@@ -1,4 +1,4 @@
-import { confirmSheet, reasonSheet } from "../ui-dialogs.js";
+import { confirmSheet } from "../ui-dialogs.js";
 import { userMessage } from "../user-message.js";
 import { uiIcon } from "../ui-icons.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
@@ -7,14 +7,8 @@ const ROOT_PAGE_SIZE = 30;
 // PollCommentsView.swift CommentThreadCache: a reopened thread shows at once for 30 s.
 const THREAD_CACHE_TTL_MS = 30_000;
 const threadCache = new Map();
-// AnonymousAskReportReason titles; the API takes a free-text reason (<= 120 chars).
-const REPORT_REASONS = [
-    { value: "harassment", label: "Harassment or bullying" },
-    { value: "sexual_content", label: "Sexual content" },
-    { value: "threat", label: "Threat or violence" },
-    { value: "personal_information", label: "Personal information" },
-    { value: "spam", label: "Spam" },
-];
+// Report reasons: iOS CommentActionSheets (safety/index.js), loaded when Report is tapped.
+const safetyFlows = () => import("../safety/index.js");
 const REPLY_PAGE_SIZE = 50;
 const REACTOR_PAGE_SIZE = 50;
 const MAX_ROOTS = 100;
@@ -482,17 +476,9 @@ export function createCommentsView(context) {
         if (!comment) return;
         let reason = null;
         if (report) {
-            const choice = await reasonSheet({
-                title: "Report this comment?",
-                message: "The comment disappears immediately and is kept for moderation review.",
-                reasons: REPORT_REASONS,
-                allowOther: true,
-                otherLabel: "Another safety issue",
-                confirmLabel: "Report and hide",
-                destructive: true,
-            });
-            if (!choice) return;
-            reason = (choice.reason === "other" && choice.details ? `other: ${choice.details}` : choice.reason).slice(0, 120);
+            const { pickCommentReportReason } = await safetyFlows();
+            reason = await pickCommentReportReason({ replyCount: comment.parent_comment_id ? 0 : Number(comment.visible_reply_count || 0) });
+            if (!reason) return;
         } else if (!await confirmSheet({ title: "Delete this comment?", confirmLabel: "Delete", destructive: true })) return;
         const threadTarget = target;
         const snapshot = { roots: [...roots], replies: new Map(replies) };
@@ -503,14 +489,17 @@ export function createCommentsView(context) {
         try {
             await call(report ? "report" : "delete", commentId, ...(report ? [reason] : []));
             storeThread();
-            showToast(report ? "Comment reported" : "Comment deleted");
+            // CommentActionNotice.reported: "Thanks for reporting" / "You won't see this comment again. We'll review it."
+            showToast(report ? "Thanks for reporting. You won't see this comment again. We'll review it." : "Comment deleted");
         } catch (error) {
             if (target !== threadTarget) return;
             roots = snapshot.roots;
             replies = snapshot.replies;
             threadTarget.onCountChange?.(removed);
             render();
-            showToast(userMessage(error, `Could not ${report ? "report" : "delete"} comment.`));
+            showToast(report
+                ? `Couldn't send your report. ${error?.status === 429 ? "You've sent a lot of reports. Try again in a little while." : "It's back in the list. Check your connection and try again."}`
+                : userMessage(error, "Could not delete comment."));
         }
     }
 

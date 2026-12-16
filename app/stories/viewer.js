@@ -5,7 +5,7 @@
 import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { setRuntimeStyles } from "../runtime-style.js";
-import { confirmSheet, reasonSheet } from "../ui-dialogs.js";
+import { confirmSheet } from "../ui-dialogs.js";
 import { userMessage } from "../user-message.js";
 
 export const PHOTO_DURATION_MS = 5_000;
@@ -24,14 +24,8 @@ const MAX_STORY_VIEWERS = 500;
 const MAX_RECORDED_VIEWS = 200;
 const SHARE_LIMIT = 10;
 const MAX_PRELOADED = 4;
-const REPORT_REASONS = [
-    { value: "inappropriate_content", label: "Inappropriate content" },
-    { value: "harassment", label: "Harassment or bullying" },
-    { value: "sexual_content", label: "Sexual content" },
-    { value: "threat", label: "Threat or violence" },
-    { value: "personal_information", label: "Personal information" },
-    { value: "spam", label: "Spam" },
-];
+// iOS StoryViewerModel.perform(.report): "Report this Story" sends this reason at once.
+const STORY_REPORT_REASON = "inappropriate_content";
 
 // Symbols the shared icon set does not carry, drawn on the same 24-point grid.
 const icons = {
@@ -721,7 +715,9 @@ export function createStoryViewer({
         if (chatsEnabled()) entries.push(`<button type="button" role="menuitem" data-share-story>${uiIcon("paperplane")}<span>Send Story</span></button>`);
         entries.push(author.is_owner
             ? `<button type="button" role="menuitem" class="destructive" data-delete-story>${uiIcon("trash")}<span>Delete Story</span></button>`
-            : `<button type="button" role="menuitem" class="destructive" data-report-story>${icon("alert")}<span>Report inappropriate content</span></button>`);
+            // Someone else's Story: its own row, then the author's (iOS: the person sheet with the Story's rows above).
+            : `<button type="button" role="menuitem" class="destructive" data-report-story>${icon("alert")}<span>Report this Story</span></button>`
+              + `<button type="button" role="menuitem" data-report-author>${icon("alert")}<span>Report</span></button>`);
         entries.push(`<button type="button" role="menuitem" data-close-menu><span>Cancel</span></button>`);
         menu.innerHTML = entries.join("");
         menu.hidden = false;
@@ -776,20 +772,9 @@ export function createStoryViewer({
     async function reportCurrent() {
         const item = currentItem();
         if (!item || currentAuthor()?.is_owner) return;
-        const report = await whilePaused("dialog", () => reasonSheet({
-            title: "Report this Story",
-            message: "Valid's team will review it. They won't know you reported it.",
-            reasons: REPORT_REASONS,
-            allowOther: true,
-            otherLabel: "Something else",
-            confirmLabel: "Report",
-            destructive: true,
-        }));
-        if (!report) return;
-        const reason = report.details ? `${report.reason}: ${report.details}`.slice(0, 500) : report.reason;
         await whilePaused("action", async () => {
             try {
-                await api.reportStory(getUser().id, item.id, reason);
+                await api.reportStory(getUser().id, item.id, STORY_REPORT_REASON);
                 close();
                 haptic("success");
                 showToast?.("Story reported");
@@ -799,6 +784,24 @@ export function createStoryViewer({
                 showToast?.(userMessage(error, "Couldn't report this Story. Try again."));
             }
         });
+    }
+
+    // Report {first}: a user report, which blocks them too, so their Stories go and the viewer closes.
+    async function reportAuthor() {
+        const author = currentAuthor();
+        if (!author || author.is_owner) return;
+        const sent = await whilePaused("dialog", async () => {
+            const { reportPerson } = await import("../safety/index.js");
+            return reportPerson({
+                api, viewerId: getUser().id, reportedUserId: author.user_id,
+                firstName: author.first_name || displayName(author),
+                photosEnabled: getConfig?.()?.enable_report_photos === true, userMessage,
+            });
+        }).catch(() => false);
+        if (!sent) return;
+        close();
+        haptic("success");
+        await onChanged?.();
     }
 
     // Chat delivery (StoryChatDeliveryCoordinator) ------------------------------------
@@ -1115,6 +1118,7 @@ export function createStoryViewer({
         if (target.matches("[data-story-viewers]")) return void showViewers();
         if (target.matches("[data-delete-story]")) { closeMenu(); return void deleteCurrent(); }
         if (target.matches("[data-report-story]")) { closeMenu(); return void reportCurrent(); }
+        if (target.matches("[data-report-author]")) { closeMenu(); return void reportAuthor(); }
         if (target.matches("[data-story-unmute]")) {
             soundOn = true;
             video.muted = false;

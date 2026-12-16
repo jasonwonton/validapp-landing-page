@@ -515,7 +515,10 @@ test("feed polls open the iOS-style detail and moderation flow", async ({ page }
     await expect(dialog.getByRole("menuitem", { name: "Delete This Question" })).toBeVisible();
     await expect(dialog.getByRole("menuitem", { name: "Report a Safety Issue" })).toBeVisible();
     await dialog.getByRole("menuitem", { name: "Report a Safety Issue" }).click();
-    await page.locator(".ui-sheet").getByRole("button", { name: "Report for Review" }).click();
+    await expect(page.getByRole("dialog", { name: "Report this question" })).toBeVisible();
+    const report = page.locator("dialog.report-flow");
+    await report.getByRole("button", { name: "Threats or feeling unsafe" }).click();
+    await report.getByRole("button", { name: "Send Report" }).click();
     await expect(dialog).toBeHidden();
     await expect(page.locator("#toast")).toContainText("Question reported");
     await expect(page.locator("[data-feed-detail='9001']")).toHaveCount(0);
@@ -702,15 +705,15 @@ test("anonymous inbox supports private answers and safety controls", async ({ pa
 
     await page.getByRole("button", { name: /Who has been making school better lately/ }).click();
     const safetyMenu = page.locator("#anonymousQuestionDialog");
-    await expect(safetyMenu.getByRole("menuitem", { name: "Report" })).toBeHidden();
+    await expect(safetyMenu.getByRole("menuitem", { name: "Report a safety issue" })).toBeHidden();
     await safetyMenu.getByRole("button", { name: "More message actions" }).click();
-    await expect(safetyMenu.getByRole("menuitem", { name: "Report" })).toBeVisible();
-    await expect(safetyMenu.getByRole("menuitem", { name: "Block sender" })).toBeVisible();
+    await expect(safetyMenu.getByRole("menuitem", { name: "Report a safety issue" })).toBeVisible();
     await expect(safetyMenu.getByRole("menuitem", { name: "Delete" })).toBeVisible();
-    await page.locator("#anonymousQuestionDialog").getByRole("menuitem", { name: "Report" }).click();
-    const reportDialog = page.getByRole("dialog", { name: "Report and block sender" });
-    await reportDialog.getByRole("radio", { name: "Harassment or bullying" }).check();
-    await reportDialog.getByRole("button", { name: "Report and block sender" }).click();
+    await page.locator("#anonymousQuestionDialog").getByRole("menuitem", { name: "Report a safety issue" }).click();
+    // AnonymousQuestionDetailView: "Report a safety issue", one tap per reason.
+    const reportDialog = page.getByRole("dialog", { name: "Report a safety issue" });
+    await expect(reportDialog).toContainText("the hidden asker will be blocked.");
+    await reportDialog.getByRole("button", { name: "Harassment or bullying" }).click();
     await expect(page.locator("#toast")).toContainText("Reported and sender blocked");
     await expect(page.getByRole("button", { name: /Who has been making school better lately/ })).toHaveCount(0);
 });
@@ -780,7 +783,10 @@ test("play exposes safety controls for classmate-submitted polls", async ({ page
     await expect(page.getByRole("menuitem", { name: "Report a Safety Issue" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Block User" })).toBeVisible();
     await page.getByRole("menuitem", { name: "Report a Safety Issue" }).click();
-    await page.locator(".ui-sheet").getByRole("button", { name: "Report for Review" }).click();
+    await expect(page.getByRole("dialog", { name: "Report this question" })).toBeVisible();
+    const report = page.locator("dialog.report-flow");
+    await report.getByRole("button", { name: "Spam or scam" }).click();
+    await report.getByRole("button", { name: "Send Report" }).click();
     await expect(page.locator("#toast")).toContainText("Reported to Valid");
     await expect(page.getByText("Who gives the best advice?")).toBeVisible();
 });

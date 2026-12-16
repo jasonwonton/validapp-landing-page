@@ -9,7 +9,7 @@ import { createRealtimeList } from "./realtime-list.js";
 import { activateRoute, preloadRoute } from "./routes/route-loader.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "./runtime-style.js";
 import { configureMediaFallback, imageCandidates, installMediaImageFallback, mediaImageMarkup, setMediaImageSource } from "./media-url.js";
-import { choiceSheet, confirmReasonSheet, confirmSheet } from "./ui-dialogs.js";
+import { choiceSheet, confirmSheet } from "./ui-dialogs.js";
 import { showToast } from "./toast.js";
 import { userMessage } from "./user-message.js";
 import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, selectPlayChoices, summarizeContactSync } from "./play-choices.js";
@@ -29,6 +29,16 @@ let chatPresence = null;
 // The votes are in (six7 docs/votes-are-in.md): the Profile entry, the recap
 // screen and its one open on its own per account. Loaded on demand (with its
 // stylesheet), so it stays out of the startup shell.
+// Safety flows (safety/index.js): report sheets with the iOS categories,
+// Privacy, locked states. Loaded on demand with their stylesheet.
+let safetyPromise = null;
+function safety() {
+    safetyPromise ||= import("./safety/index.js").catch((error) => {
+        safetyPromise = null;
+        throw error;
+    });
+    return safetyPromise;
+}
 let votesAreInPromise = null;
 function votesAreIn() {
     votesAreInPromise ||= import("./votes-are-in/index.js").then(({ createVotesAreIn }) => createVotesAreIn({
@@ -335,7 +345,6 @@ const state = {
     askAccess: null,
     askSafetyNotices: [],
     askSafetyNoticeHistory: [],
-    pendingAnonymousReportQuestionId: null,
     pendingAskStoryPlatform: null,
     askStoryFile: null,
     askStoryShareURL: null,
@@ -2927,6 +2936,19 @@ function backToClassmates() {
 async function moderateSelectedClassmate(action) {
     const profile = state.selectedClassmateProfile;
     if (!profile?.user_id) return;
+    if (action === "report") {
+        // Report {first}: categories first; the server blocks them too, so the profile closes (iOS UserProfileView).
+        const { reportPerson } = await safety();
+        const sent = await reportPerson({
+            api, viewerId: api.user.id, reportedUserId: profile.user_id,
+            firstName: profile.first_name || displayName(profile),
+            photosEnabled: state.config?.enable_report_photos === true, userMessage,
+        });
+        if (!sent) return;
+        state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(profile.user_id));
+        closeDetailScreen($("#classmateProfileDialog"));
+        return;
+    }
     const verb = action === "block" ? "block" : "report";
     if (!await confirmSheet({
         title: `${verb === "block" ? "Block" : "Report"} ${displayName(profile)}?`,
@@ -5184,21 +5206,18 @@ async function moderateFeedItem(action) {
     const sheets = {
         block: { title: "Block User", message: "You will no longer see questions submitted by this user.", confirmLabel: "Block", destructive: true },
         dismiss: { title: "Delete This Question?", message: "This question and its votes will be deleted from your Inbox and School Feed. It won't be reported or affect anyone else.", confirmLabel: "Delete" },
-        report: { title: "Report a Safety Issue", message: "Report only if this shared question is unsafe or breaks the rules. Reporting hides the question across your feeds and sends it for review.", confirmLabel: "Report for Review", destructive: true, reasonPlaceholder: "Explain why you're reporting this question..." },
+        report: {},
     };
     const sheet = sheets[action];
     if (!sheet) return;
-    let reason = null;
     if (action === "report") {
-        const answer = await confirmReasonSheet(sheet);
-        if (!answer) return;
-        reason = answer.reason;
+        // Report this question: categories, then details; sent from the sheet.
+        const { reportQuestion } = await safety();
+        if (!await reportQuestion({ api, viewerId: api.user.id, questionId: item.question_id, surface: "feed", userMessage })) return;
     } else if (!await confirmSheet(sheet)) return;
     try {
         if (action === "block") await api.blockQuestionSubmitter(api.user.id, item.question_id);
         else if (action === "dismiss") await api.dismissFeedQuestion(api.user.id, item.question_id);
-        else if (reason) await api.reportQuestion(api.user.id, item.question_id, reason);
-        else await api.reportQuestion(api.user.id, item.question_id);
         state.feedItems = state.feedItems.filter((candidate) => candidate.question_id !== item.question_id);
         state.selectedFeedItemId = null;
         closeDetailScreen($("#feedDetailDialog"));
@@ -5476,9 +5495,6 @@ function renderAnonymousQuestionDialog() {
     $("#anonymousQuestionBody").innerHTML = `<blockquote>${escapeHTML(question.body)}</blockquote><div>${uiIcon(question.sender_type === "valid_member" ? "shield-check" : question.sender_type === "snap_viewer" ? "camera-filled" : "person-question")}<strong>${escapeHTML(question.provenance_label)}</strong></div>`;
     const answered = question.status === "answered";
     const restricted = Boolean(state.askAccess && state.askAccess.status !== "allowed");
-    $("#anonymousReportButton").textContent = question.sender_type === "valid_member"
-        ? "Report and block sender"
-        : "Report and remove";
     $("#anonymousAnswerRestriction").classList.toggle("hidden", !restricted);
     $("#anonymousAnswerRestriction").textContent = restricted
         ? (state.askAccess.message || "Your Ask Me access is currently unavailable.")
@@ -5609,10 +5625,11 @@ async function handleAnonymousSafetyAction(action) {
     const question = selectedAnonymousQuestion();
     if (!question || !["report", "delete"].includes(action)) return;
     if (action === "report") {
-        openAnonymousReportDialog(question);
-        return;
-    }
-    if (!await confirmSheet({ title: "Delete this question?", message: "This cannot be undone.", confirmLabel: "Delete", destructive: true })) return;
+        const { pickAskReportReason } = await safety();
+        const choice = await pickAskReportReason({ canBlockAccount: question.sender_type === "valid_member" });
+        if (!choice) return;
+        if (choice.reason) return void submitAnonymousReport(question, choice.reason);
+    } else if (!await confirmSheet({ title: "Delete this question?", message: "This cannot be undone.", confirmLabel: "Delete", destructive: true })) return;
     try {
         await api.deleteAnonymousQuestion(api.user.id, question.id);
         state.anonymousInbox.questions = state.anonymousInbox.questions.filter((item) => String(item.id) !== String(question.id));
@@ -5625,51 +5642,22 @@ async function handleAnonymousSafetyAction(action) {
     }
 }
 
-function openAnonymousReportDialog(question) {
-    state.pendingAnonymousReportQuestionId = question.id;
-    $("#anonymousReportForm").reset();
-    $("#anonymousReportStatus").textContent = "";
-    const memberSender = question.sender_type === "valid_member";
-    $("#anonymousReportTitle").textContent = memberSender
-        ? "Report and block sender"
-        : "Report and remove";
-    $("#anonymousReportExplanation").textContent = memberSender
-        ? "Valid will record and remove this question and block this account from sending you future Ask Me questions."
-        : "Valid will record and remove this question. Because it came from an anonymous guest link, no person, browser, or device will be blocked.";
-    $("#confirmAnonymousReport").textContent = memberSender
-        ? "Report and block sender"
-        : "Report and remove";
-    $("#confirmAnonymousReport").dataset.label = $("#confirmAnonymousReport").textContent;
-    $("#anonymousReportDialog").showModal();
-}
-
-async function submitAnonymousReport(event) {
-    event.preventDefault();
-    const question = state.anonymousInbox?.questions?.find(
-        (item) => String(item.id) === String(state.pendingAnonymousReportQuestionId)
-    );
-    const reason = new FormData(event.currentTarget).get("anonymousReportReason");
-    if (!question || !reason) return;
-    const button = $("#confirmAnonymousReport");
-    setButtonLoading(button, true, "Reporting…");
-    $("#anonymousReportStatus").textContent = "";
+// AnonymousQuestionDetailView.remove(.report(reason)): removed, sent for review, and a member asker blocked.
+async function submitAnonymousReport(question, reason) {
+    $("#anonymousAnswerStatus").textContent = "";
     try {
         await api.reportAnonymousQuestion(api.user.id, question.id, String(reason));
         state.anonymousInbox.questions = state.anonymousInbox.questions.filter(
             (item) => String(item.id) !== String(question.id)
         );
-        state.pendingAnonymousReportQuestionId = null;
         state.selectedAnonymousQuestionId = null;
-        $("#anonymousReportDialog").close();
         closeDetailScreen($("#anonymousQuestionDialog"));
         renderAnonymousInbox();
         showToast(question.sender_type === "valid_member"
             ? "Reported and sender blocked"
             : "Reported and removed");
     } catch (error) {
-        $("#anonymousReportStatus").textContent = userMessage(error, "Could not report this question.");
-    } finally {
-        setButtonLoading(button, false);
+        $("#anonymousAnswerStatus").textContent = userMessage(error, "Could not report this question.");
     }
 }
 
@@ -6803,45 +6791,21 @@ function retryPendingPlaySkips() {
     }
 }
 
-// PlayGameView+Overlays: "Report a Safety Issue" with a reason field, and
-// "Block User".
-function playReportSheet() {
-    return new Promise((resolve) => {
-        const dialog = document.createElement("dialog");
-        dialog.className = "ui-sheet play-report-sheet";
-        dialog.setAttribute("aria-labelledby", "playReportTitle");
-        dialog.dataset.destructive = "true";
-        dialog.innerHTML = `<form method="dialog" class="ui-sheet-content">
-            <span class="ui-sheet-grabber" aria-hidden="true"></span>
-            <h2 id="playReportTitle">Report a Safety Issue</h2>
-            <p class="ui-sheet-message">Report only if this question is unsafe or breaks the rules. If you just don't want to answer it, use Skip instead.</p>
-            <label class="ui-sheet-details"><span class="visually-hidden">Reason</span><textarea rows="3" maxlength="500" placeholder="Explain why you're reporting this question..."></textarea></label>
-            <div class="ui-sheet-actions"><button class="danger-button ui-sheet-confirm" type="submit" value="confirm">Report for Review</button><button class="secondary-button ui-sheet-cancel" type="button" data-cancel>Cancel</button></div>
-        </form>`;
-        let result = null;
-        dialog.querySelector("form").addEventListener("submit", (event) => {
-            event.preventDefault();
-            result = { reason: dialog.querySelector("textarea").value.trim() };
-            dialog.close();
-        });
-        dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
-        dialog.addEventListener("close", () => { dialog.remove(); resolve(result); }, { once: true });
-        document.body.append(dialog);
-        dialog.showModal();
-        dialog.querySelector("textarea").focus({ preventScroll: true });
-    });
-}
-
 async function moderatePlayQuestion(action) {
     const question = state.questions[state.questionIndex];
     if (!question?.is_user_submitted) return;
-    const report = action === "block"
-        ? (await confirmSheet({ title: "Block User", message: "You will no longer see this user's questions.", confirmLabel: "Block", destructive: true }) ? {} : null)
-        : await playReportSheet();
-    if (!report) return;
+    if (action !== "block") {
+        // PlayGameView.reportConfiguration: categories, then details; sent from the sheet.
+        const { reportQuestion } = await safety();
+        if (!await reportQuestion({ api, viewerId: api.user.id, questionId: question.id, surface: "play", userMessage })) return;
+        state.questionIndex += 1;
+        renderPlay();
+        showToast("Reported to Valid");
+        return;
+    }
+    if (!await confirmSheet({ title: "Block User", message: "You will no longer see this user's questions.", confirmLabel: "Block", destructive: true })) return;
     try {
-        if (action === "block") await api.blockQuestionSubmitter(api.user.id, question.id);
-        else await api.reportQuestion(api.user.id, question.id, report.reason || undefined);
+        await api.blockQuestionSubmitter(api.user.id, question.id);
         state.questionIndex += 1;
         renderPlay();
         showToast(action === "block" ? "Submitter blocked" : "Reported to Valid");
@@ -10176,7 +10140,6 @@ function bindEvents() {
     });
     $("#anonymousAnswerForm").addEventListener("submit", answerAnonymousQuestion);
     $("#anonymousAnswerText").addEventListener("input", updateAnonymousAnswerButton);
-    $("#anonymousReportForm").addEventListener("submit", submitAnonymousReport);
     $("#acknowledgeAskSafetyNotice").addEventListener("click", acknowledgeAskSafetyNotice);
     $("#askSafetyNoticeDialog").addEventListener("cancel", (event) => event.preventDefault());
     $("#anonymousQuestionDialog").addEventListener("click", (event) => {

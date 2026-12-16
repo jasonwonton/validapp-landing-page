@@ -4683,7 +4683,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             await tools.reportChatFlow({
                 chatName: chat?.display_name || "this chat",
                 isGroup: isGroupChat(chat),
-                submit: async (reason) => chatId === store.state.activeChatId && api.reportChat(userId(), chatId, reason),
+                api, viewerId: userId(), photosEnabled: getConfig()?.enable_report_photos === true,
+                submit: async (reason, extra) => chatId === store.state.activeChatId && api.reportChat(userId(), chatId, reason, extra),
                 leave: () => chatId === store.state.activeChatId && leaveCurrentChat(),
                 showToast, haptic: feedback,
             });

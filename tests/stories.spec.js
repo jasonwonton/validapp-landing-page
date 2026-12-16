@@ -124,7 +124,7 @@ test("Story owners can inspect viewers and delete through authoritative endpoint
     await expect(page.getByRole("button", { name: "Open Your Story", exact: true })).toHaveCount(0);
 });
 
-test("Story reports ask for a reason in a sheet and remove reported content", async ({ page }) => {
+test("Report this Story sends at once (iOS) and removes the reported Story", async ({ page }) => {
     await page.clock.install();
     await page.goto("/app/?demo=1&signin=1&stories=1");
     await page.evaluate(async () => {
@@ -142,19 +142,17 @@ test("Story reports ask for a reason in a sheet and remove reported content", as
     const viewer = page.getByRole("dialog", { name: "Story viewer" });
     await viewer.getByRole("button", { name: "Story options" }).click();
     await expect(viewer.getByRole("menuitem", { name: "Delete Story" })).toHaveCount(0);
-    await viewer.getByRole("menuitem", { name: "Report inappropriate content" }).click();
-    const sheet = page.getByRole("dialog", { name: "Report this Story" });
-    await expect(sheet.getByRole("button", { name: "Report" })).toBeDisabled();
-    // The Story holds still while the sheet is open.
+    // The author's own rows follow the Story's (iOS: the person sheet with the Story's rows above).
+    await expect(viewer.getByRole("menuitem", { name: "Report", exact: true })).toBeVisible();
+    // The Story holds still while the menu is open.
     const before = await storyProgress(viewer);
     await page.clock.runFor(6_000);
     await expect(viewer).toBeVisible();
     expect(await storyProgress(viewer)).toBeCloseTo(before, 2);
-    await sheet.getByRole("radio", { name: "Harassment or bullying" }).check();
-    await sheet.getByRole("button", { name: "Report" }).click();
+    await viewer.getByRole("menuitem", { name: "Report this Story" }).click();
     await expect(page.getByText("Story reported", { exact: true })).toBeVisible();
     await expect(viewer).toBeHidden();
-    expect(await page.evaluate(() => window.storyReports)).toEqual([{ storyId: "story-noah", reason: "harassment" }]);
+    expect(await page.evaluate(() => window.storyReports)).toEqual([{ storyId: "story-noah", reason: "inappropriate_content" }]);
     await expect(page.getByRole("button", { name: /Noah Williams's Story/ })).toHaveCount(0);
 });
 

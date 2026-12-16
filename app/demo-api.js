@@ -864,7 +864,7 @@ export class DemoAPI {
     async setPollCommentReaction(_userId, targetId, commentId, reaction) { return this.mutateDemoCommentReaction("poll", targetId, commentId, reaction); }
     async removePollCommentReaction(_userId, targetId, commentId) { return this.mutateDemoCommentReaction("poll", targetId, commentId, null); }
     async getPollCommentReactors(_userId, targetId, commentId, offset, limit) { return this.getDemoCommentReactors("poll", targetId, commentId, offset, limit); }
-    async reportPollComment(_userId, targetId, commentId, reason) { this.lastCommentReportReason = reason; return this.hideDemoComment("poll", targetId, commentId, "reported_hidden"); }
+    async reportPollComment(_userId, targetId, commentId, reason) { this.lastCommentReportReason = reason; this.recordSafetyCall("reportPollComment", { commentId, reason }); return this.hideDemoComment("poll", targetId, commentId, "reported_hidden"); }
     async deletePollComment(_userId, targetId, commentId) { return this.hideDemoComment("poll", targetId, commentId, "author_deleted"); }
     async listFeedActivityComments(_userId, targetId, before, limit) { return this.listDemoComments("activity", targetId, before, limit); }
     async getFeedActivityComment(_userId, targetId, commentId) { return this.getDemoComment("activity", targetId, commentId); }
@@ -873,7 +873,7 @@ export class DemoAPI {
     async setFeedActivityCommentReaction(_userId, targetId, commentId, reaction) { return this.mutateDemoCommentReaction("activity", targetId, commentId, reaction); }
     async removeFeedActivityCommentReaction(_userId, targetId, commentId) { return this.mutateDemoCommentReaction("activity", targetId, commentId, null); }
     async getFeedActivityCommentReactors(_userId, targetId, commentId, offset, limit) { return this.getDemoCommentReactors("activity", targetId, commentId, offset, limit); }
-    async reportFeedActivityComment(_userId, targetId, commentId, reason) { this.lastCommentReportReason = reason; return this.hideDemoComment("activity", targetId, commentId, "reported_hidden"); }
+    async reportFeedActivityComment(_userId, targetId, commentId, reason) { this.lastCommentReportReason = reason; this.recordSafetyCall("reportFeedActivityComment", { commentId, reason }); return this.hideDemoComment("activity", targetId, commentId, "reported_hidden"); }
     async deleteFeedActivityComment(_userId, targetId, commentId) { return this.hideDemoComment("activity", targetId, commentId, "author_deleted"); }
 
     async createFeedShareLink(_userId, type, id) { return { share_url: `https://validapp.lol/${type === 'poll' ? 'poll' : 'tbh'}/demo-${id}` }; }
@@ -899,7 +899,15 @@ export class DemoAPI {
         };
     }
 
-    async reportQuestion(_userId, questionId) {
+    // Safety calls are recorded for tests (window.__demoSafetyCalls): what each request would carry.
+    recordSafetyCall(kind, payload) {
+        (window.__demoSafetyCalls ||= []).push({ kind, ...structuredClone(payload) });
+        const failure = window.__demoSafetyFailure?.[kind];
+        if (failure) throw Object.assign(new Error(failure.message || "Request failed"), { name: "APIError", status: failure.status || 500, detail: failure.detail });
+    }
+
+    async reportQuestion(_userId, questionId, report = {}) {
+        if (typeof report === "object") this.recordSafetyCall("reportQuestion", { questionId, ...report });
         this.personalFeed = this.personalFeed.filter((item) => item.question_id !== questionId);
         this.schoolFeed = this.schoolFeed.filter((item) => item.question_id !== questionId);
         return { message: "Report submitted successfully" };
@@ -915,8 +923,14 @@ export class DemoAPI {
         return this.reportQuestion(_userId, questionId);
     }
 
-    async reportUser(_userId, reportedUserId) {
+    async reportUser(_userId, reportedUserId, report = {}) {
+        this.recordSafetyCall("reportUser", { reportedUserId, ...(typeof report === "string" ? { reason: report } : report) });
         return { reported_user_id: reportedUserId };
+    }
+
+    async uploadReportPhoto(_userId, blob) {
+        this.recordSafetyCall("uploadReportPhoto", { type: blob.type, size: blob.size });
+        return { photo_id: "00000000-0000-4000-8000-0000000000aa" };
     }
 
     async blockUser(_userId, blockedUserId) {
@@ -980,6 +994,8 @@ export class DemoAPI {
             enable_share_on_snapchat: new URLSearchParams(location.search).get("snapchatshare") !== "0",
             enable_share_on_tiktok: true,
             enable_delete_account: true,
+            // Report photos (user and chat reports): on in production; ?reportphotos=0 turns them off.
+            enable_report_photos: query.get("reportphotos") !== "0",
             enable_chats: true,
             enable_web_chats: true,
             enable_chat_daily_ledger: true,
@@ -1073,7 +1089,7 @@ export class DemoAPI {
     async recordStoryView(_userId, storyId) { const story = this.storyAuthors().flatMap((author) => author.items).find((item) => item.id === storyId); const created = !story.viewer_has_viewed; story.viewer_has_viewed = true; if (created) story.view_count += 1; const author = this.storyAuthors().find((item) => item.items.includes(story)); if (author) author.has_unviewed = author.items.some((item) => !item.viewer_has_viewed); return { story_id: storyId, created }; }
     async getStoryViewers(_userId, storyId) { return { story_id: storyId, viewers: [{ user_id: "classmate-2", first_name: "Noah", last_name: "Williams", username: "noah", profile_picture_url: "../assets/app/lock.webp", viewed_at: ago(2), screenshot_count: 1, last_screenshot_at: ago(1), screen_capture_count: 0, last_screen_capture_at: null }], next_cursor: null }; }
     async deleteStory(_userId, storyId) { for (const author of this.storyAuthors()) author.items = author.items.filter((item) => item.id !== storyId); }
-    async reportStory(_userId, storyId) { for (const author of this.storyAuthors()) author.items = author.items.filter((item) => item.id !== storyId); return { story_id: storyId, reported: true }; }
+    async reportStory(_userId, storyId, reason) { this.recordSafetyCall("reportStory", { storyId, reason }); for (const author of this.storyAuthors()) author.items = author.items.filter((item) => item.id !== storyId); return { story_id: storyId, reported: true }; }
     // Memories and Vault fixtures load on demand (vault/demo.js, vault/api.js).
     async demoVault(action, ...args) { assertLocalDemo(); const { demoVault } = await import('./vault/demo.js'); return demoVault(this, action, args); }
 
@@ -1216,7 +1232,7 @@ export class DemoAPI {
     async markChatRead(_userId, chatId, sequence) { const chat = this.chats.find((item) => item.id === chatId); Object.assign(chat, { unread_count: 0, regular_unread_count: 0, last_read_sequence: sequence }); return { last_read_sequence: sequence }; }
     async setChatTyping() {}
     async updateChatNotificationLevel(_userId, chatId, level) { const chat = this.chats.find((item) => item.id === chatId); chat.notification_level = level; return structuredClone(chat); }
-    async reportChat() {}
+    async reportChat(_userId, chatId, reason, extra = {}) { this.recordSafetyCall("reportChat", { chatId, reason, ...extra }); }
     async leaveChat(_userId, chatId) { this.chats = this.chats.filter((item) => item.id !== chatId); }
     async getChatDailyRow(_userId, chatId, ledgerDate = null) {
         const row = structuredClone(this.dailyRows[chatId]);
@@ -1681,7 +1697,8 @@ export class DemoAPI {
         return { ...question };
     }
 
-    async reportAnonymousQuestion(_userId, questionId, _reason = "other") {
+    async reportAnonymousQuestion(_userId, questionId, reason = "other") {
+        this.recordSafetyCall("reportAnonymousQuestion", { questionId, reason });
         this.anonymousInbox.questions = this.anonymousInbox.questions.filter((item) => item.id !== questionId);
     }
 

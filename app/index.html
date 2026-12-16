@@ -83,7 +83,7 @@
                                     <div class="detail-overflow">
                                         <button class="detail-overflow-button" type="button" data-toggle-anonymous-menu aria-label="More message actions" aria-expanded="false">•••</button>
                                         <div class="detail-overflow-menu hidden" role="menu" aria-label="Message actions">
-                                            <button id="anonymousReportButton" type="button" role="menuitem" data-anonymous-action="report">Report</button>
+                                            <button id="anonymousReportButton" type="button" role="menuitem" data-anonymous-action="report">Report a safety issue</button>
                                             <button type="button" role="menuitem" data-anonymous-action="delete">Delete</button>
                                         </div>
                                     </div>
@@ -1020,27 +1020,6 @@
             <p id="anonymousAnswerReceivedAt" class="fine-print"></p>
         </div>
     </section>
-
-    <dialog id="anonymousReportDialog" class="modal" aria-labelledby="anonymousReportTitle">
-        <form id="anonymousReportForm">
-            <div class="modal-heading">
-                <h2 id="anonymousReportTitle">Report and remove</h2>
-                <button class="icon-button" aria-label="Close" type="button" data-close-dialog>×</button>
-            </div>
-            <p id="anonymousReportExplanation" class="fine-print"></p>
-            <fieldset class="ask-report-reasons">
-                <legend>Why are you reporting this?</legend>
-                <label><input type="radio" name="anonymousReportReason" value="harassment" required><span>Harassment or bullying</span></label>
-                <label><input type="radio" name="anonymousReportReason" value="sexual_content"><span>Sexual content</span></label>
-                <label><input type="radio" name="anonymousReportReason" value="threat"><span>Threat or violence</span></label>
-                <label><input type="radio" name="anonymousReportReason" value="personal_information"><span>Personal information</span></label>
-                <label><input type="radio" name="anonymousReportReason" value="spam"><span>Spam</span></label>
-                <label><input type="radio" name="anonymousReportReason" value="other"><span>Something else</span></label>
-            </fieldset>
-            <p id="anonymousReportStatus" class="status-message" role="status"></p>
-            <button id="confirmAnonymousReport" class="primary-button" type="submit">Report and remove</button>
-        </form>
-    </dialog>
 
     <dialog id="askSafetyNoticeDialog" class="modal ask-safety-notice-dialog" aria-labelledby="askSafetyNoticeTitle">
         <div class="ask-safety-notice-content">

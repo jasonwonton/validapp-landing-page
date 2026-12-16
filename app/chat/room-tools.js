@@ -2,7 +2,7 @@
 // opens: the swipe-to-reveal time lane, voice players and the report flow.
 import { uiIcon } from "../ui-icons.js";
 import { setRuntimeStyles } from "../runtime-style.js";
-import { confirmSheet, reasonSheet } from "../ui-dialogs.js";
+import { confirmSheet } from "../ui-dialogs.js";
 import { userMessage } from "../user-message.js";
 
 const VOICE_SPEEDS = [1, 1.5, 2];
@@ -140,29 +140,17 @@ export function bindVoicePlayers(root, { composerAudio, showToast, onChange } = 
     };
 }
 
-// iOS ChatReportReasonView, then its "Report submitted" leave prompt.
-export async function reportChatFlow({ chatName, isGroup, submit, leave, showToast, haptic }) {
-    const choice = await reasonSheet({
-        title: `Why are you reporting ${chatName}?`,
-        message: "Your reason is sent for review. After reporting, you can choose whether to leave this chat.",
-        reasons: ["Harassment or bullying", "Spam or scam", "Inappropriate content", "I feel unsafe in this chat"].map((label) => ({ value: label, label })),
-        allowOther: true,
-        otherLabel: "Something else",
-        detailsLabel: "Describe what happened",
-        detailsPlaceholder: "Or describe what happened…",
-        confirmLabel: "Submit Report",
-        destructive: true,
-        legend: "Reason for reporting",
-    });
-    if (!choice) return false;
-    const reason = (choice.reason === "other" ? choice.details : choice.reason).trim().slice(0, 500);
-    if (reason.length < 3) { showToast?.("Tell us what happened so we can review it."); return false; }
+// iOS ChatReportReasonView (the two-step report sheet, safety/index.js),
+// then its "Report submitted" leave prompt.
+export async function reportChatFlow({ api, viewerId, photosEnabled = false, chatName, isGroup, submit, leave, showToast, haptic }) {
+    let flows;
     try {
-        if (await submit(reason) === false) return false;
-    } catch (error) {
-        showToast?.(userMessage(error, "Could not submit the report. Try again."));
+        flows = await import("../safety/index.js");
+    } catch {
+        showToast?.("Reporting is unavailable offline. Try again.");
         return false;
     }
+    if (!await flows.reportChat({ api, viewerId, chatName, photosEnabled, submit, userMessage })) return false;
     haptic?.("success");
     const leaving = await confirmSheet({
         title: "Report submitted",

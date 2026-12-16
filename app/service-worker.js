@@ -27,6 +27,7 @@ const APP_SHELL = [
     "./user-message.js",
     "./tbh-share.js",
     "./blocked-users.js",
+    "./safety/report-model.js",
     "./ios-install.js",
     "./onboarding.css",
     "./banner.js",
