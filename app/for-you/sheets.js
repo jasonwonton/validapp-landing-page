@@ -40,7 +40,7 @@ export function optionsSheet({ canNotInterested }) {
             <span class="fy-grabber" aria-hidden="true"></span>
             ${canNotInterested ? row("not_interested", ICONS.heartSlash, COPY.notInterested) : ""}
             ${row("report", ICONS.flag, COPY.report, true)}
-            <button class="fy-sheet-cancel" type="button" data-fy-choice="">${COPY.cancel}</button>
+            <button class="secondary-button fy-sheet-cancel" type="button" data-fy-choice="">${COPY.cancel}</button>
         </div>`,
         onReady: ({ dialog, done }) => {
             dialog.addEventListener("click", (event) => {
@@ -64,12 +64,13 @@ export function reportSheet({ submit }) {
         className: "fy-report-sheet",
         label: COPY.reportTitle,
         html: `<div class="fy-sheet-body" data-fy-step="reasons">
-            <div class="fy-sheet-header">
-                <span></span>
-                <h2>${COPY.reportTitle}</h2>
+            <header class="fy-report-heading">
+                <div>
+                    <h2>${COPY.reportTitle}</h2>
+                    <p class="fy-sheet-subtitle">${COPY.reportSubtitle}</p>
+                </div>
                 <button class="fy-sheet-text-button" type="button" data-fy-close>${COPY.cancel}</button>
-            </div>
-            <p class="fy-sheet-subtitle">${COPY.reportSubtitle}</p>
+            </header>
             <div class="fy-report-reasons">${reasons}</div>
             <p class="fy-sheet-error" data-fy-error role="alert" hidden></p>
         </div>
@@ -142,7 +143,7 @@ export function reportThanksSheet({ reason, blockLabel = null }) {
             <h2>${COPY.reportThanks}</h2>
             ${reason === "self_harm" ? `<p class="fy-sheet-subtitle">${COPY.reportSelfHarm}</p>` : ""}
             ${blockLabel ? `<button class="fy-sheet-row is-destructive" type="button" data-fy-choice="block">${ICONS.hand}<span>${esc(blockLabel)}</span></button>` : ""}
-            <button class="fy-sheet-cancel" type="button" data-fy-choice="">${blockLabel ? COPY.cancel : COPY.ok}</button>
+            <button class="secondary-button fy-sheet-cancel" type="button" data-fy-choice="">${blockLabel ? COPY.cancel : COPY.ok}</button>
         </div>`,
         onReady: ({ dialog, done }) => {
             dialog.addEventListener("click", (event) => {

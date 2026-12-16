@@ -57,6 +57,10 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             hooks.nearEnd?.(index, posts.length);
         },
         onVideoEvent: handleVideoEvent,
+        onFilled: (page) => {
+            const caption = page.querySelector("[data-fy-caption]");
+            if (caption) clampObserver.observe(caption);
+        },
     });
 
     // ---- showing ---------------------------------------------------------------
@@ -410,12 +414,6 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (toggle) toggle.hidden = !clamped;
         }
     }, { root, rootMargin: "100% 0px" });
-    new MutationObserver((records) => {
-        for (const item of records) for (const node of item.addedNodes) {
-            const caption = node.querySelector?.("[data-fy-caption]");
-            if (caption) clampObserver.observe(caption);
-        }
-    }).observe(root, { childList: true });
 
     root.addEventListener("click", (event) => {
         const action = event.target.closest("[data-fy-action]")?.dataset.fyAction;

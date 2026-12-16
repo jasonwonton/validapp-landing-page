@@ -35,8 +35,18 @@ export function createOutbox({
         } catch (_) { return []; }
     }
 
-    function save() {
+    // Storage writes are synchronous: coalesce them off the frame that
+    // recorded the event (the sampler), and write at once on hide.
+    let saveQueued = false;
+    function save({ now: immediate = false } = {}) {
         if (!storageKey) return;
+        if (!immediate) {
+            if (saveQueued) return;
+            saveQueued = true;
+            const idle = globalThis.requestIdleCallback || ((fn) => setTimeout(fn, 0));
+            idle(() => { saveQueued = false; save({ now: true }); }, { timeout: 1000 });
+            return;
+        }
         try {
             if (queue.length) storage?.setItem(storageKey, JSON.stringify(queue));
             else storage?.removeItem(storageKey);
@@ -138,6 +148,7 @@ export function createOutbox({
         },
         /** The tab is hiding: send everything with keepalive; stored until answered. */
         flushOnHide(sendKeepalive) {
+            save({ now: true });
             for (let start = 0; start < queue.length; start += BATCH) {
                 const items = queue.slice(start, start + BATCH);
                 Promise.resolve(sendKeepalive(body(items))).then((response) => {
@@ -147,6 +158,6 @@ export function createOutbox({
             }
         },
         pending: () => queue.map((item) => item.event),
-        clear() { queue = []; dropped = {}; save(); if (timer !== null) clearTimer(timer); timer = null; timerAt = Infinity; },
+        clear() { queue = []; dropped = {}; save({ now: true }); if (timer !== null) clearTimer(timer); timer = null; timerAt = Infinity; },
     };
 }

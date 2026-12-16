@@ -8,9 +8,9 @@ import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { showToast } from "../toast.js";
 import { setRuntimeStyles } from "../runtime-style.js";
 import { createForYouAPI } from "./api.js";
-import { createMediaKeys, forYouEnabled, isOffAnswer, needsMediaKey } from "./contract.js";
+import { createMediaKeys, forYouEnabled, isOffAnswer, needsMediaKey, pickVideo } from "./contract.js";
 import { ProfileDwell, Visits } from "./measure.js";
-import { COPY, FeedList, isAltOwner, ownerLine, watchOnlyLine } from "./model.js";
+import { COPY, FeedList, isAltOwner, isVideoPost, ownerLine, watchOnlyLine } from "./model.js";
 import { createOutbox } from "./outbox.js";
 import { createPostPlayer } from "./controller.js";
 import { reportSheet, reportThanksSheet } from "./sheets.js";
@@ -89,6 +89,9 @@ export async function createForYou(context) {
     document.body.append(layer);
     const pagerRoot = layer.querySelector("[data-fy-pager]");
     const stateHost = layer.querySelector("[data-fy-state]");
+    stateHost.addEventListener("click", (event) => {
+        if (event.target.closest("[data-fy-action=reload]")) void loadFirst("feed");
+    });
 
     const hooks = {
         removePost,
@@ -230,7 +233,9 @@ export async function createForYou(context) {
     async function playable(page) {
         if ((page?.posts || []).some(needsMediaKey) && !mediaKeys.controlled()) await waitForWorker();
         const controlled = mediaKeys.controlled();
-        return (post) => Boolean(post?.media?.length) && (!needsMediaKey(post) || (controlled && mediaKeys.hand(post)));
+        return (post) => Boolean(post?.media?.length)
+            && (!isVideoPost(post) || Boolean(pickVideo(post.media[0])))
+            && (!needsMediaKey(post) || (controlled && mediaKeys.hand(post)));
     }
 
     function turnOff() {
@@ -423,7 +428,7 @@ export async function createForYou(context) {
         },
         /** Demo-only test hook. */
         debug: demo ? () => ({
-            posts: list.posts.map((post) => post.id), current: feed.current()?.id || null, soundOn: sound.on,
+            posts: list.posts.map((post) => post.id), owners: list.posts.map((post) => post.owner?.user_id), current: feed.current()?.id || null, soundOn: sound.on,
             pending: outbox?.pending() || [], sent: demo.sentEvents(), requests: demo.requests(),
         }) : null,
         /** Demo-only: send what is queued now. */

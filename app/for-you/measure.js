@@ -118,6 +118,7 @@ export class WatchSession {
     /** On screen (again) and asked to play or show. */
     shown(now) {
         this.ended = false;
+        this.leftApp = false;
         if (this.signals.firstFrameMs === null) this.shownAt = now;
         this.mutedSeen = null;
         if (this.away) {

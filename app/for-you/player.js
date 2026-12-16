@@ -21,7 +21,7 @@ const IMAGE_WINDOW = 2;
 const SETTLE_IDLE_MS = 140;
 
 export function createPager({
-    root, onActive = () => {}, onSettled = () => {}, onVideoEvent = () => {}, pageOptions = () => ({}),
+    root, onActive = () => {}, onSettled = () => {}, onVideoEvent = () => {}, onFilled = () => {}, pageOptions = () => ({}),
     soundOn = () => false, isShown = () => true,
 }) {
     const pages = new Map();
@@ -73,15 +73,37 @@ export function createPager({
     }, { passive: true });
     if ("onscrollend" in root) root.addEventListener("scrollend", () => { clearTimeout(settleTimer); settle(); }, { passive: true });
 
+    // A page starts as an empty, snap-sized shell; its content is built only
+    // when it comes within two pages of the current one (fillNear), so a new
+    // feed page costs a few empty elements, not six posts' worth of markup.
     function pageFor(post) {
         let page = pages.get(post.id);
         if (page) return page;
-        const template = document.createElement("template");
-        template.innerHTML = postPageMarkup(post, pageOptions(post)).trim();
-        page = template.content.firstElementChild;
+        page = document.createElement("article");
+        page.className = "fy-page";
+        page.dataset.fyPage = post.id;
         pages.set(post.id, page);
         observer.observe(page);
         return page;
+    }
+
+    function fill(post, { force = false } = {}) {
+        const page = pages.get(post.id);
+        if (!page || (page.__filled && !force)) return page;
+        const template = document.createElement("template");
+        template.innerHTML = postPageMarkup(post, pageOptions(post)).trim();
+        const built = template.content.firstElementChild;
+        const video = videoFor(post.id);
+        for (const { name, value } of built.attributes) if (name !== "class") page.setAttribute(name, value);
+        page.replaceChildren(...built.childNodes);
+        if (video) page.querySelector("[data-fy-media]").append(video);
+        page.__filled = true;
+        onFilled(page, post);
+        return page;
+    }
+
+    function fillNear(index, before = 1, after = 2) {
+        for (let at = index - before; at <= index + after; at++) if (posts[at]) fill(posts[at]);
     }
 
     /** The list changed (new page, a removal): keep the live nodes, never rebuild. */
@@ -113,6 +135,7 @@ export function createPager({
             requestAnimationFrame(() => activate(index));
         }
         if (activeIndex < 0 && posts.length && candidate === null) activate(0);
+        fillNear(Math.max(0, activeIndex), 1, 2);
         loadImages();
         // Load the neighbours once the first frame has had its turn.
         clearTimeout(settleTimer);
@@ -135,6 +158,7 @@ export function createPager({
         activeIndex = index;
         candidate = index;
         const post = posts[index] || null;
+        fillNear(index, 0, 1);
         // Start the current video at once (it is usually loaded already);
         // everything else waits for the swipe to settle.
         for (const [video, postId] of assigned) {
@@ -149,6 +173,7 @@ export function createPager({
 
     function settle() {
         if (activeIndex < 0) return;
+        fillNear(activeIndex, 2, 2);
         const wanted = [activeIndex, activeIndex + 1, activeIndex - 1, activeIndex + 2]
             .filter((index) => posts[index] && isVideoPost(posts[index]))
             .slice(0, POOL_SIZE)
@@ -181,7 +206,7 @@ export function createPager({
     function attach(post, video) {
         if (!post || !video) return null;
         const source = pickVideo(post.media?.[0]);
-        const page = pages.get(post.id);
+        const page = fill(post);
         if (!source || !page) return null;
         assigned.set(video, post.id);
         video.dataset.postId = post.id;
@@ -298,18 +323,7 @@ export function createPager({
             if (wasActive && (wasPlaying || !keepTime)) playVideo(fresh);
         },
         replacePage(post) {
-            const page = pages.get(post.id);
-            if (!page) return;
-            const video = videoFor(post.id);
-            const template = document.createElement("template");
-            template.innerHTML = postPageMarkup(post, pageOptions(post)).trim();
-            const fresh = template.content.firstElementChild;
-            observer.unobserve(page);
-            if (video) fresh.querySelector("[data-fy-media]").append(video);
-            fresh.className = page.className;
-            page.replaceWith(fresh);
-            pages.set(post.id, fresh);
-            observer.observe(fresh);
+            if (pages.get(post.id)?.__filled) fill(post, { force: true });
             loadImages();
         },
         scrollToIndex,

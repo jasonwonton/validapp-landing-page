@@ -111,7 +111,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const watchOnly = selection()?.for_you_mode && selection().for_you_mode !== "profile";
         const header = `<div class="fy-profile-header">
             ${avatarMarkup(profile, { size: "profile" })}
-            <h2 class="fy-profile-handle">${esc(handle)}${profile.creator_badge ? `<span class="fy-creator-star" aria-label="Verified">★</span>` : ""}</h2>
+            <h2 class="fy-profile-handle"><span>${esc(handle)}</span>${profile.creator_badge ? `<span class="fy-creator-star" aria-label="Verified">★</span>` : ""}</h2>
             ${profile.is_mutual_follow ? `<span class="fy-pill-label">${COPY.mutuals}</span>` : ""}
             ${stats.length ? `<dl class="fy-profile-stats">${stats.map((stat) => `<div><dt>${esc(stat.label)}</dt><dd>${esc(stat.value)}</dd></div>`).join("")}</dl>` : ""}
             ${profile.bio ? `<p class="fy-profile-bio">${esc(profile.bio)}</p>` : ""}
@@ -231,7 +231,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             dialog.setAttribute("aria-label", COPY.profileOptions);
             dialog.innerHTML = `<div class="fy-sheet-body"><span class="fy-grabber" aria-hidden="true"></span>
                 <button class="fy-sheet-row is-destructive" type="button" data-fy-choice="block">${ICONS.hand}<span>${COPY.block}</span></button>
-                <button class="fy-sheet-cancel" type="button" data-fy-choice="">${COPY.cancel}</button></div>`;
+                <button class="secondary-button fy-sheet-cancel" type="button" data-fy-choice="">${COPY.cancel}</button></div>`;
             let result = null;
             dialog.addEventListener("click", (event) => {
                 const button = event.target.closest("[data-fy-choice]");
