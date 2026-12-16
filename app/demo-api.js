@@ -1365,6 +1365,23 @@ export class DemoAPI {
         return structuredClone(state.pollParticipation);
     }
 
+    async privacyPut(kind, key, lockCode, update) {
+        const state = this.privacyState();
+        this.recordSafetyCall(kind, update);
+        if (state[key].locked_by_parent) this.privacyRefusal(lockCode);
+        if (window.__demoSafetyFailure?.[kind]) this.privacyRefusal("server_error", 500, "Request failed");
+        Object.assign(state[key], update);
+        return structuredClone(state[key]);
+    }
+    async getFriendReach() { return structuredClone(this.privacyState().friendReach); }
+    async setFriendReach(_userId, schoolContactsOnly) { return this.privacyPut("setFriendReach", "friendReach", "friend_reach_locked_by_parent", { school_contacts_only: schoolContactsOnly }); }
+    async getMessageRequestSettings() { return structuredClone(this.privacyState().messageRequests); }
+    async setMessageRequestAudience(_userId, audience) { return this.privacyPut("setMessageRequestAudience", "messageRequests", "message_requests_locked_by_parent", { audience, from_anyone: audience === "everyone" }); }
+    async getContentAudience() { return structuredClone(this.privacyState().contentAudience); }
+    async setContentAudience(_userId, audience) { return this.privacyPut("setContentAudience", "contentAudience", "content_audience_locked_by_parent", { audience }); }
+    async getCommentAudience() { return structuredClone(this.privacyState().commentAudience); }
+    async setCommentAudience(_userId, audience) { return this.privacyPut("setCommentAudience", "commentAudience", "comment_audience_locked_by_parent", { audience }); }
+
     async answerQuestion() {
         if (this.privacyState().pollParticipation.in_polls === false) {
             throw Object.assign(new Error("Polls are off for your account"), { name: "APIError", status: 403, detail: "Polls are off for your account" });

@@ -1,11 +1,11 @@
 import { setMediaImageSource } from './media-url.js';
-export function openBlockedUsers({ api, userId }) {
+export function openBlockedUsers({ api, userId, backLabel = 'Back to profile' }) {
     const existing = document.querySelector('.blocked-users-dialog');
     if (existing) { existing.focus(); return; }
     const dialog = document.createElement('dialog');
     dialog.className = 'blocked-users-dialog';
     dialog.setAttribute('aria-label', 'Blocked Users');
-    dialog.innerHTML = `<header><button type="button" data-close aria-label="Back to profile">‹</button><h2>Blocked Users</h2></header><div class="blocked-users-list"></div><p role="status">Loading blocked users…</p><button type="button" class="secondary-button" data-retry hidden>Try again</button>`;
+    dialog.innerHTML = `<header><button type="button" data-close aria-label="${backLabel}">‹</button><h2>Blocked Users</h2></header><div class="blocked-users-list"></div><p role="status">Loading blocked users…</p><button type="button" class="secondary-button" data-retry hidden>Try again</button>`;
     document.body.append(dialog); dialog.showModal();
     const list = dialog.querySelector('.blocked-users-list'), status = dialog.querySelector('[role="status"]'), retry = dialog.querySelector('[data-retry]');
     const current = () => dialog.isConnected && api.user?.id === userId;

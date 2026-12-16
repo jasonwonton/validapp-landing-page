@@ -415,6 +415,31 @@ export class ValidAPI {
         return this.request(`/users/${userId}/poll-participation`, { method: "PUT", body: JSON.stringify({ in_polls: inPolls }) });
     }
 
+    // Privacy: Who can add me (school_contacts_only), message me, see my posts and stories, comment on my posts.
+    getFriendReach(userId) { return this.request(`/users/${userId}/friend-reach`); }
+
+    setFriendReach(userId, schoolContactsOnly) {
+        return this.request(`/users/${userId}/friend-reach`, { method: "PUT", body: JSON.stringify({ school_contacts_only: schoolContactsOnly }) });
+    }
+
+    getMessageRequestSettings(userId) { return this.request(`/users/${userId}/message-requests`); }
+
+    setMessageRequestAudience(userId, audience) {
+        return this.request(`/users/${userId}/message-requests`, { method: "PUT", body: JSON.stringify({ audience }) });
+    }
+
+    getContentAudience(userId) { return this.request(`/users/${userId}/content-audience`); }
+
+    setContentAudience(userId, audience) {
+        return this.request(`/users/${userId}/content-audience`, { method: "PUT", body: JSON.stringify({ audience }) });
+    }
+
+    getCommentAudience(userId) { return this.request(`/users/${userId}/comment-audience`); }
+
+    setCommentAudience(userId, audience) {
+        return this.request(`/users/${userId}/comment-audience`, { method: "PUT", body: JSON.stringify({ audience }) });
+    }
+
     acknowledgeCommentModerationNotice(userId, noticeId) {
         return this.request(`/users/${userId}/comment-moderation/notices/${noticeId}/acknowledge`, { method: "POST" });
     }

@@ -67,12 +67,12 @@ test("a comment pause says when it ends and offers one review", async ({ page })
 test("activity status a parent hid is off, can't change, and says who set it", async ({ page }) => {
     await signIn(page, "&parentlock=activity&presence=1");
     await page.getByRole("button", { name: "Profile", exact: true }).click();
-    await page.getByRole("button", { name: "Activity Status", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Activity status", exact: true });
-    const toggle = dialog.getByRole("switch", { name: "Show activity status" });
-    await expect(toggle).not.toBeChecked();
+    await page.locator("#privacyButton").click();
+    const dialog = page.getByRole("dialog", { name: "Privacy", exact: true });
+    const toggle = dialog.getByRole("switch", { name: /Show when I’m active/ });
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
     await expect(toggle).toBeDisabled();
-    await expect(dialog.getByRole("status")).toHaveText("Set by your parent.");
+    await expect(dialog.locator('[data-locked="activity"]')).toHaveText("Set by your parent.");
 });
 
 test("Ask Me's reply screen names a pause the way iOS does", async ({ page }) => {

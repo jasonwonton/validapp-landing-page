@@ -40,7 +40,6 @@ const APP_SHELL = [
     "./routes/profile.js",
     "./chat/styles.css",
     "./chat/presence.js",
-    "./chat/activity-settings.js",
     "./chat/index.js",
     "./chat/people.js",
     "./chat/actions.js",

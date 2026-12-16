@@ -29,7 +29,7 @@ test("settings follow iOS order: Appearance, one Settings card, Feedback, Sign o
     expect(at("feedbackButton")).toBeLessThan(at("profileSignOutButton"));
     const settings = page.locator("#privacySettings");
     await expect(settings.getByRole("heading", { name: "Settings" })).toBeVisible();
-    await expect(settings.locator(".settings-row strong")).toHaveText(["Notifications", "Activity Status", "Blocked Users"]);
+    await expect(settings.locator(".settings-row strong")).toHaveText(["Notifications", "Privacy"]);
     await expect(page.locator("#notificationStatusText")).toHaveText("All on");
     await expect(page.getByText("System settings")).toHaveCount(0);
     await expect(page.getByText("Privacy & Safety")).toHaveCount(0);

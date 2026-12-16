@@ -10,7 +10,7 @@ import { activateRoute, preloadRoute } from "./routes/route-loader.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "./runtime-style.js";
 import { configureMediaFallback, imageCandidates, installMediaImageFallback, mediaImageMarkup, setMediaImageSource } from "./media-url.js";
 import { choiceSheet, confirmSheet } from "./ui-dialogs.js";
-import { isPollsOffRefusal, pollsOff, recordPollParticipation } from "./safety/privacy-model.js";
+import { isPollsOffRefusal, pollsOff, privacyRowSubtitle, recordPollParticipation } from "./safety/privacy-model.js";
 import { showToast } from "./toast.js";
 import { userMessage } from "./user-message.js";
 import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, selectPlayChoices, summarizeContactSync } from "./play-choices.js";
@@ -1140,19 +1140,6 @@ async function showSignedIn() {
             const { createChatPresence, bindPresenceLifecycle } = await import('./chat/presence.js');
             chatPresence = createChatPresence({ api });
             presenceLifecycle = bindPresenceLifecycle(chatPresence);
-            const button = document.createElement('button');
-            button.id = 'activityStatusButton';
-            button.setAttribute('aria-label', 'Activity Status');
-            button.type = 'button';
-            button.className = 'settings-row';
-            button.innerHTML = `<span class="settings-icon" aria-hidden="true">${uiIcon('activity')}</span><span><strong>Activity Status</strong><small>Choose whether people see when you’re active</small></span><span aria-hidden="true">›</span>`;
-            button.addEventListener('click', async () => {
-                try {
-                    const { openActivitySettings } = await import('./chat/activity-settings.js');
-                    if (api.user?.id) await openActivitySettings({ api, userId: api.user.id, presence: chatPresence });
-                } catch (_) { showToast("Activity status couldn’t be loaded. Please try again."); }
-            });
-            $('#blockedUsersButton').before(button);
         }
         presenceLifecycle?.setUser(chatsEnabled ? api.user.id : null);
         // Incoming calls ring from any tab, not only after Chats has been opened.
@@ -1162,7 +1149,8 @@ async function showSignedIn() {
                 .then(({ startCallListener }) => startCallListener({ api, getUser: () => api.user, getConfig: () => state.config, showToast }))
                 .catch(() => null);
         }
-        $("#activityStatusButton")?.classList.toggle("hidden", !chatsEnabled);
+        // Privacy holds Activity status (with chats on) and Blocked, as on iOS.
+        $("#privacyStatusText").textContent = privacyRowSubtitle({ showsActivityStatus: chatsEnabled });
         $('.nav-item[data-panel="chats"]').classList.toggle("hidden", !chatsEnabled);
         mementoDay.setUser(api.user.id);
         renderCameraTab();
@@ -10420,11 +10408,23 @@ function bindEvents() {
     $("#profilePictureInput").addEventListener("change", changeProfilePicture);
     $("#addPasskeyButton").addEventListener("click", () => addBackupPasskey($("#addPasskeyButton")));
     $("#enrollPasskeyButton").addEventListener("click", () => addBackupPasskey($("#enrollPasskeyButton")));
-    $('#blockedUsersButton').addEventListener('click', async () => {
+    $("#privacyButton").addEventListener("click", async () => {
+        const userId = api.user?.id;
+        if (!userId) return;
         try {
-            const { openBlockedUsers } = await import('./blocked-users.js');
-            if (api.user?.id) openBlockedUsers({ api, userId: api.user.id });
-        } catch (_) { showToast('Blocked users could not be loaded. Please try again.'); }
+            const { openPrivacy } = await safety();
+            await openPrivacy({
+                api, userId,
+                showsActivityStatus: state.config?.enable_chats === true && state.config?.enable_web_chats === true,
+                presence: chatPresence,
+                openBlocked: async () => {
+                    try {
+                        const { openBlockedUsers } = await import("./blocked-users.js");
+                        if (api.user?.id === userId) openBlockedUsers({ api, userId, backLabel: "Back to Privacy" });
+                    } catch (_) { showToast("Blocked users could not be loaded. Please try again."); }
+                },
+            });
+        } catch (_) { showToast("Privacy couldn’t be loaded. Please try again."); }
     });
     $("#feedbackButton").addEventListener("click", () => openFeedbackDialog());
     $("#feedbackForm").addEventListener("submit", submitFeedback);

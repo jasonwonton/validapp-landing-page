@@ -16,11 +16,15 @@ export function noticeMarkup({ notice, copy, isRestriction, returnsLine, appeal,
            ${appeal === "failed" ? `<p class="moderation-notice-error" role="alert">${escapeHTML(copy.appealFailed)}</p>` : ""}`
         : "";
     return `<div class="moderation-notice-content${isRestriction ? " is-restriction" : ""}">
-        <span class="moderation-notice-icon">${isRestriction ? HAND : SHIELD}</span>
-        <h2 id="moderationNoticeTitle" tabindex="-1">${escapeHTML(notice.title)}</h2>
-        <p id="moderationNoticeMessage" class="moderation-notice-message">${escapeHTML(notice.message)}</p>
-        ${returnsLine ? `<p class="moderation-notice-returns">${escapeHTML(returnsLine)}</p>` : ""}
-        <button class="primary-button moderation-notice-acknowledge" type="button" data-notice-acknowledge${working ? " disabled" : ""}>${escapeHTML(copy.acknowledge)}</button>
-        ${appealRow}
+        <div class="moderation-notice-body">
+            <span class="moderation-notice-icon">${isRestriction ? HAND : SHIELD}</span>
+            <h2 id="moderationNoticeTitle" tabindex="-1">${escapeHTML(notice.title)}</h2>
+            <p id="moderationNoticeMessage" class="moderation-notice-message">${escapeHTML(notice.message)}</p>
+            ${returnsLine ? `<p class="moderation-notice-returns">${escapeHTML(returnsLine)}</p>` : ""}
+        </div>
+        <div class="moderation-notice-actions">
+            <button class="primary-button moderation-notice-acknowledge" type="button" data-notice-acknowledge${working ? " disabled" : ""}>${escapeHTML(copy.acknowledge)}</button>
+            ${appealRow}
+        </div>
     </div>`;
 }

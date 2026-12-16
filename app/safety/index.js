@@ -16,6 +16,7 @@ import { actionSheet } from "./action-sheet.js";
 export { ensureSafetyStylesheet };
 export { mountPollsOff } from "./polls-off.js";
 export { showModerationNotice } from "./notice.js";
+export { openPrivacy } from "./privacy.js";
 
 const message = (userMessage, fallback) => (error) => (userMessage ? userMessage(error, fallback) : error?.message || fallback);
 
