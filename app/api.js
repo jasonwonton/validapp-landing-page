@@ -4,6 +4,7 @@ import { reportAuthFailure } from './auth-reliability.js';
 import { authStage, authRejectionCode } from './auth-diagnostics.js';
 import { apiErrorMessage, validationMessage } from './user-message.js';
 import { CLIENT_INSTANCE_HEADER, clientInstanceHash, readyClientInstanceHash } from './installation-id.js';
+import { chatReportBody, reportQuery } from './safety/report-model.js';
 
 function apiBaseURL() {
     // Browser auth is first-party: production hosting must reverse-proxy this
@@ -400,6 +401,45 @@ export class ValidAPI {
         return this.request(`/users/${userId}/comment-moderation/notice`);
     }
 
+    /** A comment pause's one "Ask for a review" (409 not_paused / appeal_already_requested). */
+    appealCommentModeration(userId) {
+        return this.request(`/users/${userId}/comment-moderation/appeal`, { method: "POST", body: JSON.stringify({}) });
+    }
+
+    // Privacy: Appear in polls (GET answers {in_polls, available, locked_by_parent}).
+    getPollParticipation(userId) {
+        return this.request(`/users/${userId}/poll-participation`);
+    }
+
+    setPollParticipation(userId, inPolls) {
+        return this.request(`/users/${userId}/poll-participation`, { method: "PUT", body: JSON.stringify({ in_polls: inPolls }) });
+    }
+
+    // Privacy: Who can add me (school_contacts_only), message me, see my posts and stories, comment on my posts.
+    getFriendReach(userId) { return this.request(`/users/${userId}/friend-reach`); }
+
+    setFriendReach(userId, schoolContactsOnly) {
+        return this.request(`/users/${userId}/friend-reach`, { method: "PUT", body: JSON.stringify({ school_contacts_only: schoolContactsOnly }) });
+    }
+
+    getMessageRequestSettings(userId) { return this.request(`/users/${userId}/message-requests`); }
+
+    setMessageRequestAudience(userId, audience) {
+        return this.request(`/users/${userId}/message-requests`, { method: "PUT", body: JSON.stringify({ audience }) });
+    }
+
+    getContentAudience(userId) { return this.request(`/users/${userId}/content-audience`); }
+
+    setContentAudience(userId, audience) {
+        return this.request(`/users/${userId}/content-audience`, { method: "PUT", body: JSON.stringify({ audience }) });
+    }
+
+    getCommentAudience(userId) { return this.request(`/users/${userId}/comment-audience`); }
+
+    setCommentAudience(userId, audience) {
+        return this.request(`/users/${userId}/comment-audience`, { method: "PUT", body: JSON.stringify({ audience }) });
+    }
+
     acknowledgeCommentModerationNotice(userId, noticeId) {
         return this.request(`/users/${userId}/comment-moderation/notices/${noticeId}/acknowledge`, { method: "POST" });
     }
@@ -551,9 +591,12 @@ export class ValidAPI {
         return this.request(`/users/${userId}/question-submitter-reveals/${questionId}`, { method: 'POST' });
     }
 
-    reportQuestion(userId, questionId, reason = "inappropriate") {
-        const params = new URLSearchParams({ reason });
-        return this.request(`/users/${userId}/questions/${questionId}/report-question?${params}`, { method: "POST" });
+    // Report categories (safety/report-model.js): `{ reason, category }`;
+    // a bare string is the old reason-only call.
+    reportQuestion(userId, questionId, report = {}) {
+        const params = reportQuery(typeof report === "string" ? { reason: report } : report);
+        const query = params.toString();
+        return this.request(`/users/${userId}/questions/${questionId}/report-question${query ? `?${query}` : ""}`, { method: "POST" });
     }
 
     dismissFeedQuestion(userId, questionId) {
@@ -564,9 +607,18 @@ export class ValidAPI {
         return this.request(`/users/${userId}/questions/${questionId}/block-submitter`, { method: "POST" });
     }
 
-    reportUser(userId, reportedUserId, reason = "inappropriate") {
-        const params = new URLSearchParams({ reason });
-        return this.request(`/users/${userId}/reports/users/${reportedUserId}?${params}`, { method: "POST" });
+    // `{ reason, category, photoId }`: the server reports and blocks.
+    reportUser(userId, reportedUserId, report = {}) {
+        const params = reportQuery(typeof report === "string" ? { reason: report } : report);
+        const query = params.toString();
+        return this.request(`/users/${userId}/reports/users/${reportedUserId}${query ? `?${query}` : ""}`, { method: "POST" });
+    }
+
+    /** A report's optional photo (user and chat reports), uploaded first; resolves `{ photo_id }`. */
+    uploadReportPhoto(userId, blob) {
+        const form = new FormData();
+        form.append("photo", blob, "report.jpg");
+        return this.request(`/users/${userId}/report-photos`, { method: "POST", body: form, timeoutMs: 30000 });
     }
 
     blockUser(userId, blockedUserId) {
@@ -744,6 +796,16 @@ export class ValidAPI {
         });
     }
 
+    // A completed share (the share sheet resolved, or the link was copied).
+    // The server credits a signup to an invite only once its send is
+    // recorded; the same sendEventId makes a retry a no-op.
+    recordInviteSent(userId, inviteId, { sendEventId = crypto.randomUUID(), recipientCount = 1 } = {}) {
+        return this.request(`/users/${userId}/invites/${inviteId}/sent`, {
+            method: "POST",
+            body: JSON.stringify({ send_event_id: sendEventId, recipient_count: recipientCount, recipient_phone_numbers: [] }),
+        });
+    }
+
     updateBio(userId, bio) {
         return this.request(`/users/${userId}/bio`, {
             method: "PUT",
@@ -820,8 +882,10 @@ export class ValidAPI {
         });
     }
 
-    createGodModeCheckout(userId) {
-        return this.request(`/users/${userId}/stripe/checkout-session`, { method: "POST" });
+    createGodModeCheckout(userId, plan = null) {
+        // No plan (the server offers no choice): exactly the request older builds sent.
+        const options = plan ? { method: "POST", body: JSON.stringify({ plan }) } : { method: "POST" };
+        return this.request(`/users/${userId}/stripe/checkout-session`, options);
     }
 
     confirmGodModeCheckout(userId, sessionId) {
@@ -1345,10 +1409,10 @@ export class ValidAPI {
         return this.request(`/users/${userId}/calls/${callId}/leave`, { method: "POST", keepalive });
     }
 
-    reportChat(userId, chatId, reason) {
+    reportChat(userId, chatId, reason, { category, photoId } = {}) {
         return this.request(`/users/${userId}/chats/${chatId}/report`, {
             method: "POST",
-            body: JSON.stringify({ reason }),
+            body: JSON.stringify(chatReportBody({ reason, category, photoId })),
         });
     }
 

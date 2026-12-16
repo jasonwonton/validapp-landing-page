@@ -17,7 +17,7 @@ export function entryMarkup({ title, subtitle, expiry, share, imageURL }) {
         <span class="votes-entry-thumb" aria-hidden="true">${imageURL ? `<img src="${escapeHTML(imageURL)}" alt="" decoding="async" width="1080" height="1920">` : ""}</span>
         <span class="votes-entry-copy">
             <strong>${escapeHTML(title)}</strong>
-            <span>${escapeHTML(subtitle)}</span>
+            <span class="votes-entry-subtitle">${escapeHTML(subtitle)}</span>
             <small><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6.5"/><path d="M8 3.5V8H5"/></svg>${escapeHTML(expiry)}</small>
             <span class="votes-entry-share">${escapeHTML(share)}</span>
         </span>
@@ -50,12 +50,14 @@ function cardPage(state) {
         ? `<button class="votes-step ${state.sharedCard ? "primary" : ""}" type="button" data-votes-action="next">${escapeHTML(copy.seeWhoPickedYou)}</button>`
         : `<button class="votes-step ${state.sharedCard ? "primary" : ""}" type="button" data-votes-action="done">${escapeHTML(copy.done)}</button>`;
     return `<div class="votes-page votes-page-card">
-        <div class="votes-card-space"><figure class="votes-card-hero" aria-label="${escapeHTML(copy.cardTitle)}">
-            ${state.cardImageURL ? `<img src="${escapeHTML(state.cardImageURL)}" alt="" decoding="async" width="1080" height="1920">` : ""}
-        </figure></div>
-        ${shareTray(state, false)}
-        ${noteLine(state, "shares")}
-        ${next}
+        <div class="votes-card-group">
+            <figure class="votes-card-hero" aria-label="${escapeHTML(copy.cardTitle)}">
+                ${state.cardImageURL ? `<img src="${escapeHTML(state.cardImageURL)}" alt="" decoding="async" width="1080" height="1920">` : ""}
+            </figure>
+            ${shareTray(state, false)}
+            ${noteLine(state, "shares")}
+            ${next}
+        </div>
     </div>`;
 }
 

@@ -1,4 +1,5 @@
-import { confirmSheet, reasonSheet } from "../ui-dialogs.js";
+import { confirmSheet } from "../ui-dialogs.js";
+import { confirmBlock } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
 import { uiIcon } from "../ui-icons.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
@@ -7,14 +8,8 @@ const ROOT_PAGE_SIZE = 30;
 // PollCommentsView.swift CommentThreadCache: a reopened thread shows at once for 30 s.
 const THREAD_CACHE_TTL_MS = 30_000;
 const threadCache = new Map();
-// AnonymousAskReportReason titles; the API takes a free-text reason (<= 120 chars).
-const REPORT_REASONS = [
-    { value: "harassment", label: "Harassment or bullying" },
-    { value: "sexual_content", label: "Sexual content" },
-    { value: "threat", label: "Threat or violence" },
-    { value: "personal_information", label: "Personal information" },
-    { value: "spam", label: "Spam" },
-];
+// Report reasons: iOS CommentActionSheets (safety/index.js), loaded when Report is tapped.
+const safetyFlows = () => import("../safety/index.js");
 const REPLY_PAGE_SIZE = 50;
 const REACTOR_PAGE_SIZE = 50;
 const MAX_ROOTS = 100;
@@ -165,9 +160,10 @@ export function createCommentsView(context) {
 
     function restrictionText() {
         if (!restrictionActive()) return "";
+        // PollCommentsView: the composer's place says when commenting comes back.
         const expires = moderation.restriction?.expires_at;
-        if (!expires) return "Commenting is disabled for this account.";
-        return `Commenting is paused until ${new Date(expires).toLocaleString()}.`;
+        if (!expires) return "Commenting is currently restricted.";
+        return `Commenting available again ${new Date(expires).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}.`;
     }
 
     function commentById(commentId) {
@@ -221,16 +217,19 @@ export function createCommentsView(context) {
         }
         const busy = reactionBusy.has(String(comment.id));
         const selected = REACTION_BY_TYPE.get(comment.current_user_reaction);
-        const ownAction = comment.viewer_can_delete
+        // Your own comment: Delete. Someone else's: one button to iOS's menu (Report…, Delete comment where
+        // you may, Block {first}), so a comment on your poll can be reported and its author blocked too.
+        const own = String(comment.author_user_id || "") === String(getUser()?.id || "");
+        const ownAction = own
             ? `<button type="button" data-delete-comment="${escapeHTML(comment.id)}">Delete</button>`
-            : `<button type="button" data-report-comment="${escapeHTML(comment.id)}">Report</button>`;
+            : `<button type="button" class="comment-more" data-comment-actions="${escapeHTML(comment.id)}" aria-label="More actions for ${escapeHTML(displayName(comment))}’s comment" aria-haspopup="dialog">•••</button>`;
         return `<article class="comment-row ${reply ? "comment-reply" : ""} ${String(highlightedCommentId) === String(comment.id) ? "highlighted" : ""}" data-comment-id="${escapeHTML(comment.id)}">
             ${avatarMarkup(comment, "row-avatar comment-avatar")}
             <div class="comment-content">
                 <div class="comment-heading"><strong>${escapeHTML(displayName(comment))}</strong><time>${escapeHTML(relativeTime(comment.created_at))}</time></div>
                 <p>${escapeHTML(comment.body || "Comment unavailable")}</p>
                 <div class="comment-actions">
-                    <button type="button" data-reply-comment="${escapeHTML(comment.id)}">Reply</button>
+                    ${restrictionActive() ? "" : `<button type="button" data-reply-comment="${escapeHTML(comment.id)}">Reply</button>`}
                     <button class="${selected ? "selected" : ""}" type="button" data-toggle-comment-reactions="${escapeHTML(comment.id)}" ${busy ? "disabled" : ""}>${selected ? `${selected.emoji} ${escapeHTML(selected.label)}` : "React"}</button>
                     ${ownAction}
                     ${renderReactionSummary(comment)}
@@ -258,7 +257,7 @@ export function createCommentsView(context) {
         const container = $("#commentModerationNotice");
         const notice = moderation.notice;
         container.classList.toggle("hidden", !notice);
-        container.innerHTML = notice ? `<div><strong>${escapeHTML(notice.title || "Comment update")}</strong><p>${escapeHTML(notice.message || "Your comment access was updated.")}</p></div><button type="button" data-acknowledge-comment-notice>Got it</button>` : "";
+        container.innerHTML = notice ? `<div><strong>${escapeHTML(notice.title || "Comment update")}</strong><p>${escapeHTML(notice.message || "Your comment access was updated.")}</p></div><button type="button" data-acknowledge-comment-notice>I understand</button>` : "";
     }
 
     function render() {
@@ -275,6 +274,9 @@ export function createCommentsView(context) {
         replyContext.innerHTML = replyingTo ? `<span>Replying to <strong>${escapeHTML(displayName(replyingTo))}</strong></span><button type="button" data-cancel-comment-reply aria-label="Cancel reply">×</button>` : "";
         const restriction = restrictionText();
         $("#commentRestriction").textContent = restriction;
+        // Restricted: the composer is replaced by that line (no field, no Reply).
+        $("#commentComposer").classList.toggle("is-restricted", restrictionActive());
+        if (restrictionActive() && replyingTo) replyingTo = null;
         draft.disabled = restrictionActive();
         draft.placeholder = restrictionActive() ? "Commenting is paused" : replyingTo ? `Reply to ${displayName(replyingTo)}…` : "Add a comment…";
         updateComposer();
@@ -482,17 +484,9 @@ export function createCommentsView(context) {
         if (!comment) return;
         let reason = null;
         if (report) {
-            const choice = await reasonSheet({
-                title: "Report this comment?",
-                message: "The comment disappears immediately and is kept for moderation review.",
-                reasons: REPORT_REASONS,
-                allowOther: true,
-                otherLabel: "Another safety issue",
-                confirmLabel: "Report and hide",
-                destructive: true,
-            });
-            if (!choice) return;
-            reason = (choice.reason === "other" && choice.details ? `other: ${choice.details}` : choice.reason).slice(0, 120);
+            const { pickCommentReportReason } = await safetyFlows();
+            reason = await pickCommentReportReason({ replyCount: comment.parent_comment_id ? 0 : Number(comment.visible_reply_count || 0) });
+            if (!reason) return;
         } else if (!await confirmSheet({ title: "Delete this comment?", confirmLabel: "Delete", destructive: true })) return;
         const threadTarget = target;
         const snapshot = { roots: [...roots], replies: new Map(replies) };
@@ -503,14 +497,55 @@ export function createCommentsView(context) {
         try {
             await call(report ? "report" : "delete", commentId, ...(report ? [reason] : []));
             storeThread();
-            showToast(report ? "Comment reported" : "Comment deleted");
+            // CommentActionNotice.reported: "Thanks for reporting" / "You won't see this comment again. We'll review it."
+            showToast(report ? "Thanks for reporting. You won't see this comment again. We'll review it." : "Comment deleted");
         } catch (error) {
             if (target !== threadTarget) return;
             roots = snapshot.roots;
             replies = snapshot.replies;
             threadTarget.onCountChange?.(removed);
             render();
-            showToast(userMessage(error, `Could not ${report ? "report" : "delete"} comment.`));
+            showToast(report
+                ? `Couldn't send your report. ${error?.status === 429 ? "You've sent a lot of reports. Try again in a little while." : "It's back in the list. Check your connection and try again."}`
+                : userMessage(error, "Could not delete comment."));
+        }
+    }
+
+    // CommentActionSheets.menuRows for someone else's comment.
+    async function openCommentActions(commentId) {
+        const comment = commentById(commentId);
+        if (!comment) return;
+        const { actionSheet } = await safetyFlows();
+        const firstName = comment.first_name || displayName(comment);
+        const body = String(comment.body || "");
+        const choice = await actionSheet({
+            title: displayName(comment),
+            message: body ? `“${body.slice(0, 140)}”` : "",
+            actions: [
+                { value: "report", label: "Report…", icon: "flag" },
+                ...(comment.viewer_can_delete ? [{ value: "delete", label: "Delete comment", icon: "trash", destructive: true }] : []),
+                { value: "block", label: `Block ${firstName}`, icon: "block", destructive: true },
+            ],
+        });
+        if (choice === "report") return void hideComment(commentId, true);
+        if (choice === "delete") return void hideComment(commentId, false);
+        if (choice === "block") return void blockCommentAuthor(comment, firstName);
+    }
+
+    // Block {first}? (PersonSafetyCopy): their comments leave this thread at once.
+    async function blockCommentAuthor(comment, firstName) {
+        if (!comment.author_user_id || !await confirmBlock(firstName)) return;
+        try {
+            await api.blockUser(getUser().id, comment.author_user_id);
+            const authorId = String(comment.author_user_id);
+            for (const item of [...roots, ...[...replies.values()].flat()].filter((candidate) => String(candidate.author_user_id) === authorId)) {
+                if (commentById(item.id)) target?.onCountChange?.(-removeComment(item));
+            }
+            storeThread();
+            render();
+            showToast(`${firstName} is blocked`);
+        } catch (error) {
+            showToast(userMessage(error, "The user could not be blocked. Please try again."));
         }
     }
 
@@ -580,6 +615,8 @@ export function createCommentsView(context) {
         if (deleteButton) return void hideComment(deleteButton.dataset.deleteComment, false);
         const reportButton = event.target.closest("[data-report-comment]");
         if (reportButton) return void hideComment(reportButton.dataset.reportComment, true);
+        const moreButton = event.target.closest("[data-comment-actions]");
+        if (moreButton) return void openCommentActions(moreButton.dataset.commentActions);
         if (event.target.closest("[data-close-comment-reactors]")) return reactorsDialog.close();
     });
     // A modal screen keeps focus inside it; Escape closes the picker, then the screen.

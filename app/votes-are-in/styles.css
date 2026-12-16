@@ -1,25 +1,33 @@
+.votes-entry-slot { margin-top: 28px; }
+
+@media (max-width: 470px) {
+    .votes-entry-slot { margin-top: 20px; }
+}
+
 .votes-entry {
-    display: flex;
-    align-items: center;
-    gap: 16px;
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    align-items: start;
+    gap: 15px;
     width: 100%;
-    padding: 16px;
+    padding: 24px;
     text-align: left;
     color: var(--ink);
     background: rgba(var(--surface-rgb), .85);
-    border: 3px solid var(--ink);
-    border-radius: 18px;
+    border: var(--line);
+    border-radius: 24px;
     cursor: pointer;
 }
 
 .votes-entry-thumb {
-    flex: 0 0 64px;
+    width: 64px;
     aspect-ratio: 9 / 16;
+    transform: rotate(-4deg);
+    transform-origin: top right;
     overflow: hidden;
     background: var(--white);
-    border: 2px solid var(--ink);
+    border: 2px solid var(--outline);
     border-radius: 10px;
-    transform: rotate(-4deg);
 }
 
 .votes-entry-thumb img, .votes-card-hero img, .votes-voter-photo img {
@@ -30,13 +38,13 @@
 }
 
 .votes-entry-copy {
-    flex: 1;
-    min-width: 0;
     display: flex;
     flex-direction: column;
     color: var(--muted);
     font-size: 14px;
 }
+
+.votes-entry-copy strong, .votes-entry-subtitle { text-wrap: balance; }
 
 .votes-entry-copy strong {
     display: -webkit-box;
@@ -58,13 +66,13 @@
 
 .votes-entry-share {
     align-self: flex-end;
-    margin: 15px 3px 0 0;
+    margin: 10px 3px 3px 0;
     padding: 5px 18px;
-    color: #000;
+    color: var(--on-peach);
     background: var(--peach);
-    border: 2px solid #000;
+    border: 2px solid var(--outline);
     border-radius: 99px;
-    box-shadow: 3px 3px #000;
+    box-shadow: 3px 3px var(--outline);
     font-size: 16px;
 }
 
@@ -83,9 +91,10 @@
     height: 100%;
     margin-inline: auto;
     padding: calc(8px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
-        env(safe-area-inset-bottom) max(16px, env(safe-area-inset-left));
+        calc(16px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
     display: grid;
     grid-template-rows: 44px minmax(0, 1fr);
+    row-gap: 16px;
 }
 
 .votes-are-in-screen button {
@@ -118,30 +127,28 @@
 .votes-status p { margin: 0 0 14px; font-size: 20px; }
 .votes-status .votes-open { max-width: 220px; margin: 0; }
 
-.votes-page-card {
-    display: grid;
-    grid-template-rows: minmax(267px, 1fr) auto auto auto;
-    align-items: start;
-    padding: 6px 0 8px;
-}
+.votes-page-card { container-type: size; }
 
-.votes-card-space {
-    container-type: size;
-    align-self: stretch;
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
+.votes-card-group {
+    /* The tray, its tab clearance, the note and the step use 172px together. */
+    width: min(100%, max(230px, calc((100cqh - 172px) * 1080 / 1360)));
+    margin-block: auto;
+    container-type: inline-size;
 }
 
 .votes-card-hero {
-    width: clamp(150px, 56.25cqh, calc(100% - 12px));
-    aspect-ratio: 9 / 16;
+    position: relative;
+    aspect-ratio: 1080 / 1360;
     margin: 0;
     overflow: hidden;
-    border-radius: 13px;
+    border: 2px solid #000;
+    border-radius: 15px;
     background: #ccf7f4;
-    box-shadow: 0 0 0 2px #000, 3px 4px 0 2px #000;
+    box-shadow: 3px 4px #000;
 }
+
+/* Keep the Story's year tag and footer in view, with equal breathing room. */
+.votes-card-hero img { position: absolute; inset: 0; object-position: center 43%; }
 
 .votes-share-tray {
     position: relative;
@@ -154,7 +161,7 @@
     box-shadow: 3px 4px #000;
 }
 
-.votes-page-card .votes-share-tray { margin-top: 18px; }
+.votes-page-card .votes-share-tray { margin-top: 24px; }
 .votes-share-tab {
     position: absolute;
     left: 50%;
@@ -219,6 +226,20 @@
     overflow-wrap: anywhere;
 }
 
+.votes-page-card .votes-step {
+    width: 100%;
+    padding-inline: 4px;
+    gap: 5px;
+    font-size: clamp(16px, 6.25cqw, 20px);
+    white-space: nowrap;
+}
+
+.votes-page-card .votes-step.primary {
+    padding-inline: 16px;
+    font-size: clamp(16px, 6cqw, 20px);
+    letter-spacing: clamp(-.4px, calc(1cqw - 3px), 0px);
+}
+
 .votes-step[data-votes-action="next"]::after, .votes-chat::after {
     content: "";
     flex: 0 0 7px;
@@ -237,26 +258,29 @@
 }
 
 .votes-page-reveal {
+    --votes-envelope-width: min(338px, 100%, max(250px, 46dvh));
     margin-block: auto;
     width: 100%;
-    padding: 24px 0 calc(24px + env(safe-area-inset-bottom));
+    padding-inline: 3px;
 }
 
-.votes-page-reveal:has(.opened) {
-    align-self: start;
-    margin: 0;
-    padding-top: 40px;
+/* Reserve the opened controls' footprint so opening the letter keeps its place. */
+.votes-page-reveal:has(.sealed)::after {
+    content: "";
+    height: 121px;
 }
 
 .votes-envelope {
     position: relative;
-    width: min(338px, 100%);
-    height: 288px;
+    width: var(--votes-envelope-width);
+    aspect-ratio: 338 / 309;
+    container-type: inline-size;
 }
 
 .votes-envelope.sealed {
-    margin-top: 12px;
-    height: 276px;
+    /* The letter rises above the flap while the envelope base stays in place. */
+    margin-top: calc(var(--votes-envelope-width) * 33 / 338);
+    aspect-ratio: 338 / 276;
     overflow: hidden;
     border: 3px solid #000;
     border-radius: 21px;
@@ -264,11 +288,11 @@
     box-shadow: 5px 6px #000;
 }
 
-.votes-flap { display: block; width: 100%; height: 109px; }
+.votes-flap { display: block; width: 100%; height: 40%; }
 .votes-seal {
     position: absolute;
     left: 50%;
-    top: 56px;
+    top: 20%;
     transform: translateX(-50%) rotate(-8deg);
     display: grid;
     place-items: center;
@@ -282,10 +306,10 @@
 
 .votes-envelope.sealed strong {
     display: block;
-    max-width: 270px;
+    width: 80%;
     margin: 14px auto 0;
     font-weight: 400;
-    font-size: 43px;
+    font-size: min(12.5cqw, 43px);
     line-height: 1.05;
     letter-spacing: -1.2px;
 }
@@ -301,19 +325,19 @@
 
 .votes-envelope-layer {
     position: absolute;
-    inset: 0;
+    inset: auto 0 0;
     width: 100%;
-    height: 100%;
+    height: 93.2%;
     pointer-events: none;
 }
 
 .votes-letter {
     position: absolute;
-    inset: -21px 18px 28px;
+    inset: 0 5.3% 9%;
     display: flex;
     align-items: center;
     flex-direction: column;
-    padding: 19px 6px 0;
+    padding: 5.6% 6px 0;
     border: 3px solid #000;
     border-radius: 16px;
     background: #fff;
@@ -321,8 +345,8 @@
 }
 
 .votes-voter-photo {
-    width: 98px;
-    height: 98px;
+    width: 29cqw;
+    aspect-ratio: 1;
     transform: rotate(-6deg);
     overflow: hidden;
     background: #e4d7e8;
@@ -337,16 +361,17 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-weight: 400;
-    font-size: 40px;
+    font-size: min(12cqw, 40px);
     line-height: 1.1;
     letter-spacing: -1px;
 }
 
-.votes-name-medium { font-size: 32px; }
-.votes-name-long { font-size: 24px; }
-.votes-picked-line { color: #003f42; font-size: 18px; }
+.votes-name-medium { font-size: min(10cqw, 32px); }
+.votes-name-long { font-size: min(8cqw, 24px); }
+.votes-picked-line { color: #003f42; font-size: clamp(14px, 5.5cqw, 18px); }
 .votes-envelope.opened + .votes-share-tray { margin-top: 30px; }
 .votes-chat { width: 100%; }
+.votes-chat + .votes-done { margin-top: 4px; }
 .votes-done { min-width: 84px; min-height: 44px; font-size: 16px; }
 
 .votes-share-option[aria-busy] svg { opacity: .3; }

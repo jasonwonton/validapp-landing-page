@@ -631,10 +631,6 @@ h3 { font-size: 1.45rem; }
 .ask-safety-history-button { margin: 12px auto 0; color: var(--peach-pressed); font-family: var(--app-font); text-decoration: none; }
 .app-symbol { width: 20px; height: 20px; display: block; flex: 0 0 auto; }
 .icon-text-button { display: inline-flex !important; align-items: center; justify-content: center; gap: 7px; }
-.ask-report-reasons { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
-.ask-report-reasons legend { margin-bottom: 4px; font-weight: 800; }
-.ask-report-reasons label { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 10px 12px; border: 2px solid rgba(5,9,20,.18); border-radius: 12px; background: var(--white); cursor: pointer; }
-.ask-report-reasons input { width: 20px; height: 20px; accent-color: var(--ink); }
 .ask-safety-notice-dialog { width: min(480px, calc(var(--visual-viewport-width, 100%) - 28px)); }
 .ask-safety-notice-content, .ask-safety-history-content { display: grid; gap: 14px; padding: 24px; font-family: var(--app-font); }
 .ask-safety-notice-content { justify-items: center; text-align: center; }
@@ -921,6 +917,41 @@ h3 { font-size: 1.45rem; }
 .god-mode-earn-button small, .god-mode-checkout-button small { font-size: .875rem; }
 .god-mode-earn-button:active { background: rgba(var(--surface-rgb),.85); opacity: var(--button-pressed-opacity); }
 .god-mode-checkout-button:active { background: var(--peach-pressed); opacity: var(--button-pressed-opacity); }
+/* Yearly | Weekly (#54 v5): shown only when the server sells both on the web. */
+.god-mode-pitch-actions:has(.god-mode-plan-switch) .god-mode-earn-button { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 8px; border: 0; }
+.god-mode-pitch-actions:has(.god-mode-plan-switch) .god-mode-earn-button strong { font-size: 1rem; }
+.god-mode-pitch-actions:has(.god-mode-plan-switch) #godModeInviteProgress { color: var(--muted); }
+#godModeInviteProgress:empty { display: none; }
+.god-mode-plan-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: var(--button-radius-small); background: var(--white); }
+.god-mode-plan-switch button { min-height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: calc(var(--button-radius-small) - 4px); background: transparent; color: var(--ink); cursor: pointer; font-size: 1rem; font-weight: 700; transition: background-color .12s ease, opacity .12s ease; }
+.god-mode-plan-switch button.active { background: var(--peach); color: var(--on-peach); }
+.god-mode-plan-switch button:active { opacity: var(--button-pressed-opacity); }
+.god-mode-plan-save { padding: 1px 7px; border: 1.5px solid currentColor; border-radius: 999px; font-size: .72rem; font-weight: 700; }
+.god-mode-plan-switch + .god-mode-checkout-button { min-height: var(--button-height-large); }
+.god-mode-checkout-price { white-space: nowrap; }
+.god-mode-checkout-price b { font-size: 1.1rem; }
+/* An empty status line left a dead band between Maybe later and the links. */
+#godModeCheckoutStatus:empty { display: none; }
+/* Short screens: the benefit card gives up height first so Start God Mode
+   stays on screen without scrolling (iPhone SE 320x568 through 360x740). */
+@media (max-height: 800px) {
+    .god-mode-benefit-card { min-height: 0; gap: 10px; padding: 20px; }
+    .god-mode-benefit-image { height: 130px; }
+    .god-mode-reveal-preview { zoom: .72; }
+}
+@media (max-height: 640px) {
+    .god-mode-pitch-content { gap: 12px; }
+    .god-mode-pitch-hero { gap: 2px; }
+    .god-mode-pitch-hero h2 { font-size: 1.15rem; }
+    .god-mode-pitch-brand { font-size: 2.1rem; }
+    .god-mode-pitch-brand img { width: 40px; height: 40px; }
+    .god-mode-benefit-card { gap: 6px; padding: 14px 16px; border-radius: 26px; }
+    .god-mode-benefit-card h3 { font-size: 1.4rem; }
+    .god-mode-benefit-card p { font-size: .95rem; }
+    .god-mode-benefit-image { height: 80px; }
+    .god-mode-reveal-preview { zoom: .45; }
+    .god-mode-pitch-actions { gap: 8px; }
+}
 .god-mode-maybe-button { min-height: 40px; border: 0; background: transparent; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .god-mode-legal { display: flex; justify-content: center; gap: 14px; margin: 0; font-size: 14px; }
 .god-mode-legal a { color: inherit; }
@@ -2303,7 +2334,13 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .blocked-users-dialog [data-close] { width: 44px; height: 44px; border: 0; background: transparent; color: var(--ink); font-size: 32px; }
 .blocked-users-list { display: grid; gap: 12px; }
 .blocked-user-row { display: flex; align-items: center; gap: 12px; padding: 14px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); }
-.blocked-user-row strong { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.blocked-user-text { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.blocked-user-text strong { overflow-wrap: anywhere; }
+.blocked-user-text small { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.blocked-users-empty { display: grid; gap: 6px; padding: 32px; text-align: center; }
+.blocked-users-empty[hidden] { display: none; }
+.blocked-users-empty strong { font-size: 20px; font-weight: 400; }
+.blocked-users-empty p { margin: 0; color: var(--muted); }
 .blocked-user-row button { flex: 0 0 auto; width: auto; }
 .blocked-user-avatar { display: grid; place-items: center; flex: 0 0 46px; width: 46px; height: 46px; overflow: hidden; border: 2px solid var(--outline); border-radius: 50%; background: var(--aqua); }
 .blocked-user-avatar img { width: 100%; height: 100%; object-fit: cover; }
