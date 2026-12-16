@@ -1107,7 +1107,7 @@ function godModePlanSwitchHTML(plans) {
     const savings = godModeYearlySavingsPercent(plans);
     const price = yearly ? plans.yearly.price_cents : plans.weekly.price_cents;
     const period = yearly ? "year" : "week";
-    const perWeek = yearly ? `<small>${formatCents(Math.round(plans.yearly.price_cents / 52))} per week</small>` : "";
+    const perWeek = yearly ? `<small>${formatCents(Math.round(plans.yearly.price_cents / 52))}/week</small>` : "";
     return `<div class="god-mode-plan-switch" role="radiogroup" aria-label="God Mode plan">
             <button type="button" role="radio" aria-checked="${yearly}" class="${yearly ? "active" : ""}" data-god-mode-plan="yearly">Yearly${savings >= 5 ? `<span class="god-mode-plan-save">Save ${savings}%</span>` : ""}</button>
             <button type="button" role="radio" aria-checked="${!yearly}" class="${yearly ? "" : "active"}" data-god-mode-plan="weekly">Weekly</button>
