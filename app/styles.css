@@ -1358,6 +1358,7 @@ body.play-active .play-actions { margin: 0; }
 .question-history-card.notification-target { position: relative; }
 /* The target ring is a pseudo-element faded by opacity (compositor only), not
    an animated box-shadow; it sits on the border box and inherits its corners. */
+.profile-stat-card.profile-notification-target::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; box-shadow: 0 0 0 5px var(--peach); pointer-events: none; animation: question-target 1.4s ease both; }
 .purchases-section.profile-notification-target::after { content: ""; position: absolute; inset: -3px; border-radius: inherit; box-shadow: 0 0 0 5px var(--peach); pointer-events: none; animation: question-target 1.4s ease both; }
 .question-history-card.notification-target::after { content: ""; position: absolute; inset: -3px; border-radius: inherit; box-shadow: 0 0 0 5px var(--peach); pointer-events: none; animation: question-target 1.4s ease both; }
 .question-history-card > header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
