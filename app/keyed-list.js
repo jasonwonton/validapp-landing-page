@@ -31,7 +31,9 @@ export function reconcileKeyedElements(container, entries, {
         ordered.push(element);
     }
 
-    // A repeated key keeps its last position, as one element can sit only once.
+    // Keys should be unique. A repeated key with the same markup reuses one row,
+    // which keeps its last position; with different markup each entry builds
+    // its own row (tests/keyed-list.spec.js pins both).
     const position = new Map();
     ordered.forEach((element, index) => position.set(element, index));
     const elements = ordered.filter((element, index) => position.get(element) === index);
@@ -42,8 +44,17 @@ export function reconcileKeyedElements(container, entries, {
 
     // Unchanged live nodes stay attached (focus, playing audio and scroll
     // anchors): the longest run already in the new relative order is never
-    // touched, and only the remaining rows are inserted or moved.
-    const stay = stationaryElements([...container.children], position);
+    // touched, and only the remaining rows are inserted or moved. A row holding
+    // focus or playing media stays put even when that costs more moves
+    // (detaching it would blur the control or pause the media).
+    const children = [...container.children];
+    let stay = stationaryElements(children, position);
+    if (stay.size < children.length) {
+        const pinned = pinnedRows(container);
+        if ([...pinned].some((element) => position.has(element) && !stay.has(element))) {
+            stay = stationaryElements(children, position, pinned);
+        }
+    }
     let anchor = null;
     for (let index = elements.length - 1; index >= 0; index--) {
         const element = elements[index];
@@ -52,25 +63,62 @@ export function reconcileKeyedElements(container, entries, {
     }
 }
 
-// The longest increasing subsequence of the current children's new positions:
-// the largest set of rows that can stay where they are.
-function stationaryElements(children, position) {
-    const tails = [];
+// The children that hold focus or a playing <audio>/<video>.
+function pinnedRows(container) {
+    const rowOf = (node) => {
+        while (node && node.parentElement !== container) node = node.parentElement;
+        return node;
+    };
+    const pinned = new Set();
+    const active = document.activeElement;
+    if (active && active !== container && container.contains(active)) pinned.add(rowOf(active));
+    for (const media of container.querySelectorAll("audio, video")) {
+        if (!media.paused && !media.ended) pinned.add(rowOf(media));
+    }
+    pinned.delete(null);
+    return pinned;
+}
+
+// The largest set of current children that can stay where they are: the
+// longest increasing subsequence of their new positions. With `pinned` rows,
+// the heaviest such subsequence instead, where a pinned row outweighs all the
+// others together, so it stays whenever it can (O(n^2), only on that path).
+function stationaryElements(children, position, pinned = null) {
     const previous = new Array(children.length);
-    for (let index = 0; index < children.length; index++) {
-        const value = position.get(children[index]);
-        let low = 0;
-        let high = tails.length;
-        while (low < high) {
-            const middle = (low + high) >> 1;
-            if (position.get(children[tails[middle]]) < value) low = middle + 1;
-            else high = middle;
+    let last = -1;
+    if (pinned) {
+        const weight = (element) => (pinned.has(element) ? children.length + 1 : 1);
+        const best = new Array(children.length);
+        for (let index = 0; index < children.length; index++) {
+            const value = position.get(children[index]);
+            best[index] = weight(children[index]);
+            previous[index] = -1;
+            for (let before = 0; before < index; before++) {
+                if (position.get(children[before]) < value && best[before] + weight(children[index]) > best[index]) {
+                    best[index] = best[before] + weight(children[index]);
+                    previous[index] = before;
+                }
+            }
+            if (last < 0 || best[index] > best[last]) last = index;
         }
-        previous[index] = low > 0 ? tails[low - 1] : -1;
-        tails[low] = index;
+    } else {
+        const tails = [];
+        for (let index = 0; index < children.length; index++) {
+            const value = position.get(children[index]);
+            let low = 0;
+            let high = tails.length;
+            while (low < high) {
+                const middle = (low + high) >> 1;
+                if (position.get(children[tails[middle]]) < value) low = middle + 1;
+                else high = middle;
+            }
+            previous[index] = low > 0 ? tails[low - 1] : -1;
+            tails[low] = index;
+        }
+        last = tails.length ? tails.at(-1) : -1;
     }
     const stay = new Set();
-    for (let index = tails.length ? tails.at(-1) : -1; index >= 0; index = previous[index]) stay.add(children[index]);
+    for (let index = last; index >= 0; index = previous[index]) stay.add(children[index]);
     return stay;
 }
 

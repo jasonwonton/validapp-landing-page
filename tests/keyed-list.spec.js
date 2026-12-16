@@ -91,3 +91,67 @@ test('a reorder moves only the rows out of order and removes non-list children',
     // Non-list children leave; a repeated key keeps its last position.
     expect(cleaned).toEqual(['x', 'y']);
 });
+
+test('a row holding focus or playing media stays put even when moving it would be cheaper', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { reconcileKeyedElements } = await import('/app/keyed-list.js');
+        const entry = (key) => ({ key, html: `<div><button>${key}</button><video></video></div>` });
+        const run = (pin) => {
+            const root = document.createElement('div');
+            document.body.append(root);
+            reconcileKeyedElements(root, ['a', 'b', 'c', 'd'].map(entry));
+            const a = root.firstElementChild;
+            let blurs = 0;
+            if (pin === 'focus') { a.querySelector('button').focus(); a.querySelector('button').addEventListener('blur', () => blurs++); }
+            if (pin === 'media') Object.defineProperty(a.querySelector('video'), 'paused', { get: () => false });
+            const detached = [];
+            new MutationObserver((records) => records.forEach((record) => detached.push(...[...record.removedNodes].map((node) => node.dataset.listKey))))
+                .observe(root, { childList: true });
+            reconcileKeyedElements(root, ['b', 'c', 'd', 'a'].map(entry));
+            return new Promise((resolve) => queueMicrotask(() => {
+                const out = { keys: [...root.children].map((node) => node.dataset.listKey), detached: detached.sort(), same: root.lastElementChild === a, blurs, focused: pin !== 'focus' || document.activeElement === a.querySelector('button') };
+                root.remove();
+                resolve(out);
+            }));
+        };
+        return { none: await run(null), focus: await run('focus'), media: await run('media') };
+    });
+    // Without a pinned row the cheapest change moves only `a`.
+    expect(result.none).toMatchObject({ keys: ['b', 'c', 'd', 'a'], detached: ['a'], same: true });
+    // With focus or playing media in `a`, `a` stays attached and its neighbours move.
+    expect(result.focus).toMatchObject({ keys: ['b', 'c', 'd', 'a'], detached: ['b', 'c', 'd'], same: true, blurs: 0, focused: true });
+    expect(result.media).toMatchObject({ keys: ['b', 'c', 'd', 'a'], detached: ['b', 'c', 'd'], same: true });
+});
+
+test('a re-rendered row keeps its already-loaded image (preserveMedia)', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { reconcileKeyedElements } = await import('/app/keyed-list.js');
+        const row = (text, src) => ({ key: 'r', html: `<p>${text}<img class="${text}" data-media-key="photo-1" src="${src}" alt=""></p>` });
+        const root = document.createElement('div');
+        document.body.append(root);
+        reconcileKeyedElements(root, [row('first', '/assets/AppIconV2.png')], { preserveMedia: 'img[data-media-key]' });
+        const image = root.querySelector('img');
+        await image.decode();
+        // New markup (new text and a re-signed URL): the row is rebuilt, the bitmap is kept.
+        reconcileKeyedElements(root, [row('second', '/assets/AppIconV2.png?signed=2')], { preserveMedia: 'img[data-media-key]' });
+        const now = root.querySelector('img');
+        const out = { rebuilt: root.firstElementChild.textContent === 'second', sameImage: now === image, className: now.className, src: new URL(now.src).search };
+        root.remove();
+        return out;
+    });
+    expect(result).toEqual({ rebuilt: true, sameImage: true, className: 'second', src: '' });
+});
+
+// Keys are meant to be unique. Pinned as it behaves today (and did before the
+// rewrite): a repeated key with the same markup reuses one row, which keeps its
+// last position; with different markup each entry builds its own row.
+test('repeated keys with different markup each render a row (current behaviour)', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { reconcileKeyedElements } = await import('/app/keyed-list.js');
+        const root = document.createElement('div');
+        reconcileKeyedElements(root, [{ key: 'x', html: '<p>old</p>' }]);
+        reconcileKeyedElements(root, [{ key: 'x', html: '<p>one</p>' }, { key: 'y', html: '<p>y</p>' }, { key: 'x', html: '<p>two</p>' }]);
+        return [...root.children].map((node) => `${node.dataset.listKey}:${node.textContent}`);
+    });
+    expect(result).toEqual(['x:one', 'y:y', 'x:two']);
+});
