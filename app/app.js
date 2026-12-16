@@ -2153,8 +2153,9 @@ function godModeInviteProgressLabel() {
     return `${invites.progress}/${invites.goal}`;
 }
 
-// The Earn button's note: the Creator program line when it is on and the
-// paywall has no plan switch (iOS keeps it there), else the invite count.
+// The Earn button (GodModePitchView.actions): with the plan switch, the
+// one-line "Invite friends to earn God Mode" and the count; without it, iOS
+// keeps "Earn God Mode" over the Creator program line when that is on.
 function godModeEarnNote() {
     if (state.config?.enable_god_mode_ugc_program === true && !godModeWebPlans()) return "Invite friends or join our Creator program";
     return godModeInviteProgressLabel();
@@ -2227,7 +2228,7 @@ function godModeCheckoutLabelHTML() {
 function godModePitchActionsHTML() {
     const plans = godModeWebPlans();
     return `
-            <button class="god-mode-earn-button" type="button" data-earn-god-mode><strong>Invite friends to earn God Mode</strong><small id="godModeInviteProgress">${escapeHTML(godModeEarnNote())}</small></button>
+            <button class="god-mode-earn-button" type="button" data-earn-god-mode><strong>${plans ? "Invite friends to earn God Mode" : "Earn God Mode"}</strong><small id="godModeInviteProgress">${escapeHTML(godModeEarnNote())}</small></button>
             ${plans ? godModePlanSwitchHTML(plans) : ""}
             <button class="god-mode-checkout-button" type="button" data-start-god-mode><span>${godModeCheckoutLabelHTML()}</span></button>
             <button class="god-mode-maybe-button" type="button" data-close-dialog>Maybe later</button>
@@ -2240,7 +2241,7 @@ function godModePitchActionsHTML() {
 // keeps its weekly line).
 function godModeTermsText() {
     const period = godModeWebPlans() && state.godModePlan === "yearly" ? "year" : "week";
-    return `Payment is charged by Stripe at checkout and renews every ${period} until you cancel. Cancel anytime from Edit information; God Mode stays on until the end of the paid ${period}.`;
+    return `Payment is charged by Stripe at checkout and renews every ${period} until you cancel. Cancel anytime from Profile › Profile information; God Mode stays on until the end of the paid ${period}.`;
 }
 
 function renderGodModePitchActions() {
@@ -2257,7 +2258,7 @@ function selectGodModePlan(plan) {
     if (!godModeWebPlans() || (plan !== "yearly" && plan !== "weekly") || plan === state.godModePlan) return;
     state.godModePlan = plan;
     renderGodModePitchActions();
-    $(`[data-god-mode-plan="${plan}"]`)?.focus();
+    $(`[data-god-mode-plan="${plan}"]`)?.focus({ preventScroll: true });
 }
 
 function renderGodModePitch() {

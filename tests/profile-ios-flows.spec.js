@@ -195,8 +195,8 @@ test("God Mode card, Earn chooser and paywall terms match iOS", async ({ page })
     await expect(pitch).toContainText("Reveal 2 voters or anonymous question authors every week.");
     await expect(pitch).toContainText("Payment is charged by Stripe at checkout and renews every week until you cancel.");
     await expect(pitch).not.toContainText("qualifying");
-    await expect(pitch.getByRole("button", { name: /Invite friends to earn God Mode/ })).toContainText("Invite friends or join our Creator program");
-    await pitch.getByRole("button", { name: /Invite friends to earn God Mode/ }).click();
+    await expect(pitch.getByRole("button", { name: /Earn God Mode/ })).toContainText("Invite friends or join our Creator program");
+    await pitch.getByRole("button", { name: /Earn God Mode/ }).click();
     const earn = page.getByRole("dialog", { name: "Earn God Mode" });
     await expect(earn.getByRole("button", { name: /Invite 5 friends/ })).toContainText("1/5");
     await expect(earn).not.toContainText("qualifying");
