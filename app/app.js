@@ -1638,6 +1638,27 @@ function renderProfileInviteCard() {
     </article>`;
 }
 
+// The server attributes a signup to an invite only after the app reports the
+// share as done (POST /users/{id}/invites/{invite_id}/sent sets sent_at), as
+// iOS InviteAttributionStore.recordCompletedShare does. Report it when the
+// share sheet resolves or the link is copied; a cancelled share and an sms:
+// hand-off (the page cannot tell whether Messages sent it) report nothing.
+// One send event id, so a retry never counts twice; a failure stays silent.
+async function reportInviteSent(invite) {
+    if (!invite?.id || !api.user?.id || typeof api.recordInviteSent !== "function") return;
+    const sendEventId = crypto.randomUUID();
+    for (const waitMs of [0, 2000, 8000]) {
+        if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
+        try {
+            await api.recordInviteSent(api.user.id, invite.id, { sendEventId });
+            return;
+        } catch (error) {
+            const status = Number(error?.status);
+            if (status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429) return;
+        }
+    }
+}
+
 async function shareProfileInvite(button, channel) {
     setButtonLoading(button, true, "Opening…");
     const status = $("#profileInviteStatus");
@@ -1646,9 +1667,12 @@ async function shareProfileInvite(button, channel) {
         const invite = await api.createInvite(api.user.id, channel);
         const copy = `Join me on Valid — it’s more fun with classmates. ${invite.share_url}`;
         if (channel === "imessage" && /iPhone|iPad|iPod/i.test(navigator.userAgent)) location.href = `sms:&body=${encodeURIComponent(copy)}`;
-        else if (navigator.share) await navigator.share({ title: "Join me on Valid", text: "Join me on Valid — it’s more fun with classmates.", url: invite.share_url });
-        else {
+        else if (navigator.share) {
+            await navigator.share({ title: "Join me on Valid", text: "Join me on Valid — it’s more fun with classmates.", url: invite.share_url });
+            void reportInviteSent(invite);
+        } else {
             await navigator.clipboard.writeText(invite.share_url);
+            void reportInviteSent(invite);
             status.textContent = "Invite link copied.";
         }
     } catch (error) {
@@ -2284,8 +2308,10 @@ async function shareGodModeInvite(button, channel) {
             location.href = `sms:&body=${encodeURIComponent(`${shareText} ${invite.share_url}`)}`;
         } else if (navigator.share) {
             await navigator.share({ title: "Join me on Valid", text: shareText, url: invite.share_url });
+            void reportInviteSent(invite);
         } else {
             await navigator.clipboard.writeText(invite.share_url);
+            void reportInviteSent(invite);
             status.textContent = channel === "snapchat" ? "Invite copied — paste it into Snapchat." : "Invite link copied.";
         }
     } catch (error) {
@@ -4469,8 +4495,10 @@ async function inviteFromOnboarding(button) {
             location.href = `sms:${recipient}${isAppleTouchDevice() ? "&" : "?"}body=${encodeURIComponent(link)}`;
         } else if (navigator.share) {
             await navigator.share({ title: "Join me on Valid", url: link });
+            void reportInviteSent(invite);
         } else {
             await navigator.clipboard.writeText(link);
+            void reportInviteSent(invite);
             showToast("Invite link copied");
         }
         if (phone) {
@@ -4491,9 +4519,12 @@ async function shareOnboardingInvite(button) {
     setButtonLoading(button, true, "Making your invite...");
     try {
         const invite = await api.createInvite(api.user.id, "other");
-        if (navigator.share) await navigator.share({ title: "Join me on Valid", text: "Join my school on Valid so we can play", url: invite.share_url });
-        else {
+        if (navigator.share) {
+            await navigator.share({ title: "Join me on Valid", text: "Join my school on Valid so we can play", url: invite.share_url });
+            void reportInviteSent(invite);
+        } else {
             await navigator.clipboard.writeText(invite.share_url);
+            void reportInviteSent(invite);
             showToast("Invite link copied");
         }
     } catch (error) {
@@ -6168,9 +6199,11 @@ async function sharePlayInvite({ channel = "web", surface = "play_lock", button 
         const invite = await api.createInvite(api.user.id, channel, { surface });
         if (navigator.share) {
             await navigator.share({ title: "Join me on Valid", text: "Join Valid and unlock my next polls", url: invite.share_url });
+            void reportInviteSent(invite);
             return true;
         }
         await navigator.clipboard.writeText(invite.share_url);
+        void reportInviteSent(invite);
         if (channel === "snapchat" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
             showToast("Invite link copied. Paste it in Snapchat.");
             setTimeout(() => { location.href = "snapchat://"; }, 220);
@@ -8486,9 +8519,12 @@ async function shareClassmateInvite() {
     setButtonLoading(button, true, "Making your invite...");
     try {
         const invite = await api.createInvite(api.user.id, "web");
-        if (navigator.share) await navigator.share({ title: "Join me on Valid", text: "Join my school on Valid so we can play", url: invite.share_url });
-        else {
+        if (navigator.share) {
+            await navigator.share({ title: "Join me on Valid", text: "Join my school on Valid so we can play", url: invite.share_url });
+            void reportInviteSent(invite);
+        } else {
             await navigator.clipboard.writeText(invite.share_url);
+            void reportInviteSent(invite);
             showToast("Invite link copied");
         }
     } catch (error) {
