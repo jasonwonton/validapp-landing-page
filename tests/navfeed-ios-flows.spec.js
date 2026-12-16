@@ -175,8 +175,9 @@ test.describe("poll detail", () => {
         await expect(pitch).toBeVisible();
         await expect(pitch.locator(".god-mode-pitch-grabber")).toBeVisible();
         await expect(pitch.getByRole("button", { name: "Close God Mode" })).toHaveCount(0);
-        await expect(pitch).toContainText("Reveal voters or anonymous school-question authors up to 2 times every week.");
-        await expect(pitch).toContainText("renews every week until you cancel");
+        await expect(pitch).toContainText("Reveal 2 voters or anonymous question authors every week.");
+        // Yearly is offered first (#56); its terms name the yearly renewal.
+        await expect(pitch).toContainText("renews every year until you cancel");
         await pitch.getByRole("button", { name: "Maybe later" }).click();
         await expect(pitch).toBeHidden();
     });

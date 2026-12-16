@@ -24,8 +24,8 @@ for (const [device, userAgent] of [
         }, userAgent);
         await page.goto("/");
         await expect(page.getByRole("heading", { name: "Connect with classmates", level: 1 })).toBeVisible();
-        await expect(page.locator(".vs-intro")).toContainText("Answer positive polls, give classmates compliments,");
-        await expect(page.locator(".vs-intro")).toContainText("and connect through chats and Stories.");
+        await expect(page.locator(".vs-intro")).toContainText("Give classmates compliments and make memories");
+        await expect(page.locator(".vs-intro")).toContainText("through Mementos and chats.");
         await expect(page.getByText("Every poll is reviewed by a human moderator before it is published.", { exact: true })).toBeVisible();
         await expect(page.locator(".vs-actions .vs-button")).toHaveCount(2);
         const apple = page.getByRole("link", { name: "Download on the App Store" });
