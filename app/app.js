@@ -3003,6 +3003,24 @@ function renderClassmateProfile() {
     }
 }
 
+// UserProfileModel.loadBudgetSeconds: another person's profile answers a
+// retryable 503 (Retry-After) while their vote counts can't be read in time.
+// Read it again quietly inside the same 8 s budget before saying it failed.
+const PROFILE_BUSY_RETRY_DELAYS_MS = [1000, 2000, 4000];
+
+async function getProfileRetryingBusy(userId, isCurrent) {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await api.getProfile(userId);
+        } catch (error) {
+            const delay = PROFILE_BUSY_RETRY_DELAYS_MS[attempt];
+            if (error?.status !== 503 || delay === undefined || !isCurrent()) throw error;
+            await new Promise((resolve) => setTimeout(resolve, delay));
+            if (!isCurrent()) throw error;
+        }
+    }
+}
+
 async function openClassmateProfile(userId) {
     const preview = [...(state.classmateDirectory || []), ...(state.classmates || [])]
         .find((classmate) => String(classmate.user_id) === String(userId));
@@ -3018,7 +3036,7 @@ async function openClassmateProfile(userId) {
     $("#classmateProfileStatus").textContent = "Loading profile...";
     openDetailScreen($("#classmateProfileDialog"));
     const requests = await Promise.allSettled([
-        api.getProfile(userId),
+        getProfileRetryingBusy(userId, () => generation === state.classmateProfileGeneration),
         api.getTopQuestions(userId, "weekly", 10),
         api.getTopQuestions(userId, "all_time", 3),
         api.getProfileAskTarget(userId),

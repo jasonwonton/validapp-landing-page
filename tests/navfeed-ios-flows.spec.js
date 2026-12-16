@@ -197,3 +197,26 @@ test.describe("on iPhone", () => {
         }).toBe(true);
     });
 });
+
+test("another person's profile reads again while the server is busy (retryable 503)", async ({ page }) => {
+    await signIn(page, "&nominations=1");
+    await page.evaluate(async () => {
+        window.__profileBusyReads = 0;
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+        const getProfile = DemoAPI.prototype.getProfile;
+        DemoAPI.prototype.getProfile = async function (userId) {
+            if (userId !== this.user?.id && window.__profileBusyReads < 2) {
+                window.__profileBusyReads++;
+                throw new APIError("Profile statistics are temporarily unavailable", 503, null, 1);
+            }
+            return getProfile.call(this, userId);
+        };
+    });
+    await page.getByRole("button", { name: "School", exact: true }).click();
+    await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
+    const dialog = page.locator("#classmateProfileDialog");
+    await expect(dialog).toBeVisible();
+    await expect(page.locator("#classmateProfileStatus")).toHaveText("", { timeout: 10_000 });
+    expect(await page.evaluate(() => window.__profileBusyReads)).toBe(2);
+});
