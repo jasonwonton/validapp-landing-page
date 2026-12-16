@@ -775,6 +775,9 @@ export function createStoryViewer({
         const item = currentItem();
         if (!item || currentAuthor()?.is_owner) return;
         // A recording goes whole, as iOS (StoryViewerModel.perform(.report)): every segment of its clip group.
+        // A retry after a partial failure may send a segment again: harmless, the server keeps one report
+        // per Story and reporter (six7 repositories/postgres/stories.py report_story: ON CONFLICT
+        // (story_id, reporter_user_id) DO UPDATE SET reason), so a repeat changes nothing.
         const group = item.clip_group_id;
         const ids = group && Number(item.clip_count) > 1
             ? (currentAuthor()?.items || []).filter((candidate) => candidate.clip_group_id === group).map((candidate) => candidate.id)

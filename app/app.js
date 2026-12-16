@@ -636,6 +636,8 @@ function writeAppCache(name, data) {
 }
 
 function clearCachedAppState(userId = api.user?.id) {
+    // Sign out and Use another account reload instead of running showSignedOut: forget polls-off here too.
+    forgetPollParticipation();
     if (!userId) return;
     for (const name of ["profile", "feed-personal", "classmates", "contact-classmates"]) {
         try { localStorage.removeItem(`valid:pwa:v1:${userId}:${name}`); }
@@ -1062,7 +1064,7 @@ function showSignedOut(message = "") {
     void presenceLifecycle?.stop();
     // Nothing of this account stays over the sign-in view: Privacy and its sheets, Blocked,
     // report sheets and the moderation notice close (each checks its account before any write).
-    document.querySelectorAll("dialog.privacy-screen, dialog.privacy-audience-sheet, dialog.blocked-users-dialog, dialog.report-flow, dialog.safety-action-sheet, dialog.moderation-notice")
+    document.querySelectorAll("dialog.privacy-screen, dialog.privacy-audience-sheet, dialog.privacy-confirm, dialog.blocked-users-dialog, dialog.report-flow, dialog.safety-action-sheet, dialog.moderation-notice")
         .forEach((dialog) => dialog.close());
     // Polls-off memory is per device: no account ids stay behind a sign-out.
     forgetPollParticipation();
@@ -3307,6 +3309,7 @@ async function useAnotherAccount() {
     } finally {
         button.disabled = false;
     }
+    forgetPollParticipation();
     sessionRestorePending = false;
     showSignedOutRoot();
 }
@@ -5956,6 +5959,7 @@ function animateAuraChange(amount, sourceElement = null) {
         const target = chip.getBoundingClientRect();
         const flight = document.createElement("span");
         flight.className = "aura-flight";
+        if (sourceElement.closest("#playCard")) flight.dataset.auraSource = "play";
         flight.innerHTML = `<img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt=""><strong>+${Number(amount).toLocaleString()}</strong>`;
         setRuntimeStyles(flight, {
             left: `${source.left + source.width / 2}px`,
@@ -6587,11 +6591,11 @@ const PLAY_CONFIG_FALLBACK = {
 function renderPollsOff() {
     const card = $("#playCard");
     setPlayHeaderVisible(false);
-    // The refused vote's aura was taken back: no "+N" may still be flying over this screen.
-    document.querySelectorAll(".aura-flight").forEach((flight) => flight.remove());
     $("#playProgress").textContent = "";
     if (card.dataset.pollsOff === "1") return;
     card.dataset.pollsOff = "1";
+    // The refused vote's aura was taken back: Play's own "+N" may not keep flying over this screen.
+    document.querySelectorAll('.aura-flight[data-aura-source="play"]').forEach((flight) => flight.remove());
     delete card.dataset.questionId;
     const userId = api.user?.id;
     // Precached, so it draws offline; the card stays as it is until it does.
