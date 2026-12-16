@@ -1036,13 +1036,13 @@ function hasActiveGodMode() {
 
 function godModeInviteProgressLabel() {
     const status = state.inviteStatus;
-    if (!status) return "Loading invite progress...";
-    const goal = Math.max(1, Number(status.aura_reward_goal || 1));
+    const goal = Number(status?.aura_reward_goal);
+    if (!Number.isInteger(goal) || goal < 1) return "";
     const maxReached = status.aura_reward_max_reached === true;
     const progress = maxReached
         ? goal
         : Math.max(0, Math.min(goal, Number(status.aura_reward_progress || 0)));
-    return `${progress} / ${goal} qualifying invites`;
+    return `${progress}/${goal}`;
 }
 
 function syncGodModeCarouselDots() {
@@ -1070,7 +1070,7 @@ function renderGodModePitch() {
                     <img loading="lazy" decoding="async" class="god-mode-letter" src="../assets/app/letter_aligned.webp" alt="">
                     <span class="god-mode-lens"><img loading="lazy" decoding="async" src="../assets/app/magnifying_glass.webp" alt=""><span class="god-mode-reveal-names">${revealNames.map((name) => `<strong>${escapeHTML(name).replace(" ", "<br>")}</strong>`).join("")}</span></span>
                 </div>
-                <h3>${weeklyReveals} Reveals / Week</h3><p>See the full names on ${weeklyReveals} polls every week.</p>
+                <h3>${weeklyReveals} Reveals / Week</h3><p>Reveal ${weeklyReveals} voters or anonymous question authors every week.</p>
             </article>
             <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image scroll" src="../assets/app/scroll.webp" alt=""><h3>First-Letter Hints</h3><p>Get the first letter on every personal poll automatically.</p></article>
             <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image aura" src="../assets/app/aura.webp" alt=""><h3>${multiplier}× Aura Boost</h3><p>Earn ${multiplier === 2 ? "double" : `${multiplier}×`} aura for every answer you give in Play.</p></article>
@@ -1105,14 +1105,10 @@ function godModeYearlySavingsPercent(plans) {
 function godModePlanSwitchHTML(plans) {
     const yearly = state.godModePlan === "yearly";
     const savings = godModeYearlySavingsPercent(plans);
-    const price = yearly ? plans.yearly.price_cents : plans.weekly.price_cents;
-    const period = yearly ? "year" : "week";
-    const perWeek = yearly ? `<small>${formatCents(Math.round(plans.yearly.price_cents / 52))}/week</small>` : "";
     return `<div class="god-mode-plan-switch" role="radiogroup" aria-label="God Mode plan">
             <button type="button" role="radio" aria-checked="${yearly}" class="${yearly ? "active" : ""}" data-god-mode-plan="yearly">Yearly${savings >= 5 ? `<span class="god-mode-plan-save">Save ${savings}%</span>` : ""}</button>
             <button type="button" role="radio" aria-checked="${!yearly}" class="${yearly ? "" : "active"}" data-god-mode-plan="weekly">Weekly</button>
-        </div>
-        <p class="god-mode-plan-price"><strong>${formatCents(price)} / ${period}</strong>${perWeek}</p>`;
+        </div>`;
 }
 
 function godModeDisclosureHTML(plans) {
@@ -1124,12 +1120,21 @@ function godModeDisclosureHTML(plans) {
 
 function godModePitchActionsHTML(weeklyPrice) {
     const plans = state.godModeWebPlans;
-    const checkoutButton = plans
-        ? `<button class="god-mode-checkout-button" type="button" data-start-god-mode><span><strong>Start God Mode</strong></span></button>`
-        : `<button class="god-mode-checkout-button" type="button" data-start-god-mode><span><strong>Start God Mode</strong><small>$${weeklyPrice.toFixed(2)} per week</small></span></button>`;
+    let checkoutLabel = `<strong>Start God Mode</strong><small>$${weeklyPrice.toFixed(2)} per week</small>`;
+    if (plans) {
+        const plan = plans[state.godModePlan];
+        const billed = `${formatCents(plan.price_cents)}/${plan.price_interval}`;
+        const equivalent = state.godModePlan === "yearly"
+            ? ` · ${formatCents(Math.round(plan.price_cents / 52))}/week`
+            : "";
+        // As on iOS: Start God Mode, then the billed amount (bold) and the per-week figure.
+        checkoutLabel = `<strong>Start God Mode</strong><small class="god-mode-checkout-price"><b>${billed}</b>${equivalent}</small>`;
+    }
     return `
-            <button class="god-mode-earn-button" type="button" data-earn-god-mode><strong>Earn God Mode</strong><small id="godModeInviteProgress">${escapeHTML(godModeInviteProgressLabel())}</small></button>
-            ${plans ? godModePlanSwitchHTML(plans) : ""}${checkoutButton}${plans ? godModeDisclosureHTML(plans) : ""}
+            <button class="god-mode-earn-button" type="button" data-earn-god-mode><strong>Invite friends to earn God Mode</strong><small id="godModeInviteProgress">${escapeHTML(godModeInviteProgressLabel())}</small></button>
+            ${plans ? godModePlanSwitchHTML(plans) : ""}
+            <button class="god-mode-checkout-button" type="button" data-start-god-mode><span>${checkoutLabel}</span></button>
+            ${plans ? godModeDisclosureHTML(plans) : ""}
             <button class="god-mode-maybe-button" type="button" data-close-dialog>Maybe later</button>
             <p id="godModeCheckoutStatus" class="status-message" role="status"></p>
             <p class="god-mode-legal"><a href="/terms.html">Terms</a><span>·</span><a href="/privacy-policy.html">Privacy Policy</a></p>
@@ -1155,7 +1160,8 @@ async function refreshGodModeWebPlans() {
     if (!api.user?.id || typeof api.getGodModeBilling !== "function") return;
     try {
         const plans = godModeWebPlansFrom(await api.getGodModeBilling(api.user.id));
-        const changed = Boolean(plans) !== Boolean(state.godModeWebPlans);
+        const changed = plans?.yearly.price_cents !== state.godModeWebPlans?.yearly.price_cents
+            || plans?.weekly.price_cents !== state.godModeWebPlans?.weekly.price_cents;
         state.godModeWebPlans = plans;
         if (changed && $("#godModePitchDialog").open) renderGodModePitchActions();
     } catch {
@@ -1180,8 +1186,7 @@ function openGodModePitch() {
         const progress = $("#godModeInviteProgress");
         if (progress) progress.textContent = godModeInviteProgressLabel();
     }).catch(() => {
-        const progress = $("#godModeInviteProgress");
-        if (progress && !state.inviteStatus) progress.textContent = "Invite friends for God Mode rewards";
+        // The invite action works without a progress count.
     });
 }
 
@@ -1263,7 +1268,7 @@ function renderEarnGodModeProgress() {
     const container = $("#earnGodModeProgress");
     const status = state.inviteStatus;
     if (!status) {
-        container.innerHTML = `<div class="earn-invite-progress"><span><strong>Qualifying invites</strong><small>Loading…</small></span><progress max="1" value="0" aria-label="Loading invite progress"></progress></div>`;
+        container.innerHTML = `<div class="earn-invite-progress"><span><strong>Invites</strong><small>Loading…</small></span><progress max="1" value="0" aria-label="Loading invite progress"></progress></div>`;
         return;
     }
     const goal = Math.max(1, Number(status.aura_reward_goal || 1));
@@ -1271,8 +1276,8 @@ function renderEarnGodModeProgress() {
     const progress = maxReached ? goal : Math.max(0, Math.min(goal, Number(status.aura_reward_progress || 0)));
     const remaining = Math.max(0, goal - progress);
     container.innerHTML = `<div class="earn-invite-progress">
-        <span><strong>Qualifying invites: ${progress} / ${goal}</strong><small>${maxReached ? "Reward earned" : `${remaining} to go`}</small></span>
-        <progress max="${goal}" value="${progress}" aria-label="${progress} of ${goal} qualifying invites"></progress>
+        <span><strong>Invites: ${progress}/${goal}</strong><small>${maxReached ? "Reward earned" : `${remaining} to go`}</small></span>
+        <progress max="${goal}" value="${progress}" aria-label="${progress} of ${goal} invites"></progress>
     </div>`;
 }
 
