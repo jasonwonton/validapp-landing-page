@@ -2922,7 +2922,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         $(".memento-preview").innerHTML = `${uiIcon('camera')}<p>Capture one real moment from today.</p>`;
         $(".memento-status").textContent = "";
         $(".memento-progress").classList.add("hidden");
-        setRuntimeStyles($(".memento-progress span"), { width: "0" });
+        setRuntimeStyles($(".memento-progress span"), { transform: "scaleX(0)" });
     }
 
     // ①/∞ on the tool column, with its hint card for a moment (ViewOnceHintCard).
@@ -3548,7 +3548,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         $(".chat-media-preview").innerHTML = `<span aria-hidden="true">${uiIcon("plus")}</span><p>Choose a photo or video.</p>`;
         $(".chat-media-status").textContent = "";
         $(".chat-media-progress").classList.add("hidden");
-        setRuntimeStyles($(".chat-media-progress span"), { width: "0" });
+        setRuntimeStyles($(".chat-media-progress span"), { transform: "scaleX(0)" });
         $(".chat-media-publish").disabled = true;
         $(".chat-media-publish .send-pill-title").textContent = "Send";
         $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-send-to-chip]').forEach(control => { control.disabled = false; });
