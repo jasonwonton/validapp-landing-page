@@ -676,6 +676,16 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         onEdge: direction => void advanceHistory(direction),
         onPosition: updateLatestButton,
     });
+    // ChatRoomNewMessagesPill floats 12px above whatever sits under the
+    // timeline (composer, reply draft, notification card), however tall the
+    // composer grows; a fixed offset let a 3-line draft cover it at 320x568.
+    const roomScreen = $(".chat-room-screen"), roomTimeline = $(".chat-timeline");
+    const placeJumpPill = () => {
+        if (roomScreen.classList.contains("hidden")) return;
+        const below = roomScreen.getBoundingClientRect().bottom - roomTimeline.getBoundingClientRect().bottom;
+        setRuntimeStyles(roomScreen, { "--chat-below-timeline": `${Math.max(0, Math.round(below))}px` });
+    };
+    if (typeof ResizeObserver === "function") new ResizeObserver(placeJumpPill).observe(roomTimeline);
     $(".chat-composer").addEventListener("submit", sendMessage);
     $(".chat-search-form").addEventListener("submit", searchChats);
     $(".chat-composer textarea").addEventListener("input", () => { handleTypingInput(); resizeComposer(); });
