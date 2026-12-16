@@ -51,6 +51,17 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
 
     const $ = (selector) => root.querySelector(selector);
     root.addEventListener("click", handleClick);
+    // A tap starts loading the viewer and the Story's first picture on
+    // pointerdown, so its thumbnail is usually decoded by the time it opens.
+    root.addEventListener("pointerdown", (event) => {
+        const target = event.target.closest?.("[data-story-author]");
+        const author = target && authors[Number(target.dataset.storyAuthor)];
+        if (!author?.items?.length) return;
+        void loadViewer().catch(() => {});
+        const item = author.items[Math.max(0, author.items.findIndex((candidate) => !candidate.viewer_has_viewed))];
+        const picture = safeURL(item.thumbnail_url, api) || (item.media_type === "video" ? "" : safeURL(item.media_url, api));
+        if (picture) new Image().src = picture;
+    }, { passive: true });
     $(".story-failed-sheet").addEventListener("click", (event) => { if (event.target === event.currentTarget) event.currentTarget.close(); });
     window.addEventListener("online", () => void resumeStories());
     window.addEventListener(STORY_QUEUE_EVENT, () => void refreshPostStatus());

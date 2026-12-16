@@ -374,11 +374,17 @@ export function createStoryViewer({
         media.mode = "video";
         video.hidden = false;
         video.src = url;
+        // The thumbnail shows as soon as it is decoded (it is usually cached:
+        // warmed on the tray's pointerdown or with the previous Story), under
+        // the video, which keeps the same picture as its poster until its
+        // first frame. Both fill the stage, so nothing moves when it swaps.
+        if (poster) showVideoPoster(poster, expected);
         const playing = () => {
             if (expected !== generation) return;
             media.ready = true;
             clearTimeout(spinnerTimer);
             showMediaState();
+            hideVideoPoster(expected);
             revealed(item);
         };
         const { signal } = mediaListeners;
@@ -392,6 +398,27 @@ export function createStoryViewer({
         }, { once: true, signal });
         video.addEventListener("ended", () => { if (expected === generation) advance(); }, { once: true, signal });
         void playVideo();
+    }
+
+    function showVideoPoster(poster, expected) {
+        photo.alt = "";
+        photo.src = poster;
+        const reveal = () => {
+            if (expected !== generation || media.ready || media.mode !== "video") return;
+            photo.hidden = false;
+        };
+        (photo.decode ? photo.decode() : Promise.reject()).then(reveal, () => {
+            if (photo.complete && photo.naturalWidth) reveal();
+        });
+    }
+    function hideVideoPoster(expected) {
+        if (photo.hidden) return;
+        // Once the video has drawn its first frame over it (its own poster
+        // covers the gap until then), drop the image so a letterboxed clip
+        // shows black bars, as it does without a thumbnail.
+        const hide = () => { if (expected === generation && media.mode === "video") photo.hidden = true; };
+        if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(hide);
+        else requestAnimationFrame(() => requestAnimationFrame(hide));
     }
 
     function loadPhoto(item, url, expected) {
