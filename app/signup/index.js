@@ -246,8 +246,8 @@ export function createSignupParity({ getAPI, demoMode, getSchool, getGrade, setG
         },
         /** Checked before the account call (OnboardingFlowModel.createAccount). */
         gradeProblem: () => localGradeProblem(currentList(), getGrade()),
-        /** The date of birth sign-up sends for the wheel's age, or null. */
-        dateOfBirth: (age) => dateOfBirthForAge(age, now()),
+        /** The date of birth sign-up sends for the wheel's age, or null ("< 13" only with a parent's approval). */
+        dateOfBirth: (age, { underThirteenApproved = false } = {}) => dateOfBirthForAge(age, now(), { allowUnderThirteen: underThirteenApproved }),
         /** The profile's extra keys: the major, only for a college graduation year. */
         profileExtras() {
             const grade = getGrade();
