@@ -22,8 +22,11 @@ async function applyProductionCSP(page) {
 
 // Runtime values must never be written into a stylesheet: each rule edit in
 // the large app sheet costs a frame budget's worth of style work.
-const countStylesheetRules = (page) => page.evaluate(() => [...document.styleSheets]
-    .reduce((total, sheet) => total + sheet.cssRules.length, 0));
+// Counted per sheet that was loaded at the start, so route stylesheets that load
+// later (Profile, chat) do not count as edits.
+const countStylesheetRules = (page) => page.evaluate(() => Object.fromEntries([...document.styleSheets]
+    .map((sheet) => [sheet.href || "inline", sheet.cssRules.length])));
+const sameSheets = (after, before) => Object.fromEntries(Object.keys(before).map((href) => [href, after[href]]));
 
 test.use({ serviceWorkers: "block" });
 
@@ -79,7 +82,7 @@ test("strict production CSP keeps dynamic app layout functional without inline s
         for (let step = 1; step <= 20; step++) setRuntimeStyles(bar, { transform: `scaleX(${step / 20})` });
         setRuntimeStyles(bar, { transform: "scaleX(0)" });
     });
-    expect(await countStylesheetRules(page)).toBe(rules);
+    expect(sameSheets(await countStylesheetRules(page), rules)).toEqual(rules);
     expect(await page.locator("[style]:not([data-valid-runtime-style])").count()).toBe(0);
     await page.evaluate(() => window.finishCSPUpload());
     await expect(page.locator('.chat-message.mine.sending')).toHaveCount(0);
@@ -131,6 +134,8 @@ test("swipe-back and a sheet drag raise no CSP reports under the production poli
     const detail = page.locator("#feedDetailDialog");
     await page.locator("[data-feed-detail='9001']").click();
     await expect(detail).toBeVisible();
+    // The push-in animation shifts the screen 28px right; an edge touch during it misses.
+    await detail.evaluate((screen) => Promise.all(screen.getAnimations().map((animation) => animation.finished)));
     const cdp = await context.newCDPSession(page);
     const touch = (type, x) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: 400 }] });
     await touch("touchStart", 6);
@@ -139,7 +144,10 @@ test("swipe-back and a sheet drag raise no CSP reports under the production poli
     await touch("touchEnd", 90);
     await page.waitForTimeout(400);
     await expect(detail).toBeVisible();
-    await page.keyboard.press("Escape");
+    // Past a third of the width it completes and pops the screen.
+    await touch("touchStart", 6);
+    for (let x = 30; x <= 300; x += 30) { await touch("touchMove", x); await page.waitForTimeout(16); }
+    await touch("touchEnd", 300);
     await expect(detail).toBeHidden();
 
     // Dragging a bottom sheet down by its top edge.
@@ -156,7 +164,21 @@ test("swipe-back and a sheet drag raise no CSP reports under the production poli
     await page.mouse.up();
     expect(await sheet.evaluate((element) => element.style.getPropertyValue("--sheet-drag"))).toBe("");
 
-    expect(await countStylesheetRules(page)).toBe(rules);
+    expect(sameSheets(await countStylesheetRules(page), rules)).toEqual(rules);
     expect(await page.locator("[style]:not([data-valid-runtime-style])").count()).toBe(0);
     expect(await page.evaluate(() => window.__cspViolations)).toEqual([]);
+
+    // Control: the production policy is in force and reported here, so a parsed
+    // inline style is blocked and counted.
+    const control = await page.evaluate(async () => {
+        const probe = document.createElement("div");
+        document.body.append(probe);
+        probe.setAttribute("style", "width: 37px");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const width = getComputedStyle(probe).width;
+        probe.remove();
+        return { width, reports: window.__cspViolations.filter((line) => line.startsWith("style-src")).length };
+    });
+    expect(control.width).not.toBe("37px");
+    expect(control.reports).toBeGreaterThan(0);
 });
