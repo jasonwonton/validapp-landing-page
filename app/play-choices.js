@@ -434,7 +434,17 @@ function tuningValue(tuning, key) {
     return value === undefined || value === null ? DEFAULT_PLAY_TUNING[key] : value;
 }
 
-function baseWeight(choice, viewer, tuning, friendMultiplier) {
+function baseWeight(choice, viewer, tuning, friendMultiplier, friendsRules = null) {
+    // Friends in Play (baseWeightForChoice): a friend who isn't a classmate
+    // (another school, or only a contact) gets the higher of the friend weight
+    // and their contact weight, with no grade multiplier.
+    if (friendsRules && choice.is_friend && !choice.is_classmate) {
+        const contactWeight = Math.max(Number(tuningValue(tuning, "contact_weight")), 0);
+        const contactBase = choice.phone
+            ? Math.ceil(contactWeight * Math.min(1 + Number(choice.mutual_strength || 0) * Number(tuningValue(tuning, "mutual_strength_multiplier")), Number(tuningValue(tuning, "mutual_strength_cap"))))
+            : 0;
+        return Math.max(friendsRules.friendWeight, contactBase);
+    }
     if (!choice.is_classmate) {
         const contactWeight = Math.max(Number(tuningValue(tuning, "contact_weight")), 0);
         if (choice.mutual_strength > 0) {
@@ -445,6 +455,8 @@ function baseWeight(choice, viewer, tuning, friendMultiplier) {
     }
     let weight = Math.max(Number(tuningValue(tuning, "classmate_weight")), 0);
     if (choice.is_contact_matched_classmate && friendMultiplier > 1) weight = Math.trunc(weight * friendMultiplier);
+    // A classmate who is a friend starts from the higher of the two (no stacking).
+    if (friendsRules && choice.is_friend && friendsRules.friendWeight > weight) weight = friendsRules.friendWeight;
     const viewerGrade = gradeIndex(viewer?.grade);
     const choiceGrade = gradeIndex(choice.grade);
     if (viewerGrade === null || choiceGrade === null) return weight;
@@ -483,10 +495,24 @@ function randomInt(random, maxInclusive) {
  * Four choices for one question. `history` is the recent-choice cooldown list
  * (ids), updated in place like recordRecentChoiceHistory.
  */
-export function selectPlayChoices(pool, { viewer = null, viewerUserId = null, tuning = null, history = [], random = Math.random, count = PLAY_CHOICE_COUNT } = {}) {
+export function selectPlayChoices(pool, options = {}) {
+    return selectPlayCard(pool, options).choices;
+}
+
+/**
+ * selectCardChoices: the card's choices and whether it is a Friends round.
+ * `friendsRules` (play-friends/model.js) is set only while the account weights
+ * friends; without it every roll and weight is exactly as before:
+ * 1. A Friends round is decided first (all four options friends).
+ * 2. Normal cards, pity included: at most `perCardMax` friends; never a
+ *    cross-school friend on the pity card.
+ * 3. A friend's base weight is the higher of `friendWeight` and their other
+ *    tier's (no stacking); friends who aren't classmates get no grade multiplier.
+ */
+export function selectPlayCard(pool, { viewer = null, viewerUserId = null, tuning = null, history = [], random = Math.random, count = PLAY_CHOICE_COUNT, friendsRules = null } = {}) {
     const self = viewerUserId ? String(viewerUserId) : "";
     const choices = (pool || []).filter((choice) => !self || choice.user_id !== self);
-    if (!choices.length || count <= 0) return [];
+    if (!choices.length || count <= 0) return { choices: [], isFriendsRound: false };
     const historyLimit = Math.max(Number(tuningValue(tuning, "recent_history_limit")) || 0, 0);
     const cooldownEnabled = Boolean(tuningValue(tuning, "enable_recent_choice_cooldown")) && historyLimit > 0;
     const record = (picked) => {
@@ -499,20 +525,29 @@ export function selectPlayChoices(pool, { viewer = null, viewerUserId = null, tu
         if (history.length > historyLimit) history.splice(0, history.length - historyLimit);
         return picked;
     };
+    const weightOf = poolWeighting(choices, { viewer, self, tuning, friendsRules });
+
+    if (friendsRules) {
+        const round = friendsRoundChoices(choices, { count, random, history, cooldownEnabled, friendsRules, weightOf });
+        if (round) return { choices: record(round), isFriendsRound: true };
+    }
 
     const pityChance = Math.max(0, Math.min(1, Number(tuningValue(tuning, "pity_screen_chance")) || 0));
     if (random() <= pityChance && pityChance > 0) {
         const lowest = [];
         const keys = new Set();
-        const users = choices.filter((choice) => choice.is_six7_user).sort((first, second) => first.weekly_vote_count - second.weekly_vote_count);
+        let friends = 0;
+        const users = choices.filter((choice) => choice.is_six7_user && !(friendsRules && choice.is_cross_school_friend)).sort((first, second) => first.weekly_vote_count - second.weekly_vote_count);
         for (const choice of users) {
             if (lowest.length >= count) break;
+            if (friendsRules && choice.is_friend && friends >= friendsRules.perCardMax) continue;
             const key = cardNameKey(choice.name);
             if (key && keys.has(key)) continue;
             if (key) keys.add(key);
+            if (choice.is_friend) friends += 1;
             lowest.push(choice);
         }
-        if (lowest.length >= count) return record(lowest);
+        if (lowest.length >= count) return { choices: record(lowest), isFriendsRound: false };
     }
 
     let candidates = choices;
@@ -531,16 +566,56 @@ export function selectPlayChoices(pool, { viewer = null, viewerUserId = null, tu
     }
     if (candidates.length < count) candidates = choices;
 
+    const result = weightedDraw(candidates, { spillover: choices, count, random, weightOf, friendCap: friendsRules ? friendsRules.perCardMax : null });
+    return { choices: record(result), isFriendsRound: false };
+}
+
+/** An option's final weight in `choices`: base (grade, tier, friend) x gender, then x boost. */
+function poolWeighting(choices, { viewer, self, tuning, friendsRules }) {
     const totalClassmates = choices.filter((choice) => choice.is_classmate).length;
     const friendMultiplier = Math.max(Number(tuningValue(tuning, "friend_multiplier_base")) + Number(tuningValue(tuning, "friend_multiplier_growth")) * totalClassmates, 1);
-    const weighted = candidates.map((choice) => {
-        const adjusted = Math.max(Math.ceil(baseWeight(choice, viewer, tuning, friendMultiplier) * genderMultiplier(choice, viewer, tuning)), 1);
-        return { choice, weight: Math.max(adjusted * boostMultiplier(choice, self, totalClassmates, tuning), 1) };
-    });
+    return (choice) => {
+        const adjusted = Math.max(Math.ceil(baseWeight(choice, viewer, tuning, friendMultiplier, friendsRules) * genderMultiplier(choice, viewer, tuning)), 1);
+        return Math.max(adjusted * boostMultiplier(choice, self, totalClassmates, tuning), 1);
+    };
+}
 
+/** One option's weight in `pool`, as a card pick computes it (iOS cardWeight; tests). */
+export function playChoiceWeight(choice, pool, { viewer = null, viewerUserId = null, tuning = null, friendsRules = null } = {}) {
+    return poolWeighting(pool || [], { viewer, self: viewerUserId ? String(viewerUserId) : "", tuning, friendsRules })(choice);
+}
+
+/**
+ * friendsRoundChoices: four friends, or null for a normal card (no roll with
+ * fewer than `roundMinFriends` friends; a missed roll; fewer than `count`
+ * friends with distinct names left after the round's own short cooldown).
+ */
+function friendsRoundChoices(choices, { count, random, history, cooldownEnabled, friendsRules, weightOf }) {
+    const friends = choices.filter((choice) => choice.is_friend);
+    if (!(friendsRules.roundRate > 0) || friends.length < Math.max(friendsRules.roundMinFriends, count)) return null;
+    if (!(random() < friendsRules.roundRate)) return null;
+    let candidates = friends;
+    if (cooldownEnabled && friendsRules.roundCooldown > 0) {
+        const cooling = new Set(history.slice(-friendsRules.roundCooldown));
+        candidates = friends.filter((choice) => !cooling.has(choice.id));
+    }
+    if (candidates.length < count) return null;
+    const picks = weightedDraw(candidates, { spillover: [], count, random, weightOf, friendCap: null });
+    return picks.length === count && picks.every((choice) => choice.is_friend) ? picks : null;
+}
+
+/**
+ * The weighted draw without replacement from `candidates` (one person per
+ * visible name, at most `friendCap` friends), then `spillover` to fill the
+ * card; the last resort ignores names and the cap rather than deal a short card.
+ */
+function weightedDraw(candidates, { spillover: spilloverPool, count, random, weightOf, friendCap = null }) {
+    const weighted = candidates.map((choice) => ({ choice, weight: weightOf(choice) }));
     const result = [];
     const used = new Set();
     const nameKeys = new Set();
+    let friends = 0;
+    const overCap = (choice) => friendCap !== null && choice.is_friend && friends >= friendCap;
     while (result.length < count && used.size < weighted.length) {
         let total = 0;
         const prefix = [];
@@ -554,18 +629,22 @@ export function selectPlayChoices(pool, { viewer = null, viewerUserId = null, tu
         const [index] = prefix.find(([, cumulative]) => cumulative >= target);
         used.add(index);
         const choice = weighted[index].choice;
+        if (overCap(choice)) continue;
         const key = cardNameKey(choice.name);
         if (key && nameKeys.has(key)) continue;
         if (key) nameKeys.add(key);
+        if (choice.is_friend) friends += 1;
         result.push(choice);
     }
     if (result.length < count) {
-        const spillover = choices.filter((choice) => !result.includes(choice));
+        const spillover = spilloverPool.filter((choice) => !result.includes(choice));
         for (const choice of spillover) {
             if (result.length >= count) break;
+            if (overCap(choice)) continue;
             const key = cardNameKey(choice.name);
             if (key && nameKeys.has(key)) continue;
             if (key) nameKeys.add(key);
+            if (choice.is_friend) friends += 1;
             result.push(choice);
         }
         for (const choice of spillover) {
@@ -573,7 +652,7 @@ export function selectPlayChoices(pool, { viewer = null, viewerUserId = null, tu
             if (!result.includes(choice)) result.push(choice);
         }
     }
-    return record(result);
+    return result;
 }
 
 // MARK: - Vote payload (PlayViewModel+Answering.swift)
@@ -615,7 +694,10 @@ export function summarizeContactSync({ owners, accepted = [], failedPhones = [],
 }
 
 export function presentedOption(choice) {
-    return { phone: choice?.phone || "", name: choice?.name || "" };
+    const option = { phone: choice?.phone || "", name: choice?.name || "" };
+    // A friend at another school, added by account id (PresentedOption.accountOnly).
+    if (choice?.is_cross_school_friend === true) option.account_only = true;
+    return option;
 }
 
 /**
@@ -623,7 +705,7 @@ export function presentedOption(choice) {
  * its server phone hash and has no user id; a classmate by user id (plus the
  * contact's hash when they are also a contact).
  */
-export function answerPayload({ questionId, selected, choices, isNomination = false, clientRequestId = undefined }) {
+export function answerPayload({ questionId, selected, choices, isNomination = false, clientRequestId = undefined, selectedSource = undefined, friendsRound = undefined }) {
     const payload = {
         question_id: questionId,
         selected_contact_name: selected.name,
@@ -633,5 +715,8 @@ export function answerPayload({ questionId, selected, choices, isNomination = fa
     if (selected.phone) payload.selected_contact_phone = selected.phone;
     if (selected.user_id) payload.selected_contact_user_id = selected.user_id;
     if (clientRequestId) payload.client_request_id = clientRequestId;
+    // Friends in Play: sent only while /config's switch is on (play-friends/model.js voteFields).
+    if (selectedSource) payload.selected_source = selectedSource;
+    if (typeof friendsRound === "boolean") payload.friends_round = friendsRound;
     return payload;
 }

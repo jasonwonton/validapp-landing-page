@@ -1065,6 +1065,7 @@ function showSignedOut(message = "") {
     state.tabScrollPositions = { feed: 0, play: 0, chats: 0, profile: 0 };
     void votesAreInPromise?.then((recap) => recap.reset()).catch(() => null);
     void friendsPromise?.then((people) => people.reset()).catch(() => null);
+    void playFriendsPromise?.then((friends) => friends.reset()).catch(() => null);
     state.feedLoadedAt = 0;
     state.playTransition = null;
     state.personalFeedItems = [];
@@ -6027,15 +6028,37 @@ async function toggleUpvote(button) {
     }
 }
 
+// Friends in Play (play-friends/, iOS PlayViewModel+Friends): loaded when a
+// round loads while /config's switch is on (always on the localhost demo).
+// The read gets PLAY_FRIENDS_WAIT_MS; past it this round plays without friends.
+const PLAY_FRIENDS_WAIT_MS = 3000;
+let playFriendsPromise = null;
+let playFriendsLoaded = null;
+function playFriends() {
+    playFriendsPromise ||= import("./play-friends/index.js").then(({ createPlayFriends }) => (playFriendsLoaded = createPlayFriends({
+        getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getConfig: () => state.config,
+    }))).catch((error) => {
+        playFriendsPromise = null;
+        throw error;
+    });
+    return playFriendsPromise;
+}
+function refreshPlayFriends(userId) {
+    if (!demoMode && !playFriendsLoaded && state.config?.play_friends_weighting_enabled !== true) return Promise.resolve();
+    const read = playFriends().then((friends) => friends.refresh(userId)).catch(() => null);
+    return Promise.race([read, new Promise((resolve) => setTimeout(resolve, PLAY_FRIENDS_WAIT_MS))]);
+}
+
 // PlayViewModel.selectWeightedRandomChoices over the contacts + classmates pool.
 function choicesForQuestion(question) {
     if (!state.choicesByQuestion.has(question.id)) {
-        state.choicesByQuestion.set(question.id, selectPlayChoices(state.playPool, {
+        const options = {
             viewer: state.profile,
             viewerUserId: api.user?.id,
             tuning: state.config,
             history: state.playChoiceHistory,
-        }));
+        };
+        state.choicesByQuestion.set(question.id, playFriendsLoaded ? playFriendsLoaded.pickCard(question.id, state.playPool, options) : selectPlayChoices(state.playPool, options));
     }
     return state.choicesByQuestion.get(question.id);
 }
@@ -6060,6 +6083,7 @@ function rebuildPlayPool() {
         blockedUserIds: state.playBlockedUserIds || [],
         filterRules: state.config?.contact_filter_rules,
     });
+    if (playFriendsLoaded) state.playPool = playFriendsLoaded.applyToPool(state.playPool, { selfUserId: api.user?.id, blockedUserIds: state.playBlockedUserIds || [] });
     return state.playPool;
 }
 
@@ -6067,6 +6091,7 @@ function rebuildPlayPool() {
 // A user without a school still plays with contacts, like iOS.
 async function loadPlayRoster() {
     const userId = api.user.id;
+    const friendsReady = refreshPlayFriends(userId);
     const [contacts, classmates, blocked] = await Promise.all([
         api.getAllContacts(userId).catch(() => state.playContacts || []),
         api.getClassmates(userId).catch((error) => {
@@ -6075,6 +6100,7 @@ async function loadPlayRoster() {
         }),
         api.getBlockedUsers(userId).catch(() => null),
     ]);
+    await friendsReady;
     if (api.user?.id !== userId) return state.playPool;
     state.playContacts = Array.isArray(contacts) ? contacts : [];
     state.classmates = Array.isArray(classmates) ? classmates : [];
@@ -6535,7 +6561,7 @@ function renderPlay() {
     const remainingSkips = Math.max(0, Number(state.config?.max_skips_per_set ?? 3) - state.skipsUsedInSet);
     const previousCard = card.dataset.questionId && card.dataset.questionId !== String(question.id) ? card.querySelector(":scope > .play-card") : null;
     card.innerHTML = `<article class="play-card">
-        <div class="play-question-copy"><h3>${escapeHTML(question.question_text)}</h3>${attribution}</div>
+        <div class="play-question-copy">${playFriendsLoaded?.tagMarkup(question.id) || ""}<h3>${escapeHTML(question.question_text)}</h3>${attribution}</div>
         <div class="question-artwork">${artworkURL ? mediaImageMarkup(artworkURL, { loading: "eager", attributes: 'fetchpriority="high"' }) : `<div class="artwork-placeholder"><img decoding="async" src="../assets/app/pencil-clipboard.webp" alt=""><span>Question artwork</span></div>`}</div>
         <div class="choice-grid">${choices.map(choiceMarkup).join("")}</div>
         <div class="play-actions">
@@ -6663,6 +6689,7 @@ async function loadPlaySet() {
 function shufflePlayChoices() {
     const question = state.questions[state.questionIndex];
     if (!question) return;
+    playFriendsLoaded?.markShuffled(question.id);
     state.choicesByQuestion.delete(question.id);
     renderPlay();
 }
@@ -6671,7 +6698,7 @@ function nominationCandidates() {
     const question = state.questions[state.questionIndex];
     if (!question) return [];
     const shown = new Set(choicesForQuestion(question).map((choice) => choice.id));
-    return state.playPool.filter((choice) => choice.user_id !== String(api.user.id) && !shown.has(choice.id));
+    return state.playPool.filter((choice) => choice.user_id !== String(api.user.id) && !shown.has(choice.id) && !choice.added_from_friends);
 }
 
 // NominationSearchView: "Classmates (N)" / "Not on Valid (N)" tabs. Classmates
@@ -6833,6 +6860,7 @@ async function answerPlayQuestion(choiceId) {
             selected,
             choices,
             clientRequestId: crypto.randomUUID?.(),
+            ...playFriendsLoaded?.voteFields(selected, question.id),
         }));
         const auraEarned = Math.max(0, Number(result.aura_points_earned ?? expectedAura));
         const earnedDifference = auraEarned - expectedAura;
