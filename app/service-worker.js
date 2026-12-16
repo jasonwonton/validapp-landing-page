@@ -87,8 +87,6 @@ const APP_SHELL = [
     "./manifest.webmanifest",
     "../assets/AppIconV2.png",
     "../assets/pwa/icon-192.png",
-    "../assets/pwa/icon-512.png",
-    "../assets/pwa/icon-maskable-512.png",
     "../assets/valid_logo.png",
     "../assets/Jua-Latin.woff2",
 ];
