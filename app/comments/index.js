@@ -106,6 +106,7 @@ export function createCommentsView(context) {
     let hasMoreRoots = false;
     let replyingTo = null;
     let highlightedCommentId = null;
+    let focusSearch = 0;
     let openReactionPickerId = null;
     let pendingCreate = null;
     let creating = false;
@@ -353,7 +354,7 @@ export function createCommentsView(context) {
         }
     }
 
-    async function loadReplies(rootId, { append = false } = {}) {
+    async function loadReplies(rootId, { append = false, quiet = false } = {}) {
         const existing = replies.get(String(rootId)) || [];
         try {
             const page = await call("replies", rootId, append ? existing.at(-1) : null, REPLY_PAGE_SIZE);
@@ -362,8 +363,11 @@ export function createCommentsView(context) {
             replyHasMore.set(String(rootId), page.length === REPLY_PAGE_SIZE && next.length < MAX_REPLIES_PER_ROOT);
             render();
         } catch (error) {
+            // A focus search reports one failure for the whole search.
+            if (quiet) return error;
             showToast(userMessage(error, "Could not load replies."));
         }
+        return null;
     }
 
     // PollCommentsModel+Focus.swift loadFocusedComment: the server has no
@@ -371,38 +375,40 @@ export function createCommentsView(context) {
     // comment: at most FOCUS_MAX_ROOT_PAGES more pages of roots, then the
     // replies of its root (rootCommentId, when the link names one) or of the
     // newest threads that have replies.
-    async function findFocusedComment(commentId, rootCommentId) {
-        const targetAtStart = target;
+    // Ends when the sheet closes (Done, Back, a swipe) or another search starts.
+    async function findFocusedComment(commentId, rootCommentId, live) {
+        let replyError = null;
         const rootId = String(rootCommentId || commentId);
         const hasRoot = () => roots.some((item) => String(item.id) === rootId);
         for (let pages = 0; !hasRoot() && hasMoreRoots && pages < FOCUS_MAX_ROOT_PAGES; pages += 1) {
             const loaded = roots.length;
             await loadRoots({ append: true, quiet: true });
-            if (target !== targetAtStart || roots.length <= loaded) break;
+            if (!live() || roots.length <= loaded) break;
         }
-        if (target !== targetAtStart) return null;
-        if (!rootCommentId && hasRoot()) return commentById(commentId);
+        if (!live()) return { comment: null, replyError };
+        if (!rootCommentId && hasRoot()) return { comment: commentById(commentId), replyError };
         const candidates = rootCommentId
             ? roots.filter((item) => String(item.id) === rootId)
             : roots.filter((item) => !item.pending && Number(item.visible_reply_count || 0) > 0).slice(0, FOCUS_MAX_REPLY_THREADS);
         for (const root of candidates) {
             const inThread = () => (replies.get(String(root.id)) || []).some((item) => String(item.id) === String(commentId));
-            if (!inThread()) await loadReplies(root.id);
-            if (target !== targetAtStart) return null;
-            if (inThread()) return commentById(commentId);
+            if (!inThread()) replyError = await loadReplies(root.id, { quiet: true }) || replyError;
+            if (!live()) return { comment: null, replyError };
+            if (inThread()) return { comment: commentById(commentId), replyError };
         }
-        return null;
+        return { comment: null, replyError };
     }
 
     async function resolveExactComment(commentId, rootCommentId = null) {
         if (!commentId) return;
-        const targetAtStart = target;
-        const comment = await findFocusedComment(commentId, rootCommentId).catch(() => null);
-        if (target !== targetAtStart) return;
+        const targetAtStart = target, search = ++focusSearch;
+        const live = () => search === focusSearch && target === targetAtStart && !dialog.classList.contains("hidden");
+        const { comment, replyError } = await findFocusedComment(commentId, rootCommentId, live).catch(() => ({ comment: null, replyError: null }));
+        if (!live()) return;
         if (!comment) {
             highlightedCommentId = null;
             render();
-            showToast("That comment is no longer available.");
+            showToast(replyError ? userMessage(replyError, "Could not load replies.") : "That comment is no longer available.");
             return;
         }
         highlightedCommentId = String(comment.id);
