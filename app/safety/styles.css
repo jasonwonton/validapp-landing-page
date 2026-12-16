@@ -513,6 +513,8 @@
     overflow-wrap: anywhere;
 }
 .play-card-stage > .polls-off { min-height: calc(100dvh - 32px); }
+/* In Play: centred in the space above the tab bar, like PlayPollsOffView. */
+#playCard > .polls-off { min-height: calc(var(--visual-viewport-height, 100dvh) - 200px - var(--safe-bottom)); }
 
 .polls-off-icon, .moderation-notice-icon {
     display: grid;

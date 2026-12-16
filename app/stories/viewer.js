@@ -6,6 +6,7 @@ import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { setRuntimeStyles } from "../runtime-style.js";
 import { confirmSheet } from "../ui-dialogs.js";
+import { confirmBlock } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
 
 export const PHOTO_DURATION_MS = 5_000;
@@ -717,7 +718,8 @@ export function createStoryViewer({
             ? `<button type="button" role="menuitem" class="destructive" data-delete-story>${uiIcon("trash")}<span>Delete Story</span></button>`
             // Someone else's Story: its own row, then the author's (iOS: the person sheet with the Story's rows above).
             : `<button type="button" role="menuitem" class="destructive" data-report-story>${icon("alert")}<span>Report this Story</span></button>`
-              + `<button type="button" role="menuitem" data-report-author>${icon("alert")}<span>Report</span></button>`);
+              + `<button type="button" role="menuitem" data-report-author>${icon("alert")}<span>Report</span></button>`
+              + `<button type="button" role="menuitem" class="destructive" data-block-author><span>Block</span></button>`);
         entries.push(`<button type="button" role="menuitem" data-close-menu><span>Cancel</span></button>`);
         menu.innerHTML = entries.join("");
         menu.hidden = false;
@@ -802,6 +804,24 @@ export function createStoryViewer({
         close();
         haptic("success");
         await onChanged?.();
+    }
+
+    // Block {first}? (PersonSafetyCopy): their Stories go and the viewer closes.
+    async function blockAuthor() {
+        const author = currentAuthor();
+        if (!author || author.is_owner) return;
+        if (!await whilePaused("dialog", () => confirmBlock(author.first_name || displayName(author)))) return;
+        await whilePaused("action", async () => {
+            try {
+                await api.blockUser(getUser().id, author.user_id);
+                close();
+                haptic("success");
+                await onChanged?.();
+            } catch (error) {
+                haptic("error");
+                showToast?.(userMessage(error, "The user could not be blocked. Please try again."));
+            }
+        });
     }
 
     // Chat delivery (StoryChatDeliveryCoordinator) ------------------------------------
@@ -1119,6 +1139,7 @@ export function createStoryViewer({
         if (target.matches("[data-delete-story]")) { closeMenu(); return void deleteCurrent(); }
         if (target.matches("[data-report-story]")) { closeMenu(); return void reportCurrent(); }
         if (target.matches("[data-report-author]")) { closeMenu(); return void reportAuthor(); }
+        if (target.matches("[data-block-author]")) { closeMenu(); return void blockAuthor(); }
         if (target.matches("[data-story-unmute]")) {
             soundOn = true;
             video.muted = false;

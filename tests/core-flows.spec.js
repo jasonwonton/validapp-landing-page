@@ -708,7 +708,7 @@ test("anonymous inbox supports private answers and safety controls", async ({ pa
     await expect(safetyMenu.getByRole("menuitem", { name: "Report a safety issue" })).toBeHidden();
     await safetyMenu.getByRole("button", { name: "More message actions" }).click();
     await expect(safetyMenu.getByRole("menuitem", { name: "Report a safety issue" })).toBeVisible();
-    await expect(safetyMenu.getByRole("menuitem", { name: "Delete" })).toBeVisible();
+    await expect(safetyMenu.getByRole("menuitem", { name: "Remove from inbox" })).toBeVisible();
     await page.locator("#anonymousQuestionDialog").getByRole("menuitem", { name: "Report a safety issue" }).click();
     // AnonymousQuestionDetailView: "Report a safety issue", one tap per reason.
     const reportDialog = page.getByRole("dialog", { name: "Report a safety issue" });
@@ -777,12 +777,13 @@ test("play exposes safety controls for classmate-submitted polls", async ({ page
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await page.locator("[data-choice]").first().click();
     await expect(page.getByText("Who should plan the senior trip?")).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: "Report a Safety Issue" })).toBeHidden();
-    await expect(page.getByRole("menuitem", { name: "Block User" })).toBeHidden();
+    // PlayGameView: a named sender's rows are Report and Block.
+    await expect(page.getByRole("menuitem", { name: "Report", exact: true })).toBeHidden();
+    await expect(page.getByRole("menuitem", { name: "Block", exact: true })).toBeHidden();
     await page.getByRole("button", { name: "More question actions" }).click();
-    await expect(page.getByRole("menuitem", { name: "Report a Safety Issue" })).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: "Block User" })).toBeVisible();
-    await page.getByRole("menuitem", { name: "Report a Safety Issue" }).click();
+    await expect(page.getByRole("menuitem", { name: "Report", exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Block", exact: true })).toBeVisible();
+    await page.getByRole("menuitem", { name: "Report", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Report this question" })).toBeVisible();
     const report = page.locator("dialog.report-flow");
     await report.getByRole("button", { name: "Spam or scam" }).click();

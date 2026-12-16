@@ -11,6 +11,7 @@ import { clearRuntimeStyles, setRuntimeStyles } from "./runtime-style.js";
 import { configureMediaFallback, imageCandidates, installMediaImageFallback, mediaImageMarkup, setMediaImageSource } from "./media-url.js";
 import { choiceSheet, confirmSheet } from "./ui-dialogs.js";
 import { isPollsOffRefusal, pollsOff, privacyRowSubtitle, recordPollParticipation } from "./safety/privacy-model.js";
+import { PERSON_SAFETY_COPY, confirmBlock } from "./safety/person-safety.js";
 import { showToast } from "./toast.js";
 import { userMessage } from "./user-message.js";
 import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, selectPlayChoices, summarizeContactSync } from "./play-choices.js";
@@ -2936,26 +2937,16 @@ async function moderateSelectedClassmate(action) {
         closeDetailScreen($("#classmateProfileDialog"));
         return;
     }
-    const verb = action === "block" ? "block" : "report";
-    if (!await confirmSheet({
-        title: `${verb === "block" ? "Block" : "Report"} ${displayName(profile)}?`,
-        message: verb === "block" ? "They will be removed from your Valid experience." : "Valid will review this profile.",
-        confirmLabel: verb === "block" ? "Block" : "Report",
-        destructive: true,
-    })) return;
-    $("#classmateProfileStatus").textContent = verb === "block" ? "Blocking profile…" : "Sending report…";
+    // Block {first}? (PersonSafetyCopy); the profile closes, as iOS.
+    if (!await confirmBlock(profile.first_name || displayName(profile))) return;
+    $("#classmateProfileStatus").textContent = "Blocking profile…";
     try {
-        if (verb === "block") {
-            await api.blockUser(api.user.id, profile.user_id);
-            state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(profile.user_id));
-            closeDetailScreen($("#classmateProfileDialog"));
-            showToast("Profile blocked");
-        } else {
-            await api.reportUser(api.user.id, profile.user_id);
-            $("#classmateProfileStatus").textContent = "Report sent. Thank you for helping keep Valid safe.";
-        }
+        await api.blockUser(api.user.id, profile.user_id);
+        state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(profile.user_id));
+        closeDetailScreen($("#classmateProfileDialog"));
+        showToast("Profile blocked");
     } catch (error) {
-        $("#classmateProfileStatus").textContent = friendlyErrorMessage(error, `Could not ${verb} this profile.`);
+        $("#classmateProfileStatus").textContent = friendlyErrorMessage(error, "Could not block this profile.");
     }
 }
 
@@ -4982,7 +4973,8 @@ function renderFeedDetail() {
     </article>`;
     $("#feedDetailEngagement").innerHTML = `<div class="detail-engagement-row">${feedView?.reactionControlMarkup(item, "poll", item.question_answer_id) || ""}${commentDetailButtonMarkup(item, "poll", item.question_answer_id, "feed-detail-comment-button")}${detailSendButton("poll", item.question_answer_id)}</div>`;
     renderFeedDetailShareRow();
-    $("#blockFeedSubmitterButton").classList.toggle("hidden", !item.question_submitted_by_user_id || item.question_is_anonymous === true);
+    // QuestionDetailView: "Block the sender" whenever there is a sender who isn't you, named or not.
+    $("#blockFeedSubmitterButton").classList.toggle("hidden", !item.question_submitted_by_user_id || String(item.question_submitted_by_user_id) === String(api.user?.id));
     // QuestionDetailRevealSenderButton: "Sent by …" takes the button's place once revealed.
     const revealButton = $("#revealFeedSenderButton");
     const personalVote = item.item_type === "received_vote";
@@ -5191,7 +5183,7 @@ async function moderateFeedItem(action) {
     if (!item) return;
     // QuestionDetailModerationConfirmations.
     const sheets = {
-        block: { title: "Block User", message: "You will no longer see questions submitted by this user.", confirmLabel: "Block", destructive: true },
+        block: { title: PERSON_SAFETY_COPY.blockHiddenTitle, message: PERSON_SAFETY_COPY.blockHiddenSenderMessage, confirmLabel: PERSON_SAFETY_COPY.block, destructive: true },
         dismiss: { title: "Delete This Question?", message: "This question and its votes will be deleted from your Inbox and School Feed. It won't be reported or affect anyone else.", confirmLabel: "Delete" },
         report: {},
     };
@@ -5482,6 +5474,7 @@ function renderAnonymousQuestionDialog() {
     $("#anonymousQuestionBody").innerHTML = `<blockquote>${escapeHTML(question.body)}</blockquote><div>${uiIcon(question.sender_type === "valid_member" ? "shield-check" : question.sender_type === "snap_viewer" ? "camera-filled" : "person-question")}<strong>${escapeHTML(question.provenance_label)}</strong></div>`;
     const answered = question.status === "answered";
     const restricted = Boolean(state.askAccess && state.askAccess.status !== "allowed");
+    $("#anonymousBlockButton").classList.toggle("hidden", question.sender_type !== "valid_member");
     $("#anonymousAnswerRestriction").classList.toggle("hidden", !restricted);
     // AnonymousQuestionDetailView: "Ask Me access removed" (banned) or "Ask Me access paused".
     $("#anonymousAnswerRestriction").innerHTML = restricted
@@ -5611,20 +5604,27 @@ async function answerAnonymousQuestion(event) {
 
 async function handleAnonymousSafetyAction(action) {
     const question = selectedAnonymousQuestion();
-    if (!question || !["report", "delete"].includes(action)) return;
+    if (!question || !["report", "delete", "block"].includes(action)) return;
+    // AnonymousQuestionDetailView: Remove from inbox (at once), Stop questions from this asker (a member only; no report), Report a safety issue.
     if (action === "report") {
         const { pickAskReportReason } = await safety();
         const choice = await pickAskReportReason({ canBlockAccount: question.sender_type === "valid_member" });
         if (!choice) return;
         if (choice.reason) return void submitAnonymousReport(question, choice.reason);
-    } else if (!await confirmSheet({ title: "Delete this question?", message: "This cannot be undone.", confirmLabel: "Delete", destructive: true })) return;
+    } else if (action === "block") {
+        if (question.sender_type !== "valid_member" || !await confirmSheet({
+            title: PERSON_SAFETY_COPY.stopAskerTitle, message: PERSON_SAFETY_COPY.stopAskerMessage,
+            confirmLabel: PERSON_SAFETY_COPY.stopAskerConfirm, destructive: true,
+        })) return;
+    }
     try {
-        await api.deleteAnonymousQuestion(api.user.id, question.id);
+        if (action === "block") await api.blockAnonymousQuestion(api.user.id, question.id);
+        else await api.deleteAnonymousQuestion(api.user.id, question.id);
         state.anonymousInbox.questions = state.anonymousInbox.questions.filter((item) => String(item.id) !== String(question.id));
         state.selectedAnonymousQuestionId = null;
         closeDetailScreen($("#anonymousQuestionDialog"));
         renderAnonymousInbox();
-        showToast("Question deleted");
+        showToast(action === "block" ? "Asker blocked" : "Removed from inbox");
     } catch (error) {
         $("#anonymousAnswerStatus").textContent = userMessage(error, `Could not ${action} this question.`);
     }
@@ -6373,7 +6373,7 @@ function renderPlay() {
     const submitter = playQuestionAttribution(question, api.user?.id);
     const reveal = submitter.kind === "anonymous" && !submitter.viewerIsAuthor && question.can_reveal_submitter
         ? `<button class="play-reveal-submitter" type="button" data-play-reveal-submitter aria-label="Reveal who submitted this question"><img src="../assets/app/crown.webp" width="22" height="22" alt="" decoding="async"><span>Reveal</span></button>` : "";
-    const attribution = submitter.kind !== "none" ? `<div class="question-attribution">${submitterAttributionContent(submitter, question.submitted_by_avatar_url)}${reveal}<div class="detail-overflow play-overflow"><button class="detail-overflow-button play-overflow-button" type="button" data-toggle-play-menu aria-label="More question actions" aria-expanded="false">•••</button><div class="detail-overflow-menu hidden" role="menu" aria-label="Question actions"><button type="button" role="menuitem" data-play-question-action="report">Report a Safety Issue</button>${question.is_anonymous ? "" : `<button type="button" role="menuitem" data-play-question-action="block">Block User</button>`}</div></div></div>` : "";
+    const attribution = submitter.kind !== "none" ? `<div class="question-attribution">${submitterAttributionContent(submitter, question.submitted_by_avatar_url)}${reveal}<div class="detail-overflow play-overflow"><button class="detail-overflow-button play-overflow-button" type="button" data-toggle-play-menu aria-label="More question actions" aria-expanded="false">•••</button><div class="detail-overflow-menu hidden" role="menu" aria-label="Question actions"><button type="button" role="menuitem" data-play-question-action="report">${question.is_anonymous ? "Report a Safety Issue" : PERSON_SAFETY_COPY.report}</button>${question.is_anonymous ? "" : `<button type="button" role="menuitem" data-play-question-action="block">${PERSON_SAFETY_COPY.block}</button>`}</div></div></div>` : "";
     const remainingSkips = Math.max(0, Number(state.config?.max_skips_per_set ?? 3) - state.skipsUsedInSet);
     const previousCard = card.dataset.questionId && card.dataset.questionId !== String(question.id) ? card.querySelector(":scope > .play-card") : null;
     card.innerHTML = `<article class="play-card">
@@ -6821,7 +6821,8 @@ async function moderatePlayQuestion(action) {
         showToast("Reported to Valid");
         return;
     }
-    if (!await confirmSheet({ title: "Block User", message: "You will no longer see this user's questions.", confirmLabel: "Block", destructive: true })) return;
+    // PlayGameView: a named sender's Block is the standard "Block {first}?".
+    if (!await confirmBlock(String(question.submitted_by_name || "").trim().split(/\s+/)[0])) return;
     try {
         await api.blockQuestionSubmitter(api.user.id, question.id);
         state.questionIndex += 1;

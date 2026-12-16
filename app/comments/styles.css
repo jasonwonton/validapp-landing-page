@@ -75,3 +75,4 @@
 .comment-composer.is-restricted .comment-reply-context { display: none; }
 .comment-composer.is-restricted .comment-composer-meta { margin: 0 auto; padding: 0; font-size: .94rem; color: var(--danger-text); }
 .comment-composer.is-restricted #commentRestriction { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.comment-actions > .comment-more { min-width: 44px; letter-spacing: 1px; }

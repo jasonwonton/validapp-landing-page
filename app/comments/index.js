@@ -1,4 +1,5 @@
 import { confirmSheet } from "../ui-dialogs.js";
+import { confirmBlock } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
 import { uiIcon } from "../ui-icons.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
@@ -216,9 +217,12 @@ export function createCommentsView(context) {
         }
         const busy = reactionBusy.has(String(comment.id));
         const selected = REACTION_BY_TYPE.get(comment.current_user_reaction);
-        const ownAction = comment.viewer_can_delete
+        // Your own comment: Delete. Someone else's: one button to iOS's menu (Report…, Delete comment where
+        // you may, Block {first}), so a comment on your poll can be reported and its author blocked too.
+        const own = String(comment.author_user_id || "") === String(getUser()?.id || "");
+        const ownAction = own
             ? `<button type="button" data-delete-comment="${escapeHTML(comment.id)}">Delete</button>`
-            : `<button type="button" data-report-comment="${escapeHTML(comment.id)}">Report</button>`;
+            : `<button type="button" class="comment-more" data-comment-actions="${escapeHTML(comment.id)}" aria-label="More actions for ${escapeHTML(displayName(comment))}’s comment" aria-haspopup="dialog">•••</button>`;
         return `<article class="comment-row ${reply ? "comment-reply" : ""} ${String(highlightedCommentId) === String(comment.id) ? "highlighted" : ""}" data-comment-id="${escapeHTML(comment.id)}">
             ${avatarMarkup(comment, "row-avatar comment-avatar")}
             <div class="comment-content">
@@ -507,6 +511,44 @@ export function createCommentsView(context) {
         }
     }
 
+    // CommentActionSheets.menuRows for someone else's comment.
+    async function openCommentActions(commentId) {
+        const comment = commentById(commentId);
+        if (!comment) return;
+        const { actionSheet } = await safetyFlows();
+        const firstName = comment.first_name || displayName(comment);
+        const body = String(comment.body || "");
+        const choice = await actionSheet({
+            title: displayName(comment),
+            message: body ? `“${body.slice(0, 140)}”` : "",
+            actions: [
+                { value: "report", label: "Report…", icon: "flag" },
+                ...(comment.viewer_can_delete ? [{ value: "delete", label: "Delete comment", icon: "trash", destructive: true }] : []),
+                { value: "block", label: `Block ${firstName}`, icon: "block", destructive: true },
+            ],
+        });
+        if (choice === "report") return void hideComment(commentId, true);
+        if (choice === "delete") return void hideComment(commentId, false);
+        if (choice === "block") return void blockCommentAuthor(comment, firstName);
+    }
+
+    // Block {first}? (PersonSafetyCopy): their comments leave this thread at once.
+    async function blockCommentAuthor(comment, firstName) {
+        if (!comment.author_user_id || !await confirmBlock(firstName)) return;
+        try {
+            await api.blockUser(getUser().id, comment.author_user_id);
+            const authorId = String(comment.author_user_id);
+            for (const item of [...roots, ...[...replies.values()].flat()].filter((candidate) => String(candidate.author_user_id) === authorId)) {
+                if (commentById(item.id)) target?.onCountChange?.(-removeComment(item));
+            }
+            storeThread();
+            render();
+            showToast(`${firstName} is blocked`);
+        } catch (error) {
+            showToast(userMessage(error, "The user could not be blocked. Please try again."));
+        }
+    }
+
     function renderReactors() {
         $("#commentReactorsList").innerHTML = reactorState.rows.length
             ? reactorState.rows.map((reactor) => `<div class="comment-reactor-row">${avatarMarkup(reactor, "row-avatar")}<strong>${escapeHTML([reactor.first_name, reactor.last_name].filter(Boolean).join(" ") || "Valid user")}</strong><span aria-label="${escapeHTML(REACTION_BY_TYPE.get(reactor.reaction_type)?.label || "Reaction")}">${REACTION_BY_TYPE.get(reactor.reaction_type)?.emoji || "—"}</span></div>`).join("")
@@ -573,6 +615,8 @@ export function createCommentsView(context) {
         if (deleteButton) return void hideComment(deleteButton.dataset.deleteComment, false);
         const reportButton = event.target.closest("[data-report-comment]");
         if (reportButton) return void hideComment(reportButton.dataset.reportComment, true);
+        const moreButton = event.target.closest("[data-comment-actions]");
+        if (moreButton) return void openCommentActions(moreButton.dataset.commentActions);
         if (event.target.closest("[data-close-comment-reactors]")) return reactorsDialog.close();
     });
     // A modal screen keeps focus inside it; Escape closes the picker, then the screen.

@@ -4,12 +4,14 @@
 // resolve null.
 
 import { actionSheetMarkup } from "./action-sheet-view.js";
+import { ensureSafetyStylesheet } from "./report.js";
 
 /**
  * @param {{ title: string, message?: string, actions: { value: string, label: string, destructive?: boolean, icon?: string }[], cancelLabel?: string, className?: string }} options
  * @returns {Promise<string|null>}
  */
-export function actionSheet({ title, message = "", actions = [], cancelLabel = "Cancel", className = "" }) {
+export async function actionSheet({ title, message = "", actions = [], cancelLabel = "Cancel", className = "" }) {
+    await ensureSafetyStylesheet();
     const previousFocus = document.activeElement;
     const dialog = document.createElement("dialog");
     dialog.className = `ui-sheet safety-action-sheet ${className}`.trim();

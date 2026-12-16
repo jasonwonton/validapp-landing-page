@@ -48,7 +48,9 @@ test("poll comments support bounded threads, replies, reactions, deletion, and r
     await expect(comments.locator(`[data-comment-id='${OWN_POLL_ROOT}']`)).toHaveCount(0);
     await expect(page.locator("#feedDetailDialog [data-comment-count]")).toHaveText("4");
 
-    await root.getByRole("button", { name: "Report" }).click();
+    // Someone else's comment: iOS's menu (Report…, Block {first}).
+    await root.getByRole("button", { name: /More actions for .+’s comment/ }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Report…" }).click();
     // CommentActionSheets: "Why are you reporting this?", one tap per reason.
     const report = page.getByRole("dialog", { name: "Why are you reporting this?" });
     await expect(report).toContainText("Your report is anonymous.");

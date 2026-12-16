@@ -948,6 +948,7 @@ export class DemoAPI {
     }
 
     async blockUser(_userId, blockedUserId) {
+        this.recordSafetyCall("blockUser", { blockedUserId });
         this.blockedUsers ||= [];
         const profile = this.classmates.find(classmate => String(classmate.user_id) === String(blockedUserId));
         if (profile && !this.blockedUsers.some(p => p.user_id === profile.user_id)) this.blockedUsers.push(profile);
@@ -1770,6 +1771,7 @@ export class DemoAPI {
     }
 
     async blockAnonymousQuestion(_userId, questionId) {
+        this.recordSafetyCall("blockAnonymousQuestion", { questionId });
         this.anonymousInbox.questions = this.anonymousInbox.questions.filter((item) => item.id !== questionId);
     }
 

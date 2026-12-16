@@ -414,6 +414,7 @@
 .chat-name-setting input { min-width: 0; min-height: 44px; padding: 8px 10px; font-size: 16px; border: 2px solid var(--outline); border-radius: 11px; background: var(--white); }
 .chat-name-setting button { min-height: 44px; padding: 7px 12px; border: 2px solid var(--outline); border-radius: 11px; background: var(--peach); color: var(--on-peach); }
 .chat-notification-setting { display: grid; gap: 5px; }
+.chat-notification-setting small { color: var(--muted); font-size: .82rem; line-height: 1.35; }
 .chat-notification-setting select { min-height: 46px; padding: 8px; border: 2px solid var(--outline); border-radius: 12px; background: var(--white); }
 .chat-appearance-setting > label { display: grid; gap: 5px; }
 .chat-appearance-setting select { min-height: 46px; padding: 8px; border: 2px solid var(--outline); border-radius: 12px; background: var(--white); }

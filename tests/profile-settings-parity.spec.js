@@ -23,9 +23,9 @@ test('native settings grouping, theme buttons and stacked account actions', asyn
     expect(bounds[1].x).toBe(bounds[0].x);
     expect(bounds[1].width).toBe(bounds[0].width);
     await openBlocked(page);
-    await expect(page.getByRole('dialog', {name:'Blocked Users',exact:true})).toContainText('No blocked users');
+    await expect(page.getByRole('dialog', {name:'Blocked',exact:true})).toContainText('No one blocked');
     await page.getByRole('button',{name:'Back to Privacy'}).click();
-    await expect(page.getByRole('dialog', {name:'Blocked Users',exact:true})).toHaveCount(0);
+    await expect(page.getByRole('dialog', {name:'Blocked',exact:true})).toHaveCount(0);
 });
 
 test('blocked-user management confirms, retains failures, and removes only successful unblocks', async ({page}) => {
@@ -37,17 +37,17 @@ test('blocked-user management confirms, retains failures, and removes only succe
         DemoAPI.prototype.unblockUser=async(user,id)=>{unblocks.push(id);if(failUnblock)throw Error('offline');};
     });
     await openBlocked(page);
-    const dialog=page.getByRole('dialog',{name:'Blocked Users',exact:true});
+    const dialog=page.getByRole('dialog',{name:'Blocked',exact:true});
     await dialog.getByRole('button',{name:'Unblock Maya Chen'}).click();
-    await page.getByRole('button',{name:'Cancel',exact:true}).click();
+    await page.getByRole('dialog',{name:'Unblock Maya?',exact:true}).getByRole('button',{name:'Cancel',exact:true}).click();
     expect(await page.evaluate(()=>unblocks)).toEqual([]);
     await dialog.getByRole('button',{name:'Unblock Maya Chen'}).click();
-    await page.getByRole('dialog',{name:'Unblock User',exact:true}).getByRole('button',{name:'Unblock',exact:true}).click();
+    await page.getByRole('dialog',{name:'Unblock Maya?',exact:true}).getByRole('button',{name:'Unblock',exact:true}).click();
     await expect(dialog).toContainText('Couldn’t unblock');
     await expect(dialog.getByRole('button',{name:'Unblock Maya Chen'})).toBeEnabled();
     await page.evaluate(()=>window.failUnblock=false);
     await dialog.getByRole('button',{name:'Unblock Maya Chen'}).click();
-    await page.getByRole('dialog',{name:'Unblock User',exact:true}).getByRole('button',{name:'Unblock',exact:true}).click();
+    await page.getByRole('dialog',{name:'Unblock Maya?',exact:true}).getByRole('button',{name:'Unblock',exact:true}).click();
     await expect(dialog.getByRole('button',{name:'Unblock Maya Chen'})).toHaveCount(0);
     await expect(dialog.getByRole('button',{name:'Unblock Noah Williams'})).toBeVisible();
 });

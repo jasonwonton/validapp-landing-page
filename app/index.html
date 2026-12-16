@@ -83,8 +83,9 @@
                                     <div class="detail-overflow">
                                         <button class="detail-overflow-button" type="button" data-toggle-anonymous-menu aria-label="More message actions" aria-expanded="false">•••</button>
                                         <div class="detail-overflow-menu hidden" role="menu" aria-label="Message actions">
-                                            <button id="anonymousReportButton" type="button" role="menuitem" data-anonymous-action="report">Report a safety issue</button>
-                                            <button type="button" role="menuitem" data-anonymous-action="delete">Delete</button>
+                                            <button type="button" role="menuitem" data-anonymous-action="delete">Remove from inbox</button>
+                                            <button id="anonymousBlockButton" class="danger-menu-item hidden" type="button" role="menuitem" data-anonymous-action="block">Stop questions from this asker</button>
+                                            <button id="anonymousReportButton" class="danger-menu-item" type="button" role="menuitem" data-anonymous-action="report">Report a safety issue</button>
                                         </div>
                                     </div>
                                 </div>
@@ -118,7 +119,7 @@
                                 <div class="detail-overflow-menu hidden" role="menu" aria-label="Poll actions">
                                     <button type="button" role="menuitem" data-dismiss-feed-item>Delete This Question</button>
                                     <button class="danger-menu-item" type="button" role="menuitem" data-report-feed-item>Report a Safety Issue</button>
-                                    <button id="blockFeedSubmitterButton" class="danger-menu-item hidden" type="button" role="menuitem" data-block-feed-submitter>Block User</button>
+                                    <button id="blockFeedSubmitterButton" class="danger-menu-item hidden" type="button" role="menuitem" data-block-feed-submitter>Block the sender</button>
                                 </div>
                             </div>
                         </div>
