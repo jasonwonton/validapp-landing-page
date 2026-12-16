@@ -16,6 +16,7 @@ import {
 import { hourglassMarkup, inboxStatusLineMarkup, streakLabelMarkup } from "./inbox-status.js";
 import { thumbHashDataURL } from "./thumbhash.js";
 import { confirmSheet } from "../ui-dialogs.js";
+import { confirmBlock, confirmUnblock } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
 import { createChatStore } from "./store.js";
 import {
@@ -4071,9 +4072,11 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         $(".chat-settings-content").innerHTML = `<header><button type="button" data-close-settings>Done</button><strong>${escapeChatHTML(chat.display_name)}</strong><span></span></header>${canManage && (chat.name || chat.accepted_count > 2) ? `<label class="chat-name-setting">Group name<span><input maxlength="40" value="${escapeChatHTML(chat.name || chat.display_name)}"><button type="button" data-save-chat-name>Save</button></span></label><label class="chat-photo-setting">Group photo<input type="file" accept="image/*" aria-label="Choose group photo"></label>` : ""}<section><h3>People</h3>${(detail.members || []).map((member) => {
             const isSelf = String(member.user_id) === String(userId());
             const remove = canManage && !isSelf && member.role !== "owner" ? `<button type="button" data-remove-chat-member="${escapeChatHTML(member.user_id)}" aria-label="Remove ${escapeChatHTML(displayMember(member))}">Remove</button>` : "";
-            const block = !isSelf ? `<button type="button" data-block-chat-member="${escapeChatHTML(member.user_id)}" aria-label="Block ${escapeChatHTML(displayMember(member))}">Block</button>` : "";
+            // PersonSafetyActions: Report, then Block or Unblock once blocked (a report blocks too).
+            const blocked = member.is_blocked_by_viewer === true;
+            const block = !isSelf ? `${blocked ? "" : `<button type="button" data-report-chat-member="${escapeChatHTML(member.user_id)}" aria-label="Report ${escapeChatHTML(displayMember(member))}">Report</button>`}<button type="button" ${blocked ? "data-unblock-chat-member" : "data-block-chat-member"}="${escapeChatHTML(member.user_id)}" aria-label="${blocked ? "Unblock" : "Block"} ${escapeChatHTML(displayMember(member))}">${blocked ? "Unblock" : "Block"}</button>` : "";
             return `<div class="chat-settings-member"><span>${escapeChatHTML(displayMember(member))}</span><small ${!isSelf && member.status === "accepted" && member.is_blocked_by_viewer !== true ? `data-presence-member="${escapeChatHTML(member.user_id)}" data-presence-fallback="${member.role === "owner" ? "Owner" : "Member"}"` : ""}>${escapeChatHTML(member.role === "owner" ? "Owner" : member.status === "invited" ? "Invited" : "Member")}</small>${remove || block ? `<span class="chat-member-actions">${remove}${block}</span>` : ""}</div>`;
-        }).join("")}${canManage ? `<button class="chat-add-people" type="button" data-add-current-chat>${uiIcon("plus")} Add people</button>` : ""}</section><section class="chat-history-setting"><h3>Chat history</h3><div data-history-options></div><p data-history-status role="status"></p><button type="button" data-retry-history hidden>Try again</button><small>Hold a message, then tap Save in chat. Saved messages and Mementos stay.</small></section><section class="chat-appearance-setting"><h3>Appearance</h3><label>Chat font<select aria-label="Chat font">${CHAT_FONT_STYLES.map(({ value, label }) => `<option value="${value}" ${appearance.font === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><div class="chat-color-options" role="group" aria-label="Chat color">${CHAT_COLOR_STYLES.map(({ value, label }) => `<button type="button" data-chat-appearance-color="${value}" aria-label="${label} chat color" aria-pressed="${appearance.color === value}" class="${appearance.color === value ? "selected" : ""}"><span></span></button>`).join("")}</div><p class="chat-appearance-preview">This is how your chat will look.</p><small>Only you see these choices. They stay on this device and are never sent to the chat.</small></section><label class="chat-notification-setting">Notifications<select>${[["all", "All messages"], ["daily_only", "Mementos only"], ["muted", "Muted"]].map(([value, label]) => `<option value="${value}" ${chat.notification_level === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><button class="chat-danger-action" type="button" data-report-current-chat>Report chat</button><button class="chat-danger-action" type="button" data-leave-current-chat>Leave chat</button>`;
+        }).join("")}${canManage ? `<button class="chat-add-people" type="button" data-add-current-chat>${uiIcon("plus")} Add people</button>` : ""}</section><section class="chat-history-setting"><h3>Chat history</h3><div data-history-options></div><p data-history-status role="status"></p><button type="button" data-retry-history hidden>Try again</button><small>Hold a message, then tap Save in chat. Saved messages and Mementos stay.</small></section><section class="chat-appearance-setting"><h3>Appearance</h3><label>Chat font<select aria-label="Chat font">${CHAT_FONT_STYLES.map(({ value, label }) => `<option value="${value}" ${appearance.font === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><div class="chat-color-options" role="group" aria-label="Chat color">${CHAT_COLOR_STYLES.map(({ value, label }) => `<button type="button" data-chat-appearance-color="${value}" aria-label="${label} chat color" aria-pressed="${appearance.color === value}" class="${appearance.color === value ? "selected" : ""}"><span></span></button>`).join("")}</div><p class="chat-appearance-preview">This is how your chat will look.</p><small>Only you see these choices. They stay on this device and are never sent to the chat.</small></section><label class="chat-notification-setting">Notifications<select>${[["all", "All messages"], ["daily_only", "Mementos only"], ["muted", "Muted"]].map(([value, label]) => `<option value="${value}" ${chat.notification_level === value ? "selected" : ""}>${label}</option>`).join("")}</select><small>This setting applies to your account, not the other people in this chat.</small></label><button class="chat-danger-action" type="button" data-report-current-chat>${isGroupChat(chat) ? "Report group" : "Report chat"}</button><button class="chat-danger-action" type="button" data-leave-current-chat>${isGroupChat(chat) ? "Leave group" : "Leave and delete chat"}</button>`;
         $(".chat-notification-setting select").addEventListener("change", updateNotificationLevel, { once: true });
         $(".chat-appearance-setting select").addEventListener("change", (event) => updateChatAppearance({ font: event.target.value }));
         $(".chat-photo-setting input")?.addEventListener("change", updateChatPhoto);
@@ -4620,11 +4623,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         }
         if (target.dataset.blockChatMember) {
             const member = memberFor(target.dataset.blockChatMember);
-            if (!await confirmSheet({
-                title: `Block ${member ? displayMember(member) : "this person"}?`,
-                message: "They won't be able to contact you, and their content will be hidden across Valid.",
-                confirmLabel: "Block", destructive: true,
-            })) return;
+            if (!await confirmBlock(member?.first_name || (member ? displayMember(member) : ""))) return;
             try {
                 presence?.invalidate();
                 await api.blockUser(userId(), target.dataset.blockChatMember);
@@ -4633,6 +4632,34 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 await loadChats({ quiet: true });
                 renderSettings();
             } catch (error) { showToast?.(userMessage(error, "Could not block this person.")); }
+            return;
+        }
+        if (target.dataset.unblockChatMember) {
+            const member = memberFor(target.dataset.unblockChatMember);
+            if (!await confirmUnblock({ firstName: member?.first_name || (member ? displayMember(member) : "") })) return;
+            try {
+                presence?.invalidate();
+                await api.unblockUser(userId(), target.dataset.unblockChatMember);
+                presence?.invalidate();
+                await openChat(store.state.activeChatId, { updateHistory: false, force: true });
+                renderSettings();
+            } catch (error) { showToast?.(userMessage(error, "Could not unblock this person.")); }
+            return;
+        }
+        if (target.dataset.reportChatMember) {
+            // Report {first}: the user report (it blocks them too); you both stay in the group.
+            const member = memberFor(target.dataset.reportChatMember);
+            try {
+                const { reportPerson } = await import("../safety/index.js");
+                const sent = await reportPerson({
+                    api, viewerId: userId(), reportedUserId: target.dataset.reportChatMember,
+                    firstName: member?.first_name || (member ? displayMember(member) : ""),
+                    photosEnabled: getConfig()?.enable_report_photos === true, userMessage,
+                });
+                if (!sent) return;
+                await openChat(store.state.activeChatId, { updateHistory: false, force: true });
+                renderSettings();
+            } catch (_) { showToast?.("Reporting is unavailable offline. Try again."); }
             return;
         }
         if (target.matches("[data-cancel-reply]")) { store.state.replyToMessageId = null; return renderReplyDraft(); }
@@ -4651,7 +4678,12 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if (target.dataset.scrollMessage) return revealMessageWithinTimeline(target.dataset.scrollMessage, "smooth");
         if (target.matches("[data-report-current-chat]")) return reportCurrentChat();
         if (target.matches("[data-leave-current-chat]")) {
-            if (!await confirmSheet({
+            const group = isGroupChat(store.state.detail?.chat);
+            if (!await confirmSheet(group ? {
+                title: "Leave this group?",
+                message: "It leaves your Chats and you stop getting its messages. Everyone else stays in it.",
+                confirmLabel: "Leave Group", destructive: true,
+            } : {
                 title: "Leave & delete this chat?",
                 message: "This removes the chat from your Chats. Other people keep their copy.",
                 confirmLabel: "Leave & Delete", destructive: true,
@@ -4683,7 +4715,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             await tools.reportChatFlow({
                 chatName: chat?.display_name || "this chat",
                 isGroup: isGroupChat(chat),
-                submit: async (reason) => chatId === store.state.activeChatId && api.reportChat(userId(), chatId, reason),
+                api, viewerId: userId(), photosEnabled: getConfig()?.enable_report_photos === true,
+                submit: async (reason, extra) => chatId === store.state.activeChatId && api.reportChat(userId(), chatId, reason, extra),
                 leave: () => chatId === store.state.activeChatId && leaveCurrentChat(),
                 showToast, haptic: feedback,
             });

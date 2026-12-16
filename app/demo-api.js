@@ -379,7 +379,16 @@ export class DemoAPI {
             "activity-tbh-1": [{ user_id: "classmate-4", first_name: "Eli", last_name: "Brooks", profile_picture_url: "../assets/AppIconV2.png", reaction_type: "fire", reacted_at: ago(8) }],
         };
         this.commentModerationState = {
-            notice: demoParams.get("commentnotice") === "1" ? {
+            // ?commentnotice=readonly: a read-only suspension's notice; =pause: a comment pause that can be appealed.
+            notice: demoParams.get("commentnotice") === "readonly" ? {
+                id: 72, type: "restricted", title: "Your account is read-only",
+                message: "Your Valid account is read-only until December 20. Threats, slurs and sexual messages aren't allowed on Valid. You can still read. Questions? Email support@validapp.lol.",
+                restriction_expires_at: null, created_at: new Date().toISOString(),
+            } : demoParams.get("commentnotice") === "pause" ? {
+                id: 73, type: "restricted", title: "Commenting paused",
+                message: "Your commenting on other people's posts is paused because several of your comments went against our rules. You can still comment on your own posts.",
+                restriction_expires_at: new Date(Date.now() + 2 * 86_400_000).toISOString(), can_appeal: true, created_at: new Date().toISOString(),
+            } : demoParams.get("commentnotice") === "1" ? {
                 id: 71,
                 type: "warning",
                 title: "Comment removed",
@@ -743,7 +752,12 @@ export class DemoAPI {
     }
 
     async getCommentModerationState() { return structuredClone(this.commentModerationState); }
+    async appealCommentModeration() {
+        this.recordSafetyCall("appealCommentModeration", {});
+        return { requested: true };
+    }
     async acknowledgeCommentModerationNotice(_userId, noticeId) {
+        this.recordSafetyCall("acknowledgeCommentModerationNotice", { noticeId });
         if (Number(this.commentModerationState.notice?.id) === Number(noticeId)) this.commentModerationState.notice = null;
         return { acknowledged: true };
     }
@@ -864,7 +878,7 @@ export class DemoAPI {
     async setPollCommentReaction(_userId, targetId, commentId, reaction) { return this.mutateDemoCommentReaction("poll", targetId, commentId, reaction); }
     async removePollCommentReaction(_userId, targetId, commentId) { return this.mutateDemoCommentReaction("poll", targetId, commentId, null); }
     async getPollCommentReactors(_userId, targetId, commentId, offset, limit) { return this.getDemoCommentReactors("poll", targetId, commentId, offset, limit); }
-    async reportPollComment(_userId, targetId, commentId, reason) { this.lastCommentReportReason = reason; return this.hideDemoComment("poll", targetId, commentId, "reported_hidden"); }
+    async reportPollComment(_userId, targetId, commentId, reason) { this.lastCommentReportReason = reason; this.recordSafetyCall("reportPollComment", { commentId, reason }); return this.hideDemoComment("poll", targetId, commentId, "reported_hidden"); }
     async deletePollComment(_userId, targetId, commentId) { return this.hideDemoComment("poll", targetId, commentId, "author_deleted"); }
     async listFeedActivityComments(_userId, targetId, before, limit) { return this.listDemoComments("activity", targetId, before, limit); }
     async getFeedActivityComment(_userId, targetId, commentId) { return this.getDemoComment("activity", targetId, commentId); }
@@ -873,7 +887,7 @@ export class DemoAPI {
     async setFeedActivityCommentReaction(_userId, targetId, commentId, reaction) { return this.mutateDemoCommentReaction("activity", targetId, commentId, reaction); }
     async removeFeedActivityCommentReaction(_userId, targetId, commentId) { return this.mutateDemoCommentReaction("activity", targetId, commentId, null); }
     async getFeedActivityCommentReactors(_userId, targetId, commentId, offset, limit) { return this.getDemoCommentReactors("activity", targetId, commentId, offset, limit); }
-    async reportFeedActivityComment(_userId, targetId, commentId, reason) { this.lastCommentReportReason = reason; return this.hideDemoComment("activity", targetId, commentId, "reported_hidden"); }
+    async reportFeedActivityComment(_userId, targetId, commentId, reason) { this.lastCommentReportReason = reason; this.recordSafetyCall("reportFeedActivityComment", { commentId, reason }); return this.hideDemoComment("activity", targetId, commentId, "reported_hidden"); }
     async deleteFeedActivityComment(_userId, targetId, commentId) { return this.hideDemoComment("activity", targetId, commentId, "author_deleted"); }
 
     async createFeedShareLink(_userId, type, id) { return { share_url: `https://validapp.lol/${type === 'poll' ? 'poll' : 'tbh'}/demo-${id}` }; }
@@ -899,7 +913,15 @@ export class DemoAPI {
         };
     }
 
-    async reportQuestion(_userId, questionId) {
+    // Safety calls are recorded for tests (window.__demoSafetyCalls): what each request would carry.
+    recordSafetyCall(kind, payload) {
+        (window.__demoSafetyCalls ||= []).push({ kind, ...structuredClone(payload) });
+        const failure = window.__demoSafetyFailure?.[kind];
+        if (failure) throw Object.assign(new Error(failure.message || "Request failed"), { name: "APIError", status: failure.status || 500, detail: failure.detail });
+    }
+
+    async reportQuestion(_userId, questionId, report = {}) {
+        if (typeof report === "object") this.recordSafetyCall("reportQuestion", { questionId, ...report });
         this.personalFeed = this.personalFeed.filter((item) => item.question_id !== questionId);
         this.schoolFeed = this.schoolFeed.filter((item) => item.question_id !== questionId);
         return { message: "Report submitted successfully" };
@@ -915,11 +937,18 @@ export class DemoAPI {
         return this.reportQuestion(_userId, questionId);
     }
 
-    async reportUser(_userId, reportedUserId) {
+    async reportUser(_userId, reportedUserId, report = {}) {
+        this.recordSafetyCall("reportUser", { reportedUserId, ...(typeof report === "string" ? { reason: report } : report) });
         return { reported_user_id: reportedUserId };
     }
 
+    async uploadReportPhoto(_userId, blob) {
+        this.recordSafetyCall("uploadReportPhoto", { type: blob.type, size: blob.size });
+        return { photo_id: "00000000-0000-4000-8000-0000000000aa" };
+    }
+
     async blockUser(_userId, blockedUserId) {
+        this.recordSafetyCall("blockUser", { blockedUserId });
         this.blockedUsers ||= [];
         const profile = this.classmates.find(classmate => String(classmate.user_id) === String(blockedUserId));
         if (profile && !this.blockedUsers.some(p => p.user_id === profile.user_id)) this.blockedUsers.push(profile);
@@ -980,6 +1009,8 @@ export class DemoAPI {
             enable_share_on_snapchat: new URLSearchParams(location.search).get("snapchatshare") !== "0",
             enable_share_on_tiktok: true,
             enable_delete_account: true,
+            // Report photos (user and chat reports): on in production; ?reportphotos=0 turns them off.
+            enable_report_photos: query.get("reportphotos") !== "0",
             enable_chats: true,
             enable_web_chats: true,
             enable_chat_daily_ledger: true,
@@ -1073,7 +1104,7 @@ export class DemoAPI {
     async recordStoryView(_userId, storyId) { const story = this.storyAuthors().flatMap((author) => author.items).find((item) => item.id === storyId); const created = !story.viewer_has_viewed; story.viewer_has_viewed = true; if (created) story.view_count += 1; const author = this.storyAuthors().find((item) => item.items.includes(story)); if (author) author.has_unviewed = author.items.some((item) => !item.viewer_has_viewed); return { story_id: storyId, created }; }
     async getStoryViewers(_userId, storyId) { return { story_id: storyId, viewers: [{ user_id: "classmate-2", first_name: "Noah", last_name: "Williams", username: "noah", profile_picture_url: "../assets/app/lock.webp", viewed_at: ago(2), screenshot_count: 1, last_screenshot_at: ago(1), screen_capture_count: 0, last_screen_capture_at: null }], next_cursor: null }; }
     async deleteStory(_userId, storyId) { for (const author of this.storyAuthors()) author.items = author.items.filter((item) => item.id !== storyId); }
-    async reportStory(_userId, storyId) { for (const author of this.storyAuthors()) author.items = author.items.filter((item) => item.id !== storyId); return { story_id: storyId, reported: true }; }
+    async reportStory(_userId, storyId, reason) { this.recordSafetyCall("reportStory", { storyId, reason }); for (const author of this.storyAuthors()) author.items = author.items.filter((item) => item.id !== storyId); return { story_id: storyId, reported: true }; }
     // Memories and Vault fixtures load on demand (vault/demo.js, vault/api.js).
     async demoVault(action, ...args) { assertLocalDemo(); const { demoVault } = await import('./vault/demo.js'); return demoVault(this, action, args); }
 
@@ -1087,12 +1118,15 @@ export class DemoAPI {
     }
 
     async getActivityStatus() {
-        return { enabled: this.demoActivityEnabled ?? (new URLSearchParams(location.search).get('presence') === '1') };
+        const locked = this.privacyState().activity.locked_by_parent;
+        return { enabled: locked ? false : this.demoActivityEnabled ?? (new URLSearchParams(location.search).get('presence') === '1'), locked_by_parent: locked };
     }
 
     async setActivityStatus(userId, enabled) {
+        this.recordSafetyCall("setActivityStatus", { enabled });
+        if (this.privacyState().activity.locked_by_parent) this.privacyRefusal("activity_status_locked_by_parent");
         this.demoActivityEnabled = enabled;
-        return { enabled };
+        return { enabled, locked_by_parent: false };
     }
 
     async getChats() { return { items: structuredClone(this.chats) }; }
@@ -1216,7 +1250,7 @@ export class DemoAPI {
     async markChatRead(_userId, chatId, sequence) { const chat = this.chats.find((item) => item.id === chatId); Object.assign(chat, { unread_count: 0, regular_unread_count: 0, last_read_sequence: sequence }); return { last_read_sequence: sequence }; }
     async setChatTyping() {}
     async updateChatNotificationLevel(_userId, chatId, level) { const chat = this.chats.find((item) => item.id === chatId); chat.notification_level = level; return structuredClone(chat); }
-    async reportChat() {}
+    async reportChat(_userId, chatId, reason, extra = {}) { this.recordSafetyCall("reportChat", { chatId, reason, ...extra }); }
     async leaveChat(_userId, chatId) { this.chats = this.chats.filter((item) => item.id !== chatId); }
     async getChatDailyRow(_userId, chatId, ledgerDate = null) {
         const row = structuredClone(this.dailyRows[chatId]);
@@ -1302,7 +1336,57 @@ export class DemoAPI {
         });
     }
 
+    // Privacy fixtures. ?pollsoff=1: Appear in polls is off (a vote is refused as the server does);
+    // ?parentlock=polls,activity,add,message,posts,comments: a linked parent holds those; ?under13=1.
+    privacyState() {
+        if (this.privacy) return this.privacy;
+        const query = new URLSearchParams(location.search);
+        const locks = new Set((query.get("parentlock") || "").split(",").filter(Boolean));
+        const under13 = query.get("under13") === "1";
+        this.privacy = {
+            locks, under13,
+            pollParticipation: { in_polls: query.get("pollsoff") !== "1", available: true, locked_by_parent: locks.has("polls") },
+            friendReach: { school_contacts_only: under13 || locks.has("add"), available: !under13, forced: under13, locked_by_parent: locks.has("add") },
+            messageRequests: { from_anyone: false, available: !under13, age_band: "teen", locked_by_parent: locks.has("message"), audience: "school_contacts" },
+            contentAudience: { audience: "school_contacts", available: true, everyone_allowed: !under13, locked_by_parent: locks.has("posts"), per_post_everyone_enabled: false, friends_count: 62, school_count: 1243, school_name: "Lincoln High School" },
+            commentAudience: { audience: "everyone", available: true, locked_by_parent: locks.has("comments") },
+            activity: { enabled: true, locked_by_parent: locks.has("activity") },
+        };
+        return this.privacy;
+    }
+    privacyRefusal(code, status = 403, message = "Set by your parent.") {
+        throw Object.assign(new Error(message), { name: "APIError", status, detail: { code, message } });
+    }
+    async getPollParticipation() { return structuredClone(this.privacyState().pollParticipation); }
+    async setPollParticipation(_userId, inPolls) {
+        const state = this.privacyState();
+        this.recordSafetyCall("setPollParticipation", { in_polls: inPolls });
+        if (state.pollParticipation.locked_by_parent) this.privacyRefusal("polls_off_locked_by_parent");
+        state.pollParticipation.in_polls = inPolls;
+        return structuredClone(state.pollParticipation);
+    }
+
+    async privacyPut(kind, key, lockCode, update) {
+        const state = this.privacyState();
+        this.recordSafetyCall(kind, update);
+        if (state[key].locked_by_parent) this.privacyRefusal(lockCode);
+        if (window.__demoSafetyFailure?.[kind]) this.privacyRefusal("server_error", 500, "Request failed");
+        Object.assign(state[key], update);
+        return structuredClone(state[key]);
+    }
+    async getFriendReach() { return structuredClone(this.privacyState().friendReach); }
+    async setFriendReach(_userId, schoolContactsOnly) { return this.privacyPut("setFriendReach", "friendReach", "friend_reach_locked_by_parent", { school_contacts_only: schoolContactsOnly }); }
+    async getMessageRequestSettings() { return structuredClone(this.privacyState().messageRequests); }
+    async setMessageRequestAudience(_userId, audience) { return this.privacyPut("setMessageRequestAudience", "messageRequests", "message_requests_locked_by_parent", { audience, from_anyone: audience === "everyone" }); }
+    async getContentAudience() { return structuredClone(this.privacyState().contentAudience); }
+    async setContentAudience(_userId, audience) { return this.privacyPut("setContentAudience", "contentAudience", "content_audience_locked_by_parent", { audience }); }
+    async getCommentAudience() { return structuredClone(this.privacyState().commentAudience); }
+    async setCommentAudience(_userId, audience) { return this.privacyPut("setCommentAudience", "commentAudience", "comment_audience_locked_by_parent", { audience }); }
+
     async answerQuestion() {
+        if (this.privacyState().pollParticipation.in_polls === false) {
+            throw Object.assign(new Error("Polls are off for your account"), { name: "APIError", status: 403, detail: "Polls are off for your account" });
+        }
         this.feedVotesCast = Math.min(3, this.feedVotesCast + 1);
         this.profile.aura_points += 5;
         return {
@@ -1705,11 +1789,13 @@ export class DemoAPI {
         return { ...question };
     }
 
-    async reportAnonymousQuestion(_userId, questionId, _reason = "other") {
+    async reportAnonymousQuestion(_userId, questionId, reason = "other") {
+        this.recordSafetyCall("reportAnonymousQuestion", { questionId, reason });
         this.anonymousInbox.questions = this.anonymousInbox.questions.filter((item) => item.id !== questionId);
     }
 
     async blockAnonymousQuestion(_userId, questionId) {
+        this.recordSafetyCall("blockAnonymousQuestion", { questionId });
         this.anonymousInbox.questions = this.anonymousInbox.questions.filter((item) => item.id !== questionId);
     }
 

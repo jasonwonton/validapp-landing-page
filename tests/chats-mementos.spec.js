@@ -265,7 +265,7 @@ test("leaving a chat reloads the list without the ended membership", async ({ pa
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await page.getByRole("button", { name: /Noah Williams/ }).click();
     await page.getByRole("button", { name: "Chat details" }).click();
-    await page.getByRole("dialog", { name: "Chat settings" }).getByRole("button", { name: "Leave chat" }).click();
+    await page.getByRole("dialog", { name: "Chat settings" }).getByRole("button", { name: "Leave and delete chat" }).click();
     await page.getByRole("dialog", { name: "Leave & delete this chat?" }).getByRole("button", { name: "Leave & Delete" }).click();
     await expect(page.locator('[data-chat-screen="list"]')).toBeVisible();
     await expect(page.getByRole("button", { name: /Noah Williams/ })).toHaveCount(0);
@@ -398,7 +398,7 @@ test("chat settings expose the authoritative account-wide block action", async (
     await page.getByRole("button", { name: /Weekend Crew/ }).click();
     await page.getByRole("button", { name: "Chat details" }).click();
     await page.getByRole("button", { name: /Block Maya Chen/ }).click();
-    await page.getByRole("dialog", { name: "Block Maya Chen?" }).getByRole("button", { name: "Block" }).click();
+    await page.getByRole("dialog", { name: "Block Maya?" }).getByRole("button", { name: "Block" }).click();
     await expect(page.getByText("Person blocked", { exact: true })).toBeVisible();
 });
 

@@ -298,10 +298,10 @@ test("the game home shows Best, Rank and the Friend Leaderboard before a round",
 });
 
 test("God Mode reveals an anonymous Play question, and reports take a reason", async ({ page }) => {
-    await signIn(page, "&godmode=1&anonq=1");
+    await signIn(page, "&godmode=1&anonq=1&recap=off");
     await page.evaluate(async () => {
         const { DemoAPI } = await import("/app/demo-api.js");
-        DemoAPI.prototype.reportQuestion = async function (_userId, questionId, reason) { window.__report = { questionId, reason }; return { ok: true }; };
+        DemoAPI.prototype.reportQuestion = async function (_userId, questionId, report) { window.__report = { questionId, ...report }; return { ok: true }; };
     });
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await currentCard(page).locator("[data-choice]").first().click();
@@ -316,10 +316,13 @@ test("God Mode reveals an anonymous Play question, and reports take a reason", a
     await expect(attribution).toContainText("Maya Chen");
     await page.getByRole("button", { name: "More question actions" }).click();
     await page.getByRole("menuitem", { name: "Report a Safety Issue" }).click();
-    const report = page.getByRole("dialog", { name: "Report a Safety Issue" });
+    // PlayGameView.reportConfiguration: categories first, then details.
+    await expect(page.getByRole("dialog", { name: "Report this question" })).toBeVisible();
+    const report = page.locator("dialog.report-flow");
+    await report.getByRole("button", { name: "Bullying or harassment" }).click();
     await expect(report).toContainText("If you just don't want to answer it, use Skip instead.");
-    await report.getByPlaceholder("Explain why you're reporting this question...").fill("Mean to a classmate");
-    await report.getByRole("button", { name: "Report for Review" }).click();
+    await report.getByPlaceholder("Add details (optional)").fill("Mean to a classmate");
+    await report.getByRole("button", { name: "Send Report" }).click();
     await expect(page.locator("#toast")).toContainText("Reported to Valid");
-    expect(await page.evaluate(() => window.__report)).toEqual({ questionId: 203, reason: "Mean to a classmate" });
+    expect(await page.evaluate(() => window.__report)).toEqual({ questionId: 203, reason: "Mean to a classmate", category: "harassment" });
 });
