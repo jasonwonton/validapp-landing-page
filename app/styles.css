@@ -2094,7 +2094,6 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .anonymous-response-card, .anonymous-response-card.reply { padding: 20px; border: 3px solid var(--outline); border-radius: 20px; background: var(--white); }
 .anonymous-response-card small { font-size: 14px; }
 .anonymous-response-card p { margin-top: 10px; font-size: 22px; }
-#anonymousAnswerReceivedAt { display: none; }
 .question-page-header > strong { font-size: 24px; }
 .question-page-header { grid-template-columns: 60px minmax(0,1fr) 60px; }
 .question-section-tabs { margin-top: 16px; margin-bottom: 10px; }
@@ -2116,7 +2115,6 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
     .tbh-detail-title-row time { max-width: none; text-align: left; }
 }
 
-#anonymousAnswerDetailDialog .detail-back-button { font-size: 16px; }
 .identity-picker { gap: 12px; }
 .identity-picker label { grid-template-columns: 48px minmax(0,1fr); padding: 12px; gap: 10px; }
 .identity-picker label > img, .identity-picker .tiny-avatar { width: 48px; height: 48px; }

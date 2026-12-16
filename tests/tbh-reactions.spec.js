@@ -74,22 +74,25 @@ test("Inbox filters match iOS All, Polls, TBHs, and Ask Me sections", async ({ p
     await expect(page.locator("#personalInboxDescription")).toHaveText("Everything sent to you, newest first.");
     await expect(page.locator("[data-feed-detail]")).toHaveCount(2);
     await expect(page.locator("[data-tbh-detail^='received:'], [data-tbh-detail^='sent:']")).toHaveCount(2);
-    await expect(page.locator("[data-anonymous-question], [data-anonymous-answer]")).toHaveCount(3);
+    await expect(page.locator("[data-anonymous-question], [data-ask-sent-row]")).toHaveCount(3);
 
     await filters.getByRole("button", { name: /^Polls/ }).click();
     await expect(page.locator("#personalInboxDescription")).toHaveText("Votes and nominations you received.");
     await expect(page.locator("[data-feed-detail]")).toHaveCount(2);
-    await expect(page.locator("[data-tbh-detail], [data-tbh-request], [data-anonymous-question], [data-anonymous-answer]")).toHaveCount(0);
+    await expect(page.locator("[data-tbh-detail], [data-tbh-request], [data-anonymous-question], [data-ask-sent-row]")).toHaveCount(0);
 
     await filters.getByRole("button", { name: /TBHs/ }).click();
     await expect(page.locator("#personalInboxDescription")).toHaveText("Honest notes, requests, and TBHs you sent.");
     await expect(page.locator("[data-tbh-request]")).toHaveCount(1);
     await expect(page.locator("[data-tbh-detail^='received:'], [data-tbh-detail^='sent:']")).toHaveCount(2);
-    await expect(page.locator("[data-feed-detail], [data-anonymous-question], [data-anonymous-answer]")).toHaveCount(0);
+    await expect(page.locator("[data-feed-detail], [data-anonymous-question], [data-ask-sent-row]")).toHaveCount(0);
 
     await filters.getByRole("button", { name: /Ask Me/ }).click();
     await expect(page.locator("#personalInboxDescription")).toHaveText("Private questions and replies from your Ask Me link.");
-    await expect(page.locator("[data-anonymous-question], [data-anonymous-answer]")).toHaveCount(3);
+    // Received | Sent (iOS AskInboxDirection): Received first, replies under Sent.
+    await expect(page.locator("[data-anonymous-question]")).toHaveCount(2);
+    await page.getByRole("group", { name: "Ask Me messages" }).getByRole("button", { name: "Sent" }).click();
+    await expect(page.locator("[data-ask-sent-row]")).toHaveCount(1);
     await expect(page.locator("[data-feed-detail], [data-tbh-detail], [data-tbh-request]")).toHaveCount(0);
 
     await page.getByRole("button", { name: "School", exact: true }).click();

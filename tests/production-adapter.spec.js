@@ -757,8 +757,8 @@ async function interceptProductionAPI(page, { signup = false, phoneExists = fals
         }
         if (path === `/api/v1/users/${USER_ID}/feed?limit=20&offset=0`) return fulfill([]);
         if (path.startsWith(`/api/v1/users/${USER_ID}/feed?limit=20&offset=0&search=`)) return fulfill([]);
-        if (path === `/api/v1/users/${USER_ID}/anonymous-inbox?limit=30&offset=0`) {
-            return fulfill({ questions: [], answers: [] });
+        if (path === `/api/v1/users/${USER_ID}/anonymous-inbox?limit=50&offset=0&include_sent=true`) {
+            return fulfill({ questions: [], answers: [], sent: [] });
         }
         if (path === `/api/v1/users/${USER_ID}/questions/unanswered`) {
             return fulfill({ questions: [{ id: 201, question_text: "Who gives the best advice?", image_url: null }] });

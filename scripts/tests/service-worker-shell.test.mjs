@@ -25,6 +25,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["share-cards.js", "share images are drawn only when sharing, which needs the network"],
     ["votes-are-in/index.js", "the year-end recap reads the server's recap before it shows anything"],
     ["activity/index.js", "the bell's count and Notifications list read the server's Activity before they show anything"],
+    ["asks/index.js", "Ask Me Received / Sent and Hidden askers load with the inbox, which needs the network"],
     ["avatar-crop.js", "the crop step precedes an upload"],
     ["notification-soft-prompt.js", "the notification ask ends in a Web Push subscription, which needs the network"],
     ["media-delivery.js", "delivers queued media; runs only online"],

@@ -3,7 +3,7 @@ import { confirmUnblock } from './safety/person-safety.js';
 
 // Privacy > Blocked (iOS BlockedUsersView): each person with their @username
 // ("From an anonymous poll" for a poll's hidden sender) and Unblock.
-export function openBlockedUsers({ api, userId, backLabel = 'Back to profile' }) {
+export function openBlockedUsers({ api, userId, backLabel = 'Back to profile', hiddenAskers = null }) {
     const existing = document.querySelector('.blocked-users-dialog');
     if (existing) { existing.focus(); return; }
     const dialog = document.createElement('dialog');
@@ -13,11 +13,14 @@ export function openBlockedUsers({ api, userId, backLabel = 'Back to profile' })
     document.body.append(dialog); dialog.showModal();
     const list = dialog.querySelector('.blocked-users-list'), empty = dialog.querySelector('.blocked-users-empty'), status = dialog.querySelector('[role="status"]'), retry = dialog.querySelector('[data-retry]');
     const current = () => dialog.isConnected && api.user?.id === userId;
-    let profiles = [], pending = false;
+    let profiles = [], pending = false, loaded = false;
+    // Hidden askers (asks/index.js) under the named people; hidden while it has no rows.
+    const askers = document.createElement('section'); askers.hidden = true; list.after(askers);
+    hiddenAskers?.({ root: askers, isCurrent: current, onChange: () => { if (loaded) render(); } });
     function render() {
         list.replaceChildren();
         status.textContent = '';
-        empty.hidden = profiles.length > 0;
+        empty.hidden = profiles.length > 0 || !askers.hidden;
         for (const profile of profiles) {
             const row = document.createElement('article'), name = document.createElement('strong'), detail = document.createElement('small'), text = document.createElement('span'), avatar = document.createElement('span'), button = document.createElement('button');
             row.className = 'blocked-user-row'; avatar.className = 'blocked-user-avatar';
@@ -51,7 +54,7 @@ export function openBlockedUsers({ api, userId, backLabel = 'Back to profile' })
             const result = await api.getBlockedUsers(userId);
             if (!current()) return;
             if (!Array.isArray(result)) throw Error('Invalid blocked users response');
-            profiles = result.sort((a,b) => `${a.first_name} ${a.last_name}`.localeCompare(`${b.first_name} ${b.last_name}`)); render();
+            profiles = result.sort((a,b) => `${a.first_name} ${a.last_name}`.localeCompare(`${b.first_name} ${b.last_name}`)); loaded = true; render();
         } catch (_) { if (current()) { status.textContent = 'Couldn’t load blocked users. Please try again.'; retry.hidden = false; } }
     }
     retry.onclick = load;

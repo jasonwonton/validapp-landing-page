@@ -532,7 +532,6 @@ function mountUIRoot(root) {
 }
 
 function initializeParkedUI() {
-    document.querySelectorAll("#anonymousAnswerDetailDialog").forEach(parkUIRoot);
     document.querySelectorAll("dialog:not(#deleteAccountDialog):not(#signInDialog)").forEach((dialog) => {
         dialog.addEventListener("close", () => requestAnimationFrame(() => {
             if (!dialog.open) parkUIRoot(dialog);
@@ -882,19 +881,6 @@ function escapeHTML(value = "") {
         .replaceAll("'", "&#039;");
 }
 
-function relativeTime(value) {
-    const seconds = Math.round((new Date(value).getTime() - Date.now()) / 1000);
-    if (!Number.isFinite(seconds)) return "recently";
-    const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-    const ranges = [[60, "second"], [60, "minute"], [24, "hour"], [7, "day"], [4.345, "week"], [12, "month"], [Infinity, "year"]];
-    let duration = seconds;
-    for (const [amount, unit] of ranges) {
-        if (Math.abs(duration) < amount) return formatter.format(Math.round(duration), unit);
-        duration /= amount;
-    }
-    return "recently";
-}
-
 // PollCommentsView.swift / ReactionViews.swift timestamp: "now", "5m", "3h", "2d", then "Sep 3".
 function shortRelativeTime(value) {
     const time = new Date(value).getTime();
@@ -1067,6 +1053,7 @@ function showSignedOut(message = "") {
     void friendsPromise?.then((people) => people.reset()).catch(() => null);
     void playFriendsPromise?.then((friends) => friends.reset()).catch(() => null);
     void activityInboxPromise?.then((inbox) => inbox.reset()).catch(() => null);
+    void asksPromise?.then((module) => module.reset()).catch(() => null);
     state.feedLoadedAt = 0;
     state.playTransition = null;
     state.personalFeedItems = [];
@@ -1373,8 +1360,9 @@ async function openAskInboxFromPush(params) {
     const answerId = params.get("anonymous_answer_id");
     if (!questionId && !answerId) return;
     if (!state.anonymousInbox) await loadAnonymousInbox();
-    if (answerId) openAnonymousAnswerDialog(answerId);
+    if (answerId) await asks().then((module) => module.openReplyFromPush(answerId)).catch(() => null);
     else if (state.anonymousInbox?.questions?.some((question) => String(question.id) === String(questionId))) {
+        asksView?.setSegment("received");
         await openAnonymousQuestionDialog(questionId);
     }
 }
@@ -4814,6 +4802,7 @@ function prepareFeedView() {
                 normalizeReactionState, dominantReaction, promptForKey, tbhAuthorLine,
                 tbhRequestsEnabled, renderTabBadges, formatVoterHint, showToast,
                 commentControlMarkup, personalInboxUnreadCounts,
+                askInbox: () => asksView,
                 openStoryCamera: () => openCamera({ startsWithStory: true }),
             });
             return feedView;
@@ -5578,30 +5567,39 @@ async function refreshFeedGateStatus() {
     } catch (_) { /* Keep the last authoritative gate state. */ }
 }
 
-function renderAnonymousInbox() {
-    renderFeed();
+// Ask Me Received / Sent, its paging and Sent details, and Settings > Blocked's
+// Hidden askers (app/asks/). Loaded with the inbox; `asksView` is the loaded
+// module for the Feed's synchronous render.
+let asksPromise = null;
+let asksView = null;
+function asks() {
+    asksPromise ||= import("./asks/index.js").then(({ createAsks }) => (asksView = createAsks({
+        getAPI: () => api,
+        demoMode,
+        getUserId: () => api?.user?.id || null,
+        getInbox: () => state.anonymousInbox,
+        getInboxView: () => ({ personal: state.feedType === "personal", filter: state.personalInboxFilter, searching: Boolean(state.feedSearch.trim()) }),
+        renderFeed, escapeHTML, avatarMarkup, relativeTime: shortRelativeTime,
+        openScreen: (screen) => openDetailScreen(screen),
+        closeScreen: (screen) => closeDetailScreen(screen),
+        openProfile: (userId) => openFeedRowProfile(userId),
+    }))).catch((error) => {
+        asksPromise = null;
+        throw error;
+    });
+    return asksPromise;
 }
 
-function openAnonymousAnswerDialog(answerId) {
-    const answer = state.anonymousInbox?.answers?.find((item) => String(item.id) === String(answerId));
-    if (!answer) return;
-    const avatarURL = api.assetURL(answer.recipient_profile_picture_url);
-    $("#anonymousAnswerRecipient").innerHTML = `${avatarMarkup({
-        first_name: answer.recipient_display_name,
-        username: answer.recipient_username,
-        profile_picture_url: avatarURL,
-    }, "anonymous-answer-avatar")}<span><strong>${escapeHTML(answer.recipient_display_name)} replied to you</strong><small>@${escapeHTML(answer.recipient_username)}</small></span>`;
-    $("#anonymousOriginalMessage").textContent = answer.question_body;
-    $("#anonymousReceivedReply").textContent = answer.answer_text;
-    $("#anonymousAnswerReceivedAt").textContent = relativeTime(answer.answered_at);
-    openDetailScreen($("#anonymousAnswerDetailDialog"));
+function renderAnonymousInbox() {
+    renderFeed();
 }
 
 async function loadAnonymousInbox() {
     const generation = ++state.anonymousInboxGeneration;
     try {
-        state.anonymousInbox = await api.getAnonymousInbox(api.user.id, 30, 0);
+        const inbox = await (await asks()).load();
         if (generation !== state.anonymousInboxGeneration || state.feedType !== "personal") return;
+        state.anonymousInbox = inbox;
         renderAnonymousInbox();
     } catch (error) {
         if (generation !== state.anonymousInboxGeneration || state.feedType !== "personal") return;
@@ -10327,7 +10325,6 @@ function bindEvents() {
         const share = event.target.closest('[data-share-tbh]');
         if (share) void shareTbhDetail(share.dataset.shareTbh);
     });
-    $('[data-close-ask-reply]').addEventListener('click', () => closeDetailScreen($('#anonymousAnswerDetailDialog')));
     $("#feedList").addEventListener("click", (event) => {
         const commentsTarget = event.target.closest("[data-comments-target]");
         if (commentsTarget) return void openCommentsFromValue(commentsTarget.dataset.commentsTarget);
@@ -10347,9 +10344,7 @@ function bindEvents() {
         if (tbhRequest) return openTbhComposer(tbhRequest.dataset.tbhRequest);
         if (tbhDetail) return openTbhDetail(tbhDetail.dataset.tbhDetail);
         const anonymousQuestion = event.target.closest("[data-anonymous-question]");
-        const anonymousAnswer = event.target.closest("[data-anonymous-answer]");
         if (anonymousQuestion) return openAnonymousQuestionDialog(anonymousQuestion.dataset.anonymousQuestion);
-        if (anonymousAnswer) return openAnonymousAnswerDialog(anonymousAnswer.dataset.anonymousAnswer);
         const detail = event.target.closest("[data-feed-detail]");
         if (detail) openFeedDetail(detail.dataset.feedDetail);
     });
@@ -10651,7 +10646,7 @@ function bindEvents() {
                 openBlocked: async () => {
                     try {
                         const { openBlockedUsers } = await import("./blocked-users.js");
-                        if (api.user?.id === userId) openBlockedUsers({ api, userId, backLabel: "Back to Privacy" });
+                        if (api.user?.id === userId) openBlockedUsers({ api, userId, backLabel: "Back to Privacy", hiddenAskers: (section) => void asks().then((module) => module.mountHiddenAskers(section)).catch(() => null) });
                     } catch (_) { showToast("Blocked users could not be loaded. Please try again."); }
                 },
             });
