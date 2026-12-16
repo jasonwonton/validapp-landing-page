@@ -50,14 +50,14 @@ const TIER_ICONS = {
 };
 const TIER_TITLES = { friends: "Friends", school_contacts: "School & contacts", everyone: "Everyone" };
 
-function toggleMarkup({ id, title, subtitle, checked, disabled, infoLabel }) {
+function toggleMarkup({ id, title, subtitle, checked, disabled }) {
     return `<div class="privacy-toggle-tile">
         <button class="privacy-toggle" type="button" role="switch" aria-checked="${checked}" data-privacy-toggle="${id}"${disabled ? " disabled" : ""}>
             <span class="privacy-row-icon">${ROW_ICONS[id]}</span>
             <span class="privacy-row-text"><strong>${escapeHTML(title)}</strong><small>${escapeHTML(subtitle)}</small></span>
             <span class="settings-switch" aria-hidden="true"><span></span></span>
         </button>
-        <button class="privacy-info-button" type="button" data-privacy-info="${id}" aria-label="${escapeHTML(infoLabel)}: ${escapeHTML(title)}">${ROW_ICONS.info}</button>
+        <button class="privacy-info-button" type="button" data-privacy-info="${id}" aria-label="About ${escapeHTML(title)}">${ROW_ICONS.info}</button>
     </div>`;
 }
 
@@ -81,7 +81,7 @@ export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, 
         ? toggleMarkup({
             id: "polls", title: pollsCopy.title,
             subtitle: polls.saving ? copy.saving : pollSettings.in_polls !== false ? pollsCopy.onSubtitle : pollsCopy.offSubtitle,
-            checked: pollSettings.in_polls !== false, disabled: polls.saving || pollSettings.locked_by_parent, infoLabel: copy.moreInfo,
+            checked: pollSettings.in_polls !== false, disabled: polls.saving || pollSettings.locked_by_parent,
         }) + (pollSettings.locked_by_parent ? lockedRowMarkup(lockedText, "polls") : "")
             + (polls.error ? `<p class="privacy-error" role="alert">${escapeHTML(polls.error)}</p>` : "")
         : "";
@@ -92,7 +92,7 @@ export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, 
             ? toggleMarkup({
                 id: "activity", title: copy.activityTitle,
                 subtitle: activity.saving ? copy.saving : settings.enabled ? copy.activityOn : copy.activityOff,
-                checked: settings.enabled === true, disabled: activity.saving || settings.locked_by_parent, infoLabel: copy.moreInfo,
+                checked: settings.enabled === true, disabled: activity.saving || settings.locked_by_parent,
             }) + (settings.locked_by_parent ? lockedRowMarkup(lockedText, "activity") : "")
             : activity.failed ? "" : `<p class="privacy-loading" role="status">${escapeHTML(copy.loading)}</p>`;
         if (activity.error) {

@@ -163,6 +163,9 @@ export class DemoAPI {
                 timestamp: ago(95),
                 question_id: 102,
                 question_text: "Who would make the best podcast host?",
+                // A classmate's anonymous question: the server sends its sender's id, and iOS offers "Block the sender".
+                question_submitted_by_user_id: "classmate-3",
+                question_is_anonymous: true,
                 image_url: "../assets/app/lock.webp",
                 question_answer_id: 9002,
                 voted_for_name: "Jules",
@@ -1035,6 +1038,13 @@ export class DemoAPI {
             { user_id: "demo-user", first_name: "Jules", last_name: "Rivera", username: "jules", profile_picture_url: "../assets/AppIconV2.png", is_owner: true, has_unviewed: false, items: [{ id: "story-jules", media_type: "photo", media_url: "../assets/app/pencil-clipboard.webp", thumbnail_url: null, caption: "Friday energy", text_overlay: "finally ✨", text_overlay_x: 0.5, text_overlay_y: 0.5, published_at: ago(20), expires_at: new Date(Date.now() + 23 * 60 * 60_000).toISOString(), viewer_has_viewed: true, view_count: 2 }] },
             { user_id: "classmate-2", first_name: "Noah", last_name: "Williams", username: "noah", profile_picture_url: "../assets/app/lock.webp", is_owner: false, has_unviewed: true, items: [{ id: "story-noah", media_type: "photo", media_url: "../assets/app/lock.webp", thumbnail_url: null, caption: "Game night", text_overlay: null, text_overlay_x: null, text_overlay_y: null, published_at: ago(5), expires_at: new Date(Date.now() + 23 * 60 * 60_000).toISOString(), viewer_has_viewed: false, view_count: 4 }] },
         ];
+        // `&storyrecording=1`: Noah's Story is one recording in two segments (one clip group).
+        const noah = this.demoStoryAuthors.find((author) => author.user_id === "classmate-2");
+        if (new URLSearchParams(location.search).get("storyrecording") === "1" && noah?.items.length === 1) {
+            const first = noah.items[0];
+            Object.assign(first, { clip_group_id: "clip-noah", clip_index: 0, clip_count: 2 });
+            noah.items.push({ ...first, id: "story-noah-2", clip_index: 1 });
+        }
         // `&storyvideo=1` adds browser Story video states (docs/web-media-contract.md).
         if (new URLSearchParams(location.search).get("storyvideo") === "1" && !this.demoStoryAuthors.some((author) => author.user_id === "classmate-1")) {
             const expires = new Date(Date.now() + 23 * 60 * 60_000).toISOString();

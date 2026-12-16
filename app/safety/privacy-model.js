@@ -56,7 +56,15 @@ export function recordPollParticipation(userId, inPolls) {
     const had = ids.has(String(userId));
     if (inPolls) ids.delete(String(userId)); else ids.add(String(userId));
     if (had === !inPolls) return;
-    try { storage()?.setItem(POLLS_OFF_STORAGE_KEY, JSON.stringify([...ids].sort())); } catch { /* the server still decides */ }
+    try {
+        if (ids.size) storage()?.setItem(POLLS_OFF_STORAGE_KEY, JSON.stringify([...ids].sort()));
+        else storage()?.removeItem(POLLS_OFF_STORAGE_KEY);
+    } catch { /* the server still decides */ }
+}
+
+/** Sign-out: the device keeps no account's polls-off memory. */
+export function forgetPollParticipation() {
+    try { storage()?.removeItem(POLLS_OFF_STORAGE_KEY); } catch { /* nothing kept */ }
 }
 
 /**
@@ -74,14 +82,16 @@ export async function savePollParticipation(api, userId, inPolls) {
         const settings = await api.getPollParticipation(userId).catch(() => null);
         if (settings) recordPollParticipation(userId, settings.in_polls !== false);
         if (code === "polls_off_locked_by_parent") return { settings, error: "" };
+        // The response was lost but the re-read shows the change: it saved.
+        if (settings && (settings.in_polls !== false) === inPolls) return { settings, error: "" };
         return { settings, error: code === "polls_off_unavailable" ? POLL_PARTICIPATION_COPY.unavailable : POLL_PARTICIPATION_COPY.saveFailed };
     }
 }
 
-/** PollParticipation.load: remembered only when the setting is available. */
+/** PollParticipation.load: the server's answer, remembered. Unavailable means polls can't be off. */
 export async function loadPollParticipation(api, userId) {
     const settings = await api.getPollParticipation(userId).catch(() => null);
-    if (settings?.available) recordPollParticipation(userId, settings.in_polls !== false);
+    if (settings) recordPollParticipation(userId, !settings.available || settings.in_polls !== false);
     return settings;
 }
 
@@ -138,7 +148,6 @@ export const PRIVACY_COPY = Object.freeze({
     tryAgain: "Try again",
     blockedTitle: "Blocked",
     blockedSubtitle: "See and unblock people",
-    moreInfo: "More about this",
 });
 
 /** The Settings row's subtitle (SettingsPreferencesCard.privacySubtitle). */
@@ -268,6 +277,8 @@ export async function saveWhoCan(api, userId, kind, audience) {
         return { settings: await api[spec.set](userId, spec.payload(audience)), error: "" };
     } catch (failure) {
         const settings = await api[spec.get](userId).catch(() => null);
-        return { settings, error: failure?.detail?.code === spec.lockedCode ? "" : PRIVACY_COPY.saveFailed };
+        // A parent's lock is shown as the lock; a lost response whose change the re-read shows saved.
+        const landed = settings && spec.audience(settings) === audience;
+        return { settings, error: failure?.detail?.code === spec.lockedCode || landed ? "" : PRIVACY_COPY.saveFailed };
     }
 }

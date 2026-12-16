@@ -149,6 +149,17 @@ test("Report this Story sends at once (iOS) and removes the reported Story", asy
     await page.clock.runFor(6_000);
     await expect(viewer).toBeVisible();
     expect(await storyProgress(viewer)).toBeCloseTo(before, 2);
+    // The author's report sheet holds the Story still too, and Cancel leaves it as it was.
+    await viewer.getByRole("menuitem", { name: "Report", exact: true }).click();
+    const sheet = page.locator("dialog.report-flow");
+    await expect(sheet).toBeVisible();
+    const held = await storyProgress(viewer);
+    await page.clock.runFor(6_000);
+    await expect(viewer).toBeVisible();
+    expect(await storyProgress(viewer)).toBeCloseTo(held, 2);
+    await sheet.getByRole("button", { name: "Cancel" }).first().click();
+    await expect(sheet).toHaveCount(0);
+    await viewer.getByRole("button", { name: "Story options" }).click();
     await viewer.getByRole("menuitem", { name: "Report this Story" }).click();
     await expect(page.getByText("Story reported", { exact: true })).toBeVisible();
     await expect(viewer).toBeHidden();

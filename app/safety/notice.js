@@ -4,7 +4,7 @@
 // "I understand" acknowledges it; a comment pause may offer one "Ask for a
 // review". It can't be swiped away: only "I understand" closes it.
 
-import { ensureSafetyStylesheet } from "./report.js";
+import { ensureSafetyStylesheet } from "./stylesheet.js";
 import { noticeMarkup } from "./notice-view.js";
 
 export const NOTICE_COPY = Object.freeze({
@@ -24,15 +24,20 @@ export function noticeReturnsLine(notice) {
     return `${what} returns ${new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}.`;
 }
 
-let showing = null;
+// Per account, as iOS keeps a store per signed-in user: another account's
+// read or open notice never holds this one back.
+const showing = new Map();
 
 /**
  * Reads the account's notice and shows it if there is one. Resolves once it
- * was acknowledged (true) or there was none (false).
+ * closed (true) or there was none (false). `isCurrent` says whether `userId`
+ * is still the signed-in account; nothing is shown or acknowledged once not.
  */
 export function showModerationNotice({ api, userId, isCurrent = () => true }) {
-    showing ||= present({ api, userId, isCurrent }).finally(() => { showing = null; });
-    return showing;
+    if (!showing.has(userId)) {
+        showing.set(userId, present({ api, userId, isCurrent }).finally(() => showing.delete(userId)));
+    }
+    return showing.get(userId);
 }
 
 async function present({ api, userId, isCurrent }) {
@@ -40,6 +45,7 @@ async function present({ api, userId, isCurrent }) {
     const notice = moderation?.notice;
     if (!notice || !isCurrent()) return false;
     await ensureSafetyStylesheet();
+    if (!isCurrent()) return false;
     const dialog = document.createElement("dialog");
     dialog.className = "ui-sheet moderation-notice";
     dialog.setAttribute("aria-labelledby", "moderationNoticeTitle");
@@ -58,6 +64,7 @@ async function present({ api, userId, isCurrent }) {
         dialog.addEventListener("click", async (event) => {
             if (event.target.closest("[data-notice-appeal]")) {
                 if (working) return;
+                if (!isCurrent()) return void dialog.close();
                 working = true;
                 draw();
                 try {
@@ -73,6 +80,8 @@ async function present({ api, userId, isCurrent }) {
             }
             if (event.target.closest("[data-notice-acknowledge]")) {
                 if (working) return;
+                // Checked right before the write: another account never acknowledges this one's notice.
+                if (!isCurrent()) return void dialog.close();
                 working = true;
                 draw();
                 if (notice.id) await api.acknowledgeCommentModerationNotice(userId, notice.id).catch(() => null);

@@ -71,7 +71,8 @@ export function reportChat({ api, viewerId, chatName, photosEnabled = false, sub
         send: async (submission) => {
             const photoId = await uploadPhoto(api, viewerId, submission.photo, REPORT_FLOW_COPY.photoUploadFailed);
             const result = await submit(requiredReason(submission), { category: submission.category, photoId });
-            if (result === false) throw new Error("This chat closed before the report was sent.");
+            // The room closed under the sheet: the chat sheet's existing failure line.
+            if (result === false) throw new Error("Could not submit the report. Try again.");
         },
     });
 }

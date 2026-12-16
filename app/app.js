@@ -10,8 +10,8 @@ import { activateRoute, preloadRoute } from "./routes/route-loader.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "./runtime-style.js";
 import { configureMediaFallback, imageCandidates, installMediaImageFallback, mediaImageMarkup, setMediaImageSource } from "./media-url.js";
 import { choiceSheet, confirmSheet } from "./ui-dialogs.js";
-import { isPollsOffRefusal, pollsOff, privacyRowSubtitle, recordPollParticipation } from "./safety/privacy-model.js";
-import { PERSON_SAFETY_COPY, confirmBlock } from "./safety/person-safety.js";
+import { forgetPollParticipation, isPollsOffRefusal, pollsOff, privacyRowSubtitle, recordPollParticipation } from "./safety/privacy-model.js";
+import { PERSON_SAFETY_COPY, SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "./safety/person-safety.js";
 import { showToast } from "./toast.js";
 import { userMessage } from "./user-message.js";
 import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, selectPlayChoices, summarizeContactSync } from "./play-choices.js";
@@ -40,6 +40,15 @@ function safety() {
         throw error;
     });
     return safetyPromise;
+}
+// Every report entry point: the flows, or (offline) chat's line and null, never a silent tap.
+async function safetyFlows() {
+    try {
+        return await safety();
+    } catch (_) {
+        showToast(SAFETY_FLOWS_UNAVAILABLE);
+        return null;
+    }
 }
 let votesAreInPromise = null;
 function votesAreIn() {
@@ -1051,7 +1060,12 @@ function showSignedOut(message = "") {
     stopPlayInviteRefresh();
     document.querySelector("#playInviteDialog")?.close();
     void presenceLifecycle?.stop();
-    document.querySelectorAll(".activity-settings-dialog").forEach(dialog => dialog.close());
+    // Nothing of this account stays over the sign-in view: Privacy and its sheets, Blocked,
+    // report sheets and the moderation notice close (each checks its account before any write).
+    document.querySelectorAll("dialog.privacy-screen, dialog.privacy-audience-sheet, dialog.blocked-users-dialog, dialog.report-flow, dialog.safety-action-sheet, dialog.moderation-notice")
+        .forEach((dialog) => dialog.close());
+    // Polls-off memory is per device: no account ids stay behind a sign-out.
+    forgetPollParticipation();
     clearInterval(state.playLockTimer);
     state.playLockTimer = state.playLockTick = null;
     stopStripeCheckoutPolling();
@@ -3051,7 +3065,9 @@ async function moderateSelectedClassmate(action) {
     if (!profile?.user_id) return;
     if (action === "report") {
         // Report {first}: categories first; the server blocks them too, so the profile closes (iOS UserProfileView).
-        const { reportPerson } = await safety();
+        const flows = await safetyFlows();
+        if (!flows) return;
+        const { reportPerson } = flows;
         const sent = await reportPerson({
             api, viewerId: api.user.id, reportedUserId: profile.user_id,
             firstName: profile.first_name || displayName(profile),
@@ -3060,6 +3076,8 @@ async function moderateSelectedClassmate(action) {
         if (!sent) return;
         state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(profile.user_id));
         closeDetailScreen($("#classmateProfileDialog"));
+        // The web's own line from before the categories: a visible sign it went (iOS gives a haptic).
+        showToast("Report sent. Thank you for helping keep Valid safe.");
         return;
     }
     // Block {first}? (PersonSafetyCopy); the profile closes, as iOS.
@@ -5321,7 +5339,9 @@ async function moderateFeedItem(action) {
     if (!sheet) return;
     if (action === "report") {
         // Report this question: categories, then details; sent from the sheet.
-        const { reportQuestion } = await safety();
+        const flows = await safetyFlows();
+        if (!flows) return;
+        const { reportQuestion } = flows;
         if (!await reportQuestion({ api, viewerId: api.user.id, questionId: item.question_id, surface: "feed", userMessage })) return;
     } else if (!await confirmSheet(sheet)) return;
     try {
@@ -5737,7 +5757,9 @@ async function handleAnonymousSafetyAction(action) {
     if (!question || !["report", "delete", "block"].includes(action)) return;
     // AnonymousQuestionDetailView: Remove from inbox (at once), Stop questions from this asker (a member only; no report), Report a safety issue.
     if (action === "report") {
-        const { pickAskReportReason } = await safety();
+        const flows = await safetyFlows();
+        if (!flows) return;
+        const { pickAskReportReason } = flows;
         const choice = await pickAskReportReason({ canBlockAccount: question.sender_type === "valid_member" });
         if (!choice) return;
         if (choice.reason) return void submitAnonymousReport(question, choice.reason);
@@ -5753,8 +5775,8 @@ async function handleAnonymousSafetyAction(action) {
         state.anonymousInbox.questions = state.anonymousInbox.questions.filter((item) => String(item.id) !== String(question.id));
         state.selectedAnonymousQuestionId = null;
         closeDetailScreen($("#anonymousQuestionDialog"));
+        // iOS says nothing more: the question leaves and the screen closes.
         renderAnonymousInbox();
-        showToast(action === "block" ? "Asker blocked" : "Removed from inbox");
     } catch (error) {
         $("#anonymousAnswerStatus").textContent = userMessage(error, `Could not ${action} this question.`);
     }
@@ -6565,13 +6587,15 @@ const PLAY_CONFIG_FALLBACK = {
 function renderPollsOff() {
     const card = $("#playCard");
     setPlayHeaderVisible(false);
+    // The refused vote's aura was taken back: no "+N" may still be flying over this screen.
+    document.querySelectorAll(".aura-flight").forEach((flight) => flight.remove());
     $("#playProgress").textContent = "";
     if (card.dataset.pollsOff === "1") return;
     card.dataset.pollsOff = "1";
     delete card.dataset.questionId;
-    card.innerHTML = "";
     const userId = api.user?.id;
-    void safety().then(({ mountPollsOff }) => mountPollsOff(card, {
+    // Precached, so it draws offline; the card stays as it is until it does.
+    void import("./safety/polls-off.js").then(({ mountPollsOff }) => mountPollsOff(card, {
         api, userId,
         onTurnedOn: () => {
             if (api.user?.id !== userId) return;
@@ -6825,6 +6849,8 @@ async function answerPlayQuestion(choiceId) {
         if (Number(state.profile?.current_streak || 0) > previousStreak) {
             showStreakCelebration(state.profile.current_streak, state.profile.streak_multiplier);
         }
+        // A vote went through: polls are on for this account.
+        recordPollParticipation(api.user?.id, true);
         refreshProfile();
         refreshFeedGateStatus();
     } catch (error) {
@@ -6946,7 +6972,9 @@ async function moderatePlayQuestion(action) {
     if (!question?.is_user_submitted) return;
     if (action !== "block") {
         // PlayGameView.reportConfiguration: categories, then details; sent from the sheet.
-        const { reportQuestion } = await safety();
+        const flows = await safetyFlows();
+        if (!flows) return;
+        const { reportQuestion } = flows;
         if (!await reportQuestion({ api, viewerId: api.user.id, questionId: question.id, surface: "play", userMessage })) return;
         state.questionIndex += 1;
         renderPlay();

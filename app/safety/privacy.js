@@ -121,7 +121,8 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
             // Reconcile a lost response instead of guessing; a parent's lock shows as the lock.
             activity.settings = await api.getActivityStatus(userId).catch(() => activity.settings);
             if (locked && activity.settings) activity.settings = { ...activity.settings, locked_by_parent: true };
-            activity.error = locked ? "" : PRIVACY_COPY.saveFailed;
+            // A lost response whose change the re-read shows saved is no error.
+            activity.error = locked || activity.settings?.enabled === enabled ? "" : PRIVACY_COPY.saveFailed;
         }
         presence?.invalidate?.();
         if (!current()) return;
