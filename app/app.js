@@ -10060,6 +10060,9 @@ function chatsRouteContext() {
         onUnreadChange: renderChatUnreadBadge,
         notifications: chatNotificationBridge,
         onChatsLoaded: (chats) => mementoDay.setChats(chats),
+        // Chats → Requests: the Friends store's add requests beside the invitations.
+        getFriends: () => (friendsMayShow() ? friends() : null),
+        openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,
         onPlay: async () => {
             if (!state.profile?.school_id) return showToast('Join a school to play the Game of the Week.');
             await openWeeklyGame({ launch: true });
