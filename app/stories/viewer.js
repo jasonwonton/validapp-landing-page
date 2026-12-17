@@ -1334,7 +1334,8 @@ export function createStoryViewer({
             return `<article class="story-viewer-row"><button type="button" class="story-viewer-identity" data-viewer-profile="${id}" ${openProfile ? "" : "disabled"}>${identity}</button>${badge}${chat}<button type="button" class="story-viewer-more" data-viewer-more="${id}" aria-label="${escapeHTML(`More for ${name}`)}">${uiIcon("more")}</button></article>`;
         }).join("");
         if (viewerCursor && viewerRows.length < MAX_STORY_VIEWERS) {
-            list.insertAdjacentHTML("beforeend", `<button type="button" class="story-viewers-more" data-more-story-viewers>Load more viewers</button>`);
+            // The next page loads as the last row comes on screen (StoryViewersModel.viewerAppeared): an unlabelled sentinel.
+            list.insertAdjacentHTML("beforeend", `<span class="story-viewers-more" data-more-story-viewers aria-hidden="true"></span>`);
             if ("IntersectionObserver" in window) {
                 viewersObserver = new IntersectionObserver((entries) => {
                     if (entries.some((entry) => entry.isIntersecting)) void loadViewers();

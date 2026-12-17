@@ -13,7 +13,7 @@ import {
     streakCountdown, streakAccessibilityLabel, streakIsFinalHour, streakTimeLeft,
     VIDEO_PROCESSING_MESSAGE, VIDEO_UNAVAILABLE_MESSAGE, videoPlaybackState, videoRefreshDelay,
 } from "./models.js";
-import { hourglassMarkup, inboxStatusLineMarkup, streakLabelMarkup } from "./inbox-status.js";
+import { hourglassMarkup, inboxStatusLineMarkup, roomTypingText, streakLabelMarkup, typingPreviewText, typingRowMarkup } from "./inbox-status.js";
 import { thumbHashDataURL } from "./thumbhash.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { SAFETY_FLOWS_UNAVAILABLE, confirmUnblock } from "../safety/person-safety.js";
@@ -257,7 +257,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 <div class="chat-room-status" role="status"></div>
                 <div class="chat-timeline" role="list" aria-live="polite" aria-label="Messages"></div>
                 <button class="chat-jump-latest hidden" type="button" data-jump-latest aria-label="Jump to latest messages"><span>Latest</span>${uiIcon('down')}</button>
-                <div class="chat-typing hidden" aria-live="polite">Someone is typing…</div>
+                <div class="chat-typing hidden" aria-live="polite"><span class="chat-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="chat-typing-text"></span></div>
                 <div class="chat-notification-nudge-slot" data-nudge-slot="conversation" hidden></div>
                 <div class="chat-memento-capture hidden"><button type="button" class="chat-memento-capture-button" data-open-memento aria-describedby="chatMementoCaptureHint"><img src="${MEMENTO_CAMERA_ART}" alt="" width="28" height="28" decoding="async"><span>Take a Memento</span></button><span class="visually-hidden" id="chatMementoCaptureHint">Opens the camera to share a photo with this chat</span></div>
                 <div class="chat-reply-draft hidden"><span></span><button type="button" data-cancel-reply aria-label="Cancel reply">${uiIcon('close')}</button></div>
@@ -829,6 +829,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     // must never see the previous account's inbox, rooms or timers.
     function resetForUser() {
         closePhoneNumberWarning();
+        clearTyping();
         if (store.state.activeChatId) leaveRoom();
         viewUserId = userId() ? String(userId()) : null;
         lastListLoad = 0;
@@ -1296,6 +1297,43 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
 
     // ChatInboxListRow: avatar with the CHAT badge, name and streak, then the
     // status line; the right column keeps the unread capsule or a row button.
+    // ChatTypingPresenceStore: who types where, each for 6 s after their last
+    // event unless they stop first. Rows say it; the room names them.
+    const TYPING_TIMEOUT_MS = 6_000;
+    const typingByChat = new Map();
+
+    function noteTyping(chatId, actorId, started) {
+        const people = typingByChat.get(chatId) || new Map();
+        clearTimeout(people.get(actorId));
+        if (started) people.set(actorId, setTimeout(() => noteTyping(chatId, actorId, false), TYPING_TIMEOUT_MS));
+        else people.delete(actorId);
+        if (people.size) typingByChat.set(chatId, people); else typingByChat.delete(chatId);
+        if (chatId === store.state.activeChatId) {
+            if (started) store.state.typingUserIds.add(actorId); else store.state.typingUserIds.delete(actorId);
+            renderRoomHeader(store.state.detail?.chat);
+        }
+        if (store.state.chats.some((chat) => chat.id === chatId)) drawChatRows();
+    }
+
+    function clearTyping() {
+        for (const people of typingByChat.values()) for (const timer of people.values()) clearTimeout(timer);
+        typingByChat.clear();
+    }
+
+    function rowTyping(chat, status) {
+        if (status?.kind === "failed") return "";
+        const text = typingPreviewText(chat, typingByChat.get(chat.id)?.keys());
+        return text ? typingRowMarkup(text) : "";
+    }
+
+    function renderRoomTyping() {
+        const indicator = $(".chat-typing");
+        const members = new Map((store.state.detail?.members || []).map((member) => [String(member.user_id), displayMember(member)]));
+        const text = roomTypingText([...store.state.typingUserIds].map((id) => members.get(String(id)) || "Someone"));
+        indicator.querySelector(".chat-typing-text").textContent = text || "";
+        indicator.classList.toggle("hidden", !text);
+    }
+
     function chatRowMarkup(chat) {
         const avatar = conversationAvatarMarkup(chat);
         const invited = chat.membership_status === "invited";
@@ -1311,7 +1349,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             : invited && chat.has_viewer_blocked_member === true ? `<span class="chat-row-warning" role="img" aria-label="Invitation includes a blocked person">!</span>` : '';
         const attention = attentionPriority(chat) > 1;
         const presenceAttributes = eligibleForPresence(chat) ? `data-presence-watch="${escapeChatHTML(chat.id)}"` : "";
-        return `<article class="chat-row ${attention ? "attention" : ""} ${invited ? "invitation" : ""} ${trailing ? 'has-inbox-action' : ''}" data-list-key="${escapeChatHTML(chat.id)}"><button class="chat-row-main" type="button" data-open-chat="${escapeChatHTML(chat.id)}"><span class="chat-avatar-wrap" ${presenceAttributes}><span class="chat-avatar">${avatar}</span><i class="inbox-content-badge chat" aria-hidden="true">CHAT</i>${eligibleForPresence(chat) ? `<i class="chat-presence-dot" role="img" data-presence-dot="${escapeChatHTML(chat.id)}" aria-label="Active now" hidden></i>` : ""}</span><span class="chat-row-copy"><span class="chat-row-title"><strong>${escapeChatHTML(chat.display_name)}</strong>${streakLabelMarkup(chat)}</span>${inboxStatusLineMarkup(status, chat)}</span><span class="chat-row-trailing">${badge}</span></button>${trailing}</article>`;
+        return `<article class="chat-row ${attention ? "attention" : ""} ${invited ? "invitation" : ""} ${trailing ? 'has-inbox-action' : ''}" data-list-key="${escapeChatHTML(chat.id)}"><button class="chat-row-main" type="button" data-open-chat="${escapeChatHTML(chat.id)}"><span class="chat-avatar-wrap" ${presenceAttributes}><span class="chat-avatar">${avatar}</span><i class="inbox-content-badge chat" aria-hidden="true">CHAT</i>${eligibleForPresence(chat) ? `<i class="chat-presence-dot" role="img" data-presence-dot="${escapeChatHTML(chat.id)}" aria-label="Active now" hidden></i>` : ""}</span><span class="chat-row-copy"><span class="chat-row-title"><strong>${escapeChatHTML(chat.display_name)}</strong>${streakLabelMarkup(chat)}</span>${rowTyping(chat, status) || inboxStatusLineMarkup(status, chat)}</span><span class="chat-row-trailing">${badge}</span></button>${trailing}</article>`;
     }
 
     async function openChat(chatId, { updateHistory = true, force = false, latest = false } = {}) {
@@ -1328,6 +1366,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             ? savedPosition.anchors.map(anchor => store.messages().find(item => item.id === anchor.key)).find(Boolean) : null;
         if (store.state.activeChatId !== String(chatId)) {
             store.state.typingUserIds.clear();
+            // Someone already typing there (seen from the list) shows at once.
+            for (const id of typingByChat.get(String(chatId))?.keys() || []) store.state.typingUserIds.add(id);
             $(".chat-typing").classList.add("hidden");
             void historyReceipts?.leave(store.state.activeChatId);
             // A room the server refused before may be asked again on a new visit.
@@ -1436,6 +1476,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     }
 
     function renderRoomHeader(chat) {
+        renderRoomTyping();
         $(".chat-room-title strong").textContent = chat?.display_name || "Chat";
         const acceptedCount = Number(chat?.accepted_count || 0);
         renderRoomPresence(chat);
@@ -3861,7 +3902,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         chatMediaPublishing = true;
         setChatMediaWorking(true);
         const { queueCapture, queueFailureMessage } = await loadCaptureQueue();
-        const failed = await queueCapture({ api, userId: userId(), media: payload, story: choice.story, tags: choice.tags, chatIds: choice.chatIds, viewOnce: chatViewOnce, showToast });
+        const failed = await queueCapture({ api, userId: userId(), media: payload, story: choice.story, tags: choice.story && reviewEditor ? reviewEditor.storyTags(choice.tags) : choice.tags, chatIds: choice.chatIds, viewOnce: chatViewOnce, showToast });
         chatMediaPublishing = false;
         if (choice.chatIds.length) successHaptic?.();
         if (failed.story || failed.chats) {
@@ -3897,7 +3938,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const others = choice.chatIds.filter(chatId => String(chatId) !== String(chat.id));
         if (choice.story || others.length) {
             const { queueCapture } = await loadCaptureQueue();
-            const failed = await queueCapture({ api, userId: userId(), media: payload, story: choice.story, tags: choice.tags, chatIds: others, viewOnce: chatViewOnce, showToast });
+            const failed = await queueCapture({ api, userId: userId(), media: payload, story: choice.story, tags: choice.story && reviewEditor ? reviewEditor.storyTags(choice.tags) : choice.tags, chatIds: others, viewOnce: chatViewOnce, showToast });
             if (failed.story || failed.chats) {
                 showToast?.(failed.story && failed.chats ? "This didn't send to your other chats or Story. It still sent here."
                     : failed.story ? "This wasn't added to your Story. It still sent here." : "This didn't send to your other chats. It still sent here.");
@@ -4801,11 +4842,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if (event.type === 'chat_history_changed' && chatId === store.state.activeChatId) void refreshSharedHistory();
         const callHistoryChanged = ['call_started', 'call_updated', 'call_answered', 'call_declined', 'call_ended', 'call_history_changed'].includes(event.type);
         if (["typing_started", "typing_stopped"].includes(event.type)) {
-            if (chatId !== store.state.activeChatId || String(event.actor_user_id) === String(userId())) return;
-            if (event.type === "typing_started") store.state.typingUserIds.add(String(event.actor_user_id));
-            else store.state.typingUserIds.delete(String(event.actor_user_id));
-            $(".chat-typing").classList.toggle("hidden", store.state.typingUserIds.size < 1);
-            renderRoomHeader(store.state.detail?.chat);
+            if (!chatId || String(event.actor_user_id) === String(userId())) return;
+            noteTyping(chatId, String(event.actor_user_id), event.type === "typing_started");
             return;
         }
         if (chatId && chatId === store.state.activeChatId && (callHistoryChanged || ["message_created", "message_updated", "message_deleted", "memento_created", "chat_history_changed", "resync", "ready"].includes(event.type))) {
