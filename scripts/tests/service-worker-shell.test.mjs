@@ -26,6 +26,8 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["votes-are-in/index.js", "the year-end recap reads the server's recap before it shows anything"],
     ["activity/index.js", "the bell's count and Notifications list read the server's Activity before they show anything"],
     ["asks/index.js", "Ask Me Received / Sent and Hidden askers load with the inbox, which needs the network"],
+    ["asks/prompt-model.js", "the one-time Ask Me prompt's due check runs after sign-in reads /config and the profile from the server"],
+    ["asks/prompt.js", "the one-time Ask Me prompt reads the link and sender access and turns the link on through the server; offline it waits for the next open"],
     ["for-you/index.js", "For You plays network media from the server's feed; it loads only while /config turns it on"],
     ["avatar-crop.js", "the crop step precedes an upload"],
     ["notification-soft-prompt.js", "the notification ask ends in a Web Push subscription, which needs the network"],
