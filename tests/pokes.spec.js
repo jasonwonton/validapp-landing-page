@@ -45,7 +45,7 @@ test("Poke sits at the end of the last button row and turns into the grey tick",
     await expect(profile(page).locator("[data-poke-act=back]")).toHaveCount(0);
     await poke.click();
     const tick = profile(page).locator("[data-poke-waiting]");
-    await expect(tick).toBeDisabled();
+    await expect(tick).toHaveAttribute("aria-disabled", "true");
     await expect(tick).toHaveAttribute("aria-label", "Poked");
     await expect(tick).toHaveAttribute("aria-description", "You can poke again after they poke you back.");
     expect(await sends(page)).toEqual([{ method: "POST", path: "/users/demo-user/pokes", body: { recipient_user_id: "classmate-1" } }]);
@@ -237,4 +237,188 @@ test("signing out in place closes Pokes and leaves nothing of the account", asyn
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await expect(page.getByRole("button", { name: "Feed", exact: true })).toBeVisible();
     await expect(page.locator("#pokesScreen:not(.hidden)")).toHaveCount(0);
+});
+
+// MARK: - Follow-ups from the review of #67
+
+const release = (page) => page.evaluate(() => window.__validPokesDemo?.release());
+/** Releases the held requests once `count` of them are waiting. */
+async function releaseHeld(page, count) {
+    await expect.poll(() => page.evaluate(() => window.__validPokesDemo?.held.length || 0)).toBe(count);
+    await release(page);
+}
+
+test("a state answer that lands after the profile closed is dropped; reopening reads again", async ({ page }) => {
+    await signIn(page, "&pokehold=state");
+    await openProfile(page, "Maya Chen");
+    await expect.poll(() => page.evaluate(() => window.__validPokesDemo?.held.length || 0)).toBe(1);
+    // Closed before the answer (can_poke: true) lands; meanwhile Maya blocks the viewer from her phone.
+    await page.locator("#backToClassmatesButton").click();
+    await expect(profile(page)).toBeHidden();
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        Object.defineProperty(DemoAPI.prototype, "blockedUsers", { configurable: true, get: () => [{ user_id: "classmate-1" }], set() {} });
+    });
+    await releaseHeld(page, 1);
+    await page.waitForTimeout(300);
+    await openProfile(page, "Maya Chen");
+    // Read again, and nothing shows while that read is out.
+    await expect.poll(async () => (await requests(page)).filter((request) => request.path.endsWith("/state/classmate-1")).length).toBe(2);
+    await expect(profile(page).locator("[data-poke-act], [data-poke-waiting], [data-poke-row]")).toHaveCount(0);
+    await releaseHeld(page, 1);
+    await page.waitForTimeout(400);
+    await expect(profile(page).locator("[data-poke-act], [data-poke-waiting], [data-poke-row]")).toHaveCount(0);
+});
+
+test("a slow answer for the last profile never shows on the next one", async ({ page }) => {
+    await signIn(page, "&pokehold=state");
+    await openProfile(page, "Maya Chen");
+    await page.locator("#backToClassmatesButton").click();
+    await openProfile(page, "Noah Williams");
+    await releaseHeld(page, 2);
+    await expect(profile(page).getByRole("button", { name: "Poke back Noah Williams" })).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(profile(page).locator("[data-poke-round]")).toHaveCount(0);
+});
+
+test("slow reads from the last account never show after signing in as another", async ({ page }) => {
+    await signIn(page, "&pokehold=state,list");
+    await openProfile(page, "Maya Chen");
+    await page.locator("#backToClassmatesButton").click();
+    await page.keyboard.press("Escape");
+    await openPokesFromBell(page);
+    await expect.poll(() => page.evaluate(() => window.__validPokesDemo.held.length)).toBe(2);
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const save = DemoAPI.prototype.saveSession;
+        DemoAPI.prototype.saveSession = function (response) { save.call(this, { ...response, user: { ...response.user, id: "demo-user-2" } }); };
+        window.dispatchEvent(new Event("valid:session-expired"));
+    });
+    await expect(pokesScreen(page)).toBeHidden();
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.getByRole("button", { name: "Feed", exact: true })).toBeVisible();
+    await release(page);
+    await page.waitForTimeout(500);
+    await expect(page.locator("[data-poke-row], [data-poke-person], [data-poke-act], [data-poke-waiting]")).toHaveCount(0);
+    expect(await page.locator("#pokesScreen [data-pokes-list]").innerHTML()).toBe("");
+});
+
+test("a double tap on a row's Poke back sends one", async ({ page }) => {
+    await signIn(page, "&pokehold=send");
+    await openPokesFromBell(page);
+    const back = pokesScreen(page).getByRole("button", { name: "Poke back Noah Williams" });
+    await back.dblclick({ force: true });
+    await releaseHeld(page, 1);
+    await expect(pokesScreen(page).locator("[data-poke-row='poke-noah'] [data-poke-answered]")).toHaveText("Poked back");
+    expect((await sends(page)).length).toBe(1);
+});
+
+test("a row poked back elsewhere (409) reads Poked back with no error", async ({ page }) => {
+    await signIn(page, "&pokes=taken");
+    await openPokesFromBell(page);
+    await pokesScreen(page).getByRole("button", { name: "Poke back Ava Patel" }).click();
+    await expect(pokesScreen(page).locator("[data-poke-row='poke-ava'] [data-poke-answered]")).toHaveText("Poked back");
+    await expect(pokesScreen(page).locator(".pokes-error")).toHaveCount(0);
+});
+
+test("the viewer's own profile shows no Poke and asks nothing for it", async ({ page }) => {
+    await signIn(page);
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const get = DemoAPI.prototype.getProfile;
+        DemoAPI.prototype.getProfile = async function (userId) { return userId === "classmate-1" ? { ...await get.call(this), user_id: "demo-user" } : get.call(this, userId); };
+    });
+    await openProfile(page, "Maya Chen");
+    await expect(profile(page).locator(".classmate-profile-card h3")).toHaveText("Jules Rivera");
+    await page.waitForTimeout(400);
+    await expect(profile(page).locator("[data-poke-act], [data-poke-waiting], [data-poke-row]")).toHaveCount(0);
+    expect((await requests(page)).some((request) => request.path.endsWith("/state/demo-user"))).toBe(false);
+});
+
+test("Back from Pokes opened by a push returns to the tab the person was on", async ({ page }) => {
+    await signIn(page);
+    await page.getByRole("button", { name: "Chats", exact: true }).click();
+    await page.evaluate(() => navigator.serviceWorker?.dispatchEvent?.(new MessageEvent("message", {
+        data: { type: "VALID_NOTIFICATION_CLICK", url: "/app/?signin=1&notification=pokes" },
+    })));
+    await expect(pokesScreen(page)).toBeVisible();
+    await pokesScreen(page).getByRole("button", { name: "Back", exact: true }).click();
+    await expect(pokesScreen(page)).toBeHidden();
+    await expect(page.locator('.nav-item[data-panel="chats"]')).toHaveAttribute("aria-current", "page");
+});
+
+test("signing out in place closes someone's profile and empties it", async ({ page }) => {
+    await signIn(page);
+    await openProfile(page, "Maya Chen");
+    await page.evaluate(() => window.dispatchEvent(new Event("valid:session-expired")));
+    await expect(profile(page)).toBeHidden();
+    expect(await page.locator("#classmateProfileCard").innerHTML()).toBe("");
+});
+
+test("focus stays on the poke control as it changes", async ({ page }) => {
+    await signIn(page);
+    await openProfile(page, "Maya Chen");
+    await profile(page).getByRole("button", { name: "Poke Maya Chen" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(profile(page).locator("[data-poke-waiting]")).toBeFocused();
+    await page.locator("#backToClassmatesButton").click();
+    await openProfile(page, "Noah Williams");
+    await profile(page).getByRole("button", { name: "Poke back Noah Williams" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(profile(page).locator("[data-poke-waiting]")).toBeFocused();
+});
+
+test("the profile opened over Pokes goes back to its place when it closes", async ({ page }) => {
+    await signIn(page);
+    const place = () => page.evaluate(() => {
+        const dialog = document.querySelector("#classmateProfileDialog");
+        return [dialog.parentElement.tagName, dialog.previousElementSibling?.id || dialog.previousElementSibling?.tagName];
+    });
+    const before = await place();
+    await openPokesFromBell(page);
+    await pokesScreen(page).locator("[data-poke-person='classmate-3']").click();
+    await expect(profile(page)).toBeVisible();
+    expect(await page.evaluate(() => document.body.lastElementChild.id)).toBe("classmateProfileDialog");
+    await page.locator("#backToClassmatesButton").click();
+    await expect(profile(page)).toBeHidden();
+    expect(await place()).toEqual(before);
+});
+
+test.describe("on a 320-wide phone", () => {
+    test.use({ viewport: { width: 320, height: 568 } });
+    for (const textSize of [100, 125, 150]) {
+        test(`Ask's label is never cut beside Poke with browser text at ${textSize}%`, async ({ page }) => {
+            await page.goto("/app/?demo=1&signin=1&recap=off");
+            // The browser's text size setting is the root font size.
+            await page.evaluate((size) => { document.documentElement.style.fontSize = `${size}%`; }, textSize);
+            await page.getByRole("button", { name: /^sign in$/i }).click();
+            await openProfile(page, "Maya Chen");
+            await expect(profile(page).locator("[data-poke-round] button")).toBeVisible();
+            const fits = await profile(page).locator("[data-poke-row] .classmate-ask-button").evaluate((link) => {
+                const label = link.querySelector("span");
+                const round = link.parentElement.querySelector("[data-poke-round]").getBoundingClientRect();
+                return {
+                    label: label.scrollWidth <= label.clientWidth,
+                    link: link.scrollWidth <= link.clientWidth,
+                    clear: link.getBoundingClientRect().right <= round.left,
+                    whole: label.getClientRects().length > 0 && !/anonymou$/.test(label.innerText.split("\n").at(-1)),
+                };
+            });
+            expect(fits).toEqual({ label: true, link: true, clear: true, whole: true });
+        });
+    }
+    test("Poke stays in the row beside Ask and beside the friend button", async ({ page }) => {
+        await signIn(page);
+        await openProfile(page, "Maya Chen");
+        const ask = await profile(page).locator("[data-poke-row] .classmate-ask-button").boundingBox();
+        const round = await profile(page).locator("[data-poke-round] button").boundingBox();
+        expect(round.x).toBeGreaterThan(ask.x + ask.width);
+        expect(Math.abs((round.y + round.height / 2) - (ask.y + ask.height / 2))).toBeLessThan(4);
+        expect(await profile(page).locator(".classmate-ask-button").evaluate((link) => link.scrollWidth <= link.clientWidth)).toBe(true);
+        await page.locator("#backToClassmatesButton").click();
+        await openProfile(page, "Eli Brooks");
+        const friend = await profile(page).locator("[data-poke-row] [data-friend-profile-slot]").boundingBox();
+        const tick = await profile(page).locator("[data-poke-waiting]").boundingBox();
+        expect(tick.x).toBeGreaterThan(friend.x + friend.width);
+    });
 });

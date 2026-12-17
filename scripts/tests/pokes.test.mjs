@@ -106,7 +106,9 @@ test("failure words follow UserFacingError: the server's sentence, else iOS's st
     assert.equal(failureMessage(apiError(403, { code: "x" })), FAILURE.status[403]);
     assert.equal(failureMessage(apiError(404, "")), "That's no longer available.");
     assert.equal(failureMessage(apiError(429, "<html>")), "Too many attempts. Please wait a moment and try again.");
-    assert.equal(failureMessage(apiError(408, null)), "That took too long. Please try again.");
+    // The browser's own timeout (api.js: 408, no detail) is iOS's connection line.
+    assert.equal(failureMessage(apiError(408, null)), FAILURE.connection);
+    assert.equal(failureMessage(apiError(504, null)), "That took too long. Please try again.");
     // A 422 (detail list), a 5xx page, a network failure, anything else.
     assert.equal(failureMessage(apiError(422, [{ loc: ["body"], msg: "bad" }])), COPY.fallbackError);
     assert.equal(failureMessage(apiError(500, "Internal Server Error")), "Valid is temporarily unavailable. Please try again shortly.");

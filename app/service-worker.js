@@ -317,6 +317,38 @@ async function visibleAppWindow() {
 
 const callTag = (callId) => `valid-call-${callId}`;
 
+// Re-alert a ringing call: show the same notification again (renotify: sound,
+// vibration, heads-up) every few seconds while the ring lasts, on Android and
+// desktop (never WebKit). OFF until checked on a real Android phone; tests in
+// scripts/tests/service-worker-call-realert.test.mjs run it on. Stops on call_ended, a tap, a close, a
+// visible Valid window, or the ring window: the server's seconds left when the
+// push carries them (ring_seconds_left), else 45 s, from arrival, at most 120 s.
+const CALL_REALERT = false;
+const CALL_REALERT_INTERVAL_MS = 5_000;
+const CALL_RING_DEFAULT_MS = 45_000;
+const CALL_RING_MAX_MS = 120_000;
+// Call ids whose ring stopped (worker memory; a restarted worker also checks
+// that the ringing notification is still the one showing).
+const stoppedRings = new Set();
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function ringWindowMs(payload) {
+    const left = Number(payload.data?.ring_seconds_left ?? payload.ring_seconds_left);
+    return Number.isFinite(left) && left >= 0 ? Math.min(left * 1000, CALL_RING_MAX_MS) : CALL_RING_DEFAULT_MS;
+}
+
+async function realertRing(title, options, callId, windowMs) {
+    const started = performance.now();
+    while (true) {
+        await pause(CALL_REALERT_INTERVAL_MS);
+        if (stoppedRings.has(callId) || performance.now() - started >= windowMs) return;
+        const showing = await self.registration.getNotifications({ tag: options.tag });
+        if (!showing.some((notification) => notification.data?.type === "incoming_call" && notification.data?.callId === callId)) return;
+        if (await visibleAppWindow()) return;
+        await self.registration.showNotification(title, options);
+    }
+}
+
 async function closeCallNotifications(callId) {
     if (!callId) return;
     (await self.registration.getNotifications({ tag: callTag(callId) })).forEach((notification) => notification.close());
@@ -331,6 +363,7 @@ async function closeCallNotifications(callId) {
 // close() still in flight could dismiss the replacement.
 async function presentCallEnded(payload, url) {
     const callId = String(payload.data?.call_id || "");
+    stoppedRings.add(callId);
     const chatId = String(payload.data?.chat_id || url.searchParams.get("chat") || "");
     for (const client of await appWindows()) client.postMessage({ type: "VALID_CALL_ENDED", callId, chatId, reason: payload.data?.reason || "" });
     const title = payload.title || "Valid";
@@ -413,6 +446,9 @@ async function presentPush(payload) {
         });
     }
     await Promise.all([self.registration.showNotification(title, options), updateAppBadge(payload)]);
+    if (type === "incoming_call" && CALL_REALERT && !appleWebKit()) {
+        await realertRing(title, options, options.data.callId, ringWindowMs(payload));
+    }
 }
 
 self.addEventListener("push", (event) => {
@@ -450,9 +486,17 @@ async function declineCall(data) {
     }).catch(() => null);
 }
 
-async function openNotificationTarget(url) {
+async function openNotificationTarget(url, call = null) {
     const [client] = await appWindows();
     if (client) {
+        // A call rings (or answers) in the running app at once, before the
+        // Chats route finishes loading the room; the route then only shows it.
+        if (call) {
+            client.postMessage({ type: "VALID_INCOMING_CALL", ...call });
+            const routed = new URL(url);
+            routed.searchParams.delete("answer");
+            url = routed.href;
+        }
         // Route inside the running app instead of reloading it.
         client.postMessage({ type: "VALID_NOTIFICATION_CLICK", url });
         return client.focus();
@@ -460,9 +504,14 @@ async function openNotificationTarget(url) {
     return self.clients.openWindow(url);
 }
 
+self.addEventListener("notificationclose", (event) => {
+    if (event.notification?.data?.callId) stoppedRings.add(String(event.notification.data.callId));
+});
+
 self.addEventListener("notificationclick", (event) => {
     event.notification.close();
     const data = event.notification.data || {};
+    if (data.callId) stoppedRings.add(String(data.callId));
     if (event.action === "decline") {
         event.waitUntil(declineCall(data));
         return;
@@ -471,5 +520,7 @@ self.addEventListener("notificationclick", (event) => {
     // Answer joins straight away; a tap on the ringing notification itself
     // opens the in-app ringer so the person can still choose.
     if (event.action === "answer" && data.callId) target.searchParams.set("answer", "1");
-    event.waitUntil(openNotificationTarget(target.href));
+    const call = data.type === "incoming_call" && data.callId
+        ? { callId: data.callId, chatId: data.chatId, answer: event.action === "answer" } : null;
+    event.waitUntil(openNotificationTarget(target.href, call));
 });

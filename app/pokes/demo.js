@@ -23,7 +23,8 @@
 //   ?pokes=rate     every send answers 429 people_rate_limited
 //   ?pokes=markup   a sender whose name is markup (escaping)
 //   &pokehold=1     every send waits until the test calls
-//                   window.__validPokesDemo.release()
+//                   window.__validPokesDemo.release(); a list of
+//                   send,state,list holds those requests instead
 //
 // Every request is kept in window.__validPokesDemo.requests ({method, path, body}).
 
@@ -110,8 +111,11 @@ export function createDemo(api) {
         }
     }
 
+    const holds = () => (params().get("pokehold") || "").split(",").map((value) => (value === "1" ? "send" : value));
+    const hold = (kind) => (holds().includes(kind) ? new Promise((resolve) => record.held.push(resolve)) : null);
+
     async function send(body) {
-        if (params().get("pokehold") === "1") await new Promise((resolve) => record.held.push(resolve));
+        await hold("send");
         const early = refusal();
         if (early) throw early;
         let recipient = body.recipient_user_id || null;
@@ -148,16 +152,19 @@ export function createDemo(api) {
             const match = url.pathname.match(/^\/users\/([^/]+)\/pokes(?:\/state\/([^/]+))?$/);
             if (!match || decodeURIComponent(match[1]) !== viewer) throw demoError(403, "Cannot access resources for another user.");
             const other = match[2] ? decodeURIComponent(match[2]) : null;
-            if (method === "GET" && other) return stateFor(other);
+            // A held answer is the one the server gave when asked (an answer in flight).
+            if (method === "GET" && other) { const answer = stateFor(other); await hold("state"); return answer; }
             if (method === "GET") {
-                if (mode() === "fail") throw demoError(500, "Internal Server Error");
-                return {
+                if (mode() === "fail") { await hold("list"); throw demoError(500, "Internal Server Error"); }
+                const answer = {
                     pokes: rows()
                         .filter((row) => row.recipient === viewer && !row.answered_at && allowed(row.sender))
                         .sort((left, right) => right.created_at.localeCompare(left.created_at))
                         .slice(0, 50)
                         .map((row) => ({ poke_id: row.id, created_at: row.created_at, sender: person(row.sender) })),
                 };
+                await hold("list");
+                return answer;
             }
             if (method === "POST" && !other) return send(body || {});
             throw demoError(405, "Method Not Allowed");

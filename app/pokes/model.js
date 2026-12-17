@@ -209,6 +209,9 @@ export function failureMessage(error) {
     }
     if (status >= 500) return status === 504 ? FAILURE.status[504] : FAILURE.status.server;
     const text = serverText(error);
+    // api.js's own timeout (408 with no server detail) is a connection failure
+    // on iOS (URLError.timedOut → UserFacingError.connectionMessage).
+    if (status === 408 && !text) return FAILURE.connection;
     if (isPresentable(text)) return text.trim();
     return FAILURE.status[status] || COPY.fallbackError;
 }
