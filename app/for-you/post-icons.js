@@ -36,6 +36,8 @@ export const POST_ICONS = {
     star: svg(`<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9L12 3.5Z" ${stroke} stroke-width="2"/>`),
     // trash
     trash: svg(`<path d="M4.5 6.5h15M9.5 6.5V4.5h5v2M6.5 6.5l1 13h9l1-13M10 10.5v6M14 10.5v6" ${stroke} stroke-width="2"/>`),
+    // photo (the post step's Cover)
+    photo: svg(`<rect x="3.5" y="5" width="17" height="14" rx="2.5" ${stroke} stroke-width="2"/><circle cx="9" cy="10" r="1.6" fill="currentColor"/><path d="m5 17 5-4.5 3.5 3 2.5-2 3 3" ${stroke} stroke-width="1.9"/>`),
     // music.note
     music: svg(`<path d="M15 3v11.3a3.3 3.3 0 1 1-2-3V6.8L9 7.9" ${stroke} stroke-width="2"/>`),
     // pencil

@@ -81,7 +81,13 @@ export function createPostDemo({ getUserId }) {
                 upload_url: `https://storage.demo.invalid/${id}`, required_headers: { "Content-Type": body.content_type, "Cache-Control": "private, max-age=300" },
                 expires_at: new Date(Date.now() + 1800_000).toISOString(),
             };
-            sessions.set(id, { id, requestId: body.client_request_id, state: "pending", answer, contentType: body.content_type, size: body.size_bytes, polls: 0 });
+            if (body.content_type === "video/mp4") {
+                if (!body.thumbnail_size_bytes || !body.duration_ms) throw error(422, [{ msg: "thumbnail and duration required" }]);
+                if (body.size_bytes > 40 * 1024 * 1024 || body.duration_ms > 60_000) throw error(400, "This video is too long or too large.");
+                answer.thumbnail_upload_url = `https://storage.demo.invalid/thumb-${id}`;
+                answer.thumbnail_required_headers = { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=300" };
+            }
+            sessions.set(id, { id, requestId: body.client_request_id, state: "pending", answer, contentType: body.content_type, size: body.size_bytes, durationMs: body.duration_ms ?? null, thumbSize: body.thumbnail_size_bytes ?? null, polls: 0 });
             return answer;
         }
         if ((match = p.match(/\/media-uploads\/([^/]+)\/finalize$/))) {
@@ -110,6 +116,7 @@ export function createPostDemo({ getUserId }) {
             for (const id of body.media_asset_ids) if (sessions.get(id)?.state !== "ready") throw error(409, { code: "media_not_ready" });
             const known = posts.find((post) => post.id === body.post_id);
             const audience = cases.has("narrow") ? "followers" : body.audience;
+            if (body.kind === "video" && body.media_asset_ids.some((id) => sessions.get(id)?.contentType !== "video/mp4")) throw error(422, { code: "media_invalid" });
             if (!known) posts.push({ id: body.post_id, identity: identity.id, kind: body.kind, media: body.media_asset_ids.length, caption: body.caption, audience, comments_from: body.comments_from ?? null });
             return { id: body.post_id, kind: body.kind, caption: body.caption, audience, owner: { user_id: identity.id, identity_kind: "alt", username: identity.username, is_mine: true }, media: [] };
         }
@@ -124,10 +131,12 @@ export function createPostDemo({ getUserId }) {
         const head = new Uint8Array(await blob.slice(0, 65536).arrayBuffer());
         // An EXIF block ("Exif\0\0" in an APP1 segment) anywhere in the head.
         const exif = head.some((byte, at) => byte === 0x45 && head[at + 1] === 0x78 && head[at + 2] === 0x69 && head[at + 3] === 0x66 && head[at + 4] === 0 && head[at + 5] === 0);
-        const id = session.upload_url.split("/").pop();
+        const last = session.upload_url.split("/").pop();
+        const thumb = last.startsWith("thumb-");
+        const id = thumb ? last.slice(6) : last;
         const kept = sessions.get(id);
-        uploads.push({ session: id, type: blob.type, size: blob.size, jpeg: head[0] === 0xff && head[1] === 0xd8, exif, contentType: session.required_headers?.["Content-Type"] });
-        if (kept && blob.size !== kept.size) throw error(400, { code: "size_mismatch" });
+        uploads.push({ session: id, thumbnail: thumb, type: blob.type, size: blob.size, jpeg: head[0] === 0xff && head[1] === 0xd8, exif, contentType: session.required_headers?.["Content-Type"] });
+        if (kept && blob.size !== (thumb ? kept.thumbSize : kept.size)) throw error(400, { code: "size_mismatch" });
         onProgress?.(1);
     }
 

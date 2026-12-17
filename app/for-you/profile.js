@@ -75,12 +75,12 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
 
     function players() { return [...listPlayers]; }
 
-    async function openProfile({ owner, sourcePost, dwell }) {
+    async function openProfile({ owner, sourcePost, sourceCommentId = null, dwell }) {
         const identityId = owner.user_id;
         // A push names only the profile: its handle shows once it loads.
         const handle = owner.username ? `@${owner.username}` : "";
         const screen = screenElement("fy-profile-screen", handle);
-        const visit = { screen, identityId, profile: null, tabs: { posts: newTab() }, tab: "posts", dwell, sourcePostId: sourcePost?.id || null, isMine: Boolean(owner.is_mine), actingHandle: null, fromHeader: Boolean(owner.fromHeader) };
+        const visit = { screen, identityId, profile: null, tabs: { posts: newTab() }, tab: "posts", dwell, sourcePostId: sourcePost?.id || null, sourceCommentId, isMine: Boolean(owner.is_mine), actingHandle: null, fromHeader: Boolean(owner.fromHeader) };
         // The grid code reads the tab on screen (your own profile: Posts, Reposts, Liked).
         Object.defineProperties(visit, {
             posts: { get() { return this.tabs[this.tab].posts; }, set(value) { this.tabs[this.tab].posts = value; } },
@@ -114,7 +114,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
     async function loadProfile(visit) {
         const { screen, identityId } = visit;
         try {
-            const profile = await api.profile(identityId, { sourcePostId: visit.sourcePostId });
+            const profile = await api.profile(identityId, { sourcePostId: visit.sourcePostId, sourceCommentId: visit.sourceCommentId });
             visit.profile = profile;
             if (profile?.avatar_url) mediaKeys.handHeaders(profile.avatar_url, profile.avatar_request_headers);
             renderHeader(visit);
@@ -249,7 +249,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
 
     /** One page of a tab: someone else's posts (public routes), or your own Posts, Reposts and Liked. */
     async function fetchTab(visit, tab, cursor) {
-        if (!visit.isMine || !visit.own) return api.profilePosts(visit.identityId, { sourcePostId: visit.sourcePostId, cursor });
+        if (!visit.isMine || !visit.own) return api.profilePosts(visit.identityId, { sourcePostId: visit.sourcePostId, sourceCommentId: visit.sourceCommentId, cursor });
         const setupAPI = await forYouSetupAPI();
         if (tab === "liked") return setupAPI.likedPosts(visit.identityId, { cursor });
         if (tab === "reposts") return visit.own.repostsPublic ? setupAPI.ownPosts(visit.identityId, { cursor, tab: "reposts" }) : setupAPI.savedPosts({ cursor });
@@ -503,7 +503,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         });
         if (!ok) return;
         try {
-            await api.blockProfile(visit.identityId, { sourcePostId: visit.sourcePostId });
+            await api.blockProfile(visit.identityId, { sourcePostId: visit.sourcePostId, sourceCommentId: visit.sourceCommentId });
         } catch (error) {
             if (isOffAnswer(error) && error?.status === 403) return hooks.turnOff();
             return alertSheet({ title: COPY.blockFailed, confirmLabel: COPY.ok });

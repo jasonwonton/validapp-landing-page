@@ -37,11 +37,31 @@ export function captureSendTitle({ story, count, lastName }) {
 }
 
 // MementoAudiencePicker.sendTitle.
-export function mementoSendTitle({ chats, people }) {
-    if (chats.length === 1 && !people.length) return `Send to ${chats[0].display_name}`;
-    if (people.length === 1 && !chats.length) return `Send to ${people[0].first || "1 friend"}`;
-    if (!chats.length && !people.length) return "Choose where to send";
-    return `Send to ${chats.length + people.length}`;
+export function mementoSendTitle({ chats, people, invites = [] }) {
+    if (!invites.length && chats.length === 1 && !people.length) return `Send to ${chats[0].display_name}`;
+    if (!invites.length && people.length === 1 && !chats.length) return `Send to ${people[0].first || "1 friend"}`;
+    if (!chats.length && !people.length && !invites.length) return "Choose where to send";
+    return `Send to ${chats.length + people.length + invites.length}`;
+}
+
+// SendToInviteCopy: what Send To calls the contacts not on Valid that Valid texts.
+export const INVITE_COPY = Object.freeze({
+    standard: { title: "Invite to Valid", note: "Send them their first Memento.", mutualsLabel: "mutuals" },
+    day1: { title: "Not on Valid yet", note: "Valid texts them a link to your Memento. It shows for 3 days.", mutualsLabel: "friends on Valid" },
+});
+const INVITE_LIMIT = 5;
+
+// MementoInviteAudience.ranked: contacts not on Valid this browser holds the
+// number for (picked in this tab: a browser has no address book), by
+// mutuals then name, five at most. `numbers` maps a phone hash to the number.
+export function rankInviteContacts(contacts, numbers) {
+    const seen = new Set();
+    return (Array.isArray(contacts) ? contacts : [])
+        .map((contact) => ({ contact, hash: String(contact?.phone_number || "").toLowerCase() }))
+        .filter(({ contact, hash }) => contact && contact.is_six7_user !== true && !contact.user_id && numbers?.get(hash) && !seen.has(hash) && seen.add(hash))
+        .map(({ contact, hash }) => ({ hash, name: String(contact.name || "").trim(), strength: Math.max(0, Number(contact.recommendation_strength) || 0) }))
+        .sort((a, b) => b.strength - a.strength || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.hash.localeCompare(b.hash))
+        .slice(0, INVITE_LIMIT);
 }
 
 // FirstMementoFriend.reasonLine: why a day-one pick is listed.
@@ -87,12 +107,15 @@ let sheetSequence = 0;
  * @param {Set<string>} options.postedChatIds chats this device already sent today's Memento to.
  * @param {object[]|null} options.picks the day-one step's picks (FirstMementoFriend): listed first, ticked.
  * @param {() => void} [options.onShown] called once the sheet is up.
+ * @param {() => Map<string, string> | null} [options.inviteNumbers] memento: phone hash → number for
+ *   contacts picked in this tab; only those can be offered as invites (held in memory, never stored).
+ * @param {boolean} [options.isDay1] the day-one step or the Camera tab's "Start a streak".
  * @returns {Promise<{ story: boolean, tags: string[], chatIds: string[], chats: object[], started: object[], counts: object | null } | null>}
  */
 export function openSendTo({
     api, userId, config = null, mode = "capture", keptChat = null, chatsViewOnce = true, startsWithStory = false,
     allowsStory = false, allowsChats = true, postedChatIds = new Set(), haptic = null, showsChatsCaption = false,
-    picks = null, onShown = null,
+    picks = null, onShown = null, inviteNumbers = null, isDay1 = false,
 } = {}) {
     const memento = mode === "memento";
     const id = `send-to-${++sheetSequence}`;
@@ -109,7 +132,10 @@ export function openSendTo({
         started: new Map(), requestIds: new Map(),
         // MementoSendToView.picks: the day-one picks with no chat yet, and why each is listed.
         picked: [], pickReasons: new Map(),
+        // MementoSendToView.inviteContacts: contacts not on Valid, chosen by hash.
+        invites: [], chosenInvites: new Set(), inviteRequestId: crypto.randomUUID(), invitesSent: 0,
     };
+    const inviteCopy = !picks?.length && !isDay1 ? INVITE_COPY.standard : INVITE_COPY.day1;
     const dialog = document.createElement("dialog");
     dialog.className = "send-to-sheet";
     dialog.setAttribute("aria-labelledby", `${id}-title`);
@@ -136,7 +162,7 @@ export function openSendTo({
     // MementoAudience: a chat that already has today's Memento stays listed, disabled.
     const unavailableReason = (chat) => (memento && !isKept(chat) && (chat.has_posted_today_memento || postedChatIds.has(chat.id)) ? "Already shared today" : "");
     const selectable = (chat) => !unavailableReason(chat);
-    const chosenCount = () => state.chosenChats.size + state.chosenPeople.size;
+    const chosenCount = () => state.chosenChats.size + state.chosenPeople.size + state.chosenInvites.size;
     const full = () => chosenCount() >= cap;
 
     function sections() {
@@ -149,6 +175,7 @@ export function openSendTo({
             const chatMatches = chats.filter((chat) => chat.display_name.toLowerCase().includes(query));
             const peopleMatches = state.people.filter((person) => [person.name, person.username, person.school].some((value) => String(value || "").toLowerCase().includes(query)));
             return [
+                { key: "invites", title: inviteCopy.title, note: inviteCopy.note, invites: state.invites.filter((invite) => invite.name.toLowerCase().includes(query)) },
                 { key: "recent", title: "Recent chats", chats: orderRecent(chatMatches) },
                 { key: "people", title: chatMatches.length ? "Start a chat with" : "People", people: peopleMatches },
             ];
@@ -167,6 +194,7 @@ export function openSendTo({
         const recent = orderRecent(chats.filter((chat) => !listed.has(chat.id)));
         return [
             { key: "picks", title: "Friends on Valid", note: "Picked for you: friends in your contacts who are on Valid.", people: pickedPeople },
+            { key: "invites", title: inviteCopy.title, note: inviteCopy.note, invites: state.invites },
             { key: "streaks", title: "Save your streaks", chats: streaks },
             { key: "best", title: "Best friends", chats: best },
             { key: "recent", title: "Recent chats", chats: recent, selectAll: memento },
@@ -213,6 +241,14 @@ export function openSendTo({
         return `<button type="button" class="send-to-row ${selected ? "selected" : ""}" data-send-to-person="${escapeHTML(person.id)}" aria-pressed="${selected}" aria-label="${escapeHTML(person.name)}" aria-description="${selected ? "Selected" : "Not selected"}"${disabled ? " disabled" : ""}>${avatar(person.name, person.avatar)}<span class="send-to-row-copy"><strong>${escapeHTML(person.name)}</strong><small>${escapeHTML(state.pickReasons.get(person.id) || chatPersonSubtitle(person, true))}</small></span>${mark(selected)}</button>`;
     }
 
+    // SendToRecipientList.invitationRow: "N mutuals" / "N friends on Valid", five at most.
+    function inviteRow(invite) {
+        const selected = state.chosenInvites.has(invite.hash);
+        const disabled = !selected && (state.chosenInvites.size >= INVITE_LIMIT || full());
+        const name = invite.name || "Contact";
+        return `<button type="button" class="send-to-row ${selected ? "selected" : ""}" data-send-to-invite="${escapeHTML(invite.hash)}" aria-pressed="${selected}" aria-label="${escapeHTML(name)}" aria-description="${selected ? "Selected" : "Not selected"}"${disabled ? " disabled" : ""}>${avatar(name, null)}<span class="send-to-row-copy"><strong>${escapeHTML(name)}</strong><small>${escapeHTML(`${invite.strength} ${inviteCopy.mutualsLabel}`)}</small></span>${mark(selected)}</button>`;
+    }
+
     function renderStory() {
         const slot = $(".send-to-story-slot");
         if (memento || !allowsStory) { slot.innerHTML = ""; return; }
@@ -226,7 +262,7 @@ export function openSendTo({
             list.innerHTML = `<p class="send-to-empty">Loading…</p>`;
             return;
         }
-        const groups = sections().filter((section) => (section.chats || section.people).length);
+        const groups = sections().filter((section) => (section.chats || section.people || section.invites).length);
         if (!groups.length) {
             list.innerHTML = `<p class="send-to-empty">${state.error ? escapeHTML(state.error) : state.query.trim() ? "No matches." : "No one to send to yet."}</p>`;
             return;
@@ -234,7 +270,7 @@ export function openSendTo({
         const allIds = memento ? selectAllIds() : [];
         const allChosen = allIds.length > 0 && allIds.every((chatId) => state.chosenChats.has(chatId));
         list.innerHTML = groups.map((section) => {
-            const rows = section.chats ? section.chats.map(chatRow) : section.people.map(personRow);
+            const rows = section.chats ? section.chats.map(chatRow) : section.invites ? section.invites.map(inviteRow) : section.people.map(personRow);
             const selectAll = section.selectAll && allIds.length > 1
                 ? `<button type="button" class="send-to-select-all" data-send-to-select-all="${allChosen ? "off" : "on"}">${allChosen ? "Deselect all" : "Select all"}</button>` : "";
             const note = section.note ? `<p class="send-to-section-note">${escapeHTML(section.note)}</p>` : "";
@@ -247,6 +283,7 @@ export function openSendTo({
         return {
             chats: [...state.chosenChats].map((chatId) => chats.get(chatId)).filter(Boolean),
             people: [...state.chosenPeople].map((personId) => people.get(personId)).filter(Boolean),
+            invites: state.invites.filter((invite) => state.chosenInvites.has(invite.hash)),
         };
     }
 
@@ -255,17 +292,18 @@ export function openSendTo({
         return state.order.map((key) => {
             const [kind, value] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
             if (kind === "chat") return state.chosenChats.has(value) ? chats.get(value)?.display_name : null;
+            if (kind === "invite") return state.chosenInvites.has(value) ? (state.invites.find((invite) => invite.hash === value)?.name || "Contact") : null;
             return state.chosenPeople.has(value) ? (memento ? people.get(value)?.first : people.get(value)?.name) : null;
         }).filter(Boolean);
     }
 
     function renderBar() {
-        const { chats, people } = chosen();
-        const count = chats.length + people.length;
+        const { chats, people, invites } = chosen();
+        const count = chats.length + people.length + invites.length;
         const names = chosenNames();
         const title = state.working
             ? (memento ? "Starting chats…" : "Sending…")
-            : memento ? mementoSendTitle({ chats, people }) : captureSendTitle({ story: state.story, count, lastName: names.at(-1) });
+            : memento ? mementoSendTitle({ chats, people, invites }) : captureSendTitle({ story: state.story, count, lastName: names.at(-1) });
         $(".send-to-send-title").textContent = title;
         $("[data-send-to-confirm]").disabled = state.working || !(state.story || count > 0);
         $("[data-send-to-confirm]").setAttribute("aria-busy", String(state.working));
@@ -291,6 +329,14 @@ export function openSendTo({
         if (isKept(chat)) { haptic?.("light"); return; }
         if (state.chosenChats.has(chatId)) state.chosenChats.delete(chatId);
         else if (!full()) { state.chosenChats.add(chatId); state.order.push(`chat:${chatId}`); }
+        haptic?.("selection");
+        render();
+    }
+
+    function toggleInvite(hash) {
+        if (state.working || !state.invites.some((invite) => invite.hash === hash)) return;
+        if (state.chosenInvites.has(hash)) state.chosenInvites.delete(hash);
+        else if (state.chosenInvites.size < INVITE_LIMIT && !full()) { state.chosenInvites.add(hash); state.order.push(`invite:${hash}`); }
         haptic?.("selection");
         render();
     }
@@ -357,8 +403,52 @@ export function openSendTo({
                     || b.mutual - a.mutual || a.name.localeCompare(b.name));
         }
         if (picks?.length) applyPicks(picks);
+        await loadInvites();
         if (chats.status === "rejected" && !state.chats.length && !state.people.length) state.error = userMessage(chats.reason, "Couldn't load your chats.");
         render();
+    }
+
+    // GET memento-invite-contacts, matched to the numbers this tab holds.
+    // Nothing is asked when the tab holds none (no address book here).
+    async function loadInvites() {
+        const numbers = memento ? inviteNumbers?.() : null;
+        if (!numbers?.size || !api.getMementoInviteContacts) return;
+        try {
+            state.invites = rankInviteContacts(await api.getMementoInviteContacts(userId), numbers);
+        } catch (_) {
+            state.invites = [];
+        }
+    }
+
+    // DailyHighlightComposerView.startChatsThenSend: the chosen contacts get a
+    // waiting chat each and Valid texts them once the Memento is in it.
+    async function inviteContacts() {
+        const numbers = inviteNumbers?.();
+        const phones = [...state.chosenInvites].map((hash) => numbers?.get(hash)).filter(Boolean);
+        if (!phones.length) return { ok: false, message: "Couldn't invite your contacts. Please try again." };
+        try {
+            const result = await api.prepareMementoContactInvites(userId, {
+                recipient_phone_numbers: phones,
+                client_request_id: state.inviteRequestId,
+                timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+            });
+            const prepared = (result?.prepared || []).filter((row) => row?.chat_id);
+            for (const row of prepared) {
+                const chatId = String(row.chat_id);
+                const name = state.invites.find((invite) => invite.hash === String(row.phone_hash || "").toLowerCase())?.name || "Contact";
+                if (!state.chats.some((chat) => chat.id === chatId)) state.chats.push(normalizeChat({ id: chatId, display_name: name, membership_status: "accepted", status: "active", accepted_count: 1, pending_count: 1 }));
+                state.chosenChats.add(chatId);
+            }
+            if (!prepared.length && !state.chosenChats.size && !state.chosenPeople.size) {
+                return { ok: false, message: "These contacts have already been texted or aren't eligible for an invitation. Choose someone else." };
+            }
+            state.invitesSent = phones.length;
+            state.chosenInvites.clear();
+            state.order = state.order.filter((key) => !key.startsWith("invite:"));
+            return { ok: true };
+        } catch (error) {
+            return { ok: false, message: userMessage(error, "Couldn't invite your contacts. Please try again.") };
+        }
     }
 
     // DailyHighlightComposerView.applyPicks: each pick with no one-to-one chat
@@ -436,8 +526,30 @@ export function openSendTo({
             if (state.working) return;
             const { people } = chosen();
             if (!state.story && !chosenCount()) return;
-            const counts = picks ? day1SendCounts({ picked: state.picked, chosenPeople: state.chosenPeople, chosenChats: state.chosenChats.size }) : null;
+            if (state.chosenInvites.size) {
+                // MementoInviteConfirmation.
+                const { confirmSheet } = await import("../ui-dialogs.js");
+                const yes = await confirmSheet({
+                    title: "Do you want to invite them to Valid to see your Memento?",
+                    message: "Valid will text them an invitation with your name.",
+                    confirmLabel: "Invite & send",
+                    cancelLabel: "Cancel",
+                });
+                if (!yes) return;
+            }
+            const counts = picks || isDay1 ? day1SendCounts({ picked: state.picked, chosenPeople: state.chosenPeople, chosenChats: state.chosenChats.size, invites: state.chosenInvites.size }) : null;
             state.working = true;
+            renderBar();
+            if (state.chosenInvites.size) {
+                const invited = await inviteContacts();
+                if (!invited.ok) {
+                    state.working = false;
+                    render();
+                    const { alertSheet } = await import("../ui-dialogs.js");
+                    await alertSheet({ title: "Couldn't start every chat", message: invited.message });
+                    return;
+                }
+            }
             renderBar();
             const failed = people.length ? await startChats(people) : [];
             state.working = false;
@@ -453,7 +565,7 @@ export function openSendTo({
             haptic?.("success");
             const chosenIds = new Set(chats.map((chat) => chat.id));
             const started = [...state.started.values()].filter((chat) => chosenIds.has(chat.id));
-            finish({ story: state.story, tags: state.story ? [...state.tags] : [], chatIds: chats.map((chat) => chat.id), chats, started, counts });
+            finish({ story: state.story, tags: state.story ? [...state.tags] : [], chatIds: chats.map((chat) => chat.id), chats, started, counts, invites: state.invitesSent });
         }
 
         dialog.addEventListener("click", (event) => {
@@ -467,6 +579,7 @@ export function openSendTo({
             if (target.dataset.sendToSelectAll) return selectAll(target.dataset.sendToSelectAll === "on");
             if (target.dataset.sendToChat) return toggleChat(target.dataset.sendToChat);
             if (target.dataset.sendToPerson) return togglePerson(target.dataset.sendToPerson);
+            if (target.dataset.sendToInvite) return toggleInvite(target.dataset.sendToInvite);
         });
         search.addEventListener("input", () => { state.query = search.value; render(); });
         // No dismissing while chats are being started (interactiveDismissDisabled).

@@ -474,6 +474,17 @@ export function openDeleteSheet({ identity, isActive, setupAPI, photo = null }) 
     });
 }
 
+/**
+ * Blocked For You profiles from anywhere (a Privacy row): the one screen,
+ * with the signed-in account's routes and For You's screens.
+ */
+export async function openBlockedForYouProfiles() {
+    const [setupAPI, screens] = [await forYouSetupAPI(), forYouScreens()];
+    if (!setupAPI || !screens) return;
+    await ensureSetupStyles();
+    await openBlockedProfiles({ setupAPI, screens });
+}
+
 /** Blocked For You profiles (PostingIdentityBlocksScreen). */
 export async function openBlockedProfiles({ setupAPI, screens }) {
     const state = { blocks: [], cursor: null, loaded: false, loading: false, error: null };

@@ -461,6 +461,36 @@ export function phoneNumberNoticeMarkup(message, mine) {
     return `<small class="chat-phone-notice" data-phone-number-notice>${NOTICE_ICON}<span>${PHONE_NOTICE_LINE}</span></small>`;
 }
 
+// ---- Requests (ChatRequestsModel, ChatRequestsInboxRow) ----
+const requestSameId = (a, b) => a != null && b != null && String(a).toLowerCase() === String(b).toLowerCase();
+/**
+ * ChatRequestsModel.entries: a request whose room is one of the invitations
+ * is one entry; invitations keep the inbox's order, add requests the inbox
+ * doesn't hold yet follow. An invitation from someone already added, or an
+ * add request whose room is joined, was answered elsewhere.
+ * @returns {{ key: string, card: object|null, chat: object|null }[]}
+ */
+export function requestEntries({ invitedChats = [], incoming = [], addedIds = new Set(), joinedChatIds = new Set() }) {
+    const unused = incoming.filter((card) => !card.chat_id || !joinedChatIds.has(String(card.chat_id)));
+    const entries = [];
+    for (const chat of invitedChats) {
+        if (chat.membership_status !== "invited") continue;
+        if (!isGroupChatSummary(chat) && [...addedIds].some((id) => requestSameId(id, chat.owner_user_id))) continue;
+        const index = unused.findIndex((card) => requestSameId(card.chat_id, chat.id)
+            || (!card.chat_id && !isGroupChatSummary(chat) && requestSameId(card.user_id, chat.owner_user_id)));
+        if (index >= 0) entries.push({ key: `person:${unused[index].user_id}`, card: unused.splice(index, 1)[0], chat });
+        else entries.push({ key: `chat:${chat.id}`, card: null, chat });
+    }
+    for (const card of unused) entries.push({ key: `person:${card.user_id}`, card, chat: null });
+    return entries;
+}
+
+/** ChatRequestsInboxRow.subtitle: requests, not "people want to be friends". */
+export function requestsRowSubtitle(count, friendsEnabled) {
+    if (friendsEnabled) return count === 1 ? "1 request waiting" : `${count} requests waiting`;
+    return count === 1 ? "1 person wants to chat" : `${count} people want to chat`;
+}
+
 /**
  * Closes an open warning sheet without an answer (the room closed, the
  * account changed or the session ended), or as `returnValue` ("edit" when a

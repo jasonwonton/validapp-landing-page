@@ -160,9 +160,10 @@ test("a failed vote's banner resends it with Try again, and Dismiss hides it", a
     await banner.getByRole("button", { name: "Try again" }).click();
     await expect(banner).toHaveCount(0);
     const requests = await page.evaluate(() => window.__voteRequests);
-    expect(requests.length).toBe(2);
+    // Three attempts on its own (VoteSubmitRetryPolicy.maximumAttempts), then Try again's one.
+    expect(requests.length).toBe(4);
     // The same vote, the same request id: the server counts it once.
-    expect(requests[1]).toBe(requests[0]);
+    expect(new Set(requests).size).toBe(1);
 
     // A refused vote (422) is skipped, with no Try again.
     await patchDemo(page, async () => {
@@ -193,4 +194,46 @@ test("the vote-lock alerts card is titled Vote alerts", async ({ page }) => {
     const card = page.locator(".feed-gate-notification").first();
     if (await card.isVisible()) await expect(card.locator("strong")).toHaveText(/^(Vote alerts|Notifications are blocked)$/);
     await expect(page.getByText("Turn on vote alerts")).toHaveCount(0);
+});
+
+test("a lost connection is resent on its own before any banner; a 409 counts as stored", async ({ page }) => {
+    await signIn(page);
+    await patchDemo(page, async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const original = DemoAPI.prototype.answerQuestion;
+        window.__voteRequests = [];
+        DemoAPI.prototype.answerQuestion = async function (userId, payload) {
+            window.__voteRequests.push(payload.client_request_id);
+            if (window.__mode === "flaky" && window.__voteRequests.length < 3) throw new TypeError("Failed to fetch");
+            if (window.__mode === "answered") throw Object.assign(new Error("Question already answered"), { name: "APIError", status: 409 });
+            return original.call(this, userId, payload);
+        };
+    });
+    await page.evaluate(() => { window.__mode = "flaky"; });
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await page.locator("#playCard [data-choice]").first().click();
+    await expect.poll(() => page.evaluate(() => window.__voteRequests.length), { timeout: 5_000 }).toBe(3);
+    expect(new Set(await page.evaluate(() => window.__voteRequests)).size).toBe(1);
+    await page.waitForTimeout(300);
+    await expect(page.locator("#voteFailureBanner")).toHaveCount(0);
+
+    await page.evaluate(() => { window.__mode = "answered"; window.__voteRequests = []; });
+    await expect(page.locator("#playCard .play-card:not(.play-card-leaving) [data-choice]").first()).toBeEnabled();
+    await page.locator("#playCard .play-card:not(.play-card-leaving) [data-choice]").first().click();
+    await expect.poll(() => page.evaluate(() => window.__voteRequests.length)).toBe(1);
+    await page.waitForTimeout(300);
+    await expect(page.locator("#voteFailureBanner")).toHaveCount(0);
+});
+
+test("one Error alert at a time: a second feed failure while one is open adds none", async ({ page }) => {
+    await signIn(page);
+    await patchDemo(page, async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        DemoAPI.prototype.getSchoolFeed = async () => { throw Object.assign(new Error("The school feed is paused."), { name: "APIError", status: 409 }); };
+    });
+    await page.getByRole("button", { name: "School", exact: true }).click();
+    await expect(page.locator(".ui-sheet-alert")).toHaveCount(1);
+    await page.evaluate(() => document.querySelector('[data-school-sort="hottest"], [data-sort="hottest"]')?.click());
+    await page.waitForTimeout(500);
+    await expect(page.locator(".ui-sheet-alert")).toHaveCount(1);
 });

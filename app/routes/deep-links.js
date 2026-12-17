@@ -104,37 +104,41 @@ export function rememberFilterShare(storage, userId, token) {
  * @param {(postId: string, shareToken?: string) => (boolean|Promise<boolean>)} [context.openForYouPost]
  * @param {(identityId: string) => (boolean|Promise<boolean>)} [context.openForYouProfile]
  * @param {Storage} [context.storage]
- * @returns {Promise<boolean>} whether the link went somewhere
+ * @returns {Promise<"opened"|"gone"|"retry">} opened; gone (no such link, or nothing to open it with); retry (a failed read: kept for the next sign-in or start)
  */
 export async function openLink(link, { api, userId, route, openForYouPost, openForYouProfile, storage }) {
     const owner = userId();
-    if (!link || !owner) return false;
+    if (!link || !owner) return "retry";
     const stillOwner = () => userId() === owner;
     try {
         if (link.kind === "poll") {
             const resolution = await api.resolveSharedPoll(link.value);
-            if (!stillOwner() || !resolution?.question_answer_id) return false;
+            if (!stillOwner()) return "retry";
+            if (!resolution?.question_answer_id) return "gone";
             await route(`/app/?tab=feed&notification=feed_item&question_answer_id=${encodeURIComponent(resolution.question_answer_id)}`);
-            return true;
+            return "opened";
         }
         if (link.kind === "tbh") {
             const resolution = await api.resolveSharedTbh(link.value);
-            if (!stillOwner() || !resolution?.tbh_response_id) return false;
+            if (!stillOwner()) return "retry";
+            if (!resolution?.tbh_response_id) return "gone";
             await route(`/app/?tab=feed&notification=tbh_response&tbh_response_id=${encodeURIComponent(resolution.tbh_response_id)}`);
-            return true;
+            return "opened";
         }
         if (link.kind === "filter") {
             rememberFilterShare(storage, owner, link.value);
-            return true;
+            return "opened";
         }
         if (link.kind === "post") {
             // ForYouShareOpens.report: a shared link with its share token, opened signed in.
             if (link.shareToken) void api.reportPostShareOpen?.(link.shareToken, link.value)?.catch?.(() => null);
-            return Boolean(await openForYouPost?.(link.value, link.shareToken));
+            return (await openForYouPost?.(link.value, link.shareToken)) ? "opened" : "gone";
         }
-        if (link.kind === "profile") return Boolean(await openForYouProfile?.(link.value));
-    } catch (_) {
-        // RootModel: "Failed to open shared poll" is logged; nothing is shown.
+        if (link.kind === "profile") return (await openForYouProfile?.(link.value)) ? "opened" : "gone";
+    } catch (error) {
+        // RootModel logs it and keeps the link; a link the server doesn't know (400/404) is gone.
+        const status = Number(error?.status);
+        return status === 400 || status === 404 || status === 422 ? "gone" : "retry";
     }
-    return false;
+    return "gone";
 }
