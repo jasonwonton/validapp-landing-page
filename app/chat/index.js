@@ -1841,18 +1841,32 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     // A page starting to load changes the edges only (their status line and
     // disabled buttons): the window, every message row and the scroll position
     // stay as they are until the page arrives and renderMessages runs.
+    // An edge showing Retry, or one whose button has keyboard focus, is taller
+    // than a loading edge, and it sits above the reader. Its replacement keeps
+    // that height while the page loads, so the reader does not move (near the
+    // top there is no scroll room left to make up for a shorter edge), and it
+    // takes the focus; loadHistory hands the focus on to the edge's button
+    // when the page is in.
     function renderHistoryEdges() {
         const timeline = timelineElement;
         for (const [key, direction] of [["window:earlier", "older"], ["window:newer", "newer"]]) {
             const edge = [timeline.firstElementChild, timeline.lastElementChild].find(row => row?.dataset.listKey === key);
             const markup = historyEdgeMarkup(direction);
             if (!edge || edge.__validListMarkup === markup) continue;
+            const focused = edge.contains(document.activeElement);
+            const height = focused || edge.classList.contains("failed") ? edge.getBoundingClientRect().height : 0;
             const template = document.createElement("template");
             template.innerHTML = markup;
             const next = template.content.firstElementChild;
             next.dataset.listKey = key;
             next.__validListMarkup = markup;
+            if (height) setRuntimeStyles(next, { "min-height": `${height}px` });
             edge.replaceWith(next);
+            if (focused) {
+                next.tabIndex = -1;
+                next.focus({ preventScroll: true });
+                historyEdgeFocus = direction;
+            }
         }
     }
 
@@ -2235,7 +2249,17 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             if (historyLoading === token) {
                 historyLoading = null;
                 renderMessages(false, { preservePosition: true });
+                // Focus that was on the edge goes to its button again, if there is
+                // still one. A focused button makes its edge taller: the reader stays put.
+                const button = historyEdgeFocus === direction && (!document.activeElement || document.activeElement === document.body)
+                    ? timelineElement.querySelector(`:scope > .chat-history-edge [data-history-direction="${direction}"]`) : null;
+                if (button) {
+                    const position = timelineScroll.capture();
+                    button.focus({ preventScroll: true });
+                    timelineScroll.restore(position, { bottom: position.bottom });
+                }
             }
+            if (historyEdgeFocus === direction) historyEdgeFocus = null;
         }
     }
 
