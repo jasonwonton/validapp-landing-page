@@ -5,9 +5,12 @@
 import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { setRuntimeStyles } from "../runtime-style.js";
-import { confirmSheet } from "../ui-dialogs.js";
+import { alertSheet } from "../ui-dialogs.js";
 import { SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
+import { captionMentionMarkup, inferredMentions, spokenCaption } from "../camera/caption-mentions.js";
+import { storyFeedAuthors } from "./feed-model.js";
+import { fetchSavedYou, sharePersonSearchText, sharePersonSubtitle, storyShareCandidates } from "./share-people.js";
 
 export const PHOTO_DURATION_MS = 5_000;
 // StoryViewerView.dismissDragGesture and StoryAuthorSwipePolicy.
@@ -24,6 +27,9 @@ const PROCESSING_POLL_MS = [3_000, 6_000, 12_000, 24_000, 30_000];
 const MAX_STORY_VIEWERS = 500;
 const MAX_RECORDED_VIEWS = 200;
 const SHARE_LIMIT = 10;
+// StoryViewerView.clearInteractionNoticeLater, StoryViewerModel.heldAdvanceLimit.
+const NOTICE_MS = 2_400;
+const HELD_ADVANCE_MS = 2_500;
 const MAX_PRELOADED = 4;
 // iOS StoryViewerModel.perform(.report): "Report this Story" sends this reason at once.
 const STORY_REPORT_REASON = "inappropriate_content";
@@ -74,9 +80,19 @@ function viewAge(value) {
     return format.format(Math.round(seconds / 86_400), "day");
 }
 
+/** The items a viewer of this one plays: a recording's segments, or itself (StoryItem.playedItems). */
+export function playedItems(item) {
+    return Array.isArray(item?.recording_segments) && item.recording_segments.length > 1 ? item.recording_segments : [item];
+}
+
+/** "Six7SendButton" summary: "A, B, C" or "A, B +3" over the pill. */
+function sendSummary(names) {
+    return names.length <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} +${names.length - 2}`;
+}
+
 export function createStoryViewer({
     root, api, getUser, getConfig = () => null, escapeHTML, showToast,
-    safeURL, displayName, onViewed, onChanged, onClosed,
+    safeURL, displayName, onViewed, onChanged, onClosed, openProfile = null,
 }) {
     const chatsEnabled = () => {
         const config = getConfig?.();
@@ -99,8 +115,8 @@ export function createStoryViewer({
                 <div class="story-top">
                     <div class="story-progress" aria-hidden="true"></div>
                     <header>
-                        <span class="story-header-avatar" aria-hidden="true"></span>
-                        <span class="story-author"><strong></strong><small></small></span>
+                        <button type="button" class="story-author-link" data-story-author-profile><span class="story-header-avatar" aria-hidden="true"></span><strong></strong></button>
+                        <span class="story-author"><small></small></span>
                         <button type="button" class="story-icon-button" data-story-options aria-label="Story options" aria-haspopup="menu" aria-expanded="false">${uiIcon("more")}</button>
                         <button type="button" class="story-icon-button" data-close-story aria-label="Close Story" autofocus>${uiIcon("close")}</button>
                     </header>
@@ -112,8 +128,9 @@ export function createStoryViewer({
                     <button type="button" data-story-next-person>Next person</button>
                 </div>
                 <div class="story-bottom">
-                    <p class="story-item-caption"></p>
+                    <div class="story-tags" hidden></div>
                     <small class="story-capture-note" hidden>Screenshots aren’t detected on the web</small>
+                    <p class="story-notice" role="status" hidden>${uiIcon("check")}<span></span></p>
                     <div class="story-owner-bar" hidden>
                         <button type="button" class="story-views" data-story-viewers aria-describedby="story-views-hint">${icon("eye")}<span></span></button>
                         <span id="story-views-hint" hidden>Shows who viewed this Story</span>
@@ -130,18 +147,18 @@ export function createStoryViewer({
             </div>
         </dialog>
         <dialog class="story-viewers-sheet story-sheet" aria-label="Story viewers">
-            <header><span></span><strong id="story-viewers-title">Viewed by 0</strong><button type="button" data-close-story-viewers>Done</button></header>
+            <header><span></span><strong id="story-viewers-title">Viewers</strong><button type="button" data-close-story-viewers>Done</button></header>
             <div class="story-viewers-list"></div>
         </dialog>
         <dialog class="story-share-sheet story-sheet" aria-label="Share Story">
             <form>
                 <header><button type="button" data-close-story-share>Close</button><strong>Send Story</strong><span></span></header>
                 <div class="story-share-preview"><span class="story-share-thumb"></span><span><strong>Share this Story</strong><small></small></span></div>
-                <input class="story-share-search" type="search" placeholder="Search classmates" aria-label="Search classmates" autocomplete="off">
+                <input class="story-share-search" type="search" placeholder="Search classmates" aria-label="Search classmates" autocomplete="off" autocapitalize="off" spellcheck="false">
                 <p class="story-share-status" role="status"></p>
                 <div class="story-share-people"></div>
                 <div class="story-share-bar">
-                    <small class="story-share-count" aria-live="polite"></small>
+                    <div class="story-share-summary" aria-live="polite" hidden><strong></strong><small></small></div>
                     <button class="primary-button story-share-send" type="submit" disabled>${uiIcon("paperplane")}<span>Choose people</span></button>
                 </div>
             </form>
@@ -177,6 +194,9 @@ export function createStoryViewer({
     let shareItem = null;
     let shareAuthor = null;
     let sharing = false;
+    let shareLoading = false;
+    let awaitsMore = false;
+    let heldAdvance = null;
     const shareSelected = new Set();
     const shareSent = new Set();
     const shareFailed = new Set();
@@ -256,10 +276,20 @@ export function createStoryViewer({
         if (media.timed && media.ready && !isPaused()) media.elapsed += delta;
         let progress = 0;
         if (media.mode === "video") {
-            const duration = Number.isFinite(video.duration) && video.duration > 0
+            const segments = playedItems(currentItem());
+            const segment = media.segment || 0;
+            const clipDuration = Number.isFinite(video.duration) && video.duration > 0
                 ? video.duration
-                : Number(currentItem()?.video_duration_ms || 0) / 1000;
-            progress = duration > 0 ? video.currentTime / duration : 0;
+                : Number(segments[segment]?.video_duration_ms || 0) / 1000;
+            if (segments.length > 1) {
+                // A recording plays as one Story: its segments' lengths add up.
+                const lengths = segments.map((clip, index) => (index === segment ? clipDuration : Number(clip.video_duration_ms || 0) / 1000));
+                const total = lengths.reduce((sum, length) => sum + length, 0);
+                const before = lengths.slice(0, segment).reduce((sum, length) => sum + length, 0);
+                progress = total > 0 ? (before + Math.min(video.currentTime, clipDuration || video.currentTime)) / total : 0;
+            } else {
+                progress = clipDuration > 0 ? video.currentTime / clipDuration : 0;
+            }
         } else if (media.timed) {
             progress = media.elapsed / PHOTO_DURATION_MS;
         }
@@ -279,22 +309,31 @@ export function createStoryViewer({
     function renderChrome(author, item) {
         const name = author.is_owner ? "Your Story" : displayName(author);
         const avatar = safeURL(author.profile_picture_url);
+        const authorLink = $("[data-story-author-profile]");
+        // The author's photo and name open their profile over the Story (not your own).
+        authorLink.disabled = Boolean(author.is_owner) || !openProfile;
+        authorLink.querySelector("strong").textContent = name;
         $(".story-header-avatar").innerHTML = avatar
             ? mediaImageMarkup(avatar, { initials: displayName(author).slice(0, 1).toUpperCase(), loading: "eager" })
             : `<span>${escapeHTML(displayName(author).slice(0, 1).toUpperCase())}</span>`;
-        $(".story-author strong").textContent = name;
         $(".story-author small").textContent = relativeAge(item.published_at);
         $(".story-author small").setAttribute("aria-label", `Posted ${relativeAge(item.published_at) === "now" ? "just now" : `${relativeAge(item.published_at)} ago`}, Story ${itemIndex + 1} of ${author.items.length}`);
         $(".story-progress").innerHTML = author.items
             .map((_, index) => `<i class="${index < itemIndex ? "done" : index === itemIndex ? "current" : ""}"><b></b></i>`).join("");
         paintedProgress = -1;
         paintProgress(0);
-        $(".story-overlays").innerHTML = storyTextOverlays(item).map((overlay) => `<span class="story-text-overlay">${escapeHTML(overlay.text)}</span>`).join("");
+        // A Story's captions keep only their text; its tags name the people (StoryViewerChrome).
+        const tagged = (item.tags || []).map((tag) => ({ user_id: tag.user_id, name: `${tag.first_name || ""} ${tag.last_name || ""}` }));
+        $(".story-overlays").innerHTML = storyTextOverlays(item).map((overlay) => {
+            const mentions = inferredMentions(overlay.text, tagged);
+            const spoken = mentions.length ? ` aria-label="${escapeHTML(spokenCaption(overlay.text, mentions))}"` : "";
+            return `<span class="story-text-overlay"${spoken}>${captionMentionMarkup(overlay.text, mentions, escapeHTML)}</span>`;
+        }).join("");
         storyTextOverlays(item).forEach((overlay, index) => setRuntimeStyles($(".story-overlays").children[index], {
             left: `${Math.min(1, Math.max(0, Number(overlay.x ?? 0.5))) * 100}%`,
             top: `${Math.min(1, Math.max(0, Number(overlay.y ?? 0.44))) * 100}%`,
         }));
-        $(".story-item-caption").textContent = item.caption || "";
+        renderTags(item);
         const chats = chatsEnabled();
         $(".story-owner-bar").hidden = !author.is_owner;
         // iOS tells the author about screenshots of their Story; a browser can't see them.
@@ -307,6 +346,68 @@ export function createStoryViewer({
         $(".story-person-actions [data-story-previous-person]").disabled = authorIndex === 0;
         $(".story-person-actions [data-story-next-person]").disabled = authorIndex + 1 >= authors.length;
         dialog.classList.toggle("owner", Boolean(author.is_owner));
+    }
+
+    // "with Mia, Jake" under a Story; each name opens that classmate's profile (StoryTagChips).
+    function renderTags(item) {
+        const tags = Array.isArray(item.tags) ? item.tags.filter((tag) => tag?.user_id) : [];
+        const strip = $(".story-tags");
+        strip.hidden = !tags.length;
+        strip.innerHTML = tags.length
+            ? `${uiIcon("group")}${tags.map((tag, index) => `<button type="button" data-story-tag="${index}" aria-label="${escapeHTML(`Tagged ${tag.first_name || ""} ${tag.last_name || ""}. Open profile`.replace(/\s+/g, " "))}"><span>${escapeHTML(tag.first_name ? tag.first_name : `@${tag.username || ""}`)}</span></button>`).join("")}`
+            : "";
+    }
+
+    // The notice under the Story after a reply or a send (StoryViewerNotices).
+    let noticeTimer = null;
+    function showNotice(text) {
+        const notice = $(".story-notice");
+        notice.querySelector("span").textContent = text;
+        notice.hidden = false;
+        clearTimeout(noticeTimer);
+        noticeTimer = setTimeout(() => { notice.hidden = true; }, NOTICE_MS);
+    }
+    function hideNotice() {
+        clearTimeout(noticeTimer);
+        $(".story-notice").hidden = true;
+    }
+
+    // "Couldn't complete that" with what went wrong (StoryViewerPresentations).
+    async function showErrorAlert(error) {
+        await whilePaused("dialog", () => alertSheet({ title: "Couldn't complete that", message: userMessage(error, "Please try again.") }));
+    }
+
+    // A profile opened from the Story: the Story steps aside, paused where it was, and
+    // comes back when that screen closes (iOS opens the profile over the paused Story).
+    // The web's profile is a page screen, not a top-layer dialog, so the viewer leaves
+    // the top layer while it shows.
+    let suspended = false;
+    function openPersonProfile(person) {
+        if (!openProfile || !person?.user_id || suspended) return;
+        const before = new Set(document.querySelectorAll(".detail-screen:not(.hidden), dialog[open]"));
+        setPaused("profile", true);
+        suspended = true;
+        dialog.close();
+        Promise.resolve(openProfile(person)).catch(() => null);
+        requestAnimationFrame(() => {
+            const screen = [...document.querySelectorAll(".detail-screen:not(.hidden), dialog[open]")].find((candidate) => !before.has(candidate) && candidate !== dialog);
+            if (!screen) return resumeFromProfile();
+            const closed = () => screen.matches("dialog") ? !screen.open : screen.classList.contains("hidden");
+            const observer = new MutationObserver(() => {
+                if (!closed()) return;
+                observer.disconnect();
+                resumeFromProfile();
+            });
+            observer.observe(screen, { attributes: true, attributeFilter: ["class", "open"] });
+        });
+    }
+    function resumeFromProfile() {
+        if (!suspended) return;
+        suspended = false;
+        if (!currentItem()) return;
+        dialog.showModal();
+        startClock();
+        setPaused("profile", false);
     }
 
     function showMediaState(title = "", detail = "", { spinner = false } = {}) {
@@ -341,7 +442,7 @@ export function createStoryViewer({
         const item = currentItem();
         if (!author || !item) return close();
         generation += 1;
-        media = { mode: "loading", ready: false, timed: false, elapsed: 0, renewed: false, polls: 0 };
+        media = { mode: "loading", ready: false, timed: false, elapsed: 0, renewed: false, polls: 0, segment: 0 };
         resetMediaElements();
         renderChrome(author, item);
         updateStoryURL();
@@ -357,7 +458,8 @@ export function createStoryViewer({
 
     function loadMedia(item) {
         const expected = generation;
-        const url = safeURL(item.media_url);
+        const segments = playedItems(item);
+        const url = safeURL(segments[media.segment || 0]?.media_url ?? item.media_url);
         if (!url) return showUnavailable("This Story is unavailable.");
         spinnerTimer = setTimeout(() => {
             if (expected === generation && !media.ready && media.mode !== "processing") showMediaState("", "", { spinner: true });
@@ -391,7 +493,32 @@ export function createStoryViewer({
                 showUnavailable("This video can't play on the web yet.", "Open it in the Valid app to watch.");
             } else void renewOrFail(item, expected);
         }, { once: true, signal });
-        video.addEventListener("ended", () => { if (expected === generation) advance(); }, { once: true, signal });
+        video.addEventListener("ended", () => {
+            if (expected !== generation) return;
+            // The next segment of a recording follows at once, in the same page.
+            if ((media.segment || 0) + 1 < segments.length) return nextSegment(item);
+            advance();
+        }, { once: true, signal });
+        void playVideo();
+    }
+
+    function nextSegment(item) {
+        const segment = (media.segment || 0) + 1;
+        mediaListeners.abort();
+        mediaListeners = new AbortController();
+        media = { ...media, mode: "loading", ready: true, segment, renewed: false };
+        const url = safeURL(playedItems(item)[segment]?.media_url);
+        if (!url) return showUnavailable("This Story is unavailable.");
+        media.mode = "video";
+        video.src = url;
+        const { signal } = mediaListeners;
+        const expected = generation;
+        video.addEventListener("error", () => { if (expected === generation) void renewOrFail(item, expected); }, { once: true, signal });
+        video.addEventListener("ended", () => {
+            if (expected !== generation) return;
+            if (segment + 1 < playedItems(item).length) return nextSegment(item);
+            advance();
+        }, { once: true, signal });
         void playVideo();
     }
 
@@ -513,21 +640,27 @@ export function createStoryViewer({
 
     async function refreshItem(item) {
         const result = await api.getStories(getUser().id);
-        const fresh = (result?.authors || []).flatMap((author) => author.items || []).find((candidate) => String(candidate.id) === String(item.id));
+        const fresh = storyFeedAuthors(result).flatMap((author) => author.items || []).find((candidate) => String(candidate.id) === String(item.id));
         if (fresh) Object.assign(item, fresh);
         return fresh || null;
     }
 
+    // A recording is one view: every segment, so the ring clears.
     function revealed(item) {
         const author = currentAuthor();
-        if (!author || author.is_owner || recordedViews.has(String(item.id))) return;
-        if (recordedViews.size >= MAX_RECORDED_VIEWS) recordedViews.delete(recordedViews.values().next().value);
-        recordedViews.add(String(item.id));
-        api.recordStoryView(getUser().id, item.id).then(() => {
-            item.viewer_has_viewed = true;
-            author.has_unviewed = author.items.some((candidate) => !candidate.viewer_has_viewed);
-            onViewed?.(author, item);
-        }).catch(() => recordedViews.delete(String(item.id)));
+        if (!author || author.is_owner) return;
+        for (const segment of playedItems(item)) {
+            const id = String(segment.id);
+            if (recordedViews.has(id) || (segment !== item && segment.viewer_has_viewed)) continue;
+            if (recordedViews.size >= MAX_RECORDED_VIEWS) recordedViews.delete(recordedViews.values().next().value);
+            recordedViews.add(id);
+            api.recordStoryView(getUser().id, segment.id).then(() => {
+                segment.viewer_has_viewed = true;
+                item.viewer_has_viewed = playedItems(item).every((candidate) => candidate.viewer_has_viewed);
+                author.has_unviewed = author.items.some((candidate) => !candidate.viewer_has_viewed);
+                onViewed?.(author, item);
+            }).catch(() => recordedViews.delete(id));
+        }
     }
 
     function preloadUpcoming() {
@@ -567,6 +700,8 @@ export function createStoryViewer({
     // Navigation ------------------------------------------------------------------
     function navigate(nextAuthorIndex, nextItemIndex) {
         closeMenu();
+        clearTimeout(heldAdvance);
+        heldAdvance = null;
         authorIndex = nextAuthorIndex;
         itemIndex = nextItemIndex;
         show();
@@ -576,7 +711,52 @@ export function createStoryViewer({
         if (!author) return close();
         if (itemIndex + 1 < author.items.length) navigate(authorIndex, itemIndex + 1);
         else if (authorIndex + 1 < authors.length) navigate(authorIndex + 1, firstUnviewedIndex(authors[authorIndex + 1]));
+        else if (awaitsMore) holdAdvance();
         else close();
+    }
+
+    // Past the last item while more of this person's Stories may still arrive (a Story
+    // opened from a chat): a spinner, then on with what came, or closed after 2.5 s.
+    function holdAdvance() {
+        if (heldAdvance) return;
+        media.timed = false;
+        video.pause();
+        showMediaState("", "", { spinner: true });
+        heldAdvance = setTimeout(() => {
+            heldAdvance = null;
+            awaitsMore = false;
+            advance();
+        }, HELD_ADVANCE_MS);
+    }
+
+    /**
+     * The list under the viewer was replaced (a chat Story's run arrived): it stays on the
+     * item it is showing without restarting it, and a move held past the end happens now.
+     */
+    function rebase(nextAuthors, { awaitsMore: more = false } = {}) {
+        const item = currentItem();
+        const next = nextAuthors.filter((author) => author.items?.length);
+        awaitsMore = more;
+        if (!next.length || !dialog.open) return;
+        let found = null;
+        next.forEach((author, aIndex) => author.items.forEach((candidate, iIndex) => {
+            if (!found && item && String(candidate.id) === String(item.id)) found = [aIndex, iIndex];
+        }));
+        authors = next;
+        if (found) [authorIndex, itemIndex] = found;
+        else {
+            authorIndex = Math.min(authorIndex, authors.length - 1);
+            itemIndex = Math.min(itemIndex, authors[authorIndex].items.length - 1);
+        }
+        const progress = paintedProgress;
+        renderChrome(currentAuthor(), currentItem());
+        paintProgress(Math.max(0, progress));
+        preloadUpcoming();
+        if (heldAdvance && !awaitsMore) {
+            clearTimeout(heldAdvance);
+            heldAdvance = null;
+            advance();
+        }
     }
     function retreat() {
         if (itemIndex > 0) navigate(authorIndex, itemIndex - 1);
@@ -610,11 +790,29 @@ export function createStoryViewer({
         // The close event is queued; clear the deep link now so a refresh that
         // follows (delete, report) does not try to reopen the Story.
         clearStoryURL();
+        if (suspended && !dialog.open) {
+            suspended = false;
+            return teardown();
+        }
+        suspended = false;
         if (dialog.open) dialog.close();
     }
 
     dialog.addEventListener("close", () => {
+        // Stepping aside for a profile keeps the page where it was.
+        if (suspended) {
+            stopClock();
+            video.pause();
+            return;
+        }
+        teardown();
+    });
+    function teardown() {
         generation += 1;
+        clearTimeout(heldAdvance);
+        heldAdvance = null;
+        awaitsMore = false;
+        hideNotice();
         stopClock();
         resetMediaElements();
         closeMenu();
@@ -624,7 +822,7 @@ export function createStoryViewer({
         preloaded.clear();
         clearStoryURL();
         onClosed?.();
-    });
+    }
 
     // Gestures ----------------------------------------------------------------------
     let gesture = null;
@@ -775,27 +973,22 @@ export function createStoryViewer({
         try { return await work(); } finally { setPaused(reason, false); }
     }
 
+    // Delete Story goes at once, a recording whole (StoryViewerModel.perform(.delete)); the tray
+    // reloads and the viewer closes. A failure says so and keeps the Story open.
     async function deleteCurrent() {
         const item = currentItem();
         if (!item || !currentAuthor()?.is_owner) return;
-        const confirmed = await whilePaused("dialog", () => confirmSheet({
-            title: "Delete this Story?",
-            message: "It will be removed for everyone right away.",
-            confirmLabel: "Delete Story",
-            destructive: true,
-        }));
-        if (!confirmed) return;
+        let failure = null;
         await whilePaused("action", async () => {
             try {
-                await api.deleteStory(getUser().id, item.id);
-                close();
-                showToast?.("Story deleted");
+                for (const segment of playedItems(item)) await api.deleteStory(getUser().id, segment.id);
                 await onChanged?.();
+                close();
             } catch (error) {
-                haptic("error");
-                showToast?.(userMessage(error, "Couldn't delete this Story. Try again."));
+                failure = error;
             }
         });
+        if (failure) await showErrorAlert(failure);
     }
 
     async function reportCurrent() {
@@ -805,22 +998,18 @@ export function createStoryViewer({
         // A retry after a partial failure may send a segment again: harmless, the server keeps one report
         // per Story and reporter (six7 repositories/postgres/stories.py report_story: ON CONFLICT
         // (story_id, reporter_user_id) DO UPDATE SET reason), so a repeat changes nothing.
-        const group = item.clip_group_id;
-        const ids = group && Number(item.clip_count) > 1
-            ? (currentAuthor()?.items || []).filter((candidate) => candidate.clip_group_id === group).map((candidate) => candidate.id)
-            : [item.id];
+        const ids = playedItems(item).map((segment) => segment.id);
+        let failure = null;
         await whilePaused("action", async () => {
             try {
                 for (const id of ids) await api.reportStory(getUser().id, id, STORY_REPORT_REASON);
-                close();
-                haptic("success");
-                showToast?.("Story reported");
                 await onChanged?.();
+                close();
             } catch (error) {
-                haptic("error");
-                showToast?.(userMessage(error, "Couldn't report this Story. Try again."));
+                failure = error;
             }
         });
+        if (failure) await showErrorAlert(failure);
     }
 
     // Report {first}: a user report, which blocks them too, so their Stories go and the viewer closes.
@@ -888,6 +1077,11 @@ export function createStoryViewer({
         return { chat: created.chat || created, message };
     }
 
+    // StoryChatDeliveryCoordinator.needsAcceptance: the chat still waits on the other person.
+    function needsAcceptance(outcome) {
+        return Number(outcome?.chat?.pending_count || 0) > 0;
+    }
+
     function updateReplyButton() {
         $(".story-reply [type=submit]").disabled = sendingReply || !replyInput.value.trim();
     }
@@ -908,10 +1102,11 @@ export function createStoryViewer({
             const outcome = await deliverStory({ storyId: item.id, recipientId: author.user_id, context: "reply", body });
             replyInput.value = "";
             haptic("success");
-            showToast?.(Number(outcome.chat.pending_count || 0) > 0 ? "Reply sent · chat approval pending" : "Reply sent");
+            showNotice(needsAcceptance(outcome) ? "Reply sent · chat approval pending" : "Reply sent");
         } catch (error) {
+            // The text stays; sending again reuses the same request ids, so it can't double-send.
             haptic("error");
-            showToast?.(`${userMessage(error, "Couldn't send your reply.")} Tap send to retry safely.`);
+            void showErrorAlert(error);
         } finally {
             sendingReply = false;
             button.classList.remove("sending");
@@ -920,76 +1115,100 @@ export function createStoryViewer({
         }
     }
 
-    // Send Story to people (StorySharePeopleView) -------------------------------------
+    // Send Story to people (StorySharePeopleView, StorySharePeopleModel) --------------
     async function openStoryShare() {
         const author = currentAuthor();
         const item = currentItem();
         if (!author || !item || !chatsEnabled()) return;
         closeMenu();
+        replyInput.blur();
         shareItem = item;
         shareAuthor = author;
         shareSelected.clear();
         shareSent.clear();
         shareFailed.clear();
         sharePeople = [];
-        const own = String(author.user_id) === String(getUser().id) || author.is_owner;
-        $(".story-share-search").value = "";
+        shareLoading = true;
+        const own = isOwnShare();
+        const search = $(".story-share-search");
+        search.value = "";
+        search.placeholder = own ? "Search people" : "Search classmates";
+        search.setAttribute("aria-label", search.placeholder);
+        search.hidden = true;
+        $(".story-share-preview").hidden = true;
         $(".story-share-preview small").textContent = own
-            ? "Send your Story to classmates."
+            ? "Send your Story to classmates or registered contacts."
             : "Only classmates who can already view it are shown.";
         const thumbnail = safeURL(item.thumbnail_url) || (item.media_type === "photo" ? safeURL(item.media_url) : "");
         $(".story-share-thumb").innerHTML = `${thumbnail ? mediaImageMarkup(thumbnail, { alt: "", loading: "eager" }) : ""}${item.media_type === "video" ? `<i aria-hidden="true">${uiIcon("play")}</i>` : ""}`;
-        $(".story-share-status").textContent = "Finding classmates…";
+        $(".story-share-status").innerHTML = `<span class="story-spinner" aria-hidden="true"></span><span>Finding classmates…</span>`;
         $(".story-share-people").innerHTML = "";
         renderShareBar();
         setPaused("share", true);
         shareSheet.showModal();
+        const expected = shareItem;
+        const userId = getUser().id;
         try {
-            const [result, blocked] = await Promise.all([
-                api.getClassmates(getUser().id, "", 500),
-                api.getBlockedUsers ? api.getBlockedUsers(getUser().id).catch(() => []) : [],
-            ]);
-            const blockedIds = new Set((Array.isArray(blocked) ? blocked : []).map((person) => String(person.user_id || person.id)));
-            sharePeople = (Array.isArray(result) ? result : result.items || result.classmates || [])
-                .filter((person) => {
-                    const id = String(person.user_id || person.id);
-                    return id !== String(getUser().id) && id !== String(author.user_id) && !blockedIds.has(id);
-                })
-                .sort((left, right) => displayName(left).localeCompare(displayName(right), undefined, { sensitivity: "base" }))
-                .slice(0, 500);
-            $(".story-share-status").textContent = "";
-            renderSharePeople();
+            const people = await storyShareCandidates({
+                classmates: api.getClassmates(userId, "", 500),
+                contacts: own && api.getAllContacts ? api.getAllContacts(userId) : [],
+                blocked: api.getBlockedUsers ? api.getBlockedUsers(userId) : [],
+                savedYou: fetchSavedYou(api, userId),
+                userId,
+                storyOwnerUserId: author.user_id,
+            });
+            if (expected !== shareItem) return;
+            sharePeople = people;
         } catch (error) {
-            $(".story-share-status").textContent = userMessage(error, "Couldn't load classmates.");
+            if (expected !== shareItem) return;
+            shareLoading = false;
+            renderSharePeople();
+            return void showShareError(userMessage(error, "Please try again."));
         }
+        shareLoading = false;
+        renderSharePeople();
+    }
+
+    function isOwnShare() {
+        return Boolean(shareAuthor) && (String(shareAuthor.user_id) === String(getUser().id) || shareAuthor.is_owner === true);
     }
 
     function renderSharePeople() {
+        const own = isOwnShare();
+        $(".story-share-status").textContent = "";
+        $(".story-share-preview").hidden = shareLoading;
+        $(".story-share-search").hidden = shareLoading;
+        if (shareLoading) return;
         const query = $(".story-share-search").value.trim().toLowerCase();
-        const own = Boolean(shareAuthor?.is_owner);
-        const rows = sharePeople.filter((person) => {
-            const text = `${displayName(person)} ${person.username || ""} ${person.school_name || ""}`.toLowerCase();
-            return !query || text.includes(query);
-        }).map((person) => {
-            const id = String(person.user_id || person.id);
+        if (!sharePeople.length) {
+            $(".story-share-people").innerHTML = `<p class="story-share-empty">${uiIcon("group")}<strong>${own ? "No contacts to send to" : "No classmates to send to"}</strong><small>${own ? "Registered contacts and classmates will appear here." : "Someone else's Story stays inside their school."}</small></p>`;
+            return renderShareBar();
+        }
+        $(".story-share-people").innerHTML = sharePeople.filter((person) => !query || sharePersonSearchText(person).includes(query)).map((person) => {
+            const id = person.id;
             const sent = shareSent.has(id);
             const failed = shareFailed.has(id);
             const selected = shareSelected.has(id);
-            const avatar = safeURL(person.profile_picture_url_thumb || person.profile_picture_url);
-            const state = sent ? "sent" : failed ? "failed" : selected ? "selected" : "";
-            const status = sent ? "Sent" : failed ? "Not sent, select to retry" : "";
-            return `<label class="${state}"><input type="checkbox" value="${escapeHTML(id)}" ${selected || sent ? "checked" : ""} ${sent || sharing ? "disabled" : ""}><span class="story-share-avatar">${avatar ? mediaImageMarkup(avatar, { initials: displayName(person).slice(0, 1).toUpperCase() }) : `<span>${escapeHTML(displayName(person).slice(0, 1).toUpperCase())}</span>`}</span><span class="story-share-name"><strong>${escapeHTML(displayName(person))}</strong><small>${escapeHTML(person.username ? `@${person.username}` : person.school_name || "Classmate")}</small>${status ? `<em>${escapeHTML(status)}</em>` : ""}</span><span class="story-share-check" aria-hidden="true">${failed ? icon("alert") : uiIcon("check")}</span></label>`;
+            const avatar = safeURL(person.avatarURL);
+            const initial = escapeHTML(person.displayName.slice(0, 1).toUpperCase());
+            const state = [sent ? "sent" : "", failed ? "failed" : "", selected ? "selected" : ""].filter(Boolean).join(" ");
+            const contact = person.isContact ? `<span class="story-share-contact">${uiIcon("person")}Contact</span>` : "";
+            return `<label class="${state}"><input type="checkbox" value="${escapeHTML(id)}" ${selected || sent ? "checked" : ""} ${sent || sharing ? "disabled" : ""}><span class="story-share-avatar">${avatar ? mediaImageMarkup(avatar, { initials: person.displayName.slice(0, 1).toUpperCase() }) : `<span>${initial}</span>`}</span><span class="story-share-name"><strong>${escapeHTML(person.displayName)}</strong><small><span>${escapeHTML(sharePersonSubtitle(person))}</span>${contact}</small></span><span class="story-share-check" aria-hidden="true">${failed ? icon("alert") : uiIcon("check")}</span></label>`;
         }).join("");
-        $(".story-share-people").innerHTML = rows || (sharePeople.length
-            ? `<p class="story-share-empty">No one matches that search.</p>`
-            : `<p class="story-share-empty"><strong>No classmates to send to</strong><small>${own ? "Classmates will appear here." : "Someone else's Story stays inside their school."}</small></p>`);
         renderShareBar();
     }
 
+    // "Choose people", "Send to {name}" or "Send to {n}", with the names over it when more than one.
     function renderShareBar() {
         const count = shareSelected.size;
-        $(".story-share-count").textContent = count >= SHARE_LIMIT ? `Maximum ${SHARE_LIMIT} people at a time` : count ? `${count} selected` : "";
-        $(".story-share-send span").textContent = sharing ? "Sending…" : count ? "Send Story" : "Choose people";
+        const chosen = sharePeople.filter((person) => shareSelected.has(person.id)).map((person) => person.displayName);
+        const summary = $(".story-share-summary");
+        summary.hidden = count < 2;
+        summary.querySelector("strong").textContent = count > 1 ? sendSummary(chosen) : "";
+        summary.querySelector("small").textContent = count === SHARE_LIMIT ? `Maximum ${SHARE_LIMIT} people at a time` : "";
+        const title = count === 0 ? "Choose people" : count === 1 ? `Send to ${chosen[0] || "1"}` : `Send to ${count}`;
+        $(".story-share-send span").textContent = title;
+        $(".story-share-send").classList.toggle("sending", sharing);
         $(".story-share-send").disabled = sharing || !count;
         $("[data-close-story-share]").disabled = sharing;
     }
@@ -997,9 +1216,13 @@ export function createStoryViewer({
     function updateShareSelection(event) {
         const input = event.target.closest("input[type=checkbox]");
         if (!input) return;
+        if (sharing || shareSent.has(input.value)) {
+            input.checked = shareSent.has(input.value);
+            return;
+        }
+        // Past the limit a tap does nothing (StorySharePeopleModel.toggle).
         if (input.checked && shareSelected.size >= SHARE_LIMIT) {
             input.checked = false;
-            showToast?.(`Choose up to ${SHARE_LIMIT} people at a time.`);
             return;
         }
         haptic("selection");
@@ -1009,41 +1232,38 @@ export function createStoryViewer({
         renderShareBar();
     }
 
+    async function showShareError(message) {
+        await alertSheet({ title: "Couldn't send Story", message: message || "Try again." });
+    }
+
     async function sendSharedStory(event) {
         event.preventDefault();
         const item = shareItem;
-        const recipients = [...shareSelected].slice(0, SHARE_LIMIT);
+        const recipients = sharePeople.filter((person) => shareSelected.has(person.id)).map((person) => person.id);
         if (!item || !recipients.length || sharing) return;
+        $(".story-share-search").blur();
         sharing = true;
         shareFailed.clear();
         renderSharePeople();
-        let pending = 0;
+        let acceptance = 0;
         for (const recipientId of recipients) {
             try {
                 const outcome = await deliverStory({ storyId: item.id, recipientId, context: "share" });
                 shareSent.add(recipientId);
                 shareSelected.delete(recipientId);
-                if (Number(outcome.chat?.pending_count || 0) > 0) pending += 1;
+                if (needsAcceptance(outcome)) acceptance += 1;
             } catch (_) {
                 shareFailed.add(recipientId);
             }
         }
         sharing = false;
         renderSharePeople();
-        if (!shareSent.size) {
-            haptic("error");
-            $(".story-share-status").textContent = "The Story wasn't sent. Check your connection and try again.";
-            return;
-        }
-        if (shareFailed.size) {
-            haptic("warning");
-            $(".story-share-status").textContent = `Sent to ${shareSent.size}. The people marked in red weren't sent; tap Send Story to retry.`;
-            return;
-        }
+        if (!shareSent.size) return void showShareError("The Story wasn't sent. Check your connection and try again.");
+        if (shareFailed.size) return void showShareError(`Sent to ${shareSent.size}. Tap the red people to retry.`);
         haptic("success");
         const sentText = shareSent.size === 1 ? "Story sent" : `Story sent to ${shareSent.size} people`;
         shareSheet.close();
-        showToast?.(pending ? `${sentText} · chat approval pending` : sentText);
+        showNotice(acceptance ? `${sentText} · chat approval pending` : sentText);
     }
 
     // Viewers (StoryViewersSheet) -----------------------------------------------------
@@ -1051,13 +1271,28 @@ export function createStoryViewer({
         const item = currentItem();
         if (!item || !currentAuthor()?.is_owner) return;
         closeMenu();
-        viewersItem = item;
+        await showViewersFor({ id: item.id, view_count: item.view_count });
+    }
+
+    /** The viewers sheet for one of your Stories; `view_count` null when the opener doesn't know it. */
+    async function showViewersFor(story) {
+        viewersItem = { id: story.id, knownCount: story.view_count ?? null, failed: false };
         viewerCursor = null;
         viewerRows = [];
-        $("#story-viewers-title").textContent = `Viewed by ${Number(item.view_count || 0)}`;
+        renderViewersTitle();
         setPaused("viewers", true);
         if (!viewersSheet.open) viewersSheet.showModal();
         await loadViewers({ reset: true });
+    }
+
+    // StoryViewersModel.title(knownCount:).
+    function renderViewersTitle() {
+        const item = viewersItem;
+        let title = "Viewers";
+        const known = item?.knownCount ?? item?.totalViewCount;
+        if (item && known !== null && known !== undefined) title = `Viewed by ${Number(known)}`;
+        else if (item && !viewersLoading && !item.failed && !viewerCursor && item.loaded) title = `Viewed by ${viewerRows.length}`;
+        $("#story-viewers-title").textContent = title;
     }
 
     function renderViewers({ state = null, message = "" } = {}) {
@@ -1091,11 +1326,12 @@ export function createStoryViewer({
             ].filter(Boolean).join(", ") + (latest ? `, ${viewAge(latest)}` : "");
             const badge = captures ? `<span class="story-capture-badge">${icon(recording ? "recording" : "screenshot")}${captures > 1 ? `<b aria-hidden="true">${captures}</b>` : ""}<span class="visually-hidden">${escapeHTML(captureLabel)}</span></span>` : "";
             const avatar = safeURL(viewer.profile_picture_url);
-            const content = `<span class="story-viewer-avatar">${avatar ? mediaImageMarkup(avatar, { initials: name.slice(0, 1).toUpperCase() }) : `<span>${escapeHTML(name.slice(0, 1).toUpperCase())}</span>`}</span><span class="story-viewer-copy"><strong>${escapeHTML(name)}</strong><small>${escapeHTML(subtitle)}</small></span>${badge}`;
-            return chats
-                ? `<button type="button" class="story-viewer-row" data-message-viewer="${escapeHTML(viewer.user_id)}" aria-describedby="story-viewer-dm-hint">${content}<span class="story-viewer-chat" aria-hidden="true">${uiIcon("chat")}</span></button>`
-                : `<article class="story-viewer-row">${content}</article>`;
-        }).join("") + `<span id="story-viewer-dm-hint" hidden>Opens your chat</span>`;
+            const id = escapeHTML(viewer.user_id);
+            // Photo and name open their profile; the bubble opens the chat; … opens their actions.
+            const identity = `<span class="story-viewer-avatar">${avatar ? mediaImageMarkup(avatar, { initials: name.slice(0, 1).toUpperCase() }) : `<span>${escapeHTML(name.slice(0, 1).toUpperCase())}</span>`}</span><span class="story-viewer-copy"><strong>${escapeHTML(name)}</strong><small>${escapeHTML(subtitle)}</small></span>`;
+            const chat = chats ? `<button type="button" class="story-viewer-chat" data-message-viewer="${id}" aria-label="${escapeHTML(`Chat with ${name}`)}">${uiIcon("chat")}</button>` : "";
+            return `<article class="story-viewer-row"><button type="button" class="story-viewer-identity" data-viewer-profile="${id}" ${openProfile ? "" : "disabled"}>${identity}</button>${badge}${chat}<button type="button" class="story-viewer-more" data-viewer-more="${id}" aria-label="${escapeHTML(`More for ${name}`)}">${uiIcon("more")}</button></article>`;
+        }).join("");
         if (viewerCursor && viewerRows.length < MAX_STORY_VIEWERS) {
             list.insertAdjacentHTML("beforeend", `<button type="button" class="story-viewers-more" data-more-story-viewers>Load more viewers</button>`);
             if ("IntersectionObserver" in window) {
@@ -1117,17 +1353,63 @@ export function createStoryViewer({
         try {
             const result = await api.getStoryViewers(getUser().id, item.id, { cursor: reset ? null : viewerCursor, limit: 50 });
             if (item !== viewersItem) return;
+            item.loaded = true;
+            item.failed = false;
+            if (Number.isInteger(result.total_view_count)) item.totalViewCount = result.total_view_count;
             const seen = new Set(viewerRows.map((viewer) => String(viewer.user_id)));
             viewerRows.push(...(result.viewers || []).filter((viewer) => !seen.has(String(viewer.user_id))));
             viewerRows = viewerRows.slice(0, MAX_STORY_VIEWERS);
             viewerCursor = result.next_cursor || null;
+            viewersLoading = false;
             renderViewers();
         } catch (error) {
             // Keep a loaded page usable; only an empty first page shows the error.
-            if (reset || !viewerRows.length) renderViewers({ state: "error", message: userMessage(error, "Check your connection and try again.") });
-            else if (more) more.disabled = false;
+            if (reset || !viewerRows.length) {
+                item.failed = true;
+                renderViewers({ state: "error", message: userMessage(error, "Check your connection and try again.") });
+            } else if (more) more.disabled = false;
         } finally {
             viewersLoading = false;
+            if (item === viewersItem) renderViewersTitle();
+        }
+    }
+
+    function viewerById(userId) {
+        return viewerRows.find((viewer) => String(viewer.user_id) === String(userId)) || null;
+    }
+
+    // A viewer's …: Report or Block them (PersonActionsSheet's safety rows).
+    async function viewerActions(userId) {
+        const viewer = viewerById(userId);
+        if (!viewer) return;
+        haptic("light");
+        let flows;
+        try { flows = await import("../safety/index.js"); } catch (_) {
+            return void showToast?.(SAFETY_FLOWS_UNAVAILABLE);
+        }
+        const firstName = viewer.first_name || displayName(viewer);
+        const choice = await flows.actionSheet({
+            title: displayName(viewer),
+            actions: [
+                { value: "report", label: "Report", icon: "flag", destructive: true },
+                { value: "block", label: "Block", icon: "block", destructive: true },
+            ],
+        });
+        if (choice === "report") {
+            const sent = await flows.reportPerson({
+                api, viewerId: getUser().id, reportedUserId: viewer.user_id, firstName,
+                photosEnabled: getConfig?.()?.enable_report_photos === true, userMessage,
+            });
+            if (sent) haptic("success");
+        } else if (choice === "block") {
+            if (!await confirmBlock(firstName)) return;
+            try {
+                await api.blockUser(getUser().id, viewer.user_id);
+                haptic("success");
+            } catch (error) {
+                haptic("error");
+                await alertSheet({ title: "Couldn't complete that", message: userMessage(error, "The user could not be blocked. Please try again.") });
+            }
         }
     }
 
@@ -1148,7 +1430,7 @@ export function createStoryViewer({
             document.querySelector('.nav-item[data-panel="chats"]')?.click();
         } catch (error) {
             haptic("error");
-            showToast?.(userMessage(error, "Couldn't open chat. Try again."));
+            void alertSheet({ title: "Couldn't open chat", message: userMessage(error, "Please try again.") });
         } finally {
             button.classList.remove("opening");
             for (const row of viewersSheet.querySelectorAll("[data-message-viewer]")) row.disabled = false;
@@ -1179,6 +1461,16 @@ export function createStoryViewer({
         if (target.matches("[data-report-story]")) { closeMenu(); return void reportCurrent(); }
         if (target.matches("[data-report-author]")) { closeMenu(); return void reportAuthor(); }
         if (target.matches("[data-block-author]")) { closeMenu(); return void blockAuthor(); }
+        if (target.matches("[data-story-author-profile]")) {
+            const author = currentAuthor();
+            if (author && !author.is_owner) openPersonProfile(author);
+            return;
+        }
+        if (target.matches("[data-story-tag]")) {
+            const tag = currentItem()?.tags?.[Number(target.dataset.storyTag)];
+            if (tag) openPersonProfile(tag);
+            return;
+        }
         if (target.matches("[data-story-unmute]")) {
             soundOn = true;
             video.muted = false;
@@ -1206,6 +1498,16 @@ export function createStoryViewer({
         if (target?.matches("[data-more-story-viewers]")) return void loadViewers();
         if (target?.matches("[data-retry-story-viewers]")) return void loadViewers({ reset: true });
         if (target?.matches("[data-message-viewer]")) return void messageViewer(target.dataset.messageViewer, target);
+        if (target?.matches("[data-viewer-more]")) return void viewerActions(target.dataset.viewerMore);
+        if (target?.matches("[data-viewer-profile]")) {
+            const viewer = viewerById(target.dataset.viewerProfile);
+            if (!viewer || !openProfile) return;
+            // The profile is a page screen: the sheet (and the Story under it) step aside.
+            viewersSheet.close();
+            if (dialog.open) openPersonProfile(viewer);
+            else void openProfile(viewer);
+            return;
+        }
         if (event.target === viewersSheet) viewersSheet.close();
     });
     viewersSheet.addEventListener("close", () => {
@@ -1228,7 +1530,8 @@ export function createStoryViewer({
 
     return {
         /** Opens at an author, at their first unseen item (or a given item). */
-        open(nextAuthors, nextAuthorIndex, nextItemIndex = null) {
+        open(nextAuthors, nextAuthorIndex, nextItemIndex = null, { awaitsMore: more = false } = {}) {
+            awaitsMore = more;
             authors = nextAuthors.filter((author) => author.items?.length);
             const target = nextAuthors[nextAuthorIndex];
             authorIndex = Math.max(0, authors.indexOf(target));
@@ -1236,8 +1539,10 @@ export function createStoryViewer({
             pauseReasons.delete("hidden");
             show();
         },
+        rebase,
         showViewers,
-        isOpen: () => dialog.open,
+        showViewersFor,
+        isOpen: () => dialog.open || suspended,
         close,
     };
 }

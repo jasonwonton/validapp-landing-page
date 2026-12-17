@@ -5515,6 +5515,7 @@ function prepareFeedView() {
                 commentControlMarkup, personalInboxUnreadCounts,
                 askInbox: () => asksView,
                 openStoryCamera: () => openCamera({ startsWithStory: true }),
+                openPersonProfile: (person) => openClassmateProfile(person.user_id, person),
                 hidesBlockedFeedRow,
             });
             return feedView;

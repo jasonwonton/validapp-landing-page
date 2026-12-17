@@ -1,6 +1,7 @@
 import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { userMessage } from "../user-message.js";
+import { storyFeedAuthors } from "./feed-model.js";
 // The Story queue (StoryPostQueue) is shared with the camera's Send to.
 const loadQueue = () => import("../camera/capture-queue.js");
 const STORY_QUEUE_EVENT = "valid:story-queue";
@@ -23,13 +24,14 @@ function displayName(author = {}) {
 
 // The Story rail's + opens the live camera with My Story ticked in Send to
 // (FeedView onCreate → CameraFirstFlowView(startsWithStory: true)).
-export function createStoriesView({ root, api, getUser, getProfile = getUser, getConfig = () => null, escapeHTML, showToast, onCreate = null }) {
+export function createStoriesView({ root, api, getUser, getProfile = getUser, getConfig = () => null, escapeHTML, showToast, onCreate = null, openProfile = null }) {
     let authors = [];
     let loading = false;
     let lastLoaded = 0;
     // Bumped when the account changes: an answer for the last one is dropped.
     let loadGeneration = 0;
     let viewerPromise = null;
+    let sequencePromise = null;
     // The own label: "Posting…", "Tap to retry", or "Your Story" (StoryStrip).
     let postStatus = null;
     let postStatusGeneration = 0;
@@ -101,6 +103,7 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
             safeURL: (value) => safeURL(value, api),
             onViewed: () => renderRail(),
             onChanged: () => activate({ force: true }),
+            openProfile,
         })).catch((error) => {
             viewerPromise = null;
             throw error;
@@ -177,7 +180,7 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
         try {
             const result = await api.getStories(userId);
             if (!current()) return;
-            authors = (result.authors || []).filter((author) => Array.isArray(author.items) && author.items.length);
+            authors = storyFeedAuthors(result);
             lastLoaded = Date.now();
             renderRail();
             $(".stories-status").textContent = "";
@@ -201,37 +204,46 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
         authors = [];
         postStatus = null;
         void viewerPromise?.then((viewer) => viewer.close()).catch(() => null);
+        void sequencePromise?.then((opener) => opener.close()).catch(() => null);
         $(".story-failed-sheet")?.close?.();
         renderRail();
         $(".stories-status").textContent = "";
     }
 
-    // `?story=<id>` opens that Story; `&viewers=1` (a story_capture
-    // notification) also opens its viewers list when it is the viewer's own.
+    function clearRequestParams(...names) {
+        const url = new URL(location.href);
+        if (!names.some((name) => url.searchParams.has(name))) return;
+        for (const name of names) url.searchParams.delete(name);
+        history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    }
+
+    // `?story=<id>` (a "tagged you" push) opens that Story when the feed lists it, unexpired;
+    // otherwise the feed stays as it is (FeedCoordinator.openTaggedStory). `&viewers=1` (a
+    // story_capture push) opens that Story's viewers list on its own (ActivityHost).
     async function openRequestedStory() {
         const params = new URLSearchParams(location.search);
         const storyId = params.get("story");
         const viewers = params.get("viewers") === "1";
         if (!storyId || !lastLoaded) return;
         const viewer = await loadViewer().catch(() => null);
-        if (viewer?.isOpen()) return;
-        const index = authors.findIndex((author) => author.items.some((item) => String(item.id) === String(storyId)));
-        if (index < 0) {
-            const url = new URL(location.href);
-            url.searchParams.delete("story");
-            url.searchParams.delete("viewers");
-            history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
-            return showToast?.("That Story is unavailable or has expired.");
-        }
-        const itemIndex = authors[index].items.findIndex((item) => String(item.id) === String(storyId));
-        if (viewers) {
+        if (!viewer || viewer.isOpen()) return;
+        // A story_capture push only goes to the Story's author; a link naming someone else's
+        // Story opens that Story instead of a list the server would refuse.
+        const othersStory = authors.some((author) => !author.is_owner && author.items.some((item) => playedIds(item).includes(String(storyId))));
+        if (viewers && othersStory) clearRequestParams("viewers");
+        else if (viewers) {
             // Handled once: a reload or refresh must not reopen the list.
-            const url = new URL(location.href);
-            url.searchParams.delete("viewers");
-            history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+            clearRequestParams("story", "viewers");
+            // The push doesn't know the count: the sheet works it out.
+            return void viewer.showViewersFor({ id: storyId, view_count: null });
         }
-        await openViewer(index, itemIndex, { viewers });
+        const index = authors.findIndex((author) => author.items.some((item) => playedIds(item).includes(String(storyId))));
+        const item = index >= 0 ? authors[index].items.find((candidate) => playedIds(candidate).includes(String(storyId))) : null;
+        if (!item || Date.parse(item.expires_at || "") <= Date.now()) return clearRequestParams("story");
+        await openViewer(index, authors[index].items.indexOf(item));
     }
+
+    const playedIds = (item) => (item.recording_segments || [item]).map((segment) => String(segment.id));
 
     // Tap: a failed post asks first ("Your Story didn't post"); otherwise
     // your Story opens, or the camera when there is none (StoryStrip).
@@ -250,5 +262,25 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
         }
     }
 
-    return { activate, refresh: () => activate({ force: true }), resetForAccount };
+    // A Story message tapped in a chat (ChatStoryViewer): the Story in its person's run.
+    async function openStoryMessage(message) {
+        sequencePromise ||= import("./sequence.js").then(({ createStorySequenceOpener }) => createStorySequenceOpener({ root, api, getUser, loadViewer }))
+            .catch((error) => { sequencePromise = null; throw error; });
+        try {
+            const opener = await sequencePromise;
+            await opener.open(message);
+        } catch (error) {
+            showToast?.(userMessage(error, "Couldn't open this Story. Try again."));
+        }
+    }
+
+    // Chats open a Story message here: `valid:open-story-message` with `{ message }`,
+    // cancelable; a handled event is cancelled so the sender knows it opened.
+    window.addEventListener("valid:open-story-message", (event) => {
+        if (!event.detail?.message || !getUser()?.id) return;
+        event.preventDefault();
+        void openStoryMessage(event.detail.message);
+    });
+
+    return { activate, refresh: () => activate({ force: true }), resetForAccount, openStoryMessage };
 }
