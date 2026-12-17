@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createStaticOrigin } from "../scripts/serve-production.mjs";
+import { freshStaticRoot } from "./fixtures/fresh-static.mjs";
 
 // web-v114 support case: "It told me to update but it won't let me click the
 // button." Any open modal <dialog> (every Android bottom sheet, the passkey
@@ -28,7 +29,8 @@ async function listen(server) {
 
 async function updateFixture() {
     const fixtureRoot = await mkdtemp(path.join(tmpdir(), "valid-update-prompt-"));
-    const sourceRoot = path.join(repositoryRoot, "dist");
+    // Built from this checkout (dist/ is committed only at release time).
+    const sourceRoot = await freshStaticRoot();
     await cp(sourceRoot, fixtureRoot, { recursive: true });
     const indexPath = path.join(fixtureRoot, "app/index.html");
     const workerPath = path.join(fixtureRoot, "app/service-worker.js");
@@ -60,6 +62,7 @@ async function updateFixture() {
         async close() {
             if (server.listening) await new Promise((resolve) => server.close(resolve));
             await rm(fixtureRoot, { recursive: true, force: true });
+            await rm(sourceRoot, { recursive: true, force: true });
         },
     };
 }
@@ -189,6 +192,46 @@ test.describe("app update prompt", () => {
             await expect(updateButton).toBeVisible({ timeout: 30_000 });
             await expect(updateButton).toBeEnabled();
             await expect(updateButton).toHaveText("Update");
+        } finally {
+            await fixture.close();
+        }
+    });
+
+    test("a launch the person has started using is never reloaded until they choose Update", async ({ context, page }) => {
+        const fixture = await updateFixture();
+        try {
+            await fixture.writeVersion(CURRENT_VERSION);
+            await signIn(page, fixture.origin);
+            await page.goto(`${fixture.origin}/app/`);
+            await waitForController(page);
+            await fixture.writeVersion(NEXT_VERSION);
+            await installWaiting(page);
+
+            // The person starts typing before the app has looked for an update.
+            const launch = await context.newPage();
+            await launch.addInitScript(() => {
+                window.__launchDocument = true;
+                // Typing starts before the app has looked for an update: hold the
+                // registration answer back a moment so the first keys land first.
+                const register = ServiceWorkerContainer.prototype.register;
+                ServiceWorkerContainer.prototype.register = function (...args) {
+                    return register.apply(this, args).then((registration) => new Promise((resolve) => setTimeout(() => resolve(registration), 500)));
+                };
+                const typing = setInterval(() => dispatchEvent(new KeyboardEvent("keydown", { key: "a" })), 10);
+                setTimeout(() => clearInterval(typing), 3_000);
+            });
+            await signIn(launch, fixture.origin);
+            await launch.goto(`${fixture.origin}/app/`);
+            const updateButton = launch.locator("#applyAppUpdate");
+            await expect(updateButton).toBeVisible();
+            // No fallback, timer or retry reloads under them.
+            await launch.waitForTimeout(8_000);
+            expect(await launch.evaluate(() => window.__launchDocument === true)).toBe(true);
+            expect(await version(launch)).toBe(CURRENT_VERSION);
+
+            await updateButton.click();
+            await expect.poll(() => version(launch), { timeout: 40_000 }).toBe(NEXT_VERSION);
+            await launch.close();
         } finally {
             await fixture.close();
         }

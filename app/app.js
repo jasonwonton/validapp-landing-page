@@ -10661,6 +10661,10 @@ function registerAppServiceWorker() {
     }).catch(() => null);
     navigator.serviceWorker.addEventListener("controllerchange", () => {
         if (!state.appUpdateRequested) return;
+        // The new version controls the page now. A fallback reload started
+        // while it was taking over can be dropped by Chrome (the page then
+        // stayed on the old version), so this reload always goes ahead.
+        appUpdateReloading = false;
         reloadForAppUpdate();
     });
 }
