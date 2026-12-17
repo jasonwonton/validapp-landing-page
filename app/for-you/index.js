@@ -224,7 +224,11 @@ export async function createForYou(context) {
         ensureSelection: () => ensureSelection(),
         setSelection: (next) => { selection = next; },
         setupAPI: async () => (setupAPI ||= await import("./setup-api.js").then(({ createSetupAPI }) => createSetupAPI({ forYouAPI: api, getAPI, getUserId }))),
-        getUser: () => getAPI()?.user || null,
+        // The main profile (username, bio, photo), as the iPhone's userProfile.
+        getUser: async () => {
+            const account = getAPI();
+            try { return { ...account?.user, ...(await account.getProfile(getUserId())) }; } catch (_) { return account?.user || null; }
+        },
         getAPI,
         getConfig,
     });
@@ -402,16 +406,59 @@ export async function createForYou(context) {
         }
     }
 
+    async function ensureProfiles() {
+        profiles ||= await import("./profile.js").then(({ createProfileScreens }) => createProfileScreens({
+            api, mediaKeys, sound, hooks, selection: () => selection, outbox: () => outbox,
+            openScreen: context.openScreen, closeScreen: context.closeScreen, playable,
+        }));
+        return profiles;
+    }
+
+    /**
+     * A push's destination (app.js handleForYouLinkRoute, after it checked
+     * the link is this account's): `for_you_profile` opens that profile,
+     * `for_you_follow_requests` your private profile's requests (the
+     * iPhone's ForYouFollowRequestsSheet, with Done), and `for_you_post`
+     * goes to comments-link.js (the comments helper's).
+     */
+    async function openFromLink(open, params) {
+        const identityId = params.get("identity_id");
+        if (open === "for_you_post") {
+            const { openForYouPostLink } = await import("./comments-link.js");
+            return openForYouPostLink(params, {
+                api, mediaKeys, getUserId, selection: () => selection, hooks,
+                openScreen: context.openScreen, closeScreen: context.closeScreen,
+                openProfile: async (owner) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null }),
+            });
+        }
+        if (!identityId || !/^[0-9a-f-]{36}$/i.test(identityId)) return undefined;
+        const { createSetupAPI } = await import("./setup-api.js");
+        setupAPI ||= createSetupAPI({ forYouAPI: api, getAPI, getUserId });
+        const list = await setupAPI.profiles().catch(() => null);
+        const mine = (Array.isArray(list) ? list : list?.identities || []).find((item) => item.id === identityId) || null;
+        if (open === "for_you_profile") {
+            const owner = { user_id: identityId, identity_kind: "alt", username: mine?.username || "", is_mine: Boolean(mine) };
+            return (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null });
+        }
+        if (open === "for_you_follow_requests") {
+            // Only one of this account's own profiles has requests to answer.
+            if (!mine) return undefined;
+            const { openFollowRequests } = await import("./follow-requests.js");
+            return openFollowRequests({
+                identityId, setupAPI, mediaKeys, openScreen: context.openScreen, closeScreen: context.closeScreen, fromPush: true,
+                openProfile: async (owner) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null }),
+            });
+        }
+        return undefined;
+    }
+
     async function openProfile(post, from) {
         if (!isAltOwner(post)) return;
         // Yours opens as yours (Edit profile, your lists); it isn't a profile visit.
         const mine = Boolean(post.owner?.is_mine);
         if (!mine) from.intent(post, "profile_open");
         const dwell = !mine && post.recommendation?.token ? new ProfileDwell(now()) : null;
-        profiles ||= await import("./profile.js").then(({ createProfileScreens }) => createProfileScreens({
-            api, mediaKeys, sound, hooks, selection: () => selection, outbox: () => outbox,
-            openScreen: context.openScreen, closeScreen: context.closeScreen, playable,
-        }));
+        await ensureProfiles();
         const wasShown = from.isShown();
         if (wasShown) from.hide();
         try {
@@ -429,6 +476,7 @@ export async function createForYou(context) {
         sync,
         enabled,
         isShown: () => shown,
+        openFromLink,
         /** A main account blocked elsewhere in the app: its posts go at once. */
         accountBlocked(userId) { blockOwner(userId, { alt: false }); },
         /** Sign-out: stop, send what is queued, forget everything. */

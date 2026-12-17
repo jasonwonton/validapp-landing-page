@@ -57,7 +57,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
 
     async function openProfile({ owner, sourcePost, dwell }) {
         const identityId = owner.user_id;
-        const handle = `@${owner.username || "loading"}`;
+        // A push names only the profile: its handle shows once it loads.
+        const handle = owner.username ? `@${owner.username}` : "";
         const screen = screenElement("fy-profile-screen", handle);
         const visit = { screen, identityId, profile: null, posts: [], cursor: null, loadingPosts: false, dwell, sourcePostId: sourcePost?.id || null, isMine: Boolean(owner.is_mine), actingHandle: null };
         open.add(visit);
@@ -178,7 +179,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const { openFollowLists } = await import("./follow-lists.js");
         const hasProfile = hasForYouProfile(selection());
         await openFollowLists({
-            identityId: visit.identityId, handle: visit.profile.username, list, own: visit.isMine,
+            identityId: visit.identityId, handle: visit.profile.username, list, own: visit.isMine, isPrivate: Boolean(visit.profile.is_private),
             actingIdentityId: visit.isMine || !canFollow(selection()) || !hasProfile ? null : selection().identity_id,
             setupAPI, mediaKeys, openScreen, closeScreen,
             openProfile: (owner) => openProfile({ owner, sourcePost: null, dwell: null }),

@@ -86,6 +86,16 @@ export function createSetupAPI({ forYouAPI, getAPI, getUserId }) {
             return raw(`/users/${u()}/posting-identities/${enc(identityId)}/followers/${enc(followerId)}`, { method: "DELETE" })
                 .catch((error) => { if (error?.status === 404) return null; throw error; });
         },
+        /** A private profile's follow requests (`{requests, next_cursor}`). */
+        followRequests(identityId, { cursor = null } = {}) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/follow-requests${query({ cursor })}`);
+        },
+        approveRequest(identityId, requesterId) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/follow-requests/${enc(requesterId)}/approve`, { method: "POST" });
+        },
+        removeRequest(identityId, requesterId) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/follow-requests/${enc(requesterId)}`, { method: "DELETE" });
+        },
         block(identityId) {
             return raw(`/users/${u()}/posting-identities/${enc(identityId)}/public/block`, { method: "PUT" });
         },

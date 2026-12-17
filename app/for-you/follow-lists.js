@@ -30,7 +30,7 @@ let serial = 0;
  * @param {string|null} options.actingIdentityId your selected profile (someone else's lists); null shows no Follow
  */
 export async function openFollowLists({
-    identityId, handle, list, own = false, actingIdentityId = null, setupAPI, mediaKeys,
+    identityId, handle, list, own = false, isPrivate = false, actingIdentityId = null, setupAPI, mediaKeys,
     openScreen, closeScreen, openProfile, onBlocked, onFollowChanged, blockMessage,
 }) {
     await ensureSetupStyles();
@@ -60,6 +60,22 @@ export async function openFollowLists({
     });
     const lists = { followers: makeList("followers"), following: makeList("following") };
     let selected = list;
+    // Only a private profile takes follow requests: its row heads Followers.
+    let requests = null;
+    let approvalsSeen = 0;
+    let requestsRowHTML = () => "";
+    if (own && isPrivate) {
+        const { createRequestsModel, requestsRowMarkup } = await import("./follow-requests.js");
+        requests = createRequestsModel(setupAPI, identityId);
+        requestsRowHTML = () => requestsRowMarkup(requests);
+        requests.listeners.add(() => {
+            if (requests.approvals !== approvalsSeen) {
+                approvalsSeen = requests.approvals;
+                void load(lists.followers);
+            }
+            if (selected === "followers" && content.querySelector("[data-follows-rows]")) render();
+        });
+    }
     let searchTimer = null;
     let observer = null;
     const current = () => lists[selected];
@@ -177,7 +193,9 @@ export async function openFollowLists({
         if (model.failed) footer = noticeMarkup(LIST_COPY.loadFailed, { actionLabel: LIST_COPY.tryAgain, action: "retry" });
         else if (model.loadedOnce && !model.rows.length && !model.cursor) footer = `<p class="fy-follows-empty">${esc(emptyText(model))}</p>`;
         else if (model.loading || !model.loadedOnce || model.cursor) footer = '<div class="fy-setup-loading" data-follows-more-sentinel aria-busy="true"><span class="fy-setup-spinner" aria-hidden="true"></span></div>';
+        const showsRequests = requests && model.name === "followers" && (isPrivate || (requests.loaded && requests.requests.length));
         content.querySelector("[data-follows-rows]").innerHTML = `
+            ${showsRequests ? requestsRowHTML() : ""}
             ${model.known && !activeQuery(model) ? `<p class="fy-follows-known-line">${esc(model.known)}</p>` : ""}
             ${noticeMarkup(model.error)}
             <ul class="fy-follows-list">${rows}</ul>
@@ -354,6 +372,10 @@ export async function openFollowLists({
             return load(model);
         }
         if (control?.dataset.follows === "sort") return chooseSort(model);
+        if (control?.dataset.follows === "requests" && requests) {
+            const { openFollowRequests } = await import("./follow-requests.js");
+            return openFollowRequests({ identityId, setupAPI, model: requests, mediaKeys, openScreen, closeScreen, openProfile });
+        }
         if (control?.dataset.setup === "retry") return load(model, { more: model.loadedOnce });
         const opened = event.target.closest("[data-follows-open]");
         if (opened) {
@@ -387,6 +409,7 @@ export async function openFollowLists({
 
     openScreen(screen);
     show(list);
+    void requests?.refresh();
     await new Promise((resolve) => {
         const watcher = new MutationObserver(() => {
             if (!screen.classList.contains("hidden")) return;

@@ -23,7 +23,7 @@ let prompt = null;
  * @param {() => Promise<object|null>} next.ensureSelection the viewer's For You profile selection
  * @param {(selection: object|null|undefined) => void} next.setSelection what setup chose (undefined: read again)
  * @param {() => Promise<object>} next.setupAPI setup-api.js, loaded on first use
- * @param {() => object|null} next.getUser the signed-in account (main handle, bio, photo)
+ * @param {() => Promise<object|null>} next.getUser the main profile (handle, bio, photo)
  * @param {() => object} next.getAPI ValidAPI or DemoAPI
  * @param {() => object|null} [next.getConfig] the signed-in /config
  */
@@ -77,7 +77,7 @@ async function showSetup(reason) {
     const result = await openSetup({
         reason,
         setupAPI: await current.setupAPI(),
-        user: current.getUser?.() || null,
+        user: (await current.getUser?.()) || null,
         getAPI: current.getAPI,
     });
     if (host !== current || !result) return false;
