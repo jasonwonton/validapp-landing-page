@@ -6794,10 +6794,17 @@ async function loadFeed(reset = false) {
         }
         if (!fallback) return;
         const hottest = reset && feedType !== "personal" && schoolSort === "hottest";
-        const shown = alertSheet({ title: "Error", message: hottest ? fallback : userMessage(error, fallback) });
+        const shown = showFeedErrorAlert(hottest ? fallback : userMessage(error, fallback));
         // The next page is tried again once the alert is gone, at the next scroll.
         if (!reset) void shown.then(() => { state.feedPageFailed = false; });
     }
+}
+
+// FeedViewModel.errorAlert is one value: one "Error" alert at a time; a failure while one is open adds none.
+let feedErrorAlert = null;
+function showFeedErrorAlert(message) {
+    feedErrorAlert ||= alertSheet({ title: "Error", message }).finally(() => { feedErrorAlert = null; });
+    return feedErrorAlert;
 }
 
 function maybeLoadMoreFeed() {
@@ -7735,6 +7742,43 @@ function renderPlayLoadFailure(message) {
 // failed floats a banner over Play; "Try again" resends every retryable one
 // (same client_request_id, so a vote the server did store is not counted twice).
 const VOTE_INVALID_STATUS = 422;
+// VoteSubmitRetryPolicy + RetryDelayPolicy: before the banner, a vote is resent
+// on its own (same client_request_id), at most 3 attempts, only when it cannot
+// have reached the vote handler (no connection, 429, 503 with Retry-After),
+// after Retry-After plus a jittered 0.5 s then 1 s; a Retry-After over 10 s
+// fails now. A 409 means an earlier attempt (or device) stored it.
+const VOTE_MAX_ATTEMPTS = 3;
+const VOTE_RETRY_BASE_S = 0.5;
+const VOTE_RETRY_CAP_S = 2;
+const VOTE_MAX_RETRY_AFTER_S = 10;
+const voteAlreadyRecorded = (error) => Number(error?.status) === 409;
+function voteRejectedBeforeWrite(error) {
+    const status = Number(error?.status);
+    if (Number.isInteger(status) && status > 0) return status === 429 || (status === 503 && Number.isFinite(Number(error?.retryAfterSeconds)) && error?.retryAfterSeconds !== null);
+    return error?.name !== "AbortError";
+}
+function voteRetryDelayMs(attempt, retryAfterSeconds, random = Math.random) {
+    const floor = Number.isFinite(Number(retryAfterSeconds)) && retryAfterSeconds !== null ? Math.max(0, Number(retryAfterSeconds)) : 0;
+    if (floor > VOTE_MAX_RETRY_AFTER_S) return null;
+    const ceiling = Math.min(VOTE_RETRY_BASE_S * 2 ** Math.max(0, attempt - 1), VOTE_RETRY_CAP_S);
+    return Math.round((floor + random() * ceiling) * 1000);
+}
+/** { result } when stored, { alreadyRecorded: true } on a 409; throws the last failure. */
+async function submitVoteWithRetry(userId, payload, { sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+    for (let attempt = 1; ; attempt += 1) {
+        // A resend would carry the next account's session.
+        if (api.user?.id !== userId) throw Object.assign(new Error("The account changed."), { name: "AbortError" });
+        try {
+            return { result: await api.answerQuestion(userId, payload) };
+        } catch (error) {
+            if (voteAlreadyRecorded(error)) return { alreadyRecorded: true };
+            const delay = attempt < VOTE_MAX_ATTEMPTS && voteRejectedBeforeWrite(error) ? voteRetryDelayMs(attempt, error?.retryAfterSeconds) : null;
+            if (delay === null) throw error;
+            await sleep(delay);
+        }
+    }
+}
+
 function voteFailureRetryable(error) {
     const status = Number(error?.status);
     if (!Number.isInteger(status) || status === 0) return error?.name !== "AbortError";
@@ -7782,7 +7826,7 @@ function retryFailedVotes() {
     const votes = (state.failedVotes || []).filter((vote) => vote.userId === userId);
     dismissVoteFailure();
     for (const vote of votes) {
-        void api.answerQuestion(userId, vote.payload).then(() => {
+        void submitVoteWithRetry(userId, vote.payload).then(() => {
             if (api.user?.id !== userId) return;
             refreshProfile();
             refreshFeedGateStatus();
@@ -7968,7 +8012,15 @@ async function answerPlayQuestion(choiceId) {
         ...(playFriendsLoaded ? playFriendsLoaded.voteFields(selected, question.id) : playFriendsVoteFields(state.config, selected, { viewerId: api.user?.id })),
     });
     try {
-        const result = await api.answerQuestion(api.user.id, payload);
+        const submitted = await submitVoteWithRetry(api.user.id, payload);
+        if (submitted.alreadyRecorded) {
+            // PlayViewModel.handleAlreadyRecordedVote: stored already; the server's numbers come with the next read.
+            recordPollParticipation(api.user?.id, true);
+            refreshProfile();
+            refreshFeedGateStatus();
+            return;
+        }
+        const { result } = submitted;
         const auraEarned = Math.max(0, Number(result.aura_points_earned ?? expectedAura));
         const earnedDifference = auraEarned - expectedAura;
         state.playAuraEarned = Math.max(0, state.playAuraEarned + earnedDifference);
@@ -8003,6 +8055,7 @@ async function answerPlayQuestion(choiceId) {
         }
         if (state.playComplete && !state.playTransition) renderPlayCongrats();
         if (isPollsOffRefusal(error)) return void renderPlay();
+        if (error?.name === "AbortError") return;
         reportVoteFailure(payload, error);
     }
 }
