@@ -18,7 +18,7 @@ import { thumbHashDataURL } from "./thumbhash.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { SAFETY_FLOWS_UNAVAILABLE, confirmUnblock } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
-import { createChatStore } from "./store.js";
+import { createChatStore, createHiddenChats } from "./store.js";
 import {
     MAX_AUTOMATIC_ATTEMPTS,
     MAX_MEDIA_AUTOMATIC_ATTEMPTS,
@@ -113,6 +113,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         callsEnabled: getConfig()?.enable_calls === true && getConfig()?.enable_web_calls === true,
     });
     const store = createChatStore();
+    const hiddenChats = createHiddenChats();
     const messageWindow = createMessageWindow();
     const callsService = callService({ api, getUser, getConfig, showToast });
     const calls = callsService.calls;
@@ -365,6 +366,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             memento: true,
             onCapture: async ([first, second]) => {
                 $('[data-memento-dialog]').classList.remove('is-capturing');
+                mementoFromTab?.day1?.phase?.("review", $('[data-memento-dialog]'));
                 selectedMementoSourceFile = first;
                 selectedMementoSecondarySourceFile = second || null;
                 mementoFrontIsPrimary = false;
@@ -487,6 +489,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const token = ++mementoCameraToken;
         const streamRequest = mementoCamera ? null : cameraStreamRequest('environment');
         $('[data-memento-dialog]').classList.add('is-capturing');
+        mementoFromTab?.day1?.phase?.("capture", $('[data-memento-dialog]'));
         try {
             await ensureMementoCamera();
         } catch (_) {
@@ -1004,6 +1007,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         try {
             const response = await api.getChats(userId(), 100, 0);
             store.replaceChats(response.items || response || []);
+            hiddenChats.reconcile(userId(), store.state.chats);
             lastListLoad = Date.now();
             onChatsLoaded?.(store.state.chats);
             await refreshFailedChats();
@@ -1061,9 +1065,12 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         observePresence();
     }
 
+    // The list leaves out chats this account hid on this device (Hide chat).
+    const visibleListChats = () => store.state.chats.filter((chat) => !hiddenChats.isHidden(userId(), chat.id));
+
     function drawChatRows() {
         const list = $(".chat-list");
-        const chats = store.state.chats;
+        const chats = visibleListChats();
         const drawn = Math.min(chats.length, chatListDrawn);
         reconcileKeyedElements(list, chats.slice(0, drawn).map((chat) => ({ key: chat.id, html: chatRowMarkup(chat) })), { keepElements: true });
         setRuntimeStyles(list, { "padding-bottom": drawn < chats.length ? `${Math.round((chats.length - drawn) * chatListPitch)}px` : null });
@@ -1107,7 +1114,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         renderSayHi();
         const list = $(".chat-list");
         $(".chat-list-status").textContent = "";
-        if (!store.state.chats.length) {
+        if (!visibleListChats().length) {
             resetChatRows();
             // Hidden while the Say hi card has someone to wave at (ChatListView).
             list.innerHTML = sayHiVisible().length ? "" : `<article class="chat-empty"><span class="chat-empty-icon" aria-hidden="true">${uiIcon("chat-pair-filled")}</span><h2>No chats yet</h2><button class="primary-button" type="button" data-new-chat>${uiIcon("compose")}<span>Start a chat</span></button></article>`;
@@ -1439,6 +1446,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             setTimeout(() => { void loadLiveCamera().then((module) => module.ensureCameraStyles()).catch(() => { cameraWarmed = false; }); }, 600);
         }
         const chat = store.state.chats.find((item) => item.id === String(chatId));
+        // A hidden chat opened again (search, a push) is back in the list.
+        if (hiddenChats.isHidden(userId(), chatId)) { hiddenChats.unhide(userId(), chatId); renderChatList(); }
         // An invitation opens its review screen (ChatInvitationReviewView).
         if (chat?.membership_status === "invited") return openInvitation(chat, { updateHistory });
         const savedPosition = store.state.activeChatId === String(chatId) && !latest ? timelineScroll.capture() : null;
@@ -3278,6 +3287,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             api, userId: userId(), config: getConfig(), mode: "memento",
             postedChatIds: new Set([...(context.postedChatIds?.() || []), ...[...mementoSentToday].filter(([, date]) => date === localLedgerDate()).map(([chatId]) => chatId)]),
             allowsChats: true, haptic: feedback,
+            // The day-one step (memento/day-one.js): its picks ticked.
+            picks: context.day1?.picks || null, onShown: () => context.day1?.phase?.("send-to", $("[data-memento-dialog]")),
         });
         if (!choice?.chatIds.length || mementoFromTab !== context || !selectedMementoFile) return;
         mementoPublishing = true;
@@ -3301,7 +3312,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             return;
         }
         for (const chatId of chatIds) mementoSentToday.set(chatId, localLedgerDate());
-        context.onMementoSent?.(chatIds);
+        context.onMementoSent?.(chatIds, choice);
         mementoRequestId = null;
         mementoPublishing = false;
         $("[data-memento-dialog]").close();
@@ -3327,9 +3338,9 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     // The Camera tab (CameraTabCover): the Memento camera while one is due,
     // otherwise the shoot-first camera; the Story rail's + opens the latter
     // with My Story ticked in Send to.
-    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, onClose = null, onMementoSent = null } = {}) {
+    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, onClose = null, onMementoSent = null, day1 = null } = {}) {
         if (chatMediaPublishing || mementoPublishing) return false;
-        const context = { startsWithStory, mementoAvailable, postedChatIds, onClose, onMementoSent };
+        const context = { startsWithStory, mementoAvailable, postedChatIds, onClose, onMementoSent, day1 };
         document.activeElement?.blur();
         if (mode === "memento") {
             mementoFromTab = context;
@@ -4599,8 +4610,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             const blocked = member.is_blocked_by_viewer === true;
             const block = !isSelf ? `${blocked ? "" : `<button type="button" data-report-chat-member="${escapeChatHTML(member.user_id)}" aria-label="Report ${escapeChatHTML(displayMember(member))}">Report</button>`}<button type="button" ${blocked ? "data-unblock-chat-member" : "data-block-chat-member"}="${escapeChatHTML(member.user_id)}" aria-label="${blocked ? "Unblock" : "Block"} ${escapeChatHTML(displayMember(member))}">${blocked ? "Unblock" : "Block"}</button>` : "";
             return `<div class="chat-settings-member"><span>${escapeChatHTML(displayMember(member))}</span><small ${!isSelf && member.status === "accepted" && member.is_blocked_by_viewer !== true ? `data-presence-member="${escapeChatHTML(member.user_id)}" data-presence-fallback="${member.role === "owner" ? "Owner" : "Member"}"` : ""}>${escapeChatHTML(member.role === "owner" ? "Owner" : member.status === "invited" ? "Invited" : "Member")}</small>${remove || block ? `<span class="chat-member-actions">${remove}${block}</span>` : ""}</div>`;
-        }).join("")}${canManage ? `<button class="chat-add-people" type="button" data-add-current-chat>${uiIcon("plus")} Add people</button>` : ""}</section><section class="chat-history-setting"><h3>Chat history</h3><div data-history-options></div><p data-history-status role="status"></p><button type="button" data-retry-history hidden>Try again</button><small>Hold a message, then tap Save in chat. Saved messages and Mementos stay.</small></section><section class="chat-appearance-setting"><h3>Appearance</h3><label>Chat font<select aria-label="Chat font">${CHAT_FONT_STYLES.map(({ value, label }) => `<option value="${value}" ${appearance.font === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><div class="chat-color-options" role="group" aria-label="Chat color">${CHAT_COLOR_STYLES.map(({ value, label }) => `<button type="button" data-chat-appearance-color="${value}" aria-label="${label} chat color" aria-pressed="${appearance.color === value}" class="${appearance.color === value ? "selected" : ""}"><span></span></button>`).join("")}</div><p class="chat-appearance-preview">This is how your chat will look.</p><small>Only you see these choices. They stay on this device and are never sent to the chat.</small></section><label class="chat-notification-setting">Notifications<select>${[["all", "All messages"], ["daily_only", "Mementos only"], ["muted", "Muted"]].map(([value, label]) => `<option value="${value}" ${chat.notification_level === value ? "selected" : ""}>${label}</option>`).join("")}</select><small>This setting applies to your account, not the other people in this chat.</small></label><button class="chat-danger-action" type="button" data-report-current-chat>${isGroupChat(chat) ? "Report group" : "Report chat"}</button><button class="chat-danger-action" type="button" data-leave-current-chat>${isGroupChat(chat) ? "Leave group" : "Leave and delete chat"}</button>`;
-        $(".chat-notification-setting select").addEventListener("change", updateNotificationLevel, { once: true });
+        }).join("")}${canManage ? `<button class="chat-add-people" type="button" data-add-current-chat>${uiIcon("plus")} Add people</button>` : ""}</section>${chat.membership_status === "accepted" ? `<section class="chat-history-setting"><h3>Chat history</h3><div data-history-options></div><p data-history-status role="status"></p><button type="button" data-retry-history hidden>Try again</button><button type="button" class="chat-history-action" data-clear-history>${uiIcon("trash")}<span>Clear unsaved history</span></button><button type="button" class="chat-history-action" data-hide-chat>${uiIcon("eye-slash")}<span>Hide chat</span></button><small>Hold a message, then tap Save in chat.</small></section>` : ""}<section class="chat-appearance-setting"><h3>Appearance</h3><label>Chat font<select aria-label="Chat font">${CHAT_FONT_STYLES.map(({ value, label }) => `<option value="${value}" ${appearance.font === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><div class="chat-color-options" role="group" aria-label="Chat color">${CHAT_COLOR_STYLES.map(({ value, label }) => `<button type="button" data-chat-appearance-color="${value}" aria-label="${label} chat color" aria-pressed="${appearance.color === value}" class="${appearance.color === value ? "selected" : ""}"><span></span></button>`).join("")}</div><p class="chat-appearance-preview">This is how your chat will look.</p><small>Only you see these choices. They stay on this device and are never sent to the chat.</small></section>${chat.membership_status === "accepted" ? `<section class="chat-notification-setting"><h3>Notifications</h3><div class="chat-notification-options" role="radiogroup" aria-label="Notifications">${NOTIFICATION_CHOICES.map(({ value, label, subtitle, icon, accent }) => `<button type="button" role="radio" class="chat-history-choice chat-notification-choice ${accent} ${(chat.notification_level || "all") === value ? "selected" : ""}" data-notification-level="${value}" aria-checked="${(chat.notification_level || "all") === value}" ${notificationSaving ? "disabled" : ""}><i>${uiIcon(icon)}</i><span><strong>${label}</strong><small>${subtitle}</small></span><span class="chat-choice-check" aria-hidden="true">${(chat.notification_level || "all") === value ? uiIcon("check") : ""}</span></button>`).join("")}</div><small>This setting applies to your account, not the other people in this chat.</small></section>` : ""}${isGroupChat(chat) ? `<p class="chat-group-safety-note">Blocking or unfriending someone doesn't take either of you out of this group. To report or block one person, tap More on their row.</p>` : ""}<button class="chat-danger-action" type="button" data-report-current-chat>${isGroupChat(chat) ? "Report group" : "Report chat"}</button><button class="chat-danger-action" type="button" data-leave-current-chat>${isGroupChat(chat) ? "Leave group" : "Leave and delete chat"}</button>`;
         $(".chat-appearance-setting select").addEventListener("change", (event) => updateChatAppearance({ font: event.target.value }));
         $(".chat-photo-setting input")?.addEventListener("change", updateChatPhoto);
         renderPresence();
@@ -4628,14 +4638,66 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         }
     }
 
-    async function updateNotificationLevel(event) {
+    // ChatSettingsChoice rows: every new message, Mementos only, or none.
+    const NOTIFICATION_CHOICES = [
+        { value: "all", label: "All messages", subtitle: "Every new message", icon: "bell-badge", accent: "blue" },
+        { value: "daily_only", label: "Mementos only", subtitle: "Only daily Memento posts", icon: "camera-filled", accent: "pink" },
+        { value: "muted", label: "Muted", subtitle: "No push notifications", icon: "bell", accent: "teal" },
+    ];
+    let notificationSaving = false;
+
+    async function updateNotificationLevel(level) {
+        const chatId = store.state.activeChatId, uid = userId();
+        const chat = store.state.detail?.chat;
+        if (!chat || notificationSaving || (chat.notification_level || "all") === level) return;
+        notificationSaving = true;
+        feedback("light");
+        const before = chat.notification_level;
+        chat.notification_level = level;
+        renderSettings();
         try {
-            const chat = await api.updateChatNotificationLevel(userId(), store.state.activeChatId, event.target.value);
-            store.upsertChat(chat);
-            if (store.state.detail) store.state.detail.chat = chat;
+            const updated = await api.updateChatNotificationLevel(uid, chatId, level);
+            if (uid !== userId() || chatId !== store.state.activeChatId) return;
+            store.upsertChat(updated);
+            if (store.state.detail) store.state.detail.chat = { ...store.state.detail.chat, ...updated };
+        } catch (error) {
+            if (store.state.detail?.chat) store.state.detail.chat.notification_level = before;
+            showToast?.(userMessage(error, "Could not update notifications."));
+        } finally {
+            notificationSaving = false;
             renderSettings();
-            showToast?.("Notification setting updated");
-        } catch (error) { showToast?.(userMessage(error, "Could not update notifications.")); }
+        }
+    }
+
+    // Chat history: Clear unsaved history (for everyone) and Hide chat (this
+    // device), each confirmed with ChatHistoryConfirmation's words.
+    async function clearUnsavedHistory() {
+        const chatId = store.state.activeChatId, uid = userId();
+        if (!chatId || sharedHistorySaving) return;
+        if (!await confirmSheet({ title: "Clear chat history?", message: "Unsaved messages clear for everyone and can't be restored. Saved messages and Mementos stay.", confirmLabel: "Clear for everyone", destructive: true })) return;
+        if (chatId !== store.state.activeChatId || uid !== userId()) return;
+        const through = Math.floor(Math.max(0, Number(store.state.detail?.chat?.last_room_sequence || 0), ...store.messages(chatId).map((message) => Number(message.room_sequence) || 0)));
+        sharedHistorySaving = true; renderHistorySettings();
+        try {
+            await api.request(`/users/${encodeURIComponent(uid)}/chats/${encodeURIComponent(chatId)}/history/clear`, { method: "POST", body: JSON.stringify({ through_sequence: through }) });
+            if (chatId !== store.state.activeChatId || uid !== userId()) return;
+            await refreshSharedHistory();
+            void handleRealtimeEvent({ type: "chat_history_changed", chat_id: chatId });
+        } catch (_) {
+            showToast?.("Couldn't clear history. Try again.");
+        } finally { sharedHistorySaving = false; renderHistorySettings(); }
+    }
+
+    async function hideCurrentChat() {
+        const chatId = store.state.activeChatId, uid = userId();
+        if (!chatId) return;
+        if (!await confirmSheet({ title: "Hide this chat?", message: "You'll stay in the chat. Search to bring it back.", confirmLabel: "Hide chat", destructive: true })) return;
+        if (chatId !== store.state.activeChatId || uid !== userId()) return;
+        const through = Math.floor(Math.max(0, Number(store.state.detail?.chat?.last_room_sequence || 0), ...store.messages(chatId).map((message) => Number(message.room_sequence) || 0)));
+        if (!hiddenChats.hide(uid, chatId, through)) return void showToast?.("Couldn't hide chat. Try again.");
+        $("[data-chat-settings-dialog]").close();
+        showChatList();
+        renderChatList();
     }
 
     async function reactToMessage(messageId, type) {
@@ -5191,6 +5253,9 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if (target.dataset.discardPending) return dropPendingMessage(store.state.activeChatId, target.dataset.discardPending);
         if (target.dataset.scrollMessage) return revealMessageWithinTimeline(target.dataset.scrollMessage, "smooth");
         if (target.matches("[data-report-current-chat]")) return reportCurrentChat();
+        if (target.dataset.notificationLevel) return updateNotificationLevel(target.dataset.notificationLevel);
+        if (target.matches("[data-clear-history]")) return clearUnsavedHistory();
+        if (target.matches("[data-hide-chat]")) return hideCurrentChat();
         if (target.matches("[data-follow-back-after-end]")) return followBackAfterEnd();
         if (target.matches("[data-leave-current-chat]")) {
             const group = isGroupChat(store.state.detail?.chat);

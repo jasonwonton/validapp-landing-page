@@ -1011,6 +1011,11 @@ export class ValidAPI {
         return this.request(`/users/${userId}/votes-are-in/reveal`, { method: "POST" });
     }
 
+    // The day-one Memento step's picks (Day1MementoStep.swift).
+    getFirstMementoFriends(userId) {
+        return this.request(`/users/${userId}/first-memento-friends`);
+    }
+
     // Client counts, as the iOS app sends them (always 204; unknown names dropped).
     sendOnboardingEvents(body) {
         return this.request("/onboarding-events", { method: "POST", body: JSON.stringify(body), silentAuthFailure: true });

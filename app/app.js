@@ -99,6 +99,16 @@ function forgetForYouOutboxes() {
         // Queued events, and an unfinished For You profile create (handle and bio).
         for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.") || key.startsWith("valid:forYou.pendingProfile:")) localStorage.removeItem(key);
     } catch (_) { /* storage blocked: nothing was kept */ }
+    // Posts to For You still waiting to go (for-you/post-queue.js) are the account's too:
+    // stopped first, so none writes itself back, then deleted.
+    window.dispatchEvent(new Event("valid:for-you-posts-forget"));
+    return new Promise((resolve) => {
+        try {
+            const request = indexedDB.deleteDatabase("valid-for-you-posts");
+            request.onsuccess = request.onerror = request.onblocked = () => resolve();
+        } catch (_) { resolve(); }
+        setTimeout(resolve, 1000);
+    });
 }
 let presenceLifecycle = null;
 let callListenerStarted = false;
@@ -5550,7 +5560,21 @@ async function runPostAuthSheets({ reason }) {
         if (!userId || api.user?.id !== userId) return;
         await waitForNoOpenDialog();
         if (api.user?.id !== userId) return;
+        // Day1MementoEntry: after the invite sheet when contacts were given, else after Friends.
+        const entry = state.signupContactUpload || state.signupPickedContacts?.length ? "after_invite" : "after_friends";
         await openFriendsClassmatesSheet();
+        // Day1MementoFlow: once per account, right after sign-up's sheets.
+        if (reason !== "signup" || !mementosOn() || state.config?.day1_memento_step_enabled !== true) return;
+        await waitForNoOpenDialog();
+        if (api.user?.id !== userId) return;
+        const { offerDayOne } = await import("./memento/day-one.js");
+        await offerDayOne({
+            api, userId, entry, getInstallId: deviceInstallationId,
+            isCurrent: () => api.user?.id === userId,
+            openCamera: (day1) => openCamera({ day1 }),
+        });
+    } catch (error) {
+        if (reason === "signup") console.warn("Day-one Memento step unavailable", error);
     } finally {
         state.postAuthSheetsRunning = false;
         state.signupPickedContacts = [];
@@ -10425,7 +10449,7 @@ async function logoutAndReset() {
     await import("./chat/outbox.js")
         .then(({ clearChatOutboxes }) => clearChatOutboxes(userId))
         .catch(() => null);
-    forgetForYouOutboxes();
+    await forgetForYouOutboxes();
     clearQuestionSubmissionState();
     api.clearSession();
     location.href = "./?signin=1";
@@ -10555,23 +10579,25 @@ function preloadCameraRoute() {
     return preloadRoute("chats").then((route) => (chatsRouteModule = route));
 }
 
-async function openCamera({ startsWithStory = false } = {}) {
-    if (!api.user?.id || !(chatsOn() || storiesOn())) return;
+async function openCamera({ startsWithStory = false, day1 = null } = {}) {
+    if (!api.user?.id || !(chatsOn() || storiesOn())) return false;
     const status = mementosOn() ? mementoDay.status() : null;
-    // CameraTabState.opening: no answer yet counts as due.
-    const mementoAvailable = mementosOn() && !startsWithStory && (status?.isDue ?? true);
+    // CameraTabState.opening: no answer yet counts as due. The day-one step
+    // (memento/day-one.js) always opens the Memento camera.
+    const mementoAvailable = mementosOn() && !startsWithStory && (Boolean(day1) || (status?.isDue ?? true));
     // Synchronous once loaded, so the camera is asked for inside the tap.
     const route = chatsRouteModule || await preloadCameraRoute().catch(() => null);
-    if (!route) return showToast("The camera needs a connection to load. Try again.");
+    if (!route) { showToast("The camera needs a connection to load. Try again."); return false; }
     const view = route.ensureView(chatsRouteContext());
-    view.openCaptureFlow({
+    return view.openCaptureFlow({
         mode: mementoAvailable ? "memento" : "snap",
-        startsWithStory, mementoAvailable,
+        startsWithStory, mementoAvailable, day1,
         postedChatIds: () => mementoDay.postedChatIds(),
-        onMementoSent: (chatIds) => mementoDay.sendStarted(chatIds),
+        onMementoSent: (chatIds, choice) => { mementoDay.sendStarted(chatIds); day1?.sent(choice); },
         onClose: () => {
             void refreshMementoDay({ force: true });
             void feedView?.refreshStories?.();
+            void day1?.closed();
         },
     });
 }
