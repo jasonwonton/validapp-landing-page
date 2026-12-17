@@ -25,8 +25,17 @@ await mkdir(out, { recursive: true });
 
 const browser = await chromium.launch({ channel: "chrome", args: ["--autoplay-policy=no-user-gesture-required"] });
 
-async function frameFor(width, height, query) {
+async function frameFor(width, height, query, { refuseSound = false } = {}) {
     const page = await browser.newPage({ viewport: { width: width * 2 + 40, height: height * 2 + 40 }, colorScheme: scheme });
+    // The browser's autoplay rule, for the sound-refused screen: unmuted play() is refused once.
+    if (refuseSound) await page.addInitScript(() => {
+        const play = HTMLMediaElement.prototype.play;
+        let refused = false;
+        HTMLMediaElement.prototype.play = function (...args) {
+            if (!this.muted && !refused && this.classList.contains("fy-video")) { refused = true; return Promise.reject(new DOMException("refused", "NotAllowedError")); }
+            return play.apply(this, args);
+        };
+    });
     const scale = textScale / 100;
     const [cssWidth, cssHeight] = [Math.round(width / scale), Math.round(height / scale)];
     // Same origin as the app, so the framed app keeps its first-party storage.
@@ -42,14 +51,14 @@ async function frameFor(width, height, query) {
 
 const screens = {
     feed: { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); } },
-    "feed-sound-on": { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.locator(".fy-page [data-fy-tap]").first().dispatchEvent("click"); await f.waitForTimeout(300); } },
+    "sound-refused": { query: "foryou=1", refuseSound: true, run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.waitForTimeout(300); } },
     paused: { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); const tap = f.locator(".fy-page [data-fy-tap]").first(); await tap.dispatchEvent("click"); await f.waitForTimeout(500); await tap.dispatchEvent("click"); await f.waitForTimeout(500); } },
     carousel: { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.evaluate(() => { const pager = document.querySelector("[data-fy-pager]"); pager.scrollTo({ top: pager.clientHeight * 2, behavior: "instant" }); }); await f.waitForTimeout(900); } },
     "caption-long": { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.evaluate(() => { const pager = document.querySelector("[data-fy-pager]"); pager.scrollTo({ top: pager.clientHeight * 3, behavior: "instant" }); }); await f.waitForTimeout(900); } },
-    more: { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.locator(".fy-page [data-fy-action=more]").first().dispatchEvent("click"); await f.waitForTimeout(400); } },
-    report: { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.locator(".fy-page [data-fy-action=more]").first().dispatchEvent("click"); await f.getByRole("button", { name: "Report" }).dispatchEvent("click"); await f.waitForTimeout(400); } },
-    "report-details": { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.locator(".fy-page [data-fy-action=more]").first().dispatchEvent("click"); await f.getByRole("button", { name: "Report" }).dispatchEvent("click"); await f.getByRole("button", { name: "Something else" }).dispatchEvent("click"); await f.waitForTimeout(400); } },
-    "report-thanks": { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.locator(".fy-page [data-fy-action=more]").first().dispatchEvent("click"); await f.getByRole("button", { name: "Report" }).dispatchEvent("click"); await f.getByRole("button", { name: "Self-harm" }).dispatchEvent("click"); await f.waitForTimeout(600); } },
+    share: { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.locator(".fy-page [data-fy-action=share]").first().dispatchEvent("click"); await f.waitForTimeout(400); } },
+    report: { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.locator(".fy-page [data-fy-action=share]").first().dispatchEvent("click"); await f.getByRole("button", { name: "Report" }).dispatchEvent("click"); await f.waitForTimeout(400); } },
+    "report-details": { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.locator(".fy-page [data-fy-action=share]").first().dispatchEvent("click"); await f.getByRole("button", { name: "Report" }).dispatchEvent("click"); await f.getByRole("button", { name: "Something else" }).dispatchEvent("click"); await f.waitForTimeout(400); } },
+    "report-thanks": { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.locator(".fy-page [data-fy-action=share]").first().dispatchEvent("click"); await f.getByRole("button", { name: "Report" }).dispatchEvent("click"); await f.getByRole("button", { name: "Self-harm" }).dispatchEvent("click"); await f.waitForTimeout(600); } },
     comments: { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.locator(".fy-page [data-fy-action=comments]").first().dispatchEvent("click"); await f.waitForTimeout(700); } },
     profile: { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.locator(".fy-page .fy-avatar-button").first().dispatchEvent("click"); await f.waitForSelector(".fy-tile"); await f.waitForTimeout(500); } },
     "profile-options": { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.locator(".fy-page .fy-avatar-button").first().dispatchEvent("click"); await f.waitForSelector(".fy-tile"); await f.locator("[data-fy-profile-menu]").dispatchEvent("click"); await f.waitForTimeout(400); } },
@@ -66,7 +75,7 @@ const screens = {
 for (const [width, height] of sizes) {
     for (const [name, screen] of Object.entries(screens)) {
         if (only && !only.has(name)) continue;
-        const { page, frame } = await frameFor(width, height, screen.query);
+        const { page, frame } = await frameFor(width, height, screen.query, screen);
         try {
             await screen.run(frame);
             await page.locator("iframe").screenshot({ path: `${out}/${name}-${width}x${height}${suffix}.png` });

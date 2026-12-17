@@ -85,10 +85,11 @@ test("on (/config enable_web_for_you and for_you_enabled, no local flag): For Yo
     await expect(page.locator(".fy-layer [data-fy-mode=for-you]")).toHaveAttribute("aria-pressed", "true");
 });
 
-test("the feed pages in, plays muted, and every call carries the web version", async ({ page }) => {
+test("the feed pages in, plays with sound as on the iPhone, and every call carries the web version", async ({ page }) => {
     await openForYou(page);
     await expect(page.locator(".fy-layer [data-fy-mode=for-you]")).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(async () => page.locator("video.fy-video").first().evaluate((video) => !video.paused && video.muted)).toBe(true);
+    await expect.poll(async () => page.locator("video.fy-video").first().evaluate((video) => !video.paused && !video.muted)).toBe(true);
+    await expect(page.locator(".fy-sound-hint:visible")).toHaveCount(0);
     // At most three video elements, however far the viewer goes.
     await swipeTo(page, 3);
     await expect.poll(async () => (await debug(page)).posts.length).toBe(12);
@@ -102,17 +103,39 @@ test("the feed pages in, plays muted, and every call carries the web version", a
     expect(requests.every((request) => /^web-v\d+$/.test(request.version))).toBe(true);
 });
 
-test("a tap turns the sound on; on a playing video a tap pauses it", async ({ page }) => {
+test("a tap pauses a playing video and a second tap plays it", async ({ page }) => {
     await openForYou(page);
     const tap = page.locator(".fy-page [data-fy-tap]").first();
-    await expect.poll(async () => page.locator("video.fy-video").first().evaluate((video) => !video.paused)).toBe(true);
-    await tap.click();
-    expect((await debug(page)).soundOn).toBe(true);
-    await expect.poll(async () => page.locator("video.fy-video").first().evaluate((video) => video.muted)).toBe(false);
-    await page.waitForTimeout(450);
+    await expect.poll(async () => page.locator("video.fy-video").first().evaluate((video) => !video.paused && !video.muted)).toBe(true);
     await tap.click();
     await expect.poll(async () => page.locator("video.fy-video").first().evaluate((video) => video.paused)).toBe(true);
     await expect(page.locator(".fy-page [data-fy-paused]").first()).toBeVisible();
+    await page.waitForTimeout(450);
+    await tap.click();
+    await expect.poll(async () => page.locator("video.fy-video").first().evaluate((video) => !video.paused)).toBe(true);
+});
+
+test("when the browser refuses sound, posts play muted with the iPhone's line, and a tap brings the sound", async ({ page }) => {
+    // The browser's autoplay rule: the first unmuted play() is refused.
+    await page.addInitScript(() => {
+        const play = HTMLMediaElement.prototype.play;
+        let refused = false;
+        HTMLMediaElement.prototype.play = function (...args) {
+            if (!this.muted && !refused && this.classList.contains("fy-video")) {
+                refused = true;
+                return Promise.reject(new DOMException("play() needs a user gesture", "NotAllowedError"));
+            }
+            return play.apply(this, args);
+        };
+    });
+    await openForYou(page);
+    await expect.poll(async () => page.locator("video.fy-video").first().evaluate((video) => !video.paused && video.muted)).toBe(true);
+    const line = page.locator(".fy-page").first().getByText("Sound couldn't play. Tap to retry");
+    await expect(line).toBeVisible();
+    expect((await debug(page)).soundOn).toBe(false);
+    await page.locator(".fy-page [data-fy-tap]").first().click();
+    await expect.poll(async () => page.locator("video.fy-video").first().evaluate((video) => !video.paused && !video.muted)).toBe(true);
+    await expect(line).toBeHidden();
 });
 
 test("like: PUT, then a like event once the server agrees; unlike: DELETE and no event", async ({ page }) => {
@@ -134,7 +157,7 @@ test("like: PUT, then a like event once the server agrees; unlike: DELETE and no
 test("Not interested removes the post at once and tells the server", async ({ page }) => {
     await openForYou(page);
     const id = await currentId(page);
-    await pageOf(page, id).locator("[data-fy-action=more]").click();
+    await pageOf(page, id).locator("[data-fy-action=share]").click();
     await page.getByRole("button", { name: "Not interested" }).click();
     await expect(pageOf(page, id)).toHaveCount(0);
     expect((await debug(page)).posts).not.toContain(id);
@@ -145,7 +168,7 @@ test("Not interested removes the post at once and tells the server", async ({ pa
 test("report: the iPhone's reasons, the reason sent, the post gone, then thanks", async ({ page }) => {
     await openForYou(page);
     const id = await currentId(page);
-    await pageOf(page, id).locator("[data-fy-action=more]").click();
+    await pageOf(page, id).locator("[data-fy-action=share]").click();
     await page.getByRole("button", { name: "Report" }).click();
     const sheet = page.getByRole("dialog", { name: "Report this post" });
     await expect(sheet.getByText("What's going on?")).toBeVisible();
@@ -223,7 +246,7 @@ test("events: honest watch time, a final checkpoint on swipe, and none while the
     expect(hidden.ended).toBe(true);
     expect(hidden.watch_ms).toBeGreaterThan(500);
     expect(hidden.watch_ms).toBeLessThan(2600);
-    expect(hidden.sound_on).toBe(false);
+    expect(hidden.sound_on).toBe(true);
     expect(hidden.rendition).toMatch(/^(480p|720p)$/);
     expect(hidden.first_frame_ms).toBeGreaterThanOrEqual(0);
     expect(hidden.visit_position).toBe(1);

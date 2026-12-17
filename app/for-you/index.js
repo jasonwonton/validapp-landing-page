@@ -66,12 +66,14 @@ export async function createForYou(context) {
     let visits = new Visits();
     let profiles = null;
 
-    // One sound state for every player: muted until the viewer taps.
+    // One sound state for every player. As on the iPhone, posts play with
+    // sound; only when the browser refuses it (no tap on the page yet) do they
+    // play muted, with the iPhone's "Sound couldn't play. Tap to retry".
     const sound = {
-        on: false,
+        on: true,
         set(on) {
             this.on = on;
-            document.body.classList.toggle("fy-sound-on", on);
+            document.body.classList.toggle("fy-sound-off", !on);
             for (const player of players()) player.pager.setMuted(!on);
         },
     };
@@ -425,7 +427,7 @@ export async function createForYou(context) {
             feed.reset();
             selection = undefined;
             off = false;
-            sound.set(false);
+            sound.set(true);
             Object.assign(visits, new Visits());
             mediaKeys.reset();
             stateHost.innerHTML = "";
