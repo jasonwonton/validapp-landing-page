@@ -806,7 +806,7 @@ test.describe("healing a subscription the server dropped", () => {
         await expect.poll(() => notes.includes("subscribe:refused")).toBe(true);
         const card = page.locator(".feed-gate-notification");
         await expect(card).toBeVisible();
-        await expect(card).toContainText("Turn on vote alerts");
+        await expect(card).toContainText("Vote alerts");
         expect(notes).not.toContain("requestPermission");
     });
 

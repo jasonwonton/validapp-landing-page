@@ -124,12 +124,6 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-avatar-image { object-fit: cover; }
 
 /* The badge touches the portrait, with a separate 44px target below it. */
-.fy-follow-badge { position: relative; display: grid; place-items: start center; width: 44px; height: 44px; margin-top: -4px; padding: 0; border: 0; background: none; color: var(--on-peach); cursor: pointer; }
-.fy-follow-badge::before, .fy-follow-badge .fy-icon { grid-area: 1 / 1; pointer-events: none; }
-.fy-follow-badge::before { content: ""; width: 24px; height: 24px; margin-top: -5px; border-radius: 50%; background: var(--heart-pink); }
-.fy-follow-badge.is-requested::before { background: var(--white); }
-.fy-follow-badge.is-requested { color: var(--ink); }
-.fy-follow-badge .fy-icon { position: relative; width: 16px; height: 16px; margin-top: -1px; }
 .fy-rail-avatar:has(.fy-follow-badge) { margin-bottom: -10px; }
 .fy-rail-button {
     display: grid; place-items: center; align-content: center; gap: 2px; width: 48px; min-height: 44px;
@@ -327,10 +321,6 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 /* The iPhone's For You profile Follow is Six7ActionButtonStyle, raised: a 3 pt
    outline and a solid offset shadow, peach to follow and white otherwise
    (AltPostProfileScreen.swift). */
-.fy-follow-button { width: min(352px, calc(100% - 4px)); min-height: 46px; margin-bottom: 4px; border: 3px solid var(--outline); border-radius: var(--button-radius-capsule); background: var(--white); color: var(--ink); box-shadow: 3px 4px 0 var(--outline); font-size: 18px; cursor: pointer; }
-.fy-follow-button.is-primary { background: var(--peach); color: var(--on-peach); }
-.fy-follow-button:active { box-shadow: 1px 1px 0 var(--outline); transform: translate(2px, 3px); }
-.fy-follow-button:disabled { opacity: var(--button-disabled-opacity); }
 .fy-grid-tabs { position: relative; display: grid; place-items: center; height: 40px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 20%, transparent); }
 .fy-grid-tabs::after { content: ""; position: absolute; bottom: -1px; width: 44px; height: 2px; border-radius: 1px; background: currentColor; }
 .fy-grid-tabs .fy-icon { width: 18px; height: 18px; }
@@ -395,6 +385,10 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-sheet:focus, .fy-sheet:focus-visible { outline: none; }
 .fy-sheet button:focus:not(:focus-visible) { outline: none; }
 
+/* Followers / Following open their lists (profile.js; the lists' own styles are setup.css). */
+.fy-profile-stat-button { display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 44px; min-height: 44px; margin: -4px auto; padding: 0 6px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.fy-profile-stat-button:active { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+
 /* SupportResourcesCard (support.js). */
 .fy-support { gap: 16px; }
 .fy-support h2 { margin: 0; font-size: 22px; line-height: 1.2; font-weight: 400; }
@@ -408,14 +402,11 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-support-note { margin: 0; color: var(--muted); font-size: 13px; }
 
 /* Someone else's profile: the bell, Share profile, the photo, mentions, the song,
-   Posts · Reposts, Followers | Following, the load error (profile-more.js). */
+   Posts · Reposts, the load error (profile-more.js). */
 .fy-screen-bar { grid-template-columns: 88px minmax(0, 1fr) 88px; }
 .fy-screen-bar-end { display: flex; justify-content: flex-end; }
 .fy-bell.is-on { color: var(--dark-teal); }
 .fy-photo-button { padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
-.fy-stat-button { display: grid; justify-items: center; gap: 2px; min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.fy-stat-button dt { order: 2; }
-.fy-stat-button dd { order: 1; }
 .fy-bio-mention { padding: 0; border: 0; background: none; color: var(--dark-teal); font: inherit; cursor: pointer; }
 .fy-song { display: flex; gap: 12px; align-items: center; width: min(352px, 100%); min-height: 64px; padding: 8px 12px; border: var(--line); border-radius: 16px; background: var(--white); color: var(--ink); text-align: left; text-decoration: none; }
 .fy-song-art { flex: none; width: 48px; height: 48px; border-radius: 8px; object-fit: cover; background: color-mix(in srgb, var(--ink) 8%, transparent); }
@@ -439,40 +430,10 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-photo-viewer-image { display: block; width: min(100vw, 100vh); height: min(100vw, 100vh); margin: auto; position: absolute; inset: 0; border-radius: 50%; object-fit: cover; }
 .fy-photo-viewer-close { position: absolute; z-index: 1; top: calc(env(safe-area-inset-top) + 8px); right: 8px; display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: none; color: #fff; cursor: pointer; }
 .fy-photo-viewer-close .fy-icon { width: 22px; height: 22px; }
-.fy-follows-screen { background: var(--aqua); color: var(--ink); overflow-y: auto; }
-.fy-follows-body { display: grid; gap: 10px; width: min(560px, 100%); margin: 0 auto; padding: 8px 20px calc(24px + var(--safe-bottom)); }
-.fy-follows-handle { margin: 0; overflow: hidden; font-size: 24px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
-.fy-follows-tabs { display: flex; gap: 8px; }
-.fy-follows-tab { flex: 1; min-height: 44px; border: 1.5px solid var(--outline); border-radius: 999px; background: var(--white); color: var(--ink); font-size: 16px; cursor: pointer; }
-.fy-follows-tab[aria-selected="true"] { border-width: 2.5px; background: var(--peach, #ffb15e); }
-.fy-follows-controls { display: flex; gap: 8px; align-items: center; }
-.fy-follows-controls .fy-share-search-field { flex: 1; min-width: 0; height: 44px; }
-.fy-follows-sort { display: flex; align-items: center; gap: 4px; min-height: 44px; color: var(--muted); font-size: 13px; }
-.fy-follows-sort span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-.fy-follows-sort select { min-height: 44px; max-width: 150px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; }
-.fy-follows-known { margin: 0; color: var(--muted); font-size: 14px; }
-.fy-follows-section { margin: 8px 0 0; font-size: 17px; font-weight: 400; }
-.fy-follows-rows { display: grid; gap: 10px; }
-.fy-follow-row { display: flex; gap: 4px; align-items: center; padding: 12px; border: var(--line); border-radius: 20px; background: var(--white); }
-.fy-follow-row-main { display: flex; flex: 1; gap: 10px; align-items: center; min-width: 0; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
 .fy-avatar-row { flex: none; width: 44px; height: 44px; background: var(--aqua); color: var(--dark-teal); }
-.fy-follow-row-text { display: grid; gap: 3px; min-width: 0; justify-items: start; }
-.fy-follow-row-handle { display: flex; gap: 5px; align-items: center; max-width: 100%; overflow: hidden; font-size: 17px; text-overflow: ellipsis; white-space: nowrap; }
-.fy-follow-row-handle .fy-creator-star .fy-icon { width: 16px; height: 16px; }
-.fy-follow-row-text .fy-pill-label { margin: 0; }
-.fy-follow-row-text small { color: var(--muted); font-size: 13px; }
-.fy-follow-row-bio { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
-.fy-follow-row-button { flex: none; min-width: 96px; min-height: 44px; padding: 0 14px; border: 2px solid var(--outline); border-radius: 999px; background: var(--white); color: var(--ink); font-size: 15px; cursor: pointer; }
-.fy-follow-row-button.is-primary { background: var(--peach, #ffb15e); }
-.fy-follow-row-you { flex: none; padding: 0 14px; color: var(--muted); font-size: 14px; }
-.fy-follow-row-menu-space { flex: none; width: 44px; }
-.fy-follows-closed { display: grid; justify-items: center; gap: 10px; padding: 24px 16px; border: var(--line); border-radius: 20px; background: var(--white); text-align: center; }
-.fy-follows-closed .fy-icon { width: 24px; height: 24px; color: var(--dark-teal); }
-.fy-follows-closed strong { font-size: 18px; font-weight: 400; }
-.fy-follows-more { justify-self: center; margin: 12px; }
-@media (max-width: 300px) { .fy-follow-row-button { min-width: 0; } .fy-follows-controls { flex-wrap: wrap; } }
 
 /* Settings: For You feed and Refresh your For You (settings.js), in the app's Settings card style. */
+.fy-more-spinner { justify-self: center; margin: 12px; }
 #forYouSettings[hidden] { display: none; }
 .fy-settings-feed { display: flex; gap: 6px; align-items: center; }
 .fy-settings-switch { flex: 1; width: 100%; border: 0; background: none; font: inherit; cursor: pointer; }

@@ -4,7 +4,7 @@ import { test } from "node:test";
 globalThis.btoa ||= (value) => Buffer.from(value, "binary").toString("base64");
 const { postLink, profileLink, compactId, newShareToken, shareLine, sendableChats } = await import("../../app/for-you/share.js");
 const { captionLinks } = await import("../../app/for-you/view.js");
-const { knownLine, newPostsLabel, bioMarkup, favoriteSongMarkup } = await import("../../app/for-you/profile-more.js");
+const { bioMarkup, favoriteSongMarkup } = await import("../../app/for-you/profile-more.js");
 const { postMissing } = await import("../../app/for-you/post-route.js");
 const { refreshMessage } = await import("../../app/for-you/settings.js");
 
@@ -39,16 +39,7 @@ test("caption links: stored #tags and server @mentions only, escaped", () => {
     assert.match(html, /&lt;b&gt;/);
 });
 
-test("Followed by … you know, new posts, bio mentions, the favorite song", () => {
-    assert.equal(knownLine({ known_preview: ["a"], known_count: 1 }), "Followed by @a");
-    assert.equal(knownLine({ known_preview: ["a", "b"], known_count: 2 }), "Followed by @a and @b");
-    assert.equal(knownLine({ known_preview: ["a"], known_count: 2 }), "Followed by @a and 1 other you know");
-    assert.equal(knownLine({ known_preview: ["a", "b"], known_count: 5 }), "Followed by @a, @b and 3 others you know");
-    assert.equal(knownLine({ known_preview: [], known_count: 0 }), null);
-    assert.equal(newPostsLabel(0), null);
-    assert.equal(newPostsLabel(1), "1 new post");
-    assert.equal(newPostsLabel(4), "4 new posts");
-    assert.equal(newPostsLabel(12), "9+ new posts");
+test("bio mentions, the favorite song", () => {
     assert.match(bioMarkup("hi @maya and @nobody", [{ username: "maya", identity_id: "m1" }]), /data-fy-mention="m1">@maya<\/button> and @nobody/);
     assert.equal(favoriteSongMarkup({ status: "unavailable", title: "x", provider: "spotify", track_id: "1" }), "");
     assert.match(favoriteSongMarkup({ status: "ok", title: "Song", provider: "spotify", track_id: "abc" }), /open\.spotify\.com\/track\/abc/);

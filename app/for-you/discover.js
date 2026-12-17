@@ -223,7 +223,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         function render() {
             if (!host.isConnected) return;
             if (!state.posts.length) {
-                host.innerHTML = state.loading ? `<span class="fy-spinner fy-spinner-dark fy-follows-more" role="status" aria-label="${DISCOVER_COPY.loadingPosts}"></span>`
+                host.innerHTML = state.loading ? `<span class="fy-spinner fy-spinner-dark fy-more-spinner" role="status" aria-label="${DISCOVER_COPY.loadingPosts}"></span>`
                     : state.failed ? `<div class="fy-notice"><p>${DISCOVER_COPY.gridFailed}</p><button class="fy-state-button fy-state-button-dark" type="button" data-fy-grid-retry>${DISCOVER_COPY.tryAgain}</button></div>`
                     : state.loaded ? `<p class="fy-grid-empty">${esc(emptyText())}</p>` : "";
                 return;
@@ -289,7 +289,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
     async function openSound(soundId) {
         const screen = screenElement("fy-screen fy-sound-screen", DISCOVER_COPY.sound);
         screen.innerHTML = `<header class="fy-screen-bar"><button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button><strong>${DISCOVER_COPY.sound}</strong><span></span></header>
-            <div class="fy-discover-body"><div data-fy-sound-header><span class="fy-spinner fy-spinner-dark fy-follows-more" role="status"></span></div><div data-fy-sound-grid></div></div>`;
+            <div class="fy-discover-body"><div data-fy-sound-header><span class="fy-spinner fy-spinner-dark fy-more-spinner" role="status"></span></div><div data-fy-sound-grid></div></div>`;
         let detail = null;
         const grid = gridController(screen.querySelector("[data-fy-sound-grid]"), DISCOVER_COPY.sound, (cursor) => api.soundPosts(soundId, { cursor }), () => DISCOVER_COPY.noSoundPosts);
         function renderHeader() {

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
 
 // A For You post opened on its own (ForYouPostRouteScreen) and the caption's
 // links (ForYouCaptionText). Localhost demo (for-you/demo.js).
@@ -36,6 +37,28 @@ test("a private post, a gone post and a failed read say so, as the iPhone does",
     await page.evaluate(() => void window.__validForYou.openPost("post-fails"));
     await expect(route(page).getByText("Couldn't load this post")).toBeVisible();
     await expect(route(page).getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+async function openPostLink(page, query) {
+    await page.goto("/app/?demo=1&recap=off");
+    const hint = await page.evaluate(async (module) => (await import(module)).recipientHint("demo-user"), modulePath("push-recipient.js"));
+    await openForYou(page, `foryou=1&open=for_you_post&${query}&r=${hint}`);
+}
+
+test("a post push (open=for_you_post) opens that post on its own, then leaves the URL", async ({ page }) => {
+    const id = "c3000000-0000-4000-8000-000000000003";
+    await openPostLink(page, `post_id=${id}`);
+    await expect(route(page).locator(`[data-fy-page="${id}"]`)).toBeVisible();
+    for (const name of ["open", "post_id", "r"]) expect(new URL(page.url()).searchParams.has(name)).toBe(false);
+    await route(page).getByRole("button", { name: "Back" }).click();
+    await expect(route(page)).toHaveCount(0);
+});
+
+test("a comment push opens its post too, with or without the comments module's hook", async ({ page }) => {
+    const id = "c3000000-0000-4000-8000-000000000004";
+    await openPostLink(page, `post_id=${id}&comment_id=${id}-c1&root_comment_id=${id}-c0`);
+    await expect(route(page).locator(`[data-fy-page="${id}"]`)).toBeVisible();
+    for (const name of ["comment_id", "root_comment_id"]) expect(new URL(page.url()).searchParams.has(name)).toBe(false);
 });
 
 test("a caption's @mention opens that For You profile and is counted as a mention tap", async ({ page }) => {

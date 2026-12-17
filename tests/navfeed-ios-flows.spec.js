@@ -76,7 +76,7 @@ test.describe("Feed", () => {
         await expect(lock).toContainText("See what people are saying.");
         await expect(lock).toContainText("1 / 3 votes cast");
         // Shown until vote alerts are on (the demo browser may already have them).
-        await expect(lock.locator(".feed-lock-alerts")).toContainText("Turn on vote alertsKnow right away when someone picks you.");
+        await expect(lock.locator(".feed-lock-alerts")).toContainText("Vote alertsKnow right away when someone picks you.");
         await lock.getByRole("button", { name: "Vote now to unlock Feed" }).click();
         await expect(page.locator("#playPanel")).toBeVisible();
     });

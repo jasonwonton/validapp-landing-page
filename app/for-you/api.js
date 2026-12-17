@@ -42,6 +42,15 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
     const u = () => enc(getUserId());
 
     return {
+        /** setup-api.js's calls: the same headers, session and demo; a FormData body goes as is. */
+        async raw(path, { method = "GET", body } = {}) {
+            const options = { method, headers: headers() };
+            if (body !== undefined) options.body = body instanceof FormData ? body : JSON.stringify(body);
+            const owner = getUserId();
+            const answer = await (demo ? demo.request(path, { ...options, body }) : getAPI().request(path, options));
+            if (getUserId() !== owner) throw Object.assign(new Error("The account changed"), { status: 0, staleAccount: true });
+            return answer;
+        },
         page({ cursor = null, entry = null } = {}) {
             const query = new URLSearchParams({ ring: "for_you" });
             if (cursor) query.set("cursor", cursor);
@@ -87,13 +96,6 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         /** The bell (PUT …/post-notifications) for the selected profile's follow. */
         setPostBell(identityId, { followerIdentityId, on }) {
             return call(`/users/${u()}/posting-identities/${enc(identityId)}/post-notifications`, { method: "PUT", body: { follower_identity_id: followerIdentityId, on } });
-        },
-        /** Someone else's Followers or Following (30 a page). */
-        followList(identityId, list, { cursor = null, sort = "default", query = null } = {}) {
-            const params = new URLSearchParams({ limit: "30", sort });
-            if (cursor) params.set("cursor", cursor);
-            if (query) params.set("q", query);
-            return call(`/users/${u()}/posting-identities/${enc(identityId)}/public/${list === "following" ? "following" : "followers"}?${params}`);
         },
         follow(identityId, { sourcePostId = null, followerIdentityId = null } = {}) {
             const body = { follower_identity_id: followerIdentityId };

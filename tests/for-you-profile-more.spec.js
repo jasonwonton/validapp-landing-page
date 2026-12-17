@@ -3,7 +3,7 @@ import { modulePath } from "./fixtures/app-modules.js";
 
 // Someone else's For You profile beyond the header and grid
 // (AltPostProfileScreen.swift): the bell, Share profile, the photo, @mentions,
-// the favorite song, Posts · Reposts, Followers | Following, the load error,
+// the favorite song, Posts · Reposts, the load error,
 // and a profile opened from a comment. Localhost demo (for-you/demo.js).
 
 const LEO = "a1000000-0000-4000-8000-000000000002";
@@ -100,43 +100,6 @@ test("without public reposts there is only the grid's mark", async ({ page }) =>
     await openProfileOf(page, LEO);
     await expect(profileScreen(page).locator(".fy-tile").first()).toBeVisible();
     await expect(profileScreen(page).getByRole("tab", { name: "Reposts" })).toHaveCount(0);
-});
-
-test("Followers | Following: People you know first, the known line, search, and Following asks before it unfollows", async ({ page }) => {
-    await openForYou(page, { config: { for_you_follow_lists_enabled: true } });
-    await openProfileOf(page, MAYA);
-    await profileScreen(page).getByRole("button", { name: /Followers/ }).click();
-    const lists = page.locator(".fy-follows-screen:not(.hidden)");
-    await expect(lists.getByRole("heading", { name: "@maya.makes" })).toBeVisible();
-    await expect(lists.getByRole("tab", { name: "Followers" })).toHaveAttribute("aria-selected", "true");
-    await expect(lists.getByRole("heading", { name: "People you know" })).toBeVisible();
-    await expect(lists.getByRole("heading", { name: "Everyone else" })).toBeVisible();
-    await expect(lists.getByText("Followed by @leo_on_keys")).toBeVisible();
-    await expect(lists.getByText("Friend", { exact: true })).toBeVisible();
-    await expect(lists.getByText("2 new posts")).toBeVisible();
-    await lists.getByRole("searchbox", { name: "Search" }).fill("sun");
-    await expect(lists.locator("[data-fy-row]")).toHaveCount(1);
-    await lists.getByRole("searchbox", { name: "Search" }).fill("");
-    await expect(lists.locator("[data-fy-row]")).toHaveCount(3);
-    await lists.getByRole("button", { name: "Following @leo_on_keys" }).click();
-    await expect(page.getByRole("dialog", { name: /Unfollow @leo_on_keys\?/ })).toBeVisible();
-    await page.getByRole("button", { name: "Cancel" }).last().click();
-    await lists.getByRole("tab", { name: "Following" }).click();
-    await expect(lists.getByRole("tab", { name: "Following" })).toHaveAttribute("aria-selected", "true");
-    await expect(lists.getByText("Followed by @leo_on_keys")).toHaveCount(0);
-});
-
-test("a list the owner keeps private says so", async ({ page }) => {
-    await openForYou(page, { query: "foryou=1&foryoulists=hidden", config: { for_you_follow_lists_enabled: true } });
-    await openProfileOf(page, MAYA);
-    await profileScreen(page).getByRole("button", { name: /Followers/ }).click();
-    await expect(page.getByText("@maya.makes keeps this private.")).toBeVisible();
-});
-
-test("without the server's lists, or without a For You profile, the counts are text", async ({ page }) => {
-    await openForYou(page, { query: "foryou=noprofile", config: { for_you_follow_lists_enabled: true } });
-    await openProfileOf(page, MAYA);
-    await expect(profileScreen(page).locator("[data-fy-follow-list]")).toHaveCount(0);
 });
 
 test("a profile opened from a comment reads from-comment and offers Report comment, then Block", async ({ page }) => {

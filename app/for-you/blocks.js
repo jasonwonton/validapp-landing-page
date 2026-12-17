@@ -47,10 +47,10 @@ export function createBlocksScreen({ api, getUserId }) {
                     <span class="fy-follow-row-handle fy-block-handle">@${esc(block.shown_username)}</span>
                     <button class="fy-follow-row-button" type="button" data-fy-unblock="${esc(block.id)}"${loading ? " disabled" : ""}>${BLOCKS_COPY.unblock}</button>
                 </div>`).join("")}</div>
-                ${loading ? `<span class="fy-spinner fy-spinner-dark fy-follows-more" role="status"></span>`
+                ${loading ? `<span class="fy-spinner fy-spinner-dark fy-more-spinner" role="status"></span>`
                     : failed ? `<div class="fy-notice"><p>${BLOCKS_COPY.failed}</p><button class="fy-state-button fy-state-button-dark" type="button" data-fy-blocks-retry>${BLOCKS_COPY.tryAgain}</button></div>`
                     : loaded && !blocks.length ? `<p class="fy-grid-empty">${BLOCKS_COPY.empty}</p>`
-                    : cursor ? `<span class="fy-follows-more" data-fy-blocks-more></span>` : ""}`;
+                    : cursor ? `<span class="fy-more-spinner" data-fy-blocks-more></span>` : ""}`;
             const more = host.querySelector("[data-fy-blocks-more]");
             if (more) new IntersectionObserver((entries, observer) => { if (entries.some((entry) => entry.isIntersecting)) { observer.disconnect(); void load(); } }, { root: screen }).observe(more);
         }

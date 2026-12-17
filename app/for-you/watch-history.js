@@ -85,9 +85,9 @@ export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selectio
             }
             host.innerHTML = `<p class="fy-watch-only-you">${ICONS.lock}<span>${WATCH_COPY.onlyYou}</span></p>
                 ${sections.map((section) => `<h2 class="fy-watch-day">${esc(section.title)}</h2><div class="fy-grid" role="list">${section.tiles.join("")}</div>`).join("")}
-                ${state.loading ? `<span class="fy-spinner fy-spinner-dark fy-follows-more" role="status" aria-label="${WATCH_COPY.loadingOlder}"></span>`
+                ${state.loading ? `<span class="fy-spinner fy-spinner-dark fy-more-spinner" role="status" aria-label="${WATCH_COPY.loadingOlder}"></span>`
                     : state.failed ? `<button class="fy-sheet-text-button fy-watch-older" type="button" data-fy-watch-retry>${WATCH_COPY.loadFailed}</button>`
-                    : state.cursor ? `<span class="fy-follows-more" data-fy-watch-more></span>` : ""}`;
+                    : state.cursor ? `<span class="fy-more-spinner" data-fy-watch-more></span>` : ""}`;
             const more = host.querySelector("[data-fy-watch-more]");
             if (more) new IntersectionObserver((entries, observer) => { if (entries.some((entry) => entry.isIntersecting)) { observer.disconnect(); void load(); } }, { root: screen }).observe(more);
         }

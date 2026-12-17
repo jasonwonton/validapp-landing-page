@@ -5,7 +5,10 @@
 // `?foryou=` picks a state: 1 (posts), empty, off (the page says
 // for_you_off), webOff (404 for_you_web_off), fail (the first page fails),
 // watch (an under-13 watch-only account), noprofile (no For You profile:
-// Follow is hidden), short (one page only).
+// Follow opens setup first), short (one page only). Setup, the follow lists
+// and Edit profile answer from setup-demo.js (`?fysetup=`).
+
+import { NOT_MINE, createSetupDemo } from "./setup-demo.js";
 
 const FIXTURES = "/tests/fixtures/for-you";
 const PAGE_SIZE = 6;
@@ -110,6 +113,13 @@ export function createDemoBackend({ getUserId }) {
         ? { identity_id: null, for_you_mode: "watch_only", for_you_mode_reason: "age" }
         : state === "noprofile" ? { identity_id: null, for_you_mode: "profile" }
             : { identity_id: "d4000000-0000-4000-8000-000000000001", for_you_mode: "profile" };
+    const setupDemo = createSetupDemo({
+        params, getSelection: () => selection, setSelection: (next) => { selection = next; },
+        owns: (id, identities) => identities.some((item) => item.id === id),
+    });
+    if (["mine", "private"].includes(params.get("fysetup")) && selection.identity_id) {
+        posts[0].owner = { user_id: selection.identity_id, identity_kind: "alt", username: "jules.fy", has_avatar: true, avatar_url: `${FIXTURES}/photo2.jpg`, avatar_request_headers: {}, is_mine: true, creator_badge: false, follow: null };
+    }
     let failedOnce = false;
     // The switch turned off on the server while this tab is open: the reads
     // that check it (docs/for-you-web.md §5) answer 404 for_you_web_off.
@@ -132,6 +142,8 @@ export function createDemoBackend({ getUserId }) {
         if (switchedOff && (p.endsWith("/for-you") || p.endsWith("/for-you-profile-posts/refresh") || (method === "GET" && /\/posting-identities\/|\/posts\/[^/]+$|\/hashtags\/|\/sounds\/|\/discover/.test(p)))) {
             throw error(404, { code: "for_you_web_off", message: "Not found" });
         }
+        const answered = await setupDemo.request(p, url, { method, body });
+        if (answered !== NOT_MINE) return answered;
         if (p.endsWith("/for-you")) {
             if (state === "webOff") throw error(404, { code: "for_you_web_off", message: "Not found" });
             if (state === "off" || !feedSettings.enabled || feedSettings.locked_by_parent) return { posts: [], next_cursor: null, for_you_off: true };
@@ -254,18 +266,6 @@ export function createDemoBackend({ getUserId }) {
             bells.set(match[1], body?.on === true);
             return { on: body?.on === true };
         }
-        if ((match = p.match(/\/posting-identities\/([^/]+)\/public\/(followers|following)$/))) {
-            if (params.get("foryoulists") === "hidden") throw error(403, { code: "for_you_follow_lists_hidden" });
-            const query = (url.searchParams.get("q") || "").toLowerCase();
-            const rows = CREATORS.filter((creator) => creator.id !== match[1]).map((creator, index) => ({
-                id: creator.id, username: creator.username, bio: creator.bio || null, has_avatar: true, avatar_url: `${FIXTURES}/photo${index + 1}.jpg`, avatar_request_headers: {},
-                is_mutual: index === 1, followed_at: new Date(Date.now() - index * 86_400_000).toISOString(), creator_badge: Boolean(creator.creator_badge),
-                is_following: index === 0, is_requested: false, known_as: index === 0 ? "friend" : null, new_posts: index === 0 ? 2 : 0, is_private: Boolean(creator.is_private),
-            })).filter((row) => !query || row.username.startsWith(query));
-            return match[2] === "followers"
-                ? { followers: rows, next_cursor: null, known_preview: rows.filter((row) => row.known_as).map((row) => row.username), known_count: rows.filter((row) => row.known_as).length }
-                : { following: rows, next_cursor: null };
-        }
         if ((match = p.match(/\/posting-identities\/([^/]+)\/(?:from-post\/[^/]+|from-comment\/[^/]+|public)(\/posts)?$/))) {
             const creator = CREATORS.find((item) => item.id === match[1]);
             if (!creator || blocked.has(creator.id)) throw error(404, { code: "identity_unavailable", message: "This profile isn't available." });
@@ -320,6 +320,7 @@ export function createDemoBackend({ getUserId }) {
         shares: () => shares.slice(),
         requests: () => requests.slice(),
         switchOff: () => { switchedOff = true; },
+        setup: setupDemo,
         userId: getUserId,
     };
 }
