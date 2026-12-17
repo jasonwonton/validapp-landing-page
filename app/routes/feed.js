@@ -148,15 +148,17 @@ export function createFeedView(context) {
         return sections;
     }
 
-    function renderFeed() {
-        void ensureStoriesView()?.activate();
+    // `stories: false`: rows only (a block or unblock), the Stories strip untouched.
+    function renderFeed({ stories = true } = {}) {
+        if (stories) void ensureStoriesView()?.activate();
         const list = $("#feedList");
         $("#feedSearch").placeholder = state.feedType === "personal" ? "Search your inbox..." : "Search your school...";
         const query = state.feedSearch.trim().toLowerCase();
         renderPersonalInboxControls();
         context.askInbox?.()?.renderChrome();
         renderFeedClassmateResults();
-        const visible = query ? state.feedItems.filter((item) => [item.question_text, item.voted_for_name, item.contact_name, item.voter_name].some((value) => String(value || "").toLowerCase().includes(query))) : state.feedItems;
+        const unblocked = context.hidesBlockedFeedRow ? state.feedItems.filter((item) => !context.hidesBlockedFeedRow(item)) : state.feedItems;
+        const visible = query ? unblocked.filter((item) => [item.question_text, item.voted_for_name, item.contact_name, item.voter_name].some((value) => String(value || "").toLowerCase().includes(query))) : unblocked;
         const appliesPersonalFilter = state.feedType === "personal" && !query;
         const showPolls = !appliesPersonalFilter || ["all", "polls"].includes(state.personalInboxFilter);
         const showTbhs = !appliesPersonalFilter || ["all", "tbhs"].includes(state.personalInboxFilter);

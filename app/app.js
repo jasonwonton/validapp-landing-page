@@ -336,7 +336,10 @@ const state = {
     playContacts: [],
     playPool: [],
     playChoiceHistory: [],
+    // Whom this account blocked: Play's pool and, until the server hides
+    // them itself, the feed's rows (hidesBlockedFeedRow).
     playBlockedUserIds: [],
+    blockedPeopleLoadedFor: null,
     playNeedsFriends: false,
     playLocked: null,
     playComplete: false,
@@ -3123,7 +3126,7 @@ async function getProfileRetryingBusy(userId, isCurrent) {
     }
 }
 
-async function openClassmateProfile(userId, fallbackPreview = null) {
+async function openClassmateProfile(userId, fallbackPreview = null, { unavailableToast = false } = {}) {
     const preview = [...(state.classmateDirectory || []), ...(state.classmates || [])]
         .find((classmate) => String(classmate.user_id) === String(userId)) || fallbackPreview;
     if (!preview) return;
@@ -3145,6 +3148,15 @@ async function openClassmateProfile(userId, fallbackPreview = null) {
         api.getProfileAskTarget(userId),
     ]);
     if (generation !== state.classmateProfileGeneration) return;
+    // A feed row's person the server won't show this account (gone, or a block
+    // either way: 404; 403 or 400): closed again with the feed's own line.
+    if (unavailableToast && requests[0].status === "rejected" && [400, 403, 404].includes(requests[0].reason?.status)) {
+        if (!$("#classmateProfileDialog").classList.contains("hidden")) {
+            closeDetailScreen($("#classmateProfileDialog"));
+            showToast("This person doesn’t have an available profile yet.");
+        }
+        return;
+    }
     if (requests[0].status === "fulfilled") state.selectedClassmateProfile = requests[0].value;
     if (requests[1].status === "fulfilled") state.selectedClassmateTopQuestionsWeekly = requests[1].value;
     else state.selectedClassmateTopQuestionsWeekly = [];
@@ -5008,6 +5020,7 @@ function prepareFeedView() {
                 commentControlMarkup, personalInboxUnreadCounts,
                 askInbox: () => asksView,
                 openStoryCamera: () => openCamera({ startsWithStory: true }),
+                hidesBlockedFeedRow,
             });
             return feedView;
         }).catch((error) => {
@@ -5280,7 +5293,11 @@ async function openReactorList(target) {
             : await api.getFeedActivityReactors(api.user.id, targetId);
         $("#reactorList").innerHTML = reactors.length ? reactors.map((reactor) => `<div class="reactor-row">${avatarMarkup({ first_name: reactor.first_name, last_name: reactor.last_name, profile_picture_url: reactor.profile_picture_url }, "row-avatar")}<strong>${escapeHTML(`${reactor.first_name} ${reactor.last_name}`)}</strong><span aria-label="${escapeHTML(REACTION_BY_TYPE.get(reactor.reaction_type)?.label || "Reaction")}">${REACTION_BY_TYPE.get(reactor.reaction_type)?.emoji || uiIcon("smile")}</span></div>`).join("") : '<div class="empty-card"><strong>No reactions yet</strong><p>Be the first to react.</p></div>';
     } catch (error) {
-        $("#reactorList").innerHTML = `<div class="empty-card"><strong>Couldn't load reactions</strong><p>${escapeHTML(userMessage(error, "Please try again."))}</p></div>`;
+        if (state.reactorTarget !== target || !dialog.open) return;
+        // A refusal (not visible to this account, or gone) never shows the server's sentence.
+        const refused = [400, 403, 404].includes(error?.status);
+        if (refused && !reactionItems(targetType, targetId).some((item) => !hidesBlockedFeedRow(item))) return void dialog.close();
+        $("#reactorList").innerHTML = `<div class="empty-card"><strong>Couldn't load reactions</strong><p>${escapeHTML(refused ? "Please try again." : userMessage(error, "Please try again."))}</p></div>`;
     }
 }
 
@@ -6077,6 +6094,7 @@ async function loadFeed(reset = false) {
         void refreshWeeklyGame();
         state.feedCursor = null;
         if (!hadVisibleFeed) renderFeedSkeleton();
+        void loadBlockedPeople();
         loadTbhContent();
         if (feedType === "personal") loadAnonymousInbox();
         else {
@@ -6141,13 +6159,71 @@ function openGiveTbhSheet() {
 }
 
 // FeedItemRow.openSchoolProfile: a classmate's avatar or name opens their profile.
+// Opened by id at once, as iOS, with the row's name and photo until it loads:
+// the server decides, never whether they happen to be in a loaded classmate
+// list (only a large school's first 500).
 async function openFeedRowProfile(userId) {
-    const known = () => [...(state.classmateDirectory || []), ...(state.classmates || [])].some((classmate) => String(classmate.user_id) === String(userId));
-    if (!known() && !state.classmateDirectory) {
-        try { state.classmateDirectory = await api.getClassmates(api.user.id, "", 500); } catch (_) { /* Answered below. */ }
+    const row = state.feedItems.find((item) => String(item.contact_user_id) === String(userId));
+    const preview = { user_id: userId, first_name: row?.voted_for_name || row?.contact_name || "", last_name: "", profile_picture_url: row?.voted_for_profile_picture_url || null };
+    await openClassmateProfile(userId, preview, { unavailableToast: true });
+}
+
+// Until the server hides them (six7 feed block peers), a feed row naming
+// someone this account blocked: the person voted for, or a voter it is
+// shown (the server never sends an anonymous voter's id). Only the server
+// can hide people who blocked this account.
+function hidesBlockedFeedRow(item) {
+    const blocked = state.playBlockedUserIds;
+    if (!blocked?.length || !item) return false;
+    return [item.contact_user_id, item.voter_id].some((id) => id != null && blocked.includes(String(id)));
+}
+
+function setPersonBlocked(personId, blocked) {
+    if (personId == null) return;
+    const id = String(personId), ids = new Set(state.playBlockedUserIds || []);
+    if (ids.has(id) === blocked) return;
+    if (blocked) ids.add(id); else ids.delete(id);
+    state.playBlockedUserIds = [...ids];
+    // Only when a loaded row names them, and rows only: a Story viewer that
+    // blocked its author is closing.
+    if (state.feedItems.some((item) => [item.contact_user_id, item.voter_id].some((value) => value != null && String(value) === id))) feedView?.renderFeed({ stories: false });
+}
+
+// The blocked list once per account (Play refreshes it with its roster).
+async function loadBlockedPeople({ force = false } = {}) {
+    const userId = api?.user?.id;
+    if (!userId || typeof api.getBlockedUsers !== "function" || (!force && state.blockedPeopleLoadedFor === userId)) return;
+    state.blockedPeopleLoadedFor = userId;
+    try {
+        const blocked = await api.getBlockedUsers(userId);
+        if (api.user?.id !== userId || !Array.isArray(blocked)) return;
+        state.playBlockedUserIds = blocked.map((profile) => String(profile.user_id));
+        feedView?.renderFeed({ stories: false });
+    } catch (_) {
+        if (state.blockedPeopleLoadedFor === userId) state.blockedPeopleLoadedFor = null;
     }
-    if (!known()) return showToast("This person doesn’t have an available profile yet.");
-    await openClassmateProfile(userId);
+}
+
+// Every block and unblock this session, wherever it starts (a profile, a
+// comment, a chat, Stories, Privacy > Blocked), goes through these calls.
+function trackBlockChanges(client) {
+    if (!client || client.blockChangesTracked) return;
+    const after = (name, update) => {
+        const call = client[name];
+        if (typeof call !== "function") return;
+        client[name] = async function (...args) {
+            const result = await call.apply(this, args);
+            try { if (client === api) update(args); } catch (_) { /* Never fails the block itself. */ }
+            return result;
+        };
+    };
+    after("blockUser", ([, personId]) => setPersonBlocked(personId, true));
+    // The server reports and blocks.
+    after("reportUser", ([, personId]) => setPersonBlocked(personId, true));
+    after("unblockUser", ([, personId]) => setPersonBlocked(personId, false));
+    // The row carries no submitter id: read the list again.
+    after("blockQuestionSubmitter", () => void loadBlockedPeople({ force: true }));
+    client.blockChangesTracked = true;
 }
 
 // Kinds: selection | light | medium | heavy | success | warning | error (preferences.js).
@@ -11187,6 +11263,7 @@ let sessionRestorePending = false;
 let sessionRestoreInFlight = false;
 
 function startApp() {
+    trackBlockChanges(api);
     // Start the session check before wiring the UI so a returning user's
     // request is on the network as early as possible; its result lands after
     // this synchronous setup.
