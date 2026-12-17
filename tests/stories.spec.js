@@ -93,7 +93,8 @@ test("Story rail reveals signed media before recording the authoritative view", 
     const viewer = page.getByRole("dialog", { name: "Story viewer" });
     await expect(viewer).toBeVisible();
     await expect(viewer.getByRole("img", { name: "Noah Williams's Story" })).toBeVisible();
-    await expect(viewer).toContainText("Game night");
+    // iOS draws a Story's captions, never its `caption` field.
+    await expect(viewer).not.toContainText("Game night");
     await expect(page.getByRole("button", { name: "Noah Williams's Story" })).not.toHaveClass(/unviewed/);
     await viewer.getByRole("button", { name: "Close Story" }).click();
     await expect(viewer).toBeHidden();
@@ -111,17 +112,15 @@ test("Story owners can inspect viewers and delete through authoritative endpoint
     await expect(viewers).toContainText("Noah Williams");
     await expect(viewers).toContainText("@noah");
     await expect(viewers.locator(".story-capture-badge")).toContainText("1 screenshot");
+    await expect(viewers.getByRole("button", { name: "Chat with Noah Williams" })).toBeVisible();
+    await expect(viewers.getByRole("button", { name: "More for Noah Williams" })).toBeVisible();
     await viewers.getByRole("button", { name: "Done" }).click();
+    // Delete Story goes at once, as on the iPhone (no confirmation, no notice); the viewer closes.
     await viewer.getByRole("button", { name: "Story options" }).click();
     await viewer.getByRole("menuitem", { name: "Delete Story" }).click();
-    const confirm = page.getByRole("dialog", { name: "Delete this Story?" });
-    await confirm.getByRole("button", { name: "Cancel" }).click();
-    await expect(viewer).toBeVisible();
-    await viewer.getByRole("button", { name: "Story options" }).click();
-    await viewer.getByRole("menuitem", { name: "Delete Story" }).click();
-    await confirm.getByRole("button", { name: "Delete Story" }).click();
-    await expect(page.getByText("Story deleted", { exact: true })).toBeVisible();
+    await expect(viewer).toBeHidden();
     await expect(page.getByRole("button", { name: "Open Your Story", exact: true })).toHaveCount(0);
+    await expect(page.getByText("Story deleted", { exact: true })).toHaveCount(0);
 });
 
 test("Report this Story sends at once (iOS) and removes the reported Story", async ({ page }) => {
@@ -161,8 +160,8 @@ test("Report this Story sends at once (iOS) and removes the reported Story", asy
     await expect(sheet).toHaveCount(0);
     await viewer.getByRole("button", { name: "Story options" }).click();
     await viewer.getByRole("menuitem", { name: "Report this Story" }).click();
-    await expect(page.getByText("Story reported", { exact: true })).toBeVisible();
     await expect(viewer).toBeHidden();
+    await expect(page.getByText("Story reported", { exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => window.storyReports)).toEqual([{ storyId: "story-noah", reason: "inappropriate_content" }]);
     await expect(page.getByRole("button", { name: /Noah Williams's Story/ })).toHaveCount(0);
 });
@@ -208,7 +207,7 @@ test("Story replies and classmate shares use idempotent chat delivery", async ({
     await expect(viewer.getByRole("button", { name: "Send reply" })).toBeDisabled();
     await viewer.getByLabel("Reply to Story").fill("This is great");
     await viewer.getByRole("button", { name: "Send reply" }).click();
-    await expect(page.getByText("Reply sent", { exact: true })).toBeVisible();
+    await expect(viewer.getByRole("status").filter({ hasText: "Reply sent" })).toBeVisible();
     await page.clock.runFor(20); // The demo names new chats by the (frozen) clock.
     await viewer.getByRole("button", { name: "Send Story" }).click();
     const share = page.getByRole("dialog", { name: "Share Story" });
@@ -216,10 +215,9 @@ test("Story replies and classmate shares use idempotent chat delivery", async ({
     await expect(share.getByRole("button", { name: "Choose people" })).toBeDisabled();
     await expect(share.getByRole("checkbox", { name: /Noah Williams/ })).toHaveCount(0);
     await share.getByRole("checkbox", { name: /Maya Chen/ }).check();
-    await expect(share).toContainText("1 selected");
-    await share.getByRole("button", { name: "Send Story" }).click();
+    await share.getByRole("button", { name: "Send to Maya Chen" }).click();
     await expect(share).toBeHidden();
-    await expect(page.getByText("Story sent", { exact: true })).toBeVisible();
+    await expect(viewer.getByRole("status").filter({ hasText: "Story sent" })).toBeVisible();
     await viewer.getByRole("button", { name: "Close Story" }).click();
     await page.clock.resume();
     await page.getByRole("button", { name: "Chats", exact: true }).click();
@@ -295,9 +293,9 @@ test("Story progress times photos for five seconds and auto-advances to the next
     // The bar itself fills, not only the recorded value.
     expect(await viewer.locator(".story-progress i.current b").evaluate((node) => new DOMMatrixReadOnly(getComputedStyle(node).transform).a))
         .toBeCloseTo(start + 0.5, 1);
-    await expect(viewer.locator(".story-author strong")).toHaveText("Your Story");
+    await expect(viewer.locator(".story-author-link strong")).toHaveText("Your Story");
     await page.clock.runFor(2_700);
-    await expect(viewer.locator(".story-author strong")).toHaveText("Noah Williams");
+    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah Williams");
     await expect(page).toHaveURL(/story=story-noah/);
     await expect(viewer.getByRole("img", { name: "Noah Williams's Story" })).toBeVisible();
     // A new person starts a fresh bar (the fake clock may have run on past the switch).
@@ -314,7 +312,7 @@ test("Story tap zones go back on the left third and forward on the rest", async 
     await freezeClock(page);
     await page.getByRole("button", { name: "Open Your Story", exact: true }).click();
     const viewer = page.getByRole("dialog", { name: "Story viewer" });
-    const author = viewer.locator(".story-author strong");
+    const author = viewer.locator(".story-author-link strong");
     await expect(author).toHaveText("Your Story");
     let point = await stagePoint(viewer, 0.45);
     await page.mouse.click(point.x, point.y);
@@ -347,7 +345,7 @@ test("press and hold pauses a Story without navigating; release resumes", async 
     await expect(viewer).toHaveClass(/paused/);
     await page.mouse.up();
     await expect(viewer).not.toHaveClass(/paused/);
-    await expect(viewer.locator(".story-author strong")).toHaveText("Noah Williams");
+    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah Williams");
     await expect(viewer).toBeVisible();
     await page.clock.runFor(1_000);
     expect(await storyProgress(viewer)).toBeGreaterThan(held + 0.15);
@@ -366,7 +364,7 @@ test("swiping down follows the finger, springs back when short, and dismisses wh
     await page.mouse.up();
     await expect.poll(async () => (await stageOffset(viewer)).y).toBeCloseTo(0, 0);
     await expect(viewer).toBeVisible();
-    await expect(viewer.locator(".story-author strong")).toHaveText("Noah Williams");
+    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah Williams");
     await drag(page, from, { x: from.x, y: from.y + 180 });
     await page.mouse.up();
     await page.clock.runFor(200);
@@ -380,7 +378,7 @@ test("swiping sideways changes person with a rubber band at the ends", async ({ 
     await freezeClock(page);
     await page.getByRole("button", { name: "Open Your Story", exact: true }).click();
     const viewer = page.getByRole("dialog", { name: "Story viewer" });
-    const author = viewer.locator(".story-author strong");
+    const author = viewer.locator(".story-author-link strong");
     await expect(author).toHaveText("Your Story");
     const from = await stagePoint(viewer, 0.6, 0.45);
     // Nobody before the first person: the stage resists (18%) and settles back.
@@ -431,7 +429,7 @@ test("Story videos autoplay inline without controls and advance when they end", 
     for (const sample of log.samples) expect(Math.abs(sample.played - sample.bar)).toBeLessThan(0.25);
     // Sound is tried first; a browser that refuses it falls back to muted with a pill.
     if (log.played.muted) await expect(viewer.getByRole("button", { name: "Unmute Story" })).toHaveCount(1);
-    await expect(viewer.locator(".story-author strong")).toHaveText("Maya Chen");
+    await expect(viewer.locator(".story-author-link strong")).toHaveText("Maya Chen");
 });
 
 test("a processing Story video shows its poster, polls, and plays the web rendition when ready", async ({ page }) => {
@@ -466,12 +464,38 @@ test("an unavailable Story video explains itself and moves on", async ({ page })
 test("a story_capture deep link opens the owner's Story viewers list once", async ({ page }) => {
     await signInWithStories(page, "&story=story-jules&viewers=1");
     const viewers = page.getByRole("dialog", { name: "Story viewers" });
-    await expect(viewers).toContainText("Viewed by 2");
+    await expect(viewers).toContainText("Viewed by 1");
     await expect(viewers).toContainText("Noah Williams");
-    await expect(page).toHaveURL(/story=story-jules/);
-    await expect(page).not.toHaveURL(/viewers=1/);
+    // The list opens on its own (ActivityHost), and only once.
+    await expect(page).not.toHaveURL(/viewers=1|story=/);
+    await expect(page.getByRole("dialog", { name: "Story viewer", exact: true })).toBeHidden();
     await viewers.getByRole("button", { name: "Done" }).click();
-    await expect(page.getByRole("dialog", { name: "Story viewer" })).toBeVisible();
+    await expect(viewers).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "Story viewer", exact: true })).toBeHidden();
+});
+
+test("a story_capture link for a Story no longer in the feed still opens its viewers, titled by the list", async ({ page }) => {
+    await signInWithStories(page, "&story=story-gone&viewers=1");
+    const viewers = page.getByRole("dialog", { name: "Story viewers" });
+    await expect(viewers.locator("#story-viewers-title")).toHaveText("Viewed by 1");
+});
+
+test("the viewers title takes the server's total when the opener doesn't know it", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&stories=1&story=story-jules&viewers=1");
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const original = DemoAPI.prototype.getStoryViewers;
+        DemoAPI.prototype.getStoryViewers = async function (...args) { return { ...(await original.apply(this, args)), total_view_count: 7 }; };
+    });
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.getByRole("dialog", { name: "Story viewers" }).locator("#story-viewers-title")).toHaveText("Viewed by 7");
+});
+
+test("a tagged-Story link to a Story that is gone leaves the feed as it is", async ({ page }) => {
+    await signInWithStories(page, "&story=story-gone");
+    await expect(page).not.toHaveURL(/story=/);
+    await expect(page.getByRole("dialog", { name: "Story viewer", exact: true })).toBeHidden();
+    await expect(page.getByText("That Story is unavailable or has expired.")).toHaveCount(0);
 });
 
 test("viewers=1 is ignored for someone else's Story", async ({ page }) => {
@@ -485,9 +509,9 @@ test("viewers=1 is ignored for someone else's Story", async ({ page }) => {
 test("a Story viewer row opens a direct chat with that viewer", async ({ page }) => {
     await signInWithStories(page, "&story=story-jules&viewers=1");
     const viewers = page.getByRole("dialog", { name: "Story viewers" });
-    await viewers.getByRole("button", { name: /Noah Williams/ }).click();
+    await viewers.getByRole("button", { name: "Chat with Noah Williams" }).click();
     await expect(viewers).toBeHidden();
-    await expect(page.getByRole("dialog", { name: "Story viewer" })).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "Story viewer", exact: true })).toBeHidden();
     await expect(page).toHaveURL(/tab=chats/);
     await expect(page).toHaveURL(/chat=chat-/);
 });

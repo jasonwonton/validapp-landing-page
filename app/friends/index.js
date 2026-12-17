@@ -16,6 +16,7 @@ import {
     quickAddPlacement, rowPill, sameId, badgeText,
 } from "./model.js";
 import { headerButtonMarkup, profileActionMarkup, quickAddMarkup } from "./view.js";
+import { createWave, sentRequest } from "./wave.js";
 
 /** Loaded with this module, on demand, so neither joins the startup shell. */
 function ensureStylesheet() {
@@ -57,6 +58,20 @@ export function createFriends({
     const store = createFriendsStore({ request, getUserId, userMessage });
     const flows = createFlows({ store, getAPI, getUserId, safety, getConfig, userMessage, onBlocked });
     const faceURL = (path) => (path ? getAPI()?.assetURL?.(path) || path : null);
+    // The Wave toast after an Add (WaveToast.swift): the 👋 goes into the request's room.
+    const wave = createWave({
+        getUserId,
+        send: ({ userId, chatId, clientRequestId, body }) => request(`/users/${encodeURIComponent(userId)}/chats/${encodeURIComponent(chatId)}/messages`, {
+            method: "POST",
+            body: JSON.stringify({ body, client_request_id: clientRequestId, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }),
+        }),
+    });
+    /** An Add on a surface with the toast (profile, Suggested, Quick Add): Requested · 👋 Wave. */
+    function offerWave(person, result) {
+        const sent = result?.ok ? sentRequest({ viewerId: getUserId(), person, outcome: result.outcome }) : null;
+        if (sent) wave.show(sent);
+        return result;
+    }
 
     /**
      * /config friends_enabled. The localhost demo's /config (demo-api.js)
@@ -79,14 +94,16 @@ export function createFriends({
     }
 
     const pages = createFriendsPages({
-        store, flows, faceURL, getUserId, getClassmates, openScreen, closeScreen, openProfile, leaveForChat,
+        store, flows, faceURL, getUserId, getClassmates, openScreen, closeScreen, openProfile, leaveForChat, offerWave,
     });
 
     let started = false;
     let headerObserver = null;
     const headerButtons = new Set();
     const quickAdd = { root: null, section: null, error: null, errorTimer: null, observer: null };
-    const profile = { dialog: null, person: null, generation: 0, error: null, opening: false };
+    const profile = { dialog: null, person: null, generation: 0, error: null, opening: false, source: null };
+    // The profile an add link is opening (add-link/): its Add says how the link came.
+    let linkOpening = null;
 
     // MARK: - Changes
 
@@ -270,7 +287,7 @@ export function createFriends({
         if (!person) return;
         if (act === "open") return openProfile(person);
         if (act === "dismiss") return showQuickAddError((await store.dismiss(person)).message);
-        if (act === "follow") return showQuickAddError(listFailureMessage(await flows.follow(person)));
+        if (act === "follow") return showQuickAddError(listFailureMessage(offerWave(person, await flows.follow(person))));
         if (act === "follow-back") return showQuickAddError((await flows.followBack(person)).message);
     }
 
@@ -315,6 +332,9 @@ export function createFriends({
             profile.error = null;
             profile.opening = false;
             profile.generation++;
+            // Labelled only on the profile the link opened (AddLinkModels.swift:131-143), never on a later one.
+            profile.source = linkOpening && sameId(linkOpening.personId, profileRecord.user_id) ? linkOpening.origin : null;
+            linkOpening = null;
         }
         if (!enabled() || !getUserId() || sameId(profileRecord.user_id, getUserId())) {
             profile.person = null;
@@ -407,6 +427,10 @@ export function createFriends({
     function bindProfileDialog(dialog) {
         if (dialog.dataset.friendsBound === "1") return;
         dialog.dataset.friendsBound = "1";
+        // Closed: the next open of anyone's profile is not the add link's (its Add is unlabelled).
+        new MutationObserver(() => {
+            if (dialog.classList.contains("hidden")) profile.source = null;
+        }).observe(dialog, { attributes: true, attributeFilter: ["class"] });
         dialog.addEventListener("click", (event) => {
             const button = event.target.closest("[data-friend-profile-act]");
             if (!button || button.disabled || !profile.person) return;
@@ -426,7 +450,9 @@ export function createFriends({
         let result = null;
         if (act === "add") {
             const { isPublic } = profileState();
-            result = await flows.follow(person, { confirmLabel: isPublic ? COPY.follow : COPY.add });
+            result = offerWave(person, await flows.follow(person, { confirmLabel: isPublic ? COPY.follow : COPY.add, source: profile.source }));
+            // Sent: a later Add (after a cancel, or from elsewhere) is not the link's.
+            if (result?.ok) profile.source = null;
         } else if (act === "accept") {
             result = await flows.followBack(person, { confirmLabel: COPY.addBack });
         } else if (act === "remove") {
@@ -464,13 +490,29 @@ export function createFriends({
         for (const button of headerButtons) button.remove();
         headerButtons.clear();
         if (profile.dialog) clearProfile(profile.dialog);
-        Object.assign(profile, { person: null, record: null, error: null, opening: false, generation: profile.generation + 1 });
+        Object.assign(profile, { person: null, record: null, error: null, opening: false, source: null, generation: profile.generation + 1 });
+        linkOpening = null;
+        wave.reset();
     }
 
     return {
         start, mountChats, open: openPage, renderProfileAction, reset, enabled,
         /** Someone blocked or reported elsewhere (the safety pack): off every list. */
         forget: (personId) => store.forget(personId),
+        /** Add me links (add-link/): the card an opened link names, and the account's own link. */
+        resolveAddLink: (username) => store.resolveLink(username),
+        myAddLink: (options) => store.myLink(options),
+        /** Their profile from an add link: its Add is sent labelled `origin` ("link" | "qr"). */
+        openPerson: async (person, origin = null) => {
+            await ensureStylesheet();
+            linkOpening = origin ? { personId: person.user_id, origin: origin === "qr" ? "qr" : "link" } : null;
+            // The same person's profile drawn last: it isn't "changed", so it is labelled here.
+            if (linkOpening && sameId(profile.person?.user_id, person.user_id)) {
+                profile.source = linkOpening.origin;
+                linkOpening = null;
+            }
+            openProfile(person);
+        },
         get store() { return store; },
     };
 }
