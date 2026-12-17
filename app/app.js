@@ -3482,7 +3482,7 @@ async function openForYouFromLink(open, values, userId) {
     if (api?.user?.id !== userId || !forYouMayShow()) return false;
     syncForYou();
     const forYou = await forYouPromise?.catch(() => null);
-    if (api?.user?.id !== userId || typeof forYou?.openFromLink !== "function") return false;
+    if (api?.user?.id !== userId || !forYou) return false;
     await forYou.openFromLink(open, new URLSearchParams(values)).catch(() => null);
     return true;
 }
