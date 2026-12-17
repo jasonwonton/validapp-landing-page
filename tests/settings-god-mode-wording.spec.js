@@ -103,3 +103,35 @@ test("Ask Me's share row says Open On:", async ({ page }) => {
     await openProfile(page);
     await expect(page.locator("#askLinkCard .share-platform-label")).toHaveText("Open On:");
 });
+
+test("a server 0 reads 0 reveals, as on the iPhone; no value reads 2", async ({ page }) => {
+    await openProfile(page, "&plans=0", `(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const getConfig = DemoAPI.prototype.getConfig;
+        DemoAPI.prototype.getConfig = async function () { const c = await getConfig.call(this); c.max_full_reveals_per_week = 0; return c; };
+    })()`);
+    await expect(page.locator("#godModeCard li").first()).toHaveText("Reveal 0 voters or anonymous question authors every week.");
+    await page.locator("#godModeCard").getByRole("button", { name: "Start God Mode" }).click();
+    const pitch = page.getByRole("dialog", { name: "God Mode", exact: true });
+    await expect(pitch.locator(".god-mode-benefit-card").first().locator("h3")).toHaveText("0 Reveals / Week");
+});
+
+test("the paywall adds Memify's card last only while the server offers Memify", async ({ page }) => {
+    await openProfile(page, "&plans=0", memifyPatch(true));
+    await expect(page.locator("#godModeCard li").last()).toHaveText(MEMIFY);
+    await page.locator("#godModeCard").getByRole("button", { name: "Start God Mode" }).click();
+    const pitch = page.getByRole("dialog", { name: "God Mode", exact: true });
+    const cards = pitch.locator(".god-mode-benefit-card");
+    await expect(cards).toHaveCount(5);
+    await expect(cards.last().locator("h3")).toHaveText("Memify as much as you want");
+    await expect(cards.last().locator("p")).toHaveText(MEMIFY);
+    await expect(pitch.locator(".god-mode-page-dots span")).toHaveCount(5);
+});
+
+test("no Memify card when the server does not offer it", async ({ page }) => {
+    await openProfile(page, "&plans=0", memifyPatch(false));
+    await page.locator("#godModeCard").getByRole("button", { name: "Start God Mode" }).click();
+    const pitch = page.getByRole("dialog", { name: "God Mode", exact: true });
+    await expect(pitch.locator(".god-mode-benefit-card")).toHaveCount(4);
+    await expect(pitch.locator(".god-mode-page-dots span")).toHaveCount(4);
+});
