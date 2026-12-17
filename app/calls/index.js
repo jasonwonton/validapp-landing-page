@@ -86,6 +86,10 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     let ringStarted = null;
     // The last read of a call (open()), reused by an Accept right after it.
     let lastRead = null;
+    // Calls this page already finished (declined, ended, answered elsewhere):
+    // a later open() of the same call (the Chats route's, after the ring was
+    // opened early) stays quiet instead of ringing or toasting again.
+    const handledHere = new Set();
     const joinedHere = readJoinedHere();
     const markJoinedHere = (callId) => { joinedHere.delete(String(callId)); joinedHere.add(String(callId)); writeJoinedHere(joinedHere); };
     const forgetJoinedHere = (callId) => { if (joinedHere.delete(String(callId))) writeJoinedHere(joinedHere); };
@@ -267,7 +271,9 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             // the server's answer at once; only the hard bound ends it here.
             const untilDevice = deadlineTime - Date.now();
             wait = Math.min(15_000, untilBound ?? DEFAULT_RING_MS, untilDevice > 0 ? untilDevice : Infinity);
-            if (untilBound !== null) floor = Math.max(0, Math.min(floor, untilBound));
+            // Up to the bound, fire on time; past it, never faster than 5 s
+            // (the server may still say ringing while its sweeper lags).
+            if (untilBound !== null && untilBound > 0) floor = Math.min(floor, untilBound);
         }
         if (failures > 0) wait = Math.max(wait, STATUS_RETRY_MS);
         lifecycleTimer = setTimeout(async () => {
@@ -759,8 +765,9 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
 
     function presentIncoming(call, { ring = true } = {}) {
         if (!enabled() || currentCall || operationInFlight || TERMINAL_STATES.has(call.state)) return;
-        // Only an invitation still waiting for this person rings.
-        if (call.viewer_invitation_state === 'accepted') return;
+        // Only an invitation still waiting for this person rings (not one
+        // declined, missed or answered elsewhere).
+        if (call.viewer_invitation_state !== 'invited') return;
         generation++;
         currentCall = call;
         ringStarted = { callId: call.id, at: performance.now() };
@@ -799,7 +806,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     async function open(callId, { answer = false } = {}) {
         // Answer tapped while this page already rings for the same call.
         if (answer && currentCall && String(currentCall.id) === String(callId) && currentCall.viewer_invitation_state === "invited" && !operationInFlight && !ending) return accept();
-        if (!enabled() || !callId || currentCall || operationInFlight || ending) return;
+        if (!enabled() || !callId || currentCall || operationInFlight || ending || handledHere.has(String(callId))) return;
         const token = ++generation;
         operationInFlight = true;
         try {
@@ -1025,6 +1032,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     async function finish({ notifyBackend = true, keepalive = false, outcome = null } = {}) {
         const call = currentCall;
         if (ending) return;
+        if (call?.id) handledHere.add(String(call.id));
         generation++;
         ending = true;
         stopIncomingAlert();
@@ -1043,7 +1051,11 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         try { await room?.disconnect(); } catch (_) { /* Provider cleanup is best effort. */ }
         room = null;
         if (call && notifyBackend && userId()) {
-            const method = call.state === "active" ? "leaveCall" : "endCall";
+            // A ring this tab never answered is declined, not ended: if the
+            // person answered on another device meanwhile, the server ignores
+            // the decline, while /end would take them out of that call.
+            const method = call.viewer_invitation_state === "invited" ? "declineCall"
+                : call.state === "active" ? "leaveCall" : "endCall";
             let lastError = null;
             const attempts = keepalive ? 1 : 3;
             for (let attempt = 0; attempt < attempts; attempt += 1) {

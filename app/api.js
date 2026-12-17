@@ -1380,8 +1380,8 @@ export class ValidAPI {
         return this.request(`/users/${userId}/calls/${callId}/accept`, { method: "POST" });
     }
 
-    declineCall(userId, callId) {
-        return this.request(`/users/${userId}/calls/${callId}/decline`, { method: "POST" });
+    declineCall(userId, callId, { keepalive = false } = {}) {
+        return this.request(`/users/${userId}/calls/${callId}/decline`, { method: "POST", keepalive });
     }
 
     joinCall(userId, callId) {

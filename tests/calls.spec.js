@@ -1167,3 +1167,77 @@ test('a ring starts loading the call SDK before Accept', async ({ page }) => {
     expect(await page.evaluate(() => __callLog.filter(([name]) => name === 'loadLiveKit').length)).toBe(1);
     await page.locator('[data-call-hangup]').click();
 });
+
+test('past the hard bound with no clock sample, a call the server still rings is read at most every 5 s', async ({ page }) => {
+    await installCallHarness(page); await page.clock.install();
+    await page.evaluate(async () => (await import('/app/server-clock.js')).serverClock.reset());
+    await ringIncoming(page, { deviceAheadMs: 47_000 });
+    await page.evaluate(() => {
+        const read = __callAPI.getCall;
+        window.__readTimes = [];
+        __callAPI.getCall = async (...args) => { __readTimes.push(performance.now()); return read(...args); };
+    });
+    await page.clock.runFor(46_000); // past the 45 s bound
+    await page.clock.runFor(30_000);
+    const times = await page.evaluate(() => __readTimes);
+    const afterBound = times.filter((at, index) => index > 0 && at >= times[0] + 40_000);
+    expect(afterBound.length).toBeGreaterThanOrEqual(2);
+    for (let index = 1; index < times.length; index++) expect(times[index] - times[index - 1]).toBeGreaterThanOrEqual(4_900);
+});
+
+for (const [how, leave] of [
+    ['closing the tab', (page) => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')))],
+    ['signing out', (page) => page.evaluate(() => __calls.beforeSessionEnd())],
+]) {
+    test(`${how} while a call rings here declines it and never ends it`, async ({ page }) => {
+        await installCallHarness(page);
+        await page.evaluate(() => {
+            const decline = __callAPI.declineCall;
+            __callAPI.declineCall = async (user, callId, options) => { __callLog.push(['declineOptions', options?.keepalive === true]); return decline(user, callId); };
+        });
+        await page.evaluate(() => __calls.handleRealtimeEvent({ type: 'call_started', call_id: 'incoming-1', actor_user_id: 'user-2' }));
+        await expect(page.locator('.call-overlay')).toHaveClass(/is-ringing/);
+        await leave(page);
+        await expect.poll(() => page.evaluate(() => __callLog.some(([name]) => name === 'decline'))).toBe(true);
+        const names = await page.evaluate(() => __callLog.map(([name]) => name));
+        expect(names).not.toContain('end');
+        expect(names).not.toContain('leave');
+        if (how === 'closing the tab') expect(await page.evaluate(() => __callLog.find(([name]) => name === 'declineOptions')[1])).toBe(true);
+    });
+}
+
+test('a caller closing the tab while the call still rings cancels it', async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 2 }));
+    await expect(page.locator('[data-call-status]')).toHaveText('Waiting for an answer…');
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+    await expect.poll(() => page.evaluate(() => __callLog.some(([name]) => name === 'end'))).toBe(true);
+    expect(await page.evaluate(() => __callLog.some(([name]) => name === 'decline'))).toBe(false);
+});
+
+for (const group of [true, false]) {
+    test(`after a decline, the route's later open of the same ${group ? 'group' : '1:1'} call stays quiet`, async ({ page }) => {
+        await installCallHarness(page);
+        await page.evaluate(() => __calls.open('incoming-1'));
+        await expect(page.locator('.call-overlay')).toHaveClass(/is-ringing/);
+        await page.locator('[data-call-decline]').click();
+        await expect(page.locator('.call-overlay')).not.toBeVisible();
+        await page.evaluate((group) => {
+            __callAPI.getCall = async (_user, callId) => { __callLog.push(['get', callId]); return { id: callId, chat_id: 'chat-1', initiated_by_user_id: 'user-2', media_type: 'audio', caller_name: 'Maya',
+                state: group ? 'ringing' : 'declined', viewer_invitation_state: 'declined' }; };
+        }, group);
+        await page.evaluate(() => __calls.open('incoming-1'));
+        await expect(page.locator('.call-overlay')).not.toBeVisible();
+        expect(await page.evaluate(() => __callLog.filter(([name]) => name === 'toast').length)).toBe(0);
+    });
+}
+
+test('a declined invitation in a group call that still rings does not ring when opened by a new page', async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(() => {
+        __callAPI.getCall = async (_user, callId) => ({ id: callId, chat_id: 'chat-1', initiated_by_user_id: 'user-2', media_type: 'audio', caller_name: 'Maya', state: 'ringing', viewer_invitation_state: 'declined' });
+    });
+    await page.evaluate(() => __calls.open('incoming-1'));
+    await expect(page.locator('.call-overlay')).not.toBeVisible();
+    expect(await page.evaluate(() => __callLog.some(([name]) => ['accept', 'join'].includes(name)))).toBe(false);
+});
