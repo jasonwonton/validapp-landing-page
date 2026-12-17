@@ -58,7 +58,7 @@ export function createFriends({
     const store = createFriendsStore({ request, getUserId, userMessage });
     const flows = createFlows({ store, getAPI, getUserId, safety, getConfig, userMessage, onBlocked });
     const faceURL = (path) => (path ? getAPI()?.assetURL?.(path) || path : null);
-    // The Wave toast after an Add (WaveToast.swift): the 👋 goes into the request's room.
+    // The Wave toast after an Add (WaveToast.swift): the wave goes into the request's room.
     const wave = createWave({
         getUserId,
         send: ({ userId, chatId, clientRequestId, body }) => request(`/users/${encodeURIComponent(userId)}/chats/${encodeURIComponent(chatId)}/messages`, {
@@ -66,7 +66,7 @@ export function createFriends({
             body: JSON.stringify({ body, client_request_id: clientRequestId, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }),
         }),
     });
-    /** An Add on a surface with the toast (profile, Suggested, Quick Add): Requested · 👋 Wave. */
+    /** An Add on a surface with the toast (profile, Suggested, Quick Add): Requested · Wave. */
     function offerWave(person, result) {
         const sent = result?.ok ? sentRequest({ viewerId: getUserId(), person, outcome: result.outcome }) : null;
         if (sent) wave.show(sent);

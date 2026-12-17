@@ -51,6 +51,9 @@ test('interface source has no decorative emoji; product reactions remain intact'
                 'return "📷 Photo";', 'return "🎥 Video";', 'return "🎤 Voice note";', 'return "📸 Memento";',
             ],
             'pokes/view.js': ['<span class="pokes-message-emoji" aria-hidden="true">👉</span>'],
+            // TargetBackSheet: the sheet's title and NeedsMoreAuraCard's artwork.
+            'app.js': ['"Target someone back 💘"'],
+            'target-back/index.js': ['<span class="target-back-emoji" aria-hidden="true">💘</span>'],
         }[path] || [];
         for (const exact of iosEmoji) {
             expect(source, `${path} no longer has: ${exact}`).toContain(exact);

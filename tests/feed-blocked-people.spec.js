@@ -248,7 +248,8 @@ DemoAPI.prototype.listFeedActivityComments = async () => { throw new APIError("F
     }, null);
     await page.locator("[data-tbh-detail]").first().click();
     await page.locator("#tbhDetailDialog [data-comments-target^='activity:']").click();
-    await expect(page.locator("#commentsStatus")).toHaveText("Could not load comments.");
+    await expect(page.locator(".ui-sheet-alert")).toContainText("Couldn't update comments");
+    await expect(page.locator(".ui-sheet-alert .ui-sheet-message")).toHaveText("Please try again.");
     await expect(page.getByText("Feed activity is not visible")).toHaveCount(0);
 });
 
@@ -303,11 +304,14 @@ test("a paused account sees the pause after sign-in, in the Feed, the Inbox and 
         for (const name of ["getProfile", "getPersonalFeed", "getSchoolFeed", "getAnonymousInbox"]) DemoAPI.prototype[name] = refuse;
     }, PAUSED);
     await page.getByRole("button", { name: /^sign in$/i }).click();
-    await expect(page.locator("#feedStatus")).toHaveText(PAUSED);
-    await page.getByRole("button", { name: "School", exact: true }).click();
-    await expect(page.locator("#feedStatus")).toHaveText(PAUSED);
-    await page.getByRole("button", { name: "Inbox", exact: true }).click();
-    await expect(page.locator("#feedStatus")).toHaveText(PAUSED);
+    // FeedViewModel's errorAlert ("Error"), with the server's sentence.
+    const alert = page.locator(".ui-sheet-alert");
+    for (const tab of [null, "School", "Inbox"]) {
+        if (tab) await page.getByRole("button", { name: tab, exact: true }).click();
+        await expect(alert.locator(".ui-sheet-message")).toHaveText(PAUSED);
+        await alert.getByRole("button", { name: "OK" }).click();
+        await expect(alert).toHaveCount(0);
+    }
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await expect(page.locator("#profileStatus")).toHaveText(PAUSED);
 });
@@ -334,7 +338,7 @@ test("a paused account opening someone's profile or comments sees the pause, not
     await page.keyboard.press("Escape");
     await page.locator("[data-feed-detail='9003'] .feed-question").click();
     await page.locator("#feedDetailDialog [data-comments-target^='poll:']").click();
-    await expect(page.locator("#commentsStatus")).toHaveText(PAUSED);
+    await expect(page.locator(".ui-sheet-alert .ui-sheet-message")).toHaveText(PAUSED);
 });
 
 test("a block that finishes after the account signed out never joins the next account's list", async ({ page }) => {

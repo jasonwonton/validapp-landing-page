@@ -408,3 +408,23 @@ test("an answer that lands after the account changed is never used (no posts, no
     answer({ posts: [], next_cursor: null });
     assert.deepEqual(await same, { posts: [], next_cursor: null });
 });
+
+test("Messages and the crisis text line use the sms: form iPhone and Android both read", async () => {
+    globalThis.btoa ||= (value) => Buffer.from(value, "binary").toString("base64");
+    const { messagesHref } = await import("../../app/for-you/share.js");
+    const { SUPPORT_COPY } = await import("../../app/for-you/support.js");
+    assert.equal(messagesHref("https://validapp.lol/v/x?s=abc"), "sms:?&body=https%3A%2F%2Fvalidapp.lol%2Fv%2Fx%3Fs%3Dabc");
+    assert.deepEqual(SUPPORT_COPY.resources.map((item) => item.href), ["tel:988", "sms:988", "sms:741741?&body=HOME"]);
+});
+
+test("a chat send is refused once its account has signed out", async () => {
+    const { createForYouAPI } = await import("../../app/for-you/api.js");
+    let user = "account-a";
+    const sent = [];
+    const api = createForYouAPI({ getAPI: () => ({ sendChatMessage: async (owner, chatId) => { sent.push([owner, chatId]); } }), getUserId: () => user });
+    const owner = api.account();
+    await api.sendToChat("c1", "link", "r1", owner);
+    user = "account-b";
+    await assert.rejects(api.sendToChat("c2", "link", "r2", owner), (error) => error.staleAccount === true);
+    assert.deepEqual(sent, [["account-a", "c1"]]);
+});

@@ -1,0 +1,96 @@
+/* The Mementos page (OurDaysView.swift) and its full-screen viewer
+   (PreservedMementoViewer.swift). Colours come from the theme tokens, so the
+   dark theme needs no rules of its own. */
+.memento-days-sheet { width: min(520px, calc(100% - 22px)); height: min(860px, calc(100dvh - 24px)); max-height: min(860px, calc(100dvh - 24px)); margin: auto; padding: 0; overflow: hidden; border: 0; border-radius: 24px; background: var(--aqua); color: var(--ink); }
+.memento-days-sheet::backdrop { background: rgba(5,9,20,.72); backdrop-filter: blur(3px); }
+.memento-days-sheet-inner { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.memento-days-bar { display: grid; grid-template-columns: 72px minmax(0, 1fr) 72px; align-items: center; min-height: 52px; padding: 4px 8px 0; text-align: center; }
+.memento-days-bar strong { font-size: 1.25rem; font-weight: 400; }
+.memento-days-bar button { min-height: 44px; padding: 4px 8px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 1rem; justify-self: start; cursor: pointer; }
+.memento-days-scroll { overflow-y: auto; overscroll-behavior: contain; }
+.memento-days-body { display: grid; gap: 18px; padding: 0 14px max(24px, env(safe-area-inset-bottom)); }
+.memento-days-title { display: grid; gap: 5px; padding-top: 16px; text-align: center; }
+.memento-days-title small { color: var(--muted); font-size: .75rem; letter-spacing: .15em; }
+.memento-days-title small:last-child { letter-spacing: normal; }
+.memento-days-title h2 { margin: 0; font-size: 1.5rem; font-weight: 400; line-height: 1.15; overflow-wrap: anywhere; }
+
+.memento-days-strip { display: flex; gap: 8px; overflow-x: auto; padding: 2px 1px; scrollbar-width: none; }
+.memento-days-strip::-webkit-scrollbar { display: none; }
+.memento-days-strip button { flex: 0 0 48px; min-height: 67px; display: grid; place-items: center; align-content: center; gap: 4px; padding: 4px 0; border: 1px solid var(--outline); border-radius: 14px; background: rgba(var(--surface-rgb),.88); color: var(--muted); font: inherit; cursor: pointer; }
+.memento-days-strip button.selected { border-width: 2px; background: var(--peach); color: var(--on-peach); }
+.memento-days-strip small { font-size: .625rem; line-height: 1; }
+.memento-days-strip strong { font-size: 1rem; font-weight: 400; line-height: 1; }
+.memento-days-strip span { font: 700 .5625rem/1 system-ui, sans-serif; }
+.memento-days-strip i { width: 4px; height: 11px; }
+
+.memento-days-page { display: grid; gap: 12px; padding: 12px; border: 2px solid var(--outline); border-radius: 22px; background: rgba(var(--surface-rgb),.78); }
+.memento-days-count { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: .75rem; letter-spacing: .05em; }
+.memento-days-lock { display: inline-flex; align-items: center; gap: 4px; font-size: .625rem; letter-spacing: normal; text-align: right; }
+.memento-days-lock .ui-icon { width: 12px; height: 12px; fill: currentColor; }
+.memento-days-capture { min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 18px; border: 2px solid var(--outline); border-radius: 22px; background: var(--peach); color: var(--on-peach); font: inherit; font-size: 1.25rem; box-shadow: 0 3px 0 var(--outline); cursor: pointer; }
+.memento-days-capture:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--outline); }
+
+.memento-days-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.memento-days-tile { display: grid; grid-template-rows: 205px 54px; overflow: hidden; border: 1.5px solid var(--outline); border-radius: 16px; background: var(--white); }
+.memento-days-tile.missing { border: 2px solid var(--peach); }
+.memento-days-media { position: relative; min-width: 0; overflow: hidden; background: var(--aqua); }
+.memento-days-photo { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.memento-days-media img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.memento-days-media img.failed { opacity: .55; }
+.memento-days-placeholder { width: 100%; height: 100%; display: grid; place-items: center; align-content: center; gap: 8px; padding: 16px; border: 0; background: transparent; color: var(--muted); font: inherit; text-align: center; }
+.memento-days-placeholder .ui-icon { width: 28px; height: 28px; stroke-width: 2.6; }
+.memento-days-placeholder small { font-size: .625rem; }
+.memento-days-placeholder.take { color: var(--peach); cursor: pointer; }
+.memento-days-local { width: 100%; height: 100%; display: grid; }
+.memento-days-local > * { grid-area: 1 / 1; }
+.memento-days-local-status { align-self: end; justify-self: center; margin: 8px; padding: 5px 10px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: .625rem; text-align: center; }
+.memento-days-tile footer { min-width: 0; display: flex; align-items: center; gap: 7px; padding: 0 9px; }
+.memento-days-avatar { position: relative; flex: 0 0 28px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: var(--peach); color: var(--on-peach); font-size: .8rem; }
+.memento-days-avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.memento-days-avatar.missing { box-shadow: inset 0 0 0 2px var(--peach); }
+.memento-days-avatar.missing img { padding: 2px; }
+.memento-days-avatar b { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; display: grid; place-items: center; border: 1.5px solid var(--white); border-radius: 50%; background: #e5484d; color: #000; }
+.memento-days-avatar b .ui-icon { width: 7px; height: 7px; stroke-width: 4; }
+.memento-days-name { min-width: 0; flex: 1 1 auto; display: grid; gap: 1px; }
+.memento-days-name strong { overflow: hidden; font-size: .75rem; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
+.memento-days-name small { color: var(--dark-teal); font-size: .625rem; }
+.memento-days-send { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; margin-right: -6px; padding: 0; border: 2px solid var(--outline); border-radius: 50%; background: var(--peach); color: var(--on-peach); cursor: pointer; }
+.memento-days-send .ui-icon { width: 18px; height: 18px; }
+.memento-days-empty { min-height: 260px; display: grid; place-items: center; align-content: center; gap: 8px; padding: 20px; color: var(--muted); text-align: center; }
+.memento-days-empty .ui-icon { width: 40px; height: 40px; }
+.memento-days-empty strong { color: var(--ink); font-size: 1.2rem; font-weight: 400; }
+.memento-days-empty p { margin: 0; font-size: .85rem; }
+.memento-days-spinner { width: 28px; height: 28px; border: 3px solid rgba(var(--surface-rgb),.6); border-top-color: var(--muted); border-radius: 50%; animation: memento-days-spin .9s linear infinite; }
+@keyframes memento-days-spin { to { transform: rotate(360deg); } }
+
+.memento-days-viewer { width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0; overflow: hidden; border: 0; background: #000; color: #fff; }
+.memento-days-viewer[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.memento-days-viewer::backdrop { background: #000; }
+.memento-days-viewer header { display: flex; align-items: center; justify-content: space-between; padding: max(8px, env(safe-area-inset-top)) 16px 0; }
+.memento-days-viewer-count { height: 36px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 999px; background: rgba(255,255,255,.14); font-size: .75rem; }
+.memento-days-viewer header button { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; cursor: pointer; }
+.memento-days-pager { display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; outline: none; }
+.memento-days-pager::-webkit-scrollbar { display: none; }
+.memento-days-pager figure { flex: 0 0 100%; min-width: 0; height: 100%; display: grid; place-items: center; margin: 0; padding: 12px 0; scroll-snap-align: center; scroll-snap-stop: always; }
+.memento-days-pager img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.memento-days-viewer-missing { display: grid; justify-items: center; gap: 8px; padding: 20px; text-align: center; }
+.memento-days-viewer-missing .ui-icon { width: 40px; height: 40px; }
+.memento-days-viewer-missing p { margin: 0; color: rgba(255,255,255,.7); font-size: .85rem; }
+.memento-days-viewer footer { display: flex; align-items: center; gap: 10px; padding: 14px 16px max(14px, env(safe-area-inset-bottom)); }
+.memento-days-viewer-avatar { flex: 0 0 36px; width: 36px; height: 36px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: var(--peach); color: var(--on-peach); }
+.memento-days-viewer-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.memento-days-viewer-name { min-width: 0; flex: 1 1 auto; display: grid; gap: 2px; }
+.memento-days-viewer-name strong { overflow: hidden; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
+.memento-days-viewer-name small { overflow: hidden; color: rgba(255,255,255,.7); font-size: .75rem; white-space: nowrap; text-overflow: ellipsis; }
+.memento-days-viewer-send { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0 16px; border: 2px solid #000; border-radius: 22px; background: var(--peach); color: var(--on-peach); font: inherit; cursor: pointer; }
+.memento-days-viewer-send .ui-icon { width: 18px; height: 18px; }
+
+@media (max-width: 470px) {
+    .memento-days-sheet { width: 100%; max-width: 100%; height: calc(100dvh - max(12px, env(safe-area-inset-top))); max-height: calc(100dvh - max(12px, env(safe-area-inset-top))); margin: auto auto 0; border-radius: 24px 24px 0 0; }
+}
+@media (max-width: 359px) {
+    .memento-days-tile { grid-template-rows: 170px 54px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .memento-days-spinner { animation-duration: 2.4s; }
+}
