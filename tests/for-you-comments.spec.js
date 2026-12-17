@@ -708,3 +708,16 @@ test("Reply with video stays hidden until the browser can upload a reply", async
     const options = await menu(page, row);
     await expect(options.getByRole("button", { name: "Reply with video" })).toHaveCount(0);
 });
+
+test("the GIF grid pages as it scrolls; Powered by GIPHY stays in view", async ({ page }) => {
+    await openWithMedia(page, { count: 1 });
+    const sheet = sheetOf(page);
+    await sheet.getByRole("button", { name: "Add a GIF" }).click();
+    const picker = sheet.locator("[data-c-gif-picker]");
+    await expect(picker.locator(".fy-c-gif-cell")).toHaveCount(24);
+    const pickerBox = await picker.boundingBox();
+    const attribution = await picker.getByText("Powered by GIPHY").boundingBox();
+    expect(attribution.y + attribution.height).toBeLessThanOrEqual(pickerBox.y + pickerBox.height + 0.5);
+    await picker.locator("[data-c-gif-results]").evaluate((node) => node.scrollTo({ top: node.scrollHeight }));
+    await expect(picker.locator(".fy-c-gif-cell")).toHaveCount(30);
+});

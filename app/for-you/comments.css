@@ -228,9 +228,9 @@ button.fy-c-link::before { content: ""; position: absolute; inset: -12px -2px; }
 .fy-c-stickers img { width: 100%; height: 100%; object-fit: contain; }
 
 /* The GIF picker (ForYouGifPicker): the list's place while it's open. */
-.fy-c-gif-picker { position: absolute; inset: 0; z-index: 2; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; overflow-y: auto; overscroll-behavior: contain; background: var(--fy-c-surface); }
+.fy-c-gif-picker { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; overflow: hidden; background: var(--fy-c-surface); }
 .fy-c-gif-picker[hidden] { display: none; }
-.fy-c-gif-search { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 10px 14px 6px; background: var(--fy-c-surface); }
+.fy-c-gif-search { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 14px 6px; background: var(--fy-c-surface); }
 .fy-c-gif-field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 42px; padding: 0 6px 0 12px; border-radius: 21px; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--fy-c-tertiary); }
 .fy-c-gif-field .fy-icon { flex: none; width: 17px; height: 17px; }
 .fy-c-gif-field input { flex: 1; min-width: 0; height: 40px; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; }
@@ -243,7 +243,7 @@ button.fy-c-link::before { content: ""; position: absolute; inset: -12px -2px; }
 .fy-c-gif-chips button { min-height: 36px; padding: 0 12px; border: 1px solid var(--fy-c-divider); border-radius: 18px; background: none; color: var(--ink); font-size: 14px; cursor: pointer; }
 .fy-c-gif-chips button[aria-pressed="true"] { border-color: var(--dark-teal); background: var(--aqua); }
 .fy-c-gif-notice { margin: 0; padding: 0 14px 6px; color: var(--muted); font-size: 13px; }
-.fy-c-gif-results { display: grid; align-content: start; min-height: 120px; padding: 0 10px; }
+.fy-c-gif-results { flex: 1; min-height: 0; display: grid; align-content: start; padding: 0 10px; overflow-y: auto; overscroll-behavior: contain; }
 .fy-c-gif-results > .fy-spinner { justify-self: center; margin: 24px 0; }
 .fy-c-gif-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; }
 .fy-c-gif-cell { aspect-ratio: 1; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: color-mix(in srgb, var(--ink) 6%, transparent); cursor: pointer; }
@@ -253,7 +253,7 @@ button.fy-c-link::before { content: ""; position: absolute; inset: -12px -2px; }
 .fy-c-gif-state strong { font-size: 15px; font-weight: 400; }
 .fy-c-gif-state span { color: var(--muted); font-size: 13px; }
 .fy-c-gif-state > button { min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--dark-teal); font-size: 15px; cursor: pointer; }
-.fy-c-gif-attribution { position: sticky; bottom: 0; margin: 0; padding: 6px 14px; background: var(--fy-c-surface); color: var(--muted); font-size: 11px; text-align: right; }
+.fy-c-gif-attribution { flex: none; margin: 0; padding: 6px 14px; border-top: 1px solid var(--fy-c-divider); background: var(--fy-c-surface); color: var(--muted); font-size: 11px; text-align: right; }
 
 /* A comment's image full screen (ForYouCommentImageViewer). */
 .fy-c-viewer { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: #000; display: grid; place-items: center; }

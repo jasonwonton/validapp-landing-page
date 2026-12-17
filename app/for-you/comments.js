@@ -947,12 +947,14 @@ export async function openForYouComments({
     });
     gifHost.addEventListener("focusin", (event) => { if (event.target.matches("[data-c-gif-query]")) { gifPicker.searching = true; renderComposer(); } });
     gifHost.addEventListener("focusout", (event) => { if (event.target.matches("[data-c-gif-query]")) { gifPicker.searching = false; renderComposer(); } });
-    gifHost.addEventListener("scroll", () => {
-        const box = gifHost.querySelector("[data-c-gif-results]");
-        if (box && gifPicker.next != null && !gifPicker.loading && !gifPicker.loadingMore && gifHost.scrollTop + gifHost.clientHeight > gifHost.scrollHeight - 300) {
+    // The grid scrolls on its own (the field and the GIPHY line stay put): the next page near its end.
+    gifHost.addEventListener("scroll", (event) => {
+        const box = event.target;
+        if (!box.matches?.("[data-c-gif-results]")) return;
+        if (gifPicker.next != null && !gifPicker.loading && !gifPicker.loadingMore && box.scrollTop + box.clientHeight > box.scrollHeight - 300) {
             void loadGifs(gifPicker.shown ?? "", { more: true });
         }
-    }, { passive: true });
+    }, { passive: true, capture: true });
     // Typing a comment closes the picker.
     draftField.addEventListener("focus", () => model.closeGifPicker());
 
