@@ -305,7 +305,7 @@ test("Add goes Requested at once; a refusal rolls back with iOS's words and note
     const pending = store.add({ user_id: "p", first_name: "Pat" });
     assert.equal(store.relation("p"), "requested");
     assert.equal(store.isBusy("p"), true);
-    assert.deepEqual(await pending, { ok: true, relation: "requested" });
+    assert.deepEqual(await pending, { ok: true, relation: "requested", outcome: { relation: "requested", relationship: "requested", chat_id: null } });
     assert.equal(store.outgoing()[0].user_id, "p");
     const refused = await store.add({ user_id: "limit", first_name: "L" });
     assert.equal(refused.ok, false);

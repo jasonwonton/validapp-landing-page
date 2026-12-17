@@ -16,6 +16,7 @@ import {
     quickAddPlacement, rowPill, sameId, badgeText,
 } from "./model.js";
 import { headerButtonMarkup, profileActionMarkup, quickAddMarkup } from "./view.js";
+import { createWave, sentRequest } from "./wave.js";
 
 /** Loaded with this module, on demand, so neither joins the startup shell. */
 function ensureStylesheet() {
@@ -57,6 +58,20 @@ export function createFriends({
     const store = createFriendsStore({ request, getUserId, userMessage });
     const flows = createFlows({ store, getAPI, getUserId, safety, getConfig, userMessage, onBlocked });
     const faceURL = (path) => (path ? getAPI()?.assetURL?.(path) || path : null);
+    // The Wave toast after an Add (WaveToast.swift): the wave goes into the request's room.
+    const wave = createWave({
+        getUserId,
+        send: ({ userId, chatId, clientRequestId, body }) => request(`/users/${encodeURIComponent(userId)}/chats/${encodeURIComponent(chatId)}/messages`, {
+            method: "POST",
+            body: JSON.stringify({ body, client_request_id: clientRequestId, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }),
+        }),
+    });
+    /** An Add on a surface with the toast (profile, Suggested, Quick Add): Requested · Wave. */
+    function offerWave(person, result) {
+        const sent = result?.ok ? sentRequest({ viewerId: getUserId(), person, outcome: result.outcome }) : null;
+        if (sent) wave.show(sent);
+        return result;
+    }
 
     /**
      * /config friends_enabled. The localhost demo's /config (demo-api.js)
@@ -89,7 +104,7 @@ export function createFriends({
     }
 
     const pages = createFriendsPages({
-        store, flows, faceURL, getUserId, getClassmates, openScreen, closeScreen, openProfile, leaveForChat, postingIdentities,
+        store, flows, faceURL, getUserId, getClassmates, openScreen, closeScreen, openProfile, leaveForChat, offerWave, postingIdentities,
     });
 
     let started = false;
@@ -282,7 +297,7 @@ export function createFriends({
         if (!person) return;
         if (act === "open") return openProfile(person);
         if (act === "dismiss") return showQuickAddError((await store.dismiss(person)).message);
-        if (act === "follow") return showQuickAddError(listFailureMessage(await flows.follow(person)));
+        if (act === "follow") return showQuickAddError(listFailureMessage(offerWave(person, await flows.follow(person))));
         if (act === "follow-back") return showQuickAddError((await flows.followBack(person)).message);
     }
 
@@ -445,7 +460,7 @@ export function createFriends({
         let result = null;
         if (act === "add") {
             const { isPublic } = profileState();
-            result = await flows.follow(person, { confirmLabel: isPublic ? COPY.follow : COPY.add, source: profile.source });
+            result = offerWave(person, await flows.follow(person, { confirmLabel: isPublic ? COPY.follow : COPY.add, source: profile.source }));
             // Sent: a later Add (after a cancel, or from elsewhere) is not the link's.
             if (result?.ok) profile.source = null;
         } else if (act === "accept") {
@@ -487,6 +502,7 @@ export function createFriends({
         if (profile.dialog) clearProfile(profile.dialog);
         Object.assign(profile, { person: null, record: null, error: null, opening: false, source: null, generation: profile.generation + 1 });
         linkOpening = null;
+        wave.reset();
     }
 
     return {

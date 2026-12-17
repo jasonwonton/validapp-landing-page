@@ -215,15 +215,15 @@ test("follow from the rail follows as the selected For You profile", async ({ pa
     expect(follow.body).toEqual({ follower_identity_id: "d4000000-0000-4000-8000-000000000001", source_post_id: id });
 });
 
-test("no For You profile: no Follow anywhere, and nothing makes one", async ({ page }) => {
+test("no For You profile: Follow is offered, and nothing makes a profile until setup (for-you-setup.spec.js)", async ({ page }) => {
     await openForYou(page, "foryou=noprofile");
     const id = await currentId(page);
     await expect(pageOf(page, id).locator("[data-fy-action=like]")).toBeEnabled();
-    await expect(page.locator("[data-fy-action=follow]")).toHaveCount(0);
+    await expect(page.locator("[data-fy-action=follow]").first()).toBeVisible();
     await pageOf(page, id).locator(".fy-avatar-button").click();
     const profile = page.locator(".fy-profile-screen:not(.hidden)");
     await expect(profile.locator(".fy-tile").first()).toBeVisible();
-    await expect(profile.locator("[data-fy-follow-action]")).toHaveCount(0);
+    await expect(profile.locator("[data-fy-follow-action=follow]")).toBeVisible();
     const paths = (await debug(page)).requests.map((request) => request.path);
     expect(paths.some((path) => path.includes("/for-you-profiles"))).toBe(false);
     expect(paths.some((path) => path.endsWith("/follow"))).toBe(false);
@@ -504,4 +504,36 @@ test("the For You / Feed switch goes back to the Feed and remembers it", async (
     await expect(page.locator(".fy-switch-host [data-fy-mode=feed]")).toHaveAttribute("aria-pressed", "true");
     await page.locator(".fy-switch-host [data-fy-mode=for-you]").click();
     await expect(page.locator(".fy-layer")).toBeVisible();
+});
+
+test("the header row: a slot each side of the switch; with all three buttons in at 320 wide the switch stays centred", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await openForYou(page);
+    const header = page.locator(".fy-layer .fy-header");
+    await expect(header.locator("[data-fy-header-start]")).toHaveCount(1);
+    await expect(header.locator("[data-fy-header-end]")).toHaveCount(1);
+    // The Feed page's copy has no mount points: buttons go only to the For You layer.
+    expect(await page.locator(".fy-switch-host [data-fy-header-start], .fy-switch-host [data-fy-header-end]").count()).toBe(0);
+    const before = await header.locator(".fy-mode-switch").boundingBox();
+    await page.evaluate(() => {
+        const button = (label) => Object.assign(document.createElement("button"), { type: "button", textContent: "", ariaLabel: label });
+        document.querySelector(".fy-layer [data-fy-header-start]").append(button("Post to For You"));
+        document.querySelector(".fy-layer [data-fy-header-end]").append(button("Your For You profile"), button("Search"));
+    });
+    const after = await header.locator(".fy-mode-switch").boundingBox();
+    expect(Math.abs(after.x + after.width / 2 - 160)).toBeLessThan(1.5);
+    expect(after).toEqual(before);
+    for (const label of ["Post to For You", "Your For You profile", "Search"]) {
+        const box = await header.getByRole("button", { name: label }).boundingBox();
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(320);
+        const overlaps = box.x < after.x + after.width && box.x + box.width > after.x;
+        expect(overlaps).toBe(false);
+    }
+    // The Feed page: the switch sits where it did on For You.
+    await page.locator(".fy-layer [data-fy-mode=feed]").click();
+    const feed = await page.locator(".fy-switch-host .fy-mode-switch").boundingBox();
+    expect(Math.abs(feed.x - after.x)).toBeLessThan(1.5);
 });

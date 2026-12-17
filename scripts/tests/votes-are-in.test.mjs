@@ -4,6 +4,7 @@ import {
     COPY, chatWith, envelopeFace, eventBody, initials, isAutoOpenDue, launchGateKey, markSeen,
     pickedMe, pickedYou, readReveal, recapCard, revealAfterOpen, shareCardFile, shareMethods,
 } from "../../app/votes-are-in/model.js";
+import { screenMarkup, shareTrayMarkup } from "../../app/votes-are-in/view.js";
 
 const available = {
     available: true,
@@ -100,7 +101,9 @@ test("counts use the server's names and steps only", () => {
     assert.deepEqual(eventBody("votes_are_in.reveal_opened", null, "install-1", at).events[0],
         { event: "votes_are_in.reveal_opened", occurred_at: "2026-12-16T18:00:00.000Z" });
     assert.ok(eventBody("votes_are_in.card_share", "save", "install-1", at));
-    assert.equal(eventBody("votes_are_in.card_share", "share", "install-1", at), null, "no step for the web's share sheet");
+    assert.equal(eventBody("votes_are_in.card_share", "share", "install-1", at).events[0].step, "share", "the browser's share sheet");
+    assert.equal(eventBody("votes_are_in.reveal_share", "share", "install-1", at).events[0].step, "share");
+    assert.equal(eventBody("votes_are_in.card_share", "web", "install-1", at), null);
     assert.equal(eventBody("votes_are_in.opened", "web", "install-1", at), null);
     assert.equal(eventBody("votes_are_in.made_up", null, "install-1", at), null);
     assert.equal(eventBody("votes_are_in.opened", "auto", null, at), null);
@@ -129,4 +132,16 @@ test("share: the sheet when it takes files, else the image is saved", async () =
     assert.equal(saved.length, 4);
     const failing = { canShare: () => true, share: async () => { throw Object.assign(new Error("x"), { name: "DataError" }); } };
     await assert.rejects(shareCardFile(file, { nav: failing, save }));
+});
+
+// The tray as the recap drew it before shareTrayMarkup was shared (byte for byte).
+const RECAP_TRAY_BEFORE = "<div class=\"votes-share-tray\" role=\"group\" aria-label=\"share\">\n        <span class=\"votes-share-tab\" aria-hidden=\"true\">share</span>\n        <button class=\"votes-share-option\" type=\"button\" data-votes-action=\"share-card\" data-method=\"share\"  >\n            <span class=\"votes-share-icon\" aria-hidden=\"true\">\n                <svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n                    <path d=\"M12 15V2m-4 4 4-4 4 4M7.5 9H5v12h14V9h-2.5\"/>\n                </svg>\n            </span>\n            <span>share</span>\n        </button><button class=\"votes-share-option\" type=\"button\" data-votes-action=\"share-card\" data-method=\"save\"  >\n            <span class=\"votes-share-icon\" aria-hidden=\"true\">\n                <svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n                    <path d=\"M12 3v13m-5-5 5 5 5-5M4 21h16\"/>\n                </svg>\n            </span>\n            <span>save</span>\n        </button>\n    </div>";
+
+test("shareTrayMarkup: the recap's tray is unchanged, and the Memento card can draw the same one", () => {
+    const state = { copy: COPY, phase: "loaded", page: "card", shareMethods: ["share", "save"], sharing: null, sharingReveal: false, card: {}, cardImageURL: "x", note: "", notePlace: "shares" };
+    assert.ok(screenMarkup(state).includes(RECAP_TRAY_BEFORE));
+    assert.equal(shareTrayMarkup({ label: COPY.share, shareLabel: COPY.share, saveLabel: COPY.save, methods: ["share", "save"], sharing: false, busyMethod: null, action: "share-card" }), RECAP_TRAY_BEFORE);
+    const busy = shareTrayMarkup({ label: "share", shareLabel: "share", saveLabel: "save", methods: ["save"], sharing: true, busyMethod: "save", action: "memento-share", extraAttributes: 'data-memento-id="m1"' });
+    assert.match(busy, /data-votes-action="memento-share" data-method="save" disabled aria-busy="true" data-memento-id="m1">/);
+    assert.doesNotMatch(busy, /data-method="share"/);
 });

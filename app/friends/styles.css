@@ -255,6 +255,78 @@
     .friends-suggestion .friends-dismiss { height: 30px; }
 }
 
+/* The Wave toast after Add (WaveToast.swift): a white capsule with the
+   outline, near the bottom above the tab bar, in the top layer (a manual
+   popover) so it shows over a profile and moves nothing under it. */
+.wave-toast {
+    position: fixed;
+    inset: auto;
+    left: 50%;
+    bottom: calc(98px + var(--visual-viewport-bottom, 0px));
+    z-index: 85;
+    width: max-content;
+    max-width: calc(100vw - 32px);
+    min-height: 48px;
+    height: auto;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 16px;
+    overflow: visible;
+    border: 1.5px solid var(--outline);
+    border-radius: 999px;
+    background: var(--white);
+    color: var(--ink);
+    font: inherit;
+    font-family: var(--app-font);
+    box-shadow: 0 4px 10px rgba(0,0,0,.12);
+    opacity: 0;
+    transform: translate(-50%, 12px);
+    transition: opacity .28s ease, transform .28s ease;
+}
+.wave-toast.has-wave { padding-right: 6px; }
+.wave-toast.visible { opacity: 1; transform: translate(-50%, 0); }
+.wave-toast:not([popover]):not(.visible) { pointer-events: none; }
+.wave-toast[popover]:not(:popover-open) { display: none; }
+@starting-style { .wave-toast[popover]:popover-open.visible { opacity: 0; transform: translate(-50%, 12px); } }
+.wave-toast::backdrop { display: none; }
+/* Over a profile or another screen without the tab bar: 12 px up from the bottom. */
+body.detail-screen-open .wave-toast { bottom: calc(12px + env(safe-area-inset-bottom, 0px) + var(--visual-viewport-bottom, 0px)); }
+.wave-toast-title { min-width: 0; flex: 1 1 auto; display: flex; align-items: center; gap: 6px; }
+.wave-toast-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: clip; font-size: 15px; }
+.wave-toast-icon { width: 18px; height: 18px; flex: none; color: var(--dark-teal); }
+.wave-toast-icon.warning { color: var(--streak); }
+.wave-toast-button {
+    position: relative;
+    flex: none;
+    min-width: 44px;
+    min-height: 36px;
+    padding: 0 14px;
+    display: inline-grid;
+    place-items: center;
+    border: 2px solid var(--outline);
+    border-radius: 999px;
+    background: var(--peach);
+    color: var(--on-peach);
+    font: inherit;
+    font-size: 15px;
+    cursor: pointer;
+}
+/* 44 px tap target around a 36 px capsule. */
+.wave-toast-button::after { content: ""; position: absolute; inset: -4px; }
+.wave-toast-button-label, .wave-toast-spinner { grid-area: 1 / 1; }
+.wave-toast-spinner { display: none; width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: wave-toast-spin .8s linear infinite; }
+.wave-toast-button.is-working { cursor: progress; }
+.wave-toast-button.is-working .wave-toast-button-label { visibility: hidden; }
+.wave-toast-button.is-working .wave-toast-spinner { display: block; }
+@keyframes wave-toast-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+    .wave-toast { transition: opacity .2s ease; transform: translate(-50%, 0); }
+    .wave-toast-spinner { animation-duration: 2.4s; }
+}
+:root[data-theme="dark"] .wave-toast-icon { color: var(--ink); }
+
 /* Followers | Following | Friends (MyFollowsScreen): the switch fills the
    width, three even tabs; "· Follow back" after the name in dark teal. */
 .friends-follow-tabs { width: 100%; }

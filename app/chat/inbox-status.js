@@ -112,3 +112,30 @@ export function streakLabelMarkup(chat, { now = new Date(), countdown = false } 
     const risk = left == null ? "" : `<span class="streak-risk${streakIsFinalHour(left) ? " final-hour" : ""}">${hourglassMarkup(left)}${countdown ? `<span>${escapeChatHTML(streakCountdown(left))}</span>` : ""}</span>`;
     return `<span class="chat-moment-streak${broken ? " broken" : ""}" role="img" aria-label="${escapeChatHTML(streakAccessibilityLabel(streak, { broken, atRisk }))}">${uiIcon("fire")}<b>${streak}</b>${risk}</span>`;
 }
+
+// ChatInboxRowContent.typingPreviewText: who is typing in a row, by the
+// first names its previews carry (a 1:1's other name, else "Someone").
+export function typingPreviewText(chat, typingUserIds) {
+    const ids = [...(typingUserIds || [])];
+    if (!ids.length) return null;
+    const firstOf = (name) => String(name || "").split(/\s+/)[0] || String(name || "");
+    const byId = new Map((chat?.member_previews || []).map((member) => [String(member.user_id), firstOf(member.display_name || [member.first_name, member.last_name].filter(Boolean).join(" ") || member.username)]));
+    const names = ids.map((id) => byId.get(String(id)) || (!isGroupChatSummary(chat) ? chat?.pair_display_name : null) || "Someone");
+    if (names.length === 1) return `${names[0]} is typing…`;
+    if (names.length === 2) return `${names[0]} and ${names[1]} are typing…`;
+    return "Several people are typing…";
+}
+
+// The capsule in place of the status line while someone types (a failed send outranks it).
+export function typingRowMarkup(text) {
+    return `<span class="chat-status-line typing"><span class="chat-typing-capsule"><span class="chat-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><b>${escapeChatHTML(text)}</b></span></span>`;
+}
+
+// ChatRoomTypingIndicator.text: first names, sorted.
+export function roomTypingText(names) {
+    const sorted = [...names].map((name) => String(name || "Someone").split(/\s+/)[0] || "Someone").sort();
+    if (!sorted.length) return null;
+    if (sorted.length === 1) return `${sorted[0]} is typing`;
+    if (sorted.length === 2) return `${sorted[0]} and ${sorted[1]} are typing`;
+    return `${sorted[0]}, ${sorted[1]}, and ${sorted.length - 2} more are typing`;
+}

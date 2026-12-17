@@ -25,12 +25,44 @@ test("aura and owned-boost notifications reveal refreshed authoritative profile 
     await expect(page).not.toHaveURL(/notification=|target_user_id=/);
 });
 
-test("secret-admirer boost notification opens Play without exposing identity", async ({ page }) => {
-    await openNotification(page, "tab=play&notification=targeted_by_boost");
-    await expect(page.getByRole("button", { name: "Play", exact: true })).toHaveAttribute("aria-current", "page");
-    await expect(page.locator("#playStatus")).toHaveText("A secret admirer is now appearing more often in your polls.");
-    await expect(page.locator("#toast")).toContainText("A secret admirer is in your polls");
+// TargetBackSheet: enough aura opens the targeted boost picker as "Target someone back 💘".
+test("secret-admirer boost notification opens Target someone back without exposing identity", async ({ page }) => {
+    await openNotification(page, "notification=targeted_by_boost");
+    const picker = page.locator("#targetedBoostDialog");
+    await expect(picker).toBeVisible();
+    await expect(picker.locator("h2")).toHaveText("Target someone back 💘");
+    await expect(page.getByText("A secret admirer is now appearing more often in your polls.")).toHaveCount(0);
     await expect(page).not.toHaveURL(/notification=|booster/);
+    await picker.getByRole("button", { name: "Close" }).click();
+    await expect(picker).toBeHidden();
+});
+
+// NeedsMoreAuraCard: short of the boost, how much is missing and Play to earn it.
+test("secret-admirer boost notification short of aura says how much is missing", async ({ page }) => {
+    await openNotification(page, "aura=50&notification=targeted_by_boost");
+    const sheet = page.locator("dialog.target-back-sheet");
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator("h2")).toHaveText("Target someone back");
+    await expect(sheet).toContainText("You need 150 more aura");
+    await expect(sheet).toContainText("A targeted boost costs 200 aura. You have 50. Answer polls in Play to earn the rest.");
+    await sheet.getByRole("button", { name: "Play to earn it" }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Play", exact: true })).toHaveAttribute("aria-current", "page");
+});
+
+test("a failed target-back boost says Couldn't send it", async ({ page }) => {
+    await openNotification(page, "notification=targeted_by_boost");
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        DemoAPI.prototype.purchaseTargetedBoost = async () => { throw Object.assign(new Error("Boosts are paused right now."), { name: "APIError", status: 409 }); };
+    });
+    const picker = page.locator("#targetedBoostDialog");
+    await expect(picker.locator("[data-targeted-boost]").first()).toBeVisible();
+    await picker.locator("[data-targeted-boost]:not(:disabled)").first().click();
+    await page.locator("#confirmAuraSpend").click();
+    const alert = page.locator(".ui-sheet-alert");
+    await expect(alert).toContainText("Couldn't send it");
+    await expect(alert).toContainText("Boosts are paused right now.");
 });
 
 // The target ring is a ::after pseudo-element (an opacity fade, not a box-shadow

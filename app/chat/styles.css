@@ -1246,6 +1246,13 @@
 .review-send-chip strong { max-width: none; min-width: 0; flex: 1; }
 .chat-camera-sheet.is-shoot-first .chat-media-review-actions, .chat-camera-sheet.is-shoot-first:has(.review-stage) .chat-media-review-actions { grid-template-columns: 56px minmax(0, 1fr); }
 
+/* A friend request's "…" (Report, Block) and its "No message" capsule. */
+.chat-invite-tools { display: grid; place-items: center; width: 44px; }
+.chat-invite-tools .chat-icon-button.hidden { display: none; }
+.chat-invite-no-message { margin: 0; padding: 10px 18px; border: 1px solid rgba(0,0,0,.12); border-radius: 999px; background: rgba(255,255,255,.6); color: var(--muted); font-size: 15px; }
+:root[data-theme="dark"] .chat-invite-no-message { border-color: rgba(255,255,255,.16); background: rgba(255,255,255,.06); }
+.chat-invite-tools .chat-icon-button { padding: 0; border: 0; border-radius: 12px; background: transparent; color: var(--ink); }
+.chat-invite-tools .chat-icon-button .ui-icon { width: 24px; height: 24px; }
 /* Phone-number warning (ChatPhoneNumberWarningSheet) and the recipients'
    notice line (ChatPhoneNumberNoticeLine). */
 .ui-sheet.chat-phone-warning .chat-phone-warning-content { gap: 14px; padding: 28px 24px 16px; }
@@ -1262,3 +1269,24 @@
 .chat-phone-notice { display: flex; align-items: flex-start; gap: 5px; margin-top: 6px; color: var(--muted); font: 600 .66rem/1.3 var(--chat-appearance-font); text-align: left; }
 .chat-phone-notice svg { flex: 0 0 auto; width: 13px; height: 13px; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .chat-send-failure.refused .chat-retry { min-height: 0; padding-block: 0; font-weight: 600; }
+/* PeopleRequestWarningBox, and a request's first message. */
+.chat-invite-warning { width: 100%; display: grid; gap: 6px; padding: 14px; border: 1px solid rgba(255,149,0,.6); border-radius: 16px; background: #fff4e0; text-align: left; }
+.chat-invite-warning p { margin: 0; color: var(--ink); font-size: 14px; line-height: 1.3; }
+:root[data-theme="dark"] .chat-invite-warning { background: #3a2c12; border-color: rgba(255,170,60,.5); }
+.chat-invite-request-preview { max-width: 100%; overflow-wrap: anywhere; }
+.chat-block-error { margin: 0; color: var(--danger-text); font-size: 15px; }
+.chat-block-error[hidden] { display: none; }
+
+/* Typing (ChatInboxRowContent typing capsule, ChatRoomTypingIndicator). */
+.chat-status-line.typing { display: flex; }
+.chat-typing-capsule { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border: 1px solid rgba(0,63,66,.25); border-radius: 999px; background: rgba(0,63,66,.1); color: var(--dark-teal); font-size: 14px; }
+.chat-typing-capsule b { overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.chat-typing-dots { display: inline-flex; gap: 3px; }
+.chat-typing-dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: chat-typing-dot 1.2s ease-in-out infinite; }
+.chat-typing-dots i:nth-child(2) { animation-delay: .15s; }
+.chat-typing-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes chat-typing-dot { 0%, 60%, 100% { opacity: .35; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .chat-typing-dots i { animation: none; opacity: .7; } }
+.chat-typing { display: inline-flex; align-items: center; gap: 7px; }
+.chat-typing.hidden { display: none; }
+:root[data-theme="dark"] .chat-typing-capsule { border-color: rgba(204,247,244,.25); background: rgba(204,247,244,.1); color: var(--ink); }

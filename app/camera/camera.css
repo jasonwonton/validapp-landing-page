@@ -14,6 +14,19 @@
 .live-camera-flash small { position: absolute; right: 7px; bottom: 6px; font: 800 10px/1 system-ui, sans-serif; }
 .live-camera-flash.lit { color: #ffd60a; }
 .live-camera-zoom { left: 50%; bottom: 14px; transform: translateX(-50%); padding: 0 12px; font: 700 14px/1 system-ui, sans-serif; }
+/* Zoom stops (CameraZoomStopsBar): one chip per camera, the selected one larger, yellow,
+   showing the live value; the selfie's ⤢ wide toggle (CameraWideFramingToggle). */
+.live-camera-zoom-stops { position: absolute; z-index: 4; left: 50%; bottom: 14px; display: flex; align-items: center; gap: 6px; padding: 4px; border-radius: 999px; background: rgba(0,0,0,.25); transform: translateX(-50%); }
+.live-camera-zoom-stops button { position: relative; isolation: isolate; display: grid; width: 44px; height: 44px; place-items: center; padding: 0; border: 0; background: transparent; color: #fff; font: 700 13px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.live-camera-zoom-stops button::before { content: ""; position: absolute; z-index: -1; width: 34px; height: 34px; border-radius: 50%; background: rgba(0,0,0,.45); transition: width .15s ease-out, height .15s ease-out; }
+.live-camera-zoom-stops button.selected { color: #ffd60a; font-size: 14px; }
+.live-camera-zoom-stops button.selected::before { width: 44px; height: 44px; background: rgba(0,0,0,.62); }
+.live-camera-zoom-stops button:disabled { opacity: .45; }
+.live-camera-wide { position: absolute; z-index: 4; left: 50%; bottom: 14px; display: grid; width: 44px; height: 44px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; transform: translateX(-50%); }
+.live-camera-wide.on { color: #ffd60a; }
+.live-camera-wide .ui-icon { width: 20px; height: 20px; }
+.live-camera-wide:disabled { opacity: .45; }
+@media (prefers-reduced-motion: reduce) { .live-camera-zoom-stops button::before { transition: none; } }
 .live-camera-timer { position: absolute; z-index: 4; top: 14px; left: 50%; transform: translateX(-50%); padding: 6px 12px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font: 600 14px/1.2 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .live-camera-shutter-wrap { position: relative; display: grid; place-items: center; }
 .live-camera-controls .camera-shutter { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -23,6 +36,10 @@
 .live-camera.is-record-locked .camera-shutter span { border-radius: 22%; transform: scale(.52); }
 .live-camera-lock { position: absolute; top: 50%; right: calc(100% + 30px); width: 44px; height: 44px; margin-top: -22px; display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,.7); color: #fff; pointer-events: none; }
 .live-camera-lock[hidden] { display: none; }
+/* The microphone-off mark on the shutter (CameraMicrophoneOffBadge): it stays after "Record without sound". */
+.live-camera-mic-off { position: absolute; right: -2px; bottom: -2px; z-index: 1; display: grid; width: 24px; height: 24px; place-items: center; border: 2px solid #fff; border-radius: 50%; background: rgba(0,0,0,.58); color: #fff; pointer-events: none; }
+.live-camera-mic-off[hidden] { display: none; }
+.live-camera-mic-off .ui-icon { width: 13px; height: 13px; }
 .live-camera-lock::before { content: ""; position: absolute; right: -14px; top: 50%; width: 7px; height: 7px; margin-top: -4px; border-left: 2px solid rgba(255,255,255,.8); border-bottom: 2px solid rgba(255,255,255,.8); transform: rotate(45deg); }
 .live-camera-controls .recording-hidden { visibility: hidden; }
 .live-camera-screen-flash { position: fixed; inset: 0; z-index: 2147483000; background: #fff; }
@@ -106,6 +123,8 @@
 .chat-sheet.is-capturing .live-camera .lens-carousel-slot { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 116px); z-index: 4; padding: 0; background: none; }
 .chat-sheet.is-capturing .live-camera-zoom { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 222px); z-index: 4; min-width: 44px; height: 36px; background: rgba(0,0,0,.55); }
 .chat-sheet.is-capturing .live-camera-stage:not(:has(.lens-carousel-slot:not([hidden]))) .live-camera-zoom { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 124px); }
+.chat-sheet.is-capturing .live-camera-zoom-stops, .chat-sheet.is-capturing .live-camera-wide { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 216px); z-index: 4; }
+.chat-sheet.is-capturing .live-camera-stage:not(:has(.lens-carousel-slot:not([hidden]))) :is(.live-camera-zoom-stops, .live-camera-wide) { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 118px); }
 .live-camera-flip.recording-hidden { visibility: hidden; }
 
 /* Send to (CaptureSendSheet, SendToRecipientList, MementoAudiencePicker). */
@@ -166,3 +185,20 @@
 :root[data-theme="dark"] .send-to-mark.selected { color: var(--peach); }
 :root[data-theme="dark"] .send-to-row.selected { border-color: var(--peach); background: color-mix(in srgb, var(--peach) 30%, rgb(var(--surface-rgb))); }
 @media (prefers-reduced-motion: reduce) { .send-to-sheet[open] { animation: none; } }
+
+/* "@" mentions in a caption (MediaCaptionMentionStrip, MediaCaptionMentionStyle). */
+.review-caption .caption-mention { color: var(--peach); text-decoration: underline; }
+.review-mention-strip { position: absolute; left: 0; right: 0; z-index: 6; display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 12px; overflow-x: auto; scrollbar-width: none; background: rgba(0,0,0,.62); color: #fff; }
+.review-mention-strip[hidden] { display: none; }
+.review-mention-strip::-webkit-scrollbar { display: none; }
+.review-mention-strip p { flex: 1; margin: 0; color: rgba(255,255,255,.85); font-size: 14px; text-align: center; }
+.review-mention-strip button { flex: 0 0 auto; display: flex; align-items: center; gap: 7px; max-width: 70%; height: 44px; padding: 2px 12px 2px 4px; border: 1px solid rgba(255,255,255,.35); border-radius: 999px; background: rgba(255,255,255,.16) content-box; background-clip: padding-box; color: #fff; font: inherit; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.review-mention-strip button i { flex: 0 0 30px; display: grid; width: 30px; height: 30px; overflow: hidden; place-items: center; border-radius: 50%; background: var(--mint); color: var(--peach); font-style: normal; }
+.review-mention-strip button img { width: 100%; height: 100%; object-fit: cover; }
+
+/* The microphone sheet (CameraMicrophonePromptCard): the one fix on top, "Record without sound" under it. */
+.ui-sheet.camera-mic-sheet .ui-sheet-actions { display: flex; flex-direction: column-reverse; gap: 8px; }
+.ui-sheet.camera-mic-sheet .ui-sheet-actions button { width: 100%; white-space: normal; }
+.ui-sheet.camera-mic-sheet .ui-sheet-cancel { border: 0; background: transparent; color: var(--muted); }
+.ui-sheet.camera-mic-sheet-single .ui-sheet-cancel { display: none; }
+.ui-sheet.camera-mic-sheet-single .ui-sheet-confirm { width: 100%; }
