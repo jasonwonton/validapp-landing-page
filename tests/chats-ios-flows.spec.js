@@ -12,6 +12,12 @@ async function openChats(page, query = "") {
     await expect(page.locator(".chat-list .chat-row").first()).toBeVisible();
 }
 
+// Invitations open from Chats → Requests (ChatRequestsView).
+async function openRequestFor(page, name) {
+    await page.locator("[data-open-requests]").click();
+    await page.locator('[data-chat-screen="requests"] article.friends-request').filter({ hasText: name }).locator(".friends-request-person").click();
+}
+
 async function recordDemoCalls(page, names) {
     await page.evaluate(async (names) => {
         const { DemoAPI } = await import("/app/demo-api.js");
@@ -26,16 +32,18 @@ async function recordDemoCalls(page, names) {
 test("inbox rows read like iOS: status line, CHAT badge, peach unread capsule, newest activity first", async ({ page }) => {
     await openChats(page);
     const rows = page.locator(".chat-list .chat-row");
-    // ChatInboxOrder: activity only; the invite and unread rows never jump.
-    await expect(rows.locator("strong").first()).toHaveText("Ava Patel");
-    expect(await rows.locator(".chat-row-title strong").allTextContents()).toEqual(["Ava Patel", "Weekend Crew", "Noah Williams", "Mateo Lee", "Art Club"]);
+    // ChatInboxOrder: activity only; invitations wait in Requests (ChatListView.visibleChats).
+    await expect(rows.locator("strong").first()).toHaveText("Weekend Crew");
+    expect(await rows.locator(".chat-row-title strong").allTextContents()).toEqual(["Weekend Crew", "Noah Williams", "Mateo Lee"]);
     const row = name => page.locator(".chat-list .chat-row").filter({ hasText: name });
-    await expect(row("Ava Patel")).toContainText(`Said hi ${WAVE} · Tap to wave back`);
     await expect(row("Weekend Crew").locator(".chat-status-visual")).toContainText("2 new");
     await expect(row("Weekend Crew").locator(".chat-status-visual")).toContainText("· 4m");
     await expect(row("Noah Williams").locator(".chat-status-visual")).toContainText("Opened");
     await expect(row("Mateo Lee").locator(".chat-status-visual")).toContainText("Delivered");
-    await expect(row("Art Club")).toContainText("Maya Chen invited you · 6 people");
+    // The invitations' lines live on their Requests rows.
+    await page.locator("[data-open-requests]").click();
+    await expect(page.locator('[data-chat-screen="requests"]')).toContainText("Maya Chen invited you · 6 people");
+    await page.locator('[data-chat-screen="requests"]').getByRole("button", { name: "Back to chats" }).click();
     // Glyph fills: filled for new and delivered, hollow once opened.
     await expect(row("Weekend Crew").locator(".inbox-glyph.text.filled")).toHaveCount(1);
     await expect(row("Noah Williams").locator(".inbox-glyph.text.hollow")).toHaveCount(1);
@@ -112,7 +120,7 @@ test("Say hi waves at a friend through a new 1:1, then offers Open; the x hides 
 test("a friend's wave opens Chat invite: Wave back accepts and waves", async ({ page }) => {
     await openChats(page);
     await recordDemoCalls(page, ["acceptChatInvitation", "sendChatMessage"]);
-    await page.locator('[data-list-key="chat-wave"] .chat-row-main').click();
+    await openRequestFor(page, "Ava");
     const screen = page.locator('[data-chat-screen="invite"]');
     await expect(screen.getByText("Chat invite")).toBeVisible();
     await expect(screen.getByRole("heading", { name: "Ava Patel said hi" })).toBeVisible();
@@ -127,7 +135,7 @@ test("a friend's wave opens Chat invite: Wave back accepts and waves", async ({ 
 
 test("a group invite shows who is in it and asks before joining strangers", async ({ page }) => {
     await openChats(page);
-    await page.getByRole("button", { name: /Art Club/ }).click();
+    await openRequestFor(page, "Art Club");
     const screen = page.locator('[data-chat-screen="invite"]');
     await expect(screen.getByRole("heading", { name: "Art Club" })).toBeVisible();
     await expect(screen).toContainText("Maya Chen invited you · 6 people");
@@ -135,7 +143,7 @@ test("a group invite shows who is in it and asks before joining strangers", asyn
     await expect(screen.getByRole("heading", { name: "Who's in this group" })).toBeVisible();
     await expect(screen).toContainText("Eli Brooks");
     const decline = screen.getByRole("button", { name: "Decline" });
-    const accept = screen.getByRole("button", { name: "Accept" });
+    const accept = screen.getByRole("button", { name: "Join" });
     expect((await decline.boundingBox()).x).toBeLessThan((await accept.boundingBox()).x);
     await accept.click();
     const safety = page.getByRole("dialog", { name: "Do you know everyone here?" });

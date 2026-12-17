@@ -112,7 +112,10 @@ test('play keeps moving when a vote fails and takes back only its aura', async (
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     await expect(page.locator('#auraCount')).toHaveText('1,280');
     await page.locator('#playCard [data-choice]').first().click();
-    await expect(page.locator('#toast')).toContainText("Your vote didn't go through");
+    // PlayView.VoteFailureBanner: a retryable failure offers "Try again".
+    const banner = page.locator('#voteFailureBanner');
+    await expect(banner).toContainText("Your vote didn't go through");
+    await expect(banner.getByRole('button', { name: 'Try again' })).toBeVisible();
     await expect(page.getByText('Who should plan the senior trip?')).toBeVisible();
     await expect(page.locator('#auraCount')).toHaveText('1,280');
     await expect(page.locator('#playCard .play-card:not(.play-card-leaving) [data-choice]').first()).toBeEnabled();
@@ -432,7 +435,9 @@ test('comments show a loading state, post optimistically with rollback, and repo
     await expect(comments.locator('.comment-pending')).toHaveCount(1);
     await page.evaluate(() => window.__releaseCreate());
     await expect(comments.locator('.comment-pending')).toHaveCount(0);
-    await expect(comments.locator('#commentsStatus')).toContainText('Comments are busy right now.');
+    await expect(page.locator('.ui-sheet-alert')).toContainText("Couldn't update comments");
+    await expect(page.locator('.ui-sheet-alert')).toContainText('Comments are busy right now.');
+    await page.locator('.ui-sheet-alert').getByRole('button', { name: 'OK' }).click();
     await expect(draft).toHaveValue('This one will fail.');
     await expect(page.locator('#feedDetailDialog [data-comment-count]')).toHaveText('5');
 

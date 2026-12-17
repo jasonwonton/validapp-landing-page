@@ -11,13 +11,17 @@ import {
 } from "./privacy-model.js";
 import { ensureSafetyStylesheet } from "./report.js";
 import { audienceSheetMarkup, privacyScreenMarkup } from "./privacy-view.js";
+import {
+    SCHOOL_DETAILS_COPY, SCHOOL_DETAILS_ROW_ICON, loadSchoolDetails, onSchoolDetailsChange, openSchoolDetailsSheet,
+    schoolDetailsState, schoolDetailsSubtitle,
+} from "../settings/school-details.js";
 
 const KINDS = ["add", "message", "posts", "comments"];
 
 /**
  * @param {{ api: object, userId: string, showsActivityStatus?: boolean, presence?: { invalidate(): void }, openBlocked: () => void }} options
  */
-export async function openPrivacy({ api, userId, showsActivityStatus = false, presence, openBlocked }) {
+export async function openPrivacy({ api, userId, showsActivityStatus = false, presence, openBlocked, openForYouBlocks = null }) {
     const existing = document.querySelector("dialog.privacy-screen");
     if (existing) return void existing.focus();
     await ensureSafetyStylesheet();
@@ -57,7 +61,10 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
         const scroll = dialog.querySelector(".privacy-screen-body")?.scrollTop || 0;
         dialog.innerHTML = privacyScreenMarkup({
             copy: PRIVACY_COPY, pollsCopy: POLL_PARTICIPATION_COPY, lockedText: LOCKED_BY_PARENT,
-            rows: rows(), polls: state.polls, activity: state.activity,
+            rows: rows(), polls: state.polls, activity: state.activity, forYouBlocks: typeof openForYouBlocks === "function",
+            // SchoolDetailsRow: only once the server has the setting.
+            school: schoolDetailsState(userId).settings
+                ? { title: SCHOOL_DETAILS_COPY.title, subtitle: schoolDetailsSubtitle(userId), icon: SCHOOL_DETAILS_ROW_ICON } : null,
         });
         const body = dialog.querySelector(".privacy-screen-body");
         if (body) body.scrollTop = scroll;
@@ -210,17 +217,23 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
         }
         if (target.closest("[data-activity-retry]")) return void loadActivity();
         if (target.closest("[data-privacy-blocked]")) return void openBlocked?.();
+        if (target.closest("[data-privacy-for-you-blocks]")) return void openForYouBlocks?.();
+        if (target.closest("[data-privacy-school]")) {
+            return void openSchoolDetailsSheet({ api, userId, returnFocus: () => dialog.querySelector("[data-privacy-school]")?.focus({ preventScroll: true }) });
+        }
     });
     dialog.addEventListener("close", () => {
         // Its sheets and confirmations go with it.
         document.querySelectorAll("dialog.privacy-audience-sheet, dialog.privacy-confirm").forEach((open) => open.close());
+        stopSchool();
         dialog.remove();
         if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
     }, { once: true });
 
+    const stopSchool = onSchoolDetailsChange(() => { if (current()) draw(); });
     draw();
     document.body.append(dialog);
     dialog.showModal();
     dialog.querySelector("#privacyScreenTitle")?.focus({ preventScroll: true });
-    await Promise.all([loadWhoCan(), loadPolls(), loadActivity()]);
+    await Promise.all([loadWhoCan(), loadPolls(), loadActivity(), loadSchoolDetails(api, userId)]);
 }

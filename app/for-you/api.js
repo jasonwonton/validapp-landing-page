@@ -1,0 +1,187 @@
+// For You's calls (for-you-web-contract.md §2, §4, §5), each with
+// `X-Client-Version: web-vNN`. They go through the app's ValidAPI.request
+// (cookie session, timeouts, friendly errors); on the localhost demo they go
+// to for-you/demo.js instead. Nothing here touches api.js.
+
+import { clientVersion } from "./contract.js";
+
+const enc = encodeURIComponent;
+
+export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, demo = null }) {
+    const headers = () => {
+        const version = clientVersion();
+        return version ? { "X-Client-Version": version } : {};
+    };
+
+    async function call(path, { method = "GET", body, keepalive = false } = {}) {
+        const options = { method, headers: headers() };
+        if (body !== undefined) options.body = JSON.stringify(body);
+        if (keepalive && !demo) return beacon(path, options);
+        // An answer that lands after the account changed is never used (it
+        // could carry the old account's posts and media key).
+        const owner = getUserId();
+        const answer = await (demo ? demo.request(path, { ...options, body }) : getAPI().request(path, options));
+        if (getUserId() !== owner) throw Object.assign(new Error("The account changed"), { status: 0, staleAccount: true });
+        return answer;
+    }
+
+    // The final checkpoint as the tab hides or closes: fetch keepalive keeps
+    // the version header; a beacon is the fallback (§4 allows it).
+    function beacon(path, options) {
+        const url = `${getAPI().baseURL}${path}`;
+        try {
+            return fetch(url, {
+                ...options, keepalive: true, credentials: "include",
+                headers: { ...options.headers, "Content-Type": "application/json", Accept: "application/json" },
+            }).catch(() => (navigator.sendBeacon?.(url, new Blob([options.body], { type: "application/json" })) ? null : Promise.reject(new Error("beacon failed"))));
+        } catch (_) {
+            return Promise.resolve(navigator.sendBeacon?.(url, new Blob([options.body], { type: "application/json" })));
+        }
+    }
+
+    const u = () => enc(getUserId());
+
+    return {
+        /** A call on this API's terms (comments-api.js). */
+        request: call,
+        userId: getUserId,
+        /** setup-api.js's calls: the same headers, session and demo; a FormData body goes as is. */
+        async raw(path, { method = "GET", body } = {}) {
+            const options = { method, headers: headers() };
+            if (body !== undefined) options.body = body instanceof FormData ? body : JSON.stringify(body);
+            const owner = getUserId();
+            const answer = await (demo ? demo.request(path, { ...options, body }) : getAPI().request(path, options));
+            if (getUserId() !== owner) throw Object.assign(new Error("The account changed"), { status: 0, staleAccount: true });
+            return answer;
+        },
+        page({ cursor = null, entry = null } = {}) {
+            const query = new URLSearchParams({ ring: "for_you" });
+            if (cursor) query.set("cursor", cursor);
+            if (entry) query.set("entry", entry);
+            return call(`/users/${u()}/for-you?${query}`);
+        },
+        refreshPosts(postIds) {
+            return call(`/users/${u()}/for-you-profile-posts/refresh`, { method: "POST", body: { post_ids: postIds } });
+        },
+        postEvents(body, { keepalive = false } = {}) {
+            return call(`/users/${u()}/post-events`, { method: "POST", body, keepalive });
+        },
+        like(post) { return call(`/users/${u()}/posts/${enc(post.id)}/like`, { method: "PUT" }); },
+        unlike(post) { return call(`/users/${u()}/posts/${enc(post.id)}/like`, { method: "DELETE" }); },
+        report(post, reason, details = "") {
+            const body = { reason };
+            const trimmed = String(details || "").trim().slice(0, 500);
+            if (trimmed) body.details = trimmed;
+            return call(`/users/${u()}/posts/${enc(post.id)}/reports`, { method: "POST", body });
+        },
+        comments(post, { cursor = null } = {}) {
+            const query = new URLSearchParams(cursor ? { cursor } : { offset: "0" });
+            return call(`/users/${u()}/posts/${enc(post.id)}/comments?${query}`);
+        },
+        replies(commentId, { cursor = null } = {}) {
+            const query = new URLSearchParams(cursor ? { cursor } : { offset: "0" });
+            return call(`/users/${u()}/post-comments/${enc(commentId)}/replies?${query}`);
+        },
+        profileSelection() { return call(`/users/${u()}/for-you-profile-selection`); },
+        /** `source` is the post it was opened from, or the comment (or neither: public). */
+        profile(identityId, { sourcePostId = null, sourceCommentId = null, prefetch = false } = {}) {
+            const base = sourceCommentId ? `from-comment/${enc(sourceCommentId)}` : sourcePostId ? `from-post/${enc(sourcePostId)}` : "public";
+            return call(`/users/${u()}/posting-identities/${enc(identityId)}/${base}?prefetch=${prefetch}`);
+        },
+        /** `tab` is "posts" or "reposts" (public reposts on). */
+        profilePosts(identityId, { sourcePostId = null, sourceCommentId = null, cursor = null, tab = "posts" } = {}) {
+            const base = sourceCommentId ? `from-comment/${enc(sourceCommentId)}` : sourcePostId ? `from-post/${enc(sourcePostId)}` : "public";
+            const query = new URLSearchParams({ tab });
+            if (cursor) query.set("cursor", cursor);
+            return call(`/users/${u()}/posting-identities/${enc(identityId)}/${base}/posts?${query}`);
+        },
+        /** The bell (PUT …/post-notifications) for the selected profile's follow. */
+        setPostBell(identityId, { followerIdentityId, on }) {
+            return call(`/users/${u()}/posting-identities/${enc(identityId)}/post-notifications`, { method: "PUT", body: { follower_identity_id: followerIdentityId, on } });
+        },
+        follow(identityId, { sourcePostId = null, followerIdentityId = null } = {}) {
+            const body = { follower_identity_id: followerIdentityId };
+            if (sourcePostId) body.source_post_id = sourcePostId;
+            const path = sourcePostId ? "follow" : "public/follow";
+            return call(`/users/${u()}/posting-identities/${enc(identityId)}/${path}`, { method: "PUT", body });
+        },
+        unfollow(identityId, { followerIdentityId = null } = {}) {
+            return call(`/users/${u()}/posting-identities/${enc(identityId)}/unfollow`, { method: "POST", body: { follower_identity_id: followerIdentityId } });
+        },
+        blockProfile(identityId, { sourcePostId = null, sourceCommentId = null } = {}) {
+            if (sourceCommentId) return call(`/users/${u()}/posting-identities/${enc(identityId)}/from-comment/${enc(sourceCommentId)}/block`, { method: "PUT" });
+            return sourcePostId
+                ? call(`/users/${u()}/posting-identities/${enc(identityId)}/block`, { method: "PUT", body: { source_post_id: sourcePostId } })
+                : call(`/users/${u()}/posting-identities/${enc(identityId)}/public/block`, { method: "PUT" });
+        },
+        /** Discover (discover.js): the page, search v2 and its taps, tags and sounds. */
+        discover() { return call(`/users/${u()}/discover`); },
+        search(q, { scope = "all", source = "typed", cursor = null } = {}) {
+            const params = new URLSearchParams({ q, scope, source });
+            if (cursor) params.set("cursor", cursor);
+            return call(`/users/${u()}/discover/search?${params}`);
+        },
+        searchTap(tap) { return call(`/users/${u()}/discover/search/tap`, { method: "POST", body: tap }); },
+        tag(tag) { return call(`/users/${u()}/hashtags/${enc(tag)}`); },
+        tagPosts(tag, { sort = "top", scope = "everywhere", cursor = null } = {}) {
+            const params = new URLSearchParams({ sort, scope });
+            if (cursor) params.set("cursor", cursor);
+            return call(`/users/${u()}/hashtags/${enc(tag)}/posts?${params}`);
+        },
+        sound(soundId) { return call(`/users/${u()}/sounds/${enc(soundId)}`); },
+        soundPosts(soundId, { cursor = null } = {}) { return call(`/users/${u()}/sounds/${enc(soundId)}/posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
+        saveSound(soundId, saved) { return call(`/users/${u()}/saved-sounds/${enc(soundId)}`, { method: saved ? "PUT" : "DELETE" }); },
+        /** Watch history (watch-history.js): the server's copy, newest first, and Clear. */
+        watchedPosts(cursor = null) { return call(`/users/${u()}/watched-posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
+        clearWatchedPosts() { return call(`/users/${u()}/watched-posts`, { method: "DELETE" }); },
+        /** One post on its own (a link, a notification): GET /users/{u}/posts/{p}. */
+        post(postId) { return call(`/users/${u()}/posts/${enc(postId)}`); },
+        /** Settings (settings.js): the For You feed switch and Refresh your For You. */
+        feedSettings() { return call(`/users/${u()}/for-you-feed`); },
+        setFeedSettings(enabled) { return call(`/users/${u()}/for-you-feed`, { method: "PUT", body: { enabled } }); },
+        refresh(requestId) { return call(`/users/${u()}/for-you-refresh`, { method: "POST", body: { request_id: requestId } }); },
+        /** The share sheet (share.js): the account's chats, a send, and the finished shares. */
+        async chats(offset = 0) {
+            const owner = getUserId();
+            const answer = await getAPI().getChats(owner, 50, offset);
+            if (getUserId() !== owner) throw Object.assign(new Error("The account changed"), { status: 0, staleAccount: true });
+            return Array.isArray(answer?.items) ? answer.items : Array.isArray(answer) ? answer : [];
+        },
+        /**
+         * A chat's photo as the Chats list draws it (chat/index.js, safeMediaURL):
+         * a group's own photo, else the other person's, through the app's asset path.
+         */
+        chatPhoto(chat) {
+            const group = chat?.name != null || Number(chat?.accepted_count || 0) + Number(chat?.pending_count || 0) >= 3;
+            const raw = group ? chat?.chat_photo_url : chat?.pair_profile_picture_url || chat?.member_previews?.[0]?.profile_picture_url;
+            if (!raw) return "";
+            try {
+                const url = new URL(getAPI().assetURL(raw), location.href);
+                return ["http:", "https:", "blob:"].includes(url.protocol) ? url.href : "";
+            } catch (_) { return ""; }
+        },
+        /** Who is signed in now: a long task (a send round) notes it when it starts. */
+        account() { return getUserId(); },
+        /** One chat send for `owner` (the account the round started for); refused once it has signed out. */
+        async sendToChat(chatId, body, requestId, owner = getUserId()) {
+            if (!owner || getUserId() !== owner) throw Object.assign(new Error("The account changed"), { status: 0, staleAccount: true });
+            return getAPI().sendChatMessage(owner, chatId, { body, client_request_id: requestId, reply_to_message_id: null });
+        },
+        reportShares(shares) { return call(`/users/${u()}/post-shares`, { method: "POST", body: { shares } }); },
+        /** The web has chats for this account (the share sheet's chats row). */
+        chatsEnabled() {
+            const config = getConfig() || {};
+            return config.enable_chats === true && config.enable_web_chats === true;
+        },
+        /** /config's link style: short (`for_you_short_post_links_enabled`) and descriptive (`web_links_descriptive`). */
+        linkStyle() {
+            const config = getConfig() || {};
+            return { compact: config.for_you_short_post_links_enabled === true, descriptive: config.web_links_descriptive === true };
+        },
+        /** A main account's post: the app's person block (`/users/{u}/blocks/{id}`). */
+        blockAccount(userId) {
+            // The app's own block (ValidAPI or the demo's), which tells the rest of the app.
+            return getAPI().blockUser(getUserId(), userId);
+        },
+    };
+}

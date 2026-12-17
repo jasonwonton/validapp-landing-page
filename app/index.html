@@ -10,7 +10,7 @@
     <meta name="application-name" content="Valid">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="referrer" content="no-referrer">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'self'; connect-src 'self' https://9472d27fa2e1a3762bd91728bb7d9437.r2.cloudflarestorage.com https://api.six7.lol https://api.validappcdn.com https://validappcdn.com https://six7.lol wss://livekit.six7.lol wss://livekit-staging-150-136-43-223.sslip.io wss://livekit-prod-150-136-43-223.sslip.io; font-src 'self'; form-action 'self'; frame-src https://challenges.cloudflare.com 'self'; img-src 'self' blob: data: https:; manifest-src 'self'; media-src 'self' blob: https:; object-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; worker-src 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'self'; connect-src 'self' https://stories.validappcdn.com https://9472d27fa2e1a3762bd91728bb7d9437.r2.cloudflarestorage.com https://api.six7.lol https://api.validappcdn.com https://validappcdn.com https://six7.lol wss://livekit.six7.lol wss://livekit-staging-150-136-43-223.sslip.io wss://livekit-prod-150-136-43-223.sslip.io; font-src 'self'; form-action 'self'; frame-src https://challenges.cloudflare.com 'self'; img-src 'self' blob: data: https:; manifest-src 'self'; media-src 'self' blob: https:; object-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; worker-src 'self'">
     <meta name="description" content="Answer polls, see your feed, and share your anonymous Valid link from any device.">
     <title>Valid</title>
     <script src="preferences.js"></script>
@@ -31,7 +31,7 @@
         </a>
         <button id="logoutButton" class="text-button hidden" type="button">Log out</button>
     </header>
-    <div id="networkBanner" class="network-banner hidden" role="status">You're offline. We'll reconnect automatically.</div>
+    <div id="networkBanner" class="network-banner hidden" role="status" aria-label="Connecting" title="Messages will update when the connection is back"><span class="network-banner-spinner" aria-hidden="true"></span><span aria-hidden="true">Connecting…</span></div>
 
     <div id="launchSplash" class="launch-splash" role="img" aria-label="Valid">
         <img src="../assets/valid_logo.png" alt="" width="964" height="372" decoding="async" fetchpriority="high">
@@ -191,6 +191,7 @@
                     <button id="testHaptics" class="secondary-button" type="button" hidden>Test vibration</button>
                     <p id="hapticsStatus" class="form-hint" role="status" hidden></p>
                 </section>
+                <section id="forYouSettings" class="device-preferences" aria-label="For You" hidden></section>
                 <section id="privacySettings" class="privacy-settings settings-card" aria-labelledby="privacyHeading">
                     <h3 id="privacyHeading"><svg class="settings-card-gear" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.3 1.8h3.4l.6 3a7.6 7.6 0 0 1 1.9 1.1l2.9-1 1.7 3-2.3 2a7.7 7.7 0 0 1 0 2.2l2.3 2-1.7 3-2.9-1a7.6 7.6 0 0 1-1.9 1.1l-.6 3h-3.4l-.6-3a7.6 7.6 0 0 1-1.9-1.1l-2.9 1-1.7-3 2.3-2a7.7 7.7 0 0 1 0-2.2l-2.3-2 1.7-3 2.9 1a7.6 7.6 0 0 1 1.9-1.1ZM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Z"/></svg>Settings</h3>
                     <button id="notificationButton" class="settings-row" type="button" aria-haspopup="dialog"><span class="settings-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 2.2a1.6 1.6 0 0 1 1.6 1.5 6.2 6.2 0 0 1 4.6 6v3.9l2 2.9a1 1 0 0 1-.8 1.6H4.6a1 1 0 0 1-.8-1.6l2-2.9V9.7a6.2 6.2 0 0 1 4.6-6A1.6 1.6 0 0 1 12 2.2ZM9.2 19.3h5.6a2.8 2.8 0 0 1-5.6 0Z"/></svg></span><span><strong>Notifications</strong><small id="notificationStatusText">All on</small></span><span aria-hidden="true">›</span></button>
@@ -328,6 +329,12 @@
                 <p id="friendsClassmatesStatus" class="friends-classmates-loading" role="status"></p>
                 <div id="friendsClassmatesList" class="friends-classmates-list"></div>
                 <button id="friendsClassmatesContinue" class="primary-button" type="button">Continue</button>
+            </section>
+            <section id="howToPlayPanel" class="how-to-play-panel hidden" aria-labelledby="howToPlayTitle">
+                <h2 id="howToPlayTitle">How to Play</h2>
+                <img class="how-to-play-mockup how-to-play-light" src="../assets/app/phone_mockup.webp" alt="" width="553" height="589" loading="lazy" decoding="async">
+                <img class="how-to-play-mockup how-to-play-dark" src="../assets/app/phone_mockup_dark.webp" alt="" width="553" height="590" loading="lazy" decoding="async">
+                <button id="howToPlayGetStarted" class="primary-button" type="button">Get Started!</button>
             </section>
             <section id="inviteFriendsPanel" class="friends-classmates-panel hidden" aria-labelledby="inviteFriendsTitle">
                 <h2 id="inviteFriendsTitle">Invite Friends</h2>
@@ -770,10 +777,16 @@
                 <h2 id="bioDialogTitle">Bio</h2>
                 <span aria-hidden="true"></span>
             </div>
-            <textarea id="profileBio" maxlength="160" placeholder="Say a little about yourself…" aria-labelledby="bioDialogTitle" aria-describedby="profileBioCount"></textarea>
-            <p id="profileBioCount" class="bio-sheet-count" aria-live="polite">0/160</p>
+            <textarea id="profileBio" maxlength="160" placeholder="Say a little about yourself…" aria-labelledby="bioDialogTitle" aria-describedby="profileBioSafety profileBioCount"></textarea>
+            <!-- BioSafetyHint.swift: the safety line beside the count, always shown. -->
+            <div class="bio-sheet-meta">
+                <p id="profileBioSafety" class="bio-sheet-safety" aria-hidden="true">For your safety, don't put your age, last name, school, phone number or where you live. No curse words, and leave out "single".</p>
+                <p id="profileBioCount" class="bio-sheet-count" aria-live="polite">0/160</p>
+            </div>
+            <!-- BioReviewNoticeView: the server's bio_review message. -->
+            <p id="bioReviewNotice" class="bio-sheet-review" role="status" hidden></p>
             <p id="bioEditStatus" class="status-message" role="status"></p>
-            <button class="primary-button" type="submit">Save Bio</button>
+            <button id="saveBioButton" class="primary-button" type="submit">Save Bio</button>
         </form>
     </dialog>
 

@@ -1,0 +1,729 @@
+import { expect, test } from "@playwright/test";
+import path from "node:path";
+import { modulePath } from "./fixtures/app-modules.js";
+
+// Posting to For You from the web (app/for-you/post*.js) on the localhost
+// demo: post-demo.js answers the routes; window.__validForYouPost.demo()
+// shows what was asked, uploaded and posted.
+
+test.use({ launchOptions: async ({ browserName }, use) => use(browserName === "chromium" ? { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } : {}) });
+
+const FIXTURES = path.resolve("tests/fixtures/for-you");
+const photos = (count) => Array.from({ length: count }, (_, index) => path.join(FIXTURES, `photo${(index % 6) + 1}.jpg`));
+
+async function openForYou(page, query = "") {
+    await page.goto(`/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1${query}`);
+    const dialog = page.locator("#signInDialog[open]");
+    await page.waitForTimeout(300);
+    await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
+    await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+}
+
+const demo = (page) => page.evaluate(() => window.__validForYouPost.demo());
+const plus = (page) => page.getByRole("button", { name: "Post to For You" });
+
+async function openCarousel(page, count = 3) {
+    await plus(page).click();
+    await expect(page.getByRole("dialog", { name: "Post to For You" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Upload photos or videos" })).toBeVisible();
+    await page.locator("[data-fy-rec-file]").setInputFiles(photos(count));
+    await expect(page.locator("[data-fy-car-tile]")).toHaveCount(count, { timeout: 15_000 });
+}
+
+async function toPostStep(page, count = 3) {
+    await openCarousel(page, count);
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.locator("[data-fy-step]")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Posting as, @skatebird/ })).toBeVisible();
+}
+
+async function writeCaption(page, text) {
+    await page.locator("[data-fy-step-caption]").click();
+    await page.locator("[data-fy-cap-text]").fill(text);
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+}
+
+test("+ opens the recorder with Upload alone: no camera is asked for until recording ships", async ({ page }) => {
+    await page.addInitScript(() => {
+        window.__cameraAsks = 0;
+        const original = navigator.mediaDevices?.getUserMedia?.bind(navigator.mediaDevices);
+        if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = (constraints) => { window.__cameraAsks += 1; return original(constraints); };
+    });
+    await openForYou(page);
+    await plus(page).click();
+    const screen = page.getByRole("dialog", { name: "Post to For You" });
+    await expect(screen.getByRole("button", { name: "Upload photos or videos" })).toBeVisible();
+    await expect(screen.getByRole("button", { name: "Flip" })).toHaveCount(0);
+    await expect(screen.getByRole("button", { name: /record/i })).toHaveCount(0);
+    await expect(screen.locator("video")).toHaveCount(0);
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.__cameraAsks)).toBe(0);
+    await screen.getByRole("button", { name: "Close" }).click();
+    await expect(screen).toBeHidden();
+});
+
+test("watch only: no + at all", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=watch");
+    const dialog = page.locator("#signInDialog[open]");
+    await page.waitForTimeout(300);
+    await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
+    await expect(page.locator(".fy-layer")).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(500);
+    await expect(plus(page)).toBeHidden();
+});
+
+test("a photo's EXIF never leaves the browser: the uploaded JPEG is redrawn without it", async ({ page }) => {
+    await openForYou(page);
+    await plus(page).click();
+    await page.locator("[data-fy-rec-file]").setInputFiles(path.join(FIXTURES, "post", "exif.jpg"));
+    await expect(page.locator("[data-fy-car-tile]")).toHaveCount(1, { timeout: 15_000 });
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await writeCaption(page, "x");
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 15_000 });
+    const { uploads } = await demo(page);
+    expect(uploads).toEqual([expect.objectContaining({ jpeg: true, exif: false, contentType: "image/jpeg" })]);
+});
+
+test("the carousel: order, cover, the tools and the photo count, as on the iPhone", async ({ page }) => {
+    await openForYou(page);
+    await openCarousel(page, 3);
+    const tiles = page.locator("[data-fy-car-tile]");
+    await expect(page.locator("[data-fy-car-count]")).toHaveText("3/15");
+    await expect(tiles.first()).toHaveAttribute("aria-label", "Photo 1, cover");
+    await expect(tiles.nth(0).getByText("Cover")).toBeVisible();
+    // The last photo added is selected; Cover moves it first.
+    const lastId = await tiles.nth(2).getAttribute("data-fy-car-tile");
+    await expect(tiles.nth(2)).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("button", { name: "Cover", exact: true }).click();
+    await expect(tiles.first()).toHaveAttribute("data-fy-car-tile", lastId);
+    await expect(page.getByRole("button", { name: "Cover", exact: true })).toBeDisabled();
+    // Alt + arrow: Move later.
+    await tiles.first().focus();
+    await page.keyboard.press("Alt+ArrowRight");
+    await expect(tiles.nth(1)).toHaveAttribute("data-fy-car-tile", lastId);
+    // Crop: Fit / Fill / All photos / Reset, the hint and Zoom.
+    await page.getByRole("button", { name: "Crop", exact: true }).click();
+    await expect(page.getByText("Drag the photo to move it, pinch to zoom")).toBeVisible();
+    await page.getByRole("button", { name: "Fill", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Fill", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "All photos" }).click();
+    await expect(page.locator("[data-fy-car-message]")).toHaveText(/Fill on all your photos|All your photos are on Fill/);
+    await page.getByRole("slider", { name: "Zoom" }).fill("2");
+    await expect(page.locator("[data-fy-car-zoom-value]")).toHaveText("2.0×");
+    await page.getByRole("button", { name: "Reset" }).click();
+    await expect(page.locator("[data-fy-car-zoom-value]")).toHaveText("1.0×");
+    // Filter: the review looks.
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await expect(page.locator("[data-fy-car-look]")).toHaveText(["Original", "Golden Hour", "Frost", "Pop", "Dreamy", "Retro", "Mono"]);
+    await page.getByRole("button", { name: "Mono" }).click();
+    await expect(page.getByRole("button", { name: "Mono" })).toHaveAttribute("aria-pressed", "true");
+    // Delete asks first.
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    const ask = page.getByRole("dialog", { name: "Delete this photo?" });
+    await expect(ask).toContainText("This removes the photo and its edits from your carousel.");
+    await ask.getByRole("button", { name: "Keep photo" }).click();
+    await expect(tiles).toHaveCount(3);
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await page.getByRole("dialog", { name: "Delete this photo?" }).getByRole("button", { name: "Delete photo" }).click();
+    await expect(tiles).toHaveCount(2);
+    await expect(page.locator("[data-fy-car-count]")).toHaveText("2/15");
+});
+
+test("more than 15 photos: the first 15, and the iPhone's line; an unreadable one is said", async ({ page }) => {
+    await openForYou(page);
+    await plus(page).click();
+    await page.locator("[data-fy-rec-file]").setInputFiles(photos(16));
+    await expect(page.locator("[data-fy-car-tile]")).toHaveCount(15, { timeout: 30_000 });
+    await expect(page.locator("[data-fy-car-message]")).toHaveText("Up to 15 photos: only your first 15 were added.");
+    await expect(page.locator(".fy-car-add-tile")).toHaveCount(0);
+    await page.getByRole("button", { name: "Close" }).click();
+    const sheet = page.getByRole("dialog", { name: "Save this carousel?" });
+    await sheet.getByRole("button", { name: "Discard" }).click();
+    await page.locator("[data-fy-rec-file]").setInputFiles({ name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("not a photo") });
+    await expect(page.locator("[data-fy-car-message]")).toHaveText("That photo couldn't be opened.", { timeout: 15_000 });
+    await expect(page.getByText("Choose photos")).toBeVisible();
+});
+
+test("× with photos asks Discard or Keep editing; Discard goes back to the camera", async ({ page }) => {
+    await openForYou(page);
+    await openCarousel(page, 1);
+    await page.getByRole("button", { name: "Close" }).click();
+    const sheet = page.getByRole("dialog", { name: "Save this carousel?" });
+    await sheet.getByRole("button", { name: "Keep editing" }).click();
+    await expect(page.locator("[data-fy-car-tile]")).toHaveCount(1);
+    await page.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("dialog", { name: "Save this carousel?" }).getByRole("button", { name: "Discard" }).click();
+    await expect(page.getByRole("button", { name: "Upload photos or videos" })).toBeVisible();
+});
+
+test("the post step: caption with tags and mentions, comments, Everyone asked once, then Post", async ({ page }) => {
+    await openForYou(page);
+    await toPostStep(page, 3);
+    await expect(page.locator("[data-fy-step-handle]")).toHaveText("@skatebird");
+    await expect(page.getByRole("button", { name: "Who can see this, Followers" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Post to followers" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Who can comment, Everyone" })).toHaveText("Comments: Everyone");
+    // Tag chips: trending (never #fyp); a tap adds it.
+    await expect(page.locator("[data-fy-step-chips-host] [data-fy-step-chip]")).toHaveText(["#skate", "#sunset"]);
+    // An empty caption is asked about once.
+    await page.getByRole("button", { name: "Post to followers" }).click();
+    await expect(page.getByText("Add a caption first?")).toBeVisible();
+    await expect(page.getByText("A caption and #tags help Valid show this to people into it, and put it on tag pages.")).toBeVisible();
+    await page.getByRole("button", { name: "Add caption" }).click();
+    // The editor: # suggestions and @ mentions where they're typed.
+    const field = page.locator("[data-fy-cap-text]");
+    await field.pressSequentially("Golden hour #skatep");
+    await page.getByRole("button", { name: /^#skatepark, / }).click();
+    await expect(field).toHaveValue("Golden hour #skatepark ");
+    await field.pressSequentially("with @mi");
+    await page.getByRole("button", { name: "Mention @mia_b" }).click();
+    await expect(field).toHaveValue("Golden hour #skatepark with @mia_b ");
+    await field.pressSequentially("#fyp");
+    await expect(page.getByText("#fyp doesn't do anything on Valid")).toBeVisible();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(page.locator("[data-fy-step-caption]")).toHaveAttribute("aria-label", "Caption, Golden hour #skatepark with @mia_b #fyp");
+    // Who can comment, full screen.
+    await page.getByRole("button", { name: "Who can comment, Everyone" }).click();
+    await expect(page.getByText("Who can comment on this post. Your profile's setting is in Edit profile.")).toBeVisible();
+    await page.getByRole("radio", { name: /^Off/ }).click();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Who can comment, Off" })).toBeVisible();
+    // Everyone: Privacy's confirmation the first time for this profile.
+    await page.getByRole("button", { name: "Who can see this, Followers" }).click();
+    const options = page.getByRole("dialog", { name: "Who can see this" });
+    await expect(options.getByRole("radio")).toHaveCount(3);
+    await expect(options.getByRole("radio", { name: /Followers Only your 42 followers/ })).toHaveAttribute("aria-checked", "true");
+    await options.getByRole("radio", { name: /^Everyone/ }).click();
+    const confirm = page.getByRole("dialog", { name: "Post to Everyone?" });
+    await expect(confirm).toContainText("Anyone on Valid can see your posts and stories");
+    await confirm.getByRole("button", { name: "Post to Everyone" }).click();
+    await expect(page.getByRole("button", { name: "Who can see this, Everyone" })).toBeVisible();
+    await page.getByRole("button", { name: "Post to everyone" }).click();
+    // The recorder closes; the pill shows the post going out, then where it went.
+    await expect(page.locator("[data-fy-step]")).toHaveCount(0);
+    await expect(page.locator(".fy-post-status")).toContainText(/Posting…|Posted to For You/);
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 15_000 });
+    const state = await demo(page);
+    expect(state.posts).toEqual([expect.objectContaining({ kind: "carousel", media: 3, caption: "Golden hour #skatepark with @mia_b #fyp", audience: "everyone", comments_from: "off" })]);
+    // JPEG only, from a canvas, one upload per photo, in order.
+    expect(state.uploads).toHaveLength(3);
+    expect(state.uploads.every((upload) => upload.jpeg && upload.type === "image/jpeg" && upload.contentType === "image/jpeg")).toBe(true);
+    const create = state.requests.find((request) => request.method === "POST" && request.path.endsWith("/posts"));
+    expect(create.body).toMatchObject({ kind: "carousel", text_overlays: [], audience: "everyone" });
+    expect(create.body.media_asset_ids).toHaveLength(3);
+    const reserves = state.requests.filter((request) => request.path.endsWith("/media-uploads"));
+    expect(reserves.every((request) => request.body.content_type === "image/jpeg" && request.body.client_request_id)).toBe(true);
+    // Recent tags come back first next time.
+    await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("valid:forYou.recentTags.")).length)).toBe(1);
+    // The pill goes after a moment.
+    await expect(page.locator(".fy-post-status")).toHaveCount(0, { timeout: 8000 });
+});
+
+test("Back from the post step keeps the photos and the caption", async ({ page }) => {
+    await openForYou(page);
+    await toPostStep(page, 2);
+    await writeCaption(page, "hello");
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(page.locator("[data-fy-car-tile]")).toHaveCount(2);
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.locator("[data-fy-step-caption]")).toHaveAttribute("aria-label", "Caption, hello");
+});
+
+test("the daily limit holds the post with the reset time; Discard behind ×", async ({ page }) => {
+    await openForYou(page, "&fypost=limit");
+    await toPostStep(page, 1);
+    await writeCaption(page, "x");
+    await page.getByRole("button", { name: "Post to followers" }).click();
+    const pill = page.locator(".fy-post-status");
+    await expect(pill).toContainText("You've hit today's post limit", { timeout: 15_000 });
+    await expect(pill).toContainText(/Your post is saved\. You can post again (tomorrow )?at /);
+    await expect(pill.getByRole("img", { name: "Waiting for the daily limit" })).toBeVisible();
+    await expect(pill.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+    await pill.getByRole("button", { name: "Discard or retry" }).click();
+    const sheet = page.getByRole("dialog", { name: "You've hit today's post limit" });
+    await sheet.getByRole("button", { name: "Discard" }).click();
+    await expect(pill).toHaveCount(0);
+    expect((await page.evaluate(() => window.__validForYouPost.debug())).jobs).toEqual([]);
+});
+
+test("a refusal the server keeps drops the post with the iPhone's note", async ({ page }) => {
+    await openForYou(page, "&fypost=refuse");
+    await toPostStep(page, 1);
+    await writeCaption(page, "x");
+    await page.getByRole("button", { name: "Post to followers" }).click();
+    await expect(page.locator(".fy-post-status")).toContainText("This profile can't post to that audience, so it wasn't posted.", { timeout: 15_000 });
+});
+
+test("a server that narrows the audience says where the post went", async ({ page }) => {
+    await openForYou(page, "&fypost=narrow");
+    await toPostStep(page, 1);
+    await writeCaption(page, "x");
+    await page.getByRole("button", { name: "Who can see this, Followers" }).click();
+    await page.getByRole("dialog", { name: "Who can see this" }).getByRole("radio", { name: /^Only me/ }).click();
+    await page.getByRole("button", { name: "Post to only me" }).click();
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to Followers", { timeout: 15_000 });
+});
+
+test("a 503 is retried while Posting… stays up; the post goes once", async ({ page }) => {
+    await openForYou(page, "&fypost=flaky&fypostfast=1");
+    await toPostStep(page, 1);
+    await writeCaption(page, "x");
+    await page.getByRole("button", { name: "Post to followers" }).click();
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 15_000 });
+    const state = await demo(page);
+    expect(state.posts).toHaveLength(1);
+    const creates = state.requests.filter((request) => request.method === "POST" && request.path.endsWith("/posts"));
+    expect(creates).toHaveLength(2);
+    expect(creates[0].body.post_id).toBe(creates[1].body.post_id);
+    // The photo went up once: the retry reused its finished upload.
+    expect(state.uploads).toHaveLength(1);
+});
+
+test("an upload that can't reach storage: Couldn't post with Retry; a reload resumes it and posts", async ({ page }) => {
+    await openForYou(page, "&fypost=putfail&fypostfast=1");
+    await toPostStep(page, 2);
+    await writeCaption(page, "kept");
+    await page.getByRole("button", { name: "Post to followers" }).click();
+    const pill = page.locator(".fy-post-status");
+    await expect(pill).toContainText("Couldn't post", { timeout: 20_000 });
+    await expect(pill.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+    // Kept in this browser: a reload (the network back) posts it.
+    await openForYou(page, "&fypostfast=1");
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 20_000 });
+    const state = await demo(page);
+    expect(state.posts).toEqual([expect.objectContaining({ caption: "kept", media: 2 })]);
+});
+
+test("no For You profile yet: + opens setup first, as the iPhone's gate; Not now opens nothing", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=noprofile");
+    const dialog = page.locator("#signInDialog[open]");
+    await page.waitForTimeout(300);
+    await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
+    await expect(plus(page)).toBeVisible({ timeout: 20_000 });
+    await plus(page).click();
+    const setup = page.locator("dialog[data-for-you-setup][open]");
+    await expect(setup).toBeVisible();
+    await setup.getByRole("button", { name: "Not now" }).click();
+    await expect(setup).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Post to For You" })).toHaveCount(0);
+});
+
+test("a private profile: Everyone asks to make it public first", async ({ page }) => {
+    await openForYou(page, "&fypost=private");
+    await toPostStep(page, 1);
+    await page.getByRole("button", { name: "Who can see this, Followers" }).click();
+    await page.getByRole("dialog", { name: "Who can see this" }).getByRole("radio", { name: /^Everyone/ }).click();
+    const ask = page.getByRole("dialog", { name: "Make @skatebird public?" });
+    await expect(ask).toContainText("Posting to Everyone makes @skatebird public and approves waiting follow requests. Anyone can see it, its posts and who follows it.");
+    await ask.getByRole("button", { name: "Make public" }).click();
+    await expect(page.getByRole("button", { name: "Who can see this, Everyone" })).toBeVisible();
+    const put = (await demo(page)).requests.find((request) => request.method === "PUT" && /posting-identities\/[^/]+$/.test(request.path));
+    expect(put.body).toEqual({ is_private: false });
+});
+
+test("nobody follows the profile: Followers says so and offers Everyone; a parent lock says why", async ({ page }) => {
+    await openForYou(page, "&fypost=nofollowers,lock");
+    await toPostStep(page, 1);
+    await page.getByRole("button", { name: "Who can see this, Followers" }).click();
+    const options = page.getByRole("dialog", { name: "Who can see this" });
+    await expect(options.getByRole("radio", { name: /Followers Only you for now/ })).toBeVisible();
+    await expect(options).toContainText("No one follows @skatebird yet, so no one will see this yet.");
+    await expect(options).toContainText("A parent setting keeps this to followers.");
+    await expect(options.getByRole("radio")).toHaveCount(2);
+});
+
+test("Posting as: another profile for this post only, with its own comment default", async ({ page }) => {
+    await openForYou(page, "&fypost=many");
+    await toPostStep(page, 1);
+    await page.getByRole("button", { name: /^Posting as, @skatebird/ }).click();
+    const picker = page.getByRole("dialog", { name: "Posting as" });
+    await expect(picker).toContainText("Choose which For You profile this post goes out as. Your polls and friends stay on your main profile.");
+    await picker.getByRole("button", { name: /@nightshots/ }).click();
+    await expect(page.locator("[data-fy-step-handle]")).toHaveText("@nightshots");
+    await expect(page.getByRole("button", { name: "Who can comment, Friends and followers" })).toBeVisible();
+    await writeCaption(page, "night");
+    await page.getByRole("button", { name: "Post to followers" }).click();
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 15_000 });
+    const state = await demo(page);
+    expect(state.posts[0].identity).toBe("d4000000-0000-4000-8000-000000000002");
+    // Picking a profile here never changes the account's selection.
+    expect(state.requests.some((request) => request.method === "PUT" && request.path.endsWith("/for-you-profile-selection"))).toBe(false);
+});
+
+test("sign-out discards the account's kept posts, on disk too", async ({ page }) => {
+    await openForYou(page, "&fypost=limit");
+    await toPostStep(page, 1);
+    await writeCaption(page, "x");
+    await page.getByRole("button", { name: "Post to followers" }).click();
+    await expect(page.locator(".fy-post-status")).toContainText("You've hit today's post limit", { timeout: 15_000 });
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("#profileSignOutButton").click();
+    const warning = page.getByRole("dialog", { name: "Don't Lose Your Account" });
+    if (await warning.count()) await warning.getByRole("button", { name: "Sign Out Anyway" }).click();
+    await expect(page.locator(".fy-post-status")).toHaveCount(0, { timeout: 10_000 });
+    // Sign-out ends on the sign-in page; the database is gone by then.
+    await page.waitForURL(/signin=1/, { timeout: 15_000 });
+    await page.waitForLoadState("load");
+    await expect.poll(() => page.evaluate(() => new Promise((resolve) => {
+        const open = indexedDB.open("valid-for-you-posts", 1);
+        // A database that sign-out deleted opens again empty, with no store.
+        open.onupgradeneeded = () => open.result.createObjectStore("jobs", { keyPath: "id" });
+        open.onsuccess = () => {
+            const request = open.result.transaction("jobs", "readonly").objectStore("jobs").count();
+            request.onsuccess = () => { open.result.close(); resolve(request.result); };
+        };
+        open.onerror = () => resolve(-1);
+    }))).toBe(0);
+});
+
+test("another account's waiting post on this browser is never shown or sent, and is removed", async ({ page }) => {
+    await openForYou(page);
+    await page.evaluate(() => new Promise((resolve) => {
+        const open = indexedDB.open("valid-for-you-posts", 1);
+        open.onupgradeneeded = () => open.result.createObjectStore("jobs", { keyPath: "id" });
+        open.onsuccess = () => {
+            const tx = open.result.transaction("jobs", "readwrite");
+            tx.objectStore("jobs").put({ id: "11111111-1111-4111-8111-111111111111", userId: "someone-else", identityId: "x", kind: "carousel", media: [], body: {}, state: "failed", createdAt: 1 });
+            tx.oncomplete = () => { open.result.close(); resolve(); };
+        };
+    }));
+    await openForYou(page);
+    await page.waitForTimeout(800);
+    await expect(page.locator(".fy-post-status")).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => new Promise((resolve) => {
+        const open = indexedDB.open("valid-for-you-posts", 1);
+        open.onsuccess = () => {
+            const request = open.result.transaction("jobs", "readonly").objectStore("jobs").count();
+            request.onsuccess = () => { open.result.close(); resolve(request.result); };
+        };
+    }))).toBe(0);
+    const state = await demo(page);
+    expect(state?.requests.some((request) => request.path.includes("/posts")) ?? false).toBe(false);
+});
+
+test("openPostFlow from another feature: an unknown entry opens the recorder, and it resolves when the screen closes", async ({ page }) => {
+    await openForYou(page);
+    await expect(plus(page)).toBeVisible();
+    const cancelled = page.evaluate(() => window.__validForYouPost.open({ kind: "something-new" }));
+    await expect(page.getByRole("button", { name: "Upload photos or videos" })).toBeVisible();
+    await page.getByRole("dialog", { name: "Post to For You" }).getByRole("button", { name: "Close" }).click();
+    expect(await cancelled).toEqual({ posted: false });
+    // The app's Back step for the closed screen lands first (as a person's next tap would).
+    await expect.poll(() => page.evaluate(() => location.hash.includes("forYouPostScreen"))).toBe(false);
+    await page.waitForTimeout(300);
+    const posted = page.evaluate(() => window.__validForYouPost.open(null));
+    await page.locator("[data-fy-rec-file]").setInputFiles(photos(1));
+    await expect(page.locator("[data-fy-car-tile]")).toHaveCount(1, { timeout: 15_000 });
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await writeCaption(page, "x");
+    await page.locator("[data-fy-step-post]").click();
+    expect(await posted).toEqual({ posted: true });
+    // Reply with video waits for the server's conversion.
+    expect(await page.evaluate(() => window.__validForYouPost.canReply())).toBe(false);
+});
+
+test("log out while Posting…: the post stops, the database is gone and stays gone; the next sign-in sees nothing of it", async ({ page }) => {
+    await openForYou(page, "&fypost=slowput");
+    await toPostStep(page, 2);
+    await writeCaption(page, "mine");
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator(".fy-post-status")).toContainText("Posting…");
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("#profileSignOutButton").click();
+    const warning = page.getByRole("dialog", { name: "Don't Lose Your Account" });
+    if (await warning.count()) await warning.getByRole("button", { name: "Sign Out Anyway" }).click();
+    await page.waitForURL(/signin=1/, { timeout: 15_000 });
+    await page.waitForLoadState("load");
+    // Long enough for the slow upload to have finished and tried to write itself back.
+    await page.waitForTimeout(5000);
+    expect(await page.evaluate(async () => (await indexedDB.databases()).some((database) => database.name === "valid-for-you-posts"))).toBe(false);
+    await openForYou(page);
+    await page.waitForTimeout(1000);
+    await expect(page.locator(".fy-post-status")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__validForYouPost.debug().jobs)).toEqual([]);
+});
+
+// ---- Slice 2: a video from the library, on the direct path ------------------------------
+const POST_FIXTURES = path.join(FIXTURES, "post");
+
+async function pickVideo(page, file, query = "") {
+    await openForYou(page, query);
+    await plus(page).click();
+    await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, file));
+}
+
+test("a plain MP4 from the library: the post step plays it, Cover picks the frame, Post sends the video and its poster", async ({ page }) => {
+    await pickVideo(page, "portrait.mp4");
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: "Cover", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Cover", exact: true }).click();
+    await expect(page.getByText("Drag to pick the frame for your profile grid, tag pages and shares.")).toBeVisible();
+    const strip = page.getByRole("slider", { name: "Cover frame" });
+    await strip.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(async () => Number(await strip.getAttribute("aria-valuenow"))).toBeGreaterThan(1);
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await writeCaption(page, "clip");
+    await page.getByRole("button", { name: "Post to followers" }).click();
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 20_000 });
+    const state = await demo(page);
+    const reserve = state.requests.find((request) => request.path.endsWith("/media-uploads"));
+    expect(reserve.body).toMatchObject({ content_type: "video/mp4", duration_ms: expect.any(Number) });
+    expect(reserve.body.duration_ms).toBeGreaterThan(2500);
+    expect(reserve.body.thumbnail_size_bytes).toBeGreaterThan(0);
+    expect(state.uploads.map((upload) => [upload.thumbnail, upload.contentType])).toEqual([[false, "video/mp4"], [true, "image/jpeg"]]);
+    expect(state.uploads[1].jpeg).toBe(true);
+    expect(state.posts).toEqual([expect.objectContaining({ kind: "video", media: 1, caption: "clip" })]);
+});
+
+test("with the server's conversion off, a fragmented MP4 or a WebM is refused before anything is sent", async ({ page }) => {
+    for (const file of ["fragmented.mp4", "clip.webm"]) {
+        await pickVideo(page, file);
+        await expect(page.locator("[data-fy-rec-message]")).toHaveText("This upload couldn't be processed. Choose the media again.", { timeout: 15_000 });
+        const state = await demo(page);
+        expect((state?.requests || []).some((request) => request.path.includes("/media-uploads"))).toBe(false);
+    }
+});
+
+test("a plain MP4 over the post length is refused with the iPhone's line", async ({ page }) => {
+    await pickVideo(page, "long.mp4");
+    await expect(page.locator("[data-fy-rec-message]")).toHaveText("This video is too long to post. Trim it and try again.", { timeout: 15_000 });
+});
+
+test("photos and a video picked together: the iPhone's question, and a video post", async ({ page }) => {
+    await openForYou(page);
+    await plus(page).click();
+    await page.locator("[data-fy-rec-file]").setInputFiles([...photos(2), path.join(POST_FIXTURES, "portrait.mp4")]);
+    const sheet = page.getByRole("dialog", { name: "Post photos or a video?" });
+    await expect(sheet).toContainText("A post is one or the other. The carousel uses only your photos; the video, only your videos.");
+    await sheet.getByRole("button", { name: "Post as a video" }).click();
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.locator("[data-fy-rec-file]").setInputFiles([...photos(2), path.join(POST_FIXTURES, "portrait.mp4")]);
+    await page.getByRole("dialog", { name: "Post photos or a video?" }).getByRole("button", { name: "Post as a photo carousel" }).click();
+    await expect(page.locator("[data-fy-car-tile]")).toHaveCount(2, { timeout: 15_000 });
+});
+
+test("a video's Everyone adds the iPhone's reshare line", async ({ page }) => {
+    await pickVideo(page, "portrait.mp4");
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Who can see this, Followers" }).click();
+    await page.getByRole("dialog", { name: "Who can see this" }).getByRole("radio", { name: /^Everyone/ }).click();
+    await expect(page.getByRole("dialog", { name: "Post to Everyone?" })).toContainText("People can save and reshare this video, even after you delete it.");
+});
+
+test("a post that can't be kept on the device (storage full) isn't started, with the iPhone's line", async ({ page }) => {
+    await openForYou(page);
+    await toPostStep(page, 1);
+    await writeCaption(page, "x");
+    await page.evaluate(() => {
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function () { throw new DOMException("full", "QuotaExceededError"); };
+        window.__restorePut = () => { IDBObjectStore.prototype.put = put; };
+    });
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator("[data-fy-step-message]")).toHaveText("Your post couldn't be saved on this phone. Free up some space and try again.");
+    await expect(page.locator(".fy-post-status")).toHaveCount(0);
+    expect((await page.evaluate(() => window.__validForYouPost.debug())).jobs).toEqual([]);
+});
+
+// ---- Slice 3: recording, and every other video through the server's conversion ----------
+
+async function openWithIngest(page, query = "&fypost=ingest", { long = false } = {}) {
+    await page.goto(`/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1${query}`);
+    await page.evaluate(async ({ demoModule, extra }) => {
+        const { DemoAPI } = await import(demoModule);
+        const getConfig = DemoAPI.prototype.getConfig;
+        DemoAPI.prototype.getConfig = async function (...args) { return Object.assign(await getConfig.apply(this, args), extra); };
+    }, { demoModule: modulePath("demo-api.js"), extra: { enable_web_media_ingest: true, ...(long ? { for_you_long_video_enabled: true } : {}) } });
+    const dialog = page.locator("#signInDialog[open]");
+    await page.waitForTimeout(300);
+    await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
+    await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+}
+
+test("recording: the primer, a take, Next; the recording goes through the server's conversion and posts", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "fake camera and microphone are Chromium's");
+    await openWithIngest(page);
+    await plus(page).click();
+    const screen = page.getByRole("dialog", { name: "Post to For You" });
+    await expect.poll(() => page.locator("[data-fy-rec-preview]").evaluate((video) => video.readyState >= 2)).toBe(true);
+    await expect(screen.getByRole("radio", { name: "60s" })).toHaveAttribute("aria-checked", "true");
+    await expect(screen.getByRole("radio", { name: "15s" })).toBeVisible();
+    await expect(screen.getByRole("radio", { name: "3m" })).toHaveCount(0);
+    const shutter = screen.getByRole("button", { name: "Record" });
+    await shutter.click();
+    const primer = page.getByRole("dialog", { name: "Sound for your videos" });
+    if (await primer.count()) await primer.getByRole("button", { name: "Continue" }).click();
+    await expect(screen.getByRole("button", { name: "Stop recording" })).toBeVisible({ timeout: 10_000 });
+    await page.waitForTimeout(1600);
+    await screen.getByRole("button", { name: "Stop recording" }).click();
+    await expect(screen.getByRole("button", { name: "Next" })).toBeVisible();
+    await expect(screen.getByRole("button", { name: "Upload photos or videos" })).toBeHidden();
+    await screen.getByRole("button", { name: "Next" }).click();
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    // The server makes the poster from the converted video: no Cover here.
+    await expect(page.locator("[data-fy-step-cover]")).toHaveCount(0);
+    await writeCaption(page, "rec");
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 20_000 });
+    const state = await demo(page);
+    const create = state.requests.find((request) => request.path.endsWith("/media-ingests") && request.method === "POST");
+    expect(create.body).toMatchObject({ purpose: "profile_post", identity_id: "d4000000-0000-4000-8000-000000000001", content_type: expect.stringMatching(/^video\/(webm|mp4)$/) });
+    expect(create.body.duration_ms).toBeGreaterThan(1000);
+    expect(state.ingests).toEqual([expect.objectContaining({ state: "ready" })]);
+    expect(state.posts).toEqual([expect.objectContaining({ kind: "video", caption: "rec" })]);
+});
+
+test("the microphone refused: the iPhone's sheet, Record without sound, and the shutter's badge", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "fake camera is Chromium's");
+    await page.addInitScript(() => {
+        const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getUserMedia = (constraints) => (constraints?.audio ? Promise.reject(Object.assign(new Error("denied"), { name: "NotAllowedError" })) : original(constraints));
+    });
+    await openWithIngest(page);
+    await plus(page).click();
+    const screen = page.getByRole("dialog", { name: "Post to For You" });
+    await expect.poll(() => page.locator("[data-fy-rec-preview]").evaluate((video) => video.readyState >= 2)).toBe(true);
+    await screen.getByRole("button", { name: "Record" }).click();
+    const primer = page.getByRole("dialog", { name: "Sound for your videos" });
+    if (await primer.count()) await primer.getByRole("button", { name: "Continue" }).click();
+    const off = page.getByRole("dialog", { name: "Your microphone is off" });
+    await expect(off).toContainText("Videos won't have sound.");
+    await off.getByRole("button", { name: "Record without sound" }).click();
+    await expect(screen.getByRole("button", { name: "Stop recording" })).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator("[data-fy-rec-mic-badge]")).toBeVisible();
+});
+
+const micHooks = () => {
+    window.__micPerm = "granted";
+    window.__audioAsks = 0;
+    const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+        const stream = await original(constraints);
+        if (constraints?.audio) { window.__audioAsks += 1; window.__micTrack = stream.getAudioTracks()[0]; }
+        return stream;
+    };
+    const query = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = async (descriptor) => (descriptor?.name === "microphone" ? { state: window.__micPerm } : query(descriptor));
+};
+
+async function oneTake(page) {
+    const screen = page.getByRole("dialog", { name: "Post to For You" });
+    await expect.poll(() => page.locator("[data-fy-rec-preview]").evaluate((video) => video.readyState >= 2)).toBe(true);
+    await screen.getByRole("button", { name: "Record" }).click();
+    await expect(screen.getByRole("button", { name: "Stop recording" })).toBeVisible({ timeout: 10_000 });
+    await page.waitForTimeout(1200);
+    return screen;
+}
+
+for (const [label, permissionAfter, title, button] of [
+    ["access still on", "granted", "Your microphone turned off", "Retry microphone"],
+    ["access turned off", "denied", "Your microphone turned off", "Record without sound"],
+]) {
+    test(`the microphone lost mid-take (${label}): the recording stops unsaved, with the camera's sheet`, async ({ page, browserName }) => {
+        test.skip(browserName !== "chromium", "fake camera and microphone are Chromium's");
+        await page.addInitScript(micHooks);
+        await openWithIngest(page);
+        await plus(page).click();
+        const screen = await oneTake(page);
+        await page.evaluate((state) => { window.__micPerm = state; window.__micTrack.dispatchEvent(new Event("ended")); }, permissionAfter);
+        const sheet = page.getByRole("dialog", { name: title });
+        await expect(sheet).toContainText("Recording stopped so the video wouldn't be missing sound. It wasn't saved.");
+        await expect(sheet.getByRole("button", { name: button })).toBeVisible();
+        if (permissionAfter === "denied") await expect(sheet.getByRole("button", { name: "Retry microphone" })).toHaveCount(0);
+        await page.keyboard.press("Escape");
+        // Nothing kept: no Next, Upload is back, nothing recording.
+        await expect(screen.getByRole("button", { name: "Next" })).toBeHidden();
+        await expect(screen.getByRole("button", { name: "Upload photos or videos" })).toBeVisible();
+        await expect(screen.getByRole("button", { name: "Record" })).toBeVisible();
+    });
+}
+
+test("hidden mid-recording: the microphone is let go, and the next take asks for it again without the primer", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "fake camera and microphone are Chromium's");
+    await page.addInitScript(micHooks);
+    await openWithIngest(page);
+    await plus(page).click();
+    const screen = await oneTake(page);
+    await screen.getByRole("button", { name: "Stop recording" }).click();
+    expect(await page.evaluate(() => window.__micTrack.readyState)).toBe("live");
+    await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+        document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(await page.evaluate(() => window.__micTrack.readyState)).toBe("ended");
+    await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+        document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect.poll(() => page.locator("[data-fy-rec-preview]").evaluate((video) => video.readyState >= 2)).toBe(true);
+    await screen.getByRole("button", { name: "Record" }).click();
+    await expect(screen.getByRole("button", { name: "Stop recording" })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("dialog", { name: "Sound for your videos" })).toHaveCount(0);
+    expect(await page.evaluate(() => window.__audioAsks)).toBe(2);
+    await page.waitForTimeout(800);
+    await screen.getByRole("button", { name: "Stop recording" }).click();
+    // Both takes are one recording.
+    await screen.getByRole("button", { name: "Next" }).click();
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+});
+
+test("a WebM from the library goes through the conversion when the server offers it", async ({ page }) => {
+    await openWithIngest(page);
+    await plus(page).click();
+    await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "clip.webm"));
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await writeCaption(page, "webm");
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 20_000 });
+    const state = await demo(page);
+    expect(state.uploads).toEqual([expect.objectContaining({ contentType: "video/webm" })]);
+    // The server's caps are kept for this account and the long-video state only.
+    const keys = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("valid:forYou.postIngestCaps.")));
+    expect(keys).toEqual([expect.stringMatching(/^valid:forYou\.postIngestCaps\.[^.]+\.short$/)]);
+});
+
+test("a conversion that fails drops the post with the iPhone's line", async ({ page }) => {
+    await openWithIngest(page, "&fypost=ingest,ingestfail");
+    await plus(page).click();
+    await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "fragmented.mp4"));
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await writeCaption(page, "x");
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator(".fy-post-status")).toContainText("This upload couldn't be processed. Choose the media again.", { timeout: 20_000 });
+});
+
+test("a server without the conversion: Couldn't post, then no shutter and the old refusal", async ({ page }) => {
+    await openWithIngest(page, "&fypost=ingestoff");
+    await plus(page).click();
+    await expect(page.getByRole("dialog", { name: "Post to For You" }).getByRole("button", { name: "Record" })).toBeVisible();
+    await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "clip.webm"));
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await writeCaption(page, "x");
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator(".fy-post-status")).toContainText("Couldn't post", { timeout: 20_000 });
+    await plus(page).click();
+    await expect(page.getByRole("dialog", { name: "Post to For You" }).getByRole("button", { name: "Record" })).toHaveCount(0);
+    await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "clip.webm"));
+    await expect(page.locator("[data-fy-rec-message]")).toHaveText("This upload couldn't be processed. Choose the media again.", { timeout: 15_000 });
+});
+
+test("Reply with video: a video-only recorder, and the post answers the comment", async ({ page }) => {
+    await openWithIngest(page);
+    expect(await page.evaluate(() => window.__validForYouPost.canReply())).toBe(true);
+    const closed = page.evaluate(() => window.__validForYouPost.open({ kind: "reply", target: "comment", post_id: "p-1", comment_id: "c-1", root_comment_id: null, body: "nice", username: "mia_b" }));
+    const screen = page.getByRole("dialog", { name: "Post to For You" });
+    await expect(screen.getByRole("button", { name: "Upload video" })).toBeVisible();
+    await expect(page.locator("[data-fy-rec-file]")).toHaveAttribute("accept", "video/*");
+    await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "portrait.mp4"));
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await writeCaption(page, "reply");
+    await page.locator("[data-fy-step-post]").click();
+    expect(await closed).toEqual({ posted: true });
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 20_000 });
+    const create = (await demo(page)).requests.find((request) => request.method === "POST" && request.path.endsWith("/posts"));
+    expect(create.body).toMatchObject({ kind: "video", reply_to_comment_id: "c-1" });
+});

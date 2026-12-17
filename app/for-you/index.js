@@ -1,0 +1,726 @@
+// For You on the web (validapp.lol/app): the Feed tab's "For You" page, as
+// on the iPhone (six7 ios Views/Feed/ForYou/FeedModeSwitch.swift,
+// ForYouScreen.swift, ForYouPostPage.swift), and the For You profiles opened
+// from it. app.js loads this on demand, only while the server's switch is on
+// (contract.js); with it off nothing here runs and the Feed tab is as before.
+
+import { BLOCK_CHANGE_EVENT } from "../api.js";
+import { alertSheet, confirmSheet } from "../ui-dialogs.js";
+import { showToast } from "../toast.js";
+import { setRuntimeStyles } from "../runtime-style.js";
+import { createForYouAPI } from "./api.js";
+import { createMediaKeys, forYouEnabled, isOffAnswer, isWebOff, needsMediaKey, pickVideo } from "./contract.js";
+import { ProfileDwell, Visits } from "./measure.js";
+import { COPY, FeedList, isAltOwner, isVideoPost, ownerLine, watchOnlyLine } from "./model.js";
+import { createOutbox } from "./outbox.js";
+import { createPostPlayer } from "./controller.js";
+import { connectProfileGate, profileRequired, requireForYouProfile, resetProfileGate } from "./profile-gate.js";
+import { reportSheet, reportThanksSheet } from "./sheets.js";
+import { listenForSupportPrompts } from "./support.js";
+import { createForYouSettings } from "./settings.js";
+import { ICONS, headerRowMarkup, stateMarkup } from "./view.js";
+
+const MODE_KEY = "valid:forYou.mode";
+// Watch history reads GET /watched-posts, which serves a browser only after the backend's PR E.
+const WATCH_HISTORY_READY = false;
+// Discover, tag and sound pages read routes that serve a browser only after PR E:
+// off until DISCOVER_READY flips (a local host can try them with ?foryoudiscover=…).
+const DISCOVER_READY = false;
+const LOCAL_HOST = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+const discoverOn = () => DISCOVER_READY || (LOCAL_HOST && /[?&]foryoudiscover=/.test(location.search));
+const NEAR_END = 4;
+
+function ensureStylesheet() {
+    const existing = document.querySelector("link[data-for-you-styles]");
+    if (existing) return existing.sheet ? Promise.resolve() : new Promise((resolve) => existing.addEventListener("load", resolve, { once: true }));
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = new URL("./styles.css", import.meta.url).href;
+    link.dataset.forYouStyles = "";
+    const loaded = new Promise((resolve) => {
+        link.addEventListener("load", resolve, { once: true });
+        link.addEventListener("error", resolve, { once: true });
+    });
+    document.head.append(link);
+    return loaded;
+}
+
+/**
+ * @param {object} context
+ * @param {() => object} context.getAPI ValidAPI or DemoAPI
+ * @param {() => string|null} context.getUserId
+ * @param {() => object|null} context.getConfig the signed-in /config
+ * @param {HTMLElement} context.switchHost where the For You / Feed switch goes (the Feed tab)
+ * @param {() => boolean} context.feedTabActive
+ * @param {(screen: HTMLElement) => void} context.openScreen app.js openDetailScreen
+ * @param {(screen: HTMLElement) => void} context.closeScreen app.js closeDetailScreen
+ * @param {(userId: string) => void} [context.onAccountBlocked]
+ */
+export async function createForYou(context) {
+    await ensureStylesheet();
+    const { getAPI, getUserId, getConfig, switchHost } = context;
+    const demo = typeof getAPI()?.demoLogin === "function"
+        ? await import("./demo.js").then(({ createDemoBackend }) => createDemoBackend({ getUserId }))
+        : null;
+    const api = createForYouAPI({ getAPI, getUserId, getConfig, demo });
+    listenForSupportPrompts();
+    // Settings' For You feed switch and Refresh your For You (settings.js).
+    const settings = createForYouSettings({
+        host: document.getElementById("forYouSettings"), api, getUserId,
+        onFeedChanged: (on) => { if (on) { off = false; renderSwitch(); sync(); } else turnOff(); },
+        onRefreshed: () => { list = new FeedList(); if (shown) void loadFirst("feed"); },
+        // Waits on the server's watched-posts route serving a browser (PR E):
+        // off until WATCH_HISTORY_READY flips (a local host can try it with ?foryouwatch=1).
+        openWatchHistory: WATCH_HISTORY_READY || (LOCAL_HOST && /[?&]foryouwatch=1/.test(location.search)) ? () => void openWatchHistory() : null,
+    });
+    const mediaKeys = createMediaKeys();
+    const now = () => performance.now();
+
+    let mode = readMode();
+    let off = false;
+    let settingsFor = null;
+    let postRoute = null;
+    let discover = null;
+    let watchHistory = null;
+    let shown = false;
+    let list = new FeedList();
+    let loading = null;
+    let loadFailed = false;
+    let failures = 0;
+    let retryAt = 0;
+    let selection;
+    let outbox = null;
+    let visits = new Visits();
+    let profiles = null;
+
+    // One sound state for every player. As on the iPhone, posts play with
+    // sound; only when the browser refuses it (no tap on the page yet) do they
+    // play muted, with the iPhone's "Sound couldn't play. Tap to retry".
+    const sound = {
+        on: true,
+        set(on) {
+            this.on = on;
+            document.body.classList.toggle("fy-sound-off", !on);
+            for (const player of players()) player.pager.setMuted(!on);
+        },
+    };
+
+    // ---- DOM -------------------------------------------------------------------
+    const switchElement = document.createElement("div");
+    switchElement.className = "fy-switch-host";
+    const layer = document.createElement("section");
+    layer.className = "fy-layer";
+    layer.hidden = true;
+    layer.setAttribute("aria-label", COPY.forYou);
+    layer.innerHTML = `<header class="fy-header">${headerRowMarkup("for-you")}</header>
+        <div class="fy-pager" data-fy-pager role="feed" aria-label="${COPY.forYou}" aria-busy="false" tabindex="-1"></div>
+        <div class="fy-state-host" data-fy-state></div>`;
+    document.body.append(layer);
+    const pagerRoot = layer.querySelector("[data-fy-pager]");
+    const stateHost = layer.querySelector("[data-fy-state]");
+    stateHost.addEventListener("click", (event) => {
+        if (event.target.closest("[data-fy-action=reload]")) void loadFirst("feed");
+    });
+    // Posting (post.js): the header's + "Post to For You", its queue and pill.
+    const posting = import("./post.js").then((module) => module.connectPosting({ layer, context, ensureSelection: () => ensureSelection() }));
+
+    const hooks = {
+        // Posting (post.js), for the comments' Reply with video.
+        loadPostFlow: () => import("./post.js"),
+        removePost,
+        blockOwner,
+        follow,
+        report,
+        turnOff,
+        openProfile: (post) => openProfile(post, feed),
+        openProfileById: (options) => openProfileById(options),
+        // While Discover is off, tags and sounds draw as plain text and these resolve at once.
+        discoverOn: discoverOn(),
+        openTag: (tag) => openTag(tag),
+        openSound: (soundId) => openSound(soundId),
+        // A comment's author (comments.js): their profile, reached through the comment.
+        openCommenter: (owner, commentId) => ensureProfiles().then((screens) => screens.open({ owner, sourceCommentId: commentId })),
+        config: () => getConfig(),
+        /**
+         * A push's comment (`open=for_you_post&post_id&comment_id&root_comment_id`): once
+         * `openPost` shows the post, its comments open on that comment, its thread open.
+         */
+        openCommentsFor: (post, { commentId = null, rootCommentId = null } = {}) => {
+            const player = players().find((item) => item.posts.some((shown) => String(shown.id) === String(post?.id))) || feed;
+            return player.openComments(post, { commentId, rootCommentId });
+        },
+        nearEnd: (index, total) => { if (index >= total - NEAR_END) void loadMore(); },
+        retryEnd: (action) => {
+            if (action === "reload") return void loadFirst("feed");
+            void loadMore({ retry: true });
+        },
+    };
+    const feed = createPostPlayer({
+        root: pagerRoot, api, mediaKeys, outbox: () => outbox, selection: () => selection, visits, hooks, sound,
+    });
+    const players = () => [feed, ...(profiles?.players() || []), ...(postRoute?.players() || [])];
+
+    // ---- mode and visibility --------------------------------------------------
+    function readMode() {
+        try { return sessionStorage.getItem(MODE_KEY) === "feed" ? "feed" : "for-you"; } catch (_) { return "for-you"; }
+    }
+
+    function enabled() {
+        return !off && Boolean(getUserId()) && forYouEnabled(getConfig());
+    }
+
+    function renderSwitch() {
+        const on = enabled();
+        if (on && switchElement.parentElement !== switchHost) switchHost.prepend(switchElement);
+        if (!on) switchElement.remove();
+        switchElement.innerHTML = on ? headerRowMarkup("feed", { slots: false }) : "";
+        document.body.classList.toggle("fy-enabled", on);
+    }
+
+    /** Call when the Feed tab shows or hides, config changes, or the app returns. */
+    function sync() {
+        // Once /config itself says off, a later "on" is the server's word again.
+        if (off && !forYouEnabled(getConfig())) off = false;
+        if (getUserId() && settingsFor !== getUserId() && forYouEnabled(getConfig())) { settingsFor = getUserId(); void settings.load(); }
+        renderSwitch();
+        const want = enabled() && mode === "for-you" && context.feedTabActive();
+        if (want && !shown) show();
+        else if (!want && shown) hide();
+    }
+
+    function setMode(next) {
+        if (mode === next) return;
+        mode = next;
+        try { sessionStorage.setItem(MODE_KEY, mode); } catch (_) { /* memory only */ }
+        sync();
+    }
+
+    // The layer ends where the tab bar starts, whatever its height.
+    const nav = document.getElementById("bottomNav");
+    const fitToNav = () => setRuntimeStyles(layer, { "--fy-nav": `${Math.round(nav?.getBoundingClientRect().height || 64)}px` });
+    if (nav && "ResizeObserver" in window) new ResizeObserver(fitToNav).observe(nav);
+
+    function show() {
+        shown = true;
+        layer.hidden = false;
+        fitToNav();
+        document.body.classList.add("fy-showing");
+        outbox ||= outboxFor(getUserId());
+        void posting.then((post) => post.shown()).catch(() => null);
+        if (document.hidden) return;
+        const fresh = visits.playing(now(), "feed");
+        if (!list.loadedOnce || (fresh && !list.posts.length && !loading)) void loadFirst("feed");
+        else feed.show();
+        pagerRoot.focus({ preventScroll: true });
+    }
+
+    function hide() {
+        feed.hide();
+        visits.stopped(now());
+        shown = false;
+        layer.hidden = true;
+        document.body.classList.remove("fy-showing");
+    }
+
+    function onVisibility() {
+        if (document.hidden) {
+            for (const player of players()) if (player.isShown()) { player.hide({ leftApp: true }); player.wasShown = true; }
+            visits.stopped(now());
+            profiles?.pause();
+            flushOutbox();
+            return;
+        }
+        const resumed = players().filter((player) => player.wasShown);
+        for (const player of resumed) { player.wasShown = false; }
+        if (shown && !profiles?.isOpen()) {
+            visits.playing(now(), "other");
+            if (list.loadedOnce) feed.show();
+            else void loadFirst("other");
+        }
+        profiles?.resume();
+        sync();
+    }
+
+    function onPageHide() {
+        for (const player of players()) if (player.isShown()) player.hide({ leftApp: true });
+        flushOutbox();
+    }
+
+    // Another screen of the app over For You (a detail screen, the recap):
+    // the video pauses and nothing is counted until it closes.
+    new MutationObserver(() => {
+        if (!shown || document.hidden || profiles?.isOpen()) return;
+        const covered = document.body.classList.contains("detail-screen-open");
+        if (covered && feed.isShown()) feed.hide();
+        else if (!covered && !feed.isShown() && list.loadedOnce) feed.show();
+    }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+
+    // A person blocked anywhere in the app (a chat, a profile, the Feed, a
+    // report): their posts leave For You at once (api.js announces each block).
+    addEventListener(BLOCK_CHANGE_EVENT, (event) => {
+        const { viewerId, personId, blocked } = event.detail || {};
+        if (blocked && personId && viewerId && viewerId === String(getUserId())) blockOwner(personId, { alt: false });
+    });
+    document.addEventListener("visibilitychange", onVisibility);
+    addEventListener("pagehide", onPageHide);
+    document.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-fy-mode]");
+        if (button) setMode(button.dataset.fyMode);
+    });
+
+    // ---- the signed-in account -----------------------------------------------------
+    // Everything a load or a queue does is for the account it started with: a
+    // result that lands after a sign-out (or a sign-in as someone else) is
+    // dropped, and an outbox only ever sends to its own account's route.
+    const sameAccount = (owner) => Boolean(owner) && getUserId() === owner;
+    function outboxFor(owner) {
+        const refuse = () => Promise.reject(Object.assign(new Error("signed out"), { status: 0 }));
+        const box = createOutbox({
+            send: (body) => (sameAccount(owner) ? api.postEvents(body) : refuse()),
+            storageKey: `valid:forYou.outbox.${String(owner).toLowerCase()}`,
+        });
+        box.owner = owner;
+        return box;
+    }
+    const flushOutbox = () => {
+        const box = outbox;
+        if (!box) return;
+        // Its account has left (a log out on its way): drop it, never store it again.
+        if (!sameAccount(box.owner)) return void box.clear();
+        box.flushOnHide((body) => api.postEvents(body, { keepalive: true }));
+    };
+
+    // ---- loading -----------------------------------------------------------------
+    // The For You profile gate (profile-gate.js): setup before a like, a
+    // follow or a comment when the viewer has no For You profile.
+    let setupAPI = null;
+    connectProfileGate({
+        ensureSelection: () => ensureSelection(),
+        setSelection: (next) => { selection = next; },
+        setupAPI: async () => (setupAPI ||= await import("./setup-api.js").then(({ createSetupAPI }) => createSetupAPI({ forYouAPI: api, getAPI, getUserId }))),
+        // The main profile (username, bio, photo), as the iPhone's userProfile.
+        getUser: async () => {
+            const account = getAPI();
+            try { return { ...account?.user, ...(await account.getProfile(getUserId())) }; } catch (_) { return account?.user || null; }
+        },
+        getAPI,
+        getConfig,
+        screens: {
+            openProfile: async (owner) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null }),
+            openScreen: context.openScreen, closeScreen: context.closeScreen, mediaKeys,
+        },
+    });
+    // Your For You profile in the header (the profile slot before Search).
+    void import("./profile-switcher.js").then(({ mountHeaderProfile }) => mountHeaderProfile(layer)).catch(() => null);
+    async function ensureSelection() {
+        if (selection !== undefined) return selection;
+        const owner = getUserId();
+        let read = null;
+        try { read = await api.profileSelection(); } catch (_) { read = null; }
+        if (sameAccount(owner)) selection = read;
+        return selection;
+    }
+
+    async function waitForWorker() {
+        if (mediaKeys.controlled() || !navigator.serviceWorker) return mediaKeys.controlled();
+        await Promise.race([
+            new Promise((resolve) => navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true })),
+            new Promise((resolve) => setTimeout(resolve, 3000)),
+        ]);
+        return mediaKeys.controlled();
+    }
+
+    /** Posts this browser can show: profile media needs a controlling worker (§3). */
+    async function playable(page) {
+        if ((page?.posts || []).some(needsMediaKey) && !mediaKeys.controlled()) await waitForWorker();
+        const controlled = mediaKeys.controlled();
+        return (post) => Boolean(post?.media?.length)
+            && (!isVideoPost(post) || Boolean(pickVideo(post.media[0])))
+            && (!needsMediaKey(post) || (controlled && mediaKeys.hand(post)));
+    }
+
+    function turnOff() {
+        off = true;
+        mode = "feed";
+        if (shown) hide();
+        profiles?.closeAll();
+        renderSwitch();
+        context.onOff?.();
+    }
+
+    async function loadFirst(entry) {
+        list = new FeedList();
+        feed.reset();
+        loadFailed = false;
+        stateHost.innerHTML = stateMarkup("loading");
+        pagerRoot.setAttribute("aria-busy", "true");
+        const generation = (loading = Symbol("first"));
+        const owner = getUserId();
+        const current = () => loading === generation && sameAccount(owner);
+        failures = 0;
+        retryAt = 0;
+        try {
+            await outbox?.settle(300);
+            const [page] = await Promise.all([api.page({ entry }), ensureSelection()]);
+            if (!current()) return;
+            if (page?.for_you_off) return turnOff();
+            const keep = await playable(page);
+            if (!current()) return;
+            list.append(page, { playable: keep });
+            loading = null;
+            render();
+            if (shown && !document.hidden) feed.show();
+            if (!list.posts.length && list.hasMore) void loadMore();
+            else if (list.posts.length && !list.posts.some((post) => !needsMediaKey(post)) && !mediaKeys.controlled()) turnOff();
+        } catch (error) {
+            if (!current()) return;
+            if (isOffAnswer(error)) return turnOff();
+            loadFailed = true;
+            stateHost.innerHTML = stateMarkup("failed");
+        } finally {
+            if (loading === generation) loading = null;
+            pagerRoot.setAttribute("aria-busy", "false");
+        }
+    }
+
+    /**
+     * The next page. After a failure nothing is asked again until the viewer
+     * taps Try again (`retry`) or the back-off ends: the server's Retry-After,
+     * else 2 s doubling to 2 minutes. Reaching the end again does not retry.
+     */
+    async function loadMore({ retry = false } = {}) {
+        if (loading || !list.hasMore) return;
+        if (loadFailed && !retry && Date.now() < retryAt) return;
+        const generation = (loading = Symbol("more"));
+        const owner = getUserId();
+        const current = () => loading === generation && sameAccount(owner);
+        loadFailed = false;
+        feed.renderEnd({ hasMore: true, loading: true });
+        try {
+            await outbox?.settle(300);
+            const page = await api.page({ cursor: list.cursor });
+            if (!current()) return;
+            if (page?.for_you_off) return turnOff();
+            const keep = await playable(page);
+            if (!current()) return;
+            list.append(page, { playable: keep });
+            failures = 0;
+            retryAt = 0;
+        } catch (error) {
+            if (!current()) return;
+            if (isOffAnswer(error)) return turnOff();
+            if (error?.status === 400) list.cursor = null;
+            loadFailed = true;
+            failures += 1;
+            const waitMs = Number(error?.retryAfterSeconds) > 0 ? Math.min(3600, Number(error.retryAfterSeconds)) * 1000 : Math.min(120_000, 2000 * 2 ** (failures - 1));
+            retryAt = Date.now() + waitMs;
+        } finally {
+            if (loading === generation) loading = null;
+        }
+        render();
+    }
+
+    function render() {
+        if (!list.posts.length) {
+            feed.setPosts([], { end: null });
+            const state = loading ? "loading" : loadFailed ? "failed" : list.hasMore ? "pending" : "empty";
+            stateHost.innerHTML = stateMarkup(state, { watchOnly: Boolean(watchOnlyLine(selection)) });
+            return;
+        }
+        stateHost.innerHTML = "";
+        feed.setPosts(list.posts, { end: { failed: loadFailed, hasMore: list.hasMore, loading: Boolean(loading) } });
+    }
+
+    // ---- what reaches every list on screen ------------------------------------
+    function removePost(id) {
+        list.removePost(id);
+        for (const player of players()) player.remove((post) => post.id === id);
+        profiles?.postRemoved(id);
+        if (!list.posts.length && list.loadedOnce) render();
+    }
+
+    function blockOwner(ownerId, { alt = true } = {}) {
+        list.blockOwner(ownerId, { alt });
+        const owned = (post) => post.owner?.user_id === ownerId && (alt ? isAltOwner(post) : !isAltOwner(post));
+        for (const player of players()) player.remove(owned);
+        profiles?.ownerBlocked(ownerId);
+        if (!list.posts.length && list.loadedOnce) render();
+    }
+
+    /**
+     * §5: following needs a selected For You profile. As on the iPhone
+     * (ForYouProfileGate), Follow with none opens setup first and follows
+     * once a profile exists; a 403 "profile required" asks the same way and
+     * tries again. The web never makes a profile by itself.
+     */
+    async function follow(identityId, { sourcePostId = null, followerIdentityId = null, unfollow = false } = {}) {
+        if (!unfollow && !(await requireForYouProfile("follow"))) return null;
+        try {
+            let mine = followerIdentityId || (await ensureSelection())?.identity_id || null;
+            let state;
+            if (unfollow) state = await api.unfollow(identityId, { followerIdentityId: mine });
+            else {
+                try {
+                    state = await api.follow(identityId, { sourcePostId, followerIdentityId: mine });
+                } catch (error) {
+                    const code = error?.detail?.code || error?.detail?.detail?.code;
+                    if (code !== "for_you_profile_required") throw error;
+                    if (!(await profileRequired("follow"))) return null;
+                    mine = (await ensureSelection())?.identity_id || null;
+                    state = await api.follow(identityId, { sourcePostId, followerIdentityId: mine });
+                }
+            }
+            const next = { following: Boolean(state?.following), requested: Boolean(state?.requested) };
+            for (const player of players()) player.followChanged(identityId, next);
+            profiles?.followChanged(identityId, next);
+            return next;
+        } catch (error) {
+            if (isWebOff(error)) turnOff();
+            await alertSheet({ title: COPY.followErrorTitle, message: COPY.followErrorMessage, confirmLabel: COPY.ok });
+            return null;
+        }
+    }
+
+    /** ForYouReportSheet, then "Thanks. We'll review it." (with the main account's block). */
+    async function report(post) {
+        const reason = await reportSheet({
+            submit: async (value, details) => {
+                try {
+                    await api.report(post, value, details);
+                } catch (error) {
+                    if (error?.status === 404) return;
+                    throw Object.assign(new Error("report failed"), { userMessage: error?.status === 429 ? error.message : COPY.reportFailed });
+                }
+            },
+        });
+        if (!reason) return;
+        removePost(post.id);
+        const name = ownerLine(post.owner);
+        const main = !isAltOwner(post) && !post.owner?.is_mine && name;
+        const choice = await reportThanksSheet({ reason, blockLabel: main ? `Block ${name}` : null });
+        if (choice !== "block") return;
+        const ok = await confirmSheet({ title: `Block ${name}?`, message: COPY.personBlockMessage, confirmLabel: COPY.block, cancelLabel: COPY.cancel, destructive: true });
+        if (!ok) return;
+        try {
+            await api.blockAccount(post.owner.user_id);
+            blockOwner(post.owner.user_id, { alt: false });
+            context.onAccountBlocked?.(post.owner.user_id);
+        } catch (error) {
+            showToast(error?.message || COPY.blockFailed);
+        }
+    }
+
+    async function ensureProfiles() {
+        profiles ||= await import("./profile.js").then(({ createProfileScreens }) => createProfileScreens({
+            api, mediaKeys, sound, hooks, selection: () => selection, outbox: () => outbox,
+            openScreen: context.openScreen, closeScreen: context.closeScreen, playable, config: getConfig,
+        }));
+        return profiles;
+    }
+
+    /**
+     * A For You profile opened from outside a post: a comment's author
+     * (`commentId`, with "Report comment" in ⋯ when `onReportComment` is
+     * given), a link or a list (public). The feed pauses under it.
+     */
+    async function openProfileById({ identityId, commentId = null, onReportComment = null } = {}) {
+        if (!identityId || !enabled()) return;
+        await ensureSelection();
+        await ensureProfiles();
+        const wasShown = feed.isShown();
+        if (wasShown) feed.hide();
+        try {
+            await profiles.open({ owner: { user_id: identityId, identity_kind: "alt" }, sourceComment: commentId ? { id: commentId } : null, onReportComment });
+        } finally {
+            if (wasShown && !document.hidden && shown) feed.show();
+        }
+    }
+
+    /**
+     * One post on its own (ForYouPostRouteScreen): a link, a notification, a
+     * shared post. A comment's notification also carries its comment
+     * (`commentId`, `rootCommentId`): `hooks.openCommentsFor` (the comments
+     * module) opens them on the post once it shows.
+     */
+    async function openPost(postId, { commentId = null, rootCommentId = null } = {}) {
+        if (!postId || !enabled()) return;
+        await ensureSelection();
+        const { createPostRoute } = await import("./post-route.js");
+        postRoute ||= createPostRoute({
+            api, mediaKeys, outbox: () => outbox, selection: () => selection, sound, hooks, playable, getUserId,
+            openScreen: context.openScreen, closeScreen: context.closeScreen,
+        });
+        const wasShown = feed.isShown();
+        if (wasShown) feed.hide();
+        try {
+            await postRoute.open(postId, { onShown: (post) => { if (commentId) hooks.openCommentsFor?.(post, { commentId, rootCommentId }); } });
+        } finally { if (wasShown && !document.hidden && shown) feed.show(); }
+    }
+
+    /** Discover, tag and sound pages (discover.js), loaded the first time one opens. */
+    async function ensureDiscover() {
+        if (discover) return discover;
+        await ensureSelection();
+        const { createDiscover } = await import("./discover.js");
+        discover ||= createDiscover({
+            api, getUserId, getSchoolName: () => context.getSchoolName?.() || null, selection: () => selection, sound, mediaKeys,
+            outbox: () => outbox, hooks, playable, openScreen: context.openScreen, closeScreen: context.closeScreen,
+            profilesEnabled: () => selection?.for_you_mode !== "watch_only",
+        });
+        return discover;
+    }
+    async function underFeed(open) {
+        const wasShown = feed.isShown();
+        if (wasShown) feed.hide();
+        try { await open(); } finally { if (wasShown && !document.hidden && shown) feed.show(); }
+    }
+    const openDiscover = async () => (discoverOn() ? underFeed(async () => (await ensureDiscover()).open()) : undefined);
+    const openTag = async (tag) => (discoverOn() ? underFeed(async () => (await ensureDiscover()).openTag(tag)) : undefined);
+    const openSound = async (soundId) => (discoverOn() ? underFeed(async () => (await ensureDiscover()).openSound(soundId)) : undefined);
+    // Search: the last of the header's right-hand pair (FeedModeSwitch.swift), in the header's own slot.
+    const headerEnd = layer.querySelector("[data-fy-header-end]");
+    if (headerEnd && discoverOn()) {
+        headerEnd.insertAdjacentHTML("beforeend", `<button class="fy-header-button" type="button" data-fy-discover aria-label="Search">${ICONS.search}</button>`);
+        headerEnd.lastElementChild.addEventListener("click", () => void openDiscover());
+    }
+
+    /** Settings → Your activity → Watch history (watch-history.js). */
+    async function openWatchHistory() {
+        if (!getUserId()) return;
+        await ensureSelection();
+        const { createWatchHistory } = await import("./watch-history.js");
+        watchHistory ||= createWatchHistory({ api, getUserId, mediaKeys, outbox: () => outbox, selection: () => selection, sound, hooks, playable, openScreen: context.openScreen, closeScreen: context.closeScreen });
+        return watchHistory.open();
+    }
+
+    /** An Activity row's For You destination (ActivityModels.swift: post, for_you_profile). */
+    function openDestination(destination = {}) {
+        if (destination.route === "post" && destination.post_id) return openPost(destination.post_id, { commentId: destination.comment_id || null, rootCommentId: destination.root_comment_id || null });
+        if (destination.route === "for_you_profile" && destination.identity_id) return openProfileById({ identityId: destination.identity_id });
+        return null;
+    }
+
+    /**
+     * A push's destination (app.js handleForYouLinkRoute, after it checked
+     * the link is this account's): `for_you_profile` opens that profile,
+     * `for_you_follow_requests` your private profile's requests (the
+     * iPhone's ForYouFollowRequestsSheet, with Done), and `for_you_post`
+     * opens the post on its own (openPost), with its comment when the link
+     * names one.
+     */
+    async function openFromLink(open, params) {
+        const identityId = params.get("identity_id");
+        if (open === "for_you_post") {
+            const postId = params.get("post_id");
+            if (!postId || !/^[A-Za-z0-9_-]{1,64}$/.test(postId)) return undefined;
+            return openPost(postId, { commentId: params.get("comment_id") || null, rootCommentId: params.get("root_comment_id") || null });
+        }
+        if (!identityId || !/^[0-9a-f-]{36}$/i.test(identityId)) return undefined;
+        const { createSetupAPI } = await import("./setup-api.js");
+        setupAPI ||= createSetupAPI({ forYouAPI: api, getAPI, getUserId });
+        const list = await setupAPI.profiles().catch(() => null);
+        const mine = (Array.isArray(list) ? list : list?.identities || []).find((item) => item.id === identityId) || null;
+        if (open === "for_you_profile") {
+            const owner = { user_id: identityId, identity_kind: "alt", username: mine?.username || "", is_mine: Boolean(mine) };
+            return (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null });
+        }
+        if (open === "for_you_follow_requests") {
+            // Only one of this account's own profiles has requests to answer.
+            if (!mine) return undefined;
+            const { openFollowRequests } = await import("./follow-requests.js");
+            return openFollowRequests({
+                identityId, setupAPI, mediaKeys, openScreen: context.openScreen, closeScreen: context.closeScreen, fromPush: true,
+                openProfile: async (owner) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null }),
+            });
+        }
+        return undefined;
+    }
+
+    async function openProfile(post, from) {
+        if (!isAltOwner(post)) return;
+        // Yours opens as yours (Edit profile, your lists); it isn't a profile visit.
+        const mine = Boolean(post.owner?.is_mine);
+        if (!mine) from.intent(post, "profile_open");
+        const dwell = !mine && post.recommendation?.token ? new ProfileDwell(now()) : null;
+        await ensureProfiles();
+        const wasShown = from.isShown();
+        if (wasShown) from.hide();
+        try {
+            await profiles.open({ owner: post.owner, sourcePost: post, dwell });
+        } finally {
+            // As iOS sends it: the post, its token and the four measures only.
+            if (dwell) from.record({ post_id: post.id, type: "profile_dwell", impression_token: post.recommendation.token, ...dwell.values(now()) });
+            if (wasShown && !document.hidden && (from !== feed || shown)) from.show();
+        }
+    }
+
+    renderSwitch();
+
+    const instance = {
+        sync,
+        enabled,
+        isShown: () => shown,
+        openFromLink,
+        /** A main account blocked elsewhere in the app: its posts go at once. */
+        accountBlocked(userId) { blockOwner(userId, { alt: false }); },
+        /** Opens a For You profile by id (a comment's author, a link, a list). */
+        openProfile: openProfileById,
+        /** Opens one post by id (the link route `open=for_you_post&post_id=…` calls this). */
+        openPost,
+        openDestination,
+        /** Settings → Privacy → Blocked For You profiles: Manage profiles' screen (profiles-manage.js). */
+        openBlocks: () => import("./profiles-manage.js").then((module) => module.openBlockedForYouProfiles()),
+        openWatchHistory,
+        openDiscover,
+        openTag,
+        openSound,
+        /** Sign-out: stop, send what is queued, forget everything. */
+        reset() {
+            if (shown) hide();
+            profiles?.closeAll();
+            // Setup, Edit profile, and every For You sheet still open (Share,
+            // Report, comments, a list's confirmation) close with the account.
+            resetProfileGate();
+            // Follow lists and requests opened from a push have no profile screen under them.
+            for (const screen of document.querySelectorAll(".fy-screen:not(.hidden)")) context.closeScreen(screen);
+            // A load still out for the account that left is dropped when it lands.
+            loading = null;
+            loadFailed = false;
+            failures = 0;
+            retryAt = 0;
+            // Its queued events go with it: never sent under another account.
+            outbox?.clear();
+            outbox = null;
+            list = new FeedList();
+            feed.reset();
+            selection = undefined;
+            off = false;
+            sound.set(true);
+            Object.assign(visits, new Visits());
+            mediaKeys.reset();
+            navigator.serviceWorker?.controller?.postMessage({ type: "VALID_CLEAR_MEDIA_KEYS" });
+            // A For You sheet still open (Share, Report, comments) closes with its account.
+            document.querySelectorAll("dialog.fy-sheet[open]").forEach((dialog) => dialog.close());
+            settings.reset();
+            settingsFor = null;
+            stateHost.innerHTML = "";
+            void posting.then((post) => post.reset()).catch(() => null);
+            switchElement.remove();
+            document.body.classList.remove("fy-enabled", "fy-showing");
+        },
+        /** Demo-only test hook: the link glue's `hooks.openCommentsFor`. */
+        openCommentsFor: demo ? hooks.openCommentsFor : undefined,
+        /** Demo-only test hook. */
+        debug: demo ? () => ({
+            posts: list.posts.map((post) => post.id), owners: list.posts.map((post) => post.owner?.user_id), current: feed.current()?.id || null, soundOn: sound.on,
+            pending: outbox?.pending() || [], sent: demo.sentEvents(), shares: demo.shares(), requests: demo.requests().map((request) => (request.body instanceof FormData ? { ...request, body: "form" } : request)),
+            uploads: demo.setup.uploads(), identities: demo.setup.identities(), selection,
+        }) : null,
+        /** Demo-only: the server's switch goes off with this tab open. */
+        switchOff: demo ? () => demo.switchOff() : null,
+        /** Demo-only: send what is queued now. */
+        flush: demo ? () => outbox?.flush() : null,
+    };
+    if (demo) window.__validForYou = instance;
+    return instance;
+}
