@@ -4283,6 +4283,13 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if (!working) renderChatMediaSave();
     }
 
+    // Post to For You (CaptureSendSheet): the same flattened file chats get;
+    // the camera's text is not carried there, as on the iPhone.
+    function forYouMediaOf(payload, media) {
+        if (!["photo", "video"].includes(payload?.kind) || !payload.file) return null;
+        return { blob: payload.file, kind: payload.kind, durationMs: payload.durationMs, poster: payload.thumbnail || null, cameraFilterId: media?.cameraFilterId || null };
+    }
+
     // Shoot-first "Send" (CameraFirstFlowView): pick in Send to, queue every
     // destination, close the camera. Chats open once unless ∞ was chosen.
     async function sendShootFirst() {
@@ -4304,6 +4311,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const choice = await openSendTo({
             api, userId: userId(), config: getConfig(), mode: "capture", chatsViewOnce: chatViewOnce, showsChatsCaption: true,
             startsWithStory: context.startsWithStory, allowsStory: storiesEnabled(), allowsChats: chatsEnabled(), haptic: feedback,
+            forYouMedia: forYouMediaOf(payload, media),
         });
         if (!choice || media !== selectedChatMedia || shootFirst !== context) return;
         chatMediaPublishing = true;
@@ -4340,6 +4348,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const choice = await openSendTo({
             api, userId: userId(), config: getConfig(), mode: "capture", keptChat: chat, chatsViewOnce: chatViewOnce,
             allowsStory: storiesEnabled(), allowsChats: true, haptic: feedback,
+            forYouMedia: forYouMediaOf(payload, media),
         });
         if (!choice || media !== selectedChatMedia || store.state.activeChatId !== chat.id) return;
         const others = choice.chatIds.filter(chatId => String(chatId) !== String(chat.id));
