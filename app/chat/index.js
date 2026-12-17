@@ -243,7 +243,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 <div class="chat-create-bar hidden"></div>
             </section>
             <section class="chat-invite-screen hidden" data-chat-screen="invite">
-                <header class="chat-room-header"><button class="chat-back" type="button" data-chat-list aria-label="Back to chats">${uiIcon("back")}</button><strong>Chat invite</strong><span></span></header>
+                <header class="chat-room-header"><button class="chat-back" type="button" data-chat-list aria-label="Back to chats">${uiIcon("back")}</button><strong data-invite-title>Chat invite</strong><span class="chat-invite-tools"><button class="chat-icon-button hidden" type="button" data-invite-more aria-label="More">${uiIcon("ellipsis-circle")}</button></span></header>
                 <div class="chat-invite-body"></div>
             </section>
             <section class="chat-room-screen hidden" data-chat-screen="room">
@@ -2644,8 +2644,19 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         return `<span class="chat-avatar chat-invite-avatar">${conversationAvatarMarkup(chat)}</span>`;
     }
 
+    // ChatInvitationReviewModel.isFriendRequest: a 1:1 that is a pending
+    // friend (people) request to the viewer.
+    function invitationIsFriendRequest(chat) {
+        return !isGroupChatSummary(chat) && (chat?.friend_request === 'incoming' || chat?.people_request === 'added_you');
+    }
+
     function renderInvitation() {
         const body = $('.chat-invite-body');
+        const friendRequest = Boolean(invitation) && invitationIsFriendRequest(invitation.chat);
+        // The toolbar: "Friend request" with its "…" (Report, Block), else "Chat invite".
+        $('[data-invite-title]').textContent = friendRequest ? 'Friend request' : 'Chat invite';
+        $('[data-invite-more]').classList.toggle('hidden', !friendRequest);
+        $('[data-invite-more]').disabled = Boolean(invitation?.working);
         if (!invitation) { body.innerHTML = ''; return; }
         const { chat, working } = invitation;
         const inviter = invitedByDisplayName(chat);
@@ -2657,8 +2668,15 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const summary = chat.invitation_story_context === 'reply' ? `${inviter} replied to your Story`
             : chat.invitation_story_context === 'share' ? `${inviter} sent you a Story`
             : isGroupChatSummary(chat) ? `${inviter} invited you · ${Number(chat.accepted_count || 0) + Number(chat.pending_count || 0)} people`
+            : friendRequest ? `${chat.invited_by_first_name || inviter} wants to be friends`
             : `${inviter} invited you to chat`;
-        const detail = chat.invitation_story_context ? "Accept to see the Story and message. The usual chat safety rules still apply." : "Accept to start chatting.";
+        const detail = chat.invitation_story_context ? "Accept to see the Story and message. The usual chat safety rules still apply."
+            : friendRequest ? "Accept to be friends and chat." : "Accept to start chatting.";
+        // A friend request with no first message says so (FriendsCopy.requestNoMessage).
+        const noMessage = friendRequest && !chat.invitation_story_context ? `<p class="chat-invite-no-message">No message</p>` : '';
+        // ValidDecisionButtons: Remove / Follow back for a person, Decline / Join for a group.
+        const declineLabel = friendRequest ? 'Remove' : 'Decline';
+        const acceptLabel = isGroupChatSummary(chat) ? 'Join' : 'Follow back';
         const members = (invitation.detail?.members || []).filter(member => String(member.user_id) !== String(userId()));
         const people = !isGroupChatSummary(chat) ? '' : `<section class="chat-invite-people"><h3>Who's in this group</h3>${invitation.loadingPeople && !invitation.detail ? `<p role="status">Loading people…</p>`
             : invitation.peopleError ? `<p role="status">${escapeChatHTML(invitation.peopleError)}</p><button type="button" data-invite-retry-people>Try again</button>`
@@ -2669,7 +2687,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 return `<div class="chat-invite-person"><span class="chat-avatar">${image ? mediaImageMarkup(image, { initials: initial }) : `<span>${escapeChatHTML(initial)}</span>`}</span><span><strong>${escapeChatHTML(displayMember(member))}</strong><small>${member.status === 'accepted' ? 'In the group' : 'Invited'}</small></span>${tag}</div>`;
             }).join('')}</section>`;
         const blocked = invitationHasBlockedMembers() ? `<p class="chat-invite-blocked" role="note"><span aria-hidden="true">!</span>Someone you blocked is in this group.</p>` : '';
-        body.innerHTML = `<div class="chat-invite-card">${invitationAvatar(chat)}<h2>${escapeChatHTML(chat.display_name)}</h2><p class="chat-invite-summary">${escapeChatHTML(summary)}</p><p class="chat-invite-detail">${escapeChatHTML(detail)}</p>${people}${blocked}<div class="chat-invite-actions"><button type="button" class="chat-invite-decline" data-invite-decline ${working ? 'disabled' : ''}>${uiIcon('close')}<span>Decline</span></button><button type="button" class="chat-invite-accept" data-invite-accept ${working || (isGroupChatSummary(chat) && invitation.loadingPeople) ? 'disabled' : ''}>${working ? '<span>Accepting…</span>' : `${uiIcon('check')}<span>Accept</span>`}</button></div></div>`;
+        body.innerHTML = `<div class="chat-invite-card">${invitationAvatar(chat)}<h2>${escapeChatHTML(chat.display_name)}</h2><p class="chat-invite-summary">${escapeChatHTML(summary)}</p><p class="chat-invite-detail">${escapeChatHTML(detail)}</p>${noMessage}${people}${blocked}<div class="chat-invite-actions"><button type="button" class="chat-invite-decline" data-invite-decline ${working ? 'disabled' : ''}>${uiIcon('close')}<span>${declineLabel}</span></button><button type="button" class="chat-invite-accept" data-invite-accept ${working || (isGroupChatSummary(chat) && invitation.loadingPeople) ? 'disabled' : ''}>${working ? '<span>Accepting…</span>' : `${uiIcon('check')}<span>${acceptLabel}</span>`}</button></div></div>`;
     }
 
     function invitationHasBlockedMembers() {
@@ -2735,6 +2753,51 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             if (invitation === current) renderInvitation();
             showToast?.(userMessage(error, "Couldn't update invitation. Try again."));
         }
+    }
+
+    // The "…" on a friend request (ChatInvitationReviewView.showActions →
+    // PersonActionsSheet, relation addedYou): Report or Block. Either ends the
+    // request and closes this screen (a user report blocks them too).
+    async function inviteMoreActions() {
+        const current = invitation;
+        if (!current || current.working || !invitationIsFriendRequest(current.chat)) return;
+        const chat = current.chat;
+        const personId = String(chat.owner_user_id || '');
+        if (!personId) return;
+        const first = chat.invited_by_first_name || invitedByDisplayName(chat);
+        let safety;
+        try { safety = await import("../safety/index.js"); } catch (_) { return showToast?.(SAFETY_FLOWS_UNAVAILABLE); }
+        const choice = await safety.actionSheet({
+            title: invitedByDisplayName(chat),
+            actions: [
+                { value: "report", label: "Report", icon: "flag" },
+                { value: "block", label: "Block", icon: "block", destructive: true },
+            ],
+        });
+        if (invitation !== current || !choice) return;
+        if (choice === "report") {
+            const sent = await safety.reportPerson({
+                api, viewerId: userId(), reportedUserId: personId, firstName: first,
+                photosEnabled: getConfig()?.enable_report_photos === true, userMessage,
+            });
+            if (!sent) return;
+        } else if (choice === "block") {
+            if (!await confirmBlock(first)) return;
+            try {
+                presence?.invalidate();
+                await api.blockUser(userId(), personId);
+                presence?.invalidate();
+            } catch (error) {
+                return showToast?.(userMessage(error, "Could not block this person."));
+            }
+        } else return;
+        if (invitation !== current) return;
+        invitation = null;
+        // The server withdraws a pending request on a block (and a user report blocks).
+        store.replaceChats(store.state.chats.filter((item) => item.id !== chat.id));
+        renderInvitation();
+        showChatList();
+        await loadChats({ quiet: true });
     }
 
     // Decline is immediate and goes back, as on iOS.
@@ -4681,6 +4744,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if (target.matches("[data-invite-open]")) return acceptInvitation();
         if (target.matches("[data-invite-accept]")) return reviewAndAcceptInvitation();
         if (target.matches("[data-invite-decline]")) return declineInvitation();
+        if (target.matches("[data-invite-more]")) return inviteMoreActions();
         if (target.matches("[data-invite-retry-people]")) return loadInvitationPeople();
         if (target.matches("[data-remind-invite]")) return remindInvite();
         if (target.dataset.searchChat) return openSearchResult(target.dataset.searchChat, target.dataset.searchMessage || null);
