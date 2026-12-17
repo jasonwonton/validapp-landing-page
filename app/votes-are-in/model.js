@@ -136,12 +136,12 @@ export function markSeen(storage, userId) {
 
 /** The server's allowlist (six7 app/services/onboarding_events.py). */
 export const OPENED_STEPS = Object.freeze(["auto", "settings", "push", "link"]);
-export const SHARE_STEPS = Object.freeze(["instagram", "snapchat", "tiktok", "messages", "save"]);
+// "share": the browser's share sheet, which names no app (the iPhone sends the app it opened).
+export const SHARE_STEPS = Object.freeze(["instagram", "snapchat", "tiktok", "messages", "save", "share"]);
 
 /**
  * The request body (VotesAreInEventSender.body), or null for a step the
- * server would drop. The web's share sheet names no app, so its shares are
- * not sent: there is no step for them.
+ * server would drop. A share through the browser's sheet is "share".
  */
 export function eventBody(name, step, installId, date = new Date()) {
     const allowed = {

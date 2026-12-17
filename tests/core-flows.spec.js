@@ -220,8 +220,9 @@ test("strict production CSP permits dynamic progress UI", async ({ page }) => {
 test("android shell surfaces connectivity and install affordances", async ({ page, context }) => {
     await signInToDemo(page);
     await context.setOffline(true);
+    // ConnectingBanner: "Connecting…" floats over the Feed after 1.5 s offline.
     await expect(page.locator("#networkBanner")).toBeVisible();
-    await expect(page.locator("#networkBanner")).toContainText("offline");
+    await expect(page.locator("#networkBanner")).toHaveText("Connecting…");
     await context.setOffline(false);
     await expect(page.locator("#networkBanner")).toBeHidden();
 
@@ -237,7 +238,7 @@ test("android shell surfaces connectivity and install affordances", async ({ pag
     await expect(page.getByRole("button", { name: "Install Valid" })).toBeHidden();
 });
 
-test("offline shows one message, and Back online only once the Feed has recovered", async ({ page, context }) => {
+test("offline floats Connecting… over the Feed only, and the Feed reloads when it returns", async ({ page, context }) => {
     await signInToDemo(page);
     await expect(page.locator("#feedList [data-feed-detail]").first()).toBeVisible();
     await page.evaluate(async () => {
@@ -250,15 +251,20 @@ test("offline shows one message, and Back online only once the Feed has recovere
     });
     await context.setOffline(true);
     await expect(page.locator("#networkBanner")).toBeVisible();
+    // Not over the other tabs (the Chats title says it there).
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await expect(page.locator("#networkBanner")).toBeHidden();
+    await page.getByRole("button", { name: "Feed", exact: true }).click();
+    await expect(page.locator("#networkBanner")).toBeVisible();
     await page.getByRole("button", { name: "School", exact: true }).click();
-    await expect.poll(() => page.locator("#feedStatus").textContent()).toBe("");
-    await expect(page.locator("#feedList .feed-skeleton")).toHaveCount(0);
-    await expect(page.getByText("Reconnect, then try again")).toHaveCount(0);
+    // FeedViewModel: the school feed's own alert, with the connection reason.
+    const alert = page.locator(".ui-sheet-alert");
+    await expect(alert).toContainText("Error");
+    await alert.getByRole("button", { name: "OK" }).click();
     await context.setOffline(false);
     await expect(page.locator("#networkBanner")).toBeHidden();
-    await expect(page.locator("#toast")).toContainText("Back online");
+    await expect(page.locator("#toast")).not.toContainText("Back online");
     await expect(page.locator("[data-feed-detail='9003']")).toBeVisible();
-    await expect(page.getByText("Reconnect, then try again")).toHaveCount(0);
 });
 
 test("installed Chromium shell opens a previously unvisited Chats overlay journey offline", async ({ page, context, browserName }) => {

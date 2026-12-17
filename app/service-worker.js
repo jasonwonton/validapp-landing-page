@@ -66,6 +66,7 @@ const APP_SHELL = [
     "./chat/media.js",
     "./live-camera.js",
     "./camera/zoom-stops.js",
+    "./camera/microphone.js",
     "./camera/review-editor.js",
     "./camera/photo-pipeline.js",
     "./camera/review-filters.js",
