@@ -228,7 +228,8 @@ async function storeLoadedMedia(value) {
 
 self.addEventListener("message", (event) => {
     if (event.data?.type === "VALID_MEDIA_LOADED") event.waitUntil(storeLoadedMedia(event.data.url));
-    else if (event.data?.type === "VALID_MEDIA_KEY") event.waitUntil(storeMediaKey(event.data));
+    else if (event.data?.type === "VALID_MEDIA_KEY") { if (fromThisApp(event.source)) event.waitUntil(storeMediaKey(event.data)); }
+    else if (event.data?.type === "VALID_CLEAR_MEDIA_KEYS") event.waitUntil(clearMediaKeys());
     else if (event.data?.type === "VALID_CLEAR_MEDIA_CACHE") {
         event.waitUntil(clearMediaKeys());
         pendingMedia.clear();
@@ -243,39 +244,69 @@ self.addEventListener("message", (event) => {
 // (VALID_MEDIA_KEY); this worker re-fetches those GETs with it (and the
 // Range header) and passes the answer through; nothing here caches it. Keys live in memory
 // and IndexedDB (the worker restarts at any time); signing out clears them.
+// Keys are used only for these origins, live 24 hours (an exposure token's
+// life), and are dropped by a sign-out or a clear, including one that arrives
+// while a key is being stored (mediaKeysGeneration).
 const KEYED_MEDIA_ORIGINS = new Set(["https://stories.validappcdn.com"]);
+const MEDIA_KEY_LIFETIME_MS = 24 * 60 * 60 * 1000;
 const mediaKeys = new Map();
 let mediaKeysRead = null;
+let mediaKeysGeneration = 0;
+
+function freshMediaKey(entry, now = Date.now()) {
+    const at = Number(entry?.at);
+    return Boolean(entry?.headers && typeof entry.headers === "object") && at > now - MEDIA_KEY_LIFETIME_MS && at <= now + 60_000;
+}
+
+// Only a window of this app hands a key over (not another worker or page).
+function fromThisApp(source) {
+    if (!source || source.type !== "window" || typeof source.url !== "string") return false;
+    const scope = self.registration?.scope || new URL("/app/", self.location.origin).href;
+    return source.url.startsWith(scope);
+}
 
 function readMediaKeys() {
+    const generation = mediaKeysGeneration;
     mediaKeysRead ||= badgeStore("readonly", (store) => store.get("mediaKeys"))
-        .then((saved) => { for (const [origin, headers] of Object.entries(saved || {})) if (!mediaKeys.has(origin)) mediaKeys.set(origin, headers); })
+        .then((saved) => {
+            if (generation !== mediaKeysGeneration) return;
+            for (const [origin, entry] of Object.entries(saved || {})) {
+                if (KEYED_MEDIA_ORIGINS.has(origin) && freshMediaKey(entry) && !mediaKeys.has(origin)) mediaKeys.set(origin, entry);
+            }
+        })
         .catch(() => null);
     return mediaKeysRead;
 }
 
 async function storeMediaKey({ origin, headers } = {}) {
-    if (typeof origin !== "string" || !headers || typeof headers !== "object") return;
+    if (!KEYED_MEDIA_ORIGINS.has(origin) || !headers || typeof headers !== "object") return;
     const clean = Object.fromEntries(Object.entries(headers).filter(([name, value]) => /^x-valid-media-key$/i.test(name) && typeof value === "string" && value.length <= 512));
     if (!Object.keys(clean).length) return;
+    const generation = mediaKeysGeneration;
     await readMediaKeys();
-    mediaKeys.set(origin, clean);
+    if (generation !== mediaKeysGeneration) return;
+    mediaKeys.set(origin, { headers: clean, at: Date.now() });
     await badgeStore("readwrite", (store) => store.put(Object.fromEntries(mediaKeys), "mediaKeys")).catch(() => null);
+    // A clear that came in during the write wins.
+    if (generation !== mediaKeysGeneration) await badgeStore("readwrite", (store) => store.delete("mediaKeys")).catch(() => null);
 }
 
 async function clearMediaKeys() {
+    mediaKeysGeneration += 1;
     mediaKeys.clear();
     mediaKeysRead = Promise.resolve();
     await badgeStore("readwrite", (store) => store.delete("mediaKeys")).catch(() => null);
 }
 
 function forYouKeyedMedia(event, url) {
-    if (event.request.method !== "GET" || !url.searchParams.has("v")) return false;
-    if (!KEYED_MEDIA_ORIGINS.has(url.origin) && !mediaKeys.has(url.origin)) return false;
+    if (event.request.method !== "GET" || !url.searchParams.has("v") || !KEYED_MEDIA_ORIGINS.has(url.origin)) return false;
     event.respondWith(readMediaKeys().then(() => {
         const stored = mediaKeys.get(url.origin);
-        if (!stored) return fetch(event.request);
-        const headers = new Headers(stored);
+        if (!freshMediaKey(stored)) {
+            mediaKeys.delete(url.origin);
+            return fetch(event.request);
+        }
+        const headers = new Headers(stored.headers);
         const range = event.request.headers.get("range");
         if (range) headers.set("range", range);
         // No `cache: "no-store"`: it disables Chrome's preflight cache (contract
@@ -313,6 +344,7 @@ self.addEventListener("message", (event) => {
         event.waitUntil(writeBadgeCount(Math.max(0, Number(event.data.count) || 0)));
     } else if (event.data?.type === "VALID_SIGNED_OUT" || event.data?.type === "VALID_SIGNED_IN") {
         event.waitUntil(writeSignedOut(event.data.type === "VALID_SIGNED_OUT"));
+        if (event.data.type === "VALID_SIGNED_OUT") event.waitUntil(clearMediaKeys());
     } else if (event.data?.type === "VALID_PUSH_OWNER") {
         event.waitUntil(badgeStore("readwrite", (store) => store.put(event.data.userId ? String(event.data.userId) : null, "pushOwner")).catch(() => null));
     }
@@ -324,10 +356,15 @@ function badgeStore(mode, operation) {
         open.onupgradeneeded = () => open.result.createObjectStore("state");
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
-            const transaction = open.result.transaction("state", mode);
-            const request = operation(transaction.objectStore("state"));
-            transaction.oncomplete = () => { open.result.close(); resolve(request.result); };
-            transaction.onerror = () => { open.result.close(); reject(transaction.error); };
+            try {
+                const transaction = open.result.transaction("state", mode);
+                const request = operation(transaction.objectStore("state"));
+                transaction.oncomplete = () => { open.result.close(); resolve(request.result); };
+                transaction.onerror = () => { open.result.close(); reject(transaction.error); };
+            } catch (error) {
+                open.result.close?.();
+                reject(error);
+            }
         };
     });
 }

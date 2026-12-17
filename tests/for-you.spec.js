@@ -326,6 +326,142 @@ test("a tab left open when the switch goes off stops cleanly: no error, no retri
     await expect(page.locator(".fy-switch-host")).toHaveCount(0);
 });
 
+test("a failing next page is asked for once, then not again until Try again (no request loop)", async ({ page }) => {
+    await openForYou(page, "foryou=failmore");
+    const nextPages = async () => (await debug(page)).requests.filter((request) => /\/for-you\?.*cursor=/.test(request.path)).length;
+    await swipeTo(page, 3);
+    await expect.poll(nextPages).toBe(1);
+    // The end of the list is reached again and again: no new request (Retry-After is 30 s).
+    await page.waitForTimeout(2000);
+    for (const at of [2, 3, 2, 3]) {
+        await page.locator("[data-fy-pager]").evaluate((pager, index) => pager.scrollTo({ top: pager.clientHeight * index, behavior: "instant" }), at);
+        await page.waitForTimeout(300);
+    }
+    expect(await nextPages()).toBe(1);
+    // Try again on the end page asks once more.
+    await page.locator("[data-fy-pager]").evaluate((pager) => pager.scrollTo({ top: pager.scrollHeight, behavior: "instant" }));
+    await page.locator("[data-fy-action=more-posts]").click();
+    await expect.poll(nextPages).toBe(2);
+    await page.waitForTimeout(1000);
+    expect(await nextPages()).toBe(2);
+});
+
+/** Signs the demo out in place (the session-expiry path) and in again as another account. */
+async function switchAccount(page, between = async () => {}) {
+    await page.evaluate(async (demoModule) => {
+        const { DemoAPI } = await import(demoModule);
+        const login = DemoAPI.prototype.demoLogin;
+        DemoAPI.prototype.demoLogin = async function (...args) {
+            const answer = await login.apply(this, args);
+            return { ...answer, user: { ...answer.user, id: "demo-user-b" } };
+        };
+        window.__workerMessages = [];
+        const controller = navigator.serviceWorker?.controller;
+        if (controller) {
+            const post = controller.postMessage.bind(controller);
+            controller.postMessage = (message, ...rest) => { window.__workerMessages.push(message?.type); return post(message, ...rest); };
+        }
+        window.dispatchEvent(new Event("valid:session-expired"));
+    }, modulePath("demo-api.js"));
+    await between();
+    const dialog = page.locator("#signInDialog[open]");
+    await page.waitForTimeout(300);
+    await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
+}
+
+test("after a sign-out, a page read for the account that left never reaches the next account", async ({ page }) => {
+    await openForYou(page, "foryou=1&foryoudelay=1200");
+    await expect.poll(async () => (await debug(page)).posts.length).toBe(6);
+    // The next page is on its way when the session expires.
+    await page.locator("[data-fy-pager]").evaluate((pager) => pager.scrollTo({ top: pager.clientHeight * 3, behavior: "instant" }));
+    await expect.poll(async () => (await debug(page)).requests.filter((request) => request.path.includes("cursor=6")).length).toBe(1);
+    await switchAccount(page, async () => {
+        // Signed out, A's page answer lands: none of it is kept.
+        await page.waitForTimeout(2000);
+        expect((await debug(page)).posts).toEqual([]);
+    });
+    await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(2500);
+    const { posts, requests } = await debug(page);
+    // B has only the first page B asked for (A's second page was dropped).
+    expect(posts.length).toBe(6);
+    expect(requests.filter((request) => request.path.startsWith("/users/demo-user-b/for-you?")).length).toBeGreaterThanOrEqual(1);
+    // The worker was told to forget the key, and was handed none for A after that.
+    const messages = await page.evaluate(() => window.__workerMessages);
+    if (messages.length) {
+        expect(messages).toContain("VALID_CLEAR_MEDIA_KEYS");
+        expect(messages.slice(messages.indexOf("VALID_CLEAR_MEDIA_KEYS")).filter((type) => type === "VALID_MEDIA_KEY")).toEqual([]);
+    }
+});
+
+test("queued events leave with their account: nothing stored, nothing sent under the next one", async ({ page }) => {
+    await openForYou(page);
+    await page.waitForTimeout(1200);
+    await swipeTo(page, 1);
+    await expect.poll(async () => (await debug(page)).pending.length).toBeGreaterThan(0);
+    const queuedTokens = (await debug(page)).pending.map((event) => event.impression_token);
+    await page.waitForTimeout(400);
+    expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("valid:forYou.outbox.")).length)).toBeGreaterThan(0);
+    await switchAccount(page);
+    await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+    expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key === "valid:forYou.outbox.demo-user"))).toEqual([]);
+    await swipeTo(page, 1);
+    await flush(page);
+    const { requests, sent } = await debug(page);
+    const afterSwitch = requests.slice(requests.findIndex((request) => request.path.startsWith("/users/demo-user-b/")));
+    expect(afterSwitch.filter((request) => request.path.startsWith("/users/demo-user/")).length).toBe(0);
+    // A's queued showings were never sent (the demo token is per post; B's own are new showings).
+    const bSent = afterSwitch.filter((request) => request.path.endsWith("/post-events")).flatMap((request) => request.body?.events || []);
+    expect(bSent.every((event) => !queuedTokens.includes(event.impression_token) || event.sequence === 1)).toBe(true);
+    expect(sent.length).toBe(bSent.length);
+});
+
+test("blocks are shared with the app both ways", async ({ page }) => {
+    await openForYou(page);
+    const mainOwner = "b2000000-0000-4000-8000-000000000001";
+    await expect.poll(async () => (await debug(page)).owners.includes(mainOwner)).toBe(true);
+    // A person blocked elsewhere in the app (api.js announces it): their posts leave For You at once.
+    await page.evaluate((personId) => window.dispatchEvent(new CustomEvent("valid:block-change", { detail: { viewerId: "demo-user", personId, blocked: true } })), mainOwner);
+    await expect.poll(async () => (await debug(page)).owners.includes(mainOwner)).toBe(false);
+    // Another account's block (a late answer after a sign-out) changes nothing.
+    const before = (await debug(page)).posts.length;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:block-change", { detail: { viewerId: "someone-else", personId: "a1000000-0000-4000-8000-000000000001", blocked: true } })));
+    expect((await debug(page)).posts.length).toBe(before);
+});
+
+test("a block made in For You tells the rest of the app", async ({ page }) => {
+    await openForYou(page, "foryou=1");
+    const mainOwner = "b2000000-0000-4000-8000-000000000001";
+    await page.evaluate(() => { window.__blocks = []; window.addEventListener("valid:block-change", (event) => window.__blocks.push(event.detail)); });
+    const index = (await debug(page)).owners.indexOf(mainOwner);
+    await swipeTo(page, index);
+    const id = await currentId(page);
+    await pageOf(page, id).locator("[data-fy-action=share]").click();
+    await page.getByRole("button", { name: "Report" }).click();
+    await page.getByRole("button", { name: "Bullying or harassment" }).click();
+    await page.getByRole("button", { name: /^Block / }).click();
+    await page.getByRole("button", { name: "Block", exact: true }).click();
+    await expect.poll(async () => page.evaluate(() => window.__blocks)).toEqual([{ viewerId: "demo-user", personId: mainOwner, blocked: true }]);
+    await expect.poll(async () => (await debug(page)).owners.includes(mainOwner)).toBe(false);
+});
+
+test("at a sign-in, For You waits for the new account's own /config (never the last account's)", async ({ page }) => {
+    await signInWithConfig(page, { enable_web_for_you: true, for_you_enabled: true });
+    await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+    // The next account is not in the rollout: its /config says off.
+    await page.evaluate(async (demoModule) => {
+        const { DemoAPI } = await import(demoModule);
+        const getConfig = DemoAPI.prototype.getConfig;
+        DemoAPI.prototype.getConfig = async function (...args) { return Object.assign(await getConfig.apply(this, args), { enable_web_for_you: false }); };
+    }, modulePath("demo-api.js"));
+    await switchAccount(page);
+    await expect(page.locator("#feedList")).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(1500);
+    const { requests } = await debug(page);
+    expect(requests.filter((request) => request.path.startsWith("/users/demo-user-b/")).map((request) => request.path)).toEqual([]);
+    await expect(page.locator(".fy-switch-host")).toHaveCount(0);
+});
+
 test("empty and failed states use the iPhone's words", async ({ page }) => {
     await signIn(page, "foryou=empty");
     await expect(page.getByRole("heading", { name: "Nothing here yet" })).toBeVisible({ timeout: 20_000 });

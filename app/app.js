@@ -93,6 +93,12 @@ function syncForYou() {
     });
     void forYouPromise.then((forYou) => forYou.sync()).catch(() => null);
 }
+// For You's queued watch events are the account's own: none stay on the device after a sign-out.
+function forgetForYouOutboxes() {
+    try {
+        for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.")) localStorage.removeItem(key);
+    } catch (_) { /* storage blocked: nothing was kept */ }
+}
 let presenceLifecycle = null;
 let callListenerStarted = false;
 let weeklyGame = null;
@@ -1250,6 +1256,7 @@ function showSignedOut(message = "") {
     void asksPromise?.then((module) => module.reset()).catch(() => null);
     state.anonymousInbox = null; state.anonymousInboxGeneration += 1;
     void forYouPromise?.then((forYou) => forYou.reset()).catch(() => null);
+    forgetForYouOutboxes();
     state.feedLoadedAt = 0;
     state.playTransition = null;
     state.personalFeedItems = [];
@@ -9891,6 +9898,7 @@ async function logoutAndReset() {
     await import("./chat/outbox.js")
         .then(({ clearChatOutboxes }) => clearChatOutboxes(userId))
         .catch(() => null);
+    forgetForYouOutboxes();
     clearQuestionSubmissionState();
     api.clearSession();
     location.href = "./?signin=1";
