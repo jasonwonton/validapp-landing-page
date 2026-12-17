@@ -1276,3 +1276,14 @@
 .chat-invite-request-preview { max-width: 100%; overflow-wrap: anywhere; }
 .chat-block-error { margin: 0; color: var(--danger-text); font-size: 15px; }
 .chat-block-error[hidden] { display: none; }
+
+/* Chat details: history actions, notification choices (ChatSettingsChoice), the group note. */
+.chat-history-action { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 10px 14px; border: 2px solid var(--outline); border-radius: 14px; background: var(--white); color: var(--ink); font: inherit; text-align: left; }
+.chat-history-action .ui-icon { width: 20px; height: 20px; }
+.chat-notification-setting { display: grid; gap: 8px; }
+.chat-notification-setting h3 { margin: 0; }
+.chat-notification-options { display: grid; gap: 10px; }
+.chat-notification-choice.blue.selected i { color: #007aff; }
+.chat-notification-choice.pink.selected i { color: var(--heart-pink); }
+.chat-notification-choice.teal.selected i { color: var(--dark-teal); }
+.chat-group-safety-note { margin: 4px 4px 0; color: var(--muted); font-size: 13px; line-height: 1.35; }
