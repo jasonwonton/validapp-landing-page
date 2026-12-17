@@ -180,6 +180,7 @@ export class ValidAPI {
                 ? validationMessage(detail) || "Some details aren’t valid. Check them and try again."
                 : apiErrorMessage(response.status, detail?.message);
             const failure = new APIError(message, response.status, detail, waitSeconds);
+            failure.fromJSON = contentType.includes("application/json");
             failure.confirmedSessionInvalid = sessionInvalid;
             failure.path = path;
             failure.requestId = response.headers.get('x-request-id');

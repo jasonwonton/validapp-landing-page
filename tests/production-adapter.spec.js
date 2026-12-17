@@ -1486,6 +1486,72 @@ test("after 'phone verification expired' the new code's phone proof replaces the
     expect(completions.map((body) => body.phoneProof)).toEqual([`${PHONE_PROOF}-1`, `${PHONE_PROOF}-2`]);
 });
 
+// The server spends the passkey's challenge before it answers about the
+// number: only "expired" gives it back, and its limits refuse before spending.
+async function signupToFirstCompletion(page, firstAnswer) {
+    await installCredentialStub(page, "create");
+    await installResettableTurnstile(page);
+    const requests = await interceptProductionAPI(page, { signup: true, phoneProof: PHONE_PROOF });
+    const completions = [];
+    await page.route(`${API_ORIGIN}/api/v1/auth/passkey/signup/complete`, (route) => {
+        completions.push(route.request().postDataJSON());
+        if (completions.length === 1) return route.fulfill(firstAnswer);
+        return route.fallback();
+    });
+    const dialog = await startProductionSignup(page);
+    await fillProductionSignup(dialog);
+    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+    await dialog.getByRole("button", { name: "Create passkey", exact: true }).click();
+    return { dialog, requests, completions };
+}
+
+const challengeRequests = (requests) => requests.filter((request) => request.path === "/api/v1/auth/passkey/signup/challenge");
+
+test("after 'not verified' the next tap makes a new passkey (its challenge was spent)", async ({ page }) => {
+    const { dialog, requests, completions } = await signupToFirstCompletion(page, { status: 400, json: { detail: "Phone number is not verified." } });
+    await expect(dialog.getByLabel("Phone number")).toBeVisible();
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await dialog.getByLabel("Verification code").fill("654321");
+    await dialog.getByRole("button", { name: "Verify Code" }).click();
+    await dialog.getByRole("button", { name: "Create passkey", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Let's Go!" })).toBeVisible();
+    expect(completions).toHaveLength(2);
+    expect(challengeRequests(requests)).toHaveLength(2);
+    await expect(page.locator("#signupStatus")).not.toContainText("Passkey setup");
+});
+
+test("too many tries keeps the passkey and waits out Retry-After before sending again", async ({ page }) => {
+    await installMovableClock(page);
+    const { dialog, requests, completions } = await signupToFirstCompletion(page, {
+        status: 429, headers: { "Retry-After": "40", "Access-Control-Expose-Headers": "Retry-After" },
+        json: { detail: "Too many account attempts. Please try again shortly." },
+    });
+    await expect(page.locator("#signupStatus")).toHaveText("Too many requests. Try again in 40 seconds.");
+    await dialog.getByRole("button", { name: "Create passkey", exact: true }).click();
+    await expect(page.locator("#signupStatus")).toHaveText("Too many requests. Try again in 40 seconds.");
+    expect(completions).toHaveLength(1);
+
+    await page.evaluate(() => { window.__clockOffset += 41_000; });
+    await dialog.getByRole("button", { name: "Create passkey", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Let's Go!" })).toBeVisible();
+    expect(completions).toHaveLength(2);
+    expect(completions[1].credentialId).toBe(completions[0].credentialId);
+    expect(completions[1].phoneProof).toBe(PHONE_PROOF);
+    expect(challengeRequests(requests)).toHaveLength(1);
+});
+
+test("a 503 from the server is a temporary failure, not 'your account may already exist'", async ({ page }) => {
+    const { dialog, completions } = await signupToFirstCompletion(page, {
+        status: 503, json: { detail: "Account creation is temporarily unavailable. Please try again shortly." },
+    });
+    await expect(page.locator("#signupStatus")).toHaveText("Valid is having trouble right now. Please try again in a moment.");
+    await expect(page.locator("#signupRecoverAccount")).toBeHidden();
+    await expect(dialog.getByRole("button", { name: "Create passkey", exact: true })).toBeEnabled();
+    await dialog.getByRole("button", { name: "Create passkey", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Let's Go!" })).toBeVisible();
+    expect(completions).toHaveLength(2);
+});
+
 test("a second person in the same tab never sees an unfinished sign-up", async ({ page }) => {
     await page.addInitScript(() => {
         class TestPublicKeyCredential {}

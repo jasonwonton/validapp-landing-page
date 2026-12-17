@@ -389,6 +389,8 @@ const state = {
     signupSchoolLookupGeneration: 0,
     signupPhoneVerified: false,
     signupPhoneProof: null,
+    signupRetryAt: 0,
+    signupRetryMessage: "",
     signupVerifiedPhone: null,
     signupCompletionUncertain: false,
     turnstileWidgetId: null,
@@ -3836,6 +3838,7 @@ function openSignupDialog() {
     state.signupResumeStep = null;
     state.signupVerifiedUntil = 0;
     state.signupHeldCredential = null;
+    state.signupRetryAt = 0;
     readInviteToken();
     void loadSignedOutConfig().then(renderSignupConfigOptions);
     $('#signupForm').querySelectorAll('button[type="submit"]').forEach(button => { button.disabled = false; });
@@ -4787,6 +4790,11 @@ async function createAccount(event) {
         return;
     }
     if (state.signupCompletionUncertain || state.signupAccountCreated) return;
+    // Too many tries (429 with Retry-After): wait it out without sending.
+    if (state.signupRetryAt > Date.now()) {
+        $("#signupStatus").textContent = state.signupRetryMessage;
+        return;
+    }
     const form = event.currentTarget;
     const button = $("#signupCreatePasskey");
     // Resumed after a reload: the module the draft started loading.
@@ -4889,7 +4897,11 @@ async function createAccount(event) {
             state.signupPhoneProof = null;
             state.signupVerifiedPhone = null;
             state.signupResumeStep = SIGNUP_STEP.passkey;
-            if (credential) state.signupHeldCredential = { credential, username, madeAt: credentialMadeAt };
+            // Only "expired" gives the passkey's challenge back; after "not
+            // verified" it is spent, so the next tap makes a new passkey.
+            if (credential && error.code === "phone_verification_expired") {
+                state.signupHeldCredential = { credential, username, madeAt: credentialMadeAt };
+            }
             $("#signupPhoneCode").value = "";
             setSignupStep(SIGNUP_STEP.phone);
             $("#signupStatus").textContent = "Your phone verification expired. Request a new code to finish signup. Your other details are still here.";
@@ -4905,6 +4917,13 @@ async function createAccount(event) {
             setSignupStep(SIGNUP_STEP.grade);
             $("#signupStatus").textContent = gradeRefusal;
             return;
+        }
+        if (error.status === 429 && error.retryAfterSeconds) {
+            // The completion limits refuse before the challenge is spent: the
+            // same passkey is sent again once the wait is over.
+            if (credential) state.signupHeldCredential = { credential, username, madeAt: credentialMadeAt };
+            state.signupRetryAt = Date.now() + error.retryAfterSeconds * 1000;
+            state.signupRetryMessage = userMessage(error, "Could not create your account.");
         }
         showAuthBrowserHelp(error, true);
         state.signupCompletionUncertain = error.code === 'signup_result_unknown';
@@ -4942,6 +4961,7 @@ async function finishSignupOnboarding(button) {
 function resetSignupForm() {
     clearSignupDraft();
     state.signupHeldCredential = null;
+    state.signupRetryAt = 0;
     state.signupResumeStep = null;
     state.signupVerifiedUntil = 0;
     state.signupCodeSentTo = null;
