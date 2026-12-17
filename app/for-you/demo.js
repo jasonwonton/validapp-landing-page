@@ -284,7 +284,7 @@ export function createDemoBackend({ getUserId }) {
                 return { posts: own, next_cursor: null };
             }
             return {
-                id: creator.id, username: creator.username, bio: creator.bio, bio_mentions: [], followers: creator.followers, following: creator.following,
+                id: creator.id, username: creator.username, bio: creator.bio, followers: creator.followers, following: creator.following,
                 likes: creator.likes, posts: creator.posts, is_following: following, is_mutual_follow: false, follows_you: false, can_follow: true,
                 is_private: Boolean(creator.is_private), can_view_posts: !creator.is_private || following, requested: false,
                 post_notifications: following ? (bells.get(creator.id) ?? false) : null,

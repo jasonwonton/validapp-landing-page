@@ -518,7 +518,10 @@ test("the header row: a slot each side of the switch; with all three buttons in 
     await page.evaluate(() => {
         const button = (label) => Object.assign(document.createElement("button"), { type: "button", textContent: "", ariaLabel: label });
         document.querySelector(".fy-layer [data-fy-header-start]").append(button("Post to For You"));
-        document.querySelector(".fy-layer [data-fy-header-end]").append(button("Your For You profile"), button("Search"));
+        // Discover's Search is mounted by For You itself (the slot's last child); the others stand in for their helpers'.
+        const end = document.querySelector(".fy-layer [data-fy-header-end]");
+        end.prepend(button("Your For You profile"));
+        if (!end.querySelector("[data-fy-discover]")) end.append(button("Search"));
     });
     const after = await header.locator(".fy-mode-switch").boundingBox();
     expect(Math.abs(after.x + after.width / 2 - 160)).toBeLessThan(1.5);

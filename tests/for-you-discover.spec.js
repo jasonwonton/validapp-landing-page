@@ -54,7 +54,7 @@ test("search: Top with See all, the tabs, a tap reported and remembered in Recen
     await page.locator(".fy-profile-screen:not(.hidden) [data-fy-close]").click();
     await discover(page).getByRole("button", { name: "Clear search" }).click();
     await expect(discover(page).getByRole("heading", { name: "Recent" })).toBeVisible();
-    await expect(discover(page).getByRole("button", { name: "leo" })).toBeVisible();
+    await expect(discover(page).locator("[data-fy-recent=leo]")).toBeVisible();
     await discover(page).getByRole("button", { name: "Clear", exact: true }).click();
     await expect(discover(page).getByRole("heading", { name: "Recent" })).toHaveCount(0);
 });
