@@ -96,7 +96,8 @@ function syncForYou() {
 // For You's queued watch events are the account's own: none stay on the device after a sign-out.
 function forgetForYouOutboxes() {
     try {
-        for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.")) localStorage.removeItem(key);
+        // Queued events, and an unfinished For You profile create (handle and bio).
+        for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.") || key.startsWith("valid:forYou.pendingProfile:")) localStorage.removeItem(key);
     } catch (_) { /* storage blocked: nothing was kept */ }
 }
 let presenceLifecycle = null;
@@ -332,6 +333,8 @@ const state = {
     schoolFeedContent: "all",
     feedSearch: "",
     feedClassmateResults: [],
+    // A search of all history (search/), for one account, query and scope.
+    inboxSearch: null,
     feedSearchTimer: null,
     feedSearchGeneration: 0,
     feedAppliedSearch: "",
@@ -487,7 +490,7 @@ const state = {
 // when that account leaves the page (forgetSignedInAccount), so the next
 // account starts from nothing of it. Generation counters are bumped instead,
 // so a late answer for the old account is dropped.
-const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults", "feedOffset", "feedCursor",
+const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults", "inboxSearch", "feedOffset", "feedCursor",
     "selectedFeedItemId", "tbhPendingRequests", "tbhInboxItems", "tbhSentItems", "schoolTbhItems", "selectedTbhRequestId",
     "selectedTbhItem", "tbhTargets", "selectedTbhTargetId", "reactorTarget", "selectedTopPoll", "questions", "classmates",
     "activeClassmatesThisWeek", "classmatesStatus", "questionIndex", "choicesByQuestion", "playContacts", "playPool",
@@ -772,7 +775,11 @@ function hidePendingSessionFrame({ signedIn = false } = {}) {
 function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserId()) {
     // The next account signing in on this page waits in the frame until its first render.
     if (state.signedInUserId) state.accountLeftThisPage = true;
+    // A shared link waiting for the account that left never opens for the next one.
+    if (state.signedInUserId) forgetSharedLink();
+    void creatorProgramPromise?.then((program) => program.reset()).catch(() => null);
     clearCachedAppState(userId);
+    observeSearchPager(null);
     forgetForYouOutboxes();
     if (addLinksPromise || addLinkWaiting()) void addLinks().then((links) => links.forgetAccount()).catch(() => null);
     dismissVoteFailure();
@@ -1402,7 +1409,9 @@ async function showSignedIn() {
         hidePendingSessionFrame({ signedIn: true });
         if (chatsEnabled || storiesOn()) warmChatsRoute();
         await handleNotificationRoute();
+        await handleForYouLinkRoute();
         await handleGodModeManagementRoute();
+        void openPendingSharedLink();
         if (api.user?.deletion_requested_at) showPendingDeletion();
         // The bell's count (on the Chats header), read now and on each return to the app.
         if (chatsEnabled) void activityInbox().then((inbox) => inbox.start()).catch(() => null);
@@ -1476,7 +1485,7 @@ function votesAreInWouldCover() {
     let popoverUp = false;
     try { popoverUp = Boolean(document.querySelector(":popover-open:not(#toast)")); } catch (_) { /* No popovers here. */ }
     return popoverUp || Boolean(document.querySelector("dialog[open], .detail-screen:not(.hidden), .app-banner.visible"))
-        || params.has("notification") || params.has("chat") || params.has("manage")
+        || params.has("notification") || params.has("open") || params.has("chat") || params.has("manage")
         || !document.body.classList.contains("authenticated") || document.hidden;
 }
 
@@ -1579,12 +1588,18 @@ async function handleNotificationRoute() {
             : state.tbhSentItems.some((item) => String(item.id) === String(responseId))
             ? "sent"
             : state.schoolTbhItems.some((item) => String(item.id) === String(responseId)) ? "school" : null;
+        // FeedCoordinator.navigateToTbhResponse: the TBH as this viewer sees it.
         if (!kind && responseId) {
-            const response = await api.getTbhResponse(api.user.id, responseId).catch(() => null);
-            if (response) {
-                state.tbhInboxItems.unshift(response);
-                kind = "received";
+            const detail = await api.getSharedTbhDetail(api.user.id, responseId).catch((error) => ({ error }));
+            const list = { received: "tbhInboxItems", sent: "tbhSentItems", school: "schoolTbhItems" }[detail?.viewer_context];
+            const item = list && detail[detail.viewer_context];
+            if (item) {
+                state[list] = [item, ...state[list].filter((existing) => String(existing.id) !== String(item.id))];
+                kind = detail.viewer_context;
+                if (kind === "school" && state.feedType !== "school") $('[data-feed="school"]')?.click();
                 renderFeed();
+            } else if (detail?.error?.status === 404) {
+                void alertSheet({ title: "Error", message: "This TBH is no longer available." });
             }
         }
         if (kind) await openTbhDetail(`${kind}:${responseId}`);
@@ -1687,6 +1702,30 @@ async function routeToAppURL(href) {
     // ?chat=/&message=/&call= itself.
     switchPanel(panel, { historyMode: "none", restoreScroll: false });
     if (panel === "feed" && target.searchParams.has("story")) await (await prepareFeedView()).refreshStories?.();
+    if (target.searchParams.has("open")) await handleForYouLinkRoute();
+}
+
+// For You's push destinations (?open=for_you_profile|for_you_follow_requests|
+// for_you_post&…): the one place `open` is read. Only while For You may show,
+// only for the account the push was for (push-recipient.js: `r` must be
+// there and match), then the link's parameters leave the URL. An older
+// build ignores `open` and lands on the Feed.
+const FOR_YOU_LINK_PARAMS = ["open", "identity_id", "post_id", "comment_id", "root_comment_id", "r"];
+async function handleForYouLinkRoute() {
+    const url = new URL(location.href);
+    const open = url.searchParams.get("open");
+    if (!open) return;
+    const params = new URLSearchParams(url.search);
+    for (const name of FOR_YOU_LINK_PARAMS) url.searchParams.delete(name);
+    history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    const userId = api?.user?.id;
+    if (!["for_you_profile", "for_you_follow_requests", "for_you_post"].includes(open) || !userId || !forYouMayShow()) return;
+    const { linkIsForSignedInAccount } = await import("./push-recipient.js");
+    if (!(await linkIsForSignedInAccount(params, userId, { requireHint: true })) || api?.user?.id !== userId) return;
+    syncForYou();
+    const forYou = await forYouPromise?.catch(() => null);
+    if (api?.user?.id !== userId) return;
+    await forYou?.openFromLink?.(open, params).catch(() => null);
 }
 
 function handleServiceWorkerMessage(event) {
@@ -2800,9 +2839,17 @@ async function openInviteFriendsDialog() {
     } catch (_) { /* Sharing still works when progress is temporarily unavailable. */ }
 }
 
-// The Creator program lives on the website (CreatorProgramView.swift on iOS).
+// CreatorProgramView: in the app, bound to the signed-in account (creator/).
+let creatorProgramPromise = null;
 function openCreatorProgram() {
-    window.open("/creatorprogram.html", "_blank", "noopener");
+    creatorProgramPromise ||= import("./creator/index.js").then(({ createCreatorProgram }) => createCreatorProgram({
+        getAPI: () => api, getUserId: () => api?.user?.id || null,
+        serverMessage: (error, fallback) => (error?.name === "APIError" || error?.status !== undefined ? userMessage(error, fallback) : fallback),
+    })).catch((error) => {
+        creatorProgramPromise = null;
+        throw error;
+    });
+    void creatorProgramPromise.then((program) => program.open()).catch(() => null);
 }
 
 async function shareGodModeInvite(button, channel) {
@@ -3384,6 +3431,61 @@ function addLinks() {
     return addLinksPromise;
 }
 if (new URLSearchParams(location.search).has("add")) void addLinks().catch(() => null);
+
+// Shared links (routes/deep-links.js): ?poll= ?tbh= ?profile= ?post=[&s=] ?filter= are taken
+// out of the URL at once, kept for a day, and opened for the account signed in now or next.
+const SHARED_LINK_PARAMS = ["poll", "tbh", "profile", "post", "filter"];
+let sharedLinksPromise = null;
+const sharedLinks = () => (sharedLinksPromise ||= import("./routes/deep-links.js").catch((error) => {
+    sharedLinksPromise = null;
+    throw error;
+}));
+const arrivingSharedLink = (() => {
+    const params = new URLSearchParams(location.search);
+    if (!SHARED_LINK_PARAMS.some((name) => params.has(name))) return null;
+    const search = location.search;
+    for (const name of SHARED_LINK_PARAMS) params.delete(name);
+    if (new URLSearchParams(search).has("post")) params.delete("s");
+    history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
+    return sharedLinks().then((links) => {
+        const link = links.linkFromSearch(search);
+        if (link) links.savePending(localStorage, link);
+        return link;
+    }).catch(() => null);
+})();
+function sharedLinkWaiting() {
+    try { return Boolean(localStorage.getItem("valid:sharedLink.pending.v1")); } catch (_) { return false; }
+}
+function forgetSharedLink() {
+    try { localStorage.removeItem("valid:sharedLink.pending.v1"); } catch (_) { /* Nothing kept. */ }
+}
+// RootModel.openPendingSharedContent, once the tabs are up.
+async function openPendingSharedLink() {
+    await arrivingSharedLink;
+    if (!sharedLinkWaiting() || !api?.user?.id) return;
+    const links = await sharedLinks().catch(() => null);
+    const link = links?.readPending(localStorage);
+    forgetSharedLink();
+    if (!link || !api?.user?.id) return;
+    const userId = api.user.id;
+    await links.openLink(link, {
+        api,
+        userId: () => api?.user?.id || null,
+        storage: localStorage,
+        route: routeToAppURL,
+        openForYouPost: (postId) => openForYouFromLink("for_you_post", { post_id: postId }, userId),
+        openForYouProfile: (identityId) => openForYouFromLink("for_you_profile", { identity_id: identityId }, userId),
+    });
+}
+// For You's own opener (for-you/index.js openFromLink); nothing when For You is off for this account.
+async function openForYouFromLink(open, values, userId) {
+    if (api?.user?.id !== userId || !forYouMayShow()) return false;
+    syncForYou();
+    const forYou = await forYouPromise?.catch(() => null);
+    if (api?.user?.id !== userId || !forYou) return false;
+    await forYou.openFromLink(open, new URLSearchParams(values)).catch(() => null);
+    return true;
+}
 /** A link waits (add-link/model.js PENDING_KEY), read without loading the module. */
 function addLinkWaiting() {
     try { return Boolean(localStorage.getItem("valid:addLink.pending.v1")); } catch (_) { return false; }
@@ -3770,6 +3872,7 @@ async function useAnotherAccount() {
         button.disabled = false;
     }
     forgetSignedInAccount();
+    forgetSharedLink();
     // Another account is coming: this browser's subscription is not kept for it.
     const previousRelease = state.deviceRelease;
     state.deviceRelease = Promise.resolve(previousRelease).catch(() => null)
@@ -5423,6 +5526,8 @@ async function openFriendsClassmatesSheet() {
     if (!userId) return;
     const dialog = $("#friendsClassmatesDialog");
     $("#friendsClassmatesPanel").classList.remove("hidden");
+    $("#howToPlayPanel").classList.add("hidden");
+    $("#friendsClassmatesDialog").classList.remove("how-to-play-step");
     $("#inviteFriendsPanel").classList.add("hidden");
     $("#friendsClassmatesTitle").textContent = "Friends & Classmates";
     $("#friendsClassmatesTitle").classList.add("hidden");
@@ -5482,8 +5587,18 @@ async function openFriendsClassmatesSheet() {
     return closed;
 }
 
+// FriendsAndClassmatesView step 1: EducationView ("How to Play"), then Get Started! closes it.
+function showHowToPlayPanel() {
+    $("#friendsClassmatesPanel").classList.add("hidden");
+    $("#friendsClassmatesDialog").classList.add("how-to-play-step");
+    $("#howToPlayPanel").classList.remove("hidden");
+    $("#howToPlayGetStarted").focus({ preventScroll: true });
+}
+
 // InviteFriendsView, after Friends & Classmates when contacts were picked.
 function showInviteFriendsPanel() {
+    $("#howToPlayPanel").classList.add("hidden");
+    $("#friendsClassmatesDialog").classList.remove("how-to-play-step");
     const picked = state.signupPickedContacts.filter((contact) => {
         const hash = state.signupContactHashes?.get(String(contact.phone_number));
         return !hash || !state.onboardingFriendsOnValid?.has(hash);
@@ -5606,6 +5721,8 @@ function prepareFeedView() {
         feedViewPromise = preloadRoute("feed").then((route) => {
             feedView = route.createFeedView({
                 $, $$, state, api,
+                searchModel: () => inboxSearchModule?.model || null,
+                observeSearchPager,
                 personalInboxFilters: PERSONAL_INBOX_FILTERS,
                 reactionByType: REACTION_BY_TYPE,
                 avatarMarkup, displayName, escapeHTML, formatGrade, relativeTime: shortRelativeTime,
@@ -6414,11 +6531,26 @@ function asks() {
         demoMode,
         getUserId: () => api?.user?.id || null,
         getInbox: () => state.anonymousInbox,
-        getInboxView: () => ({ personal: state.feedType === "personal", filter: state.personalInboxFilter, searching: Boolean(state.feedSearch.trim()) }),
+        getInboxView: () => ({
+            personal: state.feedType === "personal", filter: state.personalInboxFilter, searching: Boolean(state.feedSearch.trim()),
+            // Ask a classmate's School row (FeedView+SchoolFeed.swift).
+            schoolAll: state.feedType === "school" && state.schoolFeedContent === "all" && !state.myVotesOnly && !state.feedSearch.trim(),
+            askMeOn: state.config?.enable_ngl_link !== false, hasSchool: Boolean(state.profile?.school_id),
+        }),
         renderFeed, escapeHTML, avatarMarkup, relativeTime: shortRelativeTime,
         openScreen: (screen) => openDetailScreen(screen),
         closeScreen: (screen) => closeDetailScreen(screen),
         openProfile: (userId, preview) => openFeedRowProfile(userId, preview),
+        getProfile: () => state.profile,
+        openPlay: () => switchPanel("play"),
+        onAuraEarned: (amount, source) => {
+            if (!state.profile) return;
+            state.profile.aura_points = Number(state.profile.aura_points || 0) + amount;
+            protectOptimisticEarnedProfile(state.profile.aura_points, state.profile.current_streak, state.profile.streak_multiplier);
+            renderProfileHeader();
+            animateAuraChange(amount, source);
+        },
+        onAskSent: () => { if (state.feedType === "personal") void loadAnonymousInbox(); },
     }))).catch((error) => {
         asksPromise = null;
         throw error;
@@ -6492,12 +6624,17 @@ async function loadTbhContent() {
         return;
     }
     const generation = ++state.tbhGeneration;
-    const results = await Promise.allSettled([
-        api.getPendingTbhRequests(api.user.id),
-        api.getTbhInbox(api.user.id),
-        api.getSentTbhs(api.user.id),
-        api.getTbhSchoolFeed(api.user.id, state.schoolFeedSort),
-    ]);
+    // FeedCoordinator.loadTbhResponses: one /tbh-overview read; the four surfaces
+    // one by one only when it fails (an older server, a rolling deploy).
+    const overview = await api.getTbhOverview(api.user.id, state.schoolFeedSort).catch(() => null);
+    const results = overview
+        ? [overview.pending, overview.inbox, overview.sent, overview.school_feed].map((value) => (value ? { status: "fulfilled", value } : { status: "rejected" }))
+        : await Promise.allSettled([
+            api.getPendingTbhRequests(api.user.id),
+            api.getTbhInbox(api.user.id),
+            api.getSentTbhs(api.user.id),
+            api.getTbhSchoolFeed(api.user.id, state.schoolFeedSort),
+        ]);
     if (generation !== state.tbhGeneration) return;
     const [pending, inbox, sent, school] = results;
     if (school.status === "fulfilled") state.schoolTbhItems = school.value.items || [];
@@ -6805,6 +6942,54 @@ let feedErrorAlert = null;
 function showFeedErrorAlert(message) {
     feedErrorAlert ||= alertSheet({ title: "Error", message }).finally(() => { feedErrorAlert = null; });
     return feedErrorAlert;
+}
+
+// Inbox search over all history (search/): loaded on the first Enter.
+let inboxSearchPromise = null;
+let inboxSearchModule = null;
+function inboxSearch() {
+    inboxSearchPromise ||= import("./search/index.js").then(({ createInboxSearch }) => (inboxSearchModule = createInboxSearch({
+        api, state, render: () => renderFeed(), route: routeToAppURL, alert: alertSheet, openAsk: openSearchAsk,
+    }))).catch((error) => {
+        inboxSearchPromise = null;
+        throw error;
+    });
+    return inboxSearchPromise;
+}
+
+// A submitted search's next pages: its own pager row, one request per category each time it comes into view.
+let searchPagerObserver = null;
+let observedSearchPager = null;
+// UnifiedSearchResultsView's pager task re-runs when the rows change: a new page
+// that leaves the pager in view asks for the next one.
+function observeSearchPager(element) {
+    const signature = element ? `${element.dataset.searchMore}|${element.parentElement?.childElementCount}|${element.textContent}` : "";
+    if (element === observedSearchPager?.element && signature === observedSearchPager?.signature) return;
+    searchPagerObserver?.disconnect();
+    searchPagerObserver = null;
+    observedSearchPager = element ? { element, signature } : null;
+    if (!element || !("IntersectionObserver" in window)) return;
+    searchPagerObserver = new IntersectionObserver((entries) => {
+        if (!entries.some((entry) => entry.isIntersecting) || state.activePanel !== "feed") return;
+        const categories = String(element.dataset.searchMore || "").split(",").filter(Boolean);
+        void inboxSearch().then((search) => categories.forEach((category) => search.loadMore(category))).catch(() => null);
+    }, { rootMargin: "0px 0px 600px 0px" });
+    searchPagerObserver.observe(element);
+}
+
+// An Ask Me search result: from the loaded inbox, else read by id (opening it); false when it's gone.
+async function openSearchAsk(questionId) {
+    const userId = api.user?.id;
+    if (!userId) return false;
+    if (!state.anonymousInbox) await loadAnonymousInbox();
+    const loaded = () => state.anonymousInbox?.questions?.some((question) => String(question.id) === String(questionId));
+    if (!loaded()) {
+        const question = await api.openAnonymousQuestion(userId, questionId).catch(() => null);
+        if (!question?.id || api.user?.id !== userId || !state.anonymousInbox) return false;
+        state.anonymousInbox.questions = [question, ...(state.anonymousInbox.questions || [])];
+    }
+    await routeToAppURL(`/app/?${new URLSearchParams({ tab: "feed", notification: "inbox", anonymous_question_id: questionId })}`);
+    return true;
 }
 
 function maybeLoadMoreFeed() {
@@ -7678,6 +7863,18 @@ async function loadPlay() {
     }
     return state.playLoading;
 }
+
+// SnapAuraRewardLayer: a snap that paid aura (api.js tells), shown over every tab.
+addEventListener("valid:snap-aura-awarded", (event) => {
+    void import("./snap-aura.js").then(({ handleAward }) => handleAward(event.detail, {
+        getUserId: () => api?.user?.id || null,
+        applyTotal: (total, amount) => {
+            if (!state.profile) return;
+            state.profile.aura_points = Number.isFinite(total) ? total : Number(state.profile.aura_points || 0) + amount;
+            renderProfileHeader();
+        },
+    })).catch(() => null);
+});
 
 // The account and session a read started under: its answer is dropped when
 // either has changed since (a sign-out in place, another account signing in).
@@ -10158,6 +10355,7 @@ async function logoutAndReset() {
     const userId = api.user?.id;
     state.webPushSigningOut = true;
     clearCachedAppState();
+    forgetSharedLink();
     // Here, not in clearCachedAppState: a start that finds no session must keep
     // a sign-up in progress (its draft is read when the sign-up opens).
     clearSignupDraft();
@@ -11485,6 +11683,15 @@ configureNotificationSoftPrompt((demoMode && demoNotificationBridge()) || chatNo
 
 function bindEvents() {
     $("#passkeyButton").addEventListener("click", handlePasskeySignIn);
+    // A profile's "Ask anonymously": the in-app composer (iOS UserProfileView
+    // askAction), not the public page; the link stays as the fallback.
+    $("#classmateProfileCard").addEventListener("click", (event) => {
+        const link = event.target.closest(".classmate-ask-button");
+        const publicToken = state.selectedClassmateAskTarget?.public_token;
+        if (!link || !publicToken || event.metaKey || event.ctrlKey || event.shiftKey) return;
+        event.preventDefault();
+        void asks().then((module) => module.openComposer({ publicToken, shareToken: null })).catch(() => { location.href = link.href; });
+    });
     $('#signupRecoverAccount').addEventListener('click', () => openSignInSheet({ startPasskey: true }));
     // "Already have an account? Log in" opens the sheet and, in the same tap,
     // the passkey prompt (iOS starts Face ID as the sheet appears).
@@ -11603,7 +11810,8 @@ function bindEvents() {
         const invite = event.target.closest("[data-onboarding-invite]");
         if (invite) inviteFromOnboarding(invite);
     });
-    $("#friendsClassmatesContinue").addEventListener("click", showInviteFriendsPanel);
+    $("#friendsClassmatesContinue").addEventListener("click", showHowToPlayPanel);
+    $("#howToPlayGetStarted").addEventListener("click", showInviteFriendsPanel);
     $("#inviteFriendsShare").addEventListener("click", (event) => shareOnboardingInvite(event.currentTarget));
     $("#inviteFriendsDone").addEventListener("click", () => $("#friendsClassmatesDialog").close());
     let signupAgeScrollFrame = null;
@@ -11690,8 +11898,17 @@ function bindEvents() {
         }
         if (sort || content) loadFeed(true);
     });
+    $("#feedSearch").addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" || event.isComposing) return;
+        event.preventDefault();
+        void inboxSearch().then((search) => search.submit()).catch(() => null);
+    });
     $("#feedSearch").addEventListener("input", (event) => {
         state.feedSearch = event.currentTarget.value;
+        state.inboxSearch = null;
+        // The search module (and the words under the results) loads at the first keystroke.
+        const firstLoad = !inboxSearchModule;
+        void inboxSearch().then((search) => { search.drop(); if (firstLoad) renderFeed(); }).catch(() => null);
         state.feedClassmateResults = [];
         renderFeed();
         scheduleFeedSearch();
@@ -11744,6 +11961,8 @@ function bindEvents() {
         if (tbhDetail) return openTbhDetail(tbhDetail.dataset.tbhDetail);
         const anonymousQuestion = event.target.closest("[data-anonymous-question]");
         if (anonymousQuestion) return openAnonymousQuestionDialog(anonymousQuestion.dataset.anonymousQuestion);
+        const searchResult = event.target.closest("[data-search-result]");
+        if (searchResult) return void inboxSearch().then((search) => search.open(searchResult.dataset.searchResult, searchResult.dataset.searchKey)).catch(() => null);
         const detail = event.target.closest("[data-feed-detail]");
         if (detail) openFeedDetail(detail.dataset.feedDetail);
     });
