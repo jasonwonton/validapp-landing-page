@@ -67,6 +67,8 @@ export class DemoAPI {
         this.user = null;
         this.deletionRequestedAt = null;
         this.demoGodMode = demoParams.get("godmode") === "1";
+        // ?day1=1 offers the day-one Memento step (on in production); ?day1=empty with no picks.
+        this.demoDay1 = demoParams.get("day1");
         this.demoGodModeProvider = demoParams.get("godmodeprovider") || "stripe";
         this.demoFreeWeekAvailable = demoParams.get("freeweek") !== "0";
         this.profileAskTargetUnavailable = demoParams.get("asktarget") === "unavailable";
@@ -1067,6 +1069,7 @@ export class DemoAPI {
             enable_web_chats: true,
             enable_chat_daily_ledger: true,
             enable_web_mementos: true,
+            day1_memento_step_enabled: true,
             memento_share_card_enabled: new URLSearchParams(location.search).get("mementoshare") !== "off",
             enable_stories: ["stories", "native-stories"].some((key) => new URLSearchParams(location.search).get(key) === "1"),
             enable_web_stories: new URLSearchParams(location.search).get("stories") === "1",
@@ -1701,6 +1704,33 @@ export class DemoAPI {
     async markMementoShareSent(_userId, shareId) {
         (this.mementoSharesSent ||= []).push(shareId);
         return { share_id: shareId, sent: true };
+    }
+
+    async getMementoInviteContacts() {
+        return this.contacts.filter((row) => !row.is_six7_user && !row.user_id).map((row, index) => ({ ...row, recommendation_strength: 3 - (index % 3) }));
+    }
+
+    async prepareMementoContactInvites(_userId, payload) {
+        (this.mementoInvites ||= []).push(structuredClone(payload));
+        const prepared = [];
+        for (const phone of payload.recipient_phone_numbers) {
+            const hash = String(phone).replace(/\D/g, "").slice(-10).padStart(64, "0");
+            const contact = this.contacts.find((row) => row.phone_number === hash);
+            const chat = await this.createChat(null, [], null);
+            Object.assign(this.chats.find((item) => item.id === chat.id), { display_name: contact?.name || "Contact", accepted_count: 1, pending_count: 1 });
+            prepared.push({ phone_hash: hash, chat_id: chat.id });
+        }
+        return { prepared, skipped_phone_hashes: [] };
+    }
+
+    async getFirstMementoFriends() {
+        if (this.demoDay1 !== "1" && this.demoDay1 !== "empty") return { enabled: false, friends: [] };
+        const friends = this.demoDay1 === "empty" ? [] : [
+            { user_id: "classmate-1", first_name: "Maya", last_name: "Chen", username: "maya_c", tier: 1, reason: "each_other_posted" },
+            { user_id: "classmate-3", first_name: "Ava", last_name: "Patel", username: "avap", tier: 2, reason: "each_other_active" },
+            { user_id: "classmate-4", first_name: "Eli", last_name: "Brooks", username: "elib", tier: 3, reason: "your_contact_posted" },
+        ];
+        return { enabled: true, friends, has_sent_memento: false };
     }
 
     async sendOnboardingEvents(body) {

@@ -65,7 +65,13 @@ export function createInboxSearch({ api, state, render, route, alert, openAsk })
             const page = await api.searchContent(search.userId, requestBody({ query: search.query, scope: search.scope, types: [category], cursorType: category, cursor, timezone: timezone() }));
             if (started !== generation || state.inboxSearch?.query !== search.query || state.inboxSearch?.userId !== search.userId) return;
             const latest = state.inboxSearch;
-            state.inboxSearch = { ...latest, response: appendPage(latest.response, page, category), loadingMore: latest.loadingMore.filter((item) => item !== category) };
+            const loadingMore = latest.loadingMore.filter((item) => item !== category);
+            // A page that hands back the cursor it was asked with would be asked for forever: stop until Enter.
+            if (page?.[category]?.next_cursor && page[category].next_cursor === cursor) {
+                state.inboxSearch = { ...latest, response: appendPage(latest.response, { [category]: { items: page[category].items || [], next_cursor: null } }, category), loadingMore, failedMore: [...(latest.failedMore || []), category] };
+            } else {
+                state.inboxSearch = { ...latest, response: appendPage(latest.response, page, category), loadingMore };
+            }
         } catch (_) {
             if (started !== generation || state.inboxSearch?.query !== search.query || state.inboxSearch?.userId !== search.userId) return;
             const latest = state.inboxSearch;
