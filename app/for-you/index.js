@@ -16,7 +16,8 @@ import { createOutbox } from "./outbox.js";
 import { createPostPlayer } from "./controller.js";
 import { reportSheet, reportThanksSheet } from "./sheets.js";
 import { listenForSupportPrompts } from "./support.js";
-import { modeSwitchMarkup, stateMarkup } from "./view.js";
+import { createForYouSettings } from "./settings.js";
+import { ICONS, modeSwitchMarkup, stateMarkup } from "./view.js";
 
 const MODE_KEY = "valid:forYou.mode";
 const NEAR_END = 4;
@@ -55,11 +56,21 @@ export async function createForYou(context) {
         : null;
     const api = createForYouAPI({ getAPI, getUserId, getConfig, demo });
     listenForSupportPrompts();
+    // Settings' For You feed switch and Refresh your For You (settings.js).
+    const settings = createForYouSettings({
+        host: document.getElementById("forYouSettings"), api, getUserId,
+        onFeedChanged: (on) => { if (on) { off = false; renderSwitch(); sync(); } else turnOff(); },
+        onRefreshed: () => { list = new FeedList(); if (shown) void loadFirst("feed"); },
+    });
     const mediaKeys = createMediaKeys();
     const now = () => performance.now();
 
     let mode = readMode();
     let off = false;
+    let settingsFor = null;
+    let postRoute = null;
+    let blocksScreen = null;
+    let discover = null;
     let shown = false;
     let list = new FeedList();
     let loading = null;
@@ -107,6 +118,8 @@ export async function createForYou(context) {
         report,
         turnOff,
         openProfile: (post) => openProfile(post, feed),
+        openProfileById: (options) => openProfileById(options),
+        openTag: (tag) => openTag(tag),
         nearEnd: (index, total) => { if (index >= total - NEAR_END) void loadMore(); },
         retryEnd: (action) => {
             if (action === "reload") return void loadFirst("feed");
@@ -139,6 +152,7 @@ export async function createForYou(context) {
     function sync() {
         // Once /config itself says off, a later "on" is the server's word again.
         if (off && !forYouEnabled(getConfig())) off = false;
+        if (getUserId() && settingsFor !== getUserId() && forYouEnabled(getConfig())) { settingsFor = getUserId(); void settings.load(); }
         renderSwitch();
         const want = enabled() && mode === "for-you" && context.feedTabActive();
         if (want && !shown) show();
@@ -440,14 +454,100 @@ export async function createForYou(context) {
         }
     }
 
+    async function ensureProfiles() {
+        profiles ||= await import("./profile.js").then(({ createProfileScreens }) => createProfileScreens({
+            api, mediaKeys, sound, hooks, selection: () => selection, outbox: () => outbox,
+            openScreen: context.openScreen, closeScreen: context.closeScreen, playable, config: getConfig,
+        }));
+        return profiles;
+    }
+
+    /**
+     * A For You profile opened from outside a post: a comment's author
+     * (`commentId`, with "Report comment" in ⋯ when `onReportComment` is
+     * given), a link or a list (public). The feed pauses under it.
+     */
+    async function openProfileById({ identityId, commentId = null, onReportComment = null } = {}) {
+        if (!identityId || !enabled()) return;
+        await ensureSelection();
+        await ensureProfiles();
+        const wasShown = feed.isShown();
+        if (wasShown) feed.hide();
+        try {
+            await profiles.open({ owner: { user_id: identityId, identity_kind: "alt" }, sourceComment: commentId ? { id: commentId } : null, onReportComment });
+        } finally {
+            if (wasShown && !document.hidden && shown) feed.show();
+        }
+    }
+
+    /**
+     * One post on its own (ForYouPostRouteScreen): a link, a notification, a
+     * shared post. A comment's notification also carries its comment
+     * (`commentId`, `rootCommentId`): `hooks.openCommentsFor` (the comments
+     * module) opens them on the post once it shows.
+     */
+    async function openPost(postId, { commentId = null, rootCommentId = null } = {}) {
+        if (!postId || !enabled()) return;
+        await ensureSelection();
+        const { createPostRoute } = await import("./post-route.js");
+        postRoute ||= createPostRoute({
+            api, mediaKeys, outbox: () => outbox, selection: () => selection, sound, hooks, playable, getUserId,
+            openScreen: context.openScreen, closeScreen: context.closeScreen,
+        });
+        const wasShown = feed.isShown();
+        if (wasShown) feed.hide();
+        try {
+            await postRoute.open(postId, { onShown: (post) => { if (commentId) hooks.openCommentsFor?.(post, { commentId, rootCommentId }); } });
+        } finally { if (wasShown && !document.hidden && shown) feed.show(); }
+    }
+
+    /** Discover, tag and sound pages (discover.js), loaded the first time one opens. */
+    async function ensureDiscover() {
+        if (discover) return discover;
+        await ensureSelection();
+        const { createDiscover } = await import("./discover.js");
+        discover ||= createDiscover({
+            api, getUserId, getSchoolName: () => context.getSchoolName?.() || null, selection: () => selection, sound, mediaKeys,
+            outbox: () => outbox, hooks, playable, openScreen: context.openScreen, closeScreen: context.closeScreen,
+            profilesEnabled: () => selection?.for_you_mode !== "watch_only",
+        });
+        return discover;
+    }
+    async function underFeed(open) {
+        const wasShown = feed.isShown();
+        if (wasShown) feed.hide();
+        try { await open(); } finally { if (wasShown && !document.hidden && shown) feed.show(); }
+    }
+    const openDiscover = () => underFeed(async () => (await ensureDiscover()).open());
+    const openTag = (tag) => underFeed(async () => (await ensureDiscover()).openTag(tag));
+    const openSound = (soundId) => underFeed(async () => (await ensureDiscover()).openSound(soundId));
+    // Search: the last of the header's right-hand pair (FeedModeSwitch.swift), in the header's own slot.
+    const headerEnd = layer.querySelector("[data-fy-header-end]");
+    if (headerEnd) {
+        headerEnd.insertAdjacentHTML("beforeend", `<button class="fy-header-button" type="button" data-fy-discover aria-label="Search">${ICONS.search}</button>`);
+        headerEnd.lastElementChild.addEventListener("click", () => void openDiscover());
+    }
+
+    /** Settings → Privacy → Blocked For You profiles. */
+    async function openBlocks() {
+        if (!getUserId()) return;
+        const { createBlocksScreen } = await import("./blocks.js");
+        blocksScreen ||= createBlocksScreen({ api, getUserId });
+        return blocksScreen.open();
+    }
+
+    /** An Activity row's For You destination (ActivityModels.swift: post, for_you_profile). */
+    function openDestination(destination = {}) {
+        if (destination.route === "post" && destination.post_id) return openPost(destination.post_id, { commentId: destination.comment_id || null, rootCommentId: destination.root_comment_id || null });
+        if (destination.route === "for_you_profile" && destination.identity_id) return openProfileById({ identityId: destination.identity_id });
+        return null;
+    }
+
     async function openProfile(post, from) {
         if (!isAltOwner(post) || post.owner?.is_mine) return;
         from.intent(post, "profile_open");
         const dwell = post.recommendation?.token ? new ProfileDwell(now()) : null;
-        profiles ||= await import("./profile.js").then(({ createProfileScreens }) => createProfileScreens({
-            api, mediaKeys, sound, hooks, selection: () => selection, outbox: () => outbox,
-            openScreen: context.openScreen, closeScreen: context.closeScreen, playable,
-        }));
+        await ensureProfiles();
         const wasShown = from.isShown();
         if (wasShown) from.hide();
         try {
@@ -467,6 +567,15 @@ export async function createForYou(context) {
         isShown: () => shown,
         /** A main account blocked elsewhere in the app: its posts go at once. */
         accountBlocked(userId) { blockOwner(userId, { alt: false }); },
+        /** Opens a For You profile by id (a comment's author, a link, a list). */
+        openProfile: openProfileById,
+        /** Opens one post by id (the link route `open=for_you_post&post_id=…` calls this). */
+        openPost,
+        openDestination,
+        openBlocks,
+        openDiscover,
+        openTag,
+        openSound,
         /** Sign-out: stop, send what is queued, forget everything. */
         reset() {
             if (shown) hide();
@@ -489,6 +598,8 @@ export async function createForYou(context) {
             navigator.serviceWorker?.controller?.postMessage({ type: "VALID_CLEAR_MEDIA_KEYS" });
             // A For You sheet still open (Share, Report, comments) closes with its account.
             document.querySelectorAll("dialog.fy-sheet[open]").forEach((dialog) => dialog.close());
+            settings.reset();
+            settingsFor = null;
             stateHost.innerHTML = "";
             switchElement.remove();
             document.body.classList.remove("fy-enabled", "fy-showing");

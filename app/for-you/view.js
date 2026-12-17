@@ -31,6 +31,13 @@ export const ICONS = {
     music: svg('<path d="M15 3v11.3a3.3 3.3 0 1 1-2-3V6.8L9 7.9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
     // CreatorBadge.swift: SF Symbol checkmark.seal.fill.
     seal: svg('<path d="M12 2.2l2.3 1.7 2.8-.3 1.1 2.6 2.6 1.1-.3 2.8 1.7 2.3-1.7 2.3.3 2.8-2.6 1.1-1.1 2.6-2.8-.3L12 21.8l-2.3-1.7-2.8.3-1.1-2.6-2.6-1.1.3-2.8L1.8 12l1.7-2.3-.3-2.8 2.6-1.1 1.1-2.6 2.8.3L12 2.2Z" fill="currentColor"/><path d="m8 12.2 2.7 2.7L16.2 9.4" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
+    // SF Symbols bell / bell.fill (ForYouPostBellButton).
+    bell: svg('<path d="M12 3.5a5.5 5.5 0 0 0-5.5 5.5v3.6L4.8 15.4c-.4.7.1 1.6.9 1.6h12.6c.8 0 1.3-.9.9-1.6l-1.7-2.8V9A5.5 5.5 0 0 0 12 3.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9.8 19.3a2.3 2.3 0 0 0 4.4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
+    bellFill: svg('<path d="M12 3.5a5.5 5.5 0 0 0-5.5 5.5v3.6L4.8 15.4c-.4.7.1 1.6.9 1.6h12.6c.8 0 1.3-.9.9-1.6l-1.7-2.8V9A5.5 5.5 0 0 0 12 3.5Z" fill="currentColor"/><path d="M9.8 19.3a2.3 2.3 0 0 0 4.4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
+    // SF Symbol wifi.exclamationmark (ProfileLoadErrorCard).
+    wifiOff: svg('<path d="M3 9.5a13 13 0 0 1 18 0M6.2 12.8a8.5 8.5 0 0 1 11.6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M12 15v3.2" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="21" r="1.3" fill="currentColor"/>'),
+    search: svg('<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'),
+    personMinus: svg('<circle cx="10" cy="8.5" r="4" fill="currentColor"/><path d="M3 20c1.2-3.4 3.8-5.2 7-5.2s5.8 1.8 7 5.2" fill="currentColor"/><path d="M16.5 10h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'),
     lock: svg('<rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" stroke="currentColor" stroke-width="2.2" fill="none"/>'),
 };
 
@@ -42,11 +49,26 @@ export function avatarMarkup(owner, { size = "rail", className = "" } = {}) {
     return `<span class="fy-avatar fy-avatar-${size} ${className}" aria-hidden="true">${inner}</span>`;
 }
 
+/**
+ * ForYouCaptionText / ForYouTextLinks: each stored #tag bold and tappable (its
+ * tag page), each server @mention tappable (that For You profile).
+ */
+export function captionLinks(caption, post) {
+    const tags = new Set((post?.hashtags || []).map((tag) => String(tag).replace(/^#/, "").toLowerCase()));
+    const mentions = new Map((post?.caption_mentions || []).filter((item) => item?.username && item.identity_id)
+        .map((item) => [String(item.username).toLowerCase(), item.identity_id]));
+    return String(caption).split(/(#[\p{L}\p{N}_]+|@[A-Za-z0-9._]{1,30})/u).map((part) => {
+        if (part.startsWith("#") && tags.has(part.slice(1).toLowerCase())) return `<button class="fy-caption-link is-tag" type="button" data-fy-tag="${esc(part.slice(1).toLowerCase())}">${esc(part)}</button>`;
+        const id = part.startsWith("@") ? mentions.get(part.slice(1).toLowerCase()) : null;
+        return id ? `<button class="fy-caption-link" type="button" data-fy-caption-mention="${esc(id)}">${esc(part)}</button>` : esc(part);
+    }).join("");
+}
+
 function captionMarkup(post) {
     const caption = String(post.caption || "").trim();
     if (!caption) return "";
     return `<div class="fy-caption" data-fy-caption>
-        <p class="fy-caption-text" data-fy-caption-text>${esc(caption)}</p>
+        <p class="fy-caption-text" data-fy-caption-text>${captionLinks(caption, post)}</p>
         <button class="fy-caption-toggle" type="button" data-fy-action="caption" aria-label="${COPY.showCaption}" hidden>${COPY.more}</button>
     </div>`;
 }

@@ -431,6 +431,16 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (action === "comments") return void openComments(post);
         if (action === "share") return void openShare(post);
         if (action === "profile") return void hooks.openProfile(post);
+        const tag = event.target.closest("[data-fy-tag]");
+        if (tag) {
+            if (current?.post.id === post.id) current.session?.tagTapped();
+            return void hooks.openTag?.(tag.dataset.fyTag, post);
+        }
+        const mention = event.target.closest("[data-fy-caption-mention]");
+        if (mention) {
+            if (current?.post.id === post.id) current.session?.mentionTapped();
+            return void hooks.openProfileById?.({ identityId: mention.dataset.fyCaptionMention });
+        }
         if (action === "caption" || event.target.closest("[data-fy-caption-text]")) return toggleCaption(page, post);
     });
 

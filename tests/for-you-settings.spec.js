@@ -1,0 +1,100 @@
+import { expect, test } from "@playwright/test";
+
+// For You's settings as the iPhone has them (ForYouFeedSection,
+// ForYouRefreshRow): the For You feed switch, a parent's lock, and Refresh
+// your For You. Localhost demo (for-you/demo.js).
+
+async function signIn(page, query = "foryou=1") {
+    await page.goto(`/app/?demo=1&signin=1&recap=off&tab=feed&${query}`);
+    const dialog = page.locator("#signInDialog[open]");
+    await page.waitForTimeout(300);
+    await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
+}
+
+const settings = (page) => page.locator("#forYouSettings");
+
+async function openSettings(page) {
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await expect(settings(page).getByRole("switch", { name: /For You feed/ })).toBeVisible({ timeout: 20_000 });
+}
+
+test("the For You feed switch: on, then off hides For You in the Feed tab, then on brings it back", async ({ page }) => {
+    await signIn(page);
+    await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+    await openSettings(page);
+    const toggle = settings(page).getByRole("switch", { name: /For You feed/ });
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(toggle).toContainText("Watch For You next to Feed");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await expect(toggle).toContainText("Off: Valid opens on Feed");
+    await page.locator("#bottomNav [data-panel=feed]").click();
+    await expect(page.locator(".fy-layer")).toBeHidden();
+    await expect(page.locator(".fy-switch-host")).toHaveCount(0);
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await page.locator("#bottomNav [data-panel=feed]").click();
+    // The switch is back; For You is a tap away, as it was left (FeedModeContainer keeps the mode).
+    await page.locator(".fy-switch-host [data-fy-mode=for-you]").click();
+    await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+});
+
+test("the ⓘ says what the switch does", async ({ page }) => {
+    await signIn(page);
+    await openSettings(page);
+    await settings(page).getByRole("button", { name: "More information" }).click();
+    await expect(page.getByText("When this is off, the Feed tab shows only your Feed, and Valid opens there.", { exact: false })).toBeVisible();
+});
+
+test("held off by a parent: off, can't be changed, and says who", async ({ page }) => {
+    await signIn(page, "foryou=parentlocked");
+    await openSettings(page);
+    const toggle = settings(page).getByRole("switch", { name: /For You feed/ });
+    await expect(toggle).toBeDisabled();
+    await expect(toggle).toContainText("Off: no For You on this account");
+    await expect(settings(page).getByText("Turned off by your parent.")).toBeVisible();
+    await expect(settings(page).getByRole("button", { name: /Refresh your For You/ })).toHaveCount(0);
+});
+
+test("Refresh your For You asks first, then says it's fresh; a limit says so", async ({ page }) => {
+    await signIn(page);
+    await openSettings(page);
+    await settings(page).getByRole("button", { name: /Refresh your For You/ }).click();
+    await expect(page.getByText("For You forgets what it learned about you and shows you new posts. Your likes, saves and follows stay.")).toBeVisible();
+    await page.getByRole("button", { name: "Start fresh", exact: true }).last().click();
+    await expect(page.getByText("Your For You is fresh")).toBeVisible();
+    const refresh = (await page.evaluate(() => window.__validForYou.debug())).requests.find((item) => item.path.endsWith("/for-you-refresh"));
+    expect(refresh.body.request_id).toMatch(/^[0-9a-f-]{36}$/);
+});
+
+test("Refresh at its daily limit says so", async ({ page }) => {
+    await signIn(page, "foryou=1&foryourefresh=limited");
+    await openSettings(page);
+    await settings(page).getByRole("button", { name: /Refresh your For You/ }).click();
+    await page.getByRole("button", { name: "Start fresh", exact: true }).last().click();
+    await expect(page.getByText("You've refreshed For You a few times today. Try again tomorrow.")).toBeVisible();
+});
+
+test("a sign-out leaves no For You settings drawn", async ({ page }) => {
+    await signIn(page);
+    await openSettings(page);
+    await page.evaluate(() => window.dispatchEvent(new Event("valid:session-expired")));
+    await expect(settings(page)).toBeHidden();
+    await expect(settings(page).locator("*")).toHaveCount(0);
+});
+
+test("Privacy has Blocked For You profiles: the list, Unblock with its confirm, then empty", async ({ page }) => {
+    await signIn(page, "foryou=1&foryoublocks=one");
+    await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("#privacyButton").click();
+    await page.getByRole("button", { name: /Blocked For You profiles/ }).click();
+    const screen = page.locator(".fy-blocks-screen:not(.hidden)");
+    await expect(screen.getByRole("heading", { name: "Blocked For You profiles" })).toBeVisible();
+    await expect(screen.getByText("@sunny.days")).toBeVisible();
+    await screen.getByRole("button", { name: "Unblock" }).click();
+    await expect(page.getByText("You may see their For You profiles again. Follows aren't restored.")).toBeVisible();
+    await page.getByRole("button", { name: "Unblock" }).last().click();
+    await expect(screen.getByText("No blocked For You profiles.")).toBeVisible();
+});
