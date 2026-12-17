@@ -403,10 +403,10 @@ test.describe("chat camera capture", () => {
         await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.4);
         await expect(dialog.locator(".live-camera-focus")).toBeVisible();
         await expect.poll(() => page.evaluate(() => cameraLog.constraints.some((c) => c.advanced?.[0]?.focusMode === "single-shot"))).toBe(true);
-        const zoom = dialog.getByRole("button", { name: /^Zoom 1×/ });
+        const zoom = dialog.getByRole("button", { name: "Camera zoom, 1×" });
         await expect(zoom).toBeVisible();
         await zoom.click();
-        await expect(dialog.getByRole("button", { name: /^Zoom 2×/ })).toBeVisible();
+        await expect(dialog.getByRole("button", { name: "Camera zoom, 2×" })).toBeVisible();
         await expect.poll(() => page.evaluate(() => cameraLog.constraints.some((c) => c.advanced?.[0]?.zoom === 2))).toBe(true);
         const flash = dialog.locator("[data-camera-flash]");
         await expect(flash).toHaveAccessibleName("Flash: Auto");

@@ -461,6 +461,30 @@ test("at a sign-in, For You waits for the new account's own /config (never the l
     await expect(page.locator(".fy-switch-host")).toHaveCount(0);
 });
 
+test("Log out with events queued: nothing of the account stays in storage, nothing is sent without it", async ({ page }) => {
+    await openForYou(page);
+    await page.waitForTimeout(1200);
+    await swipeTo(page, 1);
+    await expect.poll(async () => (await debug(page)).pending.length).toBeGreaterThan(0);
+    await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("valid:forYou.outbox.")).length)).toBeGreaterThan(0);
+    // What For You sends from the moment Log out is tapped, read as the page leaves.
+    await page.evaluate(() => {
+        const sentBefore = window.__validForYou.debug().requests.filter((request) => request.path.endsWith("/post-events")).length;
+        addEventListener("pagehide", () => {
+            const sentAfter = window.__validForYou.debug().requests.filter((request) => request.path.endsWith("/post-events")).length;
+            sessionStorage.setItem("fy-test-events-at-logout", String(sentAfter - sentBefore));
+        });
+    });
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("#profileSignOutButton").click();
+    const sheet = page.getByRole("button", { name: "Sign Out Anyway" });
+    if (await sheet.isVisible().catch(() => false)) await sheet.click();
+    await page.waitForURL(/signin=1/);
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("valid:forYou.outbox.")))).toEqual([]);
+    expect(await page.evaluate(() => sessionStorage.getItem("fy-test-events-at-logout"))).toBe("0");
+});
+
 test("empty and failed states use the iPhone's words", async ({ page }) => {
     await signIn(page, "foryou=empty");
     await expect(page.getByRole("heading", { name: "Nothing here yet" })).toBeVisible({ timeout: 20_000 });
@@ -479,4 +503,36 @@ test("the For You / Feed switch goes back to the Feed and remembers it", async (
     await expect(page.locator(".fy-switch-host [data-fy-mode=feed]")).toHaveAttribute("aria-pressed", "true");
     await page.locator(".fy-switch-host [data-fy-mode=for-you]").click();
     await expect(page.locator(".fy-layer")).toBeVisible();
+});
+
+test("the header row: a slot each side of the switch; with all three buttons in at 320 wide the switch stays centred", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await openForYou(page);
+    const header = page.locator(".fy-layer .fy-header");
+    await expect(header.locator("[data-fy-header-start]")).toHaveCount(1);
+    await expect(header.locator("[data-fy-header-end]")).toHaveCount(1);
+    // The Feed page's copy has no mount points: buttons go only to the For You layer.
+    expect(await page.locator(".fy-switch-host [data-fy-header-start], .fy-switch-host [data-fy-header-end]").count()).toBe(0);
+    const before = await header.locator(".fy-mode-switch").boundingBox();
+    await page.evaluate(() => {
+        const button = (label) => Object.assign(document.createElement("button"), { type: "button", textContent: "", ariaLabel: label });
+        document.querySelector(".fy-layer [data-fy-header-start]").append(button("Post to For You"));
+        document.querySelector(".fy-layer [data-fy-header-end]").append(button("Your For You profile"), button("Search"));
+    });
+    const after = await header.locator(".fy-mode-switch").boundingBox();
+    expect(Math.abs(after.x + after.width / 2 - 160)).toBeLessThan(1.5);
+    expect(after).toEqual(before);
+    for (const label of ["Post to For You", "Your For You profile", "Search"]) {
+        const box = await header.getByRole("button", { name: label }).boundingBox();
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(320);
+        const overlaps = box.x < after.x + after.width && box.x + box.width > after.x;
+        expect(overlaps).toBe(false);
+    }
+    // The Feed page: the switch sits where it did on For You.
+    await page.locator(".fy-layer [data-fy-mode=feed]").click();
+    const feed = await page.locator(".fy-switch-host .fy-mode-switch").boundingBox();
+    expect(Math.abs(feed.x - after.x)).toBeLessThan(1.5);
 });
