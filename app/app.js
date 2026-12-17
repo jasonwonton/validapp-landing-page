@@ -7684,6 +7684,18 @@ async function loadPlay() {
     return state.playLoading;
 }
 
+// SnapAuraRewardLayer: a snap that paid aura (api.js tells), shown over every tab.
+addEventListener("valid:snap-aura-awarded", (event) => {
+    void import("./snap-aura.js").then(({ handleAward }) => handleAward(event.detail, {
+        getUserId: () => api?.user?.id || null,
+        applyTotal: (total, amount) => {
+            if (!state.profile) return;
+            state.profile.aura_points = Number.isFinite(total) ? total : Number(state.profile.aura_points || 0) + amount;
+            renderProfileHeader();
+        },
+    })).catch(() => null);
+});
+
 // The account and session a read started under: its answer is dropped when
 // either has changed since (a sign-out in place, another account signing in).
 function accountScope() {
