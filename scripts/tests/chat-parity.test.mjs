@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { historyVisible, canSaveMessage, createHistoryReceipts, historyReceiptAnswer } from '../../app/chat/history.js';
+import { historyVisible, canSaveMessage, createHistoryReceipts, historyReceiptAnswer, historyReceiptRetryDelay } from '../../app/chat/history.js';
 import { viewOncePresentation } from '../../app/chat/view-once.js';
 const message = { id: 'm', room_sequence: 1, kind: 'text', status: 'active', delivery_state: 'sent' };
 const storage = () => { const data = new Map(); return { get length(){return data.size}, key:n=>[...data.keys()][n], getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k) }; };
@@ -44,7 +44,7 @@ const refusal = (status, detail) => Object.assign(new Error('refused'), { status
 const forbidden = () => refusal(403, { code: 'chat_forbidden', message: 'You are not a member of this chat' });
 const mementoLocked = () => refusal(423, { code: 'chat_memento_required', message: "Post today's Memento to open this chat" });
 function receiptHarness(t, answer) {
-    t.mock.timers.enable({ apis: ['setInterval'] });
+    t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
     const calls = [], saved = storage();
     const api = { user: { id: 'user' }, recordChatHistoryViews: async (u, chat, sequences, ended) => {
         calls.push({ chat, sequences, ended });
@@ -54,8 +54,8 @@ function receiptHarness(t, answer) {
     } };
     const receipts = createHistoryReceipts({ api, userId: 'user', storage: saved, sessionId: 'one' });
     // Two turns of the 30 s retry timer, with the queue allowed to drain after each.
-    const later = async () => { for (let i = 0; i < 2; i++) { t.mock.timers.tick(30_000); for (let turn = 0; turn < 3; turn++) await new Promise(resolve => setImmediate(resolve)); } };
-    return { calls, receipts, saved, later };
+    const later = async (turns = 2) => { for (let i = 0; i < turns; i++) { t.mock.timers.tick(30_000); for (let turn = 0; turn < 3; turn++) await new Promise(resolve => setImmediate(resolve)); } };
+    return { calls, receipts, saved, later, api };
 }
 test('the answer is read from the status and the code, never from the wording', () => {
     assert.equal(historyReceiptAnswer(forbidden()), 'not_member');
@@ -79,9 +79,12 @@ test('a room the server refuses (403 chat_forbidden) is asked once: no retry on 
     assert.equal(calls.length, 1);
     // Nothing is left on disk for the next session to resend.
     assert.equal(saved.length, 0);
-    // Leaving sends nothing for it either; the next visit may ask again, once.
+    // Leaving sends nothing for it either; opening the room again may ask, once.
     await receipts.leave('gone');
     assert.equal(calls.length, 1);
+    receipts.viewed('gone', [9]); await receipts.flush();
+    assert.equal(calls.length, 1);
+    receipts.entered('gone');
     receipts.viewed('gone', [5]); await receipts.flush(); await later();
     assert.deepEqual(calls.map(c => c.sequences), [[1, 2], [5]]);
     await receipts.close();
@@ -153,5 +156,99 @@ test('an answer for another account holds every resend until the next view', asy
     wrong = false;
     receipts.viewed('chat', [2]); await receipts.flush();
     assert.deepEqual(calls.at(-1), { chat: 'chat', sequences: [1, 2], ended: false });
+    await receipts.close();
+});
+
+test('a refusal that lands after the person left does not silence the next visit', async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+    const calls = []; let member = false, release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const api = { user: { id: 'user' }, recordChatHistoryViews: async (u, chat, sequences, ended) => {
+        calls.push({ sequences, ended });
+        if (calls.length === 1) await gate;
+        if (!member) throw forbidden();
+        return { ok: true };
+    } };
+    const receipts = createHistoryReceipts({ api, userId: 'user', storage: storage(), sessionId: 'one' });
+    receipts.viewed('room', [1]);
+    const leaving = receipts.leave('room');
+    release(); await leaving;
+    assert.equal(calls.length, 1);
+    // Added back before the next visit: opening the room reports again.
+    member = true;
+    receipts.entered('room');
+    receipts.viewed('room', [5, 6]); await receipts.flush();
+    assert.deepEqual(calls.at(-1), { sequences: [5, 6], ended: false });
+    assert.equal(calls.length, 2);
+    await receipts.close();
+});
+test('a room the account has left is forgotten: nothing queued is sent, nothing new is recorded, until it is opened again', async (t) => {
+    let fail = true;
+    const { calls, receipts, saved, later } = receiptHarness(t, () => fail ? new Error('offline') : null);
+    receipts.viewed('left', [1, 2]); await receipts.flush();
+    assert.equal(calls.length, 1);
+    fail = false;
+    receipts.forget('left');
+    assert.equal(saved.length, 0);
+    receipts.viewed('left', [3]); await receipts.leave('left'); await later(12);
+    assert.equal(calls.length, 1);
+    receipts.entered('left');
+    receipts.viewed('left', [4]); await receipts.flush();
+    assert.deepEqual(calls.at(-1), { chat: 'left', sequences: [4], ended: false });
+    await receipts.close();
+});
+test('failures that may pass back off from 30 seconds to 5 minutes', async (t) => {
+    assert.deepEqual([1, 2, 3, 4, 5, 6, 20].map(historyReceiptRetryDelay), [30_000, 60_000, 120_000, 240_000, 300_000, 300_000, 300_000]);
+    for (const error of [refusal(503, 'down'), refusal(404, 'Not Found'), refusal(408), new Error('offline')]) {
+        await t.test(String(error.status ?? 'offline'), async (t) => {
+            let failing = true;
+            const { calls, receipts, later } = receiptHarness(t, () => failing ? error : null);
+            receipts.viewed('chat', [1]); await receipts.flush();
+            // 30 minutes of the 30 s timer: tries at 0:00, 0:30, 1:30, 3:30, 7:30, 12:30, 17:30, 22:30, 27:30.
+            const seen = [];
+            for (let turn = 1; turn <= 60; turn++) { const before = calls.length; await later(1); if (calls.length > before) seen.push(turn * 30); }
+            assert.deepEqual(seen, [30, 90, 210, 450, 750, 1050, 1350, 1650]);
+            assert.equal(calls.length, 9); // every 30 s it was 61
+            // Rows that come on screen meanwhile wait for the retry; they do not each ask.
+            receipts.viewed('chat', [2]); receipts.viewed('chat', [3]);
+            for (let turn = 0; turn < 3; turn++) await new Promise(resolve => setImmediate(resolve));
+            assert.equal(calls.length, 9);
+            // A reconnect tries at once, and a success ends the back-off.
+            failing = false;
+            await receipts.retry({ immediately: true });
+            assert.deepEqual(calls.at(-1), { chat: 'chat', sequences: [1, 2, 3], ended: false });
+            failing = true;
+            receipts.viewed('chat', [4]); await receipts.flush();
+            const before = calls.length;
+            await later(1);
+            assert.equal(calls.length, before + 1); // back at 30 s
+            failing = false;
+            await receipts.close();
+        });
+    }
+});
+test('a lock from yesterday is asked again on the new day, once', async (t) => {
+    let isLocked = true;
+    const { calls, receipts, later } = receiptHarness(t, ({ ended }) => isLocked && !ended ? mementoLocked() : null);
+    receipts.viewed('daily', [1]); await receipts.flush();
+    await later(10);
+    assert.equal(calls.length, 1);
+    t.mock.timers.tick(24 * 60 * 60_000);
+    for (let turn = 0; turn < 3; turn++) await new Promise(resolve => setImmediate(resolve));
+    await later(10);
+    assert.equal(calls.length, 2); // asked on the new day, locked again, then quiet
+    isLocked = false;
+    await receipts.close();
+});
+test('a saved queue from an older session for a refused room is sent once, then gone', async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+    const saved = storage(), calls = [];
+    saved.setItem('valid:chat-history-views:v1:user:old', JSON.stringify({ at: Date.now() - 10 * 60_000, rooms: [{ chat: 'left-room', open: [1, 2, 3], ended: [4] }, { chat: 'ok-room', open: [9], ended: [] }] }));
+    const api = { user: { id: 'user' }, recordChatHistoryViews: async (u, chat, sequences, ended) => { calls.push({ chat, ended }); if (chat === 'left-room') throw forbidden(); return { ok: true }; } };
+    const receipts = createHistoryReceipts({ api, userId: 'user', storage: saved, sessionId: 'new' });
+    for (let i = 0; i < 10; i++) { t.mock.timers.tick(30_000); for (let turn = 0; turn < 4; turn++) await new Promise(resolve => setImmediate(resolve)); }
+    assert.equal(calls.filter(call => call.chat === 'left-room').length, 1);
+    assert.deepEqual(calls.filter(call => call.chat === 'ok-room'), [{ chat: 'ok-room', ended: true }]);
+    assert.equal(saved.length, 0);
     await receipts.close();
 });

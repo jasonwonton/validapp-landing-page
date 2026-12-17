@@ -2,7 +2,7 @@ import { BLOCK_CHANGE_EVENT, ValidAPI } from "./api.js";
 import { deviceInstallationId } from "./installation-id.js";
 import { uiIcon } from "./ui-icons.js";
 import { feedVoterLine, senderGradeIsSafe, senderStatement, tbhSenderLine } from "./feed-sender.js";
-import { PASSKEY_SETUP_NOT_COMPLETED_MESSAGE, createAdditionalPasskey, createSignupPasskey, passkeysSupported, signInWithPasskey } from "./passkeys.js";
+import { PASSKEY_SETUP_NOT_COMPLETED_MESSAGE, clearEarlyChallenge, createAdditionalPasskey, createSignupPasskey, passkeysSupported, prefetchSignInChallenge, signInWithPasskey } from "./passkeys.js";
 import { authBrowserURL, checkPasskeyEnvironment, completeSignupSafely, enablePreviewSignup, reportAuthFailure, needsPhoneReverification } from './auth-reliability.js';
 import { startPerformanceMonitoring } from "./performance.js";
 import { createRealtimeList } from "./realtime-list.js";
@@ -1204,6 +1204,7 @@ function showSignedOut(message = "") {
     stopStripeCheckoutPolling();
     document.querySelector(".app-banner")?.remove();
     resetSignupForm();
+    clearEarlyChallenge();
     showAuthView();
     $("#appView").classList.add("hidden");
     $("#bottomNav").classList.add("hidden");
@@ -3639,6 +3640,7 @@ function closeSignedOutRoot() {
     // Signed in: an unfinished sign-up in this tab (saved draft included) is
     // not left for whoever uses it next.
     resetSignupForm();
+    clearEarlyChallenge();
     clearInterval(state.signInResendTimer);
     clearInterval(state.signupResendTimer);
 }
@@ -3674,12 +3676,15 @@ async function useAnotherAccount() {
     state.deviceRelease = Promise.resolve(previousRelease).catch(() => null)
         .then(() => detachWebPushSubscription({ server: false })).catch(() => null);
     resetSignupForm();
+    clearEarlyChallenge();
     sessionRestorePending = false;
     showSignedOutRoot();
 }
 
 function openSignInSheet({ startPasskey = false, message = "" } = {}) {
     const dialog = $("#signInDialog");
+    // The challenge before the tap, so "Sign in" opens the passkey sheet at once.
+    if (!demoMode && passkeysSupported()) prefetchSignInChallenge(api);
     showSignInSection("passkey");
     $("#authStatus").textContent = message;
     if (!passkeysSupported() && !demoMode) {
@@ -4039,6 +4044,8 @@ function showAuthBrowserHelp(error, signup) {
 function openSignupDialog() {
     // Read before anything below resets the steps (and with them the draft).
     const draft = takeSignupDraft();
+    // "Log in" here opens the passkey sheet in its tap: its challenge comes first.
+    if (!demoMode && passkeysSupported()) prefetchSignInChallenge(api);
     state.signupCompletionUncertain = false;
     state.signupAccountCreated = false;
     state.signupPickedContacts = [];
@@ -5190,6 +5197,7 @@ async function finishSignupOnboarding(button) {
 
 function resetSignupForm() {
     clearSignupDraft();
+    clearEarlyChallenge();
     state.signupHeldCredential = null;
     state.signupRetryAt = 0;
     state.signupResumeStep = null;
@@ -10723,7 +10731,13 @@ async function syncWebPushSubscription(subscription) {
     state.webPushSubscription = current;
     state.webPushRegistrationState = "on";
     state.webPushRegistrationError = "";
+    webPushSyncedAt = Date.now();
     rememberPushOwner(api.user.id);
+    // The push service rejected this endpoint since (404/410: the server
+    // pruned it), so this browser holds a dead subscription. Only `pruned`
+    // says so: `created` is also true after a suspension or the per-account
+    // cap removed a healthy row. A server that sends neither never heals.
+    if (result.pruned === true) void healDeadWebPushSubscription(current);
     return current;
 }
 
@@ -10805,6 +10819,50 @@ function rememberPushOwner(userId) {
         if (userId) localStorage.setItem(PUSH_OWNER_KEY, String(userId));
         else localStorage.removeItem(PUSH_OWNER_KEY);
     } catch (_) { /* Without storage, another account's sign-in keeps the old behaviour. */ }
+    reportPushOwner();
+}
+
+// The worker registers a replaced subscription (pushsubscriptionchange) for
+// this account on its own, so it is told whose it is.
+function reportPushOwner() {
+    if (!("serviceWorker" in navigator)) return;
+    const message = () => ({ type: "VALID_PUSH_OWNER", userId: pushOwner() });
+    navigator.serviceWorker.controller?.postMessage(message());
+    void navigator.serviceWorker.ready.then((registration) => registration?.active?.postMessage(message())).catch(() => null);
+}
+
+// A subscription the push service rejected (the server answers `pruned`) is
+// replaced: unsubscribed, then subscribed again without a prompt (permission
+// is already granted). If the browser refuses that without a tap (iPhone may),
+// the existing "Turn on" card shows. At most once per start and once an hour,
+// and only for the signed-in account the subscription belongs to.
+const PUSH_HEAL_KEY = "valid:pwa:v1:push-heal-at";
+const PUSH_HEAL_INTERVAL_MS = 60 * 60_000;
+let pushHealedThisStart = false;
+let webPushSyncedAt = 0;
+
+async function healDeadWebPushSubscription(subscription) {
+    const userId = api.user?.id;
+    if (!userId || pushHealedThisStart || pushOwner() !== String(userId) || Notification.permission !== "granted"
+        || webPushTurnedOff(userId)) return false;
+    let last = 0;
+    try { last = Number(localStorage.getItem(PUSH_HEAL_KEY) || 0); } catch (_) { /* Treated as never. */ }
+    if (Date.now() - last < PUSH_HEAL_INTERVAL_MS) return false;
+    pushHealedThisStart = true;
+    try { localStorage.setItem(PUSH_HEAL_KEY, String(Date.now())); } catch (_) { /* This start's marker still holds. */ }
+    await subscription.unsubscribe().catch(() => false);
+    rememberPushOwner(null);
+    state.webPushSubscription = null;
+    state.webPushRegistrationState = "off";
+    state.webPushRegistrationError = "";
+    renderWebPushStatus();
+    return resubscribeWebPushQuietly();
+}
+
+// Re-registered on return to the app at most hourly, so a row the server
+// lost comes back (and a dead endpoint is noticed) without waiting for a sign-in.
+function webPushResyncDue() {
+    return Boolean(api.user?.id) && Date.now() - webPushSyncedAt >= PUSH_HEAL_INTERVAL_MS;
 }
 
 // An account leaving this device (logout, or a sign-out in place: session
@@ -11833,7 +11891,7 @@ function bindEvents() {
     addEventListener("online", () => { if (sessionRestorePending) void restoreOrStartAuthFlow(); });
     $("#retrySessionButton").addEventListener("click", restoreOrStartAuthFlow);
     addEventListener("focus", checkStripeCheckout);
-    addEventListener("focus", () => refreshWebPushStatus());
+    addEventListener("focus", () => refreshWebPushStatus({ sync: webPushResyncDue() }));
     document.addEventListener("visibilitychange", () => {
         clearInterval(state.playLockTimer);
         state.playLockTimer = null;
@@ -11930,9 +11988,9 @@ function startApp() {
         addEventListener("valid:active-chat", reportActiveChat);
         document.addEventListener("visibilitychange", reportActiveChat);
         navigator.serviceWorker.addEventListener("controllerchange", reportActiveChat);
-        // A swapped or late worker learns whether anyone is signed in here.
-        navigator.serviceWorker.addEventListener("controllerchange", () => reportSignedInState());
-        void navigator.serviceWorker.ready.then(() => reportSignedInState()).catch(() => null);
+        // A swapped or late worker learns whether anyone is signed in here, and whose subscription it holds.
+        navigator.serviceWorker.addEventListener("controllerchange", () => { reportSignedInState(); reportPushOwner(); });
+        void navigator.serviceWorker.ready.then(() => { reportSignedInState(); reportPushOwner(); }).catch(() => null);
     }
     renderIOSInstallRow();
     if (androidInstallGate) {
