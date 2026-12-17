@@ -155,31 +155,26 @@ test("a returning account's blocked rows never show while its list loads, or whe
     await signIn(page);
     await openSchool(page);
     await blockMayaFromHerProfile(page);
-    // Same account again: the list answers late (2.5 s), then not at all.
-    await page.evaluate(async (arg) => {
-        const { DemoAPI } = await import("/app/demo-api.js");
-        const { APIError } = await import("/app/api.js");
-
-        const read = DemoAPI.prototype.getBlockedUsers;
-        DemoAPI.prototype.getBlockedUsers = async function () { await new Promise((r) => setTimeout(r, 2500)); return read.call(this); };
-    
-    }, null);
-    await expireAndSignInAgain(page);
-    await page.getByRole("button", { name: "School", exact: true }).click();
-    await expect(page.locator("[data-feed-detail='9004']")).toBeVisible();
-    await expect(page.locator("[data-feed-detail='9003']")).toHaveCount(0);
-    await page.waitForTimeout(2700);
-    await expect(page.locator("[data-feed-detail='9003']")).toHaveCount(0);
-
-    await page.evaluate(async (arg) => {
-        const { DemoAPI } = await import("/app/demo-api.js");
-        const { APIError } = await import("/app/api.js");
-DemoAPI.prototype.getBlockedUsers = async () => { throw new APIError("Valid is having trouble", 503, "Valid is having trouble"); };
-    }, null);
-    await expireAndSignInAgain(page);
-    await page.getByRole("button", { name: "School", exact: true }).click();
-    await expect(page.locator("[data-feed-detail='9004']")).toBeVisible();
-    await expect(page.locator("[data-feed-detail='9003']")).toHaveCount(0);
+    // The same account opens the app again (its cache stays): the list answers late (2.5 s), then not at all.
+    for (const late of [true, false]) {
+        await page.goto("/app/?demo=1&signin=1&recap=off");
+        await page.evaluate(async (late) => {
+            const { DemoAPI } = await import("/app/demo-api.js");
+            const { APIError } = await import("/app/api.js");
+            const maya = { user_id: "classmate-1", first_name: "Maya", last_name: "Chen" };
+            DemoAPI.prototype.getBlockedUsers = late
+                ? async () => { await new Promise((r) => setTimeout(r, 2500)); return [maya]; }
+                : async () => { throw new APIError("Valid is having trouble", 503, "Valid is having trouble"); };
+        }, late);
+        await page.getByRole("button", { name: /^sign in$/i }).click();
+        await page.getByRole("button", { name: "School", exact: true }).click();
+        await expect(page.locator("[data-feed-detail='9004']")).toBeVisible();
+        await expect(page.locator("[data-feed-detail='9003']")).toHaveCount(0);
+        if (late) {
+            await page.waitForTimeout(2700);
+            await expect(page.locator("[data-feed-detail='9003']")).toHaveCount(0);
+        }
+    }
 });
 
 test("an Ask Me sent row opens its person with the row's name, not stand-in counts", async ({ page }) => {

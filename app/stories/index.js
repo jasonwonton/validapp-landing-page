@@ -27,6 +27,8 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
     let authors = [];
     let loading = false;
     let lastLoaded = 0;
+    // Bumped when the account changes: an answer for the last one is dropped.
+    let loadGeneration = 0;
     let viewerPromise = null;
     // The own label: "Posting…", "Tap to retry", or "Your Story" (StoryStrip).
     let postStatus = null;
@@ -166,10 +168,15 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
     }
 
     async function load() {
+        const generation = ++loadGeneration;
+        const userId = getUser()?.id;
+        const revision = api.sessionRevision;
+        const current = () => generation === loadGeneration && getUser()?.id === userId && api.sessionRevision === revision;
         loading = true;
         $(".stories-status").textContent = authors.length ? "Refreshing…" : "Loading…";
         try {
-            const result = await api.getStories(getUser().id);
+            const result = await api.getStories(userId);
+            if (!current()) return;
             authors = (result.authors || []).filter((author) => Array.isArray(author.items) && author.items.length);
             lastLoaded = Date.now();
             renderRail();
@@ -178,10 +185,25 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
             void refreshPostStatus();
             void resumeStories().catch(() => null);
         } catch (error) {
-            $(".stories-status").textContent = userMessage(error, "Stories unavailable");
+            if (current()) $(".stories-status").textContent = userMessage(error, "Stories unavailable");
         } finally {
-            loading = false;
+            if (generation === loadGeneration) loading = false;
         }
+    }
+
+    // A different account (or none): nothing of the last one's rail, viewer
+    // or in-flight read stays, and the next activate loads afresh.
+    function resetForAccount() {
+        loadGeneration += 1;
+        postStatusGeneration += 1;
+        loading = false;
+        lastLoaded = 0;
+        authors = [];
+        postStatus = null;
+        void viewerPromise?.then((viewer) => viewer.close()).catch(() => null);
+        $(".story-failed-sheet")?.close?.();
+        renderRail();
+        $(".stories-status").textContent = "";
     }
 
     // `?story=<id>` opens that Story; `&viewers=1` (a story_capture
@@ -228,5 +250,5 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
         }
     }
 
-    return { activate, refresh: () => activate({ force: true }) };
+    return { activate, refresh: () => activate({ force: true }), resetForAccount };
 }

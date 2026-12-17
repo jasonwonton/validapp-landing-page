@@ -172,6 +172,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     let typingSent = false;
     let roomGeneration = 0;
     let historyLoading = null;
+    let historyEdgeFocus = null;
+    let chatListPlace = null;
     let historyError = null;
     let historyHasNewer = false;
     let messagesRevision = 0;
@@ -851,9 +853,12 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             return;
         }
         realtime.start();
-        // A new visit at the top of the page starts from the first rows again
-        // (never on the way back from a room, which returns to its place).
-        if (chatListDrawn > CHAT_LIST_FIRST && !store.state.activeChatId && window.scrollY < 1) {
+        // A new visit at the top of the page starts from the first rows again.
+        // Never on the way back from a room: that returns to its place, also
+        // when the browser put the page back at the top while the room was open.
+        if (chatListPlaceIsFresh()) {
+            if (!store.state.activeChatId && !new URLSearchParams(location.search).get("chat")) restoreChatListPlace();
+        } else if (chatListDrawn > CHAT_LIST_FIRST && !store.state.activeChatId && window.scrollY < 1) {
             chatListDrawn = CHAT_LIST_FIRST;
             if (store.state.chats.length) drawChatRows();
         }
@@ -880,7 +885,15 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
 
     function showScreen(name) {
         if (name !== 'room' && voiceMode) resetChatMediaComposer();
+        // Leaving the list remembers where it was read; coming back returns there.
+        const listScreen = $('[data-chat-screen=list]');
+        const listWasShown = !listScreen.classList.contains("hidden");
+        if (name !== "list" && listWasShown && listScreen.getClientRects().length) chatListPlace = { top: window.scrollY, drawn: chatListDrawn, at: 0 };
         $$('[data-chat-screen]').forEach((screen) => screen.classList.toggle("hidden", screen.dataset.chatScreen !== name));
+        if (name === "list" && !listWasShown && chatListPlace) {
+            chatListPlace.at = performance.now();
+            restoreChatListPlace();
+        }
         root.closest(".panel")?.classList.toggle("chat-room-open", name === "room");
         // A room's card is shown again on every open (openChat); leaving hides it.
         if (name !== "room") notificationNudge.roomHidden();
@@ -936,15 +949,30 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     const chatListObserver = new IntersectionObserver(entries => {
         const entry = entries.at(-1);
         if (entry.target !== chatListTail || !entry.isIntersecting) return;
+        growChatRows(entry.boundingClientRect.bottom, entry.rootBounds ? entry.rootBounds.bottom : window.innerHeight + CHAT_LIST_AHEAD);
+    }, { rootMargin: `100000px 0px ${CHAT_LIST_AHEAD}px 0px` });
+    // The observer answers a frame after the scroll. A jump past the drawn rows
+    // (the scrollbar, End, a restored position) would show that frame empty, so
+    // the scroll event itself draws the rows for where the page landed.
+    window.addEventListener("scroll", () => {
+        if (!chatListTail?.isConnected || !chatListTail.getClientRects().length) return;
+        const bottom = chatListTail.getBoundingClientRect().bottom;
+        if (bottom < window.innerHeight) growChatRows(bottom, window.innerHeight + CHAT_LIST_AHEAD);
+    }, { passive: true });
+
+    // Draws rows from the last drawn one (its bottom edge, in screen pixels)
+    // down to `wantedBottom`, and learns the real row pitch on the way.
+    function growChatRows(tailBottom, wantedBottom) {
         const list = $(".chat-list");
         const drawn = list.childElementCount;
-        const height = entry.boundingClientRect.bottom - list.getBoundingClientRect().top;
-        if (drawn && height > 0) chatListPitch = height / drawn;
-        const missing = entry.rootBounds ? entry.rootBounds.bottom - entry.boundingClientRect.bottom : 0;
-        chatListDrawn = drawn + Math.max(CHAT_LIST_FIRST, Math.ceil(missing / chatListPitch) + 4);
+        // The first two rows have been on screen, so their distance is the real
+        // pitch (rows never shown yet only have their placeholder height).
+        const pitch = drawn > 1 ? list.children[1].getBoundingClientRect().top - list.children[0].getBoundingClientRect().top : 0;
+        if (pitch > 0) chatListPitch = pitch;
+        chatListDrawn = drawn + Math.max(CHAT_LIST_FIRST, Math.ceil((wantedBottom - tailBottom) / chatListPitch) + 4);
         drawChatRows();
         observePresence();
-    }, { rootMargin: `100000px 0px ${CHAT_LIST_AHEAD}px 0px` });
+    }
 
     function drawChatRows() {
         const list = $(".chat-list");
@@ -963,7 +991,24 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         chatListObserver.disconnect();
         chatListTail = null;
         chatListDrawn = CHAT_LIST_FIRST;
+        chatListPlace = null;
         setRuntimeStyles($(".chat-list"), { "padding-bottom": null });
+    }
+
+    // Where the list was when a room (or New Chat, or an invitation) covered
+    // it: the page's scroll position and how many rows were drawn. Some
+    // browsers put the page back at the top while the list is hidden, or when
+    // they go back in history just after, so the place is put back by hand:
+    // first the rows that cover it, then the scroll position.
+    const chatListPlaceIsFresh = () => !!chatListPlace && (chatListPlace.at === 0 || performance.now() - chatListPlace.at < 2_000);
+    function restoreChatListPlace() {
+        const place = chatListPlace;
+        if (!place || !$('[data-chat-screen=list]').getClientRects().length) return;
+        if (place.drawn > chatListDrawn || $(".chat-list").childElementCount < Math.min(place.drawn, store.state.chats.length)) {
+            chatListDrawn = Math.max(chatListDrawn, place.drawn);
+            if (store.state.chats.length) drawChatRows();
+        }
+        if (Math.abs(window.scrollY - place.top) > 1) window.scrollTo(0, place.top);
     }
 
     function renderChatList() {
@@ -1796,18 +1841,32 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     // A page starting to load changes the edges only (their status line and
     // disabled buttons): the window, every message row and the scroll position
     // stay as they are until the page arrives and renderMessages runs.
+    // An edge showing Retry, or one whose button has keyboard focus, is taller
+    // than a loading edge, and it sits above the reader. Its replacement keeps
+    // that height while the page loads, so the reader does not move (near the
+    // top there is no scroll room left to make up for a shorter edge), and it
+    // takes the focus; loadHistory hands the focus on to the edge's button
+    // when the page is in.
     function renderHistoryEdges() {
         const timeline = timelineElement;
         for (const [key, direction] of [["window:earlier", "older"], ["window:newer", "newer"]]) {
             const edge = [timeline.firstElementChild, timeline.lastElementChild].find(row => row?.dataset.listKey === key);
             const markup = historyEdgeMarkup(direction);
             if (!edge || edge.__validListMarkup === markup) continue;
+            const focused = edge.contains(document.activeElement);
+            const height = focused || edge.classList.contains("failed") ? edge.getBoundingClientRect().height : 0;
             const template = document.createElement("template");
             template.innerHTML = markup;
             const next = template.content.firstElementChild;
             next.dataset.listKey = key;
             next.__validListMarkup = markup;
+            if (height) setRuntimeStyles(next, { "min-height": `${height}px` });
             edge.replaceWith(next);
+            if (focused) {
+                next.tabIndex = -1;
+                next.focus({ preventScroll: true });
+                historyEdgeFocus = direction;
+            }
         }
     }
 
@@ -2190,7 +2249,17 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             if (historyLoading === token) {
                 historyLoading = null;
                 renderMessages(false, { preservePosition: true });
+                // Focus that was on the edge goes to its button again, if there is
+                // still one. A focused button makes its edge taller: the reader stays put.
+                const button = historyEdgeFocus === direction && (!document.activeElement || document.activeElement === document.body)
+                    ? timelineElement.querySelector(`:scope > .chat-history-edge [data-history-direction="${direction}"]`) : null;
+                if (button) {
+                    const position = timelineScroll.capture();
+                    button.focus({ preventScroll: true });
+                    timelineScroll.restore(position, { bottom: position.bottom });
+                }
             }
+            if (historyEdgeFocus === direction) historyEdgeFocus = null;
         }
     }
 

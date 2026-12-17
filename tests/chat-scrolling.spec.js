@@ -284,3 +284,139 @@ test('an older page changes only the edge while it loads, then builds only its o
     expect(result.builtOld.every(id => id === 'm-701')).toBe(true);
     expect(result.moved.filter(id => id !== 'm-701')).toEqual([]);
 });
+
+// The first message at least 120 px into the timeline: what a finger would rest on.
+const fingerRow = page => page.locator('.chat-timeline').evaluate(el => {
+    const top = el.getBoundingClientRect().top;
+    const row = [...el.querySelectorAll('[data-message-id]')].find(item => item.getBoundingClientRect().top - top >= 120);
+    return { id: row.dataset.messageId, offset: row.getBoundingClientRect().top - top };
+});
+const fingerDrift = (page, anchor) => page.locator('.chat-timeline').evaluate((el, anchor) =>
+    Math.abs(el.querySelector(`[data-message-id="${anchor.id}"]`).getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset), anchor);
+const settle = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+
+test('the message under the finger stays put when an older page starts to load, and when it arrives', async ({ page }) => {
+    await mount(page);
+    await page.evaluate(() => { scrollFixture.hold = new Promise(resolve => { scrollFixture.release = resolve; }); });
+    // Near the top, with room above the anchor; recorded before the request is made.
+    await page.locator('.chat-timeline').evaluate(el => { el.scrollTop = 150; });
+    const anchor = await fingerRow(page);
+    await expect(page.locator('.chat-history-edge [role="status"]').first()).toHaveText('Loading…');
+    await settle(page);
+    expect(await fingerDrift(page, anchor)).toBeLessThan(1);
+    await page.evaluate(() => { scrollFixture.hold = null; scrollFixture.release(); });
+    await expect(page.locator('[data-message-id]')).toHaveCount(100);
+    await settle(page);
+    expect(await fingerDrift(page, anchor)).toBeLessThan(1);
+});
+
+test('Retry after a failed older page keeps the reader in place and the keyboard focus on the edge', async ({ page }) => {
+    await mount(page);
+    await page.evaluate(() => { scrollFixture.fail = true; });
+    await page.locator('.chat-timeline').evaluate(el => { el.scrollTop = 150; });
+    const retry = page.getByRole('button', { name: 'Retry', exact: true });
+    await expect(retry).toBeVisible();
+    await page.locator('.chat-timeline').evaluate(el => { el.scrollTop = 40; });
+    // Focusing the button may scroll it into view: the reader's place is taken after that.
+    await retry.focus();
+    await settle(page);
+    const anchor = await fingerRow(page);
+    const failedHeight = await page.locator('.chat-history-edge').first().evaluate(el => el.getBoundingClientRect().height);
+    await page.evaluate(() => { scrollFixture.fail = false; scrollFixture.hold = new Promise(resolve => { scrollFixture.release = resolve; }); });
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.chat-history-edge [role="status"]').first()).toHaveText('Loading…');
+    // The edge above the reader keeps its height while it loads; the reader does not move, at once and after.
+    expect(Math.abs(await page.locator('.chat-history-edge').first().evaluate(el => el.getBoundingClientRect().height) - failedHeight)).toBeLessThan(1);
+    expect(await fingerDrift(page, anchor)).toBeLessThan(1);
+    await settle(page);
+    expect(await fingerDrift(page, anchor)).toBeLessThan(1);
+    // Focus is on the edge row, not dropped to the page.
+    expect(await page.evaluate(() => document.activeElement?.dataset.listKey)).toBe('window:earlier');
+    await page.evaluate(() => { scrollFixture.hold = null; scrollFixture.release(); });
+    await expect(page.locator('[data-message-id]')).toHaveCount(100);
+    await settle(page);
+    expect(await fingerDrift(page, anchor)).toBeLessThan(1);
+    // With the page in, focus is on the edge's button again.
+    expect(await page.evaluate(() => document.activeElement?.dataset.historyDirection)).toBe('older');
+    expect(await page.evaluate(() => scrollFixture.maxActive)).toBe(1);
+});
+
+// A failed older page with the reader 40 px from the top, Retry on screen.
+async function failedPage(page) {
+    await mount(page);
+    await page.evaluate(() => { scrollFixture.fail = true; });
+    await page.locator('.chat-timeline').evaluate(el => { el.scrollTop = 150; });
+    const retry = page.getByRole('button', { name: 'Retry', exact: true });
+    await expect(retry).toBeVisible();
+    await page.locator('.chat-timeline').evaluate(el => { el.scrollTop = 40; });
+    await settle(page);
+    return retry;
+}
+const edgeState = page => page.locator('.chat-history-edge').first().evaluate(el => ({
+    minHeight: el.style.minHeight, managed: el.hasAttribute('data-valid-runtime-style'), failed: el.classList.contains('failed'), height: Math.round(el.getBoundingClientRect().height),
+}));
+
+test('Retry by tap or click keeps the reader in place too', async ({ page }) => {
+    const retry = await failedPage(page);
+    // A click scrolls its target into view first: the reader's place is taken after that.
+    await retry.scrollIntoViewIfNeeded();
+    await settle(page);
+    const anchor = await fingerRow(page);
+    await page.evaluate(() => { scrollFixture.fail = false; scrollFixture.hold = new Promise(resolve => { scrollFixture.release = resolve; }); });
+    await retry.click();
+    await expect(page.locator('.chat-history-edge [role="status"]').first()).toHaveText('Loading…');
+    expect(await fingerDrift(page, anchor)).toBeLessThan(1);
+    await settle(page);
+    expect(await fingerDrift(page, anchor)).toBeLessThan(1);
+    await page.evaluate(() => { scrollFixture.hold = null; scrollFixture.release(); });
+    await expect(page.locator('[data-message-id]')).toHaveCount(100);
+    await settle(page);
+    expect(await fingerDrift(page, anchor)).toBeLessThan(1);
+    expect(await page.evaluate(() => scrollFixture.requests.filter(r => r.beforeSequence).length)).toBe(2);
+});
+
+test('the loading edge gives its kept height back when the page arrives, and when it fails again', async ({ page }) => {
+    const retry = await failedPage(page);
+    const failed = await edgeState(page);
+    expect(failed).toMatchObject({ minHeight: '', failed: true });
+    // Second failure: the edge is a plain Retry edge again, nothing held over from loading.
+    await page.evaluate(() => { scrollFixture.hold = new Promise(resolve => { scrollFixture.release = resolve; }); });
+    await retry.click();
+    await expect(page.locator('.chat-history-edge [role="status"]').first()).toHaveText('Loading…');
+    expect((await edgeState(page)).minHeight).toBe(`${failed.height}px`);
+    await page.evaluate(() => { scrollFixture.hold = null; scrollFixture.release(); });
+    await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+    expect(await edgeState(page)).toEqual({ ...failed });
+    // Then it works: the edge above the new page holds no height of its own.
+    await page.evaluate(() => { scrollFixture.fail = false; scrollFixture.hold = new Promise(resolve => { scrollFixture.release = resolve; }); });
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(page.locator('.chat-history-edge [role="status"]').first()).toHaveText('Loading…');
+    expect((await edgeState(page)).minHeight).toBe(`${failed.height}px`);
+    await page.evaluate(() => { scrollFixture.hold = null; scrollFixture.release(); });
+    await expect(page.locator('[data-message-id]')).toHaveCount(100);
+    await settle(page);
+    // Focus is not on the page's button here (the pointer moved it off), so the edge is at its resting height.
+    await page.locator('.chat-composer textarea').focus();
+    await settle(page);
+    const arrived = await edgeState(page);
+    expect(arrived).toMatchObject({ minHeight: '', managed: false, failed: false });
+    expect(arrived.height).toBeLessThan(failed.height);
+});
+
+test('typing in the composer while a retried page loads keeps the focus there', async ({ page }) => {
+    const retry = await failedPage(page);
+    await page.evaluate(() => { scrollFixture.fail = false; scrollFixture.hold = new Promise(resolve => { scrollFixture.release = resolve; }); });
+    await retry.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.chat-history-edge [role="status"]').first()).toHaveText('Loading…');
+    const composer = page.locator('.chat-composer textarea');
+    await composer.click();
+    await page.keyboard.type('still here');
+    await page.evaluate(() => { scrollFixture.hold = null; scrollFixture.release(); });
+    await expect(page.locator('[data-message-id]')).toHaveCount(100);
+    await settle(page);
+    // The page arriving does not pull the focus back to the edge.
+    expect(await page.evaluate(() => document.activeElement === document.querySelector('.chat-composer textarea'))).toBe(true);
+    await page.keyboard.type(' typing');
+    await expect(composer).toHaveValue('still here typing');
+});

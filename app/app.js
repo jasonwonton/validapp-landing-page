@@ -450,6 +450,29 @@ const state = {
     appUpdateRequested: false,
 };
 
+// What one account's session put in `state`: reset to these starting values
+// when that account leaves the page (forgetSignedInAccount), so the next
+// account starts from nothing of it. Generation counters are bumped instead,
+// so a late answer for the old account is dropped.
+const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults", "feedOffset", "feedCursor",
+    "selectedFeedItemId", "tbhPendingRequests", "tbhInboxItems", "tbhSentItems", "schoolTbhItems", "selectedTbhRequestId",
+    "selectedTbhItem", "tbhTargets", "selectedTbhTargetId", "reactorTarget", "selectedTopPoll", "questions", "classmates",
+    "activeClassmatesThisWeek", "classmatesStatus", "questionIndex", "choicesByQuestion", "playContacts", "playPool",
+    "playChoiceHistory", "playBlockedUserIds", "playNeedsFriends", "playLocked", "playComplete", "playAuraEarned",
+    "skipsUsedInSet", "inviteStatus", "questionSubmissions", "highlightedQuestionSubmissionId", "askLink", "askAccess",
+    "askSafetyNotices", "askSafetyNoticeHistory", "topQuestionsWeekly", "topQuestionsAllTime", "classmateDirectory",
+    "selectedClassmateProfile", "selectedClassmateAskTarget", "selectedClassmateTopQuestionsWeekly",
+    "selectedClassmateTopQuestionsAllTime", "passkeyStatus", "targetedBoostClassmates", "godModeCancellation",
+    "godModeBilling", "contactClassmateIds", "optimisticEarnedProfile", "pendingProfileInformation", "profileDraft",
+    "profilePanelLoadedAt", "feedbackHistory", "feedLoadedAt", "personalFeedItems", "personalFeedHasMore",
+    "personalFeedLoaded", "tabScrollPositions", "feedSearch", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
+    "pendingQuestionDraft", "questionArtworkFile", "questionArtworkSourceFile", "questionArtworkPreviewURL", "questionArtworkProcessing",
+    "pendingProfilePhoto", "askStoryFile", "askStoryShareURL", "pendingAuraPurchase", "selectedAnonymousQuestionId", "anonymousInbox",
+    "blockedPeopleLoadedFor", "blockedPeopleAccount"];
+const ACCOUNT_STATE_DEFAULTS = structuredClone(Object.fromEntries(ACCOUNT_STATE_KEYS.map((key) => [key, state[key]])));
+const ACCOUNT_STATE_GENERATIONS = ["feedGeneration", "tbhGeneration", "questionSubmissionsGeneration", "classmateProfileGeneration",
+    "feedbackHistoryGeneration", "anonymousInboxGeneration"];
+
 const feedItemsStore = createRealtimeList({
     keyOf: (item) => item.question_answer_id,
 });
@@ -651,13 +674,102 @@ function writeAppCache(name, data) {
 function clearCachedAppState(userId = api.user?.id) {
     // Sign out and Use another account reload instead of running showSignedOut: forget polls-off here too.
     forgetPollParticipation();
-    clearSignupDraft();
+    rememberSessionHint(null);
     resetBlockedPeople();
     if (!userId) return;
     for (const name of ["profile", "feed-personal", "classmates", "contact-classmates", "blocked-people"]) {
         try { localStorage.removeItem(`valid:pwa:v1:${userId}:${name}`); }
         catch (_) { /* Session logout still continues. */ }
     }
+}
+
+// A device that was signed in at its last start shows the signed-in frame
+// (an inert tab bar and feed placeholders, nothing of any account) while
+// the session check runs. It holds the id of the account last signed in
+// here, so that account's cache can be cleared when its session is gone.
+// Set at sign-in; removed at sign-out, session expiry and when the check
+// finds no session.
+const SESSION_HINT_KEY = "valid:pwa:v1:session-hint";
+
+function rememberSessionHint(userId) {
+    try {
+        if (userId) localStorage.setItem(SESSION_HINT_KEY, String(userId));
+        else localStorage.removeItem(SESSION_HINT_KEY);
+    } catch (_) { /* Without storage the start shows the launch splash. */ }
+}
+
+function sessionHintUserId() {
+    try { return localStorage.getItem(SESSION_HINT_KEY) || null; } catch (_) { return null; }
+}
+
+function showPendingSessionFrame() {
+    if (demoMode || !sessionHintUserId() || api.hasSession()) return;
+    enterPendingFrame();
+    // The splash's timer stays: a slow check still turns into the recovery card.
+    $("#launchSplash").classList.add("hidden");
+}
+
+// The waiting frame: the tab bar and feed placeholders, inert, every panel
+// hidden (styles.css .session-pending). Used while the session check runs and
+// after an in-place account change until the next account's first render.
+function enterPendingFrame() {
+    state.pendingSessionFrame = true;
+    document.body.classList.add("session-pending");
+    for (const element of [$("#appView"), $("#bottomNav")]) {
+        element.inert = true;
+        element.classList.remove("hidden");
+    }
+    renderFeedSkeleton($("#sessionPendingFrame"));
+}
+
+function hidePendingSessionFrame({ signedIn = false } = {}) {
+    if (!state.pendingSessionFrame) return;
+    state.pendingSessionFrame = false;
+    document.body.classList.remove("session-pending");
+    for (const element of [$("#appView"), $("#bottomNav")]) {
+        element.inert = false;
+        if (!signedIn) element.classList.add("hidden");
+    }
+    $("#sessionPendingFrame").replaceChildren();
+}
+
+// Everything of the account that was on screen leaves with its session: the
+// cached profile, feed and classmates and what the app drew from them.
+function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserId()) {
+    // The next account signing in on this page waits in the frame until its first render.
+    if (state.signedInUserId) state.accountLeftThisPage = true;
+    clearCachedAppState(userId);
+    state.signedInUserId = null;
+    state.firstFeedPage = null;
+    commitFeedItems([], { reset: true });
+    $("#feedList").replaceChildren();
+    state.profile = null;
+    state.classmates = [];
+    state.classmateDirectory = null;
+    state.classmatesStatus = null;
+    state.contactClassmateIds = new Set();
+    for (const id of ["#auraCount", "#playStreakCount", "#questionIdentityName", "#questionIdentityAvatar"]) $(id).replaceChildren();
+    Object.assign(state, structuredClone(ACCOUNT_STATE_DEFAULTS));
+    for (const key of ACCOUNT_STATE_GENERATIONS) state[key] = Number(state[key] || 0) + 1;
+    state.playLoading = null;
+    state.profilePanelLoading = null;
+    feedView?.resetStories?.();
+    lockedUnreadRefreshedAt = 0;
+    // The Feed's search and segment go back to the Inbox (a search can name a classmate).
+    $("#feedSearch").value = "";
+    $$(".segment").forEach((segment) => segment.classList.toggle("active", segment.dataset.feed === "personal"));
+    $("#schoolFeedControls").classList.add("hidden");
+    $("#personalInboxControls").classList.toggle("hidden", false);
+    // No tab of that account stays up, and no count of it on the tabs or the icon.
+    $$("#appView > .panel").forEach((panel) => panel.classList.add("hidden"));
+    state.activePanel = "feed";
+    state.navigationInitialized = false;
+    for (const id of ["#feedTabBadge", "#chatsTabBadge", "#profileTabBadge"]) {
+        $(id).textContent = "";
+        $(id).classList.add("hidden");
+    }
+    if ("clearAppBadge" in navigator) Promise.resolve(navigator.clearAppBadge()).catch(() => null);
+    state.syncedBadgeCount = null;
 }
 
 function restoreCachedAppState() {
@@ -1080,7 +1192,6 @@ function showSignedOut(message = "") {
         .forEach((dialog) => dialog.close());
     // Polls-off memory is per device: no account ids stay behind a sign-out.
     forgetPollParticipation();
-    resetBlockedPeople();
     clearInterval(state.playLockTimer);
     state.playLockTimer = state.playLockTick = null;
     stopStripeCheckoutPolling();
@@ -1112,6 +1223,7 @@ function showSignedOut(message = "") {
     state.personalFeedLoaded = false;
     state.personalInboxVisible = false;
     state.personalInboxCutoff = null;
+    forgetSignedInAccount();
     void commentsViewPromise?.then((view) => view.clear()).catch(() => null);
     const text = friendlyErrorMessage(message, "");
     showSignedOutRoot({ signIn: Boolean(text), message: text });
@@ -1125,12 +1237,25 @@ function hideLaunchSplash() {
 }
 
 function showAuthView() {
+    hidePendingSessionFrame();
     hideLaunchSplash();
     $("#authView").classList.remove("hidden");
 }
 
 async function showSignedIn() {
     sessionRestorePending = false;
+    hidePendingSessionFrame({ signedIn: true });
+    // A different account than the one drawn or cached last: nothing of it stays.
+    const previousUserId = state.signedInUserId || sessionHintUserId();
+    const accountChanged = Boolean(previousUserId) && String(previousUserId) !== String(api.user.id);
+    if (accountChanged) forgetSignedInAccount(previousUserId);
+    // An account left this page in place, or this device's last account was
+    // another one: this one waits in the frame (every panel is hidden) until
+    // its first render, so nothing of the last one shows and nothing is blank.
+    const waitForFirstRender = state.accountLeftThisPage === true || accountChanged;
+    state.accountLeftThisPage = false;
+    state.signedInUserId = api.user.id;
+    rememberSessionHint(api.user.id);
     hideSessionRecovery();
     $("#authView").classList.add("hidden");
     hideLaunchSplash();
@@ -1143,6 +1268,7 @@ async function showSignedIn() {
     }
     $("#appView").classList.remove("hidden");
     $("#bottomNav").classList.remove("hidden");
+    if (waitForFirstRender) enterPendingFrame();
     $("#logoutButton").classList.remove("hidden");
     document.body.classList.add("authenticated");
     document.body.classList.toggle("android-device", isAndroidDevice());
@@ -1151,12 +1277,16 @@ async function showSignedIn() {
     setTimeout(syncVisualViewport, 120);
     restoreCachedAppState();
     if (!state.feedItems.length && !isFeedVoteLocked()) renderFeedSkeleton();
+    // The first Feed page is read together with the profile/config group
+    // (a plain read); loadFeed uses it once if nothing has changed since.
+    startFirstFeedPage();
     const deferredAccountState = Promise.all([
         api.getAnonymousAskAccess(api.user.id).catch(() => null),
         api.getAnonymousAskSafetyNotices(api.user.id).catch(() => []),
         api.getAnonymousAskSafetyNotices(api.user.id, true).catch(() => []),
         api.getPasskeyStatus().catch(() => null),
     ]);
+    const current = accountScope();
     try {
         const [profile, currentUser, classmatesStatus, config] = await Promise.all([
             api.getProfile(api.user.id),
@@ -1174,6 +1304,8 @@ async function showSignedIn() {
                 enable_web_comments: false,
             })),
         ]);
+        // Another account (or none) since this start: its answers are dropped.
+        if (!current()) return;
         api.user = { ...api.user, ...currentUser };
         state.profile = profile;
         state.classmatesStatus = classmatesStatus;
@@ -1208,12 +1340,16 @@ async function showSignedIn() {
         void refreshBanner({ force: true });
         refreshWebPushStatus({ sync: true });
         if (!isFeedVoteLocked()) await loadFeed(true);
+        state.firstFeedPage = null;
+        hidePendingSessionFrame({ signedIn: true });
+        if (chatsEnabled || storiesOn()) warmChatsRoute();
         await handleNotificationRoute();
         await handleGodModeManagementRoute();
         if (api.user?.deletion_requested_at) showPendingDeletion();
         // The bell's count (on the Chats header), read now and on each return to the app.
         if (chatsEnabled) void activityInbox().then((inbox) => inbox.start()).catch(() => null);
         void deferredAccountState.then(([askAccess, askSafetyNotices, askSafetyNoticeHistory, passkeyStatus]) => {
+            if (!current()) return;
             state.askAccess = askAccess;
             state.askSafetyNotices = askSafetyNotices;
             state.askSafetyNoticeHistory = askSafetyNoticeHistory;
@@ -1232,8 +1368,29 @@ async function showSignedIn() {
             void votesAreIn().then((recap) => recap.maybeAutoOpen({ isBusy: votesAreInWouldCover })).catch(() => null);
         }
     } catch (error) {
+        if (!current()) return;
+        state.firstFeedPage = null;
+        if (api.hasSession()) {
+            // A tab must come back (panels are hidden after an account change) so the error shows.
+            initializeAppNavigation();
+            hidePendingSessionFrame({ signedIn: true });
+        }
         if (!error.confirmedSessionInvalid) $("#feedStatus").textContent = userMessage(error, "Could not load your profile.");
     }
+}
+
+function startFirstFeedPage() {
+    state.firstFeedPage = null;
+    if (state.feedType !== "personal" || state.feedSearch.trim()) return;
+    const promise = api.getPersonalFeed(api.user.id, 0, "");
+    promise.catch(() => null);
+    state.firstFeedPage = { userId: api.user.id, revision: api.sessionRevision, promise };
+}
+
+function takeFirstFeedPage() {
+    const page = state.firstFeedPage;
+    state.firstFeedPage = null;
+    return page && page.userId === api.user?.id && page.revision === api.sessionRevision ? page.promise : null;
 }
 
 // Keep the management intent in the URL through sign-in, then open the same
@@ -3074,8 +3231,11 @@ async function openClassmateDirectory() {
         if (document.activeElement?.closest?.("#classmateDirectoryDialog")) document.activeElement.blur();
     });
     if (state.classmateDirectory) return;
+    const current = accountScope();
     try {
-        state.classmateDirectory = await api.getClassmates(api.user.id, "", 500);
+        const directory = await api.getClassmates(api.user.id, "", 500);
+        if (!current()) return;
+        state.classmateDirectory = directory;
         writeAppCache("classmates", state.classmateDirectory);
         updateClassmateDirectoryHeading(state.classmateDirectory.length);
         $("#classmateDirectoryStatus").textContent = "";
@@ -3282,6 +3442,7 @@ async function loadProfilePanel({ force = false } = {}) {
 }
 
 async function refreshProfilePanelData() {
+    const current = accountScope();
     $("#profileStatus").textContent = "Loading your profile...";
     const requests = [
         { key: "profile", promise: api.getProfile(api.user.id) },
@@ -3293,6 +3454,8 @@ async function refreshProfilePanelData() {
     if (!state.inviteStatus) requests.push({ key: "inviteStatus", promise: api.getInviteStatus(api.user.id) });
     if (!state.classmateDirectory || state.activeClassmatesThisWeek === null) requests.push({ key: "classmates", promise: api.getClassmatesWithMetadata(api.user.id, "", 500) });
     const results = await Promise.allSettled(requests.map((request) => request.promise));
+    // Another account (or none) since: nothing of these answers is kept or drawn.
+    if (!current()) return;
     let profileError = "";
     requests.forEach((request, index) => {
         const result = results[index];
@@ -3441,6 +3604,8 @@ function applyDeviceAuthCopy() {
 // Signed out, the age screen is the root for everyone (GettingStartedView).
 // Sign-in is a sheet over it; session trouble gets its own recovery card.
 function showSignedOutRoot({ signIn = false, message = "" } = {}) {
+    // Signed-out screens only: the sign-in and sign-up text codes need it.
+    loadTurnstileScript();
     showAuthView();
     hideSessionRecovery();
     if (!$("#signupDialog").open) openSignupDialog();
@@ -3483,7 +3648,7 @@ async function useAnotherAccount() {
     } finally {
         button.disabled = false;
     }
-    forgetPollParticipation();
+    forgetSignedInAccount();
     resetSignupForm();
     sessionRestorePending = false;
     showSignedOutRoot();
@@ -3929,7 +4094,24 @@ async function turnstileSiteKey() {
     return window.VALID_TURNSTILE_SITE_KEY || state.config?.turnstile_site_key || "";
 }
 
+// Turnstile loads with the signed-out screens (and again from the security
+// check if it is still missing), never on a signed-in start. A failed load is forgotten, so the
+// next security check asks for the script again.
+const TURNSTILE_SCRIPT_URL = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+let turnstileScript = null;
+function loadTurnstileScript() {
+    if (demoMode || window.turnstile || turnstileScript) return;
+    const script = Object.assign(document.createElement("script"), { src: TURNSTILE_SCRIPT_URL, async: true });
+    script.addEventListener("error", () => {
+        script.remove();
+        if (turnstileScript === script) turnstileScript = null;
+    }, { once: true });
+    turnstileScript = script;
+    document.head.append(script);
+}
+
 async function waitForTurnstileAPI() {
+    loadTurnstileScript();
     const startedAt = Date.now();
     while (!window.turnstile) {
         if (Date.now() - startedAt > 10_000) throw turnstileError("turnstile_unavailable", "Security check could not load. Please try again.");
@@ -5351,8 +5533,8 @@ function renderFeedClassmateResults() {
     void prepareFeedView().then((view) => view.renderFeedClassmateResults());
 }
 
-function renderFeedSkeleton() {
-    $("#feedList").innerHTML = Array.from({ length: 4 }, (_, index) => `<article class="feed-card feed-skeleton" aria-hidden="true">
+function renderFeedSkeleton(list = $("#feedList")) {
+    list.innerHTML = Array.from({ length: 4 }, (_, index) => `<article class="feed-card feed-skeleton" aria-hidden="true">
         <span class="skeleton-block skeleton-avatar"></span>
         <span class="skeleton-copy"><i></i><i></i><i></i></span>
         <span class="skeleton-block skeleton-reaction"></span>
@@ -6039,8 +6221,11 @@ function renderIOSInstallRow() {
 }
 
 async function refreshFeedGateStatus() {
+    const current = accountScope();
     try {
-        state.classmatesStatus = await api.getClassmatesStatus(api.user.id);
+        const status = await api.getClassmatesStatus(api.user.id);
+        if (!current()) return;
+        state.classmatesStatus = status;
         renderFeedGate();
     } catch (_) { /* Keep the last authoritative gate state. */ }
 }
@@ -6353,7 +6538,8 @@ async function loadFeed(reset = false) {
     loadMore.classList.toggle("loading", !reset);
     try {
         let items;
-        if (feedType === "personal") items = await api.getPersonalFeed(api.user.id, state.feedOffset, search);
+        const firstPage = reset && feedType === "personal" && !search ? takeFirstFeedPage() : (state.firstFeedPage = null);
+        if (feedType === "personal") items = await (firstPage || api.getPersonalFeed(api.user.id, state.feedOffset, search));
         else if (myVotesOnly) items = await api.getUserVotes(api.user.id, state.feedCursor);
         else items = await api.getSchoolFeed(api.user.id, schoolSort === "hottest" ? null : state.feedCursor, search, schoolSort, schoolSort === "hottest" ? 100 : 20);
         const currentRawSearch = state.feedSearch.trim();
@@ -6473,9 +6659,10 @@ async function loadBlockedPeople({ force = false } = {}) {
     useBlockedPeopleOf(userId);
     if (!force && state.blockedPeopleLoadedFor === userId) return;
     state.blockedPeopleLoadedFor = userId;
+    const current = accountScope();
     try {
         const blocked = await api.getBlockedUsers(userId);
-        if (api.user?.id !== userId || !Array.isArray(blocked)) return;
+        if (!current() || !Array.isArray(blocked)) return;
         setBlockedPeople(blocked.map((profile) => String(profile.user_id)));
         afterBlockedPeopleChanged();
     } catch (_) {
@@ -6693,6 +6880,7 @@ function rebuildPlayPool() {
 // A user without a school still plays with contacts, like iOS.
 async function loadPlayRoster() {
     const userId = api.user.id;
+    const current = accountScope();
     const friendsReady = refreshPlayFriends(userId);
     const [contacts, classmates, blocked] = await Promise.all([
         api.getAllContacts(userId).catch(() => state.playContacts || []),
@@ -6703,7 +6891,7 @@ async function loadPlayRoster() {
         api.getBlockedUsers(userId).catch(() => null),
     ]);
     await friendsReady;
-    if (api.user?.id !== userId) return state.playPool;
+    if (!current()) return state.playPool;
     state.playContacts = Array.isArray(contacts) ? contacts : [];
     state.classmates = Array.isArray(classmates) ? classmates : [];
     if (Array.isArray(blocked)) setBlockedPeople(blocked.map((profile) => String(profile.user_id)));
@@ -7251,18 +7439,29 @@ async function loadPlay() {
     return state.playLoading;
 }
 
+// The account and session a read started under: its answer is dropped when
+// either has changed since (a sign-out in place, another account signing in).
+function accountScope() {
+    const userId = api.user?.id;
+    const revision = api.sessionRevision;
+    return () => Boolean(userId) && api.user?.id === userId && api.sessionRevision === revision;
+}
+
 async function loadPlaySet() {
+    const current = accountScope();
     renderPlayLoading();
     try {
         const [config, inviteStatus] = await Promise.all([
             state.config ? Promise.resolve(state.config) : api.getConfig().catch(() => ({ ...PLAY_CONFIG_FALLBACK })),
             api.getInviteStatus(api.user.id).catch(() => null),
         ]);
+        if (!current()) return;
         state.config = config;
         state.inviteStatus = inviteStatus;
         state.playInviteStatusAt = Date.now();
         state.playInviteStatusLoaded = true;
         await loadPlayRoster();
+        if (!current()) return;
         state.choicesByQuestion.clear();
         if (!canStartPlay(state.playPool)) {
             state.playNeedsFriends = true;
@@ -7272,14 +7471,18 @@ async function loadPlaySet() {
         }
         state.playNeedsFriends = false;
         const questionBatch = await api.getPlayQuestions(api.user.id);
+        if (!current()) return;
         state.questions = questionBatch.questions || [];
         state.playChoiceHistory = [];
         $("#playStatus").textContent = "";
         renderPlay();
     } catch (error) {
+        if (!current()) return;
         if (error.status === 423) {
             state.playLocked = error.detail || {};
-            state.inviteStatus = await api.getInviteStatus(api.user.id).catch(() => null);
+            const inviteStatus = await api.getInviteStatus(api.user.id).catch(() => null);
+            if (!current()) return;
+            state.inviteStatus = inviteStatus;
             state.playInviteStatusAt = Date.now();
             state.playInviteStatusLoaded = true;
             $("#playStatus").textContent = "";
@@ -9561,6 +9764,9 @@ async function logoutAndReset() {
     const userId = api.user?.id;
     state.webPushSigningOut = true;
     clearCachedAppState();
+    // Here, not in clearCachedAppState: a start that finds no session must keep
+    // a sign-up in progress (its draft is read when the sign-up opens).
+    clearSignupDraft();
     await presenceLifecycle?.stop();
     await preloadRoute("chats").then((route) => route?.beforeSessionEnd?.()).catch(() => null);
     await stopCallListener();
@@ -9668,8 +9874,10 @@ async function refreshMementoDay({ force = false } = {}) {
     if (!api.user?.id || !mementosOn()) return renderCameraTab();
     if (!force && Date.now() - mementoDayLoadedAt < 5 * 60_000) return;
     mementoDayLoadedAt = Date.now();
+    const current = accountScope();
     try {
         const response = await api.getChats(api.user.id, 50, 0);
+        if (!current()) return;
         mementoDay.setChats(response?.items || response || []);
     } catch (_) {
         mementoDayLoadedAt = 0;
@@ -9679,6 +9887,15 @@ async function refreshMementoDay({ force = false } = {}) {
     const midnight = new Date();
     midnight.setHours(24, 0, 5, 0);
     mementoDayMidnightTimer = setTimeout(() => void refreshMementoDay({ force: true }), midnight - Date.now());
+}
+
+// After the first feed paint, while the page is idle: fetch the Chats route,
+// which the camera also runs on, unless the browser asks to save data.
+function warmChatsRoute() {
+    if (navigator.connection?.saveData) return;
+    const warm = () => { void preloadCameraRoute().catch(() => null); };
+    if (typeof requestIdleCallback === "function") requestIdleCallback(warm, { timeout: 5_000 });
+    else setTimeout(warm, 1_000);
 }
 
 function preloadCameraRoute() {
@@ -11601,6 +11818,7 @@ async function restoreOrStartAuthFlow() {
         $("#retrySessionButton").disabled = true;
         $("#retrySessionButton").textContent = "Loading account…";
         if (!$("#sessionRecoveryCard").classList.contains("hidden")) $("#sessionRecoveryStatus").textContent = "Checking your session…";
+        if (!sessionRestorePending) showPendingSessionFrame();
         try {
             const session = await api.restoreSession();
             // An explicit sign-in completed while this older read was in flight.
@@ -11620,6 +11838,8 @@ async function restoreOrStartAuthFlow() {
             }
             sessionRestorePending = false;
             hideSessionRecovery();
+            // No session: the last account's cache and the frame hint go.
+            forgetSignedInAccount();
         } finally {
             sessionRestoreInFlight = false;
             $("#retrySessionButton").disabled = false;
