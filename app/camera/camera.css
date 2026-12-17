@@ -36,6 +36,10 @@
 .live-camera.is-record-locked .camera-shutter span { border-radius: 22%; transform: scale(.52); }
 .live-camera-lock { position: absolute; top: 50%; right: calc(100% + 30px); width: 44px; height: 44px; margin-top: -22px; display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,.7); color: #fff; pointer-events: none; }
 .live-camera-lock[hidden] { display: none; }
+/* The microphone-off mark on the shutter (CameraMicrophoneOffBadge): it stays after "Record without sound". */
+.live-camera-mic-off { position: absolute; right: -2px; bottom: -2px; z-index: 1; display: grid; width: 24px; height: 24px; place-items: center; border: 2px solid #fff; border-radius: 50%; background: rgba(0,0,0,.58); color: #fff; pointer-events: none; }
+.live-camera-mic-off[hidden] { display: none; }
+.live-camera-mic-off .ui-icon { width: 13px; height: 13px; }
 .live-camera-lock::before { content: ""; position: absolute; right: -14px; top: 50%; width: 7px; height: 7px; margin-top: -4px; border-left: 2px solid rgba(255,255,255,.8); border-bottom: 2px solid rgba(255,255,255,.8); transform: rotate(45deg); }
 .live-camera-controls .recording-hidden { visibility: hidden; }
 .live-camera-screen-flash { position: fixed; inset: 0; z-index: 2147483000; background: #fff; }
@@ -181,3 +185,10 @@
 :root[data-theme="dark"] .send-to-mark.selected { color: var(--peach); }
 :root[data-theme="dark"] .send-to-row.selected { border-color: var(--peach); background: color-mix(in srgb, var(--peach) 30%, rgb(var(--surface-rgb))); }
 @media (prefers-reduced-motion: reduce) { .send-to-sheet[open] { animation: none; } }
+
+/* The microphone sheet (CameraMicrophonePromptCard): the one fix on top, "Record without sound" under it. */
+.ui-sheet.camera-mic-sheet .ui-sheet-actions { display: flex; flex-direction: column-reverse; gap: 8px; }
+.ui-sheet.camera-mic-sheet .ui-sheet-actions button { width: 100%; white-space: normal; }
+.ui-sheet.camera-mic-sheet .ui-sheet-cancel { border: 0; background: transparent; color: var(--muted); }
+.ui-sheet.camera-mic-sheet-single .ui-sheet-cancel { display: none; }
+.ui-sheet.camera-mic-sheet-single .ui-sheet-confirm { width: 100%; }
