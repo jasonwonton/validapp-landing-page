@@ -1531,12 +1531,20 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             html: historyEdgeMarkup('newer'),
         });
         reconcileKeyedElements(timeline, entries, { preserveMedia: "img[data-media-key]" });
-        const positions = new Map(visible.items.map((message, offset) => [String(message.id), visible.start + offset + 1]));
+        // Positions are the room's own sequence numbers, which never change for a
+        // message, so trimming or refilling the stored page rewrites no row; the
+        // size is the latest sequence (unsent messages count on after it). An
+        // incoming message then changes only the size, once.
+        const sequenceOf = (message) => Number(message.room_sequence) > 0 ? Number(message.room_sequence) : 0;
+        const latestSequence = items.reduce((latest, message) => Math.max(latest, sequenceOf(message)), 0);
+        let unsequenced = 0;
+        const positions = new Map(visible.items.map((message) => [String(message.id), sequenceOf(message) || latestSequence + ++unsequenced]));
+        const setSize = String(latestSequence + items.filter((message) => !sequenceOf(message)).length);
         for (const row of timeline.children) {
             const position = positions.get(row.dataset.listKey);
             if (!position) continue;
             if (row.getAttribute("aria-posinset") !== String(position)) row.setAttribute("aria-posinset", String(position));
-            if (row.getAttribute("aria-setsize") !== String(visible.total)) row.setAttribute("aria-setsize", String(visible.total));
+            if (row.getAttribute("aria-setsize") !== setSize) row.setAttribute("aria-setsize", setSize);
         }
         $$(".chat-media-text[data-overlay-x]").forEach((overlay) => setRuntimeStyles(overlay, {
             left: `${Number(overlay.dataset.overlayX) * 100}%`,
