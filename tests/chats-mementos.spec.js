@@ -56,8 +56,9 @@ test("Chats lazy-loads its feature bundle and shows unread conversations and inv
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await expect(page.locator(".chat-list").getByText("Weekend Crew", { exact: true })).toBeVisible();
-    // Invitations read like iOS rows; their buttons live on the invite screen.
-    await expect(page.locator(".chat-list").getByText("Maya Chen invited you · 6 people")).toBeVisible();
+    // Invitations wait in Requests (ChatRequestsInboxRow); their buttons live there.
+    await expect(page.locator("[data-open-requests]")).toContainText("Requests");
+    await expect(page.locator(".chat-list").getByText("Maya Chen invited you · 6 people")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
     await expect(page.locator("#chatsTabBadge")).toHaveText("2");
     for (const source of ["routes/chats.js", "chat/index.js", "chat/appearance.js", "chat/sticker-maker.js", "chat/message-window.js"]) {
@@ -68,12 +69,12 @@ test("Chats lazy-loads its feature bundle and shows unread conversations and inv
 test("declining an invitation removes it from the authoritative chat list", async ({ page }) => {
     await signInToDemo(page);
     await page.getByRole("button", { name: "Chats", exact: true }).click();
-    await expect(page.getByText("Art Club", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: /Art Club/ }).click();
+    await page.locator("[data-open-requests]").click();
+    await page.locator('[data-chat-screen="requests"] article.friends-request').filter({ hasText: "Art Club" }).locator(".friends-request-person").click();
     // Decline is immediate on iOS: no confirmation, straight back to Chats.
     await page.getByRole("button", { name: "Decline" }).click();
-    await expect(page.locator('[data-chat-screen="list"]')).toBeVisible();
-    await expect(page.getByText("Art Club", { exact: true })).toHaveCount(0);
+    await expect(page.locator('[data-chat-screen="requests"]')).toBeVisible();
+    await expect(page.locator('[data-chat-screen="requests"]').getByText("Art Club", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
 });
 

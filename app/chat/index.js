@@ -894,6 +894,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
 
     function showScreen(name) {
         if (name !== 'room' && voiceMode) resetChatMediaComposer();
+        // Leaving a friend request (Back) takes its open "…" sheet with it, unanswered.
+        if (name !== 'invite' && invitation?.actionsOpen) document.querySelectorAll('dialog.safety-action-sheet[open]').forEach((dialog) => dialog.close());
         // Leaving the list remembers where it was read; coming back returns there.
         const listScreen = $('[data-chat-screen=list]');
         const listWasShown = !listScreen.classList.contains("hidden");
@@ -2846,12 +2848,25 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             current.friends = friends;
             current.card = incoming.find((card) => card.chat_id && String(card.chat_id) === String(current.chat.id))
                 || incoming.find((card) => String(card.user_id) === String(current.chat.owner_user_id)) || null;
+            current.cardFailed = false;
         } catch (_) {
-            // Without the card the screen keeps the room's own preview and the contacts check.
+            // Without the card the screen keeps the room's own preview and the
+            // contacts check; it is asked again when the app is back online or
+            // the screen draws again a little later.
+            current.cardFailed = true;
+            current.cardFailedAt = Date.now();
         } finally {
-            if (invitation === current) { current.cardLoaded = true; renderInvitation(); }
+            if (invitation === current) { current.cardLoaded = true; current.cardLoading = false; renderInvitation(); }
         }
     }
+
+    function retryInvitationCard() {
+        const current = invitation;
+        if (!current?.cardFailed || current.cardLoading || !invitationIsFriendRequest(current.chat)) return;
+        current.cardLoading = true;
+        void loadInvitationRequestCard();
+    }
+    window.addEventListener("online", retryInvitationCard);
 
     function invitationWarningLines(current = invitation) {
         return current?.card && current.friends ? current.friends.warningLines(current.card) : [];
@@ -2883,6 +2898,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     }
 
     function renderInvitation() {
+        if (invitation?.cardFailed && !invitation.cardLoading && navigator.onLine !== false && Date.now() - (invitation.cardFailedAt || 0) > 10_000) queueMicrotask(retryInvitationCard);
         const body = $('.chat-invite-body');
         const friendRequest = Boolean(invitation) && invitationIsFriendRequest(invitation.chat);
         // The toolbar: "Friend request" with its "…" (Report, Block), else "Chat invite".
@@ -3006,6 +3022,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             successHaptic?.();
             if (invitation !== current) return;
             invitation = null;
+            requestsFromRequests = false;
             renderChatList();
             await openChat(chat.id, { updateHistory: false, force: true });
         } catch (error) {
@@ -3055,8 +3072,21 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         // The server withdraws a pending request on a block (and a user report blocks).
         store.replaceChats(store.state.chats.filter((item) => item.id !== chat.id));
         renderInvitation();
-        showChatList();
+        leaveInvitationScreen();
         await loadChats({ quiet: true });
+    }
+
+    // Answered or closed: back to Requests when it came from there (its
+    // navigation stack on iOS), else to the list.
+    function leaveInvitationScreen() {
+        if (requestsFromRequests) {
+            requestsFromRequests = false;
+            if (history.state?.chatId != null) history.back();
+            showScreen("requests");
+            requestsView?.render();
+            return;
+        }
+        showChatList();
     }
 
     // "Block {first}?" that blocks in place and says a failure in the sheet
@@ -3083,8 +3113,9 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         try {
             await api.declineChatInvitation(userId(), current.chat.membership_id);
             invitation = null;
+            store.replaceChats(store.state.chats.filter((item) => item.id !== current.chat.id));
             renderInvitation();
-            showChatList();
+            leaveInvitationScreen();
             await loadChats({ quiet: true });
         } catch (error) {
             current.working = false;
