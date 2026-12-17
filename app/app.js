@@ -97,7 +97,7 @@ function syncForYou() {
 function forgetForYouOutboxes() {
     try {
         // Queued events, and an unfinished For You profile create (handle and bio).
-        for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.") || key.startsWith("valid:forYou.pendingProfile:")) localStorage.removeItem(key);
+        for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.") || key.startsWith("valid:forYou.pendingProfile:") || key.startsWith("valid:forYou.postIngestCaps.")) localStorage.removeItem(key);
     } catch (_) { /* storage blocked: nothing was kept */ }
     // Posts to For You still waiting to go (for-you/post-queue.js) are the account's too:
     // stopped first, so none writes itself back, then deleted.
