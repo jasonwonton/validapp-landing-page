@@ -666,6 +666,8 @@ h3 { font-size: 1.45rem; }
 .feed-empty-state p { max-width: 330px; margin: 0; color: var(--muted); font-size: 16px; line-height: 1.35; }
 /* UnifiedSearchResultsView: a grey magnifier, "No results found". */
 .feed-empty-state.search-empty { min-height: 0; align-content: start; gap: 12px; padding-top: 60px; }
+/* Offline, the banner is the one message: no Feed status line or loading rows under it. */
+body:has(#networkBanner:not(.hidden)) :is(#feedStatus, #feedList .feed-skeleton) { display: none; }
 /* Short screens (320x568): the title and message clear the tab bar. */
 @media (max-height: 640px) {
     .feed-empty-state { min-height: 0; padding-top: 16px; }

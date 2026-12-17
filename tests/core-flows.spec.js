@@ -257,6 +257,7 @@ test("offline shows one message, and Back online only once the Feed has recovere
     await expect(page.locator("#networkBanner")).toBeHidden();
     await expect(page.locator("#toast")).toContainText("Back online");
     await expect(page.locator("[data-feed-detail='9003']")).toBeVisible();
+    await expect(page.getByText("Reconnect, then try again")).toHaveCount(0);
 });
 
 test("installed Chromium shell opens a previously unvisited Chats overlay journey offline", async ({ page, context, browserName }) => {
