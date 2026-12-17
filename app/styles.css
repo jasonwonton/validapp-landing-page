@@ -1281,10 +1281,13 @@ body.play-active .play-actions { margin: 0; }
 .profile-editor-cancel { justify-self: end; font-size: .78rem; }
 .profile-editor-panel { min-height: 0; display: grid; align-content: start; gap: 16px; overflow-y: auto; overscroll-behavior: contain; padding: 22px; }
 .profile-editor-panel > .primary-button { margin-top: auto; }
-/* Review stays in view at the sheet's bottom edge while the fields scroll (short phones). */
-#profileEditorHub > .primary-button { position: sticky; z-index: 1; bottom: 0; }
-/* Same look as the 55% disabled opacity over the sheet, but opaque so the rows don't show through. */
-#profileEditorHub > .primary-button:disabled { opacity: 1; background: color-mix(in srgb, var(--peach) 55%, var(--aqua)); color: color-mix(in srgb, var(--on-peach) 55%, var(--aqua)); }
+/* Profile information: only the field rows scroll, so Review (and Delete account) stay on screen below them. */
+#profileEditorHub { display: flex; flex-direction: column; overflow-y: hidden; }
+#profileEditorHub > * { flex: 0 0 auto; }
+#profileEditorHub > .profile-editor-rows { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: -2px; padding: 2px; }
+#profileEditorHub > .profile-delete-account-button { align-self: center; }
+/* Empty status lines take no room (kept in the page for screen readers). */
+#profileEditorHub > .status-message:empty { height: 0; min-height: 0; margin-top: -16px; overflow: hidden; }
 .profile-editor-availability { display: grid; gap: 6px; padding: 4px 8px 8px; text-align: center; }
 .profile-editor-availability strong { color: var(--danger-text); font-size: 1.02rem; }
 .profile-editor-availability span { color: var(--muted); font-size: .84rem; line-height: 1.4; }
