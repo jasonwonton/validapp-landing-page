@@ -445,8 +445,13 @@ test('the service worker hands a call to the visible app and retires it there', 
     await signInToIncomingCall(page, 'demo=1&signin=1&calls=1&tab=feed');
     await expect(page.locator('body.authenticated')).toBeVisible();
     const post = (data) => page.evaluate((message) => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: message })), data);
-    await post({ type: 'VALID_INCOMING_CALL', callId: 'incoming-1', chatId: 'chat-1' });
-    await expect(page.locator('.call-overlay[open] [data-call-accept]')).toBeVisible();
+    // The app takes worker call messages once its call listener has started,
+    // which can trail the signed-in screen under load: post until it rings
+    // (a second open of the same call is ignored).
+    await expect.poll(async () => {
+        await post({ type: 'VALID_INCOMING_CALL', callId: 'incoming-1', chatId: 'chat-1' });
+        return page.locator('.call-overlay[open] [data-call-accept]').isVisible();
+    }, { timeout: 10_000 }).toBe(true);
     await page.evaluate(() => { __callAPI.getCall = async () => ({ id: 'incoming-1', chat_id: 'chat-1', state: 'cancelled', viewer_invitation_state: 'missed', media_type: 'audio' }); });
     await page.evaluate(async () => { const { DemoAPI } = await import('/app/demo-api.js'); DemoAPI.prototype.getCall = __callAPI.getCall; });
     await post({ type: 'VALID_CALL_ENDED', callId: 'incoming-1', chatId: 'chat-1', reason: 'missed' });
@@ -634,7 +639,9 @@ test('a room that drops mid-call reports call.unexpected_disconnect with LiveKit
         __fakeRoom.state = 'disconnected';
         __fakeRoom.handlers.get('disconnected')(2);
     });
-    await expect(page.locator('[data-call-status]')).toHaveText('Call disconnected');
+    // Displaced by the same account on another device: leaves quietly.
+    await expect(page.locator('[data-call-status]')).toHaveText('Answered on another device');
+    expect(await page.evaluate(() => __callLog.some(([name]) => ['end', 'leave'].includes(name)))).toBe(false);
     await expect.poll(() => reports.length).toBe(1);
     expect(reports[0].event).toBe('call.unexpected_disconnect');
     expect(reports[0].context).toMatchObject({
@@ -924,4 +931,313 @@ test('API responses measure the clock; reads that could be cached do not', async
         return serverClock.measured();
     });
     expect(unmeasured).toBe(false);
+});
+
+// One account, two devices: the server's invitation state is per person, so a
+// call answered on the iPhone reads as "accepted" here too. Joining it from the
+// browser would take the room from the iPhone (same LiveKit identity) and its
+// hang-up would end a 1:1 call for both people.
+async function answeredOnIPhone(page) {
+    await page.evaluate(() => {
+        __callAPI.getCall = async (_user, callId) => { __callLog.push(['get', callId]); return { id: callId, chat_id: 'chat-1', initiated_by_user_id: 'user-2', media_type: 'audio', state: 'active', caller_name: 'Maya', viewer_invitation_state: 'accepted' }; };
+    });
+}
+const joinedOrAccepted = (page) => page.evaluate(() => __callLog.filter(([name]) => ['accept', 'join', 'connect', 'end', 'leave'].includes(name)).map(([name]) => name));
+
+for (const answer of [false, true]) {
+    test(`a leftover call notification ${answer ? 'Answer' : 'tap'} for a call answered on another device never joins`, async ({ page }) => {
+        await installCallHarness(page);
+        await answeredOnIPhone(page);
+        await page.evaluate((answer) => __calls.open('incoming-1', { answer }), answer);
+        await expect(page.locator('[data-call-status]')).toHaveText('Answered on another device');
+        await expect(page.locator('[data-call-dismiss]')).toBeVisible();
+        expect(await joinedOrAccepted(page)).toEqual([]);
+    });
+}
+
+test('a realtime call_started for a call already answered on another device does not ring', async ({ page }) => {
+    await installCallHarness(page);
+    await answeredOnIPhone(page);
+    await page.evaluate(() => __calls.handleRealtimeEvent({ type: 'call_started', call_id: 'incoming-1', actor_user_id: 'user-2' }));
+    await expect(page.locator('.call-overlay')).not.toBeVisible();
+    expect(await joinedOrAccepted(page)).toEqual([]);
+});
+
+test('Accept on a ringer the iPhone already answered shows that and never joins', async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(() => __calls.handleRealtimeEvent({ type: 'call_started', call_id: 'incoming-1', actor_user_id: 'user-2' }));
+    await expect(page.locator('.call-overlay')).toHaveClass(/is-ringing/);
+    await answeredOnIPhone(page);
+    await page.locator('[data-call-accept]').click();
+    await expect(page.locator('[data-call-status]')).toHaveText('Answered on another device');
+    expect(await joinedOrAccepted(page)).toEqual([]);
+});
+
+test('a call answered in this tab rejoins after a reload of the tab', async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(() => __calls.open('incoming-1', { answer: true }));
+    await expect(page.locator('[data-call-active-actions]')).toBeVisible();
+    expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('valid:calls-joined-here')))).toEqual(['incoming-1']);
+    // The same tab loads again (sessionStorage survives); the call is still on.
+    await installCallHarness(page);
+    await answeredOnIPhone(page);
+    await page.evaluate(() => __calls.open('incoming-1'));
+    await expect(page.locator('[data-call-active-actions]')).toBeVisible();
+    expect(await joinedOrAccepted(page)).toEqual(['join', 'connect']);
+    await page.locator('[data-call-hangup]').click();
+});
+
+test('this tab displaced by the same account on another device leaves quietly and will not rejoin', async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(() => __calls.open('incoming-1', { answer: true }));
+    await expect(page.locator('[data-call-active-actions]')).toBeVisible();
+    await page.evaluate(() => { __callLog.length = 0; __fakeRoom.handlers.get('disconnected')(2); });
+    await expect(page.locator('[data-call-status]')).toHaveText('Answered on another device');
+    await answeredOnIPhone(page);
+    await page.evaluate(() => __calls.open('incoming-1'));
+    expect(await joinedOrAccepted(page)).toEqual([]);
+});
+
+// Timers on a correct clock and on small offsets keep today's timing.
+async function ringUntilServerMisses(page, { ringMs = 45_000 } = {}) {
+    await page.evaluate((ringMs) => {
+        const server = () => window.__serverNow ? __serverNow() : Date.now();
+        const started = server();
+        const call = (state) => ({ id: 'incoming-1', chat_id: 'chat-1', initiated_by_user_id: 'user-2', media_type: 'audio', state,
+            caller_name: 'Maya', viewer_invitation_state: state === 'missed' ? 'missed' : 'invited',
+            created_at: new Date(started).toISOString(), ringing_expires_at: new Date(started + ringMs).toISOString() });
+        __callAPI.getCall = async () => { __callLog.push(['get', server() - started]); return call(server() >= started + ringMs ? 'missed' : 'ringing'); };
+    }, ringMs);
+    await page.evaluate(() => __calls.handleRealtimeEvent({ type: 'call_started', call_id: 'incoming-1', actor_user_id: 'user-2' }));
+    await expect(page.locator('.call-overlay')).toHaveClass(/is-ringing/);
+}
+
+test('a correct clock with no sample gets the server\'s answer at the deadline, as before', async ({ page }) => {
+    await installCallHarness(page); await page.clock.install();
+    await page.evaluate(async () => (await import('/app/server-clock.js')).serverClock.reset());
+    await ringUntilServerMisses(page);
+    await page.clock.runFor(44_500);
+    await expect(page.locator('.call-overlay')).toHaveClass(/is-ringing/);
+    await page.clock.runFor(1_000);
+    await expect(page.locator('[data-call-status]')).toHaveText('No answer');
+    // Read at the device-clock deadline (+250 ms), not 15–20 s later.
+    const reads = await page.evaluate(() => __callLog.filter(([name]) => name === 'get').map(([, at]) => at));
+    expect(reads.at(-1)).toBeGreaterThanOrEqual(45_000);
+    expect(reads.at(-1)).toBeLessThan(45_500);
+});
+
+for (const ahead of [0, 3_000, -4_000]) {
+    test(`a measured offset of ${ahead} ms keeps the ring and ringback timing of a correct clock`, async ({ page }) => {
+        await installCallHarness(page); await installToneProbe(page); await page.clock.install();
+        await measureClock(page, ahead);
+        expect(await page.evaluate(async () => (await import('/app/server-clock.js')).serverClock.correction())).toBe(0);
+        await ringUntilServerMisses(page);
+        await page.clock.runFor(44_500);
+        await expect(page.locator('.call-overlay')).toHaveClass(/is-ringing/);
+        await page.clock.runFor(1_000);
+        await expect(page.locator('[data-call-status]')).toHaveText('No answer');
+        // Read at the deadline on the device clock (+250 ms): the small offset is not applied.
+        const reads = await page.evaluate(() => __callLog.filter(([name]) => name === 'get').map(([, at]) => at));
+        expect(reads.at(-1)).toBeGreaterThanOrEqual(45_000);
+        expect(reads.at(-1)).toBeLessThan(45_500);
+        await page.locator('[data-call-dismiss]').click();
+        // Outgoing: ringback stops at the deadline as on a correct clock.
+        await page.evaluate(async () => {
+            const original = __callAPI.joinCall;
+            __callAPI.joinCall = async (...args) => { const r = await original(...args); r.call.ringing_expires_at = new Date(Date.now() + 45_000).toISOString(); return r; };
+            __callAPI.getCall = () => new Promise(() => {});
+            __toneLog.length = 0;
+            await __calls.start('audio', { id: 'chat-1', accepted_count: 2 });
+        });
+        await page.clock.runFor(45_000);
+        expect(await page.evaluate(() => __toneLog)).toEqual(['prepare', 'start']);
+        await page.clock.runFor(500);
+        expect(await page.evaluate(() => __toneLog)).toEqual(['prepare', 'start', 'stop']);
+        await page.locator('[data-call-hangup]').click();
+    });
+}
+
+for (const failure of ['fails', 'never answers']) {
+    test(`a status read that ${failure} at the deadline is retried, then the silent ringer closes`, async ({ page }) => {
+        await installCallHarness(page); await page.clock.install();
+        await page.evaluate(async () => (await import('/app/server-clock.js')).serverClock.reset());
+        await ringIncoming(page, { deviceAheadMs: 47_000 });
+        await page.evaluate((failure) => {
+            const read = __callAPI.getCall;
+            let reads = 0;
+            __callAPI.getCall = async (...args) => {
+                if (reads++ === 0) return read(...args);
+                __callLog.push(['failedGet']);
+                if (failure === 'fails') throw Object.assign(new Error('offline'), { status: 0 });
+                return new Promise(() => {});
+            };
+        }, failure);
+        // The hard bound (45 s from the ring): silenced, the ringer still up.
+        await page.clock.runFor(46_000);
+        await expect(page.locator('.call-overlay')).not.toHaveClass(/is-ringing/);
+        await expect(page.locator('[data-call-accept]')).toBeVisible();
+        // Retried every 15 s; after four reads past the bound it closes.
+        await page.clock.runFor(60_000);
+        await expect(page.locator('.call-overlay')).not.toBeVisible();
+        expect(await page.evaluate(() => __callLog.filter(([name]) => name === 'failedGet').length)).toBeGreaterThanOrEqual(4);
+    });
+}
+
+// Catching up on a ring the page missed (realtime is closed while hidden).
+async function signInWithLiveCall(page, { viewerState = 'invited', search = 'demo=1&signin=1&calls=1&tab=feed', clock = false } = {}) {
+    await installCallHarness(page, { chatUI: true });
+    if (clock) await page.clock.install();
+    await page.evaluate(async (viewerState) => {
+        const { DemoAPI } = await import('/app/demo-api.js');
+        Object.assign(DemoAPI.prototype, __callAPI);
+        const expires = new Date(Date.now() + 40_000).toISOString();
+        window.__liveChats = [{ id: 'chat-1', display_name: 'Maya', active_call_id: 'live-1', active_call_media_type: 'audio', active_call_expires_at: expires }];
+        window.__chatReads = 0;
+        DemoAPI.prototype.getChats = async function () { __chatReads++; return { items: window.__liveChats }; };
+        DemoAPI.prototype.getCall = async (_user, callId) => { __callLog.push(['get', callId]); return { id: callId, chat_id: 'chat-1', initiated_by_user_id: 'user-2', media_type: 'audio', state: viewerState === 'accepted' ? 'active' : 'ringing', caller_name: 'Maya', viewer_invitation_state: viewerState, created_at: new Date().toISOString(), ringing_expires_at: expires }; };
+    }, viewerState);
+    await page.evaluate((query) => history.replaceState(null, '', `/app/?${query}`), search);
+    await page.getByRole('button', { name: /^sign in$/i }).click();
+    await expect(page.locator('body.authenticated')).toBeVisible();
+}
+
+test('opening the app rings for a call still ringing for this person', async ({ page }) => {
+    await signInWithLiveCall(page);
+    await expect(page.locator('.call-overlay[open] [data-call-accept]')).toBeVisible();
+    await expect(page.locator('.call-overlay[open] [data-call-status]')).toHaveText('Incoming voice call');
+    expect(await page.evaluate(() => __callLog.some(([name]) => ['accept', 'join'].includes(name)))).toBe(false);
+});
+
+test('opening the app does not ring for a call answered on another device', async ({ page }) => {
+    await signInWithLiveCall(page, { viewerState: 'accepted' });
+    await expect.poll(() => page.evaluate(() => __callLog.some(([name, id]) => name === 'get' && id === 'live-1'))).toBe(true);
+    await expect(page.locator('.call-overlay[open]')).toHaveCount(0);
+    expect(await page.evaluate(() => __callLog.some(([name]) => ['accept', 'join', 'connect'].includes(name)))).toBe(false);
+});
+
+test('returning to a hidden page rings for a call that started meanwhile, at most every 30 s', async ({ page }) => {
+    await signInWithLiveCall(page, { clock: true });
+    await expect(page.locator('.call-overlay[open] [data-call-accept]')).toBeVisible();
+    await page.locator('.call-overlay[open] [data-call-decline]').click();
+    await expect(page.locator('.call-overlay[open]')).toHaveCount(0);
+    const setHidden = (hidden) => page.evaluate((hidden) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => hidden ? 'hidden' : 'visible' });
+        document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+    const reads = () => page.evaluate(() => __chatReads);
+    const before = await reads();
+    // A short switch away (under 2 s) reads nothing.
+    await setHidden(true); await page.clock.runFor(1_000); await setHidden(false);
+    expect(await reads()).toBe(before);
+    // Within 30 s of the last catch-up: nothing either.
+    await setHidden(true); await page.clock.runFor(5_000); await setHidden(false);
+    expect(await reads()).toBe(before);
+    // Later, a new call rings on return.
+    await page.evaluate(() => { window.__liveChats = [{ ...window.__liveChats[0], active_call_id: 'live-2', active_call_expires_at: new Date(Date.now() + 40_000).toISOString() }]; });
+    await setHidden(true); await page.clock.runFor(30_000); await setHidden(false);
+    await expect.poll(reads).toBe(before + 1);
+    await expect(page.locator('.call-overlay[open] [data-call-accept]')).toBeVisible();
+    expect(await page.evaluate(() => __callLog.some(([name, id]) => name === 'get' && id === 'live-2'))).toBe(true);
+});
+
+test('a live call past its server deadline is not read on return', async ({ page }) => {
+    await signInWithLiveCall(page, { clock: true });
+    await page.locator('.call-overlay[open] [data-call-decline]').click();
+    await measureClock(page, 0);
+    await page.evaluate(() => { __callLog.length = 0; window.__liveChats = [{ ...window.__liveChats[0], active_call_id: 'old-1', active_call_expires_at: new Date(Date.now() - 1_000).toISOString() }]; });
+    await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+    await page.clock.runFor(31_000);
+    await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange')); });
+    await expect.poll(() => page.evaluate(() => __chatReads)).toBeGreaterThan(1);
+    expect(await page.evaluate(() => __callLog.some(([name, id]) => name === 'get' && id === 'old-1'))).toBe(false);
+});
+
+test('a ring starts loading the call SDK before Accept', async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(() => {
+        const loader = window.__VALID_LIVEKIT_LOADER__;
+        window.__VALID_LIVEKIT_LOADER__ = () => { __callLog.push(['loadLiveKit']); return loader(); };
+    });
+    await page.evaluate(() => __calls.handleRealtimeEvent({ type: 'call_started', call_id: 'incoming-1', actor_user_id: 'user-2' }));
+    await expect(page.locator('.call-overlay')).toHaveClass(/is-ringing/);
+    await expect.poll(() => page.evaluate(() => __callLog.filter(([name]) => name === 'loadLiveKit').length)).toBe(1);
+    await page.locator('[data-call-accept]').click();
+    await expect(page.locator('[data-call-active-actions]')).toBeVisible();
+    expect(await page.evaluate(() => __callLog.filter(([name]) => name === 'loadLiveKit').length)).toBe(1);
+    await page.locator('[data-call-hangup]').click();
+});
+
+test('past the hard bound with no clock sample, a call the server still rings is read at most every 5 s', async ({ page }) => {
+    await installCallHarness(page); await page.clock.install();
+    await page.evaluate(async () => (await import('/app/server-clock.js')).serverClock.reset());
+    await ringIncoming(page, { deviceAheadMs: 47_000 });
+    await page.evaluate(() => {
+        const read = __callAPI.getCall;
+        window.__readTimes = [];
+        __callAPI.getCall = async (...args) => { __readTimes.push(performance.now()); return read(...args); };
+    });
+    await page.clock.runFor(46_000); // past the 45 s bound
+    await page.clock.runFor(30_000);
+    const times = await page.evaluate(() => __readTimes);
+    const afterBound = times.filter((at, index) => index > 0 && at >= times[0] + 40_000);
+    expect(afterBound.length).toBeGreaterThanOrEqual(2);
+    for (let index = 1; index < times.length; index++) expect(times[index] - times[index - 1]).toBeGreaterThanOrEqual(4_900);
+});
+
+for (const [how, leave] of [
+    ['closing the tab', (page) => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')))],
+    ['signing out', (page) => page.evaluate(() => __calls.beforeSessionEnd())],
+]) {
+    test(`${how} while a call rings here declines it and never ends it`, async ({ page }) => {
+        await installCallHarness(page);
+        await page.evaluate(() => {
+            const decline = __callAPI.declineCall;
+            __callAPI.declineCall = async (user, callId, options) => { __callLog.push(['declineOptions', options?.keepalive === true]); return decline(user, callId); };
+        });
+        await page.evaluate(() => __calls.handleRealtimeEvent({ type: 'call_started', call_id: 'incoming-1', actor_user_id: 'user-2' }));
+        await expect(page.locator('.call-overlay')).toHaveClass(/is-ringing/);
+        await leave(page);
+        await expect.poll(() => page.evaluate(() => __callLog.some(([name]) => name === 'decline'))).toBe(true);
+        const names = await page.evaluate(() => __callLog.map(([name]) => name));
+        expect(names).not.toContain('end');
+        expect(names).not.toContain('leave');
+        if (how === 'closing the tab') expect(await page.evaluate(() => __callLog.find(([name]) => name === 'declineOptions')[1])).toBe(true);
+    });
+}
+
+test('a caller closing the tab while the call still rings cancels it', async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 2 }));
+    await expect(page.locator('[data-call-status]')).toHaveText('Waiting for an answer…');
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+    await expect.poll(() => page.evaluate(() => __callLog.some(([name]) => name === 'end'))).toBe(true);
+    expect(await page.evaluate(() => __callLog.some(([name]) => name === 'decline'))).toBe(false);
+});
+
+for (const group of [true, false]) {
+    test(`after a decline, the route's later open of the same ${group ? 'group' : '1:1'} call stays quiet`, async ({ page }) => {
+        await installCallHarness(page);
+        await page.evaluate(() => __calls.open('incoming-1'));
+        await expect(page.locator('.call-overlay')).toHaveClass(/is-ringing/);
+        await page.locator('[data-call-decline]').click();
+        await expect(page.locator('.call-overlay')).not.toBeVisible();
+        await page.evaluate((group) => {
+            __callAPI.getCall = async (_user, callId) => { __callLog.push(['get', callId]); return { id: callId, chat_id: 'chat-1', initiated_by_user_id: 'user-2', media_type: 'audio', caller_name: 'Maya',
+                state: group ? 'ringing' : 'declined', viewer_invitation_state: 'declined' }; };
+        }, group);
+        await page.evaluate(() => __calls.open('incoming-1'));
+        await expect(page.locator('.call-overlay')).not.toBeVisible();
+        expect(await page.evaluate(() => __callLog.filter(([name]) => name === 'toast').length)).toBe(0);
+    });
+}
+
+test('a declined invitation in a group call that still rings does not ring when opened by a new page', async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(() => {
+        __callAPI.getCall = async (_user, callId) => ({ id: callId, chat_id: 'chat-1', initiated_by_user_id: 'user-2', media_type: 'audio', caller_name: 'Maya', state: 'ringing', viewer_invitation_state: 'declined' });
+    });
+    await page.evaluate(() => __calls.open('incoming-1'));
+    await expect(page.locator('.call-overlay')).not.toBeVisible();
+    expect(await page.evaluate(() => __callLog.some(([name]) => ['accept', 'join'].includes(name)))).toBe(false);
 });

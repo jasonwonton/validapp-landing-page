@@ -11,6 +11,23 @@ const TERMINAL_STATES = new Set(["ended", "declined", "missed", "cancelled", "fa
 // The server's ring window when a call does not show it (CALL_RINGING_SECONDS)
 // and the longest it can be configured to.
 const DEFAULT_RING_MS = 45_000, MAXIMUM_RING_MS = 120_000;
+// LiveKit's DisconnectReason.DUPLICATE_IDENTITY: the same account joined the
+// room from another device (the identity is the user id).
+const DUPLICATE_IDENTITY = 2;
+
+// Calls this tab started or answered. The server's invitation state is per
+// person, not per device: joining a call already answered on another device
+// would take the room from that device (same LiveKit identity), and its
+// hang-up would end a 1:1 call for both people. Kept in sessionStorage so a
+// reload of this tab still counts as here.
+const JOINED_HERE_KEY = 'valid:calls-joined-here';
+function readJoinedHere() {
+    try { return new Set((JSON.parse(sessionStorage.getItem(JOINED_HERE_KEY) || '[]') || []).map(String)); }
+    catch (_) { return new Set(); }
+}
+function writeJoinedHere(ids) {
+    try { sessionStorage.setItem(JOINED_HERE_KEY, JSON.stringify([...ids].slice(-16))); } catch (_) { /* Memory still holds it. */ }
+}
 const callOutcome = state => ({ declined: 'Call declined', missed: 'No answer', cancelled: 'Call cancelled', failed: 'Could not connect' }[state] || 'Call ended');
 
 async function loadLiveKit() {
@@ -67,6 +84,23 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     let vibrationTimer = null;
     // When this page began ringing for an incoming call (performance.now()).
     let ringStarted = null;
+    // The last read of a call (open()), reused by an Accept right after it.
+    let lastRead = null;
+    // Calls this page already finished (declined, ended, answered elsewhere):
+    // a later open() of the same call (the Chats route's, after the ring was
+    // opened early) stays quiet instead of ringing or toasting again.
+    const handledHere = new Set();
+    const joinedHere = readJoinedHere();
+    const markJoinedHere = (callId) => { joinedHere.delete(String(callId)); joinedHere.add(String(callId)); writeJoinedHere(joinedHere); };
+    const forgetJoinedHere = (callId) => { if (joinedHere.delete(String(callId))) writeJoinedHere(joinedHere); };
+    const answeredElsewhere = (call) => call?.viewer_invitation_state === 'accepted' && !joinedHere.has(String(call.id));
+    // Shows the state the web already uses for a call answered on another
+    // device, and stops: never joins.
+    function showAnsweredElsewhere(call) {
+        currentCall = call;
+        titleNode.textContent = call.caller_name || "Valid call";
+        return finish({ notifyBackend: false, outcome: "Answered on another device" });
+    }
     // In-call audio checks (audio-health.js): sampled while connected.
     let audioHealth = null, audioTimer = null, audioSampling = false, audioCall = null;
     let soundBlocked = false, micSilent = false, audioWarning = null;
@@ -214,7 +248,11 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         return ringStarted.at + (Number.isFinite(window) ? Math.min(MAXIMUM_RING_MS, Math.max(15_000, window)) : DEFAULT_RING_MS);
     }
 
-    function scheduleLifecycleCheck(call) {
+    // Past a deadline, a status read that fails or never answers is retried
+    // every 15 s; an incoming ringer closes after this many.
+    const STATUS_RETRY_MS = 15_000, MAX_STATUS_FAILURES = 4;
+
+    function scheduleLifecycleCheck(call, { failures = 0 } = {}) {
         clearTimeout(lifecycleTimer);
         lifecycleTimer = null;
         const deadline = call?.state === "active" ? call.max_ends_at : call?.ringing_expires_at;
@@ -222,18 +260,30 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         if (!Number.isFinite(deadlineTime)) return;
         const ringingHere = call.state !== "active" && call.viewer_invitation_state === "invited";
         const measured = serverClock.measuredMillisecondsUntil(deadlineTime);
-        const bound = ringingHere ? ringBound(call) : null;
-        // Unmeasured ring: look again soon (each read measures the clock) and end
-        // only at the hard bound.
+        const bound = ringingHere && measured === null ? ringBound(call) : null;
         const untilBound = bound === null ? null : bound - performance.now();
-        const wait = measured !== null ? measured
-            : ringingHere ? (untilBound === null ? DEFAULT_RING_MS : Math.min(15_000, untilBound))
-            : deadlineTime - Date.now();
+        let wait, floor = 5000;
+        if (measured !== null) wait = measured;
+        else if (!ringingHere) wait = deadlineTime - Date.now();
+        else {
+            // Unmeasured ring: look again every 15 s (each read measures the
+            // clock) and at the device-clock deadline, where a right clock gets
+            // the server's answer at once; only the hard bound ends it here.
+            const untilDevice = deadlineTime - Date.now();
+            wait = Math.min(15_000, untilBound ?? DEFAULT_RING_MS, untilDevice > 0 ? untilDevice : Infinity);
+            // Up to the bound, fire on time; past it, never faster than 5 s
+            // (the server may still say ringing while its sweeper lags).
+            if (untilBound !== null && untilBound > 0) floor = Math.min(floor, untilBound);
+        }
+        if (failures > 0) wait = Math.max(wait, STATUS_RETRY_MS);
         lifecycleTimer = setTimeout(async () => {
             lifecycleTimer = null;
             if (!currentCall || String(currentCall.id) !== String(call.id)) return;
             const token = generation;
-            const due = measured !== null || !ringingHere || (untilBound !== null && performance.now() >= bound);
+            const due = !ringingHere || measured !== null || (untilBound !== null && performance.now() >= bound);
+            // Never leave a silent ringer up for good: past the deadline, after
+            // this many failed or unanswered reads, it closes.
+            if (due && failures >= MAX_STATUS_FAILURES && currentCall.viewer_invitation_state === 'invited') return finish({ notifyBackend: false });
             if (currentCall.state !== 'active' && due) {
                 // Stop local waiting audio at the authoritative deadline even
                 // when the status request hangs or the network disappears.
@@ -241,9 +291,9 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
                 if (currentCall.viewer_invitation_state === 'invited') stopIncomingAlert();
                 setStatus('Checking call status…');
             }
-            // Not due yet: keep the next check (and the hard bound) armed even
-            // if this read never answers.
-            if (!due) scheduleLifecycleCheck(currentCall);
+            // Keep the next check (the hard bound, or a retry) armed even if
+            // this read never answers; an answer reschedules.
+            scheduleLifecycleCheck(currentCall, due ? { failures: failures + 1 } : {});
             try {
                 const refreshed = await api.getCall(userId(), call.id);
                 if (!isCurrent(token)) return;
@@ -251,10 +301,9 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
                 if (TERMINAL_STATES.has(refreshed.state)) await finish({ notifyBackend: false, outcome: callOutcome(refreshed.state) });
                 else { scheduleLifecycleCheck(refreshed); renderParticipants(); }
             } catch (_) {
-                if (!isCurrent(token)) return;
-                if (due) setStatus("Call status unavailable");
+                if (isCurrent(token) && due) setStatus("Call status unavailable");
             }
-        }, Math.max(5000, Math.min(12 * 60 * 60_000, wait + 250)));
+        }, Math.max(floor, Math.min(12 * 60 * 60_000, wait + 250)));
     }
 
     function showDialog() {
@@ -616,6 +665,12 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         room.on(liveKit.RoomEvent.Disconnected, (reason) => {
             if (!isCurrent(token) || !currentCall || TERMINAL_STATES.has(currentCall.state)) return;
             reportFailure('call.unexpected_disconnect', 'room_disconnected', { disconnectReason: disconnectReasonLabel(reason, liveKit.DisconnectReason) });
+            // This account joined from another device and took the room: leave
+            // quietly. Telling the server would end a 1:1 call for both people.
+            if (reason === DUPLICATE_IDENTITY || disconnectReasonLabel(reason, liveKit.DisconnectReason) === 'duplicate_identity') {
+                forgetJoinedHere(currentCall.id);
+                return void finish({ notifyBackend: false, outcome: 'Answered on another device' });
+            }
             void finish({ notifyBackend: true, outcome: 'Call disconnected' });
         });
     }
@@ -687,6 +742,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
                 return;
             }
             startRequestIds.delete(key);
+            markJoinedHere(call.id);
             currentCall = call;
             scheduleLifecycleCheck(call);
             titleNode.textContent = chat.display_name || call.caller_name || "Valid call";
@@ -709,6 +765,9 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
 
     function presentIncoming(call, { ring = true } = {}) {
         if (!enabled() || currentCall || operationInFlight || TERMINAL_STATES.has(call.state)) return;
+        // Only an invitation still waiting for this person rings (not one
+        // declined, missed or answered elsewhere).
+        if (call.viewer_invitation_state !== 'invited') return;
         generation++;
         currentCall = call;
         ringStarted = { callId: call.id, at: performance.now() };
@@ -721,6 +780,25 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         showDialog();
         if (ring) startIncomingAlert();
         void acquireWakeLock();
+        // Answering needs the call SDK (≈550 KB): start loading it once the
+        // ringer has painted.
+        if (!liveKit) requestAnimationFrame(() => setTimeout(() => {
+            if (!liveKit) void loadLiveKit().then((module) => { liveKit ||= module; }).catch(() => {});
+        }, 0));
+    }
+
+    // A ring the page may have missed (calls/service.js catch-up): rings only
+    // if this person is still invited and the server still rings; never joins.
+    async function ringIfInvited(callId) {
+        if (!enabled() || !callId || currentCall || operationInFlight || ending) return;
+        const token = generation;
+        const call = await api.getCall(userId(), callId).catch(() => null);
+        if (!call || token !== generation || currentCall || operationInFlight || ending) return;
+        if (call.viewer_invitation_state !== 'invited' || !['ringing', 'active'].includes(call.state)) return;
+        if (String(call.initiated_by_user_id) === String(userId())) return;
+        const left = serverClock.measuredMillisecondsUntil(Date.parse(call.ringing_expires_at || ""));
+        if (left !== null && !(left > 0)) return;
+        presentIncoming(call);
     }
 
     // ?call=<id> (a call notification or chat link). `answer` comes from the
@@ -728,14 +806,17 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     async function open(callId, { answer = false } = {}) {
         // Answer tapped while this page already rings for the same call.
         if (answer && currentCall && String(currentCall.id) === String(callId) && currentCall.viewer_invitation_state === "invited" && !operationInFlight && !ending) return accept();
-        if (!enabled() || !callId || currentCall || operationInFlight || ending) return;
+        if (!enabled() || !callId || currentCall || operationInFlight || ending || handledHere.has(String(callId))) return;
         const token = ++generation;
         operationInFlight = true;
         try {
             callStage = 'call_lookup';
             const call = await api.getCall(userId(), callId);
+            lastRead = { call, at: performance.now() };
             if (!isCurrent(token)) return;
             if (TERMINAL_STATES.has(call.state)) return showToast?.("That call has ended.");
+            // Answered on another device (a leftover notification, or its Answer).
+            if (answeredElsewhere(call)) return showAnsweredElsewhere(call);
             scheduleLifecycleCheck(call);
             if (call.viewer_invitation_state === "accepted") {
                 outgoing = String(call.initiated_by_user_id) === String(userId());
@@ -769,11 +850,25 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         operationInFlight = true;
         const token = generation, call = currentCall;
         updateControls();
+        // The server answers /accept for an invitation already accepted (on
+        // another device) as if this tap did it: look first, alongside the
+        // microphone check, and again if that check took a while.
+        const recent = lastRead && String(lastRead.call.id) === String(call.id) && performance.now() - lastRead.at < 2000 ? lastRead : null;
+        let readAt = recent ? recent.at : performance.now();
+        let latestRead = recent ? Promise.resolve(recent.call) : api.getCall(userId(), call.id);
+        latestRead.catch(() => null);
         try {
             callStage = 'preflight';
             await preflightPermissions(call.media_type, { chatId: call.chat_id, direction: 'incoming' });
             if (!isCurrent(token)) return;
             callStage = 'accept_request';
+            if (performance.now() - readAt > 2000) { readAt = performance.now(); latestRead = api.getCall(userId(), call.id); }
+            const latest = await latestRead;
+            if (!isCurrent(token)) return;
+            if (answeredElsewhere(latest)) return void await showAnsweredElsewhere(latest);
+            if (TERMINAL_STATES.has(latest.state)) return void await finish({ notifyBackend: false, outcome: callOutcome(latest.state) });
+            // Recorded before the request, so a lost response still counts as here.
+            markJoinedHere(call.id);
             const accepted = await api.acceptCall(userId(), call.id);
             if (!isCurrent(token)) return;
             currentCall = accepted;
@@ -783,6 +878,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             await connectToCall(currentCall, token);
         } catch (error) {
             if (!isCurrent(token)) return;
+            if (callStage === 'accept_request' && error?.status >= 400 && error.status < 500) forgetJoinedHere(call.id);
             reportSetupFailure(error, { call: currentCall || call, direction: 'incoming' });
             showToast?.(permissionMessage(error, currentCall?.media_type || "audio"));
             if (currentCall?.state === "active") await finish({ notifyBackend: true });
@@ -936,6 +1032,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     async function finish({ notifyBackend = true, keepalive = false, outcome = null } = {}) {
         const call = currentCall;
         if (ending) return;
+        if (call?.id) handledHere.add(String(call.id));
         generation++;
         ending = true;
         stopIncomingAlert();
@@ -954,7 +1051,11 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         try { await room?.disconnect(); } catch (_) { /* Provider cleanup is best effort. */ }
         room = null;
         if (call && notifyBackend && userId()) {
-            const method = call.state === "active" ? "leaveCall" : "endCall";
+            // A ring this tab never answered is declined, not ended: if the
+            // person answered on another device meanwhile, the server ignores
+            // the decline, while /end would take them out of that call.
+            const method = call.viewer_invitation_state === "invited" ? "declineCall"
+                : call.state === "active" ? "leaveCall" : "endCall";
             let lastError = null;
             const attempts = keepalive ? 1 : 3;
             for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -1060,5 +1161,5 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         event.returnValue = "";
     });
 
-    return { enabled, start, open, handleRealtimeEvent, isActive: () => Boolean(currentCall || operationInFlight || ending), beforeSessionEnd: () => finish({ notifyBackend: true }) };
+    return { enabled, start, open, ringIfInvited, handleRealtimeEvent, isActive: () => Boolean(currentCall || operationInFlight || ending), beforeSessionEnd: () => finish({ notifyBackend: true }) };
 }

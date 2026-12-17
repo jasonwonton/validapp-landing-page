@@ -3,6 +3,7 @@
 // reuses the same controller and event stream. The controller itself (and its
 // dialog) loads on first use: the room preloads it when it shows a call button.
 import { chatRealtime } from "../chat/realtime.js";
+import { serverClock } from "../server-clock.js";
 
 const services = new WeakMap();
 
@@ -28,6 +29,7 @@ export function callService({ api, getUser, getConfig, showToast }) {
         isActive: () => Boolean(controller?.isActive()),
         start: run("start"),
         open: run("open"),
+        ringIfInvited: run("ringIfInvited"),
         handleRealtimeEvent(event) {
             if (!enabled() || !String(event?.type || "").startsWith("call_")) return;
             if (!controller && event.type !== "call_started") return;
@@ -38,9 +40,35 @@ export function callService({ api, getUser, getConfig, showToast }) {
     const realtime = chatRealtime({ api, getUser });
     realtime.keepAliveWhile(() => calls.isActive());
     realtime.subscribe((event) => { void calls.handleRealtimeEvent(event)?.catch?.(() => null); });
+    // Catch up on a ring the page missed: the realtime stream is closed while
+    // the page is hidden and does not replay, so on opening, and on returning
+    // after more than 2 s hidden, the inbox's live call ids (active_call_id,
+    // first 20 rows) are checked and one still ringing for this person rings.
+    // At most once per 30 s; the deadline is read on the server's clock.
+    let lastCatchUp = -Infinity, hiddenAt = null, listening = false;
+    async function catchUp() {
+        const user = getUser()?.id;
+        if (!enabled() || !user || calls.isActive() || performance.now() - lastCatchUp < 30_000) return;
+        lastCatchUp = performance.now();
+        const response = await api.getChats(user, 20, 0).catch(() => null);
+        for (const chat of response?.items || (Array.isArray(response) ? response : [])) {
+            if (!chat?.active_call_id || calls.isActive()) continue;
+            const left = serverClock.measuredMillisecondsUntil(Date.parse(chat.active_call_expires_at || ""));
+            if (left !== null && !(left > 0)) continue;
+            await calls.ringIfInvited(String(chat.active_call_id)).catch(() => null);
+        }
+    }
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) { hiddenAt = performance.now(); return; }
+        const away = hiddenAt === null ? 0 : performance.now() - hiddenAt;
+        hiddenAt = null;
+        if (away > 2000 && listening) void catchUp().catch(() => null);
+    });
     service = {
         calls,
         realtime,
+        catchUp,
+        setListening(value) { listening = value; },
         onCallChanged(listener) { historyListeners.add(listener); return () => historyListeners.delete(listener); },
     };
     services.set(api, service);
@@ -50,7 +78,23 @@ export function callService({ api, getUser, getConfig, showToast }) {
 /** Starts the lightweight listener at sign-in when web calls are enabled. */
 export function startCallListener(context) {
     const service = callService(context);
-    if (service.calls.enabled()) service.realtime.start();
+    if (!service.calls.enabled()) return service;
+    service.realtime.start();
+    service.setListening(true);
+    // Opened from a call notification (?call=, &answer=1 from its Answer):
+    // ring or answer now, alongside the Chats route, which opens the same
+    // call after its room loads (the controller ignores the second open).
+    const params = new URLSearchParams(location.search);
+    const callId = params.get("call");
+    if (callId) {
+        const answer = params.get("answer") === "1";
+        if (answer) {
+            // Answer once: a reload or Back must not answer again.
+            params.delete("answer");
+            history.replaceState(history.state, "", `${location.pathname}?${params}${location.hash}`);
+        }
+        void service.calls.open(callId, { answer })?.catch?.(() => null);
+    } else void service.catchUp().catch(() => null);
     return service;
 }
 
@@ -58,5 +102,6 @@ export async function stopCallListener(api) {
     const service = services.get(api);
     if (!service) return;
     service.realtime.stop();
+    service.setListening(false);
     await service.calls.beforeSessionEnd();
 }
