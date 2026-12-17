@@ -139,7 +139,8 @@ export function createDemo(api) {
 
     // Profiles for people who are not DemoAPI classmates, and the block flags
     // the server adds to someone else's profile (profiles.py).
-    const originalGetProfile = api.getProfile.bind(api);
+    // Looked up at call time, so a test's later patch of DemoAPI.prototype.getProfile still applies.
+    const originalGetProfile = (userId) => Object.getPrototypeOf(api).getProfile.call(api, userId);
     api.getProfile = async (userId = viewerId()) => {
         if (userId === viewerId()) return originalGetProfile(userId);
         const person = people.get(userId);

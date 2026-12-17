@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 // The Chats tab draws only the leading rows of a long inbox and adds more as
 // the list scrolls. Everything that reads the list must keep working for the
@@ -306,4 +307,86 @@ test("rows drawn later are watched for presence and show their dot", async ({ pa
     await expect(row.locator("[data-presence-dot]")).toBeHidden();
     await page.evaluate((id) => { window.__inbox.presence.active.add(id); window.__inbox.presence.listener(); }, later);
     await expect(row.locator("[data-presence-dot]")).toBeVisible();
+});
+
+test("a chat that arrives while a room is open: the list comes back at the same pixel", async ({ page }) => {
+    await mountLongInbox(page);
+    await scrollPage(page, 9_000);
+    const target = page.locator('.chat-list > [data-list-key="inbox-chat-100"]');
+    await target.scrollIntoViewIfNeeded();
+    await scrollPage(page, await page.evaluate(() => Math.round(window.scrollY)));
+    const place = { top: await rowTop(page, "inbox-chat-100"), scroll: await page.evaluate(() => Math.round(window.scrollY)) };
+    const pitch = await page.evaluate(() => { const rows = document.querySelectorAll(".chat-list > .chat-row"); return Math.round(rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top); });
+    await target.locator(".chat-row-main").click();
+    await expect(page.locator(".chat-room-title strong")).toHaveText("Friend number 100");
+    // A message for a chat far down arrives: it moves above everything the reader had passed.
+    await page.evaluate(() => {
+        const chat = window.__inbox.chats.find((item) => item.id === "inbox-chat-260");
+        Object.assign(chat, { last_message_at: new Date().toISOString(), last_message_body: "Just arrived" });
+        window.__inbox.events.instance.emit({ id: "event-1", type: "message_created", chat_id: "inbox-chat-260" });
+    });
+    await expect.poll(() => page.evaluate(() => window.__inbox.view.store.state.chats[0].id)).toBe("inbox-chat-260");
+    await page.locator('[data-chat-screen="room"] [data-chat-list]').click();
+    await expect(target).toBeVisible();
+    // Today's rule is "same pixel": the page is where it was, so the row that
+    // was tapped sits one row lower. "Same row" (the tapped row back under the
+    // finger) would be the better rule; this pins what the app does now.
+    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(place.scroll);
+    // (The new row has not been on screen yet, so it still has its placeholder height, a few pixels off.)
+    expect(Math.abs(await rowTop(page, "inbox-chat-100") - (place.top + pitch))).toBeLessThanOrEqual(6);
+    await expect(page.locator(".chat-list > .chat-row").first()).toHaveAttribute("data-list-key", "inbox-chat-260");
+});
+
+// The same return, in the real app shell: the in-app Back button goes back in
+// history, and app.js answers the popstate by re-entering the Chats route.
+test("in the app, Back from a room returns to the place although the page was put back at the top", async ({ page }) => {
+    const source = await readFile(new URL("../app/demo-api.js", import.meta.url), "utf8");
+    // A long demo inbox: 120 more chats behind the demo's own.
+    await page.route("**/app/demo-api.js", (route) => route.fulfill({ contentType: "text/javascript", body: `${source}
+const longInboxGetChats = DemoAPI.prototype.getChats;
+DemoAPI.prototype.getChats = function (...args) {
+    if (!this.longInbox) {
+        this.longInbox = true;
+        const template = this.chats.find((chat) => chat.id === "chat-friends");
+        for (let index = 0; index < 120; index++) {
+            const at = new Date(Date.now() - (index + 3) * 3_600_000).toISOString();
+            this.chats.push({ ...structuredClone(template), id: "long-chat-" + index, display_name: "Long group " + index, name: "Long group " + index,
+                membership_id: "long-member-" + index, unread_count: 0, regular_unread_count: 0, last_message_at: at, updated_at: at });
+        }
+    }
+    return longInboxGetChats.apply(this, args);
+};` }));
+    // Registered before the app's own popstate listener, so the page is already
+    // at the top when app.js hears of the traversal and re-enters the route.
+    await page.addInitScript(() => {
+        window.addEventListener("popstate", () => {
+            if (window.__resetAtPopstate !== "armed") return;
+            window.__resetAtPopstate = "done";
+            window.scrollTo(0, 0);
+        });
+    });
+    await page.goto("/app/?demo=1&signin=1");
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await page.getByRole("button", { name: "Chats", exact: true }).click();
+    await expect(page.locator(".chat-list > .chat-row").first()).toBeVisible();
+    // As iPhone Safari can: the browser restores nothing, and the page is at the top when history goes back.
+    await page.evaluate(() => { history.scrollRestoration = "manual"; window.__resetAtPopstate = "armed"; });
+    await scrollPage(page, 6_000);
+    const target = page.locator('.chat-list > [data-list-key="long-chat-70"]');
+    await expect(target).toHaveCount(1);
+    await target.scrollIntoViewIfNeeded();
+    await scrollPage(page, await page.evaluate(() => Math.round(window.scrollY)));
+    const place = { top: await rowTop(page, "long-chat-70"), scroll: await page.evaluate(() => Math.round(window.scrollY)), rows: await rowCount(page) };
+    expect(place.scroll).toBeGreaterThan(3_000);
+    await target.locator(".chat-row-main").click();
+    await expect(page.locator('[data-chat-screen="room"]')).toBeVisible();
+    await expect(page).toHaveURL(/chat=long-chat-70/);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator('[data-chat-screen="room"] [data-chat-list]').click();
+    await expect(page).not.toHaveURL(/chat=/);
+    await expect(target).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.__resetAtPopstate)).toBe("done");
+    await expect.poll(() => rowTop(page, "long-chat-70")).toBe(place.top);
+    expect(Math.abs(await page.evaluate(() => Math.round(window.scrollY)) - place.scroll)).toBeLessThanOrEqual(1);
+    expect(await rowCount(page)).toBeGreaterThanOrEqual(place.rows);
 });

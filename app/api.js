@@ -13,6 +13,18 @@ function apiBaseURL() {
     return window.VALID_API_BASE_URL || `${window.location.origin}/api/v1`;
 }
 
+// After a block, report (the server blocks too) or unblock succeeds: lists that
+// hide blocked people (the feed, Play) follow it, wherever it started.
+// `detail.viewerId` is the account the request was made for (a late answer
+// after a sign-out belongs to no one else); `detail.personId` is null when
+// the client doesn't know who (a poll's hidden sender): read the list again.
+export const BLOCK_CHANGE_EVENT = "valid:block-change";
+
+export function announceBlockChange(viewerId, personId, blocked) {
+    if (typeof globalThis.dispatchEvent !== "function" || typeof CustomEvent !== "function") return;
+    globalThis.dispatchEvent(new CustomEvent(BLOCK_CHANGE_EVENT, { detail: { viewerId: viewerId == null ? null : String(viewerId), personId: personId == null ? null : String(personId), blocked } }));
+}
+
 export class APIError extends Error {
     constructor(message, status, detail, retryAfterSeconds = null) {
         super(message);
@@ -180,6 +192,7 @@ export class ValidAPI {
                 ? validationMessage(detail) || "Some details aren’t valid. Check them and try again."
                 : apiErrorMessage(response.status, detail?.message);
             const failure = new APIError(message, response.status, detail, waitSeconds);
+            failure.fromJSON = contentType.includes("application/json");
             failure.confirmedSessionInvalid = sessionInvalid;
             failure.path = path;
             failure.requestId = response.headers.get('x-request-id');
@@ -278,7 +291,9 @@ export class ValidAPI {
         return this.request("/auth/phone/confirm", {
             method: "POST",
             auth: false,
-            body: JSON.stringify({ phone_number: phoneNumber, code }),
+            // Ask for a phone proof: the approval then counts at sign-up
+            // only for this browser (completeWebSignup's phoneProof).
+            body: JSON.stringify({ phone_number: phoneNumber, code, want_signup_proof: true }),
         });
     }
 
@@ -611,15 +626,19 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/questions/${questionId}/dismiss`, { method: "POST" });
     }
 
-    blockQuestionSubmitter(userId, questionId) {
-        return this.request(`/users/${userId}/questions/${questionId}/block-submitter`, { method: "POST" });
+    async blockQuestionSubmitter(userId, questionId) {
+        const result = await this.request(`/users/${userId}/questions/${questionId}/block-submitter`, { method: "POST" });
+        announceBlockChange(userId, null, true);
+        return result;
     }
 
     // `{ reason, category, photoId }`: the server reports and blocks.
-    reportUser(userId, reportedUserId, report = {}) {
+    async reportUser(userId, reportedUserId, report = {}) {
         const params = reportQuery(typeof report === "string" ? { reason: report } : report);
         const query = params.toString();
-        return this.request(`/users/${userId}/reports/users/${reportedUserId}${query ? `?${query}` : ""}`, { method: "POST" });
+        const result = await this.request(`/users/${userId}/reports/users/${reportedUserId}${query ? `?${query}` : ""}`, { method: "POST" });
+        announceBlockChange(userId, reportedUserId, true);
+        return result;
     }
 
     /** A report's optional photo (user and chat reports), uploaded first; resolves `{ photo_id }`. */
@@ -629,16 +648,20 @@ export class ValidAPI {
         return this.request(`/users/${userId}/report-photos`, { method: "POST", body: form, timeoutMs: 30000 });
     }
 
-    blockUser(userId, blockedUserId) {
-        return this.request(`/users/${userId}/blocks/${blockedUserId}`, { method: "POST" });
+    async blockUser(userId, blockedUserId) {
+        const result = await this.request(`/users/${userId}/blocks/${blockedUserId}`, { method: "POST" });
+        announceBlockChange(userId, blockedUserId, true);
+        return result;
     }
 
     getBlockedUsers(userId) {
         return this.request(`/users/${userId}/blocks/profiles`);
     }
 
-    unblockUser(userId, blockedUserId) {
-        return this.request(`/users/${userId}/blocks/${blockedUserId}`, { method: "DELETE" });
+    async unblockUser(userId, blockedUserId) {
+        const result = await this.request(`/users/${userId}/blocks/${blockedUserId}`, { method: "DELETE" });
+        announceBlockChange(userId, blockedUserId, false);
+        return result;
     }
 
     getPlayQuestions(userId) {

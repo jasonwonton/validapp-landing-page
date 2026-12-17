@@ -79,6 +79,10 @@ export async function completeSignupSafely(api, payload) {
     catch (error) {
         error.stage = 'signup_complete';
         if (![0, 408, 500, 502, 503, 504].includes(error.status)) throw error;
+        // The server itself answered 503 (limits or a store it needs were
+        // unavailable): it refused before making anything, so this is a plain
+        // temporary failure, not "your account may already exist".
+        if (error.status === 503 && error.fromJSON) throw error;
         // A committed response may have set its HttpOnly cookie before its body
         // was lost. A read is safe; replaying a consumed attestation is not.
         try {
