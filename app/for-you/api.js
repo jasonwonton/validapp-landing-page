@@ -89,11 +89,16 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
             const base = sourceCommentId ? `from-comment/${enc(sourceCommentId)}` : sourcePostId ? `from-post/${enc(sourcePostId)}` : "public";
             return call(`/users/${u()}/posting-identities/${enc(identityId)}/${base}?prefetch=${prefetch}`);
         },
-        profilePosts(identityId, { sourcePostId = null, sourceCommentId = null, cursor = null } = {}) {
+        /** `tab` is "posts" or "reposts" (public reposts on). */
+        profilePosts(identityId, { sourcePostId = null, sourceCommentId = null, cursor = null, tab = "posts" } = {}) {
             const base = sourceCommentId ? `from-comment/${enc(sourceCommentId)}` : sourcePostId ? `from-post/${enc(sourcePostId)}` : "public";
-            const query = new URLSearchParams({ tab: "posts" });
+            const query = new URLSearchParams({ tab });
             if (cursor) query.set("cursor", cursor);
             return call(`/users/${u()}/posting-identities/${enc(identityId)}/${base}/posts?${query}`);
+        },
+        /** The bell (PUT …/post-notifications) for the selected profile's follow. */
+        setPostBell(identityId, { followerIdentityId, on }) {
+            return call(`/users/${u()}/posting-identities/${enc(identityId)}/post-notifications`, { method: "PUT", body: { follower_identity_id: followerIdentityId, on } });
         },
         follow(identityId, { sourcePostId = null, followerIdentityId = null } = {}) {
             const body = { follower_identity_id: followerIdentityId };
@@ -110,6 +115,32 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
                 ? call(`/users/${u()}/posting-identities/${enc(identityId)}/block`, { method: "PUT", body: { source_post_id: sourcePostId } })
                 : call(`/users/${u()}/posting-identities/${enc(identityId)}/public/block`, { method: "PUT" });
         },
+        /** Discover (discover.js): the page, search v2 and its taps, tags and sounds. */
+        discover() { return call(`/users/${u()}/discover`); },
+        search(q, { scope = "all", source = "typed", cursor = null } = {}) {
+            const params = new URLSearchParams({ q, scope, source });
+            if (cursor) params.set("cursor", cursor);
+            return call(`/users/${u()}/discover/search?${params}`);
+        },
+        searchTap(tap) { return call(`/users/${u()}/discover/search/tap`, { method: "POST", body: tap }); },
+        tag(tag) { return call(`/users/${u()}/hashtags/${enc(tag)}`); },
+        tagPosts(tag, { sort = "top", scope = "everywhere", cursor = null } = {}) {
+            const params = new URLSearchParams({ sort, scope });
+            if (cursor) params.set("cursor", cursor);
+            return call(`/users/${u()}/hashtags/${enc(tag)}/posts?${params}`);
+        },
+        sound(soundId) { return call(`/users/${u()}/sounds/${enc(soundId)}`); },
+        soundPosts(soundId, { cursor = null } = {}) { return call(`/users/${u()}/sounds/${enc(soundId)}/posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
+        saveSound(soundId, saved) { return call(`/users/${u()}/saved-sounds/${enc(soundId)}`, { method: saved ? "PUT" : "DELETE" }); },
+        /** Watch history (watch-history.js): the server's copy, newest first, and Clear. */
+        watchedPosts(cursor = null) { return call(`/users/${u()}/watched-posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
+        clearWatchedPosts() { return call(`/users/${u()}/watched-posts`, { method: "DELETE" }); },
+        /** One post on its own (a link, a notification): GET /users/{u}/posts/{p}. */
+        post(postId) { return call(`/users/${u()}/posts/${enc(postId)}`); },
+        /** Settings (settings.js): the For You feed switch and Refresh your For You. */
+        feedSettings() { return call(`/users/${u()}/for-you-feed`); },
+        setFeedSettings(enabled) { return call(`/users/${u()}/for-you-feed`, { method: "PUT", body: { enabled } }); },
+        refresh(requestId) { return call(`/users/${u()}/for-you-refresh`, { method: "POST", body: { request_id: requestId } }); },
         /** The share sheet (share.js): the account's chats, a send, and the finished shares. */
         async chats(offset = 0) {
             const owner = getUserId();

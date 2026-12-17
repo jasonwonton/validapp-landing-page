@@ -365,3 +365,29 @@
 .fy-cover-frames { position: absolute; inset: 0; display: flex; }
 .fy-cover-frames img { flex: 1; min-width: 0; height: 100%; object-fit: cover; opacity: .6; pointer-events: none; }
 .fy-cover-box { position: absolute; top: 0; left: 0; width: 48px; height: 100%; border: 3px solid #fff; border-radius: 10px; box-shadow: 0 0 0 999px rgba(0,0,0,.25); pointer-events: none; }
+
+/* ---- Recording (slice 3) ---- */
+.fy-rec-progress { position: absolute; z-index: 2; top: calc(env(safe-area-inset-top) + 8px); left: 12px; right: 12px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.28); overflow: hidden; }
+.fy-rec-progress i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--peach); }
+.fy-rec-progress b { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; }
+.fy-rec-top { padding-top: calc(env(safe-area-inset-top) + 24px); }
+.fy-rec.is-recording .fy-rec-top, .fy-rec-rail.is-hidden { opacity: 0; pointer-events: none; }
+.fy-rec-rail-button:disabled { opacity: .5; }
+.fy-rec-countdown { position: absolute; inset: 0; display: grid; place-items: center; font-size: 120px; line-height: 1; color: #fff; text-shadow: 0 4px 16px rgba(0,0,0,.5); pointer-events: none; }
+.fy-rec-lengths { display: flex; gap: 12px; }
+.fy-rec-lengths .fy-chip { background-color: rgba(0,0,0,.45); }
+.fy-rec-bar { position: relative; justify-content: space-between; }
+.fy-rec-bar .fy-rec-upload[hidden] + span + .fy-rec-shutter { margin-left: 60px; }
+.fy-rec-shutter {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: grid; place-items: center;
+    width: 96px; height: 96px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; touch-action: none;
+}
+.fy-rec-shutter::before { content: ""; position: absolute; width: 86px; height: 86px; border: 6px solid rgba(255,255,255,.9); border-radius: 50%; box-sizing: border-box; }
+.fy-rec-shutter > span { width: 70px; height: 70px; border-radius: 36px; background: #fa4054; transition: width .25s, height .25s, border-radius .25s; }
+.fy-rec-shutter.is-recording > span { width: 34px; height: 34px; border-radius: 8px; }
+.fy-rec-shutter:disabled { opacity: .4; }
+.fy-rec-mic-off { position: absolute; right: 2px; bottom: 2px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #000; color: #fff; }
+.fy-rec-mic-off svg { width: 16px; height: 16px; }
+.fy-rec-next { margin-left: auto; display: grid; place-items: center; width: 60px; height: 60px; padding: 0; border: 0; background: none; cursor: pointer; }
+.fy-rec-next svg { width: 52px; height: 52px; padding: 13px; border-radius: 50%; background: var(--peach); color: var(--on-peach); box-sizing: border-box; }
+@media (prefers-reduced-motion: reduce) { .fy-rec-shutter > span { transition: none; } }

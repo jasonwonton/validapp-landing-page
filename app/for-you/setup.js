@@ -121,6 +121,14 @@ export async function loadMainPhoto(urls) {
     return null;
 }
 
+/**
+ * First photos that still didn't upload after their tries (PostingIdentitiesModel
+ * unsentPhotos): Manage profiles shows "Photo didn't upload." with Retry.
+ * Kept in memory for the signed-in account only (cleared at sign-out).
+ */
+export const unsentFirstPhotos = new Map();
+export function forgetUnsentFirstPhotos() { unsentFirstPhotos.clear(); }
+
 /** A first photo after Create: in the background, three tries; one already there counts as sent. */
 export function sendFirstPhoto(setupAPI, identityId, jpeg, { pause = (attempt) => attempt * 2000, getUserId = null } = {}) {
     // Only ever under the account that chose it: a sign-out (or another
@@ -132,14 +140,20 @@ export function sendFirstPhoto(setupAPI, identityId, jpeg, { pause = (attempt) =
             if (!sameAccount()) return false;
             try {
                 await setupAPI.uploadAvatar(identityId, jpeg, { onlyIfAbsent: true });
+                unsentFirstPhotos.delete(identityId);
                 return true;
             } catch (error) {
-                if (error?.status === 409 && errorCode(error) === "avatar_already_present") return true;
+                if (error?.status === 409 && errorCode(error) === "avatar_already_present") { unsentFirstPhotos.delete(identityId); return true; }
                 if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, pause(attempt)));
             }
         }
+        if (sameAccount()) unsentFirstPhotos.set(identityId, jpeg);
         return false;
-    })();
+    })().then((sent) => {
+        if (sent) unsentFirstPhotos.delete(identityId);
+        globalThis.dispatchEvent?.(new CustomEvent("valid:for-you-profiles"));
+        return sent;
+    });
 }
 
 function draftCard({ handle = "", bio = "", offersMainPhoto = false } = {}) {
@@ -155,17 +169,20 @@ const draftReady = (card) => Boolean(normalizedHandle(card.handle)) && card.phot
  * "friendsOnly", selection } for an account that can only watch, or null
  * when the person backs out (Not now).
  */
-export async function openSetup({ setupAPI, user, getAPI, pause } = {}) {
+export async function openSetup({ setupAPI, user, getAPI, pause, variant = "setup", userId = null } = {}) {
     await ensureSetupStyles();
-    const journal = createJournal(user?.id);
-    const mainPath = mainPhotoPath(user);
+    // "another": PostingIdentityCreateSheet, from Manage profiles: nothing
+    // copied from the main profile, Cancel, and no choice of profile after.
+    const another = variant === "another";
+    const journal = createJournal(user?.id ?? userId);
+    const mainPath = another ? null : mainPhotoPath(user);
     const state = {
         phase: "loading",
         profiles: [],
         message: null,
         selectWorking: false,
         creator: { hasLoaded: false, working: false, error: null, pending: null, lastCreated: null },
-        card: draftCard({ handle: user?.username || "", bio: user?.bio || "", offersMainPhoto: Boolean(mainPath) }),
+        card: another ? draftCard() : draftCard({ handle: user?.username || "", bio: user?.bio || "", offersMainPhoto: Boolean(mainPath) }),
         another: draftCard(),
         creatingAnother: false,
         creating: false,
@@ -191,12 +208,12 @@ export async function openSetup({ setupAPI, user, getAPI, pause } = {}) {
     dialog.setAttribute("aria-labelledby", "fySetupTitle");
     dialog.dataset.forYouSetup = "";
     dialog.innerHTML = `<header class="fy-setup-bar">
-            <button class="fy-setup-text-button" type="button" data-setup="not-now">${esc(C.notNow)}</button>
+            <button class="fy-setup-text-button" type="button" data-setup="not-now">${esc(another ? C.cancel : C.notNow)}</button>
         </header>
         <div class="fy-setup-scroll">
             <div class="fy-setup-body">
-                <h2 class="fy-setup-title" id="fySetupTitle">${esc(C.title)}</h2>
-                <div class="fy-setup-card fy-setup-roles">
+                <h2 class="fy-setup-title" id="fySetupTitle">${esc(another ? C.newProfileTitle : C.title)}</h2>
+                <div class="fy-setup-card fy-setup-roles"${another ? " hidden" : ""}>
                     <p>${SETUP_ICONS.people}<span><span class="fy-setup-ink">${esc(C.mainRole)}</span> · ${esc(C.mainRoleDetail)}</span></p>
                     <hr>
                     <p>${SETUP_ICONS.play}<span><span class="fy-setup-ink">${esc(C.forYouRole)}</span> · ${esc(C.forYouRoleDetail)}</span></p>
@@ -226,7 +243,7 @@ export async function openSetup({ setupAPI, user, getAPI, pause } = {}) {
         let selection;
         let profiles;
         try {
-            selection = await setupAPI.selection();
+            selection = another ? null : await setupAPI.selection();
             if (selection?.for_you_mode === "watch_only" || selection?.for_you_mode === "friends_only") {
                 return finish({ access: "friendsOnly", selection });
             }
@@ -241,6 +258,12 @@ export async function openSetup({ setupAPI, user, getAPI, pause } = {}) {
         state.creator.pending = state.creator.pending || journal.load();
         state.creator.hasLoaded = true;
         state.creator.working = false;
+        if (another) {
+            state.profiles = list;
+            state.phase = "create";
+            state.message = null;
+            return render();
+        }
         const next = setupPhase(selection, list);
         state.profiles = next.profiles || [];
         if (next.phase === "ready") return finish({ access: "profile", selection, profile: next.profile });
@@ -354,6 +377,7 @@ export async function openSetup({ setupAPI, user, getAPI, pause } = {}) {
         if (state.creator.pending) return render();
         const created = state.creator.lastCreated;
         if (!created) return render();
+        if (another) return finish({ access: "created", profile: created });
         let selection;
         try {
             selection = await setupAPI.selection();
@@ -426,6 +450,14 @@ export async function openSetup({ setupAPI, user, getAPI, pause } = {}) {
 
     function pendingMarkup(pending) {
         const working = state.creator.working;
+        if (another) {
+            return `<div class="fy-setup-card fy-setup-pending">
+            <p class="fy-setup-body-text">${esc(C.finishFirst(pending.username))}</p>
+            ${noticeMarkup(state.creator.error)}
+            <button class="fy-setup-primary fy-setup-medium${working ? " is-working" : ""}" type="button" data-setup="retry-pending"${working ? " disabled" : ""} aria-busy="${working}">${esc(C.retry)}</button>
+            ${pending.photo ? `<button class="fy-setup-secondary" type="button" data-setup="without-photo"${working ? " disabled" : ""}>${esc(C.continueWithoutPhoto)}</button>` : ""}
+        </div>`;
+        }
         return `<div class="fy-setup-card fy-setup-pending">
             <div class="fy-setup-row">
                 ${avatarImage(preview(pending.photo), 64)}
@@ -470,6 +502,8 @@ export async function openSetup({ setupAPI, user, getAPI, pause } = {}) {
         else if (state.phase === "unavailable") html = `<div class="fy-setup-card">${noticeMarkup(state.message || C.loadFailed, { actionLabel: C.tryAgain, action: "reload" })}</div>`;
         else if (state.phase === "create") html = creationMarkup(state.card);
         else html = state.creator.pending || !state.creator.hasLoaded ? creationMarkup(state.another) : chooserMarkup();
+        // Create another can't be cancelled while its request is out (interactiveDismissDisabled).
+        dialog.querySelector("[data-setup=not-now]").disabled = another && (state.creator.working || state.preparingPhoto);
         // Keep the field being typed in, and where the caret is.
         const focused = document.activeElement?.dataset?.setupInput;
         const caret = focused ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
@@ -553,6 +587,7 @@ export async function openSetup({ setupAPI, user, getAPI, pause } = {}) {
 
     dialog.addEventListener("cancel", (event) => {
         event.preventDefault();
+        if (dialog.querySelector("[data-setup=not-now]").disabled) return;
         finish(null);
     });
     dialog.addEventListener("close", () => {

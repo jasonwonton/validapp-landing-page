@@ -513,6 +513,8 @@ test("the header row: a slot each side of the switch; with all three buttons in 
     await expect(header.locator("[data-fy-header-end]")).toHaveCount(1);
     // The Feed page's copy has no mount points: buttons go only to the For You layer.
     expect(await page.locator(".fy-switch-host [data-fy-header-start], .fy-switch-host [data-fy-header-end]").count()).toBe(0);
+    // The real profile button (profile-switcher.js) mounts once the selection loads: measure after it.
+    await expect(header.locator(".fy-header-profile:not([hidden])")).toBeVisible();
     const before = await header.locator(".fy-mode-switch").boundingBox();
     await page.evaluate(() => {
         const button = (label) => Object.assign(document.createElement("button"), { type: "button", textContent: "", ariaLabel: label });
@@ -520,7 +522,11 @@ test("the header row: a slot each side of the switch; with all three buttons in 
         const start = document.querySelector(".fy-layer [data-fy-header-start]");
         if (!start.querySelector(".fy-post-plus")) start.append(button("Post to For You"));
         else start.querySelector(".fy-post-plus").hidden = false;
-        document.querySelector(".fy-layer [data-fy-header-end]").append(button("Your For You profile"), button("Search"));
+        // Your profile's button (profile-switcher.js) is the real one where it is mounted; Discover's
+        // Search is For You's own (the slot's last child) once Discover is on; stand-ins otherwise.
+        const end = document.querySelector(".fy-layer [data-fy-header-end]");
+        if (!end.querySelector(".fy-header-profile:not([hidden])")) end.prepend(button("Your For You profile"));
+        if (!end.querySelector("[data-fy-discover]")) end.append(button("Search"));
     });
     const after = await header.locator(".fy-mode-switch").boundingBox();
     expect(Math.abs(after.x + after.width / 2 - 160)).toBeLessThan(1.5);

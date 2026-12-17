@@ -38,6 +38,7 @@ export function connectProfileGate(next) {
  */
 export function resetProfileGate() {
     prompt = null;
+    globalThis.dispatchEvent?.(new CustomEvent(PROFILES_CHANGED, { detail: { reset: true } }));
     // Also every For You sheet and confirmation over it (a list's ⋯ menu, "Remove @x
     // as a follower?"): one left open must never act for the next account.
     for (const dialog of document.querySelectorAll("dialog[data-for-you-setup][open], dialog[data-for-you-edit][open], dialog.fy-setup-why[open], dialog.fy-sheet[open], dialog.ui-sheet[open]")) dialog.close();
@@ -46,6 +47,27 @@ export function resetProfileGate() {
 /** setup-api.js for the other screens (follow lists, Edit profile); null before For You starts. */
 export async function forYouSetupAPI() {
     return host?.setupAPI ? host.setupAPI() : null;
+}
+
+/**
+ * Your profiles changed (made, switched, edited, deleted, a photo): the
+ * header button and Manage profiles read again. `selection` (when given) is
+ * the server's new choice; undefined asks For You to read it again.
+ */
+export const PROFILES_CHANGED = "valid:for-you-profiles";
+export function profilesChanged(options = {}) {
+    if (host && "selection" in options) host.setSelection(options.selection);
+    globalThis.dispatchEvent?.(new CustomEvent(PROFILES_CHANGED));
+}
+
+/** For You's screens for the other modules: open a For You profile (yours opens as yours), screens, media keys. */
+export function forYouScreens() {
+    return host?.screens || null;
+}
+
+/** The signed-in account's id. */
+export function forYouUserId() {
+    return host?.getAPI?.()?.user?.id ?? null;
 }
 
 /** The signed-in /config (for_you_follow_lists_enabled). */
@@ -93,5 +115,6 @@ async function showSetup(reason) {
     });
     if (host !== current || !result) return false;
     current.setSelection(result.selection || null);
+    globalThis.dispatchEvent?.(new CustomEvent(PROFILES_CHANGED));
     return result.access === "profile";
 }

@@ -174,6 +174,8 @@ export async function openProfileEditor({ identity, setupAPI }) {
         render();
         try {
             await setupAPI.uploadAvatar(identity.id, jpeg);
+            // The header, the switcher and Manage show the new photo.
+            globalThis.dispatchEvent?.(new CustomEvent("valid:for-you-profiles"));
             try {
                 const url = await setupAPI.avatar(identity.id);
                 if (url?.startsWith("blob:")) urls.add(url);

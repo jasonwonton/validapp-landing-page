@@ -152,7 +152,7 @@ test("a Memento in the chat can reply, react, and safely reshare its authoritati
     await expect(page.locator('[data-message-id="msg-n2"] .chat-reaction-count')).toHaveText("2");
     const before = await page.locator(".memento-label").count();
     await page.locator('[data-message-id="msg-n2"] [data-view-memento]').click();
-    await viewer.getByRole("button", { name: "Share", exact: true }).click();
+    await viewer.getByRole("button", { name: "Send", exact: true }).click();
     const draft = page.locator(".chat-memento-draft");
     await expect(page.getByText("Memento added to message", { exact: true })).toBeVisible();
     await expect(draft).toContainText("Sharing Jules's Memento");
@@ -166,7 +166,7 @@ test("a Memento in the chat can reply, react, and safely reshare its authoritati
     await expect(sharedAsReply.locator(".chat-reply-preview")).toContainText("Memento");
 
     await page.locator('[data-message-id="msg-n2"] [data-view-memento]').click();
-    await viewer.getByRole("button", { name: "Share", exact: true }).click();
+    await viewer.getByRole("button", { name: "Send", exact: true }).click();
     await page.getByRole("textbox", { name: "Message" }).fill("Still thinking about this");
     await page.getByRole("button", { name: "Send message" }).click();
     await expect(draft).toBeHidden();

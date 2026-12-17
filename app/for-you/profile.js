@@ -10,10 +10,16 @@ import { forYouConfig, forYouSetupAPI } from "./profile-gate.js";
 import { hasForYouProfile } from "./setup-model.js";
 import { createPostPlayer } from "./controller.js";
 import { ICONS, avatarMarkup, esc } from "./view.js";
+import { shareSheet } from "./share.js";
+import { PROFILE_MORE_COPY, bellMarkup, bioMarkup, favoriteSongMarkup, loadFailedMarkup, openPhoto, setBell } from "./profile-more.js";
+
+// ProfileLoadErrorCard: a read that fails, or runs past 8 s, says so.
+const PROFILE_LOAD_BUDGET_MS = 8000;
+const REPOST_ICON = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 11V9a3 3 0 0 1 3-3h11m0 0-3-3m3 3-3 3M20 13v2a3 3 0 0 1-3 3H6m0 0 3 3m-3-3 3-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 let screenSerial = 0;
 
-function screenElement(className, label) {
+export function screenElement(className, label) {
     const screen = document.createElement("section");
     screen.id = `forYouScreen${++screenSerial}`;
     screen.className = `detail-screen fy-screen ${className} hidden`;
@@ -25,7 +31,7 @@ function screenElement(className, label) {
 }
 
 /** Resolves when app.js hides the screen (its Back button, history, or ours). */
-function whenHidden(screen) {
+export function whenHidden(screen) {
     return new Promise((resolve) => {
         const observer = new MutationObserver(() => {
             if (!screen.classList.contains("hidden")) return;
@@ -49,23 +55,33 @@ function tileMarkup(post, index, handle) {
     </button>`;
 }
 
-export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, outbox, openScreen, closeScreen, playable }) {
+export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, outbox, openScreen, closeScreen, playable, config = () => ({}) }) {
     const open = new Set();
     const listPlayers = new Set();
 
     function players() { return [...listPlayers]; }
 
-    async function openProfile({ owner, sourcePost, sourceCommentId = null, dwell }) {
+    /**
+     * `sourcePost` (opened from a post), `sourceComment` or `sourceCommentId`
+     * (from a comment's author: with `onReportComment`, ⋯ has "Report
+     * comment"), else public.
+     */
+    async function openProfile({ owner, sourcePost, sourceComment = null, sourceCommentId = null, onReportComment = null, dwell }) {
         const identityId = owner.user_id;
         // A push names only the profile: its handle shows once it loads.
         const handle = owner.username ? `@${owner.username}` : "";
         const screen = screenElement("fy-profile-screen", handle);
-        const visit = { screen, identityId, profile: null, posts: [], cursor: null, loadingPosts: false, dwell, sourcePostId: sourcePost?.id || null, sourceCommentId, isMine: Boolean(owner.is_mine), actingHandle: null };
+        const commentId = sourcePost ? null : sourceCommentId || sourceComment?.id || null;
+        const visit = {
+            screen, identityId, profile: null, posts: [], cursor: null, loadingPosts: false, dwell,
+            sourcePostId: sourcePost?.id || null, sourceCommentId: commentId, onReportComment,
+            tab: "posts", byTab: {}, bellNotice: null, isMine: Boolean(owner.is_mine), actingHandle: null, fromHeader: Boolean(owner.fromHeader),
+        };
         open.add(visit);
         screen.innerHTML = `<header class="fy-screen-bar">
                 <button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button>
                 <strong data-fy-title>${esc(handle)}</strong>
-                <button class="fy-icon-button" type="button" data-fy-profile-menu aria-label="${COPY.profileOptions}" hidden>${ICONS.more}</button>
+                <span class="fy-screen-bar-end"><span data-fy-bell-slot></span><button class="fy-icon-button" type="button" data-fy-profile-menu aria-label="${COPY.profileOptions}" hidden>${ICONS.more}</button></span>
             </header>
             <div class="fy-profile-body" data-fy-profile-body>
                 <div class="fy-profile-header">
@@ -87,8 +103,15 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
 
     async function loadProfile(visit) {
         const { screen, identityId } = visit;
+        const read = Symbol("profile");
+        visit.read = read;
+        const body = () => screen.querySelector("[data-fy-profile-body]");
+        const late = setTimeout(() => { if (visit.read === read && !visit.profile) body().innerHTML = loadFailedMarkup(); }, PROFILE_LOAD_BUDGET_MS);
         try {
             const profile = await api.profile(identityId, { sourcePostId: visit.sourcePostId, sourceCommentId: visit.sourceCommentId });
+            clearTimeout(late);
+            if (visit.read !== read) return;
+            if (!body().querySelector(".fy-profile-header")) body().innerHTML = `<div class="fy-profile-header"></div><div class="fy-profile-grid-host" data-fy-grid-host></div>`;
             visit.profile = profile;
             if (profile?.avatar_url) mediaKeys.handHeaders(profile.avatar_url, profile.avatar_request_headers);
             renderHeader(visit);
@@ -96,11 +119,15 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (profile?.is_private && !profile.can_view_posts && !profile.is_following) renderPrivate(visit);
             else void loadPosts(visit, true);
         } catch (error) {
+            clearTimeout(late);
+            if (visit.read !== read || error?.staleAccount) return;
             if (isWebOff(error)) return hooks.turnOff();
-            screen.querySelector("[data-fy-profile-body]").innerHTML = `<div class="fy-notice">
+            // Gone or not visible: the iPhone's unavailable line; anything else is a failed read.
+            const gone = error?.status === 404 || error?.status === 410 || error?.status === 403;
+            body().innerHTML = gone ? `<div class="fy-notice">
                 <p>${COPY.profileUnavailable}</p>
                 <button class="fy-state-button fy-state-button-dark" type="button" data-fy-retry-profile>${COPY.tryAgain}</button>
-            </div>`;
+            </div>` : loadFailedMarkup();
         }
     }
 
@@ -142,7 +169,13 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const { profile, screen } = visit;
         const handle = `@${profile.username}`;
         screen.setAttribute("aria-label", handle);
-        screen.querySelector("[data-fy-title]").textContent = handle;
+        const title = screen.querySelector("[data-fy-title]");
+        if (visit.fromHeader) {
+            // ForYouMyProfileScreen: its title switches profiles (ProfileAccountTitle).
+            title.innerHTML = `<button class="fy-title-switch" type="button" data-fy-switcher aria-label="${esc(`For You, ${handle}`)}" aria-description="Switches accounts"><span>${esc(handle)}</span><svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></button>`;
+        } else {
+            title.textContent = handle;
+        }
         screen.querySelector("[data-fy-profile-menu]").hidden = visit.isMine;
         const stats = profileStats(profile);
         const watchOnly = watchOnlyLine(selection());
@@ -154,17 +187,21 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                 ? `<div><button class="fy-profile-stat-button" type="button" data-fy-follow-list="${list}" aria-description="Shows the list">${inner}</button></div>`
                 : `<div>${inner}</div>`;
         };
+        screen.querySelector("[data-fy-bell-slot]").innerHTML = visit.isMine ? "" : bellMarkup(profile);
         let actions;
         if (visit.isMine) actions = `<button class="fy-follow-button" type="button" data-fy-edit-profile>${esc("Edit profile")}</button>`;
         else if (watchOnly) actions = `<p class="fy-profile-note">${esc(watchOnly)}</p>`;
         else actions = followMarkup(visit);
         const header = `<div class="fy-profile-header">
-            ${avatarMarkup(profile, { size: "profile" })}
+            ${profile.avatar_url ? `<button class="fy-photo-button" type="button" data-fy-photo aria-label="${esc(handle)}">${avatarMarkup(profile, { size: "profile" })}</button>` : avatarMarkup(profile, { size: "profile" })}
             <h2 class="fy-profile-handle"><span>${esc(handle)}</span>${profile.creator_badge ? `<span class="fy-creator-star" role="img" aria-label="Verified">${ICONS.seal}</span>` : ""}</h2>
             ${profile.is_mutual_follow ? `<span class="fy-pill-label">${COPY.mutuals}</span>` : ""}
             ${stats.length ? `<dl class="fy-profile-stats">${stats.map(stat).join("")}</dl>` : ""}
-            ${profile.bio ? `<p class="fy-profile-bio">${esc(profile.bio)}</p>` : ""}
+            ${profile.bio ? `<p class="fy-profile-bio">${bioMarkup(profile.bio, profile.bio_mentions)}</p>` : ""}
+            ${favoriteSongMarkup(profile.favorite_song)}
             ${actions}
+            ${visit.bellNotice ? `<p class="fy-profile-note" role="status">${esc(visit.bellNotice)}</p>` : ""}
+            <button class="fy-share-profile-button" type="button" data-fy-share-profile>${PROFILE_MORE_COPY.shareProfile}</button>
         </div>`;
         const body = screen.querySelector("[data-fy-profile-body]");
         const existing = body.querySelector(".fy-profile-header");
@@ -219,7 +256,9 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         visit.loadingPosts = true;
         const host = visit.screen.querySelector("[data-fy-grid-host]");
         try {
-            const page = await api.profilePosts(visit.identityId, { sourcePostId: visit.sourcePostId, sourceCommentId: visit.sourceCommentId, cursor: first ? null : visit.cursor });
+            const tab = visit.tab;
+            const page = await api.profilePosts(visit.identityId, { sourcePostId: visit.sourcePostId, sourceCommentId: visit.sourceCommentId, cursor: first ? null : visit.cursor, tab });
+            if (tab !== visit.tab) return;
             const keep = await playable(page);
             const fresh = (page?.posts || []).filter(keep).filter((post) => !visit.posts.some((item) => item.id === post.id));
             visit.posts.push(...fresh);
@@ -239,13 +278,16 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
     function renderGrid(visit) {
         const host = visit.screen.querySelector("[data-fy-grid-host]");
         const handle = `@${visit.profile?.username || ""}`;
+        const tabs = config()?.for_you_reposts_public === true
+            ? `<div class="fy-grid-tabs" role="tablist">${[["posts", ICONS.grid, "Posts"], ["reposts", REPOST_ICON, "Reposts"]].map(([name, icon, label]) => `<button class="fy-grid-tab" type="button" role="tab" data-fy-grid-tab="${name}" aria-label="${label}" aria-selected="${visit.tab === name}">${icon}</button>`).join("")}</div>`
+            : `<div class="fy-grid-tabs" aria-hidden="true">${ICONS.grid}</div>`;
         if (!visit.posts.length) {
-            host.innerHTML = `<p class="fy-grid-empty">${COPY.gridEmpty}</p>`;
+            host.innerHTML = `${tabs}<p class="fy-grid-empty">${visit.tab === "reposts" ? "No reposts yet." : COPY.gridEmpty}</p>`;
             return;
         }
         let grid = host.querySelector("[data-fy-grid]");
         if (!grid) {
-            host.innerHTML = `<div class="fy-grid-tabs" aria-hidden="true">${ICONS.grid}</div><div class="fy-grid" data-fy-grid role="list"></div><div class="fy-grid-sentinel" data-fy-grid-sentinel></div>`;
+            host.innerHTML = `${tabs}<div class="fy-grid" data-fy-grid role="list"></div><div class="fy-grid-sentinel" data-fy-grid-sentinel></div>`;
             grid = host.querySelector("[data-fy-grid]");
             visit.tileObserver = new IntersectionObserver((entries) => {
                 for (const entry of entries) {
@@ -274,14 +316,65 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (event.target.closest("[data-fy-retry-profile]")) return loadProfile(visit);
             if (event.target.closest("[data-fy-retry-grid]")) return loadPosts(visit, true);
             if (event.target.closest("[data-fy-profile-menu]")) return profileMenu(visit);
+            if (event.target.closest("[data-fy-photo]")) return void openPhoto(visit.profile);
+            if (event.target.closest("[data-fy-share-profile]")) return void shareSheet({ profile: { identityId: visit.identityId, handle: visit.profile?.username || "" }, api, chatsEnabled: api.chatsEnabled() });
+            if (event.target.closest("[data-fy-bell]")) return void toggleBell(visit);
+            const mention = event.target.closest("[data-fy-mention]");
+            if (mention) return void openProfile({ owner: { user_id: mention.dataset.fyMention, identity_kind: "alt" } });
+            const gridTab = event.target.closest("[data-fy-grid-tab]");
+            if (gridTab) return switchTab(visit, gridTab.dataset.fyGridTab);
             const follow = event.target.closest("[data-fy-follow-action]");
             if (follow) return followAction(visit, follow);
             const list = event.target.closest("[data-fy-follow-list]");
             if (list) return openLists(visit, list.dataset.fyFollowList);
             if (event.target.closest("[data-fy-edit-profile]")) return editProfile(visit);
+            if (event.target.closest("[data-fy-switcher]")) {
+                // A switch shows the new profile here (ForYouMyProfileScreen follows the gate).
+                return import("./profile-switcher.js").then(async ({ openSwitcher, switcherStore }) => {
+                    await openSwitcher();
+                    await switcherStore().load();
+                    const active = switcherStore().active();
+                    if (!active || active.id === visit.identityId || visit.screen.classList.contains("hidden")) return;
+                    // The same page, now the new profile (iOS redraws it in place: .id(active.id)).
+                    visit.identityId = active.id;
+                    visit.profile = null;
+                    visit.actingHandle = null;
+                    for (const key of Object.keys(visit)) if (key === "posts" || key === "cursor") visit[key] = key === "posts" ? [] : null;
+                    visit.tileObserver?.disconnect();
+                    visit.screen.querySelector("[data-fy-grid-host]").innerHTML = `<span class="fy-spinner fy-spinner-dark" role="status" aria-label="${COPY.loadingProfile}"></span>`;
+                    void loadProfile(visit);
+                });
+            }
             const tile = event.target.closest("[data-fy-tile]");
             if (tile) return openList(visit, Number(tile.dataset.fyTile));
         });
+    }
+
+    function switchTab(visit, tab) {
+        if (tab === visit.tab) return;
+        visit.byTab[visit.tab] = { posts: visit.posts, cursor: visit.cursor, loaded: true };
+        visit.tab = tab;
+        const saved = visit.byTab[tab];
+        visit.posts = saved?.posts || [];
+        visit.cursor = saved?.cursor || null;
+        visit.tileObserver?.disconnect();
+        visit.screen.querySelector("[data-fy-grid-host]").innerHTML = "";
+        if (saved?.loaded) renderGrid(visit);
+        else { renderGrid(visit); void loadPosts(visit, true); }
+    }
+
+    /** The bell (ForYouPostBell): a tap flips it; the line under Follow says what changed. */
+    async function toggleBell(visit) {
+        const { profile } = visit;
+        const button = visit.screen.querySelector("[data-fy-bell]");
+        if (!profile || button?.disabled) return;
+        button.disabled = true;
+        const result = await setBell(api, profile, selection()?.identity_id || null);
+        if (button.isConnected) button.disabled = false;
+        if (!result) return;
+        profile.post_notifications = result.on;
+        visit.bellNotice = result.on ? PROFILE_MORE_COPY.bellOn(profile.username) : PROFILE_MORE_COPY.bellOff(profile.username);
+        renderHeader(visit);
     }
 
     async function followAction(visit, button) {
@@ -320,6 +413,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             dialog.className = "ui-sheet fy-sheet fy-options-sheet";
             dialog.setAttribute("aria-label", COPY.profileOptions);
             dialog.innerHTML = `<div class="fy-sheet-body"><span class="fy-grabber" aria-hidden="true"></span>
+                ${visit.onReportComment ? `<button class="fy-sheet-row" type="button" data-fy-choice="report-comment">${ICONS.flag}<span>Report comment</span></button>` : ""}
                 <button class="fy-sheet-row is-destructive" type="button" data-fy-choice="block">${ICONS.hand}<span>${COPY.block}</span></button>
                 <button class="secondary-button fy-sheet-cancel" type="button" data-fy-choice="">${COPY.cancel}</button></div>`;
             let result = null;
@@ -334,6 +428,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             dialog.tabIndex = -1;
             dialog.focus({ preventScroll: true });
         });
+        if (choice === "report-comment") return void visit.onReportComment?.();
         if (choice !== "block") return;
         const hasProfile = Boolean(selection()?.identity_id);
         const ok = await confirmSheet({

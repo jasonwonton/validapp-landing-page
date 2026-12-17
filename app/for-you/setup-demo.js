@@ -6,7 +6,8 @@
 // create's answer is lost, then Retry finds it), photofail (every photo
 // upload fails), many (two profiles, none chosen: the chooser), nolists
 // (their lists are private), age (under 13: 403 for_you_profile_age),
-// private (your profile is private: it has follow requests).
+// private (your profile is private: it has follow requests), nocounts (a
+// profile's counts can't be read), nodelete (deleting is refused).
 
 const FIXTURES = "/tests/fixtures/for-you";
 export const NOT_MINE = Symbol("not a setup route");
@@ -44,7 +45,13 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
             { id: "d4000000-0000-4000-8000-000000000012", username: "jules.plays", bio: "", slot: 1, has_avatar: false, is_private: false, private_locked: false, show_follow_lists: true, follow_lists_available: true },
         ]
         : getSelection().identity_id ? [{ id: getSelection().identity_id, username: "jules.fy", bio: "Hi", slot: 0, has_avatar: true, is_private: false, private_locked: false, show_follow_lists: true, follow_lists_available: true }] : [];
+    // ?fysetup=two (or five): your profile and others, one of them For You's.
+    if ((mode === "two" || mode === "five") && identities.length) {
+        const more = mode === "two" ? 1 : 4;
+        for (let n = 1; n <= more; n += 1) identities.push({ id: `d4000000-0000-4000-8000-0000000000${20 + n}`, username: ["jules.plays", "jules.cooks", "jules.runs", "jules.reads"][n - 1], bio: "", slot: n, has_avatar: false, is_private: false, private_locked: false, show_follow_lists: true, follow_lists_available: true });
+    }
     const requests = new Map();
+    const blocks = [{ id: "b1", shown_username: "not.nice" }, { id: "b2", shown_username: "spam.acct" }];
     const uploads = [];
     let lostOnce = mode === "lost";
     let consent = true;
@@ -66,6 +73,9 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
 
     async function request(p, url, { method, body }) {
         let match;
+        if (p.endsWith("/for-you-profile-selection") && method === "PUT" && params.get("fyswitch") === "fail") {
+            throw error(503, "Try again.");
+        }
         if (p.endsWith("/for-you-profile-selection") && method === "PUT") {
             if (!identities.some((item) => item.id === body?.identity_id)) throw error(404, { code: "posting_identity_not_found", message: "Not found" });
             setSelection({ identity_id: body.identity_id, for_you_mode: "profile", for_you_mode_reason: null });
@@ -104,6 +114,26 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
             }
             if (!identity?.has_avatar) throw error(404, "Not found");
             return { url: identity.photo || `${FIXTURES}/photo2.jpg` };
+        }
+        if ((match = p.match(/\/posting-identities\/([^/]+)\/delete-impact$/)) && owns(match[1], identities)) {
+            if (mode === "nocounts") throw error(503, "Try again.");
+            return { posts: 12, followers: 40, following: 8, likes: 1204 };
+        }
+        if ((match = p.match(/\/posting-identities\/([^/]+)$/)) && method === "DELETE") {
+            const index = identities.findIndex((item) => item.id === match[1]);
+            if (index < 0) throw error(404, { code: "posting_identity_not_found", message: "Not found" });
+            if (mode === "nodelete") throw error(403, { code: "for_you_profile_parent_off", message: "Off" });
+            identities.splice(index, 1);
+            if (getSelection().identity_id === match[1]) setSelection({ identity_id: null, for_you_mode: "profile", for_you_mode_reason: null });
+            return null;
+        }
+        if (p.endsWith("/posting-identity-blocks") && method === "GET") {
+            return { blocks: blocks.map((block) => ({ ...block })), next_cursor: null };
+        }
+        if ((match = p.match(/\/posting-identity-blocks\/([^/]+)$/)) && method === "DELETE") {
+            const index = blocks.findIndex((block) => block.id === match[1]);
+            if (index >= 0) blocks.splice(index, 1);
+            return null;
         }
         if ((match = p.match(/\/posting-identities\/([^/]+)\/follow-requests$/)) && owns(match[1], identities)) {
             // ?fyreqmore=1: there is a second page, and reading it fails.
