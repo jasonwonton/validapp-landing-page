@@ -59,7 +59,10 @@ test.describe("Feed", () => {
     test("a search that only matches classmates shows them without a No results line", async ({ page }) => {
         await signIn(page);
         await page.locator("#feedSearch").fill("maya");
+        // Not even while the search is still loading.
+        await expect(page.getByText("No results found")).toHaveCount(0);
         await expect(page.locator("#feedClassmateResults [data-feed-classmate]").first()).toBeVisible();
+        await page.waitForTimeout(1500);
         await expect(page.getByText("No results found")).toHaveCount(0);
         await page.locator("#feedSearch").fill("zzzz");
         await expect(page.getByText("No results found")).toBeVisible();
