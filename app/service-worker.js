@@ -254,6 +254,8 @@ self.addEventListener("message", (event) => {
         activeChats.set(clientId, event.data.visible && event.data.chatId ? String(event.data.chatId) : null);
     } else if (event.data?.type === "VALID_BADGE_SYNC") {
         event.waitUntil(writeBadgeCount(Math.max(0, Number(event.data.count) || 0)));
+    } else if (event.data?.type === "VALID_SIGNED_OUT" || event.data?.type === "VALID_SIGNED_IN") {
+        event.waitUntil(writeSignedOut(event.data.type === "VALID_SIGNED_OUT"));
     }
 });
 
@@ -273,6 +275,11 @@ function badgeStore(mode, operation) {
 
 const readBadgeCount = () => badgeStore("readonly", (store) => store.get("badge")).then((value) => Number(value) || 0).catch(() => 0);
 const writeBadgeCount = (count) => badgeStore("readwrite", (store) => store.put(count, "badge")).catch(() => null);
+// No account is signed in on this device (the page says so at a departure and
+// clears it at sign-in): a push still on its way for the account that left is
+// shown without its sender or text, and does not count on the badge.
+const readSignedOut = () => badgeStore("readonly", (store) => store.get("signedOut")).then((value) => value === true).catch(() => false);
+const writeSignedOut = (value) => badgeStore("readwrite", (store) => store.put(value, "signedOut")).catch(() => null);
 
 async function updateAppBadge(payload) {
     if (!self.navigator || !("setAppBadge" in self.navigator)) return;
@@ -386,6 +393,18 @@ async function presentCallEnded(payload, url) {
 
 async function presentPush(payload) {
     const type = notificationType(payload);
+    // call_ended still closes a ring it replaces; everything else is neutral.
+    if (type !== "call_ended" && await readSignedOut()) {
+        return self.registration.showNotification("Valid", {
+            body: "You have a new update.",
+            icon: "/assets/pwa/icon-192.png",
+            badge: "/assets/pwa/badge-96.png",
+            tag: "valid-signed-out",
+            renotify: false,
+            timestamp: Number(payload.timestamp) || Date.now(),
+            data: { url: new URL("/app/?signin=1", self.location.origin).href, type: "signed_out" },
+        });
+    }
     const url = new URL(safeNotificationURL(payload.url));
     // Story screenshot notices open that Story's viewers list.
     if (type === "story_capture" && url.searchParams.has("story")) url.searchParams.set("viewers", "1");

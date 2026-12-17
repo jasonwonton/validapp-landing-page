@@ -759,7 +759,8 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     feedView?.resetStories?.();
     lockedUnreadRefreshedAt = 0;
     $("#profileStatus").textContent = "";
-    // Its ring, its notifications and its badge leave this device too.
+    // Its ring, its badge and its private media leave this device too (at once).
+    // Its push subscription stays: the same account may sign back in (see showSignedIn).
     state.deviceRelease = releaseDeviceForAccount();
     // The Feed's search and segment go back to the Inbox (a search can name a classmate).
     $("#feedSearch").value = "";
@@ -1262,6 +1263,16 @@ async function showSignedIn() {
     state.accountLeftThisPage = false;
     state.signedInUserId = api.user.id;
     rememberSessionHint(api.user.id);
+    navigator.serviceWorker?.controller?.postMessage({ type: "VALID_SIGNED_IN" });
+    // The browser's push subscription belongs to another account: it goes before
+    // this account's own push setup (which waits for state.deviceRelease). The same
+    // account signing back in keeps it and only registers it again.
+    const pushAccount = pushOwner() || previousUserId;
+    if (pushAccount && String(pushAccount) !== String(api.user.id)) {
+        const previousRelease = state.deviceRelease;
+        state.deviceRelease = Promise.resolve(previousRelease).catch(() => null)
+            .then(() => detachWebPushSubscription({ server: false })).catch(() => null);
+    }
     hideSessionRecovery();
     $("#authView").classList.add("hidden");
     hideLaunchSplash();
@@ -3658,6 +3669,10 @@ async function useAnotherAccount() {
         button.disabled = false;
     }
     forgetSignedInAccount();
+    // Another account is coming: this browser's subscription is not kept for it.
+    const previousRelease = state.deviceRelease;
+    state.deviceRelease = Promise.resolve(previousRelease).catch(() => null)
+        .then(() => detachWebPushSubscription({ server: false })).catch(() => null);
     resetSignupForm();
     sessionRestorePending = false;
     showSignedOutRoot();
@@ -9825,7 +9840,9 @@ async function logoutAndReset() {
     await presenceLifecycle?.stop();
     await preloadRoute("chats").then((route) => route?.beforeSessionEnd?.()).catch(() => null);
     // While the session still works, so the server's row goes too.
-    await releaseDeviceForAccount({ server: true });
+    const released = releaseDeviceForAccount();
+    await detachWebPushSubscription({ server: true }).catch(() => null);
+    await released;
     await api.logout().catch(() => null);
     await import("./chat/outbox.js")
         .then(({ clearChatOutboxes }) => clearChatOutboxes(userId))
@@ -10706,6 +10723,7 @@ async function syncWebPushSubscription(subscription) {
     state.webPushSubscription = current;
     state.webPushRegistrationState = "on";
     state.webPushRegistrationError = "";
+    rememberPushOwner(api.user.id);
     return current;
 }
 
@@ -10764,6 +10782,7 @@ async function detachWebPushSubscription({ server = true } = {}) {
     if (!subscription) return;
     const endpoint = subscription.endpoint;
     await subscription.unsubscribe();
+    rememberPushOwner(null);
     state.webPushSubscription = null;
     state.webPushRegistrationState = "off";
     state.webPushRegistrationError = "";
@@ -10771,22 +10790,39 @@ async function detachWebPushSubscription({ server = true } = {}) {
     renderWebPushStatus();
 }
 
+// Which account this browser's push subscription is registered for (the id
+// only, beside the session hint): kept through a sign-out in place, so the
+// same account signing back in keeps its notifications without a new
+// subscribe; another account signing in removes it first.
+const PUSH_OWNER_KEY = "valid:pwa:v1:push-owner";
+
+function pushOwner() {
+    try { return localStorage.getItem(PUSH_OWNER_KEY) || null; } catch (_) { return null; }
+}
+
+function rememberPushOwner(userId) {
+    try {
+        if (userId) localStorage.setItem(PUSH_OWNER_KEY, String(userId));
+        else localStorage.removeItem(PUSH_OWNER_KEY);
+    } catch (_) { /* Without storage, another account's sign-in keeps the old behaviour. */ }
+}
+
 // An account leaving this device (logout, or a sign-out in place: session
 // expiry, account deletion, "use another account", a start that finds no
-// session, another account signing in): its call listener and any ring stop,
-// the browser's push subscription is removed so its pushes stop arriving (the
-// next account subscribes again at sign-in), private media leaves the
-// worker's cache and the icon badge resets.
-async function releaseDeviceForAccount({ server = false } = {}) {
-    await stopCallListener();
-    if ("serviceWorker" in navigator) {
-        await detachWebPushSubscription({ server }).catch(() => null);
-        const worker = navigator.serviceWorker.controller;
-        worker?.postMessage({ type: "VALID_CLEAR_MEDIA_CACHE" });
-        worker?.postMessage({ type: "VALID_BADGE_SYNC", count: 0 });
-    }
+// session, another account signing in). Synchronous first, so none of it can
+// land after the next account's first render: the icon badge and the
+// worker's count reset, private media leaves the worker's cache, and the
+// worker shows only a neutral notice for pushes until someone signs in.
+// Then the call listener (and any ring) stops. The push subscription is
+// handled by the callers (it may serve the same account again).
+function releaseDeviceForAccount() {
+    const worker = navigator.serviceWorker?.controller;
+    worker?.postMessage({ type: "VALID_CLEAR_MEDIA_CACHE" });
+    worker?.postMessage({ type: "VALID_BADGE_SYNC", count: 0 });
+    worker?.postMessage({ type: "VALID_SIGNED_OUT" });
     state.syncedBadgeCount = null;
-    if ("clearAppBadge" in navigator) await Promise.resolve(navigator.clearAppBadge()).catch(() => null);
+    if ("clearAppBadge" in navigator) Promise.resolve(navigator.clearAppBadge()).catch(() => null);
+    return stopCallListener();
 }
 
 async function toggleWebPush() {

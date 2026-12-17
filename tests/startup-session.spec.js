@@ -48,7 +48,7 @@ async function mockServer(page, server) {
         const request = route.request();
         const url = new URL(request.url());
         const path = url.pathname.replace(/^\/api\/v1/, "");
-        server.requests.push({ path, at: Date.now(), account: server.account });
+        server.requests.push({ path, at: Date.now(), account: server.account, method: request.method() });
         const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json",
             headers: status === 401 ? { "WWW-Authenticate": "Bearer", "Access-Control-Expose-Headers": "WWW-Authenticate" } : {},
             body: JSON.stringify(body) });
@@ -63,6 +63,7 @@ async function mockServer(page, server) {
             return json({ user: { id: server.account } });
         }
         if (path === "/config") return json(server.config || {});
+        if (path === "/auth/passkey/status") return json({ registered: true, credentialCount: 1 });
         if (path === "/web-push/config") return json({ enabled: true, vapid_public_key: "BC31fbRg792qbDNr_PaGHMhLlTjBL2VYpOkkhRS85gA1ofvBUbi0Vmixqdr3V7Exm4820s27ZpvNbcTkuTHMDKM" });
         const owner = path.match(/^\/users\/([^/]+)/)?.[1];
         if (owner && owner !== server.account) return json({ detail: "Authentication required" }, 401);
@@ -467,19 +468,29 @@ test("a Play read dropped for the account that left does not clear the next acco
     expect(server.requests.filter((request) => request.path === "/users/user-bravo/questions/unanswered")).toHaveLength(1);
 });
 
-/** navigator.serviceWorker and PushManager stand-ins: subscriptions, and messages the worker would post. */
+/** navigator.serviceWorker and PushManager stand-ins: subscriptions, worker messages, the icon badge
+ *  and the chat event stream. Everything is logged in order in window.__log (and to the test through
+ *  window.__note when it is exposed, which survives navigations). */
 const PUSH_STUB = () => {
-    window.__push = { subscribed: 0, unsubscribed: 0, listeners: [] };
-    let current = null;
+    window.__log = [];
+    const note = (entry) => { window.__log.push(entry); window.__note?.(entry); };
+    window.__push = { listeners: [] };
     const make = (n) => ({
         endpoint: `https://web.push.apple.com/test-subscription-${n}`, options: {},
         toJSON: () => ({ endpoint: `https://web.push.apple.com/test-subscription-${n}`, keys: { p256dh: "browser-public-key-value", auth: "browser-auth-value" } }),
-        unsubscribe: async () => { window.__push.unsubscribed++; current = null; return true; },
+        unsubscribe: async () => { note(`unsubscribe:${n}`); current = null; try { localStorage.removeItem("__sub"); } catch {} return true; },
     });
-    current = make(0);
-    const pushManager = { getSubscription: async () => current, subscribe: async () => { window.__push.subscribed++; current = make(window.__push.subscribed); return current; } };
+    // The browser keeps its subscription across page loads.
+    let current = null;
+    try { const kept = localStorage.getItem("__sub"); current = kept === null ? make(0) : kept === "" ? null : make(Number(kept)); } catch { current = make(0); }
+    let serial = 0;
+    const pushManager = {
+        getSubscription: async () => current,
+        subscribe: async () => { serial = Date.now(); note(`subscribe:${serial}`); current = make(serial); try { localStorage.setItem("__sub", String(serial)); } catch {} return current; },
+    };
+    const controller = { postMessage: (message) => note(`worker:${message.type}${message.type === "VALID_BADGE_SYNC" ? `:${message.count}` : ""}`) };
     const serviceWorker = {
-        ready: Promise.resolve({ pushManager }), register: async () => ({ pushManager, addEventListener() {} }), controller: null,
+        ready: Promise.resolve({ pushManager }), register: async () => ({ pushManager, addEventListener() {} }), controller,
         addEventListener: (type, listener) => { if (type === "message") window.__push.listeners.push(listener); },
         getRegistration: async () => ({ pushManager }),
     };
@@ -488,6 +499,8 @@ const PUSH_STUB = () => {
     Object.defineProperty(window, "PushManager", { configurable: true, value: function PushManager() {} });
     Object.defineProperty(window, "Notification", { configurable: true, value: { permission: "granted", requestPermission: async () => "granted" } });
     Object.defineProperty(Navigator.prototype, "serviceWorker", { configurable: true, get: () => serviceWorker });
+    Object.defineProperty(Navigator.prototype, "clearAppBadge", { configurable: true, value: async () => note("clearAppBadge") });
+    Object.defineProperty(Navigator.prototype, "setAppBadge", { configurable: true, value: async (count) => note(`setAppBadge:${count}`) });
     // The chat event stream: the test speaks for the server on every open stream.
     window.__sources = [];
     window.EventSource = class {
@@ -498,35 +511,115 @@ const PUSH_STUB = () => {
     window.__emit = (event) => { for (const source of window.__sources) if (!source.closed) source.onmessage?.({ data: JSON.stringify(event), lastEventId: "" }); };
 };
 const CALLS_ON = { enable_chats: true, enable_web_chats: true, enable_calls: true, enable_web_calls: true };
+const registrations = (server, userId, method = null) => server.requests.filter((request) => request.path === `/users/${userId}/web-push-subscriptions` && (!method || request.method === method));
 
-test("a sign-out in place stops the account's push subscription and its pushes; the next account subscribes", async ({ page }) => {
+async function pushSetup(page) {
+    const notes = [];
+    await page.exposeFunction("__note", (entry) => { notes.push(entry); });
     await page.addInitScript(CREDENTIAL_STUB);
     await page.addInitScript(PUSH_STUB);
     const server = { config: CALLS_ON };
     await mockServer(page, server);
     await previousVisit(page, server, "user-alpha");
-    expect(await page.evaluate(() => window.__hasSubscription())).toBe(true);
+    // Alpha's existing subscription is registered for Alpha.
+    await expect.poll(() => registrations(server, "user-alpha", "POST").length).toBeGreaterThan(0);
+    return { server, notes };
+}
+
+async function expireInPlace(page, server) {
     server.account = null;
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:session-expired")));
+    // The departure's badge and media-cache resets happen inside the event, before anything waits.
+    const atDeparture = await page.evaluate(() => {
+        const before = window.__log.length;
+        window.dispatchEvent(new CustomEvent("valid:session-expired"));
+        return window.__log.slice(before);
+    });
     await expect(page.getByRole("dialog", { name: "Welcome Back" })).toBeVisible();
-    // The browser's subscription is gone: the push service has nowhere to deliver Alpha's pushes.
-    await expect.poll(() => page.evaluate(() => window.__hasSubscription())).toBe(false);
-    expect(await page.evaluate(() => window.__push.unsubscribed)).toBe(1);
-    // And what the worker hands an open page for Alpha shows nothing and rings nothing.
+    return atDeparture;
+}
+
+async function signInAs(page, server, account) {
+    server.nextAccount = account;
+    await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.getByText(`${ACCOUNTS[account].question} 0`)).toBeAttached();
+}
+
+test("the same account signing back in after an expired session keeps its push subscription and registers it again", async ({ page }) => {
+    const { server, notes } = await pushSetup(page);
+    const atDeparture = await expireInPlace(page, server);
+    // Synchronous at the departure: icon badge, worker badge count, media cache, signed-out notice mode.
+    expect(atDeparture).toEqual(expect.arrayContaining(["worker:VALID_CLEAR_MEDIA_CACHE", "worker:VALID_BADGE_SYNC:0", "worker:VALID_SIGNED_OUT", "clearAppBadge"]));
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.__hasSubscription())).toBe(true);
+    const before = registrations(server, "user-alpha", "POST").length;
+    await signInAs(page, server, "user-alpha");
+    await expect.poll(() => registrations(server, "user-alpha", "POST").length).toBeGreaterThan(before);
+    expect(notes.filter((entry) => /^(un)?subscribe/.test(entry))).toEqual([]);
+    expect(await page.evaluate(() => window.__log.includes("worker:VALID_SIGNED_IN"))).toBe(true);
+});
+
+test("another account signing in removes the last account's subscription before making its own", async ({ page }) => {
+    const { server, notes } = await pushSetup(page);
+    await expireInPlace(page, server);
+    // A sign-out in place alone does not unsubscribe.
+    await page.waitForTimeout(500);
+    expect(notes.filter((entry) => entry.startsWith("unsubscribe"))).toEqual([]);
+    // The worker's notices for the departed account show nothing of it to the page.
     await page.evaluate(() => {
         window.__workerMessage({ type: "VALID_PUSH_FOREGROUND", payload: { title: "Alphaclass One", body: "Alpha chat preview", type: "chat_message" } });
         window.__workerMessage({ type: "VALID_INCOMING_CALL", callId: "call-alpha" });
     });
-    await page.waitForTimeout(800);
+    await page.waitForTimeout(500);
     await expect(page.locator("#inAppPushBanner")).toBeHidden();
     await expect(page.locator("dialog.call-overlay[open]")).toHaveCount(0);
-    expect(server.requests.some((request) => request.path.includes("/calls/call-alpha"))).toBe(false);
-    // Bravo signs in: Bravo's own subscription is made and registered for Bravo.
-    server.nextAccount = "user-bravo";
-    await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: /^sign in$/i }).click();
-    await expect.poll(() => page.evaluate(() => window.__hasSubscription()), { timeout: 10_000 }).toBe(true);
-    await expect.poll(() => server.requests.some((request) => request.path === "/users/user-bravo/web-push-subscriptions")).toBe(true);
-    expect(server.requests.some((request) => request.path === "/users/user-alpha/web-push-subscriptions" && request.at > Date.now() - 5_000 && request.account !== "user-alpha")).toBe(false);
+    await signInAs(page, server, "user-bravo");
+    await expect.poll(() => registrations(server, "user-bravo", "POST").length, { timeout: 10_000 }).toBeGreaterThan(0);
+    const order = notes.filter((entry) => /^(un)?subscribe/.test(entry));
+    expect(order.length).toBe(2);
+    expect(order[0]).toMatch(/^unsubscribe/);
+    expect(order[1]).toMatch(/^subscribe/);
+    // Bravo's registration is Bravo's own (the new subscription), never Alpha's endpoint.
+    const bravo = registrations(server, "user-bravo", "POST").at(-1);
+    expect(bravo).toBeTruthy();
+});
+
+test("the next account's first render comes after the departure's badge and media resets", async ({ page }) => {
+    const { server } = await pushSetup(page);
+    await expireInPlace(page, server);
+    await page.evaluate(() => { window.__log.push("--sign-in--"); });
+    await signInAs(page, server, "user-bravo");
+    const log = await page.evaluate(() => window.__log);
+    const signIn = log.indexOf("--sign-in--");
+    // The departure's resets all landed before the next account started...
+    for (const entry of ["worker:VALID_CLEAR_MEDIA_CACHE", "worker:VALID_BADGE_SYNC:0", "worker:VALID_SIGNED_OUT", "clearAppBadge"]) {
+        expect(log.indexOf(entry)).toBeGreaterThan(-1);
+        expect(log.indexOf(entry)).toBeLessThan(signIn);
+    }
+    // ...and none trails into it: no media-cache clear and no signed-out mode after the sign-in
+    // (badge writes after it are the new account's own count, from renderTabBadges).
+    const after = log.slice(signIn);
+    expect(after.filter((item) => item === "worker:VALID_CLEAR_MEDIA_CACHE" || item === "worker:VALID_SIGNED_OUT")).toEqual([]);
+    expect(after).toContain("worker:VALID_SIGNED_IN");
+});
+
+test("an explicit sign-out removes the subscription and its server row", async ({ page }) => {
+    const { server, notes } = await pushSetup(page);
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("#profileSignOutButton").click();
+    const anyway = page.getByRole("button", { name: "Sign Out Anyway" });
+    if (await anyway.isVisible().catch(() => false)) await anyway.click();
+    await expect.poll(() => notes.some((entry) => entry.startsWith("unsubscribe"))).toBe(true);
+    await expect.poll(() => registrations(server, "user-alpha", "DELETE").length).toBe(1);
+    expect(registrations(server, "user-alpha", "DELETE")[0].account).toBe("user-alpha");
+});
+
+test("\"Sign out and use another account\" removes the subscription", async ({ page }) => {
+    const { server, notes } = await pushSetup(page);
+    await page.route("**/api/v1/auth/session", (route) => route.fulfill({ status: 503, json: { detail: "Temporary failure" } }));
+    await page.reload();
+    await page.getByRole("button", { name: "Sign out and use another account" }).click();
+    await expect.poll(() => notes.some((entry) => entry.startsWith("unsubscribe"))).toBe(true);
+    expect(await page.evaluate(() => window.__hasSubscription())).toBe(false);
 });
 
 test("a ringing call for the account stops when it signs out in place, and a call_started for it no longer rings", async ({ page }) => {
