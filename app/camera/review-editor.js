@@ -4,12 +4,24 @@
 // Filters, zoom, drawings and stickers are burned into the exported photo.
 // Captions travel as `media_text_overlay` like iOS, so the server can moderate
 // their text and every client draws them at the same place.
+import { activeMentionQuery, captionMentionMarkup, insertMention, mentionMatches, reconcileMentions, spokenCaption, validatedMentions } from "./caption-mentions.js";
+import { storyShareCandidates } from "../stories/share-people.js";
 import { setRuntimeStyles } from "../runtime-style.js";
 import { applyReviewFilter, cycleFilterIndex, loadReviewFilters, REVIEW_FILTERS } from "./review-filters.js";
 import { drawScaled } from "./photo-pipeline.js";
 
 export const MAX_CAPTIONS = 6;
 export const CAPTION_LIMIT = 160;
+// StoryTags.limit: a caption's mentions become the Story's tags, at most five.
+export const MENTION_LIMIT = 5;
+// CaptionMentionDirectory.suggestionLimit.
+const SUGGESTION_LIMIT = 12;
+
+/** StoryTags.merged: mentioned people first, then those picked, each once, at most five. */
+export function mergedStoryTags(mentioned = [], tagged = [], limit = MENTION_LIMIT) {
+    const seen = new Set();
+    return [...mentioned, ...tagged].map(String).filter((id) => !seen.has(id) && seen.add(id)).slice(0, Math.max(0, limit));
+}
 const CAPTION_MIN_Y = 0.12;
 const CAPTION_MAX_Y = 0.86;
 const CAPTION_DEFAULT_Y = 0.44;
@@ -78,14 +90,17 @@ export function drawStrokes(context, strokes, width, height) {
     context.restore();
 }
 
+const escapeMentionHTML = (value) => String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+
 export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic, showToast, isBusy = () => false, onChange = () => {} }) {
     const stage = document.createElement("div");
     stage.className = "review-stage";
     stage.dataset.reviewStage = "";
-    stage.innerHTML = `<canvas class="review-photo" role="img" aria-label="Photo preview" tabindex="0"></canvas><canvas class="review-drawing" aria-hidden="true"></canvas><div class="review-guides" aria-hidden="true"><i class="review-guide-v" hidden></i><i class="review-guide-h" hidden></i></div><div class="review-captions"></div><p class="review-filter-name" aria-hidden="true"></p><p class="visually-hidden review-filter-status" aria-live="polite"></p><span class="review-duration" hidden></span>`;
+    stage.innerHTML = `<canvas class="review-photo" role="img" aria-label="Photo preview" tabindex="0"></canvas><canvas class="review-drawing" aria-hidden="true"></canvas><div class="review-guides" aria-hidden="true"><i class="review-guide-v" hidden></i><i class="review-guide-h" hidden></i></div><div class="review-captions"></div><div class="review-mention-strip" role="listbox" aria-label="Mention someone" hidden></div><p class="review-filter-name" aria-hidden="true"></p><p class="visually-hidden review-filter-status" aria-live="polite"></p><span class="review-duration" hidden></span>`;
     const photoCanvas = stage.querySelector(".review-photo");
     const drawingCanvas = stage.querySelector(".review-drawing");
     const captionLayer = stage.querySelector(".review-captions");
+    const mentionStrip = stage.querySelector(".review-mention-strip");
     const drawButton = toolColumn.querySelector("[data-photo-draw]");
     const undoZoomButton = toolColumn.querySelector("[data-undo-zoom]");
     const feedback = (kind) => { try { haptic?.(kind); } catch (_) { /* optional */ } };
@@ -324,8 +339,8 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
                 bindCaption(node, caption.id);
                 captionLayer.append(node);
             }
-            node.textContent = caption.text;
-            node.setAttribute("aria-label", `Media text: ${caption.text}. Tap to edit or drag to move`);
+            node.innerHTML = captionMentionMarkup(caption.text, caption.mentions || [], escapeMentionHTML);
+            node.setAttribute("aria-label", `Media text: ${spokenCaption(caption.text, caption.mentions || [])}. Tap to edit or drag to move`);
             placeCaption(node, caption.y);
             keep.add(node);
         }
@@ -346,14 +361,30 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
                     if (!editing) return;
                     // Return commits and pasted line breaks never split a caption.
                     if (editor.value.includes("\n")) {
-                        editor.value = editor.value.replace(/\s*\n+\s*/g, " ").trim().slice(0, CAPTION_LIMIT);
-                        editing.text = editor.value;
+                        const collapsed = editor.value.replace(/\s*\n+\s*/g, " ").trim().slice(0, CAPTION_LIMIT);
+                        const edit = reconcileMentions(editing.text, collapsed, editing.mentions);
+                        editor.value = edit.text;
+                        editing.text = edit.text;
+                        editing.mentions = edit.mentions;
                         finishCaption();
                         return;
                     }
-                    editing.text = editor.value;
+                    // A backspace into a mention takes the whole token, so the text can change.
+                    const typed = editor.value;
+                    const edit = reconcileMentions(editing.text, typed, editing.mentions);
+                    if (edit.text !== typed) {
+                        const cursor = Math.min(editor.selectionEnd ?? edit.text.length, edit.text.length) - (typed.length - edit.text.length);
+                        editor.value = edit.text;
+                        const at = Math.max(0, Math.min(edit.text.length, cursor));
+                        editor.setSelectionRange(at, at);
+                    }
+                    editing.text = edit.text;
+                    editing.mentions = edit.mentions;
                     fitEditor(editor);
+                    renderMentionStrip(editor);
                 });
+                editor.addEventListener("keyup", () => renderMentionStrip(editor));
+                editor.addEventListener("click", () => renderMentionStrip(editor));
                 editor.addEventListener("blur", () => { if (editing) setTimeout(() => { if (editing && document.activeElement !== editor) finishCaption(); }, 0); });
                 captionLayer.append(editor);
             }
@@ -363,12 +394,85 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
         }
         for (const node of [...captionLayer.children]) if (!keep.has(node)) node.remove();
         if (editing && editor && focused !== editor) editor.focus({ preventScroll: true });
+        if (!editing) hideMentionStrip();
     }
     function fitEditor(editor) {
         setRuntimeStyles(editor, { height: "auto" });
         setRuntimeStyles(editor, { height: `${Math.min(editor.scrollHeight, 4 * 30 + 8)}px` });
         placeCaption(editor, editing?.y ?? CAPTION_DEFAULT_Y);
     }
+    // "@" mentions (MediaCaptionMentionStrip, CaptionMentionDirectory): classmates,
+    // minus you and anyone blocked, loaded once per camera at the first "@".
+    let mentionPeople = null, mentionLoad = null, mentionQuery = null;
+    function loadMentionPeople() {
+        if (mentionPeople || mentionLoad || !api?.user?.id) return;
+        const userId = api.user.id;
+        mentionLoad = storyShareCandidates({
+            classmates: api.getClassmates(userId, "", 500),
+            contacts: [], blocked: api.getBlockedUsers ? api.getBlockedUsers(userId) : [], savedYou: [],
+            userId, storyOwnerUserId: userId, includesContacts: false,
+        }).then((people) => { mentionPeople = people; }, () => null).finally(() => {
+            mentionLoad = null;
+            const editor = captionLayer.querySelector(".review-caption-editor");
+            if (editor) renderMentionStrip(editor);
+        });
+    }
+    function mentionedElsewhere() {
+        const ids = new Set();
+        for (const caption of captions) if (caption.id !== editing?.id) for (const mention of caption.mentions || []) ids.add(String(mention.user_id));
+        return ids;
+    }
+    function hideMentionStrip() {
+        mentionQuery = null;
+        mentionStrip.hidden = true;
+        mentionStrip.innerHTML = "";
+    }
+    function renderMentionStrip(editor) {
+        if (!editing || !editor) return hideMentionStrip();
+        const query = activeMentionQuery(editing.text, editor.selectionEnd, editing.mentions || []);
+        if (!query) return hideMentionStrip();
+        mentionQuery = query;
+        loadMentionPeople();
+        const mentioned = mentionedElsewhere();
+        for (const mention of editing.mentions || []) mentioned.add(String(mention.user_id));
+        let markup;
+        if (mentioned.size >= MENTION_LIMIT) {
+            markup = `<p>${escapeMentionHTML(`You can mention up to ${MENTION_LIMIT} people`)}</p>`;
+        } else {
+            const suggestions = (mentionPeople || []).filter((person) => !mentioned.has(person.id) && mentionMatches(query.text, person.displayName, person.username)).slice(0, SUGGESTION_LIMIT);
+            markup = suggestions.length
+                ? suggestions.map((person) => {
+                    const initial = escapeMentionHTML(person.displayName.slice(0, 1).toUpperCase());
+                    const avatar = person.avatarURL ? `<img src="${escapeMentionHTML(api?.assetURL ? api.assetURL(person.avatarURL) : person.avatarURL)}" alt="" width="30" height="30" decoding="async">` : `<span>${initial}</span>`;
+                    return `<button type="button" role="option" aria-selected="false" data-mention-person="${escapeMentionHTML(person.id)}" aria-label="${escapeMentionHTML(`Mention ${person.displayName}`)}"><i aria-hidden="true">${avatar}</i>${escapeMentionHTML(person.displayName)}</button>`;
+                }).join("")
+                : `<p>${escapeMentionHTML(mentionPeople ? `No classmates match “${query.text}”` : "Finding classmates…")}</p>`;
+        }
+        if (mentionStrip.innerHTML !== markup) mentionStrip.innerHTML = markup;
+        mentionStrip.hidden = false;
+        // Just above the caption being typed, so it is never under the keyboard.
+        const top = editor.offsetTop - 62;
+        setRuntimeStyles(mentionStrip, { top: `${Math.max(0, top)}px` });
+    }
+    mentionStrip.addEventListener("pointerdown", (event) => event.preventDefault()); // keep the field focused
+    mentionStrip.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-mention-person]");
+        const editor = captionLayer.querySelector(".review-caption-editor");
+        if (!button || !editing || !editor || !mentionQuery) return;
+        const person = (mentionPeople || []).find((candidate) => candidate.id === button.dataset.mentionPerson);
+        if (!person) return;
+        const inserted = insertMention({ userId: person.id, name: person.displayName, query: mentionQuery, text: editing.text, mentions: editing.mentions || [], characterLimit: CAPTION_LIMIT });
+        if (!inserted) return;
+        feedback("selection");
+        editing.text = inserted.text;
+        editing.mentions = inserted.mentions;
+        editor.value = inserted.text;
+        editor.focus({ preventScroll: true });
+        editor.setSelectionRange(inserted.cursor, inserted.cursor);
+        fitEditor(editor);
+        renderMentionStrip(editor);
+    });
+
     // Centred on its y without a transform, so hit testing matches what is drawn.
     function placeCaption(node, y) {
         setRuntimeStyles(node, { top: `calc(${y * 100}% - ${node.offsetHeight / 2}px)` });
@@ -424,7 +528,7 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
             return;
         }
         keyboardCaption = viaKeyboard;
-        editing = { id: null, text: "", y: clampY(y) };
+        editing = { id: null, text: "", mentions: [], y: clampY(y) };
         feedback("light");
         renderCaptions();
     }
@@ -432,24 +536,29 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
         const caption = captions.find((item) => item.id === id);
         if (!caption || isBusy()) return;
         commitCaption();
-        editing = { id, text: caption.text, y: caption.y };
+        editing = { id, text: caption.text, mentions: [...(caption.mentions || [])], y: caption.y };
         feedback("light");
         renderCaptions();
     }
     // Fold the editor back into the list; an emptied caption is deleted.
     function commitCaption() {
         if (!editing) return;
-        const text = editing.text.replace(/\s+/g, " ").trim().slice(0, CAPTION_LIMIT);
+        // Trimmed as it is stored, the mentions moved with it (CaptionMentionEditing.normalized).
+        const collapsed = reconcileMentions(editing.text, editing.text.replace(/\s+/g, " "), editing.mentions || []);
+        const leading = collapsed.text.length - collapsed.text.trimStart().length;
+        const text = collapsed.text.trim().slice(0, CAPTION_LIMIT);
+        const mentions = validatedMentions(collapsed.mentions.map((mention) => ({ ...mention, location: mention.location - leading })), text);
         const current = editing;
         editing = null;
+        hideMentionStrip();
         if (current.id !== null) {
             const index = captions.findIndex((item) => item.id === current.id);
             if (index >= 0) {
-                if (text) captions[index] = { ...captions[index], text, y: current.y };
+                if (text) captions[index] = { ...captions[index], text, mentions, y: current.y };
                 else captions.splice(index, 1);
             }
         } else if (text && captions.length < MAX_CAPTIONS) {
-            captions.push({ id: nextCaptionId++, text, y: current.y });
+            captions.push({ id: nextCaptionId++, text, mentions, y: current.y });
         }
         onChange();
     }
@@ -636,7 +745,12 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
         setDrawing,
         get filter() { return filters[filterIndex]; },
         get filters() { return filters; },
-        get captions() { return captions.map(({ text, y }) => ({ text, y })); },
+        get captions() { return captions.map(({ text, y, mentions }) => ({ text, y, mentions: [...(mentions || [])] })); },
+        /** Everyone @mentioned, in caption order, each once: they become the Story's tags first (StoryTags.merged). */
+        mentionedUserIds() {
+            if (editing) commitCaption();
+            return mergedStoryTags(captions.flatMap((caption) => (caption.mentions || []).map((mention) => mention.user_id)), []);
+        },
         get strokes() { return strokes.slice(); },
         get transform() { return { ...transform }; },
         hasPhotoEdits() { return mode === "photo" && (filterIndex !== 0 || strokes.length > 0 || !isIdentity(transform)); },
@@ -645,7 +759,11 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
         textOverlay() {
             if (editing) commitCaption();
             renderCaptions();
-            const items = captions.map(({ text, y }) => ({ text, x: 0.5, y: Math.round(y * 1000) / 1000 }));
+            // Mentions travel in the iPhone's shape (CaptionMention: UTF-16 spans); the server keeps only the text.
+            const items = captions.map(({ text, y, mentions }) => ({
+                text, x: 0.5, y: Math.round(y * 1000) / 1000,
+                ...(mentions?.length ? { mentions: mentions.map((mention) => ({ user_id: mention.user_id, utf16_location: mention.location, utf16_length: mention.length })) } : {}),
+            }));
             if (!items.length) return null;
             return items.length > 1 ? { ...items[0], overlays: items } : items[0];
         },

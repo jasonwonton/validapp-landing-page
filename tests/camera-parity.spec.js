@@ -704,3 +704,45 @@ test("uploads can be cancelled and their timeout grows with the file", async ({ 
     expect(result.timeouts[0]).toBe(60_000 + 524 * 1000);
     expect(result).toMatchObject({ cancelled: true, message: "The media upload was cancelled." });
 });
+
+// "@" mentions in a caption (MediaCaptionMentionStrip, CaptionMentionEditing).
+test.describe("caption mentions", () => {
+    test("typing @ offers classmates, a pick puts @Name in the caption, and the mention travels with it", async ({ page }) => {
+        await syntheticCamera(page);
+        const dialog = await openChatCamera(page);
+        await libraryPhoto(page, dialog);
+        await dialog.getByRole("button", { name: "Add or edit caption" }).click();
+        const field = dialog.getByRole("textbox", { name: "Caption" });
+        await field.pressSequentially("with @ma");
+        const strip = dialog.locator(".review-mention-strip");
+        await expect(strip).toBeVisible();
+        await strip.getByRole("option", { name: "Mention Maya Chen" }).click();
+        await expect(field).toHaveValue("with @Maya Chen ");
+        await expect(field).toBeFocused();
+        await expect(strip).toBeHidden();
+        await field.pressSequentially("tonight");
+        await field.press("Enter");
+        const caption = dialog.locator(".review-caption").first();
+        await expect(caption.locator(".caption-mention")).toHaveText("@Maya Chen");
+        await expect(caption).toHaveAttribute("aria-label", /^Media text: with mention, Maya Chen tonight/);
+        await dialog.locator(".chat-media-publish").click();
+        await expect.poll(() => page.evaluate(() => sentPayloads.length)).toBeGreaterThan(0);
+        const overlay = (await page.evaluate(() => sentPayloads.at(-1))).media_text_overlay;
+        expect(overlay).toMatchObject({ text: "with @Maya Chen tonight", mentions: [{ user_id: "classmate-1", utf16_location: 5, utf16_length: 10 }] });
+    });
+
+    test("a backspace into a mention takes the whole token; no match says so", async ({ page }) => {
+        await syntheticCamera(page);
+        const dialog = await openChatCamera(page);
+        await libraryPhoto(page, dialog);
+        await dialog.getByRole("button", { name: "Add or edit caption" }).click();
+        const field = dialog.getByRole("textbox", { name: "Caption" });
+        await field.pressSequentially("hi @ma");
+        await dialog.locator(".review-mention-strip").getByRole("option", { name: "Mention Maya Chen" }).click();
+        await field.press("Backspace"); // the space
+        await field.press("Backspace"); // into the mention: all of it goes
+        await expect(field).toHaveValue("hi ");
+        await field.pressSequentially("@zzz");
+        await expect(dialog.locator(".review-mention-strip")).toHaveText("No classmates match “zzz”");
+    });
+});
