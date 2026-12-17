@@ -197,6 +197,50 @@ test("a college added during sign-up gets graduation years", async ({ page }) =>
     await expect(dialog.getByRole("heading", { name: "Pick your school" })).toBeVisible();
 });
 
+// A sign-up kept for a reload (valid:signup-draft:v2) never holds a chosen
+// college major: that path starts over after a reload, as before.
+test("production: a college sign-up with a major is not kept for a reload", async ({ page }) => {
+    test.skip(test.info().project.name !== "desktop", "one browser is enough");
+    await page.addInitScript(() => {
+        class TestPublicKeyCredential {}
+        Object.defineProperty(window, "PublicKeyCredential", { configurable: true, value: TestPublicKeyCredential });
+        window.turnstile = { render(_selector, options) { setTimeout(() => options.callback("browser-token"), 0); return "widget-1"; }, getResponse: () => "", reset() {}, remove() {} };
+    });
+    await page.route("https://challenges.cloudflare.com/turnstile/v0/api.js?*", (route) => route.fulfill({ status: 200, contentType: "application/javascript", body: "" }));
+    await page.route("**/api/v1/**", async (route) => {
+        const path = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, "");
+        const json = (payload, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(payload) });
+        if (path === "/auth/session") return route.fulfill({ status: 401, headers: { "WWW-Authenticate": "Bearer", "Access-Control-Expose-Headers": "WWW-Authenticate" }, contentType: "application/json", body: '{"detail":"Authentication required"}' });
+        if (path === "/config") return json({ turnstile_site_key: "public-site-key" });
+        if (path === "/highschools/nearby") return json({ schools: [{ id: 501, name: "Ridgeview University", city: "Los Angeles", state: "CA", min_grade: 9, max_grade: 12 }] });
+        if (path === "/highschools/501/kind") return json({ school_id: 501, is_college: true });
+        if (path === "/majors") return json({ version: "v", areas: [{ key: "neuroscience", label: "Neuroscience", emoji: "🧠" }], majors: [{ key: "neuroscience", label: "Neuroscience", emoji: "🧠", area: "neuroscience" }] });
+        if (path === "/users/phone-check") return json({ exists: false, vote_count: 0 });
+        if (path === "/auth/phone/request/web") return json({ phone_number: "4155550123", channel: "sms", status: "pending", attempt_count: 1, check_count: 0, last_sent_at: new Date().toISOString(), attempts_remaining: 5 });
+        return json({ detail: "not mocked" }, 404);
+    });
+    await page.goto("/app/?signin=1");
+    await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: "Cancel" }).click();
+    const dialog = page.locator("#signupDialog");
+    await dialog.locator('[data-signup-age="19"]').click();
+    await dialog.getByRole("button", { name: "Get Started!" }).click();
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await dialog.getByLabel("ZIP code").fill("90210");
+    await dialog.getByRole("option", { name: /Ridgeview University/ }).click();
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await dialog.getByRole("radio", { name: `Class of ${firstClass + 2}` }).click();
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await dialog.getByRole("radio", { name: "Neuroscience" }).click();
+    await dialog.locator("#signupMajorContinue").click();
+    await dialog.getByLabel("Phone number").fill("4155550123");
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await expect(dialog.locator("#signupCodeHint")).toHaveText("Sent to (415) 555-0123");
+    expect(await page.evaluate(() => sessionStorage.getItem("valid:signup-draft:v2"))).toBeNull();
+    await page.reload();
+    await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog.getByRole("button", { name: "Get Started!" })).toBeVisible();
+});
+
 // The production request path (mocked network): the kind and majors calls,
 // the profile the web sends, and a grade refusal back on the grade step.
 test("production: a 55+ college sign-up sends the year and major, and a refused year returns to the list", async ({ page }) => {

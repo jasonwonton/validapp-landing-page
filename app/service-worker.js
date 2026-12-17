@@ -389,6 +389,11 @@ async function presentPush(payload) {
     const url = new URL(safeNotificationURL(payload.url));
     // Story screenshot notices open that Story's viewers list.
     if (type === "story_capture" && url.searchParams.has("story")) url.searchParams.set("viewers", "1");
+    // Pokes open the Pokes list (six7 docs/pokes.md); the server's link is the Feed's.
+    if (type === "poke" || type === "poke_back") {
+        url.searchParams.delete("tab");
+        url.searchParams.set("notification", "pokes");
+    }
     const data = { url: url.href, type };
     const title = payload.title || "Valid";
     const tag = typeof payload.tag === "string" && payload.tag.trim() ? payload.tag.trim() : undefined;

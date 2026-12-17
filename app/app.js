@@ -2,7 +2,7 @@ import { ValidAPI } from "./api.js";
 import { deviceInstallationId } from "./installation-id.js";
 import { uiIcon } from "./ui-icons.js";
 import { feedVoterLine, senderGradeIsSafe, senderStatement, tbhSenderLine } from "./feed-sender.js";
-import { createAdditionalPasskey, createSignupPasskey, passkeysSupported, signInWithPasskey } from "./passkeys.js";
+import { PASSKEY_SETUP_NOT_COMPLETED_MESSAGE, createAdditionalPasskey, createSignupPasskey, passkeysSupported, signInWithPasskey } from "./passkeys.js";
 import { authBrowserURL, checkPasskeyEnvironment, completeSignupSafely, enablePreviewSignup, reportAuthFailure, needsPhoneReverification } from './auth-reliability.js';
 import { startPerformanceMonitoring } from "./performance.js";
 import { createRealtimeList } from "./realtime-list.js";
@@ -639,6 +639,7 @@ function writeAppCache(name, data) {
 function clearCachedAppState(userId = api.user?.id) {
     // Sign out and Use another account reload instead of running showSignedOut: forget polls-off here too.
     forgetPollParticipation();
+    clearSignupDraft();
     if (!userId) return;
     for (const name of ["profile", "feed-personal", "classmates", "contact-classmates"]) {
         try { localStorage.removeItem(`valid:pwa:v1:${userId}:${name}`); }
@@ -1060,6 +1061,7 @@ function showSignedOut(message = "") {
     state.playLockTimer = state.playLockTick = null;
     stopStripeCheckoutPolling();
     document.querySelector(".app-banner")?.remove();
+    resetSignupForm();
     showAuthView();
     $("#appView").classList.add("hidden");
     $("#bottomNav").classList.add("hidden");
@@ -1071,6 +1073,12 @@ function showSignedOut(message = "") {
     void friendsPromise?.then((people) => people.reset()).catch(() => null);
     void playFriendsPromise?.then((friends) => friends.reset()).catch(() => null);
     void activityInboxPromise?.then((inbox) => inbox.reset()).catch(() => null);
+    void pokesPromise?.then((module) => module.reset()).catch(() => null);
+    // Someone's profile closes too, and its card empties.
+    state.classmateProfileGeneration += 1;
+    state.selectedClassmateProfile = null;
+    if (!$("#classmateProfileDialog").classList.contains("hidden")) closeDetailScreen($("#classmateProfileDialog"), { fromHistory: true });
+    $("#classmateProfileCard").innerHTML = "";
     void asksPromise?.then((module) => module.reset()).catch(() => null);
     state.anonymousInbox = null; state.anonymousInboxGeneration += 1;
     state.feedLoadedAt = 0;
@@ -1305,6 +1313,9 @@ async function handleNotificationRoute() {
     } else if (notification === "comment_moderation_notice") {
         switchPanel("feed");
         await showCommentModerationNotice();
+    } else if (notification === "pokes") {
+        // A poke push (the service worker's link): the Pokes list, over where the app is.
+        if (pokesMayShow()) await pokes().then((module) => module.open()).catch(() => null);
     } else if (isFeedVoteLocked()) {
         // A locked Feed still opens: its gate is what the push leads to.
         switchPanel("feed");
@@ -1409,7 +1420,9 @@ async function routeToAppURL(href) {
     if (target.origin !== location.origin || !target.pathname.startsWith("/app/")) return;
     target.searchParams.delete("signin");
     const requested = target.searchParams.get("tab");
-    const panel = ["feed", "play", "chats", "profile"].includes(requested) ? requested : "feed";
+    // The Pokes list opens over the tab the person is on, and Back returns to it.
+    const stay = target.searchParams.get("notification") === "pokes" && state.activePanel;
+    const panel = ["feed", "play", "chats", "profile"].includes(requested) ? requested : stay || "feed";
     const url = `${target.pathname}${target.search}`;
     if (!api?.hasSession() || !document.body.classList.contains("authenticated")) {
         // Signed-out or still starting: sign-in picks the route up from the URL.
@@ -1872,11 +1885,42 @@ function activityInbox() {
         routeTo: (url) => routeToAppURL(url),
         openChat: openChatFromElsewhere,
         openInboxFilter: openFeedInboxFilter,
+        openPokes: () => void pokes().then((module) => module.open()).catch(() => null),
     })).catch((error) => {
         activityInboxPromise = null;
         throw error;
     });
     return activityInboxPromise;
+}
+
+// Pokes (pokes/, six7 docs/pokes.md): Poke on a profile and the Pokes list
+// (the bell's poke rows and a poke push). Loaded on demand with /config
+// pokes_enabled (the demo's /config has no flag).
+let pokesPromise = null;
+const pokesMayShow = () => Boolean(api?.user?.id) && (state.config?.pokes_enabled === true || (demoMode && state.config?.pokes_enabled !== false));
+function pokes() {
+    pokesPromise ||= import("./pokes/index.js").then(({ createPokes }) => createPokes({
+        getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getConfig: () => state.config,
+        openScreen: (screen) => openDetailScreen(screen),
+        closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
+        // Over the list: the profile screen draws last while it is open, then goes back to its place.
+        openProfile: (person) => {
+            const dialog = $("#classmateProfileDialog");
+            const [parent, next] = [dialog.parentNode, dialog.nextSibling];
+            document.body.append(dialog);
+            const back = new MutationObserver(() => {
+                if (!dialog.classList.contains("hidden")) return;
+                back.disconnect();
+                parent.insertBefore(dialog, next?.parentNode === parent ? next : null);
+            });
+            back.observe(dialog, { attributes: true, attributeFilter: ["class"] });
+            void openClassmateProfile(person.user_id, person);
+        },
+    })).catch((error) => {
+        pokesPromise = null;
+        throw error;
+    });
+    return pokesPromise;
 }
 
 /** The Feed's Inbox on a filter (polls, tbhs, ask_me); a locked Feed shows its gate. */
@@ -3058,6 +3102,7 @@ function renderClassmateProfile() {
         ${(schoolLine || profile.grade) ? `<div class="profile-school-meta">${schoolLine ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolLine)}</span></span>` : ""}${profile.grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(formatGrade(profile.grade))}</span></span>` : ""}</div>` : ""}
         <div class="friend-profile-slot" data-friend-profile-slot hidden></div>
         ${state.selectedClassmateAskTarget?.public_token ? `<a class="primary-button classmate-ask-button" href="../a/${encodeURIComponent(state.selectedClassmateAskTarget.public_token)}">${appSymbolMarkup("ask", "ask-me-symbol")}<span>Ask anonymously</span></a>` : ""}
+        <div class="poke-profile-slot" data-poke-profile-slot hidden></div>
         <div class="profile-stats-grid ${tbhRequestsEnabled() ? "" : "single"}">
             <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart")}</span>${Number(profile.vote_count || 0).toLocaleString()}</strong><span>Votes Received</span></div>
             ${tbhRequestsEnabled() ? `<div class="profile-stat-card"><strong>${appSymbolMarkup("tbh", "profile-stat-symbol tbh-stat-symbol")}${Number(profile.tbh_unique_requester_count || 0).toLocaleString()}</strong><span>TBH Requests</span></div>` : ""}
@@ -3074,6 +3119,7 @@ function renderClassmateProfile() {
         renderProfilePolls($("#classmateAllTimePolls"), state.selectedClassmateTopQuestionsAllTime, "No polls yet");
     }
     if (friendsMayShow()) void friends().then((people) => people.renderProfileAction($("#classmateProfileDialog"), profile)).catch(() => null);
+    if (pokesMayShow()) void pokes().then((module) => module.renderProfile($("#classmateProfileDialog"), profile)).catch(() => null);
 }
 
 // UserProfileModel.loadBudgetSeconds: another person's profile answers a
@@ -3367,6 +3413,9 @@ function closeSignedOutRoot() {
     for (const id of ["#signInDialog", "#addSchoolDialog", "#signupDialog"]) {
         if ($(id).open) $(id).close();
     }
+    // Signed in: an unfinished sign-up in this tab (saved draft included) is
+    // not left for whoever uses it next.
+    resetSignupForm();
     clearInterval(state.signInResendTimer);
     clearInterval(state.signupResendTimer);
 }
@@ -3397,6 +3446,7 @@ async function useAnotherAccount() {
         button.disabled = false;
     }
     forgetPollParticipation();
+    resetSignupForm();
     sessionRestorePending = false;
     showSignedOutRoot();
 }
@@ -3760,6 +3810,8 @@ function showAuthBrowserHelp(error, signup) {
 // Opens the age screen, the signed-out root. The passkey environment is checked
 // when "Get Started!" is tapped, so the root always shows.
 function openSignupDialog() {
+    // Read before anything below resets the steps (and with them the draft).
+    const draft = takeSignupDraft();
     state.signupCompletionUncertain = false;
     state.signupAccountCreated = false;
     state.signupPickedContacts = [];
@@ -3767,6 +3819,11 @@ function openSignupDialog() {
     state.signupContactPickerFailed = false;
     state.signupVoteCount = 0;
     state.signupUsernameChecked = null;
+    state.signupCodeSentTo = null;
+    state.signupResendAvailableAt = null;
+    state.signupResumeStep = null;
+    state.signupVerifiedUntil = 0;
+    state.signupHeldCredential = null;
     readInviteToken();
     void loadSignedOutConfig().then(renderSignupConfigOptions);
     $('#signupForm').querySelectorAll('button[type="submit"]').forEach(button => { button.disabled = false; });
@@ -3793,6 +3850,7 @@ function openSignupDialog() {
     $("#signupDialog").showModal();
     // The dialog focuses its first link (Terms); iOS shows no focus here.
     if ($("#signupDialog").contains(document.activeElement) && document.activeElement.matches("a")) document.activeElement.blur();
+    if (draft) resumeSignupDraft(draft);
     requestAnimationFrame(() => selectSignupAge($("#signupAge").value));
 }
 
@@ -3836,10 +3894,20 @@ async function turnstileSiteKey() {
 async function waitForTurnstileAPI() {
     const startedAt = Date.now();
     while (!window.turnstile) {
-        if (Date.now() - startedAt > 10_000) throw new Error("Security check could not load. Please try again.");
+        if (Date.now() - startedAt > 10_000) throw turnstileError("turnstile_unavailable", "Security check could not load. Please try again.");
         await new Promise((resolve) => setTimeout(resolve, 50));
     }
     return window.turnstile;
+}
+
+// A security-check failure never reaches api.request, so it was never
+// reported: the code lets the sign-up steps send it to auth diagnostics.
+function turnstileError(code, message) {
+    return Object.assign(new Error(message), { code, stage: "turnstile" });
+}
+
+function reportTurnstileFailure(error) {
+    if (error?.stage === "turnstile" && error.code !== "turnstile_reset") reportAuthFailure(error);
 }
 
 function settleTurnstileWaiter(kind, value) {
@@ -3851,7 +3919,7 @@ function settleTurnstileWaiter(kind, value) {
 
 function resetSignupTurnstile({ remove = false } = {}) {
     state.turnstileToken = null;
-    settleTurnstileWaiter("reject", new Error("Security check was reset."));
+    settleTurnstileWaiter("reject", turnstileError("turnstile_reset", "Security check was reset."));
     if (state.turnstileWidgetId === null || !window.turnstile) return;
     if (remove) {
         window.turnstile.remove(state.turnstileWidgetId);
@@ -3876,7 +3944,7 @@ async function getSignupTurnstileToken(container = "#signupTurnstile") {
             if (state.turnstileReject !== rejectWaiter) return;
             state.turnstileResolve = null;
             state.turnstileReject = null;
-            reject(new Error("Security check took too long. Please try again."));
+            reject(turnstileError("turnstile_timeout", "Security check took too long. Please try again."));
         }, 30_000);
         state.turnstileResolve = (token) => {
             clearTimeout(timer);
@@ -3904,7 +3972,7 @@ async function getSignupTurnstileToken(container = "#signupTurnstile") {
             },
             "error-callback": () => {
                 state.turnstileToken = null;
-                settleTurnstileWaiter("reject", new Error("Security check failed to load. Please try again."));
+                settleTurnstileWaiter("reject", turnstileError("turnstile_error", "Security check failed to load. Please try again."));
             },
         });
     } else {
@@ -4255,6 +4323,7 @@ function setSignupStep(index) {
     if (state.signupStep === SIGNUP_STEP.grade) renderSignupGradeOptions();
     if (state.signupStep === SIGNUP_STEP.firstName) renderSignupVoteBanner();
     if (state.signupStep === SIGNUP_STEP.welcome) void preloadNotificationSoftPrompt();
+    saveSignupDraft();
 }
 
 function signupStepBack() {
@@ -4278,6 +4347,9 @@ function renderSignupVoteBanner() {
 }
 
 function renderSignupCodeSession(verification, phoneNumber) {
+    state.signupCodeSentTo = phoneNumber;
+    state.signupResendAvailableAt = verification?.resend_available_at || null;
+    saveSignupDraft();
     $("#signupCodeHint").textContent = `Sent to ${formatSignupPhone(phoneNumber)}`;
     const attempts = Number(verification?.attempts_remaining);
     $("#signupCodeAttempts").classList.toggle("hidden", !Number.isFinite(attempts));
@@ -4438,6 +4510,7 @@ async function advanceSignup(button) {
                 openSignInSheet({ message: ACCOUNT_EXISTS_MESSAGE });
                 return;
             }
+            reportTurnstileFailure(error);
             setSignupStep(SIGNUP_STEP.phone);
             $("#signupStatus").textContent = userMessage(error, "Could not check that phone number.");
             return;
@@ -4462,8 +4535,13 @@ async function advanceSignup(button) {
             }
             state.signupPhoneVerified = true;
             state.signupVerifiedPhone = phoneNumber;
+            state.signupVerifiedUntil = signupApprovedUntil(verification);
             clearInterval(state.signupResendTimer);
-            setSignupStep(SIGNUP_STEP.firstName);
+            // A new code after the approval ran out: back to where the person
+            // was (the passkey, or the photo after a reload); the rest is here.
+            const resumeStep = state.signupResumeStep;
+            state.signupResumeStep = null;
+            setSignupStep(resumeStep > SIGNUP_STEP.code ? resumeStep : SIGNUP_STEP.firstName);
         } catch (error) {
             $("#signupStatus").textContent = userMessage(error, "Could not verify that code.");
         } finally { setButtonLoading(button, false); }
@@ -4515,12 +4593,149 @@ async function resendSignupPhoneCode(button) {
             openSignInSheet({ message: ACCOUNT_EXISTS_MESSAGE });
             return;
         }
+        reportTurnstileFailure(error);
         $("#signupStatus").textContent = userMessage(error, "Could not send another code.");
     } finally {
         setButtonLoading(button, false);
         if (verification) renderSignupCodeSession(verification, phoneNumber);
         else startResendCountdown(button, null, "signupResendTimer");
     }
+}
+
+// Sign-up comes back after a reload. Android often discards a background tab
+// while the person reads the text, and Back leaves the page; both used to
+// start again at the age screen. Kept in this tab's sessionStorage (Chrome can
+// bring it back with a reopened tab) from the phone step on: the step's name,
+// the typed fields, the school's id and name, and until when the number stays
+// approved. Never the code, the photo, contacts or a passkey. Under 13 (a
+// parent's approval) and a chosen college major start over, as before. Every
+// sign-in and sign-out clears it, so the next person in this tab starts empty.
+const SIGNUP_DRAFT_KEY = "valid:signup-draft:v2";
+const SIGNUP_DRAFT_MAX_AGE_MS = 30 * 60 * 1000;
+const SIGNUP_DRAFT_FIELDS = ["signupAge", "signupGrade", "signupPhone", "signupFirstName", "signupLastName", "signupUsername", "signupGender"];
+// The server keeps a passkey challenge 5 minutes from when it was issued.
+const SIGNUP_HELD_CREDENTIAL_MS = 3 * 60 * 1000;
+// How long an approved number stays approved when the server's answer does
+// not say: the shortest production has used (120 s, until 2026-12-16).
+const SIGNUP_APPROVAL_FALLBACK_MS = 120 * 1000;
+
+function signupStepName(index) {
+    return Object.keys(SIGNUP_STEP).find((name) => SIGNUP_STEP[name] === index) || null;
+}
+
+function signupDraftVersion() {
+    return document.querySelector('meta[name="valid-app-version"]')?.content || "";
+}
+
+// Until when (this device's clock) the number stays approved: the server's
+// own lifetime (expires_at − last_check_at, one clock), never past its
+// expires_at as this clock reads it.
+function signupApprovedUntil(verification) {
+    const expires = Date.parse(verification?.expires_at || "");
+    const lifetime = expires - Date.parse(verification?.last_check_at || "");
+    const left = expires - Date.now();
+    const known = [lifetime, left].filter((ms) => Number.isFinite(ms) && ms > 0);
+    return Date.now() + (known.length ? Math.min(...known) : SIGNUP_APPROVAL_FALLBACK_MS);
+}
+
+function clearSignupDraft() {
+    try { sessionStorage.removeItem(SIGNUP_DRAFT_KEY); } catch (_) { /* Nothing stored. */ }
+}
+
+function saveSignupDraft() {
+    if (demoMode) return;
+    const step = state.signupStep;
+    const phone = signupPhoneDigits($("#signupPhone").value);
+    if (step < SIGNUP_STEP.phone || step > SIGNUP_STEP.passkey || state.signupAccountCreated
+        || !state.signupSelectedSchool?.id || !(Number($("#signupAge").value) >= 13)
+        || Object.keys(signupParity?.profileExtras() || {}).length) {
+        clearSignupDraft();
+        return;
+    }
+    const verified = state.signupPhoneVerified && state.signupVerifiedPhone === phone;
+    const draft = {
+        version: signupDraftVersion(),
+        savedAt: Date.now(),
+        // The code step only once its text was really sent.
+        step: signupStepName(step === SIGNUP_STEP.code && state.signupCodeSentTo !== phone ? SIGNUP_STEP.phone : step),
+        fields: Object.fromEntries(SIGNUP_DRAFT_FIELDS.map((id) => [id, $(`#${id}`).value])),
+        school: { id: state.signupSelectedSchool.id, name: String(state.signupSelectedSchool.name || "") },
+        verifiedPhone: verified ? phone : null,
+        verifiedUntil: verified ? state.signupVerifiedUntil || 0 : 0,
+        resendAvailableAt: state.signupResendAvailableAt || null,
+        resumeStep: signupStepName(state.signupResumeStep),
+    };
+    try { sessionStorage.setItem(SIGNUP_DRAFT_KEY, JSON.stringify(draft)); } catch (_) { /* This page keeps it in memory. */ }
+}
+
+function takeSignupDraft() {
+    if (demoMode) return null;
+    let draft = null;
+    try { draft = JSON.parse(sessionStorage.getItem(SIGNUP_DRAFT_KEY) || "null"); } catch (_) { /* Start over. */ }
+    const age = Date.now() - Number(draft?.savedAt);
+    const step = SIGNUP_STEP[draft?.step];
+    const usable = draft && typeof draft === "object"
+        && draft.version === signupDraftVersion()
+        && age >= 0 && age < SIGNUP_DRAFT_MAX_AGE_MS
+        && step >= SIGNUP_STEP.phone && step <= SIGNUP_STEP.passkey
+        && draft.school?.id && draft.fields && typeof draft.fields === "object"
+        && Number(draft.fields.signupAge) >= 13;
+    if (!usable) {
+        clearSignupDraft();
+        return null;
+    }
+    return draft;
+}
+
+function resumeSignupDraft(draft) {
+    for (const id of SIGNUP_DRAFT_FIELDS) {
+        if (typeof draft.fields[id] === "string") $(`#${id}`).value = draft.fields[id];
+    }
+    selectSignupAge($("#signupAge").value, { scroll: false });
+    selectSignupGrade($("#signupGrade").value);
+    selectSignupGender($("#signupGender").value);
+    state.signupSelectedSchool = { id: draft.school.id, name: String(draft.school.name || "") };
+    // The age's date of birth and the school-kind check live there (normally
+    // loaded when the school is picked); the kind is looked up again.
+    void loadSignupParity().then((module) => module.checkSchoolKind()).catch(() => null);
+    const phone = signupPhoneDigits($("#signupPhone").value);
+    if (draft.verifiedPhone && draft.verifiedPhone === phone && Date.now() < Number(draft.verifiedUntil)) {
+        state.signupPhoneVerified = true;
+        state.signupVerifiedPhone = phone;
+        state.signupVerifiedUntil = Number(draft.verifiedUntil);
+    }
+    // The photo is never kept: a passkey step comes back at the photo step,
+    // so the person picks it again or skips it knowingly.
+    const reached = (index) => (index === SIGNUP_STEP.passkey ? SIGNUP_STEP.photo : index);
+    let step = reached(SIGNUP_STEP[draft.step]);
+    let resumeStep = SIGNUP_STEP[draft.resumeStep] > SIGNUP_STEP.code ? reached(SIGNUP_STEP[draft.resumeStep]) : null;
+    let approvalRanOut = false;
+    if (step > SIGNUP_STEP.code && !state.signupPhoneVerified) {
+        // The approval ran out while away: a new code, then back here.
+        resumeStep ??= step;
+        step = SIGNUP_STEP.phone;
+        approvalRanOut = true;
+    }
+    state.signupResumeStep = resumeStep;
+    if (step === SIGNUP_STEP.code) {
+        state.signupCodeSentTo = phone;
+        state.signupResendAvailableAt = draft.resendAvailableAt || null;
+    }
+    setSignupStep(step);
+    if (approvalRanOut || (step === SIGNUP_STEP.phone && resumeStep)) {
+        $("#signupStatus").textContent = "Your phone verification expired. Request a new code to finish signup. Your other details are still here.";
+    }
+    if (step === SIGNUP_STEP.code) {
+        $("#signupCodeHint").textContent = `Sent to ${formatSignupPhone(phone)}`;
+        startResendCountdown($("[data-signup-resend-code]"), state.signupResendAvailableAt, "signupResendTimer");
+    }
+}
+
+function takeHeldSignupCredential(username) {
+    const held = state.signupHeldCredential;
+    state.signupHeldCredential = null;
+    if (!held || held.username !== username || !(Date.now() - held.madeAt <= SIGNUP_HELD_CREDENTIAL_MS)) return null;
+    return held;
 }
 
 function changeSignupPhone() {
@@ -4544,6 +4759,8 @@ async function createAccount(event) {
     if (state.signupCompletionUncertain || state.signupAccountCreated) return;
     const form = event.currentTarget;
     const button = $("#signupCreatePasskey");
+    // Resumed after a reload: the module the draft started loading.
+    if (!signupParity) await loadSignupParity().catch(() => null);
     const dateOfBirth = dateOfBirthFromAge($("#signupAge").value);
     if (!dateOfBirth) {
         $("#signupStatus").textContent = "Choose your age and complete parent approval if required.";
@@ -4569,6 +4786,8 @@ async function createAccount(event) {
         return;
     }
     const profilePicture = state.signupPhotoFile;
+    let credential = null;
+    let credentialMadeAt = 0;
     const submitButtons = [...form.querySelectorAll("button[type=submit]")];
     submitButtons.forEach((candidate) => { candidate.disabled = true; });
     setButtonLoading(button, true, "Creating passkey...");
@@ -4590,12 +4809,11 @@ async function createAccount(event) {
         if (demoMode) {
             login = await api.demoSignup({ profile, school_name: school.name });
         } else {
-            const credential = await createSignupPasskey(api, username);
             const smsOptIn = state.config?.enable_sms_opt_in_prompt === true
                 ? { smsOptedIn: $("#signupSmsOptInBox").checked, smsOptInRespondedAt: new Date().toISOString() }
                 : {};
-            login = await completeSignupSafely(api, {
-                ...credential,
+            const complete = (made) => completeSignupSafely(api, {
+                ...made,
                 phoneNumber: signupPhone,
                 deviceInstallationId: deviceInstallationId(),
                 idempotencyKey: crypto.randomUUID(),
@@ -4603,9 +4821,23 @@ async function createAccount(event) {
                 ...(state.inviteToken ? { inviteToken: state.inviteToken } : {}),
                 ...smsOptIn,
             });
+            // The passkey saved before the approval ran out is sent again: no
+            // second passkey prompt, and no unused passkey left on the phone.
+            const held = takeHeldSignupCredential(username);
+            credential = held?.credential || await createSignupPasskey(api, username);
+            credentialMadeAt = held?.madeAt || Date.now();
+            try {
+                login = await complete(credential);
+            } catch (error) {
+                if (!held || error.code !== "passkey_challenge_invalid") throw error;
+                // Its challenge ran out (5 minutes): the next tap makes a new passkey.
+                $("#signupStatus").textContent = PASSKEY_SETUP_NOT_COMPLETED_MESSAGE;
+                return;
+            }
         }
         api.saveSession(login);
         state.signupAccountCreated = true;
+        clearSignupDraft();
         state.inviteToken = null;
         try { sessionStorage.removeItem(INVITE_TOKEN_KEY); } catch (_) { /* Nothing stored. */ }
         state.signupPhotoUpload = profilePicture
@@ -4624,6 +4856,8 @@ async function createAccount(event) {
         if (needsPhoneReverification(error)) {
             state.signupPhoneVerified = false;
             state.signupVerifiedPhone = null;
+            state.signupResumeStep = SIGNUP_STEP.passkey;
+            if (credential) state.signupHeldCredential = { credential, username, madeAt: credentialMadeAt };
             $("#signupPhoneCode").value = "";
             setSignupStep(SIGNUP_STEP.phone);
             $("#signupStatus").textContent = "Your phone verification expired. Request a new code to finish signup. Your other details are still here.";
@@ -4674,6 +4908,12 @@ async function finishSignupOnboarding(button) {
 }
 
 function resetSignupForm() {
+    clearSignupDraft();
+    state.signupHeldCredential = null;
+    state.signupResumeStep = null;
+    state.signupVerifiedUntil = 0;
+    state.signupCodeSentTo = null;
+    state.signupResendAvailableAt = null;
     $("#signupForm").reset();
     selectSignupAge(0, { scroll: false });
     signupParity?.reset();
