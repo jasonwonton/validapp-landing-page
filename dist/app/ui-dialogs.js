@@ -88,8 +88,8 @@ function presentSheet({ title, message, className = "", body = [], footer = [], 
  * @returns {Promise<boolean>} true only when the confirm button is chosen;
  *   Escape, Cancel, and a backdrop tap resolve false.
  */
-export function confirmSheet({ title, message = "", confirmLabel = "OK", cancelLabel = "Cancel", destructive = false } = {}) {
-    return presentSheet({ title, message, confirmLabel, cancelLabel, destructive, result: () => true, cancelled: false });
+export function confirmSheet({ title, message = "", confirmLabel = "OK", cancelLabel = "Cancel", destructive = false, className = "" } = {}) {
+    return presentSheet({ title, message, className, confirmLabel, cancelLabel, destructive, result: () => true, cancelled: false });
 }
 
 /**

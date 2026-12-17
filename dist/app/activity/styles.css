@@ -1,0 +1,156 @@
+.chat-page-header .activity-bell {
+    order: 2;
+    flex: 0 0 44px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+}
+
+/* The tab's 30px icon frame sits inside a 44px button. Let wider counts
+   grow inward from the button edge so they always clear the screen margin. */
+.activity-bell-badge {
+    left: auto;
+    right: -7px;
+    pointer-events: none;
+}
+
+.activity-screen-header { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+.activity-screen-header h1 {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 400;
+    line-height: 1.2;
+    text-align: center;
+}
+
+.activity-content {
+    --row-leading: 16px;
+    --row-trailing: 12px;
+    --row-gap: 12px;
+    padding: 0 0 calc(24px + var(--safe-bottom));
+}
+
+.activity-section-title {
+    margin: 0;
+    padding: 18px var(--row-trailing) 2px var(--row-leading);
+    color: var(--ink);
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 1.2;
+}
+
+.activity-rows { margin: 0; padding: 0; list-style: none; }
+
+.activity-row {
+    --face-column: 52px;
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--row-gap);
+    width: 100%;
+    padding: 13px var(--row-trailing) 13px var(--row-leading);
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    text-align: start;
+    cursor: pointer;
+}
+
+.activity-row.is-unread { background: color-mix(in srgb, var(--peach) 9%, transparent); }
+.activity-row:active { background: var(--tab-selection); }
+.activity-row:focus-visible { outline-offset: -3px; }
+
+/* The separator follows this row's text inset even when the next row
+   switches between a single friend and the wider Activity faces column. */
+.activity-rows li:not(:last-child) > .activity-row::after {
+    content: "";
+    position: absolute;
+    inset: auto var(--row-trailing) 0 calc(var(--row-leading) + var(--face-column) + var(--row-gap));
+    height: 1px;
+    background: color-mix(in srgb, var(--ink) 16%, transparent);
+}
+@media (min-resolution: 2dppx) {
+    .activity-rows li:not(:last-child) > .activity-row::after { height: .5px; }
+}
+
+.activity-faces {
+    position: relative;
+    flex: 0 0 var(--face-column);
+    height: var(--face-column);
+    display: grid;
+    place-items: center;
+}
+
+.activity-face, .activity-symbol {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--mint);
+    color: var(--dark-teal);
+    font-size: 20px;
+}
+.activity-face img { width: 100%; height: 100%; object-fit: cover; }
+.activity-symbol { font-size: 22px; }
+.activity-symbol.is-pink { background: var(--soft-pink); }
+
+.activity-faces-two .activity-face {
+    position: absolute;
+    width: 32px;
+    height: 32px;
+    font-size: 15px;
+}
+.activity-faces-two .activity-face:first-child { top: 0; left: 0; }
+.activity-faces-two .activity-face:last-child {
+    top: 18px;
+    left: 18px;
+    box-shadow: 0 0 0 2px var(--aqua);
+}
+
+.activity-action-badge {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--aqua);
+}
+.activity-action-badge .ui-icon { width: 11px; height: 11px; }
+.activity-action-badge.tone-pink { background: var(--heart-pink); color: var(--white); }
+.activity-action-badge.tone-teal { background: var(--dark-teal); color: var(--white); }
+.activity-action-badge.tone-accent { background: var(--peach); color: var(--on-peach); }
+
+.activity-text {
+    flex: 1 1 0;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+    font-size: 15px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+.activity-joiner, .activity-what, .activity-profile-line, .activity-friend-detail { color: var(--muted); }
+.activity-time, .activity-friend-time { color: color-mix(in srgb, var(--muted) 86%, transparent); }
+.activity-time { white-space: nowrap; }
+.activity-profile-line, .activity-friend-time { font-size: 12px; }
+.activity-profile-line, .activity-friend-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-unread-dot {
+    flex: 0 0 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--peach);
+}
+
+.activity-friend-row { padding-block: 10px; }
+/* A 44px face centred in the 52px faces column, so every row's text starts on one edge. */
+.activity-face-friend { flex: 0 0 44px; margin-inline: 4px; border: 2px solid var(--outline); }
+.activity-friend-row .activity-text { gap: 3px; }
+.activity-friend-detail { font-size: 13px; }
+
+.activity-loading, .activity-loading-more { display: grid; place-items: center; padding-top: 80px; }
+.activity-loading-more { padding: 16px 0; }

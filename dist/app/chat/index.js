@@ -16,6 +16,7 @@ import {
 import { hourglassMarkup, inboxStatusLineMarkup, streakLabelMarkup } from "./inbox-status.js";
 import { thumbHashDataURL } from "./thumbhash.js";
 import { confirmSheet } from "../ui-dialogs.js";
+import { SAFETY_FLOWS_UNAVAILABLE, confirmBlock, confirmUnblock } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
 import { createChatStore } from "./store.js";
 import {
@@ -171,6 +172,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     let typingSent = false;
     let roomGeneration = 0;
     let historyLoading = null;
+    let historyEdgeFocus = null;
+    let chatListPlace = null;
     let historyError = null;
     let historyHasNewer = false;
     let messagesRevision = 0;
@@ -214,10 +217,13 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     let shootFirst = null;
     let mementoFromTab = null;
 
+    // ChatsTopBar: two 44 px slots a side keep the title centred. The right side
+    // ([data-chat-header-actions]) is filled by the on-demand Friends (Add friends)
+    // and Activity (the bell) modules; iOS floats New chat, here it sits by Search.
     root.innerHTML = `
         <div class="chat-shell">
             <section class="chat-list-screen" data-chat-screen="list">
-                <header class="chat-page-header"><button class="chat-icon-button" type="button" data-focus-chat-search aria-label="Search chats" aria-expanded="false">${uiIcon('search')}</button><h1>Chats</h1><button class="chat-icon-button" type="button" data-new-chat aria-label="New chat">${uiIcon('compose')}</button></header>
+                <header class="chat-page-header"><div class="chat-header-side"><button class="chat-icon-button" type="button" data-focus-chat-search aria-label="Search chats" aria-expanded="false">${uiIcon('search')}</button><button class="chat-icon-button" type="button" data-new-chat aria-label="New chat">${uiIcon('compose')}</button></div><h1>Chats</h1><div class="chat-header-side chat-header-actions" data-chat-header-actions></div></header>
                 <form class="chat-search-form hidden" role="search"><label><span aria-hidden="true">${uiIcon('search')}</span><input type="search" maxlength="100" placeholder="Search chats &amp; messages" aria-label="Search chats &amp; messages" autocomplete="off" enterkeyhint="search"><button type="button" class="chat-search-clear" data-clear-chat-search aria-label="Clear search" hidden>${uiIcon('close')}</button></label><button type="button" data-cancel-chat-search>Cancel</button></form>
                 <div class="chat-notification-nudge-slot" data-nudge-slot="inbox" hidden></div>
                 <div class="chat-list-status" role="status"></div>
@@ -593,7 +599,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         else setEphemeralPaused(false);
     });
     mediaViewer.addEventListener('pointercancel', () => { ephemeralPointer = null; setEphemeralPaused(false); });
-    $('.chat-timeline').addEventListener('scroll', () => requestAnimationFrame(recordVisibleHistory), { passive: true });
+    $('.chat-timeline').addEventListener('scroll', () => scheduleVisibleHistory(), { passive: true });
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) { void historyReceipts?.leave(store.state.activeChatId); closeMediaViewer(); closeMessageActions(); stopTyping(); }
         else if (activation) {
@@ -604,7 +610,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         reportActiveChat();
     });
     addEventListener('pagehide', () => { void historyReceipts?.leave(); closeMediaViewer(); closeMessageActions(); stopTyping(); reportActiveChat(); });
-    addEventListener('online', () => { void historyReceipts?.flush(); void refreshSharedHistory(); });
+    addEventListener('online', () => { void historyReceipts?.retry({ immediately: true }); void refreshSharedHistory(); });
     if (panel) new MutationObserver(() => {
         if (panel.classList.contains('hidden')) {
             void historyReceipts?.leave(); closeMediaViewer(); closeMessageActions();
@@ -672,10 +678,24 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         onSettle: () => $(".chat-shell").classList.remove("chat-swipe-reveal"),
     });
     const messageActions = bindMessageActions(root, { onOpen: () => softHaptic?.() });
-    const timelineScroll = createTimelineScroll($('.chat-timeline'), {
+    // Looked up once: these are read on every scroll frame of a room.
+    const timelineElement = $('.chat-timeline');
+    const jumpLatest = $('[data-jump-latest]');
+    const jumpLatestText = $('[data-jump-latest] span');
+    const timelineScroll = createTimelineScroll(timelineElement, {
         onEdge: direction => void advanceHistory(direction),
         onPosition: updateLatestButton,
     });
+    // ChatRoomNewMessagesPill floats 12px above whatever sits under the
+    // timeline (composer, reply draft, notification card), however tall the
+    // composer grows; a fixed offset let a 3-line draft cover it at 320x568.
+    const roomScreen = $(".chat-room-screen"), roomTimeline = $(".chat-timeline");
+    const placeJumpPill = () => {
+        if (roomScreen.classList.contains("hidden")) return;
+        const below = roomScreen.getBoundingClientRect().bottom - roomTimeline.getBoundingClientRect().bottom;
+        setRuntimeStyles(roomScreen, { "--chat-below-timeline": `${Math.max(0, Math.round(below))}px` });
+    };
+    if (typeof ResizeObserver === "function") new ResizeObserver(placeJumpPill).observe(roomTimeline);
     $(".chat-composer").addEventListener("submit", sendMessage);
     $(".chat-search-form").addEventListener("submit", searchChats);
     $(".chat-composer textarea").addEventListener("input", () => { handleTypingInput(); resizeComposer(); });
@@ -817,6 +837,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         chatRefreshTimers.clear();
         refreshedMediaMessages.clear();
         readWatermark = { chatId: null, sequence: 0 };
+        resetChatRows();
         $(".chat-list").innerHTML = "";
         $(".chat-recent-rail").innerHTML = "";
         $(".chat-recent").classList.add("hidden");
@@ -832,6 +853,15 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             return;
         }
         realtime.start();
+        // A new visit at the top of the page starts from the first rows again.
+        // Never on the way back from a room: that returns to its place, also
+        // when the browser put the page back at the top while the room was open.
+        if (chatListPlaceIsFresh()) {
+            if (!store.state.activeChatId && !new URLSearchParams(location.search).get("chat")) restoreChatListPlace();
+        } else if (chatListDrawn > CHAT_LIST_FIRST && !store.state.activeChatId && window.scrollY < 1) {
+            chatListDrawn = CHAT_LIST_FIRST;
+            if (store.state.chats.length) drawChatRows();
+        }
         if (!store.state.chats.length || Date.now() - lastListLoad > REFRESH_MS) await loadChats();
         void retryPendingMediaUploads();
         void retryPendingMessages(null);
@@ -855,7 +885,15 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
 
     function showScreen(name) {
         if (name !== 'room' && voiceMode) resetChatMediaComposer();
+        // Leaving the list remembers where it was read; coming back returns there.
+        const listScreen = $('[data-chat-screen=list]');
+        const listWasShown = !listScreen.classList.contains("hidden");
+        if (name !== "list" && listWasShown && listScreen.getClientRects().length) chatListPlace = { top: window.scrollY, drawn: chatListDrawn, at: 0 };
         $$('[data-chat-screen]').forEach((screen) => screen.classList.toggle("hidden", screen.dataset.chatScreen !== name));
+        if (name === "list" && !listWasShown && chatListPlace) {
+            chatListPlace.at = performance.now();
+            restoreChatListPlace();
+        }
         root.closest(".panel")?.classList.toggle("chat-room-open", name === "room");
         // A room's card is shown again on every open (openChat); leaving hides it.
         if (name !== "room") notificationNudge.roomHidden();
@@ -894,17 +932,96 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
 
     const callsEnabledForRows = () => getConfig()?.enable_calls === true && getConfig()?.enable_web_calls === true;
 
+    // ---- Chat list rows (ChatListView is a lazy list) ------------------------
+    // Only the leading rows of the inbox are drawn: enough for the first
+    // screens, then more as the last drawn row nears the screen. The rows not
+    // drawn yet keep their room as bottom padding, so the page height, the
+    // scroll position and whatever sits under the list stay put while rows
+    // arrive. Rows are never recycled while the list is being read; everything
+    // else (search, unread totals, deep links, ordering) reads the store.
+    const CHAT_LIST_FIRST = 12;
+    const CHAT_LIST_AHEAD = 1200;
+    let chatListDrawn = CHAT_LIST_FIRST;
+    let chatListPitch = 94;
+    let chatListTail = null;
+    // The top margin counts a tail row that is already above the screen (a jump
+    // far down the page) as near, so that case draws up to the screen as well.
+    const chatListObserver = new IntersectionObserver(entries => {
+        const entry = entries.at(-1);
+        if (entry.target !== chatListTail || !entry.isIntersecting) return;
+        growChatRows(entry.boundingClientRect.bottom, entry.rootBounds ? entry.rootBounds.bottom : window.innerHeight + CHAT_LIST_AHEAD);
+    }, { rootMargin: `100000px 0px ${CHAT_LIST_AHEAD}px 0px` });
+    // The observer answers a frame after the scroll. A jump past the drawn rows
+    // (the scrollbar, End, a restored position) would show that frame empty, so
+    // the scroll event itself draws the rows for where the page landed.
+    window.addEventListener("scroll", () => {
+        if (!chatListTail?.isConnected || !chatListTail.getClientRects().length) return;
+        const bottom = chatListTail.getBoundingClientRect().bottom;
+        if (bottom < window.innerHeight) growChatRows(bottom, window.innerHeight + CHAT_LIST_AHEAD);
+    }, { passive: true });
+
+    // Draws rows from the last drawn one (its bottom edge, in screen pixels)
+    // down to `wantedBottom`, and learns the real row pitch on the way.
+    function growChatRows(tailBottom, wantedBottom) {
+        const list = $(".chat-list");
+        const drawn = list.childElementCount;
+        // The first two rows have been on screen, so their distance is the real
+        // pitch (rows never shown yet only have their placeholder height).
+        const pitch = drawn > 1 ? list.children[1].getBoundingClientRect().top - list.children[0].getBoundingClientRect().top : 0;
+        if (pitch > 0) chatListPitch = pitch;
+        chatListDrawn = drawn + Math.max(CHAT_LIST_FIRST, Math.ceil((wantedBottom - tailBottom) / chatListPitch) + 4);
+        drawChatRows();
+        observePresence();
+    }
+
+    function drawChatRows() {
+        const list = $(".chat-list");
+        const chats = store.state.chats;
+        const drawn = Math.min(chats.length, chatListDrawn);
+        reconcileKeyedElements(list, chats.slice(0, drawn).map((chat) => ({ key: chat.id, html: chatRowMarkup(chat) })));
+        setRuntimeStyles(list, { "padding-bottom": drawn < chats.length ? `${Math.round((chats.length - drawn) * chatListPitch)}px` : null });
+        const tail = drawn < chats.length ? list.lastElementChild : null;
+        if (tail === chatListTail) return;
+        chatListObserver.disconnect();
+        chatListTail = tail;
+        if (tail) chatListObserver.observe(tail);
+    }
+
+    function resetChatRows() {
+        chatListObserver.disconnect();
+        chatListTail = null;
+        chatListDrawn = CHAT_LIST_FIRST;
+        chatListPlace = null;
+        setRuntimeStyles($(".chat-list"), { "padding-bottom": null });
+    }
+
+    // Where the list was when a room (or New Chat, or an invitation) covered
+    // it: the page's scroll position and how many rows were drawn. Some
+    // browsers put the page back at the top while the list is hidden, or when
+    // they go back in history just after, so the place is put back by hand:
+    // first the rows that cover it, then the scroll position.
+    const chatListPlaceIsFresh = () => !!chatListPlace && (chatListPlace.at === 0 || performance.now() - chatListPlace.at < 2_000);
+    function restoreChatListPlace() {
+        const place = chatListPlace;
+        if (!place || !$('[data-chat-screen=list]').getClientRects().length) return;
+        if (place.drawn > chatListDrawn || $(".chat-list").childElementCount < Math.min(place.drawn, store.state.chats.length)) {
+            chatListDrawn = Math.max(chatListDrawn, place.drawn);
+            if (store.state.chats.length) drawChatRows();
+        }
+        if (Math.abs(window.scrollY - place.top) > 1) window.scrollTo(0, place.top);
+    }
+
     function renderChatList() {
         renderRecentConversations();
         renderSayHi();
         const list = $(".chat-list");
         $(".chat-list-status").textContent = "";
-        const entries = store.state.chats.map((chat) => ({ key: chat.id, html: chatRowMarkup(chat) }));
-        if (!entries.length) {
+        if (!store.state.chats.length) {
+            resetChatRows();
             // Hidden while the Say hi card has someone to wave at (ChatListView).
             list.innerHTML = sayHiVisible().length ? "" : `<article class="chat-empty"><span class="chat-empty-icon" aria-hidden="true">${uiIcon("chat-pair-filled")}</span><h2>No chats yet</h2><button class="primary-button" type="button" data-new-chat>${uiIcon("compose")}<span>Start a chat</span></button></article>`;
         } else {
-            reconcileKeyedElements(list, entries);
+            drawChatRows();
         }
         const unread = store.state.chats.reduce((total, chat) => total + Number(chat.unread_count || 0), 0);
         onUnreadChange?.(unread);
@@ -925,7 +1042,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const delay = left == null ? Math.max(1_000, nextMidnightWindowStart(now) - now) : 60_000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 50;
         streakTicker = setTimeout(() => {
             streakTicker = null;
-            if (!$('[data-chat-screen=list]').classList.contains('hidden')) reconcileKeyedElements($(".chat-list"), store.state.chats.map((chat) => ({ key: chat.id, html: chatRowMarkup(chat) })));
+            if (!$('[data-chat-screen=list]').classList.contains('hidden') && store.state.chats.length) drawChatRows();
             if (store.state.activeChatId) renderMementoToolbar();
             scheduleStreakTicker();
         }, Math.min(delay, 2_147_000_000));
@@ -1203,6 +1320,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             store.state.typingUserIds.clear();
             $(".chat-typing").classList.add("hidden");
             void historyReceipts?.leave(store.state.activeChatId);
+            // A room the server refused before may be asked again on a new visit.
+            historyReceipts?.entered(String(chatId));
             viewOnceSessionByMessage.clear(); viewOnceStates.clear();
             closeMediaViewer();
             resetChatMediaComposer();
@@ -1468,10 +1587,12 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             if (date < first || date > last) store.state.dailyRowsByDate.delete(date);
         }
         if (row?.ledger_date >= first && row.ledger_date <= last) store.state.dailyRowsByDate.set(row.ledger_date, row);
+        // View receipts the server held back for today's Memento go out once it is posted.
+        if (row?.ledger_date === last && (row.viewer_has_shared === true || row.viewer_is_eligible === false) && store.state.activeChatId) historyReceipts?.unlocked(store.state.activeChatId);
     }
 
     function renderMessages(scrollToBottom = false, { focusMessageId = null, focusAlignment = "center", preservePosition = false } = {}) {
-        const timeline = $(".chat-timeline");
+        const timeline = timelineElement;
         const position = timelineScroll.capture();
         if (viewedMessageId) {
             const viewed = store.messages().find(message => message.id === viewedMessageId);
@@ -1520,12 +1641,23 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             html: historyEdgeMarkup('newer'),
         });
         reconcileKeyedElements(timeline, entries, { preserveMedia: "img[data-media-key]" });
-        const positions = new Map(visible.items.map((message, offset) => [String(message.id), visible.start + offset + 1]));
+        // A message's position is its room sequence, which never changes, so
+        // trimming or refilling the stored page rewrites no row. The total is
+        // unknown (-1): the list is loaded in pages and has gaps from removed or
+        // cleared messages. Pending and failed messages carry a fractional local
+        // sequence and get no position until the server assigns one.
+        const positionOf = (message) => {
+            const sequence = Number(message.room_sequence);
+            return Number.isInteger(sequence) && sequence > 0 ? String(sequence) : null;
+        };
+        const positions = new Map(visible.items.map((message) => [String(message.id), positionOf(message)]));
         for (const row of timeline.children) {
+            if (!positions.has(row.dataset.listKey)) continue;
             const position = positions.get(row.dataset.listKey);
-            if (!position) continue;
-            if (row.getAttribute("aria-posinset") !== String(position)) row.setAttribute("aria-posinset", String(position));
-            if (row.getAttribute("aria-setsize") !== String(visible.total)) row.setAttribute("aria-setsize", String(visible.total));
+            if (row.getAttribute("aria-setsize") !== "-1") row.setAttribute("aria-setsize", "-1");
+            if (position === null) {
+                if (row.hasAttribute("aria-posinset")) row.removeAttribute("aria-posinset");
+            } else if (row.getAttribute("aria-posinset") !== position) row.setAttribute("aria-posinset", position);
         }
         $$(".chat-media-text[data-overlay-x]").forEach((overlay) => setRuntimeStyles(overlay, {
             left: `${Number(overlay.dataset.overlayX) * 100}%`,
@@ -1540,7 +1672,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         renderReplyDraft();
         timelineScroll.restore(position, { bottom: scrollToBottom || (!preservePosition && !focusMessageId && position.bottom && !visible.hiddenAfter && !historyHasNewer) });
         timelineScroll.observe();
-        requestAnimationFrame(recordVisibleHistory);
+        scheduleVisibleHistory();
         scheduleVideoRefreshes();
         scheduleHistorySweep();
     }
@@ -1696,19 +1828,50 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     }
 
     function updateLatestButton() {
-        requestAnimationFrame(recordVisibleHistory);
+        scheduleVisibleHistory();
         const visible = messageWindow.range(store.state.activeChatId, store.messages());
-        $('[data-jump-latest]').classList.toggle('hidden', !store.state.activeChatId || chatAccessUnavailable()
+        jumpLatest.classList.toggle('hidden', !store.state.activeChatId || chatAccessUnavailable()
             || (!historyHasNewer && !visible.hiddenAfter && timelineScroll.atBottom()));
         // ChatRoomNewMessagesPill: "New message" / "3 new messages", else "Latest".
         const read = Math.max(unreadAnchor.chatId === store.state.activeChatId ? unreadAnchor.boundary : 0, readWatermark.chatId === store.state.activeChatId ? readWatermark.sequence : 0);
         const fresh = store.messages().filter(item => Number(item.room_sequence) > read && !(item.viewer_is_sender || String(item.sender_user_id) === String(userId())) && item.kind !== 'system').length;
         const label = fresh === 1 ? 'New message' : fresh > 1 ? `${fresh} new messages` : 'Latest';
-        const pillText = $('[data-jump-latest] span');
-        if (pillText.textContent !== label) pillText.textContent = label;
+        if (jumpLatestText.textContent !== label) jumpLatestText.textContent = label;
         // Reads wait for the unread anchor's decision (ChatUnreadAnchorState.holdsReadPosition).
         const deciding = unreadAnchor.chatId === store.state.activeChatId && unreadAnchor.active && !unreadAnchor.decided;
         if (!store.state.loadingRoom && !deciding && !historyHasNewer && !visible.hiddenAfter && timelineScroll.atBottom()) void markRoomRead();
+    }
+
+    // A page starting to load changes the edges only (their status line and
+    // disabled buttons): the window, every message row and the scroll position
+    // stay as they are until the page arrives and renderMessages runs.
+    // An edge showing Retry, or one whose button has keyboard focus, is taller
+    // than a loading edge, and it sits above the reader. Its replacement keeps
+    // that height while the page loads, so the reader does not move (near the
+    // top there is no scroll room left to make up for a shorter edge), and it
+    // takes the focus; loadHistory hands the focus on to the edge's button
+    // when the page is in.
+    function renderHistoryEdges() {
+        const timeline = timelineElement;
+        for (const [key, direction] of [["window:earlier", "older"], ["window:newer", "newer"]]) {
+            const edge = [timeline.firstElementChild, timeline.lastElementChild].find(row => row?.dataset.listKey === key);
+            const markup = historyEdgeMarkup(direction);
+            if (!edge || edge.__validListMarkup === markup) continue;
+            const focused = edge.contains(document.activeElement);
+            const height = focused || edge.classList.contains("failed") ? edge.getBoundingClientRect().height : 0;
+            const template = document.createElement("template");
+            template.innerHTML = markup;
+            const next = template.content.firstElementChild;
+            next.dataset.listKey = key;
+            next.__validListMarkup = markup;
+            if (height) setRuntimeStyles(next, { "min-height": `${height}px` });
+            edge.replaceWith(next);
+            if (focused) {
+                next.tabIndex = -1;
+                next.focus({ preventScroll: true });
+                historyEdgeFocus = direction;
+            }
+        }
     }
 
     async function advanceHistory(direction, { retry = false } = {}) {
@@ -2059,7 +2222,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if (older ? !cursor : !historyHasNewer) return;
         const token = { direction, generation: roomGeneration, revision: messagesRevision };
         historyLoading = token;
-        renderMessages(false, { preservePosition: true });
+        renderHistoryEdges();
         try {
             const response = await api.getChatMessages(userId(), chatId, { limit: 50, ...(older ? { beforeSequence: cursor } : { afterSequence: cursor }) });
             if (token.generation !== roomGeneration || chatId !== store.state.activeChatId || token.revision !== messagesRevision) return;
@@ -2090,7 +2253,17 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             if (historyLoading === token) {
                 historyLoading = null;
                 renderMessages(false, { preservePosition: true });
+                // Focus that was on the edge goes to its button again, if there is
+                // still one. A focused button makes its edge taller: the reader stays put.
+                const button = historyEdgeFocus === direction && (!document.activeElement || document.activeElement === document.body)
+                    ? timelineElement.querySelector(`:scope > .chat-history-edge [data-history-direction="${direction}"]`) : null;
+                if (button) {
+                    const position = timelineScroll.capture();
+                    button.focus({ preventScroll: true });
+                    timelineScroll.restore(position, { bottom: position.bottom });
+                }
             }
+            if (historyEdgeFocus === direction) historyEdgeFocus = null;
         }
     }
 
@@ -2870,7 +3043,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     function bumpSending(chatId, delta) {
         const next = Math.max(0, (sendingChatCounts.get(chatId) || 0) + delta);
         if (next) sendingChatCounts.set(chatId, next); else sendingChatCounts.delete(chatId);
-        if (store.state.chats.some(chat => chat.id === chatId)) reconcileKeyedElements($(".chat-list"), store.state.chats.map((chat) => ({ key: chat.id, html: chatRowMarkup(chat) })));
+        if (store.state.chats.some(chat => chat.id === chatId)) drawChatRows();
     }
 
     // Save keeps a copy on this device (CameraReviewSaveButton): the share
@@ -2922,7 +3095,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         $(".memento-preview").innerHTML = `${uiIcon('camera')}<p>Capture one real moment from today.</p>`;
         $(".memento-status").textContent = "";
         $(".memento-progress").classList.add("hidden");
-        setRuntimeStyles($(".memento-progress span"), { width: "0" });
+        setRuntimeStyles($(".memento-progress span"), { transform: "scaleX(0)" });
     }
 
     // ①/∞ on the tool column, with its hint card for a moment (ViewOnceHintCard).
@@ -3548,7 +3721,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         $(".chat-media-preview").innerHTML = `<span aria-hidden="true">${uiIcon("plus")}</span><p>Choose a photo or video.</p>`;
         $(".chat-media-status").textContent = "";
         $(".chat-media-progress").classList.add("hidden");
-        setRuntimeStyles($(".chat-media-progress span"), { width: "0" });
+        setRuntimeStyles($(".chat-media-progress span"), { transform: "scaleX(0)" });
         $(".chat-media-publish").disabled = true;
         $(".chat-media-publish .send-pill-title").textContent = "Send";
         $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-send-to-chip]').forEach(control => { control.disabled = false; });
@@ -3954,16 +4127,37 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         }) : null;
     }
 
+    // One pass per frame, however many scroll, resize and render callbacks ask.
+    let visibleHistoryFrame = 0;
+    function scheduleVisibleHistory() {
+        if (visibleHistoryFrame) return;
+        visibleHistoryFrame = requestAnimationFrame(() => {
+            visibleHistoryFrame = 0;
+            recordVisibleHistory();
+        });
+    }
+
     function recordVisibleHistory() {
         if (!store.state.activeChatId || store.state.loadingRoom || document.hidden || root.closest('.hidden') || chatAccessUnavailable()) return;
+        // Only an accepted member's views count: the server refuses anyone
+        // else's. The room's details say so; when they did not load (a timeout,
+        // opening offline from the cached list) the inbox row does, so a visit
+        // without details still reports its views.
+        const membership = store.state.detail?.chat ?? store.state.chats.find(chat => chat.id === store.state.activeChatId);
+        if (membership?.membership_status !== 'accepted') return;
         ensureHistoryReceipts();
-        const bounds = $('.chat-timeline').getBoundingClientRect();
+        const bounds = timelineElement.getBoundingClientRect();
         if (bounds.height <= 0) return;
         const messages = new Map(store.messages().map(m => [m.id, m]));
-        const sequences = $$('.chat-timeline [data-message-id]').filter(node => {
+        // Rows run top to bottom: stop measuring at the first one under the screen.
+        const limit = Math.min(bounds.bottom, innerHeight);
+        const onScreen = [];
+        for (const node of timelineElement.querySelectorAll('[data-message-id]')) {
             const box = node.getBoundingClientRect();
-            return box.bottom > bounds.top && box.top < bounds.bottom && box.bottom > 0 && box.top < innerHeight;
-        }).map(node => messages.get(node.dataset.messageId)).filter(m => m && m.kind !== 'memento'
+            if (box.top >= limit) break;
+            if (box.bottom > bounds.top && box.bottom > 0) onScreen.push(node);
+        }
+        const sequences = onScreen.map(node => messages.get(node.dataset.messageId)).filter(m => m && m.kind !== 'memento'
             && m.status === 'active' && m.delivery_state === 'sent' && historyVisible(m)).map(m => m.room_sequence);
         if (sequences.length) historyReceipts?.viewed(store.state.activeChatId, sequences);
     }
@@ -4071,9 +4265,11 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         $(".chat-settings-content").innerHTML = `<header><button type="button" data-close-settings>Done</button><strong>${escapeChatHTML(chat.display_name)}</strong><span></span></header>${canManage && (chat.name || chat.accepted_count > 2) ? `<label class="chat-name-setting">Group name<span><input maxlength="40" value="${escapeChatHTML(chat.name || chat.display_name)}"><button type="button" data-save-chat-name>Save</button></span></label><label class="chat-photo-setting">Group photo<input type="file" accept="image/*" aria-label="Choose group photo"></label>` : ""}<section><h3>People</h3>${(detail.members || []).map((member) => {
             const isSelf = String(member.user_id) === String(userId());
             const remove = canManage && !isSelf && member.role !== "owner" ? `<button type="button" data-remove-chat-member="${escapeChatHTML(member.user_id)}" aria-label="Remove ${escapeChatHTML(displayMember(member))}">Remove</button>` : "";
-            const block = !isSelf ? `<button type="button" data-block-chat-member="${escapeChatHTML(member.user_id)}" aria-label="Block ${escapeChatHTML(displayMember(member))}">Block</button>` : "";
+            // PersonSafetyActions: Report, then Block or Unblock once blocked (a report blocks too).
+            const blocked = member.is_blocked_by_viewer === true;
+            const block = !isSelf ? `${blocked ? "" : `<button type="button" data-report-chat-member="${escapeChatHTML(member.user_id)}" aria-label="Report ${escapeChatHTML(displayMember(member))}">Report</button>`}<button type="button" ${blocked ? "data-unblock-chat-member" : "data-block-chat-member"}="${escapeChatHTML(member.user_id)}" aria-label="${blocked ? "Unblock" : "Block"} ${escapeChatHTML(displayMember(member))}">${blocked ? "Unblock" : "Block"}</button>` : "";
             return `<div class="chat-settings-member"><span>${escapeChatHTML(displayMember(member))}</span><small ${!isSelf && member.status === "accepted" && member.is_blocked_by_viewer !== true ? `data-presence-member="${escapeChatHTML(member.user_id)}" data-presence-fallback="${member.role === "owner" ? "Owner" : "Member"}"` : ""}>${escapeChatHTML(member.role === "owner" ? "Owner" : member.status === "invited" ? "Invited" : "Member")}</small>${remove || block ? `<span class="chat-member-actions">${remove}${block}</span>` : ""}</div>`;
-        }).join("")}${canManage ? `<button class="chat-add-people" type="button" data-add-current-chat>${uiIcon("plus")} Add people</button>` : ""}</section><section class="chat-history-setting"><h3>Chat history</h3><div data-history-options></div><p data-history-status role="status"></p><button type="button" data-retry-history hidden>Try again</button><small>Hold a message, then tap Save in chat. Saved messages and Mementos stay.</small></section><section class="chat-appearance-setting"><h3>Appearance</h3><label>Chat font<select aria-label="Chat font">${CHAT_FONT_STYLES.map(({ value, label }) => `<option value="${value}" ${appearance.font === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><div class="chat-color-options" role="group" aria-label="Chat color">${CHAT_COLOR_STYLES.map(({ value, label }) => `<button type="button" data-chat-appearance-color="${value}" aria-label="${label} chat color" aria-pressed="${appearance.color === value}" class="${appearance.color === value ? "selected" : ""}"><span></span></button>`).join("")}</div><p class="chat-appearance-preview">This is how your chat will look.</p><small>Only you see these choices. They stay on this device and are never sent to the chat.</small></section><label class="chat-notification-setting">Notifications<select>${[["all", "All messages"], ["daily_only", "Mementos only"], ["muted", "Muted"]].map(([value, label]) => `<option value="${value}" ${chat.notification_level === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><button class="chat-danger-action" type="button" data-report-current-chat>Report chat</button><button class="chat-danger-action" type="button" data-leave-current-chat>Leave chat</button>`;
+        }).join("")}${canManage ? `<button class="chat-add-people" type="button" data-add-current-chat>${uiIcon("plus")} Add people</button>` : ""}</section><section class="chat-history-setting"><h3>Chat history</h3><div data-history-options></div><p data-history-status role="status"></p><button type="button" data-retry-history hidden>Try again</button><small>Hold a message, then tap Save in chat. Saved messages and Mementos stay.</small></section><section class="chat-appearance-setting"><h3>Appearance</h3><label>Chat font<select aria-label="Chat font">${CHAT_FONT_STYLES.map(({ value, label }) => `<option value="${value}" ${appearance.font === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><div class="chat-color-options" role="group" aria-label="Chat color">${CHAT_COLOR_STYLES.map(({ value, label }) => `<button type="button" data-chat-appearance-color="${value}" aria-label="${label} chat color" aria-pressed="${appearance.color === value}" class="${appearance.color === value ? "selected" : ""}"><span></span></button>`).join("")}</div><p class="chat-appearance-preview">This is how your chat will look.</p><small>Only you see these choices. They stay on this device and are never sent to the chat.</small></section><label class="chat-notification-setting">Notifications<select>${[["all", "All messages"], ["daily_only", "Mementos only"], ["muted", "Muted"]].map(([value, label]) => `<option value="${value}" ${chat.notification_level === value ? "selected" : ""}>${label}</option>`).join("")}</select><small>This setting applies to your account, not the other people in this chat.</small></label><button class="chat-danger-action" type="button" data-report-current-chat>${isGroupChat(chat) ? "Report group" : "Report chat"}</button><button class="chat-danger-action" type="button" data-leave-current-chat>${isGroupChat(chat) ? "Leave group" : "Leave and delete chat"}</button>`;
         $(".chat-notification-setting select").addEventListener("change", updateNotificationLevel, { once: true });
         $(".chat-appearance-setting select").addEventListener("change", (event) => updateChatAppearance({ font: event.target.value }));
         $(".chat-photo-setting input")?.addEventListener("change", updateChatPhoto);
@@ -4620,11 +4816,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         }
         if (target.dataset.blockChatMember) {
             const member = memberFor(target.dataset.blockChatMember);
-            if (!await confirmSheet({
-                title: `Block ${member ? displayMember(member) : "this person"}?`,
-                message: "They won't be able to contact you, and their content will be hidden across Valid.",
-                confirmLabel: "Block", destructive: true,
-            })) return;
+            if (!await confirmBlock(member?.first_name || (member ? displayMember(member) : ""))) return;
             try {
                 presence?.invalidate();
                 await api.blockUser(userId(), target.dataset.blockChatMember);
@@ -4633,6 +4825,34 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 await loadChats({ quiet: true });
                 renderSettings();
             } catch (error) { showToast?.(userMessage(error, "Could not block this person.")); }
+            return;
+        }
+        if (target.dataset.unblockChatMember) {
+            const member = memberFor(target.dataset.unblockChatMember);
+            if (!await confirmUnblock({ firstName: member?.first_name || (member ? displayMember(member) : "") })) return;
+            try {
+                presence?.invalidate();
+                await api.unblockUser(userId(), target.dataset.unblockChatMember);
+                presence?.invalidate();
+                await openChat(store.state.activeChatId, { updateHistory: false, force: true });
+                renderSettings();
+            } catch (error) { showToast?.(userMessage(error, "Couldn’t unblock this person. Please try again.")); }
+            return;
+        }
+        if (target.dataset.reportChatMember) {
+            // Report {first}: the user report (it blocks them too); you both stay in the group.
+            const member = memberFor(target.dataset.reportChatMember);
+            try {
+                const { reportPerson } = await import("../safety/index.js");
+                const sent = await reportPerson({
+                    api, viewerId: userId(), reportedUserId: target.dataset.reportChatMember,
+                    firstName: member?.first_name || (member ? displayMember(member) : ""),
+                    photosEnabled: getConfig()?.enable_report_photos === true, userMessage,
+                });
+                if (!sent) return;
+                await openChat(store.state.activeChatId, { updateHistory: false, force: true });
+                renderSettings();
+            } catch (_) { showToast?.(SAFETY_FLOWS_UNAVAILABLE); }
             return;
         }
         if (target.matches("[data-cancel-reply]")) { store.state.replyToMessageId = null; return renderReplyDraft(); }
@@ -4651,7 +4871,12 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if (target.dataset.scrollMessage) return revealMessageWithinTimeline(target.dataset.scrollMessage, "smooth");
         if (target.matches("[data-report-current-chat]")) return reportCurrentChat();
         if (target.matches("[data-leave-current-chat]")) {
-            if (!await confirmSheet({
+            const group = isGroupChat(store.state.detail?.chat);
+            if (!await confirmSheet(group ? {
+                title: "Leave this group?",
+                message: "It leaves your Chats and you stop getting its messages. Everyone else stays in it.",
+                confirmLabel: "Leave Group", destructive: true,
+            } : {
                 title: "Leave & delete this chat?",
                 message: "This removes the chat from your Chats. Other people keep their copy.",
                 confirmLabel: "Leave & Delete", destructive: true,
@@ -4664,7 +4889,12 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const chatId = store.state.activeChatId;
         if (!chatId) return;
         presence?.invalidate();
+        // The exit receipts go while this account is still a member; after
+        // leaving, the server refuses them. Never wait long for them.
+        await Promise.race([Promise.resolve(historyReceipts?.leave(chatId)).catch(() => null), new Promise(resolve => setTimeout(resolve, 3_000))]);
         await api.leaveChat(userId(), chatId).then(async () => {
+            // Nothing more is recorded or sent for a room this account has left.
+            historyReceipts?.forget(chatId);
             presence?.invalidate();
             $("[data-chat-settings-dialog]").close();
             await loadChats({ quiet: true });
@@ -4679,11 +4909,12 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         reportingChat = true;
         try {
             const tools = await loadRoomTools();
-            if (!tools) return void showToast?.("Reporting is unavailable offline. Try again.");
+            if (!tools) return void showToast?.(SAFETY_FLOWS_UNAVAILABLE);
             await tools.reportChatFlow({
                 chatName: chat?.display_name || "this chat",
                 isGroup: isGroupChat(chat),
-                submit: async (reason) => chatId === store.state.activeChatId && api.reportChat(userId(), chatId, reason),
+                api, viewerId: userId(), photosEnabled: getConfig()?.enable_report_photos === true,
+                submit: async (reason, extra) => chatId === store.state.activeChatId && api.reportChat(userId(), chatId, reason, extra),
                 leave: () => chatId === store.state.activeChatId && leaveCurrentChat(),
                 showToast, haptic: feedback,
             });

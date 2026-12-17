@@ -11,7 +11,8 @@ const EXIT_MS = 220;
 let visibleTimer = null;
 let hideTimer = null;
 
-export function showToast(message, { duration = VISIBLE_MS } = {}) {
+//   showToast("Thanks for reporting", { detail: "We'll review it." }); // title over a detail line
+export function showToast(message, { duration = VISIBLE_MS, detail = "" } = {}) {
     const toast = document.getElementById("toast");
     if (!toast) return;
     const popover = toast.hasAttribute("popover") && typeof toast.showPopover === "function";
@@ -23,7 +24,16 @@ export function showToast(message, { duration = VISIBLE_MS } = {}) {
             toast.showPopover();
         } catch (_) { /* The class-based toast below still shows. */ }
     }
-    toast.textContent = message;
+    if (detail) {
+        const title = document.createElement("strong");
+        const line = document.createElement("span");
+        title.className = "toast-title";
+        line.className = "toast-detail";
+        title.textContent = message;
+        line.textContent = detail;
+        toast.replaceChildren(title, line);
+    } else toast.textContent = message;
+    toast.classList.toggle("has-detail", Boolean(detail));
     toast.classList.add("visible");
     visibleTimer = setTimeout(() => {
         toast.classList.remove("visible");
