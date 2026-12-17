@@ -27,6 +27,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["chat/phone-warning.js", "the phone-number warning's sheet opens only after the server's 409 answer, which needs the network"],
     ["share-cards.js", "share images are drawn only when sharing, which needs the network"],
     ["votes-are-in/index.js", "the year-end recap reads the server's recap before it shows anything"],
+    ["push-recipient.js", "checks a tapped push's recipient before For You's open= destinations, which all read the server"],
     ["activity/index.js", "the bell's count and Notifications list read the server's Activity before they show anything"],
     ["asks/index.js", "Ask Me Received / Sent and Hidden askers load with the inbox, which needs the network"],
     ["asks/prompt-model.js", "the one-time Ask Me prompt's due check runs after sign-in reads /config and the profile from the server"],

@@ -395,6 +395,10 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-sheet:focus, .fy-sheet:focus-visible { outline: none; }
 .fy-sheet button:focus:not(:focus-visible) { outline: none; }
 
+/* Followers / Following open their lists (profile.js; the lists' own styles are setup.css). */
+.fy-profile-stat-button { display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 44px; min-height: 44px; margin: -4px auto; padding: 0 6px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.fy-profile-stat-button:active { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+
 /* SupportResourcesCard (support.js). */
 .fy-support { gap: 16px; }
 .fy-support h2 { margin: 0; font-size: 22px; line-height: 1.2; font-weight: 400; }
