@@ -5,7 +5,9 @@
 
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { isOffAnswer, isWebOff } from "./contract.js";
-import { COPY, canFollow, formatShort, isVideoPost, profileFollowButton, profileStats } from "./model.js";
+import { COPY, canFollow, formatShort, isVideoPost, profileFollowButton, profileStats, watchOnlyLine } from "./model.js";
+import { forYouConfig, forYouSetupAPI } from "./profile-gate.js";
+import { hasForYouProfile } from "./setup-model.js";
 import { createPostPlayer } from "./controller.js";
 import { ICONS, avatarMarkup, esc } from "./view.js";
 
@@ -57,7 +59,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const identityId = owner.user_id;
         const handle = `@${owner.username || "loading"}`;
         const screen = screenElement("fy-profile-screen", handle);
-        const visit = { screen, identityId, profile: null, posts: [], cursor: null, loadingPosts: false, dwell, sourcePostId: sourcePost?.id || null };
+        const visit = { screen, identityId, profile: null, posts: [], cursor: null, loadingPosts: false, dwell, sourcePostId: sourcePost?.id || null, isMine: Boolean(owner.is_mine), actingHandle: null };
         open.add(visit);
         screen.innerHTML = `<header class="fy-screen-bar">
                 <button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button>
@@ -89,6 +91,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             visit.profile = profile;
             if (profile?.avatar_url) mediaKeys.handHeaders(profile.avatar_url, profile.avatar_request_headers);
             renderHeader(visit);
+            void loadActing(visit);
             if (profile?.is_private && !profile.can_view_posts && !profile.is_following) renderPrivate(visit);
             else void loadPosts(visit, true);
         } catch (error) {
@@ -100,31 +103,110 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         }
     }
 
+    /** "Follow as @you": your selected profile's handle (AltProfileLoadModel's followerIdentityId). */
+    async function loadActing(visit) {
+        const mine = selection();
+        if (visit.isMine || !hasForYouProfile(mine)) return;
+        try {
+            const setupAPI = await forYouSetupAPI();
+            const list = await setupAPI?.profiles();
+            const acting = (Array.isArray(list) ? list : list?.identities || []).find((item) => item.id === mine.identity_id);
+            if (!acting || visit.actingHandle === acting.username) return;
+            visit.actingHandle = acting.username;
+            visit.actingIdentityId = acting.id;
+            if (visit.profile) renderHeader(visit);
+        } catch (_) { /* the plain title */ }
+    }
+
+    /** Followers and Following open the lists: yours always; others' while the server has them and you use For You as a profile. */
+    const listsOpen = (visit) => visit.isMine || (forYouConfig().for_you_follow_lists_enabled === true && canFollow(selection()));
+
+    function followMarkup(visit) {
+        const { profile } = visit;
+        const handle = `@${profile.username}`;
+        const mineSelected = selection();
+        // With no For You profile yet the server can't say can_follow: Follow asks for one first.
+        const hasProfile = hasForYouProfile(mineSelected);
+        const button = profileFollowButton({ ...profile, can_follow: true });
+        const follows = button.action === "follow";
+        const title = follows && visit.actingHandle && hasProfile ? `${button.label} as @${visit.actingHandle}` : button.label;
+        const label = button.label === COPY.followBack ? `${COPY.followBack} ${handle}` : title;
+        const hint = { follow: profile.follows_you ? "Follow this profile back" : "Follow this profile", unfollow: "Unfollow", cancel: "Cancel your follow request" }[button.action];
+        const disabled = follows && profile.can_follow === false && hasProfile;
+        return `<button class="fy-follow-button${button.primary ? " is-primary" : ""}" type="button" data-fy-follow-action="${button.action}" aria-label="${esc(label)}" aria-description="${esc(hint)}"${disabled ? " disabled" : ""}>${esc(title)}</button>
+            ${disabled ? `<p class="fy-profile-note">${COPY.followUnavailable}</p>` : ""}`;
+    }
+
     function renderHeader(visit) {
         const { profile, screen } = visit;
         const handle = `@${profile.username}`;
         screen.setAttribute("aria-label", handle);
         screen.querySelector("[data-fy-title]").textContent = handle;
-        screen.querySelector("[data-fy-profile-menu]").hidden = false;
+        screen.querySelector("[data-fy-profile-menu]").hidden = visit.isMine;
         const stats = profileStats(profile);
-        const button = profileFollowButton(profile);
-        // No Follow without a selected For You profile (model.js canFollow).
-        const watchOnly = !canFollow(selection());
+        const watchOnly = watchOnlyLine(selection());
+        const tappable = listsOpen(visit);
+        const stat = (item) => {
+            const list = item.label === "Following" ? "following" : /^Followers?$/.test(item.label) ? "followers" : null;
+            const inner = `<dt>${esc(item.label)}</dt><dd>${esc(item.value)}</dd>`;
+            return list && tappable
+                ? `<div><button class="fy-profile-stat-button" type="button" data-fy-follow-list="${list}" aria-description="Shows the list">${inner}</button></div>`
+                : `<div>${inner}</div>`;
+        };
+        let actions;
+        if (visit.isMine) actions = `<button class="fy-follow-button" type="button" data-fy-edit-profile>${esc("Edit profile")}</button>`;
+        else if (watchOnly) actions = `<p class="fy-profile-note">${esc(watchOnly)}</p>`;
+        else actions = followMarkup(visit);
         const header = `<div class="fy-profile-header">
             ${avatarMarkup(profile, { size: "profile" })}
             <h2 class="fy-profile-handle"><span>${esc(handle)}</span>${profile.creator_badge ? `<span class="fy-creator-star" role="img" aria-label="Verified">${ICONS.seal}</span>` : ""}</h2>
             ${profile.is_mutual_follow ? `<span class="fy-pill-label">${COPY.mutuals}</span>` : ""}
-            ${stats.length ? `<dl class="fy-profile-stats">${stats.map((stat) => `<div><dt>${esc(stat.label)}</dt><dd>${esc(stat.value)}</dd></div>`).join("")}</dl>` : ""}
+            ${stats.length ? `<dl class="fy-profile-stats">${stats.map(stat).join("")}</dl>` : ""}
             ${profile.bio ? `<p class="fy-profile-bio">${esc(profile.bio)}</p>` : ""}
-            ${watchOnly ? "" : button
-                ? `<button class="fy-follow-button${button.primary ? " is-primary" : ""}" type="button" data-fy-follow-action="${button.action}">${esc(button.label)}</button>`
-                : profile.can_follow === false && !profile.is_following ? `<p class="fy-profile-note">${COPY.followUnavailable}</p>` : ""}
+            ${actions}
         </div>`;
         const body = screen.querySelector("[data-fy-profile-body]");
         const existing = body.querySelector(".fy-profile-header");
         const template = document.createElement("template");
         template.innerHTML = header.trim();
         existing.replaceWith(template.content.firstElementChild);
+    }
+
+    async function openLists(visit, list) {
+        const setupAPI = await forYouSetupAPI();
+        if (!setupAPI || !visit.profile) return;
+        const { openFollowLists } = await import("./follow-lists.js");
+        const hasProfile = hasForYouProfile(selection());
+        await openFollowLists({
+            identityId: visit.identityId, handle: visit.profile.username, list, own: visit.isMine,
+            actingIdentityId: visit.isMine || !canFollow(selection()) || !hasProfile ? null : selection().identity_id,
+            setupAPI, mediaKeys, openScreen, closeScreen,
+            openProfile: (owner) => openProfile({ owner, sourcePost: null, dwell: null }),
+            onBlocked: (identityId) => hooks.blockOwner(identityId, { alt: true }),
+            onFollowChanged: (identityId, state) => {
+                for (const each of open) {
+                    if (each.identityId !== identityId || !each.profile) continue;
+                    Object.assign(each.profile, { is_following: state.following, requested: state.requested });
+                    renderHeader(each);
+                }
+            },
+            blockMessage: `${COPY.blockProfileMessage}${hasProfile ? " You can undo this in For You profiles." : ""}`,
+        });
+    }
+
+    async function editProfile(visit) {
+        const setupAPI = await forYouSetupAPI();
+        if (!setupAPI) return;
+        let identity;
+        try {
+            const list = await setupAPI.profiles();
+            identity = (Array.isArray(list) ? list : list?.identities || []).find((item) => item.id === visit.identityId);
+        } catch (_) { identity = null; }
+        if (!identity) return alertSheet({ title: COPY.profileUnavailable, confirmLabel: COPY.ok });
+        const { openProfileEditor } = await import("./profile-edit.js");
+        const saved = await openProfileEditor({ identity, setupAPI });
+        if (saved) void loadProfile(visit);
+        return undefined;
     }
 
     function renderPrivate(visit) {
@@ -193,6 +275,9 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (event.target.closest("[data-fy-profile-menu]")) return profileMenu(visit);
             const follow = event.target.closest("[data-fy-follow-action]");
             if (follow) return followAction(visit, follow);
+            const list = event.target.closest("[data-fy-follow-list]");
+            if (list) return openLists(visit, list.dataset.fyFollowList);
+            if (event.target.closest("[data-fy-edit-profile]")) return editProfile(visit);
             const tile = event.target.closest("[data-fy-tile]");
             if (tile) return openList(visit, Number(tile.dataset.fyTile));
         });
@@ -218,6 +303,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             sourcePostId: visit.sourcePostId, unfollow: action !== "follow",
         });
         button.disabled = false;
+        // Setup may have just made the profile it follows as.
+        if (!visit.actingHandle) void loadActing(visit);
         if (!state) return;
         const wasFollowing = profile.is_following;
         Object.assign(profile, { is_following: state.following, requested: state.requested });

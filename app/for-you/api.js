@@ -38,6 +38,13 @@ export function createForYouAPI({ getAPI, getUserId, demo = null }) {
     const u = () => enc(getUserId());
 
     return {
+        /** setup-api.js's calls: the same headers, session and demo; a FormData body goes as is. */
+        raw(path, { method = "GET", body } = {}) {
+            const options = { method, headers: headers() };
+            if (body !== undefined) options.body = body instanceof FormData ? body : JSON.stringify(body);
+            if (demo) return demo.request(path, { ...options, body });
+            return getAPI().request(path, options);
+        },
         page({ cursor = null, entry = null } = {}) {
             const query = new URLSearchParams({ ring: "for_you" });
             if (cursor) query.set("cursor", cursor);

@@ -1,27 +1,51 @@
-// The For You profile gate (six7 ios ForYouProfileGate): an action that needs
-// a For You profile (Follow, writing a comment, ...) asks for one first. With
-// no profile the setup screen opens; on success the action continues.
+// The For You profile gate (six7 ios ViewModels/Feed/ForYouProfileGate.swift):
+// "watch first, create when acting". An action that needs a For You profile
+// (a like, a follow, writing a comment) asks for one first; with none, the
+// setup screen opens (setup.js), and once a profile exists the action goes
+// on. "Not now" drops it. Report and block never ask.
 //
 // Other For You code calls exactly one function:
 //     if (!(await requireForYouProfile("follow"))) return;
-// It resolves true when the viewer has (or just made) a For You profile and
-// false when they backed out or can't have one (watch-only).
+// It resolves true when the viewer has (or just made) a For You profile, and
+// false when they backed out or can't have one (watch only).
 //
 // index.js connects the gate once For You is created (connectProfileGate).
+// The web never makes a profile by itself (no `for-you-profiles/auto`).
+
+import { hasForYouProfile, isWatchOnly } from "./setup-model.js";
 
 let host = null;
+/** Setup already showing: every action that asks while it is up waits on it. */
+let prompt = null;
 
 /**
  * @param {object} next
  * @param {() => Promise<object|null>} next.ensureSelection the viewer's For You profile selection
- * @param {(reason: string) => Promise<boolean>} [next.openSetup] shows the setup; true once a profile exists
+ * @param {(selection: object|null|undefined) => void} next.setSelection what setup chose (undefined: read again)
+ * @param {() => Promise<object>} next.setupAPI setup-api.js, loaded on first use
+ * @param {() => object|null} next.getUser the signed-in account (main handle, bio, photo)
+ * @param {() => object} next.getAPI ValidAPI or DemoAPI
+ * @param {() => object|null} [next.getConfig] the signed-in /config
  */
 export function connectProfileGate(next) {
     host = next;
+    prompt = null;
 }
 
-function hasProfile(selection) {
-    return Boolean(selection?.identity_id) && (!selection.for_you_mode || selection.for_you_mode === "profile");
+/** setup-api.js for the other screens (follow lists, Edit profile); null before For You starts. */
+export async function forYouSetupAPI() {
+    return host?.setupAPI ? host.setupAPI() : null;
+}
+
+/** The signed-in /config (for_you_follow_lists_enabled). */
+export function forYouConfig() {
+    return host?.getConfig?.() || {};
+}
+
+/** The viewer's selection (read once, then kept). */
+export async function currentForYouSelection() {
+    if (!host) return null;
+    try { return await host.ensureSelection(); } catch (_) { return null; }
 }
 
 /**
@@ -30,10 +54,33 @@ function hasProfile(selection) {
  */
 export async function requireForYouProfile(reason) {
     if (!host) return false;
-    let selection = null;
-    try { selection = await host.ensureSelection(); } catch (_) { selection = null; }
-    if (hasProfile(selection)) return true;
-    if (selection?.for_you_mode && selection.for_you_mode !== "profile") return false;
-    if (!host.openSetup) return false;
-    return Boolean(await host.openSetup(reason));
+    const selection = await currentForYouSelection();
+    if (hasForYouProfile(selection)) return true;
+    if (isWatchOnly(selection) || !host.setupAPI) return false;
+    prompt ||= showSetup(reason).finally(() => { prompt = null; });
+    return prompt;
+}
+
+/**
+ * The server answered 403 `for_you_profile_required` (the profile went away
+ * on another device): forget the selection, ask, and say whether to retry.
+ */
+export async function profileRequired(reason) {
+    if (!host) return false;
+    host.setSelection(undefined);
+    return requireForYouProfile(reason);
+}
+
+async function showSetup(reason) {
+    const current = host;
+    const { openSetup } = await import("./setup.js");
+    const result = await openSetup({
+        reason,
+        setupAPI: await current.setupAPI(),
+        user: current.getUser?.() || null,
+        getAPI: current.getAPI,
+    });
+    if (host !== current || !result) return false;
+    current.setSelection(result.selection || null);
+    return result.access === "profile";
 }

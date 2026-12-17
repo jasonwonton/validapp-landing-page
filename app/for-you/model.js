@@ -227,12 +227,12 @@ export function profileStats(profile) {
 }
 
 /**
- * Whether Follow is offered: only to a viewer with a selected For You profile
- * who isn't watch-only. iOS shows its profile setup screen before a first
- * follow; the web has no such screen yet and never makes a profile silently.
+ * Whether Follow is offered: to anyone who isn't watch-only. With no For You
+ * profile yet, a tap opens setup first and then follows (ForYouProfileGate,
+ * profile-gate.js); the web never makes a profile silently.
  */
 export function canFollow(selection) {
-    return Boolean(selection?.identity_id) && (!selection.for_you_mode || selection.for_you_mode === "profile");
+    return !selection?.for_you_mode || selection.for_you_mode === "profile";
 }
 
 /** The watch-only line (ForYouProfileSetupModel), or null when the viewer can interact. */

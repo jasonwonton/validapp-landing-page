@@ -80,11 +80,11 @@ test("liked-by, refusal and watch-only lines are the iPhone's", () => {
     assert.equal(watchOnlyLine({ for_you_mode: "watch_only", for_you_mode_reason: "parent" }), "A parent turned off For You profiles.");
 });
 
-test("Follow is offered only with a selected For You profile; never made silently", () => {
+test("Follow is offered to anyone but watch only; with no profile it opens setup first", () => {
     assert.equal(canFollow({ identity_id: "i1", for_you_mode: "profile" }), true);
-    assert.equal(canFollow({ identity_id: null, for_you_mode: "profile" }), false);
+    assert.equal(canFollow({ identity_id: null, for_you_mode: "profile" }), true);
     assert.equal(canFollow({ identity_id: "i1", for_you_mode: "watch_only" }), false);
-    assert.equal(canFollow(null), false);
+    assert.equal(canFollow(null), true);
 });
 
 test("the report reasons and wire values match ForYouReportSheet, in order", () => {
