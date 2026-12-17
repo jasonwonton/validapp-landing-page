@@ -9,7 +9,7 @@ import { alertSheet } from "../ui-dialogs.js";
 import { SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
 import { captionMentionMarkup, inferredMentions, spokenCaption } from "../camera/caption-mentions.js";
-import { storyFeedAuthors } from "./feed-model.js";
+import { storyFeedAuthors } from "./index.js";
 import { fetchSavedYou, sharePersonSearchText, sharePersonSubtitle, storyShareCandidates } from "./share-people.js";
 
 export const PHOTO_DURATION_MS = 5_000;
@@ -1276,6 +1276,7 @@ export function createStoryViewer({
 
     /** The viewers sheet for one of your Stories; `view_count` null when the opener doesn't know it. */
     async function showViewersFor(story) {
+        if (viewersSheet.open && String(viewersItem?.id) === String(story.id)) return;
         viewersItem = { id: story.id, knownCount: story.view_count ?? null, failed: false };
         viewerCursor = null;
         viewerRows = [];
