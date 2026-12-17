@@ -112,6 +112,11 @@ test("new users go through the iOS sign-up order and land on Play", async ({ pag
     await expect(friends).toBeVisible();
     await expect(friends.getByText(/Classmates on Valid/)).toBeVisible();
     await friends.getByRole("button", { name: "Continue" }).click();
+    // FriendsAndClassmatesView step 1: EducationView.
+    await expect(friends.getByRole("heading", { name: "How to Play" })).toBeVisible();
+    await expect(friends.locator(".how-to-play-light")).toBeVisible();
+    await expect(friends.locator(".friends-classmates-logo")).toBeHidden();
+    await friends.getByRole("button", { name: "Get Started!" }).click();
     await expect(friends.getByRole("heading", { name: "Invite Friends" })).toBeVisible();
     await expect(friends.getByText("Riley Demo")).toBeVisible();
     await friends.getByRole("button", { name: "Done" }).click();
@@ -272,6 +277,8 @@ test("sign-in with postauth lands on Play after the Friends & Classmates sheet",
     const friends = page.getByRole("dialog", { name: /Friends & Classmates|Classmates/ });
     await expect(friends).toBeVisible();
     await friends.getByRole("button", { name: "Continue" }).click();
+    await expect(friends.getByRole("heading", { name: "How to Play" })).toBeVisible();
+    await friends.getByRole("button", { name: "Get Started!" }).click();
     await expect(friends).toBeHidden();
     await expect(page.locator("#playPanel")).toBeVisible();
 });
@@ -330,4 +337,21 @@ test("chat pushes while Valid is open show an in-app banner that opens the chat"
     await expect(banner).toContainText("Noah Williams");
     await banner.click();
     await expect(page.getByRole("button", { name: "Chats", exact: true })).toHaveAttribute("aria-current", "page");
+});
+
+test("How to Play shows the dark phone mockup in dark mode and fits a short phone", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/app/?demo=1&signin=1&postauth=1");
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    const friends = page.getByRole("dialog", { name: /Friends & Classmates|Classmates/ });
+    await friends.getByRole("button", { name: "Continue" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await expect(friends.locator(".how-to-play-dark")).toBeVisible();
+    await expect(friends.locator(".how-to-play-light")).toBeHidden();
+    const button = friends.getByRole("button", { name: "Get Started!" });
+    await button.scrollIntoViewIfNeeded();
+    const box = await button.boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(43.5);
+    expect(box.y + box.height).toBeLessThanOrEqual(568);
 });
