@@ -238,7 +238,7 @@ test("group owners can rename a chat and invite another classmate", async ({ pag
     await page.getByRole("button", { name: "Chat details" }).click();
     const settings = page.getByRole("dialog", { name: "Chat settings" });
     await settings.locator(".chat-name-setting input").fill("Friday Crew");
-    await settings.getByRole("button", { name: "Save" }).click();
+    await settings.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.locator(".chat-room-title")).toContainText("Friday Crew");
 
     await settings.getByRole("button", { name: "Add people" }).click();
@@ -276,11 +276,13 @@ test("notification levels remain editable after each authoritative update", asyn
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await page.getByRole("button", { name: /Noah Williams/ }).click();
     await page.getByRole("button", { name: "Chat details" }).click();
-    const setting = page.getByRole("dialog", { name: "Chat settings" }).getByLabel("Notifications");
-    await setting.selectOption("muted");
-    await expect(setting).toHaveValue("muted");
-    await setting.selectOption("daily_only");
-    await expect(setting).toHaveValue("daily_only");
+    // ChatSettingsChoice rows (ChatDetailsView+Settings.swift), one checked at a time.
+    const setting = page.getByRole("dialog", { name: "Chat settings" }).getByRole("radiogroup", { name: "Notifications" });
+    await setting.getByRole("radio", { name: /Muted/ }).click();
+    await expect(setting.getByRole("radio", { name: /Muted/ })).toHaveAttribute("aria-checked", "true");
+    await setting.getByRole("radio", { name: /Mementos only/ }).click();
+    await expect(setting.getByRole("radio", { name: /Mementos only/ })).toHaveAttribute("aria-checked", "true");
+    await expect(setting.getByRole("radio", { name: /Muted/ })).toHaveAttribute("aria-checked", "false");
 });
 
 test("group owners can prepare and replace the authoritative group photo", async ({ page }) => {
