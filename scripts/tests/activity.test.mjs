@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
     COPY, abbreviatedTime, actionBadge, bellCount, compactTime, createLiveRefresh, destinationAction, faceLetter,
-    faces, merge, newFriendCount, profileLine, readRequest, sectionOf, sections, sentence, shownCount, symbol, who,
+    faces, merge, newFriendCount, newFriendName, profileLine, readRequest, sectionOf, sections, sentence, shownCount, symbol, who,
 } from "../../app/activity/model.js";
 import { getActivityPage, getActivitySummary, getRecentFriends, markActivityRead } from "../../app/activity/api.js";
 
@@ -245,4 +245,12 @@ test("copy is iOS word for word", () => {
     assert.equal(COPY.bellLabel(4), "Notifications, 4 unread");
     assert.equal(COPY.newFriend("Ava"), "You and Ava are now friends");
     assert.deepEqual({ ...COPY.sections }, { today: "Today", thisWeek: "This week", earlier: "Earlier" });
+});
+
+test("a new friend's name: first name, else iOS's displayName (full name, @username, Someone on Valid)", () => {
+    assert.equal(newFriendName({ first_name: "Ava", name: "Ava Patel", username: "avap" }), "Ava");
+    assert.equal(newFriendName({ first_name: "", name: "  Ava Patel ", username: "avap" }), "Ava Patel");
+    assert.equal(newFriendName({ first_name: "", name: " ", username: "avap" }), "@avap");
+    assert.equal(newFriendName({ first_name: "", name: "", username: null }), "Someone on Valid");
+    assert.equal(COPY.newFriend(newFriendName({ first_name: "", name: "", username: "" })), "You and Someone on Valid are now friends");
 });

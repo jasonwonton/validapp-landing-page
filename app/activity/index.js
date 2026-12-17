@@ -10,7 +10,7 @@ import { createFeatureRequest } from "../feature-request.js";
 import { chatRealtime } from "../chat/realtime.js";
 import { getActivityPage, getActivitySummary, getRecentFriends, markActivityRead } from "./api.js";
 import {
-    COPY, abbreviatedTime, actorName, bellCount, compactTime, createLiveRefresh, destinationAction, faceLetter,
+    COPY, abbreviatedTime, newFriendName, actorName, bellCount, compactTime, createLiveRefresh, destinationAction, faceLetter,
     faces, isForYouProfile, isNewFriendship, lastVisitKey, merge, newFriendCount, profileLine, readRequest,
     sections, sentence, shownCount,
 } from "./model.js";
@@ -71,6 +71,7 @@ export function createActivityInbox({
     let started = false;
     let realtimeOff = null;
     let launchFriendsTimer = null;
+    let headerObserver = null;
     const live = createLiveRefresh(() => void refreshFromLive());
     const store = freshStore();
 
@@ -89,6 +90,7 @@ export function createActivityInbox({
             isLoadingMore: false,
             pagingStopped: false,
             emptyPagesInARow: 0,
+            firstPageTask: null,
             newThisVisit: new Set(),
             friends: [],
             friendsLoadedAt: 0,
@@ -175,8 +177,16 @@ export function createActivityInbox({
             renderBells();
             return true;
         };
+        headerObserver?.disconnect();
+        headerObserver = null;
         if (place()) return;
-        const observer = new MutationObserver(() => { if (place()) observer.disconnect(); });
+        // At most one watcher, however often Chats activates while its header isn't drawn.
+        const observer = new MutationObserver(() => {
+            if (!place()) return;
+            observer.disconnect();
+            if (headerObserver === observer) headerObserver = null;
+        });
+        headerObserver = observer;
         observer.observe(root, { childList: true, subtree: true });
     }
 
@@ -229,9 +239,12 @@ export function createActivityInbox({
 
     async function loadFirstPage() {
         const userId = currentUser();
-        if (!userId || !activityEnabled() || store.isLoading) return;
+        if (!userId || !activityEnabled()) return;
+        if (store.firstPageTask) return store.firstPageTask;
         const { generation } = store;
         store.isLoading = true;
+        let done;
+        store.firstPageTask = new Promise((resolve) => { done = resolve; });
         render();
         try {
             const page = await getActivityPage(request, userId);
@@ -246,9 +259,11 @@ export function createActivityInbox({
         } finally {
             if (generation === store.generation) {
                 store.isLoading = false;
+                store.firstPageTask = null;
                 renderBells();
                 render();
             }
+            done();
         }
     }
 
@@ -348,12 +363,14 @@ export function createActivityInbox({
         beginVisit();
         render();
         if (!isOpen()) openScreen(screen);
-        const { generation } = store;
+        const { generation, visit } = store;
         const friends = loadFriends();
         // No pull to refresh on a web detail screen: every open reads the first page.
         await loadFirstPage();
-        if (generation !== store.generation) return;
-        await markVisitRead();
+        // Closed (or signed out) while it loaded: nothing is marked read and the count stays.
+        if (generation === store.generation && store.visit === visit && isOpen() && getUserId?.() === userId) {
+            await markVisitRead();
+        }
         await friends;
     }
 
@@ -384,8 +401,7 @@ export function createActivityInbox({
         return entries.map((entry, index) => {
             if (entry.type === "friend") {
                 const friend = entry.friend;
-                const first = String(friend.first_name || "").trim();
-                const name = first || String(friend.name || "").trim() || (friend.username ? `@${friend.username}` : "Someone on Valid");
+                const name = newFriendName(friend);
                 const isUnread = isNewFriendship(friend, seenThrough);
                 const title = COPY.newFriend(name);
                 const detail = friend.username ? `@${friend.username}` : null;
@@ -545,6 +561,8 @@ export function createActivityInbox({
     /** Signed out: nothing of the account stays. */
     function reset() {
         clearTimeout(launchFriendsTimer);
+        headerObserver?.disconnect();
+        headerObserver = null;
         live.stop();
         realtimeOff?.();
         realtimeOff = null;

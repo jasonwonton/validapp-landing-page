@@ -187,3 +187,21 @@ test("Back from a row's screen returns to the list, and read rows don't count ag
     await expect(page.locator("[data-activity-bell-badge]")).toBeHidden();
     expect((await demo(page)).reads.length).toBe(1);
 });
+
+test("a list closed before its first page arrives marks nothing read; reopening sends one read", async ({ page }) => {
+    await openChats(page, "&activityhold=1");
+    await expect(bell(page)).toHaveAttribute("aria-label", "Notifications, 7 unread");
+    await bell(page).click();
+    await expect(screen(page)).toBeVisible();
+    await expect.poll(async () => page.evaluate(() => typeof window.__validActivityDemo?.releaseFirstPage)).toBe("function");
+    await screen(page).getByRole("button", { name: "Back" }).click();
+    await expect(screen(page)).toBeHidden();
+    await page.evaluate(() => window.__validActivityDemo.releaseFirstPage());
+    await page.waitForTimeout(800);
+    expect((await demo(page)).reads).toEqual([]);
+    // The visit cleared the new-friend part; the 5 unread rows still count.
+    await expect(bell(page)).toHaveAttribute("aria-label", "Notifications, 5 unread");
+    await openBell(page);
+    await expect.poll(async () => (await demo(page)).reads.length).toBe(1);
+    expect((await demo(page)).reads[0].ids).toEqual([500, 501, 502, 503, 504]);
+});

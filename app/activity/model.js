@@ -19,6 +19,8 @@ export const COPY = Object.freeze({
     newFriendSymbol: "🤝",
     // ActivityInboxRow.swift:140
     profileLine: (username) => `on @${username}`,
+    // PeopleModels.swift:122 (PersonCard.displayName with no name and no username)
+    someoneOnValid: "Someone on Valid",
     // ActivityRowParts.swift:303 (the system back button's words)
     back: "Back",
 });
@@ -426,4 +428,18 @@ export function createLiveRefresh(run, { delayMs = 2_000, schedule = setTimeout,
         },
         stop() { cancel(timer); timer = null; },
     };
+}
+
+/**
+ * The name in "You and {name} are now friends" (NotificationRowCopy.firstName):
+ * the first name, else PersonCard.displayName: the trimmed full name, else
+ * "@username", else "Someone on Valid".
+ */
+export function newFriendName(friend) {
+    const first = typeof friend?.first_name === "string" ? friend.first_name : "";
+    if (first !== "") return first;
+    const full = String(friend?.name ?? "").trim();
+    if (full) return full;
+    if (friend?.username) return `@${friend.username}`;
+    return COPY.someoneOnValid;
 }

@@ -13,6 +13,8 @@
 //   ?activity=read     every row already read, no new friends (no count)
 //   ?activity=many     140 unread on the server (the count caps at 99)
 //   &activityfriends=0 friends_enabled false (no new-friend rows)
+//   &activityhold=1    the first first-page request waits until the test
+//                      calls window.__validActivityDemo.releaseFirstPage()
 //
 // What the app posted to /activity/read is kept in
 // window.__validActivityDemo.reads (tests assert it); every path asked for
@@ -182,6 +184,10 @@ export function createDemo() {
             if (/\/activity$/.test(url.pathname)) {
                 if (state === "off") return { enabled: false, items: [], next_cursor: null };
                 const cursor = url.searchParams.get("cursor");
+                if (!cursor && params().get("activityhold") === "1" && !record.held) {
+                    record.held = true;
+                    await new Promise((resolve) => { record.releaseFirstPage = resolve; });
+                }
                 if (state === "fail" && !cursor) throw demoError(500, "Internal Server Error");
                 const index = cursor ? Number(cursor.replace("page-", "")) - 1 : 0;
                 if (!Number.isInteger(index) || index < 0 || index >= pages.length) throw demoError(400, "Invalid cursor");
