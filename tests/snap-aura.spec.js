@@ -59,3 +59,19 @@ test("api.js tells the app when a chat response paid snap aura, for the account 
     });
     expect(events).toEqual([{ userId: "user-a", amount: 3, total: 42 }]);
 });
+
+test("a float earned under an open media viewer waits until the viewer closes", async ({ page }) => {
+    await signIn(page);
+    await page.evaluate(() => {
+        const viewer = document.createElement("dialog");
+        viewer.dataset.chatMediaViewer = "";
+        viewer.id = "testViewer";
+        document.body.append(viewer);
+        viewer.showModal();
+    });
+    await award(page, { userId: "demo-user", amount: 10, total: 1290 });
+    await page.waitForTimeout(300);
+    await expect(page.locator(".snap-aura-float")).toHaveCount(0);
+    await page.evaluate(() => document.querySelector("#testViewer").close());
+    await expect(page.locator(".snap-aura-float")).toBeVisible();
+});

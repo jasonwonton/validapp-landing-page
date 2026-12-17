@@ -124,8 +124,8 @@ test("a TBH result opens the TBH (FeedCoordinator.openSearchResult)", async ({ p
 });
 
 // A search answer with one message per page: a cursor until `pages` pages.
-async function pagedSearch(page, { failPage = false, pages = 2 } = {}) {
-    await page.evaluate(async ({ failPage, pages }) => {
+async function pagedSearch(page, { failPage = false, pages = 2, sameCursor = false } = {}) {
+    await page.evaluate(async ({ failPage, pages, sameCursor }) => {
         const { DemoAPI } = await import("/app/demo-api.js");
         window.__pageRequests = [];
         window.__searches = [];
@@ -142,11 +142,12 @@ async function pagedSearch(page, { failPage = false, pages = 2 } = {}) {
             window.__pageRequests.push(body.cursor);
             if (window.__holdPage) await new Promise((resolve) => { window.__releasePage = resolve; });
             if (failPage) throw new TypeError("Failed to fetch");
+            if (sameCursor) { response.messages = section([], body.cursor); return response; }
             const n = Number(body.cursor.slice(1)) + 1;
             response.messages = section([message(n)], n < pages ? `c${n}` : null);
             return response;
         };
-    }, { failPage, pages });
+    }, { failPage, pages, sameCursor });
 }
 
 test("a search's next page loads by itself on a short Feed (its own pager)", async ({ page }) => {
@@ -224,4 +225,16 @@ test("a page that answers after the account changed never joins the next account
     await page.evaluate(() => { window.__holdPage = false; window.__releasePage(); });
     await page.waitForTimeout(500);
     await expect(page.locator("#feedList")).not.toContainText("Page 2 result");
+});
+
+test("a page that returns the cursor it was asked with is not asked for again until Enter", async ({ page }) => {
+    await signIn(page);
+    await pagedSearch(page, { sameCursor: true });
+    const field = page.locator("#feedSearch");
+    await field.fill("demo");
+    await field.press("Enter");
+    await expect.poll(() => page.evaluate(() => window.__pageRequests.length)).toBe(1);
+    await page.waitForTimeout(800);
+    expect(await page.evaluate(() => window.__pageRequests)).toEqual(["c1"]);
+    await expect(page.locator(".inbox-search-more")).toHaveCount(0);
 });

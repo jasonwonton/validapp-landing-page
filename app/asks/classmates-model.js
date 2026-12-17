@@ -37,7 +37,8 @@ export const COPY = Object.freeze({
     unlockSoon: "Classmates unlock soon",
     moreNeeded: "More classmates needed",
     unlockVote: "Unlocks when you finish voting.",
-    unlockInvite: "Invite friends to see who else is here 👀",
+    // ClassmatesUnlockView.swift:30 (the emoji is the iPhone string's, escaped).
+    unlockInvite: "Invite friends to see who else is here \u{1F440}",
     unlockReady: "Classmates are ready.",
     votesCast: (cast, required) => `${Math.min(cast, required)} / ${required} votes cast`,
     voteNow: "Vote now",
@@ -205,9 +206,10 @@ export function askerBadge(profile) {
     if (!profile) return COPY.anonymous;
     const grade = formattedGrade(profile.grade);
     const gender = String(profile.gender || "").trim().toLowerCase();
-    const label = ["male", "boy"].includes(gender) ? "boy 👦💙"
-        : ["female", "girl"].includes(gender) ? "girl 👧💗"
-            : ["non-binary", "nonbinary"].includes(gender) ? "person 🧑💛" : "";
+    // AnonymousAskComposerView.swift:305-309, the iPhone's emoji escaped.
+    const label = ["male", "boy"].includes(gender) ? "boy \u{1F466}\u{1F499}"
+        : ["female", "girl"].includes(gender) ? "girl \u{1F467}\u{1F497}"
+            : ["non-binary", "nonbinary"].includes(gender) ? "person \u{1F9D1}\u{1F49B}" : "";
     const descriptor = [grade, label].filter(Boolean).join(" ");
     if (!descriptor) return COPY.member;
     return `${grade.toLowerCase().startsWith("8") ? "An" : "A"} ${descriptor}`;
