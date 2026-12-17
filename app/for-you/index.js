@@ -13,6 +13,7 @@ import { ProfileDwell, Visits } from "./measure.js";
 import { COPY, FeedList, isAltOwner, isVideoPost, ownerLine, watchOnlyLine } from "./model.js";
 import { createOutbox } from "./outbox.js";
 import { createPostPlayer } from "./controller.js";
+import { connectProfileGate } from "./profile-gate.js";
 import { reportSheet, reportThanksSheet } from "./sheets.js";
 import { modeSwitchMarkup, stateMarkup } from "./view.js";
 
@@ -216,6 +217,7 @@ export async function createForYou(context) {
     });
 
     // ---- loading -----------------------------------------------------------------
+    connectProfileGate({ ensureSelection: () => ensureSelection() });
     async function ensureSelection() {
         if (selection !== undefined) return selection;
         try { selection = await api.profileSelection(); } catch (_) { selection = null; }
