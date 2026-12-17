@@ -4640,6 +4640,8 @@ function scheduleSignupUsernameCheck(delay = 450) {
 function renderSignupUsernameStatus(status) {
     const container = $("#signupUsernameStatus");
     state.signupUsernameState = status;
+    // UsernameEntryView: Continue is off while the name is empty, too short or taken.
+    $("#signupUsernameContinue").disabled = ["short", "taken"].includes(status?.kind) || !$("#signupUsername").value;
     if (!status) {
         container.replaceChildren();
         return;
@@ -6639,6 +6641,13 @@ async function loadFeed(reset = false) {
     } catch (error) {
         if (generation !== state.feedGeneration) return;
         loadMore.classList.remove("loading");
+        if (navigator.onLine === false) {
+            // The offline banner already says it and reconnects; no second message or loading rows.
+            state.feedFailedOffline = true;
+            status.textContent = "";
+            if (!state.feedItems.length) $("#feedList").replaceChildren();
+            return;
+        }
         status.textContent = userMessage(error, "Could not load the feed.");
     }
 }
@@ -10267,8 +10276,16 @@ function installEdgeSwipeBack(screen, onBack, { onTrack, onSettle } = {}) {
 
 function updateNetworkStatus() {
     const offline = !navigator.onLine;
-    $("#networkBanner").classList.toggle("hidden", !offline);
-    if (!offline) showToast("Back online");
+    const banner = $("#networkBanner");
+    const wasOffline = !banner.classList.contains("hidden");
+    banner.classList.toggle("hidden", !offline);
+    if (offline || !wasOffline) return;
+    // The banner was the one offline message; a Feed load it stopped runs again now.
+    if (state.feedFailedOffline) {
+        state.feedFailedOffline = false;
+        if (api.user?.id) void loadFeed(true);
+    }
+    showToast("Back online");
 }
 
 function isStandaloneApp() {

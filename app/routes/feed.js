@@ -112,6 +112,18 @@ export function createFeedView(context) {
             badge.classList.toggle("hidden", count < 1);
         });
         $("#personalInboxDescription").textContent = personalInboxFilters[state.personalInboxFilter].description;
+        revealSelectedInboxFilter();
+    }
+
+    // The chip rail scrolls sideways; keep the selected chip fully in view.
+    function revealSelectedInboxFilter() {
+        const rail = $(".personal-inbox-filter-rail");
+        const chip = rail?.querySelector("[data-inbox-filter].active");
+        if (!chip || rail.scrollWidth <= rail.clientWidth) return;
+        const railBox = rail.getBoundingClientRect(), chipBox = chip.getBoundingClientRect();
+        const inset = 16;
+        if (chipBox.right > railBox.right) rail.scrollLeft += chipBox.right - railBox.right + inset;
+        else if (chipBox.left < railBox.left) rail.scrollLeft -= railBox.left - chipBox.left + inset;
     }
 
     function renderFeedClassmateResults() {
@@ -168,6 +180,12 @@ export function createFeedView(context) {
         const schoolTbhRows = state.feedType === "school" && !query && state.schoolFeedContent !== "my_votes" ? tbhFeedRows(state.schoolTbhItems, "school") : [];
         const filteredVotes = (state.feedType === "school" && state.schoolFeedContent === "tbhs") || !showPolls ? [] : visible;
         if (!filteredVotes.length && !anonymousRows.length && !personalTbhRows.length && !schoolTbhRows.length) {
+            // A search that matched classmates is not empty: their section above is the result.
+            if (query.length >= 2 && state.feedClassmateResults?.length) {
+                list.replaceChildren();
+                renderTabBadges();
+                return;
+            }
             const emptyState = query ? { title: "No results found", message: "Try searching for a name or question." } : state.schoolFeedContent === "tbhs" ? { title: "No TBHs yet", message: "Public TBHs from your school will show up here." } : state.myVotesOnly ? { title: "You haven't voted yet", message: "Answer some questions in the Play tab to see your votes here." } : state.feedType === "personal" ? { title: state.personalInboxFilter === "all" ? "Nothing in your Inbox yet" : `No ${personalInboxFilters[state.personalInboxFilter].title} yet`, message: (state.personalInboxFilter === "ask_me" && context.askInbox?.()?.emptyMessage()) || personalInboxFilters[state.personalInboxFilter].empty } : { title: "No school activity yet", message: "As students at your school answer questions, activity will appear here." };
             // FeedEmptyStateView draws the winged envelope (message_1); search results show a magnifier.
             const art = query

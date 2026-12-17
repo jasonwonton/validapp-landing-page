@@ -299,3 +299,14 @@ test("names, questions and replies made of markup render as text in rows and bot
     await expect(page.locator('#feedList img[src="x"], #askSentDetailScreen img[src="x"], #feedList b, #askSentDetailScreen b, #askSentDetailScreen i')).toHaveCount(0);
     expect(await page.evaluate(() => window.__asksMarkupRan === true)).toBe(false);
 });
+
+test("on a narrow phone the selected Ask Me chip scrolls fully into view", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await openAskMe(page);
+    const inside = () => page.evaluate(() => {
+        const rail = document.querySelector(".personal-inbox-filter-rail").getBoundingClientRect();
+        const chip = document.querySelector('[data-inbox-filter="ask_me"]').getBoundingClientRect();
+        return chip.left >= rail.left - 1 && chip.right <= rail.right + 1;
+    });
+    await expect.poll(inside).toBe(true);
+});

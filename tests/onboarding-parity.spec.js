@@ -86,6 +86,8 @@ test("new users go through the iOS sign-up order and land on Play", async ({ pag
     await dialog.getByLabel("Username").fill("taken");
     await expect(dialog.getByText("Username 'taken' is already taken")).toBeVisible();
     await expect(dialog.getByText("@taken1")).toBeVisible();
+    // A taken (or too short) name turns Continue off, as iOS does.
+    await expect(dialog.locator("#signupUsernameContinue")).toBeDisabled();
     await dialog.getByRole("button", { name: "Use" }).click();
 
     await expect(dialog.getByRole("heading", { name: "What's your gender?" })).toBeVisible();
