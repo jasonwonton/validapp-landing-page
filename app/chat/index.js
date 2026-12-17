@@ -1131,6 +1131,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
 
     function resetForUser() {
         closeRowMenus();
+        // A's answered requests never hide B's (ChatRequestsModel is per account).
+        requestsView?.reset();
         friendshipEndedHere.clear();
         requestedAfterEndHere.clear();
         closePhoneNumberWarning();

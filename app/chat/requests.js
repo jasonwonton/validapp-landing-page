@@ -114,6 +114,13 @@ export function createChatRequests({
             : `<div class="friends-card chat-requests-empty"><span class="chat-requests-empty-icon">${TRAY}</span><strong>${escapeHTML(REQUESTS_EMPTY)}</strong></div>`}`;
     }
 
+    // ChatRequestsView's alert ("Couldn't update", the server's reason): a
+    // Join or Decline the server refused (ChatRequestsModel.accept/ignore).
+    async function refused(error) {
+        const { alertSheet } = await import("../ui-dialogs.js");
+        await alertSheet({ title: "Couldn't update", message: userMessage(error, "Try again.") });
+    }
+
     const entryFor = (key) => entriesCache.find((entry) => entry.key === key) || null;
     const entryForPerson = (personId) => entriesCache.find((entry) => entry.card && sameId(entry.card.user_id, personId)) || null;
 
@@ -140,7 +147,7 @@ export function createChatRequests({
             onAnswered?.(chat?.id || entry.chat.id, true, chat);
         } catch (error) {
             restore();
-            showToast?.(userMessage(error, "Couldn't update. Try again."));
+            void refused(error);
         } finally { busy.delete(entry.key); render(); }
     }
 
@@ -160,7 +167,7 @@ export function createChatRequests({
             onAnswered?.(entry.chat.id, false);
         } catch (error) {
             restore();
-            showToast?.(userMessage(error, "Couldn't update. Try again."));
+            void refused(error);
         } finally { busy.delete(entry.key); render(); }
     }
 
