@@ -1283,6 +1283,8 @@ function showSignedOut(message = "") {
     $("#classmateProfileCard").innerHTML = "";
     void asksPromise?.then((module) => module.reset()).catch(() => null);
     void askMePromptPromise?.then((prompt) => prompt.reset()).catch(() => null);
+    // The Ask Me settings sheet closes and Settings' card goes home.
+    if (askLinkSettingsScreen && !askLinkSettingsScreen.classList.contains("hidden")) closeDetailScreen(askLinkSettingsScreen, { fromHistory: true });
     state.anonymousInbox = null; state.anonymousInboxGeneration += 1;
     void forYouPromise?.then((forYou) => forYou.reset()).catch(() => null);
     forgetForYouOutboxes();
@@ -6642,6 +6644,13 @@ function asks() {
             animateAuraChange(amount, source);
         },
         onAskSent: () => { if (state.feedType === "personal") void loadAnonymousInbox(); },
+        // The Inbox's Ask Me card (asks/inbox-card.js).
+        getConfig: () => state.config,
+        shareStory: startAskStoryShare,
+        copyText: copyShareLink,
+        onLinkChange: (link) => { state.askLink = link; },
+        openLinkSettings: openAskLinkSettings,
+        shareIconMarkup,
     }))).catch((error) => {
         asksPromise = null;
         throw error;
@@ -6662,6 +6671,7 @@ function askMePrompt() {
         onLinkChange: (link) => {
             state.askLink = link;
             if (!$("#askLinkSection").classList.contains("hidden")) renderAskLink();
+            asksView?.syncAskLink(link);
         },
         shareIconMarkup, escapeHTML,
     })).catch((error) => {
@@ -8617,7 +8627,7 @@ function renderAskLink() {
     const restricted = askAccessRestricted();
     const inactiveCopy = restricted
         ? "Your link is off while your Ask Me access is restricted."
-        : "Ask Me is off. Turn it on whenever you're ready; you can switch it off again anytime.";
+        : "Turn this on when you are ready. You can switch it off again anytime.";
     const activeDescription = link.is_active && !restricted
         ? "People can ask from your profile or shared link."
         : "Your profile and shared links will not accept messages.";
@@ -8659,8 +8669,8 @@ function requestAskStoryShare(platform) {
 function renderAskStoryInstructions(platform, copied, imageHandled) {
     const label = askStoryPlatformLabel(platform);
     const steps = platform === "instagram"
-        ? ["Open Instagram", "Choose the saved photo", "Add a Link sticker and paste your Valid link"]
-        : ["Open Snapchat", "Go to Camera Roll", "Edit Photo + Add Link", "Tap the blue “Attach to Snap” button"];
+        ? ["Open Instagram", "Choose the saved photo", "Add a Link sticker"]
+        : ["Open Snapchat", "Go to Camera Roll", "Edit Photo + Add Link", "Tap the blue “Attach to Snap” button at the bottom"];
     $("#askStoryInstructionsPlatformIcon").innerHTML = shareIconMarkup(platform);
     $("#askStoryInstructionsStatus").textContent = `${imageHandled ? "Image ready" : "Save the image below"} • ${copied ? "Link copied" : "Tap Copy link below"}`;
     $("#askStoryInstructionsSteps").innerHTML = steps.map((step, index) => `<li><span>${index + 1}</span><strong>${escapeHTML(step)}</strong></li>`).join("");
@@ -8739,6 +8749,40 @@ function openAskStoryApp() {
 }
 
 /**
+ * The Ask Me card in its own sheet (iOS AskLinkSheet, the Inbox card's gear):
+ * Settings' own card (#askLinkSection), moved in while the sheet is open and
+ * put back after, so both places are one card with one set of handlers.
+ */
+let askLinkSettingsScreen = null;
+const askLinkSectionHome = document.createComment("askLinkSection");
+function openAskLinkSettings() {
+    const section = $("#askLinkSection");
+    if (!section || !state.askLink) return;
+    if (!askLinkSettingsScreen) {
+        askLinkSettingsScreen = document.createElement("section");
+        askLinkSettingsScreen.id = "askLinkSettingsScreen";
+        askLinkSettingsScreen.className = "detail-screen ask-link-settings-screen hidden";
+        askLinkSettingsScreen.setAttribute("role", "dialog");
+        askLinkSettingsScreen.setAttribute("aria-modal", "true");
+        askLinkSettingsScreen.setAttribute("aria-label", "Ask Me");
+        askLinkSettingsScreen.innerHTML = '<header class="detail-screen-header"><span></span><strong>Ask Me</strong><button class="detail-back-button sheet-text-control ask-link-settings-done" type="button" data-focus-on-open><span>Done</span></button></header><div class="detail-screen-content" data-ask-link-settings></div>';
+        askLinkSettingsScreen.querySelector(".ask-link-settings-done").addEventListener("click", () => closeDetailScreen(askLinkSettingsScreen));
+        // Closed by Done or Back: the card goes home.
+        new MutationObserver(() => {
+            if (!askLinkSettingsScreen.classList.contains("hidden") || !askLinkSectionHome.parentNode) return;
+            askLinkSectionHome.replaceWith(section);
+            asksView?.syncAskLink(state.askLink);
+        }).observe(askLinkSettingsScreen, { attributes: true, attributeFilter: ["class"] });
+        document.body.append(askLinkSettingsScreen);
+    }
+    if (!askLinkSectionHome.parentNode) section.before(askLinkSectionHome);
+    askLinkSettingsScreen.querySelector("[data-ask-link-settings]").append(section);
+    section.classList.remove("hidden");
+    renderAskLink();
+    openDetailScreen(askLinkSettingsScreen);
+}
+
+/**
  * The Story share without its confirm step (the Ask Me prompt's Story
  * buttons, AskLinkModel.shareDirectly): a tracked link, the card with
  * `prompt`, the link copied, the share sheet or a download, then the posting
@@ -8790,14 +8834,16 @@ async function toggleAskLink() {
     try {
         state.askLink = await api.setAskLinkActive(api.user.id, !state.askLink.is_active);
         renderAskLink();
+        asksView?.syncAskLink(state.askLink);
     } catch (error) { showToast(userMessage(error, "Could not update your link.")); }
 }
 
 async function rotateAskLink() {
-    if (!await confirmSheet({ title: "Replace your ask link?", message: "The old link will stop working.", confirmLabel: "Replace link", destructive: true })) return;
+    if (!await confirmSheet({ title: "Reset ask link?", message: "Your old link will stop working. Your Ask Me on/off setting will stay the same.", confirmLabel: "Reset link", destructive: true })) return;
     try {
         state.askLink = await api.rotateAskLink(api.user.id);
         renderAskLink();
+        asksView?.syncAskLink(state.askLink);
         showToast("New ask me link created");
     } catch (error) { showToast(userMessage(error, "Could not replace your link.")); }
 }

@@ -132,7 +132,8 @@ export async function resetPostQueue() {
 /**
  * A post to send: `media` is [{ blob, contentType, requestId }] in order;
  * `body` the create's fields apart from post_id, kind and media_asset_ids.
- * Written before anything is sent; false when it couldn't be kept.
+ * Written before anything is sent; false when it couldn't be kept (the
+ * post isn't started). With no browser storage at all it is kept in memory.
  */
 export async function enqueuePost({ userId, identityId, kind, media, body, pickedAudience, setting = null }) {
     const job = {
@@ -140,7 +141,9 @@ export async function enqueuePost({ userId, identityId, kind, media, body, picke
         media: media.map((item) => ({ ...item, assetId: null })),
         body, pickedAudience, setting, state: "waiting", createdAt: Date.now(), lastAttemptAt: null, resetsAt: null, tapOnly: false,
     };
-    try { await saveJob(job); } catch (_) { /* memory only: kept while this tab is open */ }
+    // Kept on this device before anything is sent; if it can't be (storage
+    // full), the post isn't started (ForYouPostQueue+Job.swift:118-121).
+    try { await saveJob(job); } catch (_) { return false; }
     jobs.push(job);
     posted = null;
     render();

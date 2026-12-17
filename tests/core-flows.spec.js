@@ -875,7 +875,8 @@ test("profile exposes iOS-style editing, ask link, purchases, invites, and sign 
     await signInToDemo(page);
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Jules Rivera" })).toBeVisible();
-    await expect(page.getByText("Ask Me", { exact: true })).toBeVisible();
+    // The Inbox's Ask Me card says "Ask Me" too: this is Settings' card.
+    await expect(page.getByLabel("Anonymous ask link").getByText("Ask Me", { exact: true })).toBeVisible();
     await expect(page.locator("#askLinkCard .ask-link-heading img")).toHaveCount(0);
     await expect(page.getByText("God Mode", { exact: true }).first()).toBeVisible();
     await expect(page.locator("#purchasesSection")).toHaveCSS("border-top-width", "3px");
