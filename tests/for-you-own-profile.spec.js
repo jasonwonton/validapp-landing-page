@@ -60,7 +60,7 @@ test("your profile: your counts, Posts · Reposts · Liked, and the views eye", 
 test("without saves: only Posts, no eye; an empty Posts says so", async ({ page }) => {
     await signIn(page, "foryou=1&fysetup=noposts");
     await openMine(page);
-    await expect(mine(page).locator("[data-fy-own-tabs]")).toHaveCount(0);
+    await expect(mine(page).locator("[data-fy-grid-tab]")).toHaveCount(0);
     await expect(mine(page).getByText("No posts yet.")).toBeVisible();
     await expect(mine(page).locator("[data-fy-views]")).toBeHidden();
 });

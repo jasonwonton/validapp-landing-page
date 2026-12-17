@@ -38,6 +38,17 @@ export const POST_ICONS = {
     trash: svg(`<path d="M4.5 6.5h15M9.5 6.5V4.5h5v2M6.5 6.5l1 13h9l1-13M10 10.5v6M14 10.5v6" ${stroke} stroke-width="2"/>`),
     // photo (the post step's Cover)
     photo: svg(`<rect x="3.5" y="5" width="17" height="14" rx="2.5" ${stroke} stroke-width="2"/><circle cx="9" cy="10" r="1.6" fill="currentColor"/><path d="m5 17 5-4.5 3.5 3 2.5-2 3 3" ${stroke} stroke-width="1.9"/>`),
+    // timer
+    timer: svg(`<circle cx="12" cy="13" r="8" ${stroke} stroke-width="2"/><path d="M12 9v4l2.5 2M9.5 2.5h5" ${stroke} stroke-width="2"/>`),
+    // bolt.fill / bolt.slash.fill
+    flashOn: svg('<path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2Z" fill="currentColor"/>'),
+    flashOff: svg(`<path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2Z" fill="currentColor"/><path d="m3.5 3.5 17 17" stroke="#000" stroke-width="4" stroke-linecap="round"/><path d="m3.5 3.5 17 17" ${stroke} stroke-width="2"/>`),
+    // mic.slash.fill
+    micOff: svg(`<rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4" ${stroke} stroke-width="2"/><path d="m4 4 16 16" ${stroke} stroke-width="2.4"/>`),
+    // checkmark
+    check: svg(`<path d="m5.5 12.5 4.5 4.5 8.5-10" ${stroke} stroke-width="3"/>`),
+    // video
+    videoIcon: svg(`<rect x="3" y="6.5" width="12.5" height="11" rx="2.5" ${stroke} stroke-width="2"/><path d="m15.5 10.5 5-3v9l-5-3" ${stroke} stroke-width="2"/>`),
     // music.note
     music: svg(`<path d="M15 3v11.3a3.3 3.3 0 1 1-2-3V6.8L9 7.9" ${stroke} stroke-width="2"/>`),
     // pencil

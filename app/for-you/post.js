@@ -50,7 +50,7 @@ export async function startPosting({ getAPI, getUserId, getConfig }) {
     if (!owner || startedFor === owner) return;
     startedFor = owner;
     await ensureStylesheet();
-    postAPI = createPostAPI({ getAPI, getUserId });
+    postAPI = createPostAPI({ getAPI, getUserId, getConfig });
     await connectPostQueue({ postAPI, getUserId, getConfig, fastPauses: postAPI.isDemo() && /[?&]fypostfast=1/.test(location.search) });
     if (postAPI.isDemo()) {
         window.__validForYouPost = {
@@ -89,6 +89,8 @@ let appContext = null;
 export async function openPostFlow(context, { entry = null } = {}) {
     const app = typeof context?.openScreen === "function" ? context : appContext;
     if (flow || !app) return { posted: false };
+    // A reply needs the server's conversion; without it nothing opens.
+    if (entry?.kind === "reply" && (!replyEntry(entry) || !conversionAvailable(app))) return { posted: false };
     // Posting needs a For You profile: with none, setup first, then the
     // recorder (FeedModeContainer.swift:451-453 ForYouProfileGate.act).
     const gate = await profileGate();
@@ -114,8 +116,10 @@ export async function openPostFlow(context, { entry = null } = {}) {
         screen,
         userId: owner,
         api: postAPI,
-        entry,
+        entry: replyEntry(entry),
         config: () => app.getConfig?.() || {},
+        /** The shutter shows only while the server converts browser recordings. */
+        recordingAvailable: () => conversionAvailable(app),
         gate: profileGate,
         getAPI: app.getAPI,
         /** Replaces the stage on the screen (the old one is torn down). */
@@ -156,20 +160,39 @@ export async function openPostFlow(context, { entry = null } = {}) {
     app.openScreen(screen);
     observer.observe(screen, { attributes: true, attributeFilter: ["class"] });
     const { createRecorder } = await import("./post-recorder.js");
-    if (flow === current && app.getUserId() === owner) await current.show(createRecorder(current));
+    if (flow === current && app.getUserId() === owner) await current.show(createRecorder(current, { entry: current.entry }));
     else current.close();
     return closed;
 }
 
+/** The server converts browser videos for posts: announced, and not refused this session. */
+function conversionAvailable(app) {
+    return Boolean(app?.getConfig?.()?.enable_web_media_ingest === true && (postAPI ||= createPostAPI(app)).ingestUsable());
+}
+
 /**
  * Whether the comments can offer Reply with video (`postContext` is the
- * comments' `{ api, mediaKeys, selection, hooks }`). A browser's reply is a
- * recording or a library video the server converts (the ingest), so this is
- * false until that lands (slice 3).
+ * comments' `{ api, mediaKeys, selection, hooks }`): a browser's reply is a
+ * recording or a library video the server converts (the ingest), so only
+ * while the server announces it, and only for a viewer with a For You
+ * profile (never watch only). It does not read the comment or post itself:
+ * whether that one takes a video reply (its `can_video_reply`, the iPhone's
+ * post-level conditions) is the caller's check before it offers the entry.
  */
-// eslint-disable-next-line no-unused-vars
 export async function canReplyWithVideo(postContext) {
-    return false;
+    if (!conversionAvailable(appContext)) return false;
+    let selection = null;
+    try { selection = typeof postContext?.selection === "function" ? await postContext.selection() : null; } catch (_) { selection = null; }
+    selection ??= await postAPI.selection().catch(() => null);
+    return Boolean(selection?.identity_id) && (!selection.for_you_mode || selection.for_you_mode === "profile");
+}
+
+/** A reply entry the comments hand over (target comment or post), or null. */
+function replyEntry(entry) {
+    if (entry?.kind !== "reply") return null;
+    if (entry.target === "comment" && entry.comment_id && entry.post_id) return entry;
+    if (entry.target === "post" && entry.post_id) return entry;
+    return null;
 }
 
 /**

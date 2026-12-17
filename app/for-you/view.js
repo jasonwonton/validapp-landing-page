@@ -31,6 +31,15 @@ export const ICONS = {
     music: svg('<path d="M15 3v11.3a3.3 3.3 0 1 1-2-3V6.8L9 7.9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
     // CreatorBadge.swift: SF Symbol checkmark.seal.fill.
     seal: svg('<path d="M12 2.2l2.3 1.7 2.8-.3 1.1 2.6 2.6 1.1-.3 2.8 1.7 2.3-1.7 2.3.3 2.8-2.6 1.1-1.1 2.6-2.8-.3L12 21.8l-2.3-1.7-2.8.3-1.1-2.6-2.6-1.1.3-2.8L1.8 12l1.7-2.3-.3-2.8 2.6-1.1 1.1-2.6 2.8.3L12 2.2Z" fill="currentColor"/><path d="m8 12.2 2.7 2.7L16.2 9.4" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
+    // SF Symbols bell / bell.fill (ForYouPostBellButton).
+    bell: svg('<path d="M12 3.5a5.5 5.5 0 0 0-5.5 5.5v3.6L4.8 15.4c-.4.7.1 1.6.9 1.6h12.6c.8 0 1.3-.9.9-1.6l-1.7-2.8V9A5.5 5.5 0 0 0 12 3.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9.8 19.3a2.3 2.3 0 0 0 4.4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
+    bellFill: svg('<path d="M12 3.5a5.5 5.5 0 0 0-5.5 5.5v3.6L4.8 15.4c-.4.7.1 1.6.9 1.6h12.6c.8 0 1.3-.9.9-1.6l-1.7-2.8V9A5.5 5.5 0 0 0 12 3.5Z" fill="currentColor"/><path d="M9.8 19.3a2.3 2.3 0 0 0 4.4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
+    // SF Symbol wifi.exclamationmark (ProfileLoadErrorCard).
+    wifiOff: svg('<path d="M3 9.5a13 13 0 0 1 18 0M6.2 12.8a8.5 8.5 0 0 1 11.6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M12 15v3.2" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="21" r="1.3" fill="currentColor"/>'),
+    // SF Symbol clock.arrow.circlepath (Watch history, Recent).
+    clock: svg('<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v3.8h3.8M12 8v4.5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'),
+    search: svg('<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'),
+    personMinus: svg('<circle cx="10" cy="8.5" r="4" fill="currentColor"/><path d="M3 20c1.2-3.4 3.8-5.2 7-5.2s5.8 1.8 7 5.2" fill="currentColor"/><path d="M16.5 10h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'),
     lock: svg('<rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" stroke="currentColor" stroke-width="2.2" fill="none"/>'),
 };
 
@@ -42,13 +51,34 @@ export function avatarMarkup(owner, { size = "rail", className = "" } = {}) {
     return `<span class="fy-avatar fy-avatar-${size} ${className}" aria-hidden="true">${inner}</span>`;
 }
 
-function captionMarkup(post) {
+/**
+ * ForYouCaptionText / ForYouTextLinks: each stored #tag bold and tappable (its
+ * tag page), each server @mention tappable (that For You profile).
+ */
+export function captionLinks(caption, post, { tags: tagsOn = true } = {}) {
+    const tags = new Set((tagsOn ? post?.hashtags || [] : []).map((tag) => String(tag).replace(/^#/, "").toLowerCase()));
+    const mentions = new Map((post?.caption_mentions || []).filter((item) => item?.username && item.identity_id)
+        .map((item) => [String(item.username).toLowerCase(), item.identity_id]));
+    return String(caption).split(/(#[\p{L}\p{N}_]+|@[A-Za-z0-9._]{0,29}[A-Za-z0-9_])/u).map((part) => {
+        if (part.startsWith("#") && tags.has(part.slice(1).toLowerCase())) return `<button class="fy-caption-link is-tag" type="button" data-fy-tag="${esc(part.slice(1).toLowerCase())}">${esc(part)}</button>`;
+        const id = part.startsWith("@") ? mentions.get(part.slice(1).toLowerCase()) : null;
+        return id ? `<button class="fy-caption-link" type="button" data-fy-caption-mention="${esc(id)}">${esc(part)}</button>` : esc(part);
+    }).join("");
+}
+
+function captionMarkup(post, options) {
     const caption = String(post.caption || "").trim();
     if (!caption) return "";
     return `<div class="fy-caption" data-fy-caption>
-        <p class="fy-caption-text" data-fy-caption-text>${esc(caption)}</p>
+        <p class="fy-caption-text" data-fy-caption-text>${captionLinks(caption, post, options)}</p>
         <button class="fy-caption-toggle" type="button" data-fy-action="caption" aria-label="${COPY.showCaption}" hidden>${COPY.more}</button>
     </div>`;
+}
+
+/** SoundText.line: "title · @owner" ("original sound" when unnamed). */
+export function soundRowText(sound) {
+    const title = String(sound?.title || "").trim() || "original sound";
+    return sound?.owner_username ? `${title} · @${sound.owner_username}` : title;
 }
 
 export function railLikeMarkup(post, { watchOnly = false } = {}) {
@@ -80,7 +110,7 @@ function mediaMarkup(post) {
 }
 
 /** One post page. `watchOnlyLine`: the iOS watch-only line, when the viewer can't interact. */
-export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true } = {}) {
+export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, discover = true } = {}) {
     const owner = post.owner || {};
     const handle = ownerLine(owner);
     const tag = relationTag(post.feed_source);
@@ -103,7 +133,7 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true } 
                 <button class="fy-owner" type="button" data-fy-action="profile">${esc(handle)}</button>
                 ${tag ? `<span class="fy-relation">${esc(tag)}</span>` : ""}
             </div>
-            ${captionMarkup(post)}
+            ${captionMarkup(post, { tags: discover })}
             ${post.music_credit?.title ? `<p class="fy-music" aria-label="Music: ${esc(post.music_credit.title)}${post.music_credit.artist ? ` – ${esc(post.music_credit.artist)}` : ""}">${ICONS.music}${esc(post.music_credit.title)}${post.music_credit.artist ? ` – ${esc(post.music_credit.artist)}` : ""}</p>` : ""}
             ${watchOnlyLine ? `<p class="fy-watch-only">${ICONS.eye}<span>${esc(watchOnlyLine)}</span></p>` : ""}
         </div>
@@ -115,6 +145,7 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true } 
             ${railLikeMarkup(post, { watchOnly: Boolean(watchOnlyLine) })}
             <button class="fy-rail-button" type="button" data-fy-action="comments" aria-label="${COPY.comments}" aria-description="${esc(spokenCount(post.counts?.comments, "comment"))}">${ICONS.comment}<span class="fy-rail-count">${formatShort(post.counts?.comments)}</span></button>
             ${owner.is_mine ? "" : `<button class="fy-rail-button fy-share" type="button" data-fy-action="share" aria-label="${COPY.share}">${ICONS.share}<span class="fy-rail-count">${Number(post.counts?.shares) > 0 ? formatShort(post.counts.shares) : COPY.share}</span></button>`}
+            ${discover && post.sound?.id ? `<button class="fy-sound-disc" type="button" data-fy-action="sound" aria-label="${esc(`Sound: ${soundRowText(post.sound)}`)}"><span class="fy-sound-disc-art">${post.sound.artwork_url ? `<img src="${esc(post.sound.artwork_url)}" alt="" decoding="async" loading="lazy">` : ICONS.music}</span></button>` : ""}
         </div>
         ${isVideoPost(post) ? '<div class="fy-progress" aria-hidden="true"><span data-fy-progress></span></div>' : ""}
         <span class="fy-burst" data-fy-burst aria-hidden="true">${ICONS.heart}</span>

@@ -25,7 +25,7 @@ await mkdir(out, { recursive: true });
 
 const browser = await chromium.launch({ channel: "chrome", args: ["--autoplay-policy=no-user-gesture-required"] });
 
-async function frameFor(width, height, query, { refuseSound = false } = {}) {
+async function frameFor(width, height, query, { refuseSound = false, config = null } = {}) {
     const page = await browser.newPage({ viewport: { width: width * 2 + 40, height: height * 2 + 40 }, colorScheme: scheme });
     // The browser's autoplay rule, for the sound-refused screen: unmuted play() is refused once.
     if (refuseSound) await page.addInitScript(() => {
@@ -44,6 +44,11 @@ async function frameFor(width, height, query, { refuseSound = false } = {}) {
     const frame = page.frames().find((item) => item !== page.mainFrame());
     await frame.waitForLoadState("load");
     await frame.waitForTimeout(400);
+    if (config) await frame.evaluate(async (extra) => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const getConfig = DemoAPI.prototype.getConfig;
+        DemoAPI.prototype.getConfig = async function (...args) { return Object.assign(await getConfig.apply(this, args), extra); };
+    }, config);
     const dialog = frame.locator("#signInDialog[open]");
     await ((await dialog.count()) ? dialog : frame).getByRole("button", { name: /^sign in$/i }).first().dispatchEvent("click");
     return { page, frame };
@@ -61,6 +66,13 @@ const screens = {
     "report-thanks": { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.locator(".fy-page [data-fy-action=share]").first().dispatchEvent("click"); await f.getByRole("button", { name: "Report" }).dispatchEvent("click"); await f.getByRole("button", { name: "Self-harm" }).dispatchEvent("click"); await f.waitForTimeout(600); } },
     support: { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.evaluate(() => window.dispatchEvent(new CustomEvent("valid:support-prompt", { detail: { kind: "self_harm" } }))); await f.waitForTimeout(500); } },
     "share-picked": { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.locator(".fy-page [data-fy-action=share]").first().dispatchEvent("click"); await f.waitForSelector("[data-fy-chat]"); await f.locator("[data-fy-chat]").nth(1).dispatchEvent("click"); await f.waitForTimeout(400); } },
+    "profile-more": { query: "foryou=1", config: { for_you_follow_lists_enabled: true, for_you_reposts_public: true }, run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.evaluate(() => void window.__validForYou.openProfile({ identityId: "a1000000-0000-4000-8000-000000000002" })); await f.waitForSelector(".fy-tile"); await f.waitForTimeout(500); } },
+    "post-route-private": { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.evaluate(() => void window.__validForYou.openPost("post-private")); await f.waitForSelector(".fy-post-route-message"); await f.waitForTimeout(300); } },
+    discover: { query: "foryou=1&foryoudiscover=on", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.evaluate(() => void window.__validForYou.openDiscover()); await f.waitForSelector(".fy-challenge"); await f.evaluate(() => document.activeElement?.blur()); await f.waitForTimeout(400); } },
+    "discover-search": { query: "foryou=1&foryoudiscover=on", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.evaluate(() => void window.__validForYou.openDiscover()); await f.locator("[data-fy-discover-query]").fill("leo"); await f.waitForSelector("[data-fy-search-tab]"); await f.waitForTimeout(800); await f.evaluate(() => document.activeElement?.blur()); } },
+    tag: { query: "foryou=1&foryoudiscover=on", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.evaluate(() => void window.__validForYou.openTag("skate")); await f.waitForSelector(".fy-tag-screen .fy-tile"); await f.waitForTimeout(400); } },
+    sound: { query: "foryou=1&foryoudiscover=on", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.evaluate(() => void window.__validForYou.openSound("e1000000-0000-4000-8000-000000000001")); await f.waitForSelector(".fy-sound-screen .fy-tile"); await f.waitForTimeout(400); } },
+    settings: { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.locator("#bottomNav [data-panel=profile]").dispatchEvent("click"); await f.waitForSelector("#forYouSettings [data-fy-feed-switch]"); await f.evaluate(() => document.querySelector("#forYouSettings").scrollIntoView({ block: "center" })); await f.waitForTimeout(400); } },
     comments: { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.locator(".fy-page [data-fy-action=comments]").first().dispatchEvent("click"); await f.waitForTimeout(700); } },
     profile: { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.locator(".fy-page .fy-avatar-button").first().dispatchEvent("click"); await f.waitForSelector(".fy-tile"); await f.waitForTimeout(500); } },
     "profile-options": { query: "foryou=1", run: async (f) => { await f.waitForSelector(".fy-page.has-frame", { timeout: 8000 }); await f.locator(".fy-page .fy-avatar-button").first().dispatchEvent("click"); await f.waitForSelector(".fy-tile"); await f.locator("[data-fy-profile-menu]").dispatchEvent("click"); await f.waitForTimeout(400); } },

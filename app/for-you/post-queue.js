@@ -224,10 +224,10 @@ async function run(job, mark) {
             void saveJob(job).catch(() => null);
             return true;
         }
-        if (isTerminal(error)) {
+        if (isTerminal(error) || error?.note) {
             jobs = jobs.filter((item) => item !== job);
             void removeJob(job.id);
-            const note = terminalNote(error);
+            const note = error?.note || terminalNote(error);
             if (note) showPosted(note, true);
             return false;
         }
@@ -258,14 +258,17 @@ async function attemptJob(job, mark) {
     for (const item of job.media) {
         if (item.assetId) continue;
         await checkOwner(job, mark);
+        const send = () => (item.path === "ingest"
+            ? api.uploadIngest(job.identityId, item, { signal: job.controller.signal })
+            : api.uploadMedia(job.identityId, item, { signal: job.controller.signal }));
         try {
-            item.assetId = await api.uploadMedia(job.identityId, item, { signal: job.controller.signal });
+            item.assetId = await send().catch((error) => { throw ingestRefusal(error); });
         } catch (error) {
             // 409 request_conflict: this request id named another file; a new one, once.
             if (errorCode(error) !== "request_conflict") throw error;
             item.requestId = crypto.randomUUID();
             void saveJob(job).catch(() => null);
-            item.assetId = await api.uploadMedia(job.identityId, item, { signal: job.controller.signal });
+            item.assetId = await send().catch((retry) => { throw ingestRefusal(retry); });
         }
         if (mark !== generation) throw Object.assign(new Error("cancelled"), { cancelled: true });
         // Each finished upload is kept: a reload skips it.
@@ -280,6 +283,24 @@ async function attemptJob(job, mark) {
         throw Object.assign(new Error("Couldn't confirm which profile posted this. Check your drafts before retrying."), { status: 409, detail: { code: "post_unconfirmed" }, unconfirmed: true });
     }
     return post;
+}
+
+/**
+ * The ingest's refusals, as the contract's table maps them to the iPhone's
+ * lines: a file over the caps or that can't be converted is dropped with the
+ * line; a profile gone is the iPhone's; a busy worker or a slow conversion is
+ * retried; an upload window that lapsed starts again on Retry.
+ */
+function ingestRefusal(error) {
+    const code = error?.code && error?.name === "IngestFailedError" ? error.code : errorCode(error);
+    const drop = (note) => Object.assign(new Error(note), { status: 422, detail: { code: "media_refused" }, note });
+    // The iPhone's lines for the limit that failed (ForYouPostVideo.swift:55, :85).
+    if (code === "media_ingest_too_large") return drop("This video is too large to post. Try a smaller export.");
+    if (["media_ingest_too_long", "media_too_long"].includes(code)) return drop("This video is too long to post. Trim it and try again.");
+    if (["media_ingest_type", "media_ingest_invalid", "media_no_video", "media_unreadable", "media_too_large", "media_invalid"].includes(code)) return drop("This upload couldn't be processed. Choose the media again.");
+    if (["owner_gone", "profile_unavailable"].includes(code)) return Object.assign(new Error("gone"), { status: 404, detail: { code: "identity_unavailable" } });
+    if (code === "processing_failed" || code === "media_ingest_busy") return Object.assign(new Error("retry"), { status: 503, detail: { code } });
+    return error;
 }
 
 function nextUTCMidnight() {
