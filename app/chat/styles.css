@@ -253,7 +253,9 @@
 .chat-message-menu-button { position: absolute; bottom: 1px; width: 30px; height: 24px; display: grid; place-items: center; padding: 0 0 5px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: 800 .72rem/1 system-ui, sans-serif; opacity: 0; transition: opacity .14s ease; }
 .chat-message.mine .chat-message-menu-button { left: 2px; }
 .chat-message.theirs .chat-message-menu-button { right: 2px; }
-.chat-message:hover .chat-message-menu-button, .chat-message:focus-within .chat-message-menu-button, .chat-message.actions-open .chat-message-menu-button { opacity: 1; }
+/* Touch screens keep :hover after a tap; there the button would sit over the caption, so hover shows it only with a pointer. */
+@media (hover: hover) { .chat-message:hover .chat-message-menu-button { opacity: 1; } }
+.chat-message:focus-visible .chat-message-menu-button, .chat-message-menu-button:focus-visible, .chat-message.actions-open .chat-message-menu-button { opacity: 1; }
 .chat-message-actions { position: fixed; inset: auto; left: var(--chat-actions-left, 12px); top: var(--chat-actions-top, 12px); margin: 0; box-sizing: border-box; width: var(--chat-actions-width, min(320px, calc(100vw - 24px))); max-width: none; max-height: var(--chat-actions-height, calc(100dvh - 24px)); overflow: auto; overscroll-behavior: contain; display: none; gap: 8px; padding: 9px; border: 1px solid rgba(5,9,20,.12); border-radius: 18px; background: var(--white); color: var(--ink); box-shadow: 0 8px 18px rgba(0,0,0,.2); }
 .chat-message-actions[open] { display: grid; animation: chat-actions-in .14s ease-out; }
 .chat-message-actions::backdrop { background: rgba(0,0,0,.08); }

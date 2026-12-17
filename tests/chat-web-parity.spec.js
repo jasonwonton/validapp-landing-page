@@ -452,3 +452,12 @@ test("the front-camera self view is mirrored and can flip during video", async (
     expect(await page.evaluate(() => __callLog.filter(([name]) => name === "camera").at(-1))).toEqual(["camera", true, "environment"]);
     await page.getByRole("button", { name: "End call", exact: true }).click();
 });
+
+test("tapping a bubble on a touch screen does not leave its actions button over the caption", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "android", "Touch screens only: a mouse shows the button on hover");
+    await signIn(page);
+    await openNoah(page);
+    const message = page.locator('[data-message-id="msg-n3"]');
+    await message.tap();
+    await expect.poll(() => message.locator(".chat-message-menu-button").evaluate((button) => getComputedStyle(button).opacity)).toBe("0");
+});
