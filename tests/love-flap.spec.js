@@ -16,7 +16,8 @@ async function finish(page){const game=page.frameLocator('iframe[title^="Love Fl
 const home=page=>page.getByRole('dialog',{name:'Game of the Week'});
 // Chromium's phone emulation lays the sandboxed (out-of-process) game frame out
 // as if the device pixel ratio applied twice (a 368px frame reports
-// innerWidth 140) and routes no pointer or touch input into it. On the
+// innerWidth 140) and routes no pointer or touch input into it (locator
+// click, locator tap and page.touchscreen.tap at the frame all reach nothing). On the
 // emulated phone, start the round with Space, which the game also accepts
 // ("space starts a real round"); everywhere else, click the canvas.
 async function flap(page){

@@ -197,6 +197,46 @@ test.describe("app update prompt", () => {
         }
     });
 
+    test("a launch the person has started using is never reloaded until they choose Update", async ({ context, page }) => {
+        const fixture = await updateFixture();
+        try {
+            await fixture.writeVersion(CURRENT_VERSION);
+            await signIn(page, fixture.origin);
+            await page.goto(`${fixture.origin}/app/`);
+            await waitForController(page);
+            await fixture.writeVersion(NEXT_VERSION);
+            await installWaiting(page);
+
+            // The person starts typing before the app has looked for an update.
+            const launch = await context.newPage();
+            await launch.addInitScript(() => {
+                window.__launchDocument = true;
+                // Typing starts before the app has looked for an update: hold the
+                // registration answer back a moment so the first keys land first.
+                const register = ServiceWorkerContainer.prototype.register;
+                ServiceWorkerContainer.prototype.register = function (...args) {
+                    return register.apply(this, args).then((registration) => new Promise((resolve) => setTimeout(() => resolve(registration), 500)));
+                };
+                const typing = setInterval(() => dispatchEvent(new KeyboardEvent("keydown", { key: "a" })), 10);
+                setTimeout(() => clearInterval(typing), 3_000);
+            });
+            await signIn(launch, fixture.origin);
+            await launch.goto(`${fixture.origin}/app/`);
+            const updateButton = launch.locator("#applyAppUpdate");
+            await expect(updateButton).toBeVisible();
+            // No fallback, timer or retry reloads under them.
+            await launch.waitForTimeout(8_000);
+            expect(await launch.evaluate(() => window.__launchDocument === true)).toBe(true);
+            expect(await version(launch)).toBe(CURRENT_VERSION);
+
+            await updateButton.click();
+            await expect.poll(() => version(launch), { timeout: 40_000 }).toBe(NEXT_VERSION);
+            await launch.close();
+        } finally {
+            await fixture.close();
+        }
+    });
+
     test("a cold start with a waiting worker applies it without the prompt", async ({ context, page }) => {
         const fixture = await updateFixture();
         try {

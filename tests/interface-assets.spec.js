@@ -23,11 +23,39 @@ test('interface source has no decorative emoji; product reactions remain intact'
         // follow-back warning (PeopleRequestCard.swift, PeopleRequestWarning.swift)
         // and the Pokes list's empty state (EmptyFilteredView.swift).
         const iosEmoji = {
-            'activity/model.js': /🤝|❤️?|😂|👀|🔥|😮|👎|👍|💘|👉|🚀|🎉|✨|📸|➕|🔒|📣|📅|💬/gu,
-            'friends/model.js': /⚠️?|📷|🎥|🎤|📸/gu,
-            'pokes/view.js': /👉/gu,
-        }[path];
-        if (iosEmoji) source = source.replace(iosEmoji, '');
+            'activity/model.js': [
+                'newFriendSymbol: "🤝"',
+                'love: "❤️", funny: "😂", eyes: "👀", fire: "🔥"',
+                'surprised: "😮", thumbs_down: "👎", legacy_agree: "👍"',
+                'case "targeted_by_boost": return "💘";',
+                'case "poke": case "poke_back": return "👉";',
+                'case "free_week_reveal": return "👀";',
+                'case "vote_upvoted": case "voted_for_upvoted": return "❤️";',
+                'case "aura_gifted": return "🔥";',
+                'case "boost_expired": case "target_voted": return "🚀";',
+                'case "question_approved": return "🎉";',
+                'case "camera_filter_ready": return "✨";',
+                'case "story_tagged": case "story_capture": return "📸";',
+                'case "profile_post_liked": return "❤️";',
+                'case "profile_follow_approved": return "➕";',
+                'case "profile_follow_requested": return "🔒";',
+                'case "profile_mentioned": return "📣";',
+                'case "plan_time_suggested": return "📅";',
+                'case "plan_hangout_added": return "📸";',
+                '? "💬" : "✨";',
+            ],
+            'friends/model.js': [
+                'lines.push(`⚠️ ${notConnected(',
+                "the request's lines without the ⚠️.",
+                'line.startsWith("⚠️ ") ? line.slice("⚠️ ".length)',
+                'return "📷 Photo";', 'return "🎥 Video";', 'return "🎤 Voice note";', 'return "📸 Memento";',
+            ],
+            'pokes/view.js': ['<span class="pokes-message-emoji" aria-hidden="true">👉</span>'],
+        }[path] || [];
+        for (const exact of iosEmoji) {
+            expect(source, `${path} no longer has: ${exact}`).toContain(exact);
+            source = source.replaceAll(exact, '');
+        }
         // The poll share image (drawn by the lazy share-cards module) paints the same finger.
         if (path === 'share-cards.js') source = source.replace('context.fillText("👆", selectedPointer.x, selectedPointer.y);', '');
         // Allow only the existing reaction enum definitions, never arbitrary UI text.

@@ -980,6 +980,9 @@ test("locked Feed shows received votes, vote-to-unlock, and notification activat
     await expect(notificationButton).toBeHidden();
     // The card hides once the browser allows; the subscription is sent just after.
     await expect.poll(() => requests.filter((request) => request.path.endsWith("/web-push-subscriptions")).length).toBe(1);
+    // Exactly one: a duplicate subscription arriving just after must still fail.
+    await page.waitForTimeout(1_000);
+    expect(requests.filter((request) => request.path.endsWith("/web-push-subscriptions"))).toHaveLength(1);
 });
 
 test("allowed but unsubscribed browsers re-subscribe quietly once", async ({ page }) => {

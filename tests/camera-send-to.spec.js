@@ -82,6 +82,24 @@ test.describe("Camera tab and Send to", () => {
         await syntheticCamera(page);
     });
 
+    test("late in the evening an at-risk group moves to Save your streaks", async ({ page }) => {
+        // 22:00: inside the last 4 hours before midnight (send-to.js streak sections).
+        const evening = new Date();
+        evening.setHours(22, 0, 0, 0);
+        await page.clock.setFixedTime(evening);
+        await signIn(page);
+        await page.getByRole("button", { name: "Camera", exact: true }).click();
+        const memento = page.getByRole("dialog", { name: "Today's Memento" });
+        await memento.getByRole("button", { name: "Take the back photo" }).click();
+        await memento.getByRole("button", { name: "Take the front photo" }).click();
+        await memento.locator(".memento-publish").click();
+        const sheet = page.getByRole("dialog", { name: "Send to" });
+        const streaks = sheet.getByRole("region", { name: "Save your streaks" });
+        await expect(streaks.getByRole("button", { name: "Weekend Crew", exact: true })).toBeVisible();
+        await expect(streaks.getByRole("button", { name: "Mateo Lee", exact: true })).toBeVisible();
+        await expect(sheet.getByRole("region", { name: "Best friends" }).getByRole("button", { name: "Weekend Crew", exact: true })).toHaveCount(0);
+    });
+
     test("the tab opens the Memento camera while one is due, and Send to fans one Memento out to several chats", async ({ page }) => {
         // Midday: in the last 4 hours before midnight (STREAK_WARNING_WINDOW_MS) an
         // at-risk group moves from Best friends to Save your streaks, as on iOS.
