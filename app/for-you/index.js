@@ -16,6 +16,7 @@ import { createOutbox } from "./outbox.js";
 import { createPostPlayer } from "./controller.js";
 import { connectProfileGate, profileRequired, requireForYouProfile, resetProfileGate } from "./profile-gate.js";
 import { reportSheet, reportThanksSheet } from "./sheets.js";
+import { listenForSupportPrompts } from "./support.js";
 import { headerRowMarkup, stateMarkup } from "./view.js";
 
 const MODE_KEY = "valid:forYou.mode";
@@ -53,7 +54,8 @@ export async function createForYou(context) {
     const demo = typeof getAPI()?.demoLogin === "function"
         ? await import("./demo.js").then(({ createDemoBackend }) => createDemoBackend({ getUserId }))
         : null;
-    const api = createForYouAPI({ getAPI, getUserId, demo });
+    const api = createForYouAPI({ getAPI, getUserId, getConfig, demo });
+    listenForSupportPrompts();
     const mediaKeys = createMediaKeys();
     const now = () => performance.now();
 
@@ -556,6 +558,8 @@ export async function createForYou(context) {
             Object.assign(visits, new Visits());
             mediaKeys.reset();
             navigator.serviceWorker?.controller?.postMessage({ type: "VALID_CLEAR_MEDIA_KEYS" });
+            // A For You sheet still open (Share, Report, comments) closes with its account.
+            document.querySelectorAll("dialog.fy-sheet[open]").forEach((dialog) => dialog.close());
             stateHost.innerHTML = "";
             switchElement.remove();
             document.body.classList.remove("fy-enabled", "fy-showing");
@@ -563,7 +567,7 @@ export async function createForYou(context) {
         /** Demo-only test hook. */
         debug: demo ? () => ({
             posts: list.posts.map((post) => post.id), owners: list.posts.map((post) => post.owner?.user_id), current: feed.current()?.id || null, soundOn: sound.on,
-            pending: outbox?.pending() || [], sent: demo.sentEvents(), requests: demo.requests().map((request) => (request.body instanceof FormData ? { ...request, body: "form" } : request)),
+            pending: outbox?.pending() || [], sent: demo.sentEvents(), shares: demo.shares(), requests: demo.requests().map((request) => (request.body instanceof FormData ? { ...request, body: "form" } : request)),
             uploads: demo.setup.uploads(), identities: demo.setup.identities(), selection,
         }) : null,
         /** Demo-only: the server's switch goes off with this tab open. */

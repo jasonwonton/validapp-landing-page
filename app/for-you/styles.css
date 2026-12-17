@@ -206,6 +206,46 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-share-circle { display: grid; place-items: center; width: 56px; height: 56px; border: 1px solid color-mix(in srgb, var(--ink) 6%, transparent); border-radius: 50%; background: var(--white); }
 .fy-share-circle .fy-icon { width: 24px; height: 24px; }
 .fy-share-action.is-destructive .fy-share-circle { color: var(--danger-text); }
+.fy-share-header-buttons { display: flex; gap: 2px; margin-right: -6px; }
+.fy-share-header-buttons .fy-share-close { margin-right: 0; }
+.fy-share-header[hidden], .fy-share-search[hidden], .fy-share-send[hidden], .fy-share-line[hidden] { display: none; }
+.fy-share-search { display: flex; gap: 10px; align-items: center; min-height: 44px; padding-top: 6px; }
+.fy-share-search-field { flex: 1; display: flex; gap: 8px; align-items: center; height: 40px; padding: 0 12px; border-radius: 999px; background: var(--white); color: var(--muted); }
+.fy-share-search-field .fy-icon { flex: none; width: 18px; height: 18px; }
+.fy-share-search-field input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; outline: none; }
+.fy-share-chats { min-height: 92px; }
+.fy-share-chat-row { display: flex; gap: 14px; padding: 2px 0; overflow-x: auto; scrollbar-width: none; }
+.fy-share-chat-row::-webkit-scrollbar { display: none; }
+.fy-share-chat { position: relative; display: grid; justify-items: center; gap: 6px; flex: none; width: 70px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 12px; line-height: 1.2; cursor: pointer; }
+.fy-share-chat-photo { box-sizing: content-box; display: grid; place-items: center; width: 60px; height: 60px; padding: 3px; border-radius: 50%; box-shadow: inset 0 0 0 0 var(--dark-teal); color: var(--dark-teal); transition: box-shadow .15s; }
+.fy-share-chat-photo img, .fy-share-chat-photo .fy-icon { width: 60px; height: 60px; border-radius: 50%; object-fit: cover; background: var(--white); }
+.fy-share-chat-photo .fy-icon { box-sizing: border-box; padding: 17px; }
+.fy-share-chat.is-selected .fy-share-chat-photo, .fy-share-chat.is-failed .fy-share-chat-photo { box-shadow: inset 0 0 0 3px var(--dark-teal); }
+.fy-share-chat.is-failed .fy-share-chat-photo { box-shadow: inset 0 0 0 3px var(--danger-text); }
+.fy-share-chat.is-selected .fy-share-chat-photo { transform: scale(.96); }
+.fy-share-chat.is-sending .fy-share-chat-photo { opacity: .6; }
+.fy-share-chat-mark { position: absolute; top: 44px; right: 2px; display: none; place-items: center; width: 22px; height: 22px; border: 2px solid var(--white); border-radius: 50%; background: var(--dark-teal); color: var(--white); font-size: 14px; font-weight: 700; }
+.fy-share-chat-mark .fy-icon { width: 14px; height: 14px; }
+.fy-share-chat:is(.is-selected, .is-sent, .is-failed) .fy-share-chat-mark { display: grid; }
+.fy-share-chat.is-failed .fy-share-chat-mark { background: var(--danger-text); }
+.fy-share-chat-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; width: 70px; text-align: center; overflow-wrap: anywhere; }
+.fy-share-chat:is(.is-sent, .is-sending) .fy-share-chat-name { color: var(--muted); }
+.fy-share-chat.is-failed .fy-share-chat-name { color: var(--danger-text); }
+.fy-share-chat-skeleton { display: grid; justify-items: center; gap: 6px; flex: none; width: 60px; }
+.fy-share-chat-skeleton i { width: 60px; height: 60px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.fy-share-chat-skeleton b { width: 44px; height: 9px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.fy-share-line { margin: 0; color: var(--muted); font-size: 14px; }
+.fy-share-retry { min-height: 44px; padding: 0; color: var(--dark-teal); font-size: 15px; }
+.fy-share-circle.is-art { overflow: hidden; border: 0; background: none; }
+.fy-share-app-art { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; }
+.fy-share-circle.is-messages { border: 0; background: #34c759; color: #fff; }
+.fy-share-circle.is-more { border: 0; background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.fy-share-divider { width: 100%; height: 1px; margin: 6px 0; border: 0; background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.fy-share-send { position: sticky; bottom: 0; display: grid; gap: 8px; margin: 4px calc(-1 * max(20px, env(safe-area-inset-right))) calc(-16px - var(--safe-bottom)); padding: 10px max(20px, env(safe-area-inset-right)) calc(8px + var(--safe-bottom)); background: var(--aqua); box-shadow: 0 -2px 8px rgba(0,0,0,.08); }
+.fy-share-send-error { margin: 0; color: var(--danger-text); font-size: 12px; }
+.fy-share-send-button { display: flex; gap: 6px; align-items: center; justify-content: center; width: 100%; min-height: 50px; }
+.fy-share-send-button .fy-icon { width: 18px; height: 18px; }
+.fy-share-send-button[hidden] { display: none; }
 .fy-sheet-cancel { margin-top: 4px; font-size: 17px; transition: opacity .12s; }
 .fy-sheet-header { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; min-height: 44px; text-align: center; }
 .fy-sheet-header h2, .fy-report-heading h2 { margin: 0; font-size: 20px; line-height: 1.15; font-weight: 400; }
@@ -358,6 +398,18 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 /* Followers / Following open their lists (profile.js; the lists' own styles are setup.css). */
 .fy-profile-stat-button { display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 44px; min-height: 44px; margin: -4px auto; padding: 0 6px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .fy-profile-stat-button:active { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+
+/* SupportResourcesCard (support.js). */
+.fy-support { gap: 16px; }
+.fy-support h2 { margin: 0; font-size: 22px; line-height: 1.2; font-weight: 400; }
+.fy-support-message { margin: 0; color: var(--muted); font-size: 16px; line-height: 1.4; }
+.fy-support-resources { display: grid; gap: 10px; }
+.fy-support-resource { display: flex; gap: 12px; align-items: center; min-height: 56px; padding: 12px; border-radius: 12px; background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); text-decoration: none; }
+.fy-support-resource .fy-icon { flex: none; width: 24px; height: 24px; color: var(--dark-teal); }
+.fy-support-resource span { display: grid; gap: 2px; }
+.fy-support-resource strong { font-size: 16px; font-weight: 400; }
+.fy-support-resource small { color: var(--muted); font-size: 13px; }
+.fy-support-note { margin: 0; color: var(--muted); font-size: 13px; }
 
 /* The header row (FeedModeHeader): a 44 px slot each side of the centred
    switch. For You's buttons mount into the For You layer's slots; on the

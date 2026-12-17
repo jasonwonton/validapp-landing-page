@@ -283,7 +283,7 @@ test("the locked Feed offers vote alerts with the iOS copy", async ({ page }) =>
     const card = page.locator(".feed-gate-notification");
     // The demo has no Web Push, so the card shows only where it can do something.
     if (await card.isVisible()) {
-        await expect(card.getByText("Turn on vote alerts")).toBeVisible();
+        await expect(card.getByText("Vote alerts", { exact: true })).toBeVisible();
         await expect(card.getByText("Know right away when someone picks you.")).toBeVisible();
     }
     expect(await page.locator(".feed-gate-card").innerHTML()).not.toContain("Don’t miss your next vote");
