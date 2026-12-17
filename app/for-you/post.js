@@ -59,6 +59,14 @@ export async function startPosting({ getAPI, getUserId, getConfig }) {
             // As another feature calls it: a caller's own object, not the app's context.
             open: (entry) => openPostFlow({ api: {}, mediaKeys: null, selection: () => null, hooks: {} }, { entry }),
             canReply: () => canReplyWithVideo({ api: {}, mediaKeys: null, selection: () => null, hooks: {} }),
+            // The camera send sheet's row, mounted in a test host.
+            mountSend: async (kind = "photo") => {
+                const host = Object.assign(document.createElement("div"), { id: "fy-send-test" });
+                host.style.cssText = "position:fixed;z-index:80;inset:auto 0 0;max-height:80vh;overflow:auto;padding:12px;background:var(--aqua)";
+                document.body.append(host);
+                window.__fySend = await mountSendSheetForYou(host, null, { kind });
+                return Boolean(window.__fySend);
+            },
         };
     }
 }
@@ -228,7 +236,23 @@ export function connectPosting({ layer, context, ensureSelection }) {
 
 /**
  * The camera send sheet's "Post to For You" row (CaptureSendSheet.swift):
- * slice 4 makes it real (`mountSendSheetForYou(host, context, { kind })`).
- * Null until then, so a caller that finds no function keeps its row hidden.
+ * `const row = await mountSendSheetForYou(host, context, { kind })` draws the
+ * row and its options into `host` and returns
+ * `{ selected(), ready(), setSelected(on), post({ blob, kind, durationMs, poster, cameraFilterId }), destroy() }`,
+ * or null when For You isn't on for this account (the caller hides the row).
  */
-export const mountSendSheetForYou = null;
+export async function mountSendSheetForYou(host, context, { kind = "photo" } = {}) {
+    const app = typeof context?.openScreen === "function" ? context : appContext;
+    if (!app || !host || !app.getUserId?.()) return null;
+    await startPosting(app);
+    postAPI ||= createPostAPI(app);
+    const { createSendSheetRow } = await import("./post-send-sheet.js");
+    const owner = app.getUserId();
+    return createSendSheetRow(host, {
+        api: postAPI,
+        userId: owner,
+        gate: await profileGate(),
+        config: () => app.getConfig?.() || {},
+        enqueue: (job) => enqueuePost({ ...job, userId: owner }),
+    }, { kind });
+}

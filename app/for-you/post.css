@@ -391,3 +391,31 @@
 .fy-rec-next { margin-left: auto; display: grid; place-items: center; width: 60px; height: 60px; padding: 0; border: 0; background: none; cursor: pointer; }
 .fy-rec-next svg { width: 52px; height: 52px; padding: 13px; border-radius: 50%; background: var(--peach); color: var(--on-peach); box-sizing: border-box; }
 @media (prefers-reduced-motion: reduce) { .fy-rec-shutter > span { transition: none; } }
+
+/* ---- The camera send sheet's "Post to For You" row (CaptureSendSheet.swift) ---- */
+.fy-send { display: grid; gap: 10px; color: var(--ink); }
+.fy-send svg { width: 22px; height: 22px; flex: none; }
+.fy-send-row {
+    display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 0 14px; border-radius: 19px;
+    background: var(--white); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); cursor: pointer;
+}
+.fy-send-row.is-on { background: color-mix(in srgb, var(--peach) 45%, var(--white)); box-shadow: inset 0 0 0 2px var(--dark-teal); }
+.fy-send-row:focus-visible { outline: 3px solid var(--peach); outline-offset: 2px; }
+.fy-send-icon { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 50%; background: var(--white); color: var(--dark-teal); }
+.fy-send-words { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.fy-send-words strong { font-size: 17px; font-weight: 400; }
+.fy-send-words small, .fy-send-change { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-send-change { justify-self: start; max-width: 100%; min-height: 44px; margin: -12px 0; padding: 0; border: 0; background: none; text-align: left; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
+.fy-send-change b { font-weight: inherit; color: var(--dark-teal); }
+.fy-send-mark { color: var(--dark-teal); display: grid; }
+.fy-send-row:not(.is-on) .fy-send-mark { color: var(--muted); }
+.fy-send-options { display: grid; gap: 10px; }
+.fy-send-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border-radius: 16px; background: color-mix(in srgb, var(--dark-teal) 10%, var(--white)); font-size: 14px; }
+.fy-send-notice p { flex: 1 1 200px; margin: 0; }
+.fy-send-notice button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--peach); color: var(--on-peach); font: inherit; font-size: 15px; cursor: pointer; }
+.fy-send-caption textarea {
+    box-sizing: border-box; width: 100%; min-height: 64px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+    border-radius: 16px; background: var(--white); color: var(--ink); font: inherit; font-size: 16px; resize: vertical;
+}
+.fy-send-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.fy-send-heading { margin: 2px 4px 0; font-size: 15px; font-weight: 400; color: var(--dark-teal); }
