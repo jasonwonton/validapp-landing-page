@@ -62,6 +62,9 @@ export function badgeHandle(username) {
  * anything past that asks, and "Selfie only" is never offered.
  */
 export function faceDecision({ frontIsPrimary, primary, swapped = null }) {
+    // A browser usually cannot look (no FaceDetector): a scan that did not run
+    // always asks, never passes as "only the selfie".
+    if (primary?.failed || swapped?.failed) return { ask: true, options: typeof frontIsPrimary === "boolean" ? ["selfie", "blur"] : ["blur"] };
     if (typeof frontIsPrimary === "boolean") {
         const back = frontIsPrimary ? (swapped ?? primary) : primary;
         return back.outsideInset.length ? { ask: true, options: ["selfie", "blur"] } : { ask: false };

@@ -175,6 +175,37 @@ test("orientation known, no face outside the selfie inset: no question; a failed
     await expect(faces.getByRole("button", { name: "Blur faces" })).toBeVisible();
 });
 
+for (const [label, init] of [
+    ["no FaceDetector in the browser", () => { delete window.FaceDetector; }],
+    ["a FaceDetector that throws", () => { window.FaceDetector = class { async detect() { throw new Error("no"); } }; }],
+]) {
+    test(`orientation unknown, no swapped photo, ${label}: it asks, Blur faces only`, async ({ page }) => {
+        await page.addInitScript(init);
+        await page.goto("/app/?demo=1&signin=1&mementoshare=unknown");
+        await recordShares(page);
+        await page.evaluate(async () => {
+            const { DemoAPI } = await import("/app/demo-api.js");
+            const getRow = DemoAPI.prototype.getChatDailyRow;
+            DemoAPI.prototype.getChatDailyRow = async function (...args) {
+                const row = await getRow.apply(this, args);
+                for (const entry of row?.entries || []) entry.swapped_image_url = null;
+                return row;
+            };
+        });
+        await page.getByRole("button", { name: /^sign in$/i }).click();
+        await page.getByRole("button", { name: "Chats", exact: true }).click();
+        await page.getByRole("button", { name: /Noah Williams/ }).click();
+        await page.locator("[data-open-memento-gallery]").click();
+        await page.getByRole("dialog", { name: "Mementos", exact: true }).getByRole("button", { name: "Open Jules Rivera's Memento full screen" }).click();
+        const viewer = page.getByRole("dialog", { name: "Memento", exact: true });
+        await viewer.getByRole("group", { name: "share" }).getByRole("button", { name: "save" }).click();
+        const faces = page.getByRole("dialog", { name: "There are other faces in this Memento" });
+        await expect(faces.getByRole("button", { name: "Blur faces" })).toBeVisible();
+        await expect(faces.getByRole("button", { name: "Selfie only" })).toHaveCount(0);
+        expect((await page.evaluate(() => window.shareCalls)).sent).toEqual([]);
+    });
+}
+
 test.describe("the rules", () => {
     test.skip(BUNDLED, "The release bundle folds this module into its chunk.");
     test("refusal words, the card's time line, the badge handle and the face decision", async ({ page }) => {
@@ -194,6 +225,8 @@ test.describe("the rules", () => {
                     faceDecision({ frontIsPrimary: null, primary: { all: [{}, {}], outsideInset: [{}] }, swapped: { all: [{}], outsideInset: [{}] } }),
                     faceDecision({ frontIsPrimary: null, primary: { all: [{}], outsideInset: [{}] } }),
                     faceDecision({ frontIsPrimary: null, primary: { all: [{}, {}], outsideInset: [{}] } }),
+                    faceDecision({ frontIsPrimary: null, primary: { all: [{}], outsideInset: [{}], failed: true } }),
+                    faceDecision({ frontIsPrimary: false, primary: { all: [{}], outsideInset: [{}], failed: true }, swapped: { all: [], outsideInset: [] } }),
                 ],
             };
         });
@@ -212,6 +245,7 @@ test.describe("the rules", () => {
         expect(result.faces).toEqual([
             { ask: false }, { ask: true, options: ["selfie", "blur"] }, { ask: true, options: ["selfie", "blur"] },
             { ask: false }, { ask: true, options: ["blur"] }, { ask: false }, { ask: true, options: ["blur"] },
+            { ask: true, options: ["blur"] }, { ask: true, options: ["selfie", "blur"] },
         ]);
     });
 });
