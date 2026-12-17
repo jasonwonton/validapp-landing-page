@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createStaticOrigin } from "../scripts/serve-production.mjs";
+import { freshStaticRoot } from "./fixtures/fresh-static.mjs";
 
 // web-v114 support case: "It told me to update but it won't let me click the
 // button." Any open modal <dialog> (every Android bottom sheet, the passkey
@@ -28,7 +29,8 @@ async function listen(server) {
 
 async function updateFixture() {
     const fixtureRoot = await mkdtemp(path.join(tmpdir(), "valid-update-prompt-"));
-    const sourceRoot = path.join(repositoryRoot, "dist");
+    // Built from this checkout (dist/ is committed only at release time).
+    const sourceRoot = await freshStaticRoot();
     await cp(sourceRoot, fixtureRoot, { recursive: true });
     const indexPath = path.join(fixtureRoot, "app/index.html");
     const workerPath = path.join(fixtureRoot, "app/service-worker.js");
@@ -60,6 +62,7 @@ async function updateFixture() {
         async close() {
             if (server.listening) await new Promise((resolve) => server.close(resolve));
             await rm(fixtureRoot, { recursive: true, force: true });
+            await rm(sourceRoot, { recursive: true, force: true });
         },
     };
 }
