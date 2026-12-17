@@ -23,6 +23,11 @@ import { ICONS, headerRowMarkup, stateMarkup } from "./view.js";
 const MODE_KEY = "valid:forYou.mode";
 // Watch history reads GET /watched-posts, which serves a browser only after the backend's PR E.
 const WATCH_HISTORY_READY = false;
+// Discover, tag and sound pages read routes that serve a browser only after PR E:
+// off until DISCOVER_READY flips (a local host can try them with ?foryoudiscover=…).
+const DISCOVER_READY = false;
+const LOCAL_HOST = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+const discoverOn = () => DISCOVER_READY || (LOCAL_HOST && /[?&]foryoudiscover=/.test(location.search));
 const NEAR_END = 4;
 
 function ensureStylesheet() {
@@ -66,7 +71,7 @@ export async function createForYou(context) {
         onRefreshed: () => { list = new FeedList(); if (shown) void loadFirst("feed"); },
         // Waits on the server's watched-posts route serving a browser (PR E):
         // off until WATCH_HISTORY_READY flips (a local host can try it with ?foryouwatch=1).
-        openWatchHistory: WATCH_HISTORY_READY || (["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && /[?&]foryouwatch=1/.test(location.search)) ? () => void openWatchHistory() : null,
+        openWatchHistory: WATCH_HISTORY_READY || (LOCAL_HOST && /[?&]foryouwatch=1/.test(location.search)) ? () => void openWatchHistory() : null,
     });
     const mediaKeys = createMediaKeys();
     const now = () => performance.now();
@@ -126,6 +131,8 @@ export async function createForYou(context) {
         turnOff,
         openProfile: (post) => openProfile(post, feed),
         openProfileById: (options) => openProfileById(options),
+        // While Discover is off, tags and sounds draw as plain text and these resolve at once.
+        discoverOn: discoverOn(),
         openTag: (tag) => openTag(tag),
         openSound: (soundId) => openSound(soundId),
         nearEnd: (index, total) => { if (index >= total - NEAR_END) void loadMore(); },
@@ -546,12 +553,12 @@ export async function createForYou(context) {
         if (wasShown) feed.hide();
         try { await open(); } finally { if (wasShown && !document.hidden && shown) feed.show(); }
     }
-    const openDiscover = () => underFeed(async () => (await ensureDiscover()).open());
-    const openTag = (tag) => underFeed(async () => (await ensureDiscover()).openTag(tag));
-    const openSound = (soundId) => underFeed(async () => (await ensureDiscover()).openSound(soundId));
+    const openDiscover = async () => (discoverOn() ? underFeed(async () => (await ensureDiscover()).open()) : undefined);
+    const openTag = async (tag) => (discoverOn() ? underFeed(async () => (await ensureDiscover()).openTag(tag)) : undefined);
+    const openSound = async (soundId) => (discoverOn() ? underFeed(async () => (await ensureDiscover()).openSound(soundId)) : undefined);
     // Search: the last of the header's right-hand pair (FeedModeSwitch.swift), in the header's own slot.
     const headerEnd = layer.querySelector("[data-fy-header-end]");
-    if (headerEnd) {
+    if (headerEnd && discoverOn()) {
         headerEnd.insertAdjacentHTML("beforeend", `<button class="fy-header-button" type="button" data-fy-discover aria-label="Search">${ICONS.search}</button>`);
         headerEnd.lastElementChild.addEventListener("click", () => void openDiscover());
     }

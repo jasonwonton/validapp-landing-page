@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 // Discover, tag pages and sound pages (DiscoverScreen, PostListScreens,
 // SoundPageScreen), built on the feed's web contract. Localhost demo.
 
-async function openForYou(page, query = "foryou=1") {
+async function openForYou(page, query = "foryou=1&foryoudiscover=on") {
     await page.goto(`/app/?demo=1&signin=1&recap=off&tab=feed&${query}`);
     const dialog = page.locator("#signInDialog[open]");
     await page.waitForTimeout(300);
@@ -125,4 +125,13 @@ test("the rail's sound disc names its sound and opens the sound's page", async (
     await expect(disc).toHaveAttribute("aria-label", "Sound: late night keys · @leo_on_keys");
     await disc.click();
     await expect(page.locator(".fy-sound-screen:not(.hidden)").getByRole("heading", { name: "late night keys" })).toBeVisible();
+});
+
+test("until PR E, Discover is off: no Search, #tags and sounds are plain, and the open calls resolve at once", async ({ page }) => {
+    await openForYou(page, "foryou=1");
+    await expect(page.locator("[data-fy-discover]")).toHaveCount(0);
+    await expect(page.locator(".fy-page [data-fy-tag]")).toHaveCount(0);
+    await expect(page.locator(".fy-page .fy-sound-disc")).toHaveCount(0);
+    expect(await page.evaluate(async () => { await window.__validForYou.openTag("skate"); await window.__validForYou.openSound("s1"); return document.querySelectorAll(".fy-tag-screen, .fy-sound-screen").length; })).toBe(0);
+    expect((await page.evaluate(() => window.__validForYou.debug())).requests.some((item) => /hashtags|sounds|discover/.test(item.path))).toBe(false);
 });

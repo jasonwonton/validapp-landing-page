@@ -55,8 +55,8 @@ export function avatarMarkup(owner, { size = "rail", className = "" } = {}) {
  * ForYouCaptionText / ForYouTextLinks: each stored #tag bold and tappable (its
  * tag page), each server @mention tappable (that For You profile).
  */
-export function captionLinks(caption, post) {
-    const tags = new Set((post?.hashtags || []).map((tag) => String(tag).replace(/^#/, "").toLowerCase()));
+export function captionLinks(caption, post, { tags: tagsOn = true } = {}) {
+    const tags = new Set((tagsOn ? post?.hashtags || [] : []).map((tag) => String(tag).replace(/^#/, "").toLowerCase()));
     const mentions = new Map((post?.caption_mentions || []).filter((item) => item?.username && item.identity_id)
         .map((item) => [String(item.username).toLowerCase(), item.identity_id]));
     return String(caption).split(/(#[\p{L}\p{N}_]+|@[A-Za-z0-9._]{0,29}[A-Za-z0-9_])/u).map((part) => {
@@ -66,11 +66,11 @@ export function captionLinks(caption, post) {
     }).join("");
 }
 
-function captionMarkup(post) {
+function captionMarkup(post, options) {
     const caption = String(post.caption || "").trim();
     if (!caption) return "";
     return `<div class="fy-caption" data-fy-caption>
-        <p class="fy-caption-text" data-fy-caption-text>${captionLinks(caption, post)}</p>
+        <p class="fy-caption-text" data-fy-caption-text>${captionLinks(caption, post, options)}</p>
         <button class="fy-caption-toggle" type="button" data-fy-action="caption" aria-label="${COPY.showCaption}" hidden>${COPY.more}</button>
     </div>`;
 }
@@ -110,7 +110,7 @@ function mediaMarkup(post) {
 }
 
 /** One post page. `watchOnlyLine`: the iOS watch-only line, when the viewer can't interact. */
-export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true } = {}) {
+export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, discover = true } = {}) {
     const owner = post.owner || {};
     const handle = ownerLine(owner);
     const tag = relationTag(post.feed_source);
@@ -133,7 +133,7 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true } 
                 <button class="fy-owner" type="button" data-fy-action="profile">${esc(handle)}</button>
                 ${tag ? `<span class="fy-relation">${esc(tag)}</span>` : ""}
             </div>
-            ${captionMarkup(post)}
+            ${captionMarkup(post, { tags: discover })}
             ${post.music_credit?.title ? `<p class="fy-music" aria-label="Music: ${esc(post.music_credit.title)}${post.music_credit.artist ? ` – ${esc(post.music_credit.artist)}` : ""}">${ICONS.music}${esc(post.music_credit.title)}${post.music_credit.artist ? ` – ${esc(post.music_credit.artist)}` : ""}</p>` : ""}
             ${watchOnlyLine ? `<p class="fy-watch-only">${ICONS.eye}<span>${esc(watchOnlyLine)}</span></p>` : ""}
         </div>
@@ -145,7 +145,7 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true } 
             ${railLikeMarkup(post, { watchOnly: Boolean(watchOnlyLine) })}
             <button class="fy-rail-button" type="button" data-fy-action="comments" aria-label="${COPY.comments}" aria-description="${esc(spokenCount(post.counts?.comments, "comment"))}">${ICONS.comment}<span class="fy-rail-count">${formatShort(post.counts?.comments)}</span></button>
             ${owner.is_mine ? "" : `<button class="fy-rail-button fy-share" type="button" data-fy-action="share" aria-label="${COPY.share}">${ICONS.share}<span class="fy-rail-count">${Number(post.counts?.shares) > 0 ? formatShort(post.counts.shares) : COPY.share}</span></button>`}
-            ${post.sound?.id ? `<button class="fy-sound-disc" type="button" data-fy-action="sound" aria-label="${esc(`Sound: ${soundRowText(post.sound)}`)}"><span class="fy-sound-disc-art">${post.sound.artwork_url ? `<img src="${esc(post.sound.artwork_url)}" alt="" decoding="async" loading="lazy">` : ICONS.music}</span></button>` : ""}
+            ${discover && post.sound?.id ? `<button class="fy-sound-disc" type="button" data-fy-action="sound" aria-label="${esc(`Sound: ${soundRowText(post.sound)}`)}"><span class="fy-sound-disc-art">${post.sound.artwork_url ? `<img src="${esc(post.sound.artwork_url)}" alt="" decoding="async" loading="lazy">` : ICONS.music}</span></button>` : ""}
         </div>
         ${isVideoPost(post) ? '<div class="fy-progress" aria-hidden="true"><span data-fy-progress></span></div>' : ""}
         <span class="fy-burst" data-fy-burst aria-hidden="true">${ICONS.heart}</span>

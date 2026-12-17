@@ -48,7 +48,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         root,
         soundOn: () => sound.on,
         isShown: () => shown && !document.hidden,
-        pageOptions: () => ({ watchOnlyLine: watchOnlyLine(selection()), canFollow: canFollow(selection()) }),
+        pageOptions: () => ({ watchOnlyLine: watchOnlyLine(selection()), canFollow: canFollow(selection()), discover: hooks.discoverOn === true }),
         onActive: ({ post, previous }) => {
             if (!shown) return;
             if (previous && previous.id !== post?.id) endShowing({ pagedAway: true });
