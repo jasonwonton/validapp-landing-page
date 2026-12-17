@@ -215,15 +215,15 @@ test("follow from the rail follows as the selected For You profile", async ({ pa
     expect(follow.body).toEqual({ follower_identity_id: "d4000000-0000-4000-8000-000000000001", source_post_id: id });
 });
 
-test("no For You profile: no Follow anywhere, and nothing makes one", async ({ page }) => {
+test("no For You profile: Follow is offered, and nothing makes a profile until setup (for-you-setup.spec.js)", async ({ page }) => {
     await openForYou(page, "foryou=noprofile");
     const id = await currentId(page);
     await expect(pageOf(page, id).locator("[data-fy-action=like]")).toBeEnabled();
-    await expect(page.locator("[data-fy-action=follow]")).toHaveCount(0);
+    await expect(page.locator("[data-fy-action=follow]").first()).toBeVisible();
     await pageOf(page, id).locator(".fy-avatar-button").click();
     const profile = page.locator(".fy-profile-screen:not(.hidden)");
     await expect(profile.locator(".fy-tile").first()).toBeVisible();
-    await expect(profile.locator("[data-fy-follow-action]")).toHaveCount(0);
+    await expect(profile.locator("[data-fy-follow-action=follow]")).toBeVisible();
     const paths = (await debug(page)).requests.map((request) => request.path);
     expect(paths.some((path) => path.includes("/for-you-profiles"))).toBe(false);
     expect(paths.some((path) => path.endsWith("/follow"))).toBe(false);
@@ -517,7 +517,10 @@ test("the header row: a slot each side of the switch; with all three buttons in 
     const before = await header.locator(".fy-mode-switch").boundingBox();
     await page.evaluate(() => {
         const button = (label) => Object.assign(document.createElement("button"), { type: "button", textContent: "", ariaLabel: label });
-        document.querySelector(".fy-layer [data-fy-header-start]").append(button("Post to For You"));
+        // Posting mounts the real + here (for-you/post.js); a stand-in only where it isn't.
+        const start = document.querySelector(".fy-layer [data-fy-header-start]");
+        if (!start.querySelector(".fy-post-plus")) start.append(button("Post to For You"));
+        else start.querySelector(".fy-post-plus").hidden = false;
         document.querySelector(".fy-layer [data-fy-header-end]").append(button("Your For You profile"), button("Search"));
     });
     const after = await header.locator(".fy-mode-switch").boundingBox();

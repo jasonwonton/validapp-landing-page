@@ -68,6 +68,8 @@ const APP_SHELL = [
     "./camera/zoom-stops.js",
     "./camera/microphone.js",
     "./camera/review-editor.js",
+    "./camera/caption-mentions.js",
+    "./stories/share-people.js",
     "./camera/photo-pipeline.js",
     "./camera/review-filters.js",
     "./camera/send-to.js",
@@ -140,6 +142,8 @@ self.addEventListener("fetch", (event) => {
         // Embedded game documents must receive their own HTML, never the PWA
         // shell. This also keeps non-app navigations out of offline routing.
         if (event.request.destination !== "document" || !url.pathname.startsWith("/app/")) return;
+        // The waiting tab before Stripe is its own small page, not the shell.
+        if (url.pathname === "/app/opening-payment.html") return;
         event.respondWith(caches.open(CACHE_NAME).then((cache) => cache.match("./")).then((cached) => cached || fetch(event.request)));
         return;
     }
