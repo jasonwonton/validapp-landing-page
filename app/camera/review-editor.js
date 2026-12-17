@@ -385,7 +385,7 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
                 });
                 editor.addEventListener("keyup", () => renderMentionStrip(editor));
                 editor.addEventListener("click", () => renderMentionStrip(editor));
-                editor.addEventListener("blur", () => { if (editing) setTimeout(() => { if (editing && document.activeElement !== editor) finishCaption(); }, 0); });
+                editor.addEventListener("blur", (event) => { if (event.relatedTarget?.closest?.(".review-mention-strip")) return; if (editing) setTimeout(() => { if (editing && document.activeElement !== editor) finishCaption(); }, 0); });
                 captionLayer.append(editor);
             }
             if (editor.value !== editing.text) editor.value = editing.text;
@@ -454,7 +454,9 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
         const top = editor.offsetTop - 62;
         setRuntimeStyles(mentionStrip, { top: `${Math.max(0, top)}px` });
     }
-    mentionStrip.addEventListener("pointerdown", (event) => event.preventDefault()); // keep the field focused
+    // A pick keeps the field focused and is not a tap on the picture.
+    mentionStrip.addEventListener("pointerdown", (event) => { event.preventDefault(); event.stopPropagation(); });
+    mentionStrip.addEventListener("mousedown", (event) => event.preventDefault());
     mentionStrip.addEventListener("click", (event) => {
         const button = event.target.closest("[data-mention-person]");
         const editor = captionLayer.querySelector(".review-caption-editor");
@@ -575,7 +577,7 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
 
     // Stage gestures: tap for a caption, swipe for a filter, two fingers to zoom.
     stage.addEventListener("pointerdown", (event) => {
-        if (!mode || event.target.closest(".review-caption") || isBusy()) return;
+        if (!mode || event.target.closest(".review-caption, .review-mention-strip") || isBusy()) return;
         if (event.pointerType === "mouse" && event.button !== 0) return;
         try { stage.setPointerCapture(event.pointerId); } catch (_) { /* synthetic pointers */ }
         pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, wasEditing: Boolean(editing) });
