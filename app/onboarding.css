@@ -24,6 +24,8 @@
 .sign-in-section .status-message:empty { display: none; }
 .sign-in-section .primary-button { max-width: 340px; }
 .sign-in-passkey-button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+/* Icon and label stay one line; on the narrowest phones the label shrinks to fit (like the profile action buttons). */
+.sign-in-passkey-button > #passkeyButtonLabel { white-space: nowrap; font-size: min(1em, calc((100vw - 44px) * .07)); }
 .sign-in-button-icon svg { width: 24px; height: 24px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .sign-in-or { display: grid; justify-items: center; gap: 10px; margin-top: 8px; }
 .sign-in-or > span { color: var(--muted); opacity: .75; }

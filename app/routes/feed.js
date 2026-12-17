@@ -181,7 +181,9 @@ export function createFeedView(context) {
         const filteredVotes = (state.feedType === "school" && state.schoolFeedContent === "tbhs") || !showPolls ? [] : visible;
         if (!filteredVotes.length && !anonymousRows.length && !personalTbhRows.length && !schoolTbhRows.length) {
             // A search that matched classmates is not empty: their section above is the result.
-            if (query.length >= 2 && state.feedClassmateResults?.length) {
+            // Nor is one still loading: "No results" waits for the answer to this query.
+            const searchPending = query && state.feedSearch.trim() !== (state.feedAppliedSearch || "");
+            if (searchPending || (query.length >= 2 && state.feedClassmateResults?.length)) {
                 list.replaceChildren();
                 renderTabBadges();
                 return;

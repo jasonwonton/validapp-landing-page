@@ -666,6 +666,8 @@ h3 { font-size: 1.45rem; }
 .feed-empty-state p { max-width: 330px; margin: 0; color: var(--muted); font-size: 16px; line-height: 1.35; }
 /* UnifiedSearchResultsView: a grey magnifier, "No results found". */
 .feed-empty-state.search-empty { min-height: 0; align-content: start; gap: 12px; padding-top: 60px; }
+/* Offline, the banner is the one message: no Feed status line or loading rows under it. */
+body:has(#networkBanner:not(.hidden)) :is(#feedStatus, #feedList .feed-skeleton) { display: none; }
 /* Short screens (320x568): the title and message clear the tab bar. */
 @media (max-height: 640px) {
     .feed-empty-state { min-height: 0; padding-top: 16px; }
@@ -897,6 +899,7 @@ h3 { font-size: 1.45rem; }
 .god-mode-pitch-content { width: 100%; display: grid; align-content: start; gap: 16px; margin: 0 auto; padding: 8px 18px calc(24px + env(safe-area-inset-bottom)); }
 .god-mode-pitch-grabber { justify-self: center; width: 60px; height: 6px; border-radius: 999px; background: rgba(0,0,0,.25); }
 :root[data-theme="dark"] .god-mode-pitch-grabber { background: rgba(255,255,255,.3); }
+:root[data-theme="dark"] dialog.modal:not(.reaction-picker-dialog)::before { background: rgba(255,255,255,.3); }
 .god-mode-terms { margin: 0 6px; color: var(--muted); font-size: 12px; line-height: 1.4; text-align: left; }
 @media (prefers-reduced-motion: reduce) { .god-mode-pitch-dialog[open] { animation: none; } }
 .god-mode-pitch-hero { display: grid; justify-items: center; gap: 6px; text-align: center; }
@@ -1259,6 +1262,10 @@ body.play-active .play-actions { margin: 0; }
 .profile-editor-cancel { justify-self: end; font-size: .78rem; }
 .profile-editor-panel { min-height: 0; display: grid; align-content: start; gap: 16px; overflow-y: auto; overscroll-behavior: contain; padding: 22px; }
 .profile-editor-panel > .primary-button { margin-top: auto; }
+/* Review stays in view at the sheet's bottom edge while the fields scroll (short phones). */
+#profileEditorHub > .primary-button { position: sticky; z-index: 1; bottom: 0; }
+/* Same look as the 55% disabled opacity over the sheet, but opaque so the rows don't show through. */
+#profileEditorHub > .primary-button:disabled { opacity: 1; background: color-mix(in srgb, var(--peach) 55%, var(--aqua)); color: color-mix(in srgb, var(--on-peach) 55%, var(--aqua)); }
 .profile-editor-availability { display: grid; gap: 6px; padding: 4px 8px 8px; text-align: center; }
 .profile-editor-availability strong { color: var(--danger-text); font-size: 1.02rem; }
 .profile-editor-availability span { color: var(--muted); font-size: .84rem; line-height: 1.4; }
@@ -1507,7 +1514,7 @@ body.play-active .play-actions { margin: 0; }
 .signup-gender-step > .primary-button { width: min(100% - 44px, 440px); }
 .signup-photo-step { justify-items: center; align-content: center; text-align: center; }
 .signup-photo-step h2 { width: 100%; }
-.signup-photo-benefit { margin: 0; color: var(--heart-pink); font-size: 1.12rem; line-height: 1.25; }
+.signup-photo-benefit { margin: 0; color: var(--muted); font-size: 1.12rem; line-height: 1.25; }
 .signup-photo-picker { display: grid; justify-items: center; gap: 14px; }
 .signup-photo-circle { display: block; border-radius: 50%; cursor: pointer; }
 .signup-photo-preview { width: 150px; height: 150px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: #d6d6d6; }

@@ -10280,8 +10280,8 @@ function updateNetworkStatus() {
     const wasOffline = !banner.classList.contains("hidden");
     banner.classList.toggle("hidden", !offline);
     if (offline || !wasOffline) return;
-    // The banner was the one offline message; a Feed load it stopped runs again now.
-    if (state.feedFailedOffline) {
+    // The banner was the one offline message; whatever the Feed couldn't load (or said) offline loads again now.
+    if (state.feedFailedOffline || $("#feedStatus").textContent) {
         state.feedFailedOffline = false;
         if (api.user?.id) void loadFeed(true);
     }
