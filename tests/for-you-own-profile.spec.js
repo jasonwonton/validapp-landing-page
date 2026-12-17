@@ -40,6 +40,8 @@ test("your profile: your counts, Posts · Reposts · Liked, and the views eye", 
     await screen.getByRole("tab", { name: "Reposts" }).click();
     await expect(screen.locator(".fy-tile")).toHaveCount(4);
     await expect(screen.getByText("Only you can see reposts with a lock")).toBeVisible();
+    await expect(screen.locator(".fy-tile .fy-tile-lock")).toHaveCount(1);
+    await expect(screen.locator(".fy-tile").nth(1)).toHaveAttribute("aria-label", /, only you can see this repost$/);
     expect((await debug(page)).requests.some((request) => request.path.includes("/posts?tab=reposts"))).toBe(true);
     await screen.getByRole("tab", { name: "Liked" }).click();
     await expect(screen.locator(".fy-tile")).toHaveCount(3);

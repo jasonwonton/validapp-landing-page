@@ -36,14 +36,16 @@ function whenHidden(screen) {
     });
 }
 
-function tileMarkup(post, index, handle) {
+function tileMarkup(post, index, handle, privateRepost = false) {
     const media = post.media?.[0] || {};
     const image = isVideoPost(post) ? media.thumbnail_url : (media.thumbnail_url || media.url);
     const views = Number(post.counts?.views) || 0;
-    const label = `Post by ${handle}, ${views} views${post.pinned ? ", pinned" : ""}`;
+    // ForYouPostGridView.spoken: the post's own author (a repost's isn't this profile).
+    const by = post.owner?.username ? `@${post.owner.username}` : handle;
+    const label = `Post by ${by}, ${views} views${post.pinned ? ", pinned" : privateRepost ? ", only you can see this repost" : ""}`;
     return `<button class="fy-tile" type="button" data-fy-tile="${index}" aria-label="${esc(label)}">
         ${image ? `<img src="${esc(image)}" alt="" decoding="async" loading="lazy" width="240" height="320">` : ""}
-        ${post.pinned ? `<span class="fy-tile-pinned">${COPY.pinned}</span>` : ""}
+        ${post.pinned ? `<span class="fy-tile-pinned">${COPY.pinned}</span>` : privateRepost ? `<span class="fy-tile-lock">${ICONS.lock}</span>` : ""}
         ${post.kind === "carousel" && (post.media || []).length > 1 ? `<span class="fy-tile-stack">${ICONS.stack}</span>` : ""}
         <span class="fy-tile-views">${ICONS.play}${formatShort(views)}</span>
     </button>`;
@@ -393,7 +395,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             visit.tileObserver.observe(host.querySelector("[data-fy-grid-sentinel]"));
         }
         const have = grid.childElementCount;
-        grid.insertAdjacentHTML("beforeend", visit.posts.slice(have).map((post, offset) => tileMarkup(post, have + offset, handle)).join(""));
+        grid.insertAdjacentHTML("beforeend", visit.posts.slice(have).map((post, offset) => tileMarkup(post, have + offset, handle, Boolean(own) && visit.tab === "reposts" && tab.privateIds.has(post.id))).join(""));
         [...grid.children].slice(have).forEach((tile) => visit.tileObserver.observe(tile));
     }
 

@@ -150,3 +150,5 @@ button.fy-manage-stat::before { content: ""; position: absolute; inset: -6px -4p
     border-radius: 14px; background: var(--white); color: var(--ink); box-shadow: 0 6px 24px rgba(0,0,0,.18); font-size: 14px; line-height: 1.35;
 }
 .fy-profile-screen .fy-screen-bar { grid-template-columns: minmax(44px, max-content) minmax(0, 1fr) minmax(44px, max-content); }
+.fy-tile-lock { position: absolute; top: 6px; left: 6px; display: inline-grid; color: #fff; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
+.fy-tile-lock .fy-icon { width: 12px; height: 12px; }
