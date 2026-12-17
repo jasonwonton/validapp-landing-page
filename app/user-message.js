@@ -91,6 +91,24 @@ export function apiErrorMessage(status, text = "") {
  * @param {unknown} error an APIError, DOMException, Error, or string
  * @param {string} [fallback] shown when nothing better is known
  */
+// The server's refusals of someone else's content (a block either way,
+// another school's poll): a screen words these as its own failed read. Any
+// other 403 (the account's own state, such as a parent's pause) keeps the
+// server's sentence.
+const CONTENT_REFUSALS = new Set([
+    "Poll is not visible",
+    "Feed activity is not visible",
+    "Poll reactions are limited to this school",
+    "Poll comments are limited to this school",
+    "Comments are limited to this school",
+]);
+
+/** A 400 or 404, or a 403 that is one of CONTENT_REFUSALS: the content is not this account's to see. */
+export function isContentRefusal(error) {
+    const status = error?.status;
+    return status === 400 || status === 404 || (status === 403 && CONTENT_REFUSALS.has(String(error?.detail ?? "").trim()));
+}
+
 export function userMessage(error, fallback = GENERIC_ERROR_MESSAGE) {
     if (error == null) return fallback;
     if (typeof error === "string") return isHumanSentence(error) ? error.trim() : fallback;
