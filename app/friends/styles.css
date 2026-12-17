@@ -335,3 +335,19 @@ body.detail-screen-open .wave-toast { bottom: calc(12px + env(safe-area-inset-bo
 .friends-name-link { min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--dark-teal); font: inherit; font-size: 14px; white-space: nowrap; cursor: pointer; }
 :root[data-theme="dark"] .friends-name-link { color: var(--ink); text-decoration: underline; }
 .friends-follow-row .friends-row-person { min-width: 0; }
+/* A narrow row (a small phone, large text): "· Follow back" goes under the
+   name, in the text's column, so the name keeps its room. */
+.friends-follows-list { container-type: inline-size; }
+@container (max-width: 460px) {
+    .friends-follow-row:has(.friends-follow-back) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-rows: auto auto;
+        column-gap: 8px;
+        row-gap: 0;
+    }
+    .friends-follow-row:has(.friends-follow-back) .friends-row-person { grid-column: 1; grid-row: 1; }
+    .friends-follow-row:has(.friends-follow-back) .friends-follow-back { grid-column: 1; grid-row: 2; padding-left: 56px; margin-top: -14px; }
+    .friends-follow-row:has(.friends-follow-back) .friends-name-link { padding-left: 0; }
+    .friends-follow-row:has(.friends-follow-back) .friends-row-trailing { grid-column: 2; grid-row: 1 / span 2; }
+}

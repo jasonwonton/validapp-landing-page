@@ -373,5 +373,5 @@ export function followContentMarkup({ phase, rows, empty, failedText, query, noM
             : moreFailed ? `<p class="friends-more-failed">${escapeHTML(COPY.loadMoreFailed)} <button class="friends-link-button" type="button" data-friends-list-action="more">${escapeHTML(COPY.tryAgain)}</button></p>`
                 : '<div class="friends-sentinel" data-friends-list-sentinel aria-hidden="true"></div>'
         : "";
-    return `<div class="friends-list">${rows.map(rowOf).join("")}</div>${more}`;
+    return `<div class="friends-list friends-follows-list">${rows.map(rowOf).join("")}</div>${more}`;
 }
