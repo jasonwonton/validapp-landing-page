@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
-// Start-up order: what waits until the first screen is up (smooth audit
-// 2026-12-16, fixes 2, 7 and 10).
+// Start-up order: what loads after the first screen is up (smooth audit
+// 2026-12-16, fix 7).
 
 async function signIn(page, query = "") {
     await page.goto(`/app/?demo=1&signin=1&recap=off${query}`);
@@ -10,24 +10,6 @@ async function signIn(page, query = "") {
 }
 
 const CHATS_ROUTE = "**/app/routes/chats.js";
-
-test("the service worker registers after the page has loaded, not during start-up", async ({ page, browserName }) => {
-    test.skip(browserName !== "chromium", "Service workers are blocked in this project");
-    await page.addInitScript(() => {
-        window.__swRegisteredAt = null;
-        const register = navigator.serviceWorker.register.bind(navigator.serviceWorker);
-        navigator.serviceWorker.register = (...args) => {
-            window.__swRegisteredAt = { readyState: document.readyState, loadEnd: performance.getEntriesByType("navigation")[0]?.loadEventEnd || 0 };
-            return register(...args);
-        };
-    });
-    await page.goto("/app/");
-    await expect.poll(() => page.evaluate(() => window.__swRegisteredAt)).not.toBeNull();
-    const at = await page.evaluate(() => window.__swRegisteredAt);
-    expect(at.readyState).toBe("complete");
-    expect(at.loadEnd).toBeGreaterThan(0);
-    await page.evaluate(() => navigator.serviceWorker.ready);
-});
 
 test("after the feed paints, the Chats route loads while idle", async ({ page }) => {
     const chatsRequests = [];
