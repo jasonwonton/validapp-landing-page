@@ -81,6 +81,7 @@ test("new users can complete passkey-only school onboarding", async ({ page }) =
     await expect(page.locator("#appView")).toBeVisible();
     const friends = page.locator("#friendsClassmatesDialog");
     await friends.getByRole("button", { name: "Continue" }).click();
+    await friends.getByRole("button", { name: "Get Started!" }).click();
     await friends.getByRole("button", { name: "Done" }).click();
     await expect(page.getByRole("button", { name: "Profile", exact: true })).toBeVisible();
 });
