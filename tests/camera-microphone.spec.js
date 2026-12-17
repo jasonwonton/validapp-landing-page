@@ -80,7 +80,7 @@ test("the camera never asks for the microphone when it opens; the first hold sho
     await expect.poll(() => page.evaluate(() => micLog.audioRequests)).toBe(1);
     // Now on: the next hold records with sound.
     await hold(page, dialog, 900);
-    await expect.poll(() => page.evaluate(() => recorderLog[0]?.tracks)).toEqual(["video", "audio"]);
+    await expect.poll(() => page.evaluate(() => [...(recorderLog[0]?.tracks || [])].sort())).toEqual(["audio", "video"]);
 });
 
 test("a microphone that is off offers Record without sound, remembered with the mark on the shutter", async ({ page }) => {
@@ -95,7 +95,12 @@ test("a microphone that is off offers Record without sound, remembered with the 
     await hold(page, dialog, 900);
     await expect.poll(() => page.evaluate(() => recorderLog[0]?.tracks)).toEqual(["video"]);
     expect(await page.evaluate(() => localStorage.getItem("valid.camera.recordWithoutSound"))).toBe("1");
-    await expect(dialog.locator(".live-camera-mic-off")).toBeVisible();
+    // Remembered: the camera opened again goes straight to a clip without sound, mark still on.
+    await page.reload();
+    const again = await openCamera(page);
+    await expect(again.locator(".live-camera-mic-off")).toBeVisible();
+    await hold(page, again, 900);
+    await expect(page.getByRole("dialog", { name: "Your microphone is off" })).toHaveCount(0);
 });
 
 test("a busy microphone stops the hold and says so instead of recording without sound", async ({ page }) => {
