@@ -72,7 +72,7 @@ export async function prepareChatMedia(file, { durationMsHint = null, poster = n
     const durationMs = Number.isFinite(metadata?.durationMs) && metadata.durationMs > 0 ? metadata.durationMs : hint;
     const thumbnail = metadata?.thumbnail || poster || null;
     const smallPath = type === "video/mp4" && file.size <= MAX_UPLOAD_BYTES && durationMs && durationMs <= SMALL_VIDEO_MS
-        && thumbnail && (!ingest || await isFastStartMP4(file));
+        && thumbnail && (!ingest || mp4PlaysAsStored(await mp4SmallPathInfo(file)));
     if (smallPath) return { kind: "video", file: type === file.type ? file : new File([file], file.name || "video.mp4", { type }), thumbnail, durationMs, ingest: false };
     if (!ingest) {
         if (metadataError && !hint) throw metadataError;
@@ -95,34 +95,86 @@ export async function prepareChatMedia(file, { durationMsHint = null, poster = n
     };
 }
 
-// The small path needs a regular MP4 whose moov box is in the first MiB.
-async function isFastStartMP4(file) {
+// The small path needs a regular MP4 whose moov box is in the first MiB, with
+// video every iPhone plays as stored (H.264 `avc1` or HEVC `hvc1`) and AAC
+// (`mp4a`) or no audio. Anything else (VP9, AV1, Opus in MP4, an unreadable
+// sample entry) goes through /media-ingests, which converts it.
+export const SMALL_PATH_VIDEO_CODECS = Object.freeze(["avc1", "hvc1"]);
+export const SMALL_PATH_AUDIO_CODECS = Object.freeze(["mp4a"]);
+
+function boxType(view, offset) {
+    return String.fromCharCode(view.getUint8(offset + 4), view.getUint8(offset + 5), view.getUint8(offset + 6), view.getUint8(offset + 7));
+}
+
+// The child boxes of [start, end): { type, start (payload), end }.
+function childBoxes(view, start, end) {
+    const boxes = [];
+    for (let offset = start; offset + 8 <= end;) {
+        let size = view.getUint32(offset);
+        let header = 8;
+        if (size === 1) {
+            if (offset + 16 > end) break;
+            size = Number(view.getBigUint64(offset + 8));
+            header = 16;
+        } else if (size === 0) size = end - offset;
+        if (size < header || offset + size > end) break;
+        boxes.push({ type: boxType(view, offset), start: offset + header, end: offset + size });
+        offset += size;
+    }
+    return boxes;
+}
+
+const child = (view, box, type) => box && childBoxes(view, box.start, box.end).find((item) => item.type === type);
+
+// One track's handler ("vide", "soun") and its first sample entry's fourcc.
+function trackCodec(view, trak) {
+    const mdia = child(view, trak, "mdia");
+    const hdlr = child(view, mdia, "hdlr");
+    const stsd = child(view, child(view, child(view, mdia, "minf"), "stbl"), "stsd");
+    if (!hdlr || hdlr.start + 12 > hdlr.end) return null;
+    const handler = boxType(view, hdlr.start + 4); // after version/flags and pre_defined
+    // stsd: version/flags, entry count, then the first entry's size and fourcc.
+    const codec = stsd && stsd.start + 16 <= stsd.end && view.getUint32(stsd.start + 4) > 0 ? boxType(view, stsd.start + 8) : null;
+    return { handler, codec };
+}
+
+// What the small path needs to know about an MP4: fast-start (a whole moov
+// before any mdat, not fragmented) and its first video and audio codecs.
+export async function mp4SmallPathInfo(file) {
+    const none = { fastStart: false, video: null, audio: null };
     try {
         const view = new DataView(await file.slice(0, 1024 * 1024).arrayBuffer());
         for (let offset = 0; offset + 8 <= view.byteLength;) {
             let size = view.getUint32(offset);
-            const type = String.fromCharCode(view.getUint8(offset + 4), view.getUint8(offset + 5), view.getUint8(offset + 6), view.getUint8(offset + 7));
+            const type = boxType(view, offset);
             if (type === "moov") {
-                // A fragmented recording (mvex) has no sample tables to remux.
-                const end = Math.min(view.byteLength, offset + size);
-                for (let inner = offset + 8; inner + 8 <= end;) {
-                    const innerSize = view.getUint32(inner);
-                    const innerType = String.fromCharCode(view.getUint8(inner + 4), view.getUint8(inner + 5), view.getUint8(inner + 6), view.getUint8(inner + 7));
-                    if (innerType === "mvex") return false;
-                    if (innerSize < 8) break;
-                    inner += innerSize;
-                }
-                return true;
+                // The whole moov must be read; a fragmented recording (mvex) has no sample tables to remux.
+                if (size < 8 || offset + size > view.byteLength) return none;
+                const moov = { start: offset + 8, end: offset + size };
+                const children = childBoxes(view, moov.start, moov.end);
+                if (children.some((box) => box.type === "mvex")) return none;
+                const tracks = children.filter((box) => box.type === "trak").map((trak) => trackCodec(view, trak)).filter(Boolean);
+                return {
+                    fastStart: true,
+                    video: tracks.find((track) => track.handler === "vide")?.codec || null,
+                    audio: tracks.find((track) => track.handler === "soun")?.codec || null,
+                    hasAudio: tracks.some((track) => track.handler === "soun"),
+                };
             }
-            if (type === "mdat" || type === "moof") return false;
+            if (type === "mdat" || type === "moof") return none;
             if (size === 1 && offset + 16 <= view.byteLength) size = Number(view.getBigUint64(offset + 8));
-            if (size < 8) return false;
+            if (size < 8) return none;
             offset += size;
         }
     } catch (_) {
-        return false;
+        return none;
     }
-    return false;
+    return none;
+}
+
+export function mp4PlaysAsStored(info) {
+    if (!info?.fastStart || !SMALL_PATH_VIDEO_CODECS.includes(info.video)) return false;
+    return !info.hasAudio || SMALL_PATH_AUDIO_CODECS.includes(info.audio);
 }
 
 async function audioDuration(file) {
