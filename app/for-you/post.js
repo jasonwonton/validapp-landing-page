@@ -244,7 +244,12 @@ export function connectPosting({ layer, context, ensureSelection }) {
  * or null when For You isn't on for this account (the caller hides the row).
  */
 export async function mountSendSheetForYou(host, context, { kind = "photo" } = {}) {
-    const app = typeof context?.openScreen === "function" ? context : appContext;
+    // The app's context, else the camera's own `{ api, userId, config }`.
+    const app = typeof context?.openScreen === "function" ? context : appContext || (context?.api ? {
+        getAPI: () => context.api,
+        getUserId: () => context.api?.user?.id || context.userId || null,
+        getConfig: () => context.config || {},
+    } : null);
     if (!app || !host || !app.getUserId?.()) return null;
     await startPosting(app);
     postAPI ||= createPostAPI(app);

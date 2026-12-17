@@ -80,6 +80,7 @@ export function createRecorder(flow, { entry = null } = {}) {
     // One recording across takes: a canvas fed from the preview, and (unless
     // it records without sound) a Web Audio mix the microphone joins per take.
     let canvas = null;
+    let capture = null;
     let drawing = 0;
     let audioContext = null;
     let audioDestination = null;
@@ -312,6 +313,7 @@ export function createRecorder(flow, { entry = null } = {}) {
             canvas.height = Math.round(((video.videoHeight || 1280) * scale) / 2) * 2;
             drawFrame();
             const output = canvas.captureStream(30);
+            capture = output;
             silent = !audio;
             if (!silent) {
                 audioContext = new AudioContext();
@@ -388,6 +390,9 @@ export function createRecorder(flow, { entry = null } = {}) {
         cancelAnimationFrame(drawing);
         recorder = null;
         chunks = [];
+        // The canvas capture's own tracks (and the mix's) end with the recording.
+        capture?.getTracks().forEach((track) => track.stop());
+        capture = null;
         if (canvas) canvas.width = canvas.height = 0;
         canvas = null;
         releaseMic();
