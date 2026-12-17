@@ -8,7 +8,8 @@ let server;
 let origin;
 
 before(async () => {
-    server = await createStaticOrigin();
+    // VALID_DIST=<built dist> checks a release build before it is committed.
+    server = await createStaticOrigin(process.env.VALID_DIST ? { root: process.env.VALID_DIST } : {});
     await new Promise((resolve, reject) => {
         server.once("error", reject);
         server.listen(0, "127.0.0.1", resolve);

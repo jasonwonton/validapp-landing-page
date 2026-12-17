@@ -4,6 +4,9 @@ import { chromium, firefox, webkit, defineConfig, devices } from "@playwright/te
 // PLAYWRIGHT_PORT lets several checkouts run the suite at once.
 const PORT = Number(process.env.PLAYWRIGHT_PORT || 4173);
 const ORIGIN = `http://127.0.0.1:${PORT}`;
+// PLAYWRIGHT_DIST=<built dist directory> runs the suite against the release
+// bundle instead of the unbundled app/ sources (see WEBAPP_TESTING.md).
+const DIST = process.env.PLAYWRIGHT_DIST || "";
 
 function installed(browserType) {
     try {
@@ -48,7 +51,9 @@ export default defineConfig({
         ...(installed(webkit) ? [{ name: "desktop-webkit", workers: 1, use: { ...devices["Desktop Safari"], serviceWorkers: "block" } }] : []),
     ],
     webServer: {
-        command: `python3 -m http.server ${PORT}`,
+        command: DIST
+            ? `node scripts/serve-dist-for-tests.mjs`
+            : `python3 -m http.server ${PORT}`,
         url: `${ORIGIN}/app/`,
         // A chosen port must be this checkout's own server: reusing whatever
         // already listens there could test another checkout's files.

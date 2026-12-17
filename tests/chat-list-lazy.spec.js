@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { readFile } from "node:fs/promises";
+import { moduleRoute, moduleText, withExports } from "./fixtures/app-modules.js";
 
 // The Chats tab draws only the leading rows of a long inbox and adds more as
 // the list scrolls. Everything that reads the list must keep working for the
@@ -340,9 +340,9 @@ test("a chat that arrives while a room is open: the list comes back at the same 
 // The same return, in the real app shell: the in-app Back button goes back in
 // history, and app.js answers the popstate by re-entering the Chats route.
 test("in the app, Back from a room returns to the place although the page was put back at the top", async ({ page }) => {
-    const source = await readFile(new URL("../app/demo-api.js", import.meta.url), "utf8");
+    const source = moduleText("demo-api.js");
     // A long demo inbox: 120 more chats behind the demo's own.
-    await page.route("**/app/demo-api.js", (route) => route.fulfill({ contentType: "text/javascript", body: `${source}
+    await page.route(moduleRoute("demo-api.js"), (route) => route.fulfill({ contentType: "text/javascript", body: source + withExports("demo-api.js", ["DemoAPI"], `
 const longInboxGetChats = DemoAPI.prototype.getChats;
 DemoAPI.prototype.getChats = function (...args) {
     if (!this.longInbox) {
@@ -355,7 +355,7 @@ DemoAPI.prototype.getChats = function (...args) {
         }
     }
     return longInboxGetChats.apply(this, args);
-};` }));
+};`) }));
     // Registered before the app's own popstate listener, so the page is already
     // at the top when app.js hears of the traversal and re-enters the route.
     await page.addInitScript(() => {

@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { modulePath, moduleRoute } from "./fixtures/app-modules.js";
 
 // Start-up order: what loads after the first screen is up (smooth audit
 // 2026-12-16, fix 7).
@@ -9,11 +10,12 @@ async function signIn(page, query = "") {
     await expect(page.locator("#feedList > [data-list-key]").first()).toBeVisible();
 }
 
-const CHATS_ROUTE = "**/app/routes/chats.js";
+const CHATS_ROUTE = moduleRoute("routes/chats.js");
+const isChatsRoute = (url) => new URL(url).pathname === modulePath("routes/chats.js");
 
 test("after the feed paints, the Chats route loads while idle", async ({ page }) => {
     const chatsRequests = [];
-    page.on("request", (request) => { if (request.url().endsWith("/app/routes/chats.js")) chatsRequests.push(request.url()); });
+    page.on("request", (request) => { if (isChatsRoute(request.url())) chatsRequests.push(request.url()); });
     await signIn(page);
     await expect.poll(() => chatsRequests.length).toBe(1);
     // Opening Chats then uses the warmed module.
@@ -27,7 +29,7 @@ test("with Save-Data on, nothing is warmed ahead of a tap", async ({ page }) => 
         Object.defineProperty(navigator, "connection", { configurable: true, value: { saveData: true, addEventListener() {}, removeEventListener() {} } });
     });
     const chatsRequests = [];
-    page.on("request", (request) => { if (request.url().endsWith("/app/routes/chats.js")) chatsRequests.push(request.url()); });
+    page.on("request", (request) => { if (isChatsRoute(request.url())) chatsRequests.push(request.url()); });
     await signIn(page);
     await page.waitForTimeout(2_500);
     expect(chatsRequests).toEqual([]);

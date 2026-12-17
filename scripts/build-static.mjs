@@ -1,8 +1,7 @@
 import { cp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { build } from "esbuild";
-import { versionStaticAssets } from "./version-static-assets.mjs";
+import { bundleApp } from "./bundle-app.mjs";
 
 // Keep the lazy worker's content hash and source in sync before packaging.
 await import('./weekly-game/build-tracker.mjs');
@@ -11,7 +10,9 @@ await import('./weekly-game/build-camera-host.mjs');
 await import('./lenses/build-face-tracker.mjs');
 
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
-const outputRoot = path.join(repositoryRoot, "dist");
+// VALID_BUILD_OUTPUT builds a scratch copy (for example a copy of dist/ for the
+// Playwright suite or measurements) without touching the tracked dist/.
+const outputRoot = process.env.VALID_BUILD_OUTPUT ? path.resolve(process.env.VALID_BUILD_OUTPUT) : path.join(repositoryRoot, "dist");
 const staticDirectories = [".well-known", "app", "assets"];
 const staticFiles = [
     "founding-creators.html",
@@ -72,19 +73,12 @@ await writeFile(
     "// Production uses the same-origin /api/v1 proxy.\n",
 );
 
-// LiveKit is self-hosted and loaded only after a user starts or accepts a call.
-// It is deliberately omitted from the service-worker app shell.
-await build({
-    entryPoints: [path.join(repositoryRoot, "app", "calls", "livekit-entry.js")],
-    outfile: path.join(outputRoot, "app", "calls", "livekit.bundle.js"),
-    bundle: true,
-    format: "esm",
-    target: ["es2020"],
-    minify: true,
-    legalComments: "none",
-});
+// The release bundle: minified, content-hashed chunks under
+// /app/_static/<release>/ (scripts/bundle-app.mjs). The unbundled copies above
+// stay as the revalidated legacy files; index.html and the service worker
+// reference only the release directory. LiveKit stays its own lazy file.
+const manifest = await bundleApp({ repositoryRoot, outputRoot });
 await rm(path.join(outputRoot, "app", "calls", "livekit-entry.js"), { force: true });
+await cp(path.join(outputRoot, manifest.assets["/app/calls/livekit.bundle.js"]), path.join(outputRoot, "app", "calls", "livekit.bundle.js"));
 
-await versionStaticAssets(outputRoot);
-
-console.log(`Static site packaged in ${path.relative(repositoryRoot, outputRoot)}/`);
+console.log(`Static site packaged in ${path.relative(repositoryRoot, outputRoot)}/ (release ${manifest.release})`);

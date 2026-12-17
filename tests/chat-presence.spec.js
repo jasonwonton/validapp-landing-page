@@ -1,17 +1,17 @@
 import { test, expect } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
+import { moduleRoute, moduleText, withExports } from './fixtures/app-modules.js';
 
 // Keep unrelated account data deterministic, but exercise the real HTTP adapter
 // for all presence and settings requests. No production account is mutated.
 async function setup(page, options = {}) {
     const state = { enabled: true, mode: 'active', requests: [], puts: [], ...options };
-    const source = await readFile(new URL('../app/demo-api.js', import.meta.url), 'utf8');
-    await page.route('**/app/demo-api.js', route => route.fulfill({ contentType: 'text/javascript', body: source + `
-import { ValidAPI } from './api.js';
+    const source = moduleText('demo-api.js');
+    await page.route(moduleRoute('demo-api.js'), route => route.fulfill({ contentType: 'text/javascript', body: source + withExports('demo-api.js', ['DemoAPI'], `
+import { ValidAPI } from '/app/api.js';
 const transport = new ValidAPI();
 for (const method of ['updateChatPresence','getActivityStatus','setActivityStatus']) {
     DemoAPI.prototype[method] = function(...args) { transport.user = this.user; return transport[method](...args); };
-}` }));
+}`) }));
     await page.route('**/api/v1/users/*/chat-presence', async route => {
         const body = route.request().postDataJSON(); state.requests.push(body);
         if (state.mode === 'failure') return route.fulfill({ status: 503, json: { detail: 'Unavailable' } });
@@ -109,16 +109,16 @@ test('two independent clients publish presence and observe a peer leaving on the
     const leases = new Map();
     const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
     const pages = await Promise.all(contexts.map(context => context.newPage()));
-    const source = await readFile(new URL('../app/demo-api.js', import.meta.url), 'utf8');
+    const source = moduleText('demo-api.js');
     try {
         for (const [index,page] of pages.entries()) {
             await page.clock.install();
             const user = index === 0 ? 'demo-user' : 'classmate-2';
-            await page.route('**/app/demo-api.js',route=>route.fulfill({contentType:'text/javascript',body:source.replaceAll('demo-user',user)+`
-import { ValidAPI } from './api.js';
+            await page.route(moduleRoute('demo-api.js'),route=>route.fulfill({contentType:'text/javascript',body:source.replaceAll('demo-user',user)+withExports('demo-api.js',['DemoAPI'],`
+import { ValidAPI } from '/app/api.js';
 const transport = new ValidAPI();
 DemoAPI.prototype.updateChatPresence = function(...args) { transport.user = this.user; return transport.updateChatPresence(...args); };
-`}));
+`)}));
             await page.route('**/api/v1/users/*/chat-presence',async route=>{
                 const body=route.request().postDataJSON(), now=Date.now()/1000;
                 const previous=leases.get(body.session_id);

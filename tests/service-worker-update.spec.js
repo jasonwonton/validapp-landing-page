@@ -28,7 +28,8 @@ test("a waiting worker upgrades and rolls back without losing a pending send", a
     test.skip(browserName !== "chromium", "Service-worker lifecycle automation is intentionally Chromium-only");
 
     const fixtureRoot = await mkdtemp(path.join(tmpdir(), "valid-update-soak-"));
-    const sourceRoot = path.join(repositoryRoot, "dist");
+    // PLAYWRIGHT_DIST: the built copy under test (see WEBAPP_TESTING.md).
+    const sourceRoot = process.env.PLAYWRIGHT_DIST ? path.resolve(process.env.PLAYWRIGHT_DIST) : path.join(repositoryRoot, "dist");
     await cp(sourceRoot, fixtureRoot, { recursive: true });
     const indexPath = path.join(fixtureRoot, "app/index.html");
     const manifest = JSON.parse(await readFile(path.join(fixtureRoot, "app/build-manifest.json"), "utf8"));
@@ -58,7 +59,7 @@ test("a waiting worker upgrades and rolls back without losing a pending send", a
         await cp(path.join(sourceRoot, "app/_static", manifest.release), releaseRoot, { recursive: true });
         await Promise.all([
             writeFile(indexPath, indexTemplate.replaceAll(manifest.release, release).replace(`content="web-v${CURRENT_VERSION}"`, `content="web-v${version}"`)),
-            writeFile(path.join(releaseRoot, "app.js"), `window.__VALID_UPDATE_FIXTURE_VERSION = ${version};\n${appTemplate}`),
+            writeFile(path.join(releaseRoot, path.basename(manifest.assets["/app/app.js"])), `window.__VALID_UPDATE_FIXTURE_VERSION = ${version};\n${appTemplate}`),
             writeFile(workerPath, workerTemplate.replaceAll(manifest.release, release).replace(`v${CURRENT_VERSION}-`, `v${version}-`)),
         ]);
     };
@@ -70,11 +71,14 @@ test("a waiting worker upgrades and rolls back without losing a pending send", a
     const updateButton = page.getByRole("button", { name: "Update", exact: true });
 
     const cacheNames = () => page.evaluate(() => caches.keys().then((names) => names.sort()));
-    const pendingSend = () => page.evaluate(async () => {
+    // A bundled release keeps the outbox in its own chunk beside the entry; the
+    // v67 fixture runs the unbundled tree.
+    const bundledOutbox = manifest.exports?.["/app/chat/outbox.js"] ? `./${path.basename(manifest.exports["/app/chat/outbox.js"])}` : "./chat/outbox.js";
+    const pendingSend = () => page.evaluate(async (bundledOutbox) => {
         const entry = document.querySelector('script[type="module"][src]').src;
-        const outbox = await import(new URL("./chat/outbox.js", entry).href);
+        const outbox = await import(new URL(entry.includes("/_static/") ? bundledOutbox : "./chat/outbox.js", entry).href);
         return outbox.listChatTextOutbox("update-user");
-    });
+    }, bundledOutbox);
     const waitForController = () => page.waitForFunction(async () => {
         const registration = await navigator.serviceWorker.getRegistration();
         return Boolean(registration?.active && navigator.serviceWorker.controller);
@@ -124,16 +128,16 @@ test("a waiting worker upgrades and rolls back without losing a pending send", a
         await expect.poll(() => page.evaluate(() => window.__VALID_UPDATE_FIXTURE_VERSION)).toBe(67);
         await expect.poll(cacheNames).toEqual([cacheFor(67)]);
 
-        await page.evaluate(async () => {
+        await page.evaluate(async (bundledOutbox) => {
             const entry = document.querySelector('script[type="module"][src]').src;
-        const outbox = await import(new URL("./chat/outbox.js", entry).href);
+            const outbox = await import(new URL(entry.includes("/_static/") ? bundledOutbox : "./chat/outbox.js", entry).href);
             await outbox.putChatTextOutbox({
                 userId: "update-user",
                 chatId: "update-chat",
                 clientRequestId: "update-send",
                 body: "keep this pending",
             });
-        });
+        }, bundledOutbox);
 
         await installWaitingVersion(67, CURRENT_VERSION);
 

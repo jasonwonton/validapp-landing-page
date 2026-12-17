@@ -28,7 +28,8 @@ async function listen(server) {
 
 async function updateFixture() {
     const fixtureRoot = await mkdtemp(path.join(tmpdir(), "valid-update-prompt-"));
-    const sourceRoot = path.join(repositoryRoot, "dist");
+    // PLAYWRIGHT_DIST: the built copy under test (see WEBAPP_TESTING.md).
+    const sourceRoot = process.env.PLAYWRIGHT_DIST ? path.resolve(process.env.PLAYWRIGHT_DIST) : path.join(repositoryRoot, "dist");
     await cp(sourceRoot, fixtureRoot, { recursive: true });
     const indexPath = path.join(fixtureRoot, "app/index.html");
     const workerPath = path.join(fixtureRoot, "app/service-worker.js");
@@ -47,7 +48,7 @@ async function updateFixture() {
         if (ignoreSkipWaiting) worker = worker.replace("self.skipWaiting();", "void 0;");
         await Promise.all([
             writeFile(indexPath, indexTemplate.replaceAll(manifest.release, release).replace(`content="web-v${CURRENT_VERSION}"`, `content="web-v${version}"`)),
-            writeFile(path.join(releaseRoot, "app.js"), `window.__VALID_UPDATE_FIXTURE_VERSION = ${version};\n${appTemplate}`),
+            writeFile(path.join(releaseRoot, path.basename(manifest.assets["/app/app.js"])), `window.__VALID_UPDATE_FIXTURE_VERSION = ${version};\n${appTemplate}`),
             writeFile(workerPath, worker),
         ]);
     };
