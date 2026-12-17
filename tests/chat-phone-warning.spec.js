@@ -155,7 +155,7 @@ test("recipients see the notice line under a number sent anyway, in light and da
 test("the notice line follows the iOS rule: recipients only, active texts only", async ({ page }) => {
     await page.goto("/app/?signin=1");
     const result = await page.evaluate(async () => {
-        const { showsPhoneNumberNotice } = await import("/app/chat/phone-warning.js");
+        const { showsPhoneNumberNotice } = await import("/app/chat/models.js");
         const base = { notice: "phone_number", status: "active", kind: "text" };
         return [
             showsPhoneNumberNotice(base, false),
