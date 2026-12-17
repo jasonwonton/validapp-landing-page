@@ -41,8 +41,13 @@ export function createAudioUnlock({ doc = globalThis.document, win = globalThis 
             for (const element of pool) {
                 if (element.dataset.callAudioUnlock === 'ready') continue;
                 element.src = url;
+                // Asked to play inside the tap: that is what Safari records, so
+                // the element counts from now, not from when the clip starts.
+                element.dataset.callAudioUnlock = 'pending';
                 const playing = element.play?.();
-                void playing?.then?.(() => { element.dataset.callAudioUnlock = 'ready'; }, () => {});
+                void playing?.then?.(() => { element.dataset.callAudioUnlock = 'ready'; }, () => {
+                    if (element.dataset.callAudioUnlock === 'pending') element.dataset.callAudioUnlock = '';
+                });
             }
         } catch (_) { /* Sound stays best effort; the call still connects. */ }
     }
@@ -50,9 +55,13 @@ export function createAudioUnlock({ doc = globalThis.document, win = globalThis 
     // An element for a remote audio track: one already played inside a tap
     // when there is one, else null (LiveKit then makes its own).
     function take() {
-        const index = pool.findIndex(element => element.dataset.callAudioUnlock === 'ready');
+        let index = pool.findIndex(element => element.dataset.callAudioUnlock === 'ready');
+        if (index < 0) index = pool.findIndex(element => element.dataset.callAudioUnlock === 'pending');
         if (index < 0) return null;
         const [element] = pool.splice(index, 1);
+        // Played inside a tap either way; stopping the silent clip early must
+        // not undo that.
+        element.dataset.callAudioUnlock = 'ready';
         element.pause();
         element.removeAttribute('src');
         element.autoplay = true;
@@ -61,7 +70,7 @@ export function createAudioUnlock({ doc = globalThis.document, win = globalThis 
 
     // An element whose voice left goes back for the next one.
     function release(element) {
-        if (element?.dataset?.callAudioUnlock !== 'ready' || pool.includes(element)) return;
+        if (!['ready', 'pending'].includes(element?.dataset?.callAudioUnlock) || pool.includes(element)) return;
         element.pause?.();
         element.srcObject = null;
         element.removeAttribute('src');
