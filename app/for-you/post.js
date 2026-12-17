@@ -15,6 +15,8 @@ import { connectPostQueue, enqueuePost, postQueueDebug, resetPostQueue } from ".
 import { POST_COPY } from "./post-model.js";
 import { POST_ICONS } from "./post-icons.js";
 
+// ForYouPostQueue+Job.swift:121: the post couldn't be kept on the device.
+const SAVE_FAILED = "Your post couldn't be saved on this phone. Free up some space and try again.";
 let screenSerial = 0;
 let flow = null;
 let postAPI = null;
@@ -126,7 +128,9 @@ export async function openPostFlow(context, { entry = null } = {}) {
         },
         /** Hands a post to the queue; the flow closes. */
         async post(job) {
-            await enqueuePost({ ...job, userId: owner });
+            if (!(await enqueuePost({ ...job, userId: owner }))) {
+                throw Object.assign(new Error("not kept"), { userMessage: SAVE_FAILED });
+            }
             posted = true;
             current.close();
         },

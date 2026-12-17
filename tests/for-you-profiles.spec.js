@@ -60,6 +60,8 @@ test("the switcher: each profile, the active one checked; a tap makes another ac
     await expect(sheet).toHaveCount(0);
     const put = (await requestsTo(page, (request) => request.method === "PUT" && request.path.endsWith("/for-you-profile-selection")))[0];
     expect(put.body).toEqual({ identity_id: "d4000000-0000-4000-8000-000000000021" });
+    // For You (comments, the rail's Follow and like) now acts as the new profile; posting reads the server's choice.
+    expect((await debug(page)).selection.identity_id).toBe("d4000000-0000-4000-8000-000000000021");
     // The layer is inert under your page: read the button itself.
     await expect(page.locator('.fy-layer [data-fy-header-profile]')).toHaveAttribute("aria-label", "Your For You profile @jules.plays");
     await expect(myProfile(page).getByRole("button", { name: "For You, @jules.plays" })).toBeVisible();
@@ -203,6 +205,7 @@ for (const scheme of ["light", "dark"]) {
                 switch: box(layer.querySelector(".fy-mode-switch")),
                 buttons: [...layer.querySelectorAll(".fy-header-start > :not([hidden]), .fy-header-end > :not([hidden])")].map(box),
                 firstText,
+                rail: page?.querySelector(".fy-rail") ? box(page.querySelector(".fy-rail")) : null,
                 extra: getComputedStyle(layer).getPropertyValue("--fy-header-extra").trim(),
             };
         });
@@ -220,6 +223,8 @@ for (const scheme of ["light", "dark"]) {
         expect(Math.abs((boxes.switch.left + boxes.switch.right) / 2 - boxes.width / 2)).toBeLessThan(2);
         // The post's caption block starts below the taller header.
         if (boxes.firstText) expect(boxes.firstText.top).toBeGreaterThanOrEqual(boxes.header.bottom - 0.5);
+        // The rail stays under the header too: nothing of it sits under your profile button.
+        if (boxes.rail) expect(boxes.rail.top).toBeGreaterThanOrEqual(boxes.header.bottom - 0.5);
     });
 }
 

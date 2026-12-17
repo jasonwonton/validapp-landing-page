@@ -55,12 +55,12 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
 
     function players() { return [...listPlayers]; }
 
-    async function openProfile({ owner, sourcePost, dwell }) {
+    async function openProfile({ owner, sourcePost, sourceCommentId = null, dwell }) {
         const identityId = owner.user_id;
         // A push names only the profile: its handle shows once it loads.
         const handle = owner.username ? `@${owner.username}` : "";
         const screen = screenElement("fy-profile-screen", handle);
-        const visit = { screen, identityId, profile: null, posts: [], cursor: null, loadingPosts: false, dwell, sourcePostId: sourcePost?.id || null, isMine: Boolean(owner.is_mine), actingHandle: null, fromHeader: Boolean(owner.fromHeader) };
+        const visit = { screen, identityId, profile: null, posts: [], cursor: null, loadingPosts: false, dwell, sourcePostId: sourcePost?.id || null, sourceCommentId, isMine: Boolean(owner.is_mine), actingHandle: null, fromHeader: Boolean(owner.fromHeader) };
         open.add(visit);
         screen.innerHTML = `<header class="fy-screen-bar">
                 <button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button>
@@ -88,7 +88,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
     async function loadProfile(visit) {
         const { screen, identityId } = visit;
         try {
-            const profile = await api.profile(identityId, { sourcePostId: visit.sourcePostId });
+            const profile = await api.profile(identityId, { sourcePostId: visit.sourcePostId, sourceCommentId: visit.sourceCommentId });
             visit.profile = profile;
             if (profile?.avatar_url) mediaKeys.handHeaders(profile.avatar_url, profile.avatar_request_headers);
             renderHeader(visit);
@@ -225,7 +225,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         visit.loadingPosts = true;
         const host = visit.screen.querySelector("[data-fy-grid-host]");
         try {
-            const page = await api.profilePosts(visit.identityId, { sourcePostId: visit.sourcePostId, cursor: first ? null : visit.cursor });
+            const page = await api.profilePosts(visit.identityId, { sourcePostId: visit.sourcePostId, sourceCommentId: visit.sourceCommentId, cursor: first ? null : visit.cursor });
             const keep = await playable(page);
             const fresh = (page?.posts || []).filter(keep).filter((post) => !visit.posts.some((item) => item.id === post.id));
             visit.posts.push(...fresh);
@@ -366,7 +366,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         });
         if (!ok) return;
         try {
-            await api.blockProfile(visit.identityId, { sourcePostId: visit.sourcePostId });
+            await api.blockProfile(visit.identityId, { sourcePostId: visit.sourcePostId, sourceCommentId: visit.sourceCommentId });
         } catch (error) {
             if (isOffAnswer(error) && error?.status === 403) return hooks.turnOff();
             return alertSheet({ title: COPY.blockFailed, confirmLabel: COPY.ok });
