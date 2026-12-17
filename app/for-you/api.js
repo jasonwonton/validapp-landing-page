@@ -16,9 +16,13 @@ export function createForYouAPI({ getAPI, getUserId, demo = null }) {
     async function call(path, { method = "GET", body, keepalive = false } = {}) {
         const options = { method, headers: headers() };
         if (body !== undefined) options.body = JSON.stringify(body);
-        if (demo) return demo.request(path, { ...options, body });
-        if (keepalive) return beacon(path, options);
-        return getAPI().request(path, options);
+        if (keepalive && !demo) return beacon(path, options);
+        // An answer that lands after the account changed is never used (it
+        // could carry the old account's posts and media key).
+        const owner = getUserId();
+        const answer = await (demo ? demo.request(path, { ...options, body }) : getAPI().request(path, options));
+        if (getUserId() !== owner) throw Object.assign(new Error("The account changed"), { status: 0, staleAccount: true });
+        return answer;
     }
 
     // The final checkpoint as the tab hides or closes: fetch keepalive keeps
@@ -101,7 +105,7 @@ export function createForYouAPI({ getAPI, getUserId, demo = null }) {
         },
         /** A main account's post: the app's person block (`/users/{u}/blocks/{id}`). */
         blockAccount(userId) {
-            if (demo) return demo.request(`/users/${u()}/blocks/${enc(userId)}`, { method: "POST" });
+            // The app's own block (ValidAPI or the demo's), which tells the rest of the app.
             return getAPI().blockUser(getUserId(), userId);
         },
     };

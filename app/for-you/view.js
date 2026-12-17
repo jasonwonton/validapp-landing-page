@@ -11,6 +11,8 @@ const svg = (body, viewBox = "0 0 24 24") => `<svg class="fy-icon" viewBox="${vi
 export const ICONS = {
     heart: svg('<path d="M12 21.2 10.6 20C5.4 15.3 2 12.2 2 8.4 2 5.3 4.4 3 7.4 3c1.7 0 3.4.8 4.6 2.1C13.2 3.8 14.9 3 16.6 3 19.6 3 22 5.3 22 8.4c0 3.8-3.4 6.9-8.6 11.6L12 21.2Z" fill="currentColor"/>'),
     comment: svg('<path d="M12 3c5.5 0 9.5 3.6 9.5 8.2 0 4.6-4 8.2-9.5 8.2-1 0-2-.1-2.9-.4L4 21l1.3-4.2C3.5 15.3 2.5 13.4 2.5 11.2 2.5 6.6 6.5 3 12 3Z" fill="currentColor"/><circle cx="7.8" cy="11.2" r="1.3" fill="#000" opacity=".55"/><circle cx="12" cy="11.2" r="1.3" fill="#000" opacity=".55"/><circle cx="16.2" cy="11.2" r="1.3" fill="#000" opacity=".55"/>'),
+    // SF Symbol arrowshape.turn.up.right.fill (ForYouRail.swift's Share).
+    share: svg('<path d="M13.5 4.5v4C6.8 9 3.5 13.2 3 19.5c2.2-3.3 5.3-4.8 10.5-4.8v4.3L21 11.8l-7.5-7.3Z" fill="currentColor"/>'),
     more: svg('<circle cx="5" cy="12" r="2.1" fill="currentColor"/><circle cx="12" cy="12" r="2.1" fill="currentColor"/><circle cx="19" cy="12" r="2.1" fill="currentColor"/>'),
     play: svg('<path d="M7 4.5v15l12.5-7.5L7 4.5Z" fill="currentColor"/>'),
     muted: svg('<path d="M3 9.5h3.8L11.5 5v14l-4.7-4.5H3v-5Z" fill="currentColor"/><path d="m15.5 9.5 5 5m0-5-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/>'),
@@ -91,7 +93,7 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true } 
         ${mediaMarkup(post)}
         <div class="fy-scrim" aria-hidden="true"></div>
         <button class="fy-tap" type="button" data-fy-tap aria-label="${isVideoPost(post) ? "Video" : "Photos"}"></button>
-        <span class="fy-sound-hint" data-fy-sound-hint aria-hidden="true">${ICONS.muted}</span>
+        <span class="fy-sound-hint" data-fy-sound-hint>${ICONS.muted}<span>${COPY.soundFailed}</span></span>
         <span class="fy-paused" data-fy-paused aria-label="${COPY.videoPaused}" role="img" hidden>${ICONS.play}</span>
         <p class="fy-pill" data-fy-pill role="status" hidden></p>
         <div class="fy-info">
@@ -112,7 +114,7 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true } 
             </div>
             ${railLikeMarkup(post, { watchOnly: Boolean(watchOnlyLine) })}
             <button class="fy-rail-button" type="button" data-fy-action="comments" aria-label="${COPY.comments}" aria-description="${esc(spokenCount(post.counts?.comments, "comment"))}">${ICONS.comment}<span class="fy-rail-count">${formatShort(post.counts?.comments)}</span></button>
-            ${owner.is_mine ? "" : `<button class="fy-rail-button fy-more" type="button" data-fy-action="more" aria-label="More options">${ICONS.more}</button>`}
+            ${owner.is_mine ? "" : `<button class="fy-rail-button fy-share" type="button" data-fy-action="share" aria-label="${COPY.share}">${ICONS.share}<span class="fy-rail-count">${Number(post.counts?.shares) > 0 ? formatShort(post.counts.shares) : COPY.share}</span></button>`}
         </div>
         ${isVideoPost(post) ? '<div class="fy-progress" aria-hidden="true"><span data-fy-progress></span></div>' : ""}
         <span class="fy-burst" data-fy-burst aria-hidden="true">${ICONS.heart}</span>

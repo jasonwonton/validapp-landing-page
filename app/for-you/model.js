@@ -29,6 +29,10 @@ export const COPY = Object.freeze({
     comments: "Comments",
     notInterested: "Not interested",
     report: "Report",
+    share: "Share",
+    close: "Close",
+    // ForYouPageLabels.swift (ForYouCarouselSoundFailedLabel): the browser refused sound.
+    soundFailed: "Sound couldn't play. Tap to retry",
     block: "Block",
     cancel: "Cancel",
     ok: "OK",

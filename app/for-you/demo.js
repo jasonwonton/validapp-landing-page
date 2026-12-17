@@ -141,6 +141,8 @@ export function createDemoBackend({ getUserId }) {
             if (state === "off") return { posts: [], next_cursor: null, for_you_off: true };
             if (state === "empty") return { posts: [], next_cursor: null };
             if (state === "fail" && !failedOnce) { failedOnce = true; throw error(503, "Recommendations are temporarily unavailable. Please retry.", "Recommendations are temporarily unavailable. Please retry."); }
+            // The next pages fail (a 503 asking for 30 s), the first one works.
+            if (state === "failmore" && url.searchParams.get("cursor")) throw Object.assign(error(503, "Recommendations are temporarily unavailable. Please retry.", "Recommendations are temporarily unavailable. Please retry."), { retryAfterSeconds: 30 });
             const start = Number(url.searchParams.get("cursor") || 0);
             const all = visible();
             const size = state === "short" ? all.length : PAGE_SIZE;

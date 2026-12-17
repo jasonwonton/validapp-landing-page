@@ -9,7 +9,7 @@ import { isWebOff, linkExpiry, needsMediaKey } from "./contract.js";
 import { VideoMeasure, WatchSession } from "./measure.js";
 import { COPY, canFollow, followBadge, isVideoPost, ownerLine, watchOnlyLine } from "./model.js";
 import { createPager } from "./player.js";
-import { commentsSheet, optionsSheet } from "./sheets.js";
+import { commentsSheet, shareSheet } from "./sheets.js";
 import { endPageMarkup, followBadgeMarkup, railLikeMarkup } from "./view.js";
 import { requireForYouProfile } from "./profile-gate.js";
 import { hasForYouProfile } from "./setup-model.js";
@@ -390,8 +390,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         });
     }
 
-    async function openMore(post) {
-        const choice = await withSheet(() => optionsSheet({ canNotInterested: Boolean(post.recommendation) && !post.owner?.is_mine }));
+    async function openShare(post) {
+        const choice = await withSheet(() => shareSheet({ canNotInterested: Boolean(post.recommendation) && !post.owner?.is_mine }));
         if (choice === "not_interested" && post.recommendation && !post.owner?.is_mine) {
             intent(post, "not_interested");
             hooks.removePost(post.id);
@@ -436,7 +436,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (action === "like") return void (post.liked_by_me ? toggleLike(post, false) : likeAsProfile(post));
         if (action === "follow") return void followFromPost(post);
         if (action === "comments") return void openComments(post);
-        if (action === "more") return void openMore(post);
+        if (action === "share") return void openShare(post);
         if (action === "profile") return void hooks.openProfile(post);
         if (action === "caption" || event.target.closest("[data-fy-caption-text]")) return toggleCaption(page, post);
     });
