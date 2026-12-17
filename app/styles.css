@@ -2397,6 +2397,10 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 /* The reaction count's hit area reaches past the card's padding edge; let the paint containment of
    content-visibility clip a little further out so it is not cut back to 35px. */
 #feedList > [data-list-key] { overflow-clip-margin: 12px; }
+/* School chips keep their 36px pill inside the 44px target: the selected chip's border stays
+   transparent, and the fills set by the `background` shorthands (selected, dark) stay inside it. */
+.school-feed-controls button.active { border-color: transparent; background-clip: padding-box; }
+:root[data-theme="dark"] .school-feed-controls button, :root[data-theme="dark"] .school-feed-controls button.active { background-clip: padding-box; }
 /* FeedItemRow.swift: the name opens the profile from a 44px-tall band (VerticallyExpandedRectangle). */
 #feedList .feed-profile-name { position: relative; }
 #feedList .feed-profile-name::after { content: ""; position: absolute; inset: -14px 0; }
