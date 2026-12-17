@@ -1245,3 +1245,20 @@
 .chat-camera-sheet .chat-media-review-actions > .chat-media-publish.send-pill { min-width: 118px; }
 .review-send-chip strong { max-width: none; min-width: 0; flex: 1; }
 .chat-camera-sheet.is-shoot-first .chat-media-review-actions, .chat-camera-sheet.is-shoot-first:has(.review-stage) .chat-media-review-actions { grid-template-columns: 56px minmax(0, 1fr); }
+
+/* Phone-number warning (ChatPhoneNumberWarningSheet) and the recipients'
+   notice line (ChatPhoneNumberNoticeLine). */
+.ui-sheet.chat-phone-warning .chat-phone-warning-content { gap: 14px; padding: 28px 24px 16px; }
+.chat-phone-warning-icon { display: grid; place-items: center; color: var(--dark-teal); }
+.chat-phone-warning-icon svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ui-sheet.chat-phone-warning h2 { font-size: 20px; line-height: 1.2; }
+.ui-sheet.chat-phone-warning .ui-sheet-message { font-size: 15px; }
+.chat-phone-warning-actions { display: grid; gap: 6px; margin-top: 4px; }
+/* iOS: .borderedProminent tinted brandDarkTeal. */
+.chat-phone-warning-actions .primary-button { width: 100%; min-height: 48px; margin: 0; border-color: var(--dark-teal); background: var(--dark-teal); color: #fff; font-size: 17px; }
+:root[data-theme="dark"] .chat-phone-warning-actions .primary-button { border-color: #2a7c80; background: #2a7c80; }
+.chat-phone-warning-send { width: 100%; min-height: 44px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 16px; cursor: pointer; }
+:root[data-theme="dark"] .chat-phone-warning-icon { color: var(--ink); }
+.chat-phone-notice { display: flex; align-items: flex-start; gap: 5px; margin-top: 6px; color: var(--muted); font: 600 .66rem/1.3 var(--chat-appearance-font); text-align: left; }
+.chat-phone-notice svg { flex: 0 0 auto; width: 13px; height: 13px; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.chat-send-failure.refused .chat-retry { min-height: 0; padding-block: 0; font-weight: 600; }
