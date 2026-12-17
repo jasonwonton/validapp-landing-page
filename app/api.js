@@ -431,6 +431,11 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/reactions/${questionAnswerId}${query}`);
     }
 
+    /** POST keeps search terms out of URLs (APIClient.searchUserContent). */
+    searchContent(userId, body) {
+        return this.request(`/users/${userId}/search`, { method: "POST", body: JSON.stringify(body) });
+    }
+
     /** The account's own Creator program submissions (CreatorSubmissionsStore.load). */
     getCreatorSubmissions(userId) {
         return this.request(`/users/${userId}/creator-submissions`);
