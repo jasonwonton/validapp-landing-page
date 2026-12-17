@@ -364,6 +364,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             memento: true,
             onCapture: async ([first, second]) => {
                 $('[data-memento-dialog]').classList.remove('is-capturing');
+                mementoFromTab?.day1?.phase?.("review", $('[data-memento-dialog]'));
                 selectedMementoSourceFile = first;
                 selectedMementoSecondarySourceFile = second || null;
                 mementoFrontIsPrimary = false;
@@ -486,6 +487,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const token = ++mementoCameraToken;
         const streamRequest = mementoCamera ? null : cameraStreamRequest('environment');
         $('[data-memento-dialog]').classList.add('is-capturing');
+        mementoFromTab?.day1?.phase?.("capture", $('[data-memento-dialog]'));
         try {
             await ensureMementoCamera();
         } catch (_) {
@@ -3139,6 +3141,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             api, userId: userId(), config: getConfig(), mode: "memento",
             postedChatIds: new Set([...(context.postedChatIds?.() || []), ...[...mementoSentToday].filter(([, date]) => date === localLedgerDate()).map(([chatId]) => chatId)]),
             allowsChats: true, haptic: feedback,
+            // The day-one step (memento/day-one.js): its picks ticked.
+            picks: context.day1?.picks || null, onShown: () => context.day1?.phase?.("send-to", $("[data-memento-dialog]")),
         });
         if (!choice?.chatIds.length || mementoFromTab !== context || !selectedMementoFile) return;
         mementoPublishing = true;
@@ -3162,7 +3166,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             return;
         }
         for (const chatId of chatIds) mementoSentToday.set(chatId, localLedgerDate());
-        context.onMementoSent?.(chatIds);
+        context.onMementoSent?.(chatIds, choice);
         mementoRequestId = null;
         mementoPublishing = false;
         $("[data-memento-dialog]").close();
@@ -3188,9 +3192,9 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     // The Camera tab (CameraTabCover): the Memento camera while one is due,
     // otherwise the shoot-first camera; the Story rail's + opens the latter
     // with My Story ticked in Send to.
-    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, onClose = null, onMementoSent = null } = {}) {
+    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, onClose = null, onMementoSent = null, day1 = null } = {}) {
         if (chatMediaPublishing || mementoPublishing) return false;
-        const context = { startsWithStory, mementoAvailable, postedChatIds, onClose, onMementoSent };
+        const context = { startsWithStory, mementoAvailable, postedChatIds, onClose, onMementoSent, day1 };
         document.activeElement?.blur();
         if (mode === "memento") {
             mementoFromTab = context;

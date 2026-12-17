@@ -142,6 +142,7 @@
 .send-to-search button { width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); }
 .send-to-section header { display: flex; align-items: baseline; justify-content: space-between; margin: 16px 2px 8px; }
 .send-to-section h3 { margin: 0; font-size: 15px; color: var(--muted); }
+.send-to-section-note { margin: -4px 2px 8px; color: var(--muted); font-size: 13px; }
 .send-to-select-all { padding: 4px 2px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 15px; text-decoration: underline; cursor: pointer; }
 .send-to-row { width: 100%; min-height: 72px; display: flex; align-items: center; gap: 12px; margin: 0 0 8px; padding: 10px 14px 10px 12px; border: 1px solid rgba(0,0,0,.12); border-radius: 19px; background: rgb(var(--surface-rgb)); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .send-to-row.selected { padding: 9px 13px 9px 11px; border: 2px solid var(--dark-teal); background: color-mix(in srgb, var(--peach) 45%, rgb(var(--surface-rgb))); }
