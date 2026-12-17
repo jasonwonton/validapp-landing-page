@@ -80,8 +80,10 @@ export function createFeedView(context) {
 
     function anonymousInboxRows() {
         if (state.feedType !== "personal" || !state.anonymousInbox || state.feedSearch.trim()) return [];
-        const answers = (state.anonymousInbox.answers || []).map((answer) => ({ key: `ask-answer:${answer.id}`, timestamp: answer.answered_at, html: `<button class="anonymous-reply-row" type="button" data-anonymous-answer="${escapeHTML(answer.id)}">${inboxAvatar(avatarMarkup({ first_name: answer.recipient_display_name, profile_picture_url: answer.recipient_profile_picture_url }, "anonymous-row-icon reply"), "ask")}<span class="anonymous-row-copy"><strong>${escapeHTML(answer.recipient_display_name)} replied to you</strong><span class="anonymous-row-message">${escapeHTML(answer.answer_text)}</span><span class="anonymous-row-meta"><span>Your message: ${escapeHTML(answer.question_body)}</span><time>${escapeHTML(relativeTime(answer.answered_at))}</time></span></span><span class="anonymous-row-state" aria-hidden="true">›</span></button>` }));
-        const questions = (state.anonymousInbox.questions || []).map((question) => ({ key: `ask-question:${question.id}`, timestamp: question.created_at, html: `<button class="anonymous-question-row ${question.opened_at ? "" : "unread"} ${question.status === "answered" ? "answered" : ""}" type="button" data-anonymous-question="${escapeHTML(question.id)}">${inboxAvatar('<span class="anonymous-row-icon" aria-hidden="true">?</span>', "ask")}<span class="anonymous-row-copy"><span class="anonymous-row-title"><strong>${escapeHTML(question.provenance_label)}</strong>${question.opened_at ? "" : `<span class="anonymous-new-pill">New</span>`}</span><span class="anonymous-row-message">${escapeHTML(question.body)}</span><span class="anonymous-row-meta"><span>${escapeHTML(question.source_platform ? `From ${question.source_platform[0].toUpperCase()}${question.source_platform.slice(1)}` : "Anonymous")}</span><time>${escapeHTML(relativeTime(question.created_at))}</time></span></span><span class="anonymous-row-state" aria-hidden="true">›</span></button>` }));
+        // Ask Me's Received | Sent (app/asks/): All shows both; the Ask Me filter one side.
+        const segment = state.personalInboxFilter === "ask_me" ? context.askInbox?.()?.segment() : null;
+        const answers = segment === "received" ? [] : context.askInbox?.()?.sentRows() || [];
+        const questions = (segment === "sent" ? [] : state.anonymousInbox.questions || []).map((question) => ({ key: `ask-question:${question.id}`, timestamp: question.created_at, html: `<button class="anonymous-question-row ${question.opened_at ? "" : "unread"} ${question.status === "answered" ? "answered" : ""}" type="button" data-anonymous-question="${escapeHTML(question.id)}">${inboxAvatar('<span class="anonymous-row-icon" aria-hidden="true">?</span>', "ask")}<span class="anonymous-row-copy"><span class="anonymous-row-title"><strong>${escapeHTML(question.provenance_label)}</strong>${question.opened_at ? "" : `<span class="anonymous-new-pill">New</span>`}</span><span class="anonymous-row-message">${escapeHTML(question.body)}</span><span class="anonymous-row-meta"><span>${escapeHTML(question.source_platform ? `From ${question.source_platform[0].toUpperCase()}${question.source_platform.slice(1)}` : "Anonymous")}</span><time>${escapeHTML(relativeTime(question.created_at))}</time></span></span><span class="anonymous-row-state" aria-hidden="true">›</span></button>` }));
         return [...answers, ...questions];
     }
 
@@ -110,6 +112,18 @@ export function createFeedView(context) {
             badge.classList.toggle("hidden", count < 1);
         });
         $("#personalInboxDescription").textContent = personalInboxFilters[state.personalInboxFilter].description;
+        revealSelectedInboxFilter();
+    }
+
+    // The chip rail scrolls sideways; keep the selected chip fully in view.
+    function revealSelectedInboxFilter() {
+        const rail = $(".personal-inbox-filter-rail");
+        const chip = rail?.querySelector("[data-inbox-filter].active");
+        if (!chip || rail.scrollWidth <= rail.clientWidth) return;
+        const railBox = rail.getBoundingClientRect(), chipBox = chip.getBoundingClientRect();
+        const inset = 16;
+        if (chipBox.right > railBox.right) rail.scrollLeft += chipBox.right - railBox.right + inset;
+        else if (chipBox.left < railBox.left) rail.scrollLeft -= railBox.left - chipBox.left + inset;
     }
 
     function renderFeedClassmateResults() {
@@ -146,14 +160,17 @@ export function createFeedView(context) {
         return sections;
     }
 
-    function renderFeed() {
-        void ensureStoriesView()?.activate();
+    // `stories: false`: rows only (a block or unblock), the Stories strip untouched.
+    function renderFeed({ stories = true } = {}) {
+        if (stories) void ensureStoriesView()?.activate();
         const list = $("#feedList");
         $("#feedSearch").placeholder = state.feedType === "personal" ? "Search your inbox..." : "Search your school...";
         const query = state.feedSearch.trim().toLowerCase();
         renderPersonalInboxControls();
+        context.askInbox?.()?.renderChrome();
         renderFeedClassmateResults();
-        const visible = query ? state.feedItems.filter((item) => [item.question_text, item.voted_for_name, item.contact_name, item.voter_name].some((value) => String(value || "").toLowerCase().includes(query))) : state.feedItems;
+        const unblocked = context.hidesBlockedFeedRow ? state.feedItems.filter((item) => !context.hidesBlockedFeedRow(item)) : state.feedItems;
+        const visible = query ? unblocked.filter((item) => [item.question_text, item.voted_for_name, item.contact_name, item.voter_name].some((value) => String(value || "").toLowerCase().includes(query))) : unblocked;
         const appliesPersonalFilter = state.feedType === "personal" && !query;
         const showPolls = !appliesPersonalFilter || ["all", "polls"].includes(state.personalInboxFilter);
         const showTbhs = !appliesPersonalFilter || ["all", "tbhs"].includes(state.personalInboxFilter);
@@ -163,7 +180,15 @@ export function createFeedView(context) {
         const schoolTbhRows = state.feedType === "school" && !query && state.schoolFeedContent !== "my_votes" ? tbhFeedRows(state.schoolTbhItems, "school") : [];
         const filteredVotes = (state.feedType === "school" && state.schoolFeedContent === "tbhs") || !showPolls ? [] : visible;
         if (!filteredVotes.length && !anonymousRows.length && !personalTbhRows.length && !schoolTbhRows.length) {
-            const emptyState = query ? { title: "No results found", message: "Try searching for a name or question." } : state.schoolFeedContent === "tbhs" ? { title: "No TBHs yet", message: "Public TBHs from your school will show up here." } : state.myVotesOnly ? { title: "You haven't voted yet", message: "Answer some questions in the Play tab to see your votes here." } : state.feedType === "personal" ? { title: state.personalInboxFilter === "all" ? "Nothing in your Inbox yet" : `No ${personalInboxFilters[state.personalInboxFilter].title} yet`, message: personalInboxFilters[state.personalInboxFilter].empty } : { title: "No school activity yet", message: "As students at your school answer questions, activity will appear here." };
+            // A search that matched classmates is not empty: their section above is the result.
+            // Nor is one still loading: "No results" waits for the answer to this query.
+            const searchPending = query && state.feedSearch.trim() !== (state.feedAppliedSearch || "");
+            if (searchPending || (query.length >= 2 && state.feedClassmateResults?.length)) {
+                list.replaceChildren();
+                renderTabBadges();
+                return;
+            }
+            const emptyState = query ? { title: "No results found", message: "Try searching for a name or question." } : state.schoolFeedContent === "tbhs" ? { title: "No TBHs yet", message: "Public TBHs from your school will show up here." } : state.myVotesOnly ? { title: "You haven't voted yet", message: "Answer some questions in the Play tab to see your votes here." } : state.feedType === "personal" ? { title: state.personalInboxFilter === "all" ? "Nothing in your Inbox yet" : `No ${personalInboxFilters[state.personalInboxFilter].title} yet`, message: (state.personalInboxFilter === "ask_me" && context.askInbox?.()?.emptyMessage()) || personalInboxFilters[state.personalInboxFilter].empty } : { title: "No school activity yet", message: "As students at your school answer questions, activity will appear here." };
             // FeedEmptyStateView draws the winged envelope (message_1); search results show a magnifier.
             const art = query
                 ? `<span class="feed-search-empty-art" aria-hidden="true">${uiIcon("search")}</span>`
@@ -187,5 +212,5 @@ export function createFeedView(context) {
         renderTabBadges();
     }
 
-    return { reactionControlMarkup, renderFeed, renderFeedClassmateResults, refreshStories: () => ensureStoriesView()?.refresh() };
+    return { reactionControlMarkup, renderFeed, renderFeedClassmateResults, refreshStories: () => ensureStoriesView()?.refresh(), resetStories: () => storiesView?.resetForAccount() };
 }

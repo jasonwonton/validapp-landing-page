@@ -1,0 +1,217 @@
+/* Pokes (pokes/). Tokens from app/styles.css only; the warning colour is
+   the one Friends' banner uses (iOS systemOrange). */
+.pokes-screen, .poke-profile-row, .poke-profile-slot { --pokes-warning: #ff9500; }
+
+/* MARK: Profile (ProfilePokeSlot, compact) */
+/* The round button ends the row at every width, as iOS's HStack does
+   (ProfileActionButtons). Where the row's own button can't keep its words
+   on one line at full size, they shrink to 85% and then take two lines, as
+   iOS's label (minimumScaleFactor 0.85, lineLimit 2). With larger browser
+   text, Ask's label also never grows past what its longest word
+   ("anonymously", about 5.5 em wide) fits beside the round button: the
+   label space is the row less the round button, gap, icon and padding,
+   about 132px. A whole, slightly smaller word reads better than one cut or
+   broken mid-word; overflow-wrap is only the last guard (another font's
+   metrics). */
+.poke-profile-row {
+    justify-self: stretch;
+    width: 100%;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    container-type: inline-size;
+}
+.poke-profile-row > :first-child:not([data-poke-round]) { flex: 1 1 0; min-width: 0; }
+.poke-profile-row > [hidden]:first-child { display: none; }
+.poke-profile-row > .classmate-ask-button {
+    width: auto;
+    margin: 5px 0;
+    padding: 10px 12px;
+    line-height: 1.1;
+    text-align: center;
+    text-wrap: balance;
+    font-size: min(1.375rem, calc(17.8cqi - 24px));
+    overflow-wrap: anywhere;
+}
+.poke-profile-row > .classmate-ask-button > span { min-width: 0; }
+.poke-profile-row .friend-profile-button { white-space: normal; line-height: 1.1; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+@container (max-width: 299px) {
+    .poke-profile-row > .classmate-ask-button { font-size: min(calc(1.375rem * .85), calc(17.8cqi - 24px)); }
+    .poke-profile-row .friend-profile-button { font-size: calc(17px * .85); }
+}
+/* Ask keeps its colour beside a friend button (friends/styles.css adjacency). */
+.friend-profile-slot:not([hidden]) + .poke-profile-row > .classmate-ask-button { color: var(--on-peach); }
+.poke-round-slot { flex: 0 0 auto; display: grid; }
+
+.poke-round-button {
+    width: var(--button-height-large);
+    height: var(--button-height-large);
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 3px solid var(--outline);
+    border-radius: 50%;
+    background: var(--white);
+    box-shadow: 4px 5px 0 var(--ink);
+    color: var(--ink);
+    cursor: pointer;
+    transition: transform .12s ease, box-shadow .12s ease, opacity .12s ease;
+}
+.poke-round-button:active:not([aria-disabled="true"]) { box-shadow: 1px 1px 0 var(--ink); transform: translate(3px, 4px); }
+.poke-round-button.is-waiting { color: var(--muted); cursor: default; }
+.poke-round-button .ui-icon { width: 22px; height: 22px; stroke-width: 3; }
+.poke-round-button .poke-hand { width: 24px; height: 24px; }
+
+.poke-profile-slot { justify-self: stretch; width: 100%; min-width: 0; display: grid; gap: 12px; }
+.poke-profile-slot[hidden] { display: none; }
+.poke-back-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    margin: 5px 4px 5px 0;
+    width: calc(100% - 4px);
+    border: 3px solid var(--outline);
+    box-shadow: 4px 5px 0 var(--ink);
+}
+.poke-back-button:active:not([aria-disabled="true"]) { box-shadow: 1px 1px 0 var(--ink); transform: translate(3px, 4px); }
+.poke-back-button .poke-hand { width: 22px; height: 22px; flex: 0 0 22px; }
+
+/* FriendsErrorBanner */
+.pokes-error {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 10px 14px;
+    border: 1px solid color-mix(in srgb, var(--pokes-warning) 60%, transparent);
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--pokes-warning) 12%, var(--white));
+    color: var(--ink);
+    font: inherit;
+    font-size: 14px;
+    line-height: 1.3;
+    text-align: start;
+    cursor: pointer;
+}
+.pokes-error span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pokes-error .ui-icon { flex: 0 0 12px; width: 12px; height: 12px; }
+.pokes-error-mark { flex: 0 0 18px; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--pokes-warning); color: var(--on-peach); font-size: 12px; }
+
+.pokes-spinner { width: 18px; height: 18px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; border-radius: 50%; animation: pokes-spin .8s linear infinite; }
+@keyframes pokes-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pokes-spinner { animation-duration: 2.4s; } }
+
+/* MARK: The Pokes screen (PokesScreen) */
+.pokes-screen-header { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+.pokes-screen-header h1 {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 400;
+    line-height: 1.2;
+    text-align: center;
+}
+
+.pokes-content {
+    min-height: calc(100% - 56px - env(safe-area-inset-top));
+    display: flex;
+    flex-direction: column;
+    padding: 4px 16px calc(24px + var(--safe-bottom));
+}
+
+.pokes-banner { padding-bottom: 8px; }
+
+.pokes-rows { margin: 0; padding: 0; list-style: none; }
+.pokes-row {
+    min-height: 60px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 0;
+}
+.pokes-who {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+.pokes-who:focus-visible { outline-offset: 3px; border-radius: 12px; }
+.pokes-face {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--mint);
+    color: var(--dark-teal);
+    font-size: 17px;
+}
+.pokes-face img { width: 100%; height: 100%; object-fit: cover; }
+.pokes-text {
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    font-size: 16px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+/* The row's button, as Activity's Follow back: a 30pt capsule in a 44pt target. */
+.pokes-capsule {
+    flex: 0 0 auto;
+    min-height: 44px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+}
+.pokes-capsule > span {
+    min-height: 30px;
+    display: grid;
+    place-items: center;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: var(--peach);
+    color: var(--on-peach);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.pokes-capsule:disabled { cursor: default; }
+.pokes-capsule:disabled > span { opacity: .5; }
+.pokes-answered { flex: 0 0 auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
+
+.pokes-loading { flex: 1; display: grid; place-items: center; color: var(--muted); }
+
+/* Empty and failed: centred a little above the middle, as iOS's two spacers under one. */
+.pokes-message {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 0 16px 18vh;
+    text-align: center;
+}
+.pokes-message-emoji { font-size: 44px; line-height: 1.1; }
+.pokes-message strong { font-size: 20px; font-weight: 400; color: var(--ink); }
+.pokes-message p { max-width: 320px; margin: 0; color: var(--muted); font-size: 15px; line-height: 1.35; }
+.pokes-retry { width: auto; min-height: 46px; margin-top: 6px; padding: 8px 24px; font-size: 18px; }

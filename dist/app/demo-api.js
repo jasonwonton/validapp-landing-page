@@ -1,3 +1,5 @@
+import { announceBlockChange } from "./api.js";
+
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 function assertLocalDemo() {
@@ -140,6 +142,9 @@ export class DemoAPI {
                 timestamp: ago(8),
                 question_id: 101,
                 question_text: "Who always knows how to make people laugh?",
+                // An anonymous question not revealed: the server sends no sender id, so there is no block.
+                question_submitted_by_user_id: null,
+                question_is_anonymous: true,
                 image_url: "../assets/app/pencil-clipboard.webp",
                 question_answer_id: 9001,
                 voted_for_name: "Jules",
@@ -163,6 +168,13 @@ export class DemoAPI {
                 timestamp: ago(95),
                 question_id: 102,
                 question_text: "Who would make the best podcast host?",
+                // A classmate's anonymous question this viewer revealed with God Mode: the one anonymous
+                // state where the server sends the sender's id (app/api/common.py
+                // resolve_question_submitter_identity), and iOS offers "Block the sender".
+                question_submitted_by_user_id: "classmate-3",
+                question_submitted_by_display_name: "Ava Patel",
+                question_is_anonymous: true,
+                question_submitter_revealed: true,
                 image_url: "../assets/app/lock.webp",
                 question_answer_id: 9002,
                 voted_for_name: "Jules",
@@ -379,7 +391,16 @@ export class DemoAPI {
             "activity-tbh-1": [{ user_id: "classmate-4", first_name: "Eli", last_name: "Brooks", profile_picture_url: "../assets/AppIconV2.png", reaction_type: "fire", reacted_at: ago(8) }],
         };
         this.commentModerationState = {
-            notice: demoParams.get("commentnotice") === "1" ? {
+            // ?commentnotice=readonly: a read-only suspension's notice; =pause: a comment pause that can be appealed.
+            notice: demoParams.get("commentnotice") === "readonly" ? {
+                id: 72, type: "restricted", title: "Your account is read-only",
+                message: "Your Valid account is read-only until December 20. Threats, slurs and sexual messages aren't allowed on Valid. You can still read. Questions? Email support@validapp.lol.",
+                restriction_expires_at: null, created_at: new Date().toISOString(),
+            } : demoParams.get("commentnotice") === "pause" ? {
+                id: 73, type: "restricted", title: "Commenting paused",
+                message: "Your commenting on other people's posts is paused because several of your comments went against our rules. You can still comment on your own posts.",
+                restriction_expires_at: new Date(Date.now() + 2 * 86_400_000).toISOString(), can_appeal: true, created_at: new Date().toISOString(),
+            } : demoParams.get("commentnotice") === "1" ? {
                 id: 71,
                 type: "warning",
                 title: "Comment removed",
@@ -743,7 +764,12 @@ export class DemoAPI {
     }
 
     async getCommentModerationState() { return structuredClone(this.commentModerationState); }
+    async appealCommentModeration() {
+        this.recordSafetyCall("appealCommentModeration", {});
+        return { requested: true };
+    }
     async acknowledgeCommentModerationNotice(_userId, noticeId) {
+        this.recordSafetyCall("acknowledgeCommentModerationNotice", { noticeId });
         if (Number(this.commentModerationState.notice?.id) === Number(noticeId)) this.commentModerationState.notice = null;
         return { acknowledged: true };
     }
@@ -858,22 +884,20 @@ export class DemoAPI {
     }
 
     async listPollComments(_userId, targetId, before, limit) { return this.listDemoComments("poll", targetId, before, limit); }
-    async getPollComment(_userId, targetId, commentId) { return this.getDemoComment("poll", targetId, commentId); }
     async listPollCommentReplies(_userId, targetId, rootId, after, limit) { return this.listDemoReplies("poll", targetId, rootId, after, limit); }
     async createPollComment(_userId, targetId, body, requestId, parentId) { return this.createDemoComment("poll", targetId, body, requestId, parentId); }
     async setPollCommentReaction(_userId, targetId, commentId, reaction) { return this.mutateDemoCommentReaction("poll", targetId, commentId, reaction); }
     async removePollCommentReaction(_userId, targetId, commentId) { return this.mutateDemoCommentReaction("poll", targetId, commentId, null); }
     async getPollCommentReactors(_userId, targetId, commentId, offset, limit) { return this.getDemoCommentReactors("poll", targetId, commentId, offset, limit); }
-    async reportPollComment(_userId, targetId, commentId, reason) { this.lastCommentReportReason = reason; return this.hideDemoComment("poll", targetId, commentId, "reported_hidden"); }
+    async reportPollComment(_userId, targetId, commentId, reason) { this.lastCommentReportReason = reason; this.recordSafetyCall("reportPollComment", { commentId, reason }); return this.hideDemoComment("poll", targetId, commentId, "reported_hidden"); }
     async deletePollComment(_userId, targetId, commentId) { return this.hideDemoComment("poll", targetId, commentId, "author_deleted"); }
     async listFeedActivityComments(_userId, targetId, before, limit) { return this.listDemoComments("activity", targetId, before, limit); }
-    async getFeedActivityComment(_userId, targetId, commentId) { return this.getDemoComment("activity", targetId, commentId); }
     async listFeedActivityCommentReplies(_userId, targetId, rootId, after, limit) { return this.listDemoReplies("activity", targetId, rootId, after, limit); }
     async createFeedActivityComment(_userId, targetId, body, requestId, parentId) { return this.createDemoComment("activity", targetId, body, requestId, parentId); }
     async setFeedActivityCommentReaction(_userId, targetId, commentId, reaction) { return this.mutateDemoCommentReaction("activity", targetId, commentId, reaction); }
     async removeFeedActivityCommentReaction(_userId, targetId, commentId) { return this.mutateDemoCommentReaction("activity", targetId, commentId, null); }
     async getFeedActivityCommentReactors(_userId, targetId, commentId, offset, limit) { return this.getDemoCommentReactors("activity", targetId, commentId, offset, limit); }
-    async reportFeedActivityComment(_userId, targetId, commentId, reason) { this.lastCommentReportReason = reason; return this.hideDemoComment("activity", targetId, commentId, "reported_hidden"); }
+    async reportFeedActivityComment(_userId, targetId, commentId, reason) { this.lastCommentReportReason = reason; this.recordSafetyCall("reportFeedActivityComment", { commentId, reason }); return this.hideDemoComment("activity", targetId, commentId, "reported_hidden"); }
     async deleteFeedActivityComment(_userId, targetId, commentId) { return this.hideDemoComment("activity", targetId, commentId, "author_deleted"); }
 
     async createFeedShareLink(_userId, type, id) { return { share_url: `https://validapp.lol/${type === 'poll' ? 'poll' : 'tbh'}/demo-${id}` }; }
@@ -899,7 +923,15 @@ export class DemoAPI {
         };
     }
 
-    async reportQuestion(_userId, questionId) {
+    // Safety calls are recorded for tests (window.__demoSafetyCalls): what each request would carry.
+    recordSafetyCall(kind, payload) {
+        (window.__demoSafetyCalls ||= []).push({ kind, ...structuredClone(payload) });
+        const failure = window.__demoSafetyFailure?.[kind];
+        if (failure) throw Object.assign(new Error(failure.message || "Request failed"), { name: "APIError", status: failure.status || 500, detail: failure.detail });
+    }
+
+    async reportQuestion(_userId, questionId, report = {}) {
+        if (typeof report === "object") this.recordSafetyCall("reportQuestion", { questionId, ...report });
         this.personalFeed = this.personalFeed.filter((item) => item.question_id !== questionId);
         this.schoolFeed = this.schoolFeed.filter((item) => item.question_id !== questionId);
         return { message: "Report submitted successfully" };
@@ -912,18 +944,29 @@ export class DemoAPI {
     }
 
     async blockQuestionSubmitter(_userId, questionId) {
-        return this.reportQuestion(_userId, questionId);
+        const result = await this.reportQuestion(_userId, questionId);
+        announceBlockChange(_userId, null, true);
+        return result;
     }
 
-    async reportUser(_userId, reportedUserId) {
+    async reportUser(_userId, reportedUserId, report = {}) {
+        this.recordSafetyCall("reportUser", { reportedUserId, ...(typeof report === "string" ? { reason: report } : report) });
+        announceBlockChange(_userId, reportedUserId, true);
         return { reported_user_id: reportedUserId };
     }
 
+    async uploadReportPhoto(_userId, blob) {
+        this.recordSafetyCall("uploadReportPhoto", { type: blob.type, size: blob.size });
+        return { photo_id: "00000000-0000-4000-8000-0000000000aa" };
+    }
+
     async blockUser(_userId, blockedUserId) {
+        this.recordSafetyCall("blockUser", { blockedUserId });
         this.blockedUsers ||= [];
         const profile = this.classmates.find(classmate => String(classmate.user_id) === String(blockedUserId));
         if (profile && !this.blockedUsers.some(p => p.user_id === profile.user_id)) this.blockedUsers.push(profile);
         this.classmates = this.classmates.filter((classmate) => String(classmate.user_id) !== String(blockedUserId));
+        announceBlockChange(_userId, blockedUserId, true);
         return { blocked_user_id: blockedUserId };
     }
 
@@ -933,6 +976,7 @@ export class DemoAPI {
         const profile = this.blockedUsers?.find(p => p.user_id === blockedUserId);
         if (profile) this.classmates.push(profile);
         this.blockedUsers = (this.blockedUsers || []).filter(p => p.user_id !== blockedUserId);
+        announceBlockChange(_userId, blockedUserId, false);
         return { success: true };
     }
 
@@ -980,6 +1024,8 @@ export class DemoAPI {
             enable_share_on_snapchat: new URLSearchParams(location.search).get("snapchatshare") !== "0",
             enable_share_on_tiktok: true,
             enable_delete_account: true,
+            // Report photos (user and chat reports): on in production; ?reportphotos=0 turns them off.
+            enable_report_photos: query.get("reportphotos") !== "0",
             enable_chats: true,
             enable_web_chats: true,
             enable_chat_daily_ledger: true,
@@ -1004,6 +1050,13 @@ export class DemoAPI {
             { user_id: "demo-user", first_name: "Jules", last_name: "Rivera", username: "jules", profile_picture_url: "../assets/AppIconV2.png", is_owner: true, has_unviewed: false, items: [{ id: "story-jules", media_type: "photo", media_url: "../assets/app/pencil-clipboard.webp", thumbnail_url: null, caption: "Friday energy", text_overlay: "finally ✨", text_overlay_x: 0.5, text_overlay_y: 0.5, published_at: ago(20), expires_at: new Date(Date.now() + 23 * 60 * 60_000).toISOString(), viewer_has_viewed: true, view_count: 2 }] },
             { user_id: "classmate-2", first_name: "Noah", last_name: "Williams", username: "noah", profile_picture_url: "../assets/app/lock.webp", is_owner: false, has_unviewed: true, items: [{ id: "story-noah", media_type: "photo", media_url: "../assets/app/lock.webp", thumbnail_url: null, caption: "Game night", text_overlay: null, text_overlay_x: null, text_overlay_y: null, published_at: ago(5), expires_at: new Date(Date.now() + 23 * 60 * 60_000).toISOString(), viewer_has_viewed: false, view_count: 4 }] },
         ];
+        // `&storyrecording=1`: Noah's Story is one recording in two segments (one clip group).
+        const noah = this.demoStoryAuthors.find((author) => author.user_id === "classmate-2");
+        if (new URLSearchParams(location.search).get("storyrecording") === "1" && noah?.items.length === 1) {
+            const first = noah.items[0];
+            Object.assign(first, { clip_group_id: "clip-noah", clip_index: 0, clip_count: 2 });
+            noah.items.push({ ...first, id: "story-noah-2", clip_index: 1 });
+        }
         // `&storyvideo=1` adds browser Story video states (docs/web-media-contract.md).
         if (new URLSearchParams(location.search).get("storyvideo") === "1" && !this.demoStoryAuthors.some((author) => author.user_id === "classmate-1")) {
             const expires = new Date(Date.now() + 23 * 60 * 60_000).toISOString();
@@ -1073,7 +1126,7 @@ export class DemoAPI {
     async recordStoryView(_userId, storyId) { const story = this.storyAuthors().flatMap((author) => author.items).find((item) => item.id === storyId); const created = !story.viewer_has_viewed; story.viewer_has_viewed = true; if (created) story.view_count += 1; const author = this.storyAuthors().find((item) => item.items.includes(story)); if (author) author.has_unviewed = author.items.some((item) => !item.viewer_has_viewed); return { story_id: storyId, created }; }
     async getStoryViewers(_userId, storyId) { return { story_id: storyId, viewers: [{ user_id: "classmate-2", first_name: "Noah", last_name: "Williams", username: "noah", profile_picture_url: "../assets/app/lock.webp", viewed_at: ago(2), screenshot_count: 1, last_screenshot_at: ago(1), screen_capture_count: 0, last_screen_capture_at: null }], next_cursor: null }; }
     async deleteStory(_userId, storyId) { for (const author of this.storyAuthors()) author.items = author.items.filter((item) => item.id !== storyId); }
-    async reportStory(_userId, storyId) { for (const author of this.storyAuthors()) author.items = author.items.filter((item) => item.id !== storyId); return { story_id: storyId, reported: true }; }
+    async reportStory(_userId, storyId, reason) { this.recordSafetyCall("reportStory", { storyId, reason }); for (const author of this.storyAuthors()) author.items = author.items.filter((item) => item.id !== storyId); return { story_id: storyId, reported: true }; }
     // Memories and Vault fixtures load on demand (vault/demo.js, vault/api.js).
     async demoVault(action, ...args) { assertLocalDemo(); const { demoVault } = await import('./vault/demo.js'); return demoVault(this, action, args); }
 
@@ -1087,12 +1140,15 @@ export class DemoAPI {
     }
 
     async getActivityStatus() {
-        return { enabled: this.demoActivityEnabled ?? (new URLSearchParams(location.search).get('presence') === '1') };
+        const locked = this.privacyState().activity.locked_by_parent;
+        return { enabled: locked ? false : this.demoActivityEnabled ?? (new URLSearchParams(location.search).get('presence') === '1'), locked_by_parent: locked };
     }
 
     async setActivityStatus(userId, enabled) {
+        this.recordSafetyCall("setActivityStatus", { enabled });
+        if (this.privacyState().activity.locked_by_parent) this.privacyRefusal("activity_status_locked_by_parent");
         this.demoActivityEnabled = enabled;
-        return { enabled };
+        return { enabled, locked_by_parent: false };
     }
 
     async getChats() { return { items: structuredClone(this.chats) }; }
@@ -1216,7 +1272,7 @@ export class DemoAPI {
     async markChatRead(_userId, chatId, sequence) { const chat = this.chats.find((item) => item.id === chatId); Object.assign(chat, { unread_count: 0, regular_unread_count: 0, last_read_sequence: sequence }); return { last_read_sequence: sequence }; }
     async setChatTyping() {}
     async updateChatNotificationLevel(_userId, chatId, level) { const chat = this.chats.find((item) => item.id === chatId); chat.notification_level = level; return structuredClone(chat); }
-    async reportChat() {}
+    async reportChat(_userId, chatId, reason, extra = {}) { this.recordSafetyCall("reportChat", { chatId, reason, ...extra }); }
     async leaveChat(_userId, chatId) { this.chats = this.chats.filter((item) => item.id !== chatId); }
     async getChatDailyRow(_userId, chatId, ledgerDate = null) {
         const row = structuredClone(this.dailyRows[chatId]);
@@ -1302,7 +1358,57 @@ export class DemoAPI {
         });
     }
 
+    // Privacy fixtures. ?pollsoff=1: Appear in polls is off (a vote is refused as the server does);
+    // ?parentlock=polls,activity,add,message,posts,comments: a linked parent holds those; ?under13=1.
+    privacyState() {
+        if (this.privacy) return this.privacy;
+        const query = new URLSearchParams(location.search);
+        const locks = new Set((query.get("parentlock") || "").split(",").filter(Boolean));
+        const under13 = query.get("under13") === "1";
+        this.privacy = {
+            locks, under13,
+            pollParticipation: { in_polls: query.get("pollsoff") !== "1", available: true, locked_by_parent: locks.has("polls") },
+            friendReach: { school_contacts_only: under13 || locks.has("add"), available: !under13, forced: under13, locked_by_parent: locks.has("add") },
+            messageRequests: { from_anyone: false, available: !under13, age_band: "teen", locked_by_parent: locks.has("message"), audience: "school_contacts" },
+            contentAudience: { audience: "school_contacts", available: true, everyone_allowed: !under13, locked_by_parent: locks.has("posts"), per_post_everyone_enabled: false, friends_count: 62, school_count: 1243, school_name: "Lincoln High School" },
+            commentAudience: { audience: "everyone", available: true, locked_by_parent: locks.has("comments") },
+            activity: { enabled: true, locked_by_parent: locks.has("activity") },
+        };
+        return this.privacy;
+    }
+    privacyRefusal(code, status = 403, message = "Set by your parent.") {
+        throw Object.assign(new Error(message), { name: "APIError", status, detail: { code, message } });
+    }
+    async getPollParticipation() { return structuredClone(this.privacyState().pollParticipation); }
+    async setPollParticipation(_userId, inPolls) {
+        const state = this.privacyState();
+        this.recordSafetyCall("setPollParticipation", { in_polls: inPolls });
+        if (state.pollParticipation.locked_by_parent) this.privacyRefusal("polls_off_locked_by_parent");
+        state.pollParticipation.in_polls = inPolls;
+        return structuredClone(state.pollParticipation);
+    }
+
+    async privacyPut(kind, key, lockCode, update) {
+        const state = this.privacyState();
+        this.recordSafetyCall(kind, update);
+        if (state[key].locked_by_parent) this.privacyRefusal(lockCode);
+        if (window.__demoSafetyFailure?.[kind]) this.privacyRefusal("server_error", 500, "Request failed");
+        Object.assign(state[key], update);
+        return structuredClone(state[key]);
+    }
+    async getFriendReach() { return structuredClone(this.privacyState().friendReach); }
+    async setFriendReach(_userId, schoolContactsOnly) { return this.privacyPut("setFriendReach", "friendReach", "friend_reach_locked_by_parent", { school_contacts_only: schoolContactsOnly }); }
+    async getMessageRequestSettings() { return structuredClone(this.privacyState().messageRequests); }
+    async setMessageRequestAudience(_userId, audience) { return this.privacyPut("setMessageRequestAudience", "messageRequests", "message_requests_locked_by_parent", { audience, from_anyone: audience === "everyone" }); }
+    async getContentAudience() { return structuredClone(this.privacyState().contentAudience); }
+    async setContentAudience(_userId, audience) { return this.privacyPut("setContentAudience", "contentAudience", "content_audience_locked_by_parent", { audience }); }
+    async getCommentAudience() { return structuredClone(this.privacyState().commentAudience); }
+    async setCommentAudience(_userId, audience) { return this.privacyPut("setCommentAudience", "commentAudience", "comment_audience_locked_by_parent", { audience }); }
+
     async answerQuestion() {
+        if (this.privacyState().pollParticipation.in_polls === false) {
+            throw Object.assign(new Error("Polls are off for your account"), { name: "APIError", status: 403, detail: "Polls are off for your account" });
+        }
         this.feedVotesCast = Math.min(3, this.feedVotesCast + 1);
         this.profile.aura_points += 5;
         return {
@@ -1367,7 +1473,13 @@ export class DemoAPI {
     async createInvite() {
         this.inviteStatus.sent_today += 1;
         this.inviteStatus.remaining = Math.max(0, this.inviteStatus.remaining - 1);
-        return { share_url: `https://validapp.lol/invite/demo-${Date.now().toString(36)}` };
+        return { id: crypto.randomUUID(), share_url: `https://validapp.lol/invite/demo-${Date.now().toString(36)}` };
+    }
+
+    async recordInviteSent(_userId, inviteId) {
+        // Demo only: lets the UI tests see that a completed share was reported.
+        (window.__validDemoInviteSends ||= []).push(inviteId);
+        return { invite_id: inviteId, sent_at: new Date().toISOString(), recipient_count: 1, recorded: true };
     }
 
     async updateBio(_userId, bio) {
@@ -1473,6 +1585,72 @@ export class DemoAPI {
         if (notice) notice.acknowledged_at ||= new Date().toISOString();
     }
 
+    // The votes are in. Off unless asked for: the recap opens by itself once
+    // per account and would cover every other demo screen. `?recap=` picks
+    // the state: on or total (115 picks), low (one pick: no total, polls
+    // only), one (a single poll), used (the reveal opened, 14 picks),
+    // usedfew (opened, no count and no photo), noreveal (no real voter: no
+    // envelope), off (not available; the default), 404.
+    votesAreInState() {
+        const requested = new URLSearchParams(window.location.search).get("recap") || "off";
+        const mode = requested === "on" ? "total" : requested;
+        this.votesAreIn ??= {
+            mode,
+            revealed: mode === "used" || mode === "usedfew",
+            shared: false,
+        };
+        return this.votesAreIn;
+    }
+
+    votesAreInReveal() {
+        const recap = this.votesAreInState();
+        if (recap.mode === "noreveal") return { state: "unavailable", voter: null, picks: null };
+        if (!recap.revealed) return { state: "available", voter: null, picks: null };
+        return {
+            state: "used",
+            voter: { user_id: "classmate-1", full_name: "Maya Chen", profile_picture_url: recap.mode === "usedfew" ? null : "../assets/app/anonymous.webp" },
+            picks: recap.mode === "usedfew" ? null : 14,
+        };
+    }
+
+    async getVotesAreIn() {
+        const recap = this.votesAreInState();
+        if (recap.mode === "404") throw Object.assign(new Error("Not available."), { status: 404 });
+        const base = { year: 2026, ends_at: "2027-01-15T08:00:00Z" };
+        if (recap.mode === "off") return { ...base, available: false, reason: "no_picks" };
+        const polls = {
+            low: ["Would always have your back", "Most unapologetically themselves"],
+            one: ["Most likely to make the whole class laugh"],
+        }[recap.mode] || ["Would always have your back", "Most unapologetically themselves", "Aces the vibe check"];
+        return {
+            ...base,
+            available: true,
+            reason: null,
+            username: this.profile.username,
+            total_picks: ["low", "one"].includes(recap.mode) ? null : 115,
+            top_polls: polls,
+            share_url: `https://validapp.lol/votes/${this.profile.username}`,
+            reveal: this.votesAreInReveal(),
+        };
+    }
+
+    async shareVotesAreIn() {
+        this.votesAreInState().shared = true;
+        return { share_url: `https://validapp.lol/votes/${this.profile.username}` };
+    }
+
+    async revealVotesAreIn() {
+        const recap = this.votesAreInState();
+        if (recap.mode === "noreveal") throw Object.assign(new Error("No real voter."), { status: 409, detail: { code: "no_real_voter" } });
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        recap.revealed = true;
+        return this.votesAreInReveal();
+    }
+
+    async sendOnboardingEvents(body) {
+        (this.sentOnboardingEvents ??= []).push(body);
+    }
+
     async trackAskShare(_userId, platform = "other") {
         return {
             id: `demo-ask-share-${Date.now()}`,
@@ -1482,8 +1660,9 @@ export class DemoAPI {
         };
     }
 
-    async createGodModeCheckout() {
-        return { id: "cs_demo", url: "https://checkout.stripe.com/demo" };
+    async createGodModeCheckout(_userId, plan = null) {
+        (window.__validDemoCheckoutPlans ||= []).push(plan);
+        return { id: "cs_demo", url: "https://checkout.stripe.com/demo", plan };
     }
 
     async confirmGodModeCheckout() {
@@ -1501,7 +1680,24 @@ export class DemoAPI {
             stripe_status: pastDue ? "past_due" : stripe ? "active" : null,
             cancel_at_period_end: false,
             manage: pastDue ? "stripe_portal" : null,
-            web_checkout: { available: !this.demoGodMode, reason: this.demoGodMode ? "subscribed" : null, price_label: this.demoGodMode ? null : "$6.99/week", price_cents: 699, price_interval: "week" },
+            web_checkout: this.demoWebCheckout(),
+        };
+    }
+
+    // Production's web prices: weekly $9.99 (Stripe adds its $0.69 fee at
+    // checkout) and, while GOD_MODE_YEARLY_PLAN_ENABLED is on, yearly $79.99
+    // listed first. ?plans=0: the server sells only the weekly.
+    demoWebCheckout() {
+        if (this.demoGodMode) return { available: false, reason: "subscribed", price_label: null, price_cents: null, price_interval: null };
+        const weekly = { plan: "weekly", price_label: "$9.99/week", price_cents: 999, price_interval: "week" };
+        const yearly = new URLSearchParams(location.search).get("plans") !== "0";
+        return {
+            available: true,
+            reason: null,
+            price_label: weekly.price_label,
+            price_cents: weekly.price_cents,
+            price_interval: weekly.price_interval,
+            ...(yearly ? { plans: [{ plan: "yearly", price_label: "$79.99/year", price_cents: 7999, price_interval: "year" }, weekly] } : {}),
         };
     }
 
@@ -1617,11 +1813,13 @@ export class DemoAPI {
         return { ...question };
     }
 
-    async reportAnonymousQuestion(_userId, questionId, _reason = "other") {
+    async reportAnonymousQuestion(_userId, questionId, reason = "other") {
+        this.recordSafetyCall("reportAnonymousQuestion", { questionId, reason });
         this.anonymousInbox.questions = this.anonymousInbox.questions.filter((item) => item.id !== questionId);
     }
 
     async blockAnonymousQuestion(_userId, questionId) {
+        this.recordSafetyCall("blockAnonymousQuestion", { questionId });
         this.anonymousInbox.questions = this.anonymousInbox.questions.filter((item) => item.id !== questionId);
     }
 

@@ -79,13 +79,19 @@ test("an installed app moves from the deployed release to the bundle with nothin
 
         // Deploy the bundle on top, as a release does (the old release stays).
         const built = await bundleApp({ repositoryRoot, outputRoot: fixtureRoot });
+        // Once the release's dist/ is committed, HEAD's dist/ is this bundle and
+        // renaming its release below would pull it from under the old page.
+        test.skip(built.release === oldManifest.release, "The dist/ committed at HEAD is this bundle: set PLAYWRIGHT_BUNDLE_FROM to the previous release's dist/");
         await rename(path.join(fixtureRoot, "app/_static", built.release), path.join(fixtureRoot, "app/_static", NEW_RELEASE));
         for (const file of ["app/index.html", "app/service-worker.js", "app/build-manifest.json"]) {
             const target = path.join(fixtureRoot, file);
             await writeFile(target, (await readFile(target, "utf8")).replaceAll(built.release, NEW_RELEASE));
         }
         const manifest = JSON.parse(await readFile(path.join(fixtureRoot, "app/build-manifest.json"), "utf8"));
-        const newCache = `valid-web-${oldCache.replace(/-[0-9a-f]{20}$/, "")}-${NEW_RELEASE}`;
+        // The bundle's cache: this checkout's version (a release bumps it past
+        // the old one's) and the new release.
+        const sourceVersion = (await readFile(path.join(repositoryRoot, "app/service-worker.js"), "utf8")).match(/const CACHE_NAME = `\$\{CACHE_PREFIX\}(v\d+)`/)[1];
+        const newCache = `valid-web-${sourceVersion}-${NEW_RELEASE}`;
         const precached = manifest.precache.map((entry) => new URL(entry, `${origin}/app/`).pathname).sort();
 
         // The new worker installs beside the old one and waits.
