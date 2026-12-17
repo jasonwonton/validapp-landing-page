@@ -742,6 +742,7 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     state.profilePanelLoading = null;
     feedView?.resetStories?.();
     lockedUnreadRefreshedAt = 0;
+    $("#profileStatus").textContent = "";
     // The Feed's search and segment go back to the Inbox (a search can name a classmate).
     $("#feedSearch").value = "";
     $$(".segment").forEach((segment) => segment.classList.toggle("active", segment.dataset.feed === "personal"));
@@ -3406,12 +3407,15 @@ async function loadProfilePanel({ force = false } = {}) {
     if (state.config?.votes_are_in_enabled !== false) void votesAreIn().then((recap) => recap.refreshEntry($("#votesAreInEntry"))).catch(() => null);
     if (!force && Date.now() - state.profilePanelLoadedAt < 60_000) return;
     if (state.profilePanelLoading) return state.profilePanelLoading;
-    state.profilePanelLoading = refreshProfilePanelData();
+    const loading = refreshProfilePanelData();
+    state.profilePanelLoading = loading;
     try {
-        await state.profilePanelLoading;
-        state.profilePanelLoadedAt = Date.now();
+        // A read dropped for an account that left (false) marks nothing loaded,
+        // and only this load may mark its own result or clear its own marker.
+        const kept = await loading;
+        if (kept !== false && state.profilePanelLoading === loading) state.profilePanelLoadedAt = Date.now();
     } finally {
-        state.profilePanelLoading = null;
+        if (state.profilePanelLoading === loading) state.profilePanelLoading = null;
     }
 }
 
@@ -3429,7 +3433,7 @@ async function refreshProfilePanelData() {
     if (!state.classmateDirectory || state.activeClassmatesThisWeek === null) requests.push({ key: "classmates", promise: api.getClassmatesWithMetadata(api.user.id, "", 500) });
     const results = await Promise.allSettled(requests.map((request) => request.promise));
     // Another account (or none) since: nothing of these answers is kept or drawn.
-    if (!current()) return;
+    if (!current()) return false;
     let profileError = "";
     requests.forEach((request, index) => {
         const result = results[index];
@@ -7318,7 +7322,12 @@ async function loadPlay() {
     if (state.questions.length || state.playLocked) return renderPlay();
     // One request chain at a time: a timer, an invite and a return to the
     // page can all ask for the next set at once.
-    state.playLoading ||= loadPlaySet().finally(() => { state.playLoading = null; });
+    if (!state.playLoading) {
+        // Only this load clears its own marker: a late one for an account that
+        // left must not clear the next account's load in flight.
+        const loading = loadPlaySet().finally(() => { if (state.playLoading === loading) state.playLoading = null; });
+        state.playLoading = loading;
+    }
     return state.playLoading;
 }
 
@@ -7744,11 +7753,13 @@ async function revealPlayQuestionSubmitter(button) {
 }
 
 async function refreshProfile() {
+    const current = accountScope();
     try {
         const [profile, currentUser] = await Promise.all([
             api.getProfile(api.user.id),
             api.getUser(api.user.id).catch(() => api.user),
         ]);
+        if (!current()) return;
         state.profile = mergeOptimisticEarnedProfile(profile);
         api.user = { ...api.user, ...currentUser };
         renderProfileHeader();
