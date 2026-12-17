@@ -127,3 +127,24 @@ export async function renderPosted(photo, config) {
         target.width = target.height = 0;
     }
 }
+
+/**
+ * A photo from the camera's send sheet, as the iPhone posts it (sized as a
+ * Story is, not re-framed): redrawn through a canvas (no metadata) and
+ * encoded as a JPEG within the photo budget.
+ */
+export async function renderCapturedPhoto(file, config) {
+    const profile = chatPhotoProfile(config);
+    const decoded = await decodePhoto(file);
+    try {
+        const canvas = renderPhoto(decoded.image, { maxDimension: profile.maxDimension });
+        try {
+            const encoded = await encodeWithBudget(canvas, profile);
+            return encoded.blob.type === "image/jpeg" ? encoded.blob : new Blob([encoded.blob], { type: "image/jpeg" });
+        } finally {
+            canvas.width = canvas.height = 0;
+        }
+    } finally {
+        decoded.release();
+    }
+}

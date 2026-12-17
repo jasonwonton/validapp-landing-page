@@ -727,3 +727,57 @@ test("Reply with video: a video-only recorder, and the post answers the comment"
     const create = (await demo(page)).requests.find((request) => request.method === "POST" && request.path.endsWith("/posts"));
     expect(create.body).toMatchObject({ kind: "video", reply_to_comment_id: "c-1" });
 });
+
+// ---- The camera send sheet's "Post to For You" row ---------------------------------------
+test("the send sheet's row: toggles, says who it posts as, takes a caption and audience, and posts the captured photo", async ({ page }) => {
+    await openForYou(page);
+    expect(await page.evaluate(() => window.__validForYouPost.mountSend("photo"))).toBe(true);
+    const row = page.locator("#fy-send-test [data-fy-send-toggle]");
+    await expect(row).toContainText("Post to For You");
+    await expect(row).toContainText("as @skatebird · Change");
+    await expect(row).toHaveAttribute("aria-pressed", "false");
+    expect(await page.evaluate(() => window.__fySend.ready())).toBe(false);
+    // The title, not "· Change" (which opens the picker).
+    await row.locator("strong").click();
+    await expect(row).toHaveAttribute("aria-pressed", "true");
+    await page.locator("#fy-send-test [data-fy-send-caption]").fill("from the camera #skate");
+    await page.locator("#fy-send-test").getByRole("radio", { name: /^Everyone/ }).click();
+    await page.getByRole("dialog", { name: "Post to Everyone?" }).getByRole("button", { name: "Post to Everyone" }).click();
+    await expect(page.locator("#fy-send-test").getByRole("radio", { name: /^Everyone/ })).toHaveAttribute("aria-checked", "true");
+    expect(await page.evaluate(() => window.__fySend.ready())).toBe(true);
+    const posted = await page.evaluate(async () => {
+        const blob = await (await fetch("/tests/fixtures/for-you/post/exif.jpg")).blob();
+        return window.__fySend.post({ blob, kind: "photo", textOverlay: { text: "camera words", x: 0.5, y: 0.5 }, cameraFilterId: "f1" });
+    });
+    expect(posted).toBe(true);
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 15_000 });
+    const state = await demo(page);
+    expect(state.posts).toEqual([expect.objectContaining({ kind: "carousel", media: 1, caption: "from the camera #skate", audience: "everyone" })]);
+    expect(state.uploads).toEqual([expect.objectContaining({ jpeg: true, exif: false })]);
+    const create = state.requests.find((request) => request.method === "POST" && request.path.endsWith("/posts"));
+    expect(create.body.text_overlays).toEqual([]);
+    expect(create.body.camera_filter_id).toBe("f1");
+    expect(JSON.stringify(create.body)).not.toContain("camera words");
+});
+
+test("the send sheet's row: watch only has none; no profile yet sends the tap to setup", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=watch");
+    let dialog = page.locator("#signInDialog[open]");
+    await page.waitForTimeout(300);
+    await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
+    await expect(page.locator(".fy-layer")).toBeVisible({ timeout: 20_000 });
+    await expect.poll(() => page.evaluate(() => Boolean(window.__validForYouPost))).toBe(true);
+    await page.evaluate(() => window.__validForYouPost.mountSend("photo"));
+    await page.waitForTimeout(500);
+    await expect(page.locator("#fy-send-test [data-fy-send-toggle]")).toHaveCount(0);
+    await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=noprofile");
+    dialog = page.locator("#signInDialog[open]");
+    await page.waitForTimeout(300);
+    await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
+    await expect(plus(page)).toBeVisible({ timeout: 20_000 });
+    await page.evaluate(() => window.__validForYouPost.mountSend("photo"));
+    const row = page.locator("#fy-send-test [data-fy-send-toggle]");
+    await expect(row).toContainText("Set up your For You profile first");
+    await row.click();
+    await expect(page.locator("dialog[data-for-you-setup][open]")).toBeVisible();
+});

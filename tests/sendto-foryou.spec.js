@@ -128,7 +128,7 @@ test.describe("Post to For You in Send To", () => {
     });
 });
 
-test("without the posting module's row (the placeholder) Send To has no For You row", async ({ page }) => {
+test("with the posting module's real row, Send To shows Post to For You after My Story", async ({ page }) => {
     await syntheticCamera(page);
     await page.goto("/app/?demo=1&signin=1&stories=1");
     await page.evaluate(async () => {
@@ -140,6 +140,7 @@ test("without the posting module's row (the placeholder) Send To has no For You 
     await expect(page.getByRole("button", { name: "Chats", exact: true })).toBeVisible({ timeout: 20_000 });
     const sheet = await captureWithCaption(page);
     await expect(sheet.getByRole("button", { name: "My Story", exact: true })).toBeVisible();
-    await expect(sheet.locator(".send-to-foryou-slot")).toBeHidden();
-    await expect(sheet.getByRole("button", { name: "Post to For You" })).toHaveCount(0);
+    // for-you/post.js now draws the real row (posting slice 4a) where the placeholder drew none.
+    await expect(sheet.locator(".send-to-foryou-slot")).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Post to For You" })).toBeVisible();
 });
