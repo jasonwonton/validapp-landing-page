@@ -639,11 +639,71 @@ function writeAppCache(name, data) {
 function clearCachedAppState(userId = api.user?.id) {
     // Sign out and Use another account reload instead of running showSignedOut: forget polls-off here too.
     forgetPollParticipation();
+    rememberSessionHint(null);
     if (!userId) return;
     for (const name of ["profile", "feed-personal", "classmates", "contact-classmates"]) {
         try { localStorage.removeItem(`valid:pwa:v1:${userId}:${name}`); }
         catch (_) { /* Session logout still continues. */ }
     }
+}
+
+// A device that was signed in at its last start shows the signed-in frame
+// (an inert tab bar and feed placeholders, nothing of any account) while
+// the session check runs. It holds the id of the account last signed in
+// here, so that account's cache can be cleared when its session is gone.
+// Set at sign-in; removed at sign-out, session expiry and when the check
+// finds no session.
+const SESSION_HINT_KEY = "valid:pwa:v1:session-hint";
+
+function rememberSessionHint(userId) {
+    try {
+        if (userId) localStorage.setItem(SESSION_HINT_KEY, String(userId));
+        else localStorage.removeItem(SESSION_HINT_KEY);
+    } catch (_) { /* Without storage the start shows the launch splash. */ }
+}
+
+function sessionHintUserId() {
+    try { return localStorage.getItem(SESSION_HINT_KEY) || null; } catch (_) { return null; }
+}
+
+function showPendingSessionFrame() {
+    if (demoMode || !sessionHintUserId() || api.hasSession()) return;
+    state.pendingSessionFrame = true;
+    document.body.classList.add("session-pending");
+    for (const element of [$("#appView"), $("#bottomNav")]) {
+        element.inert = true;
+        element.classList.remove("hidden");
+    }
+    renderFeedSkeleton();
+    // The splash's timer stays: a slow check still turns into the recovery card.
+    $("#launchSplash").classList.add("hidden");
+}
+
+function hidePendingSessionFrame({ signedIn = false } = {}) {
+    if (!state.pendingSessionFrame) return;
+    state.pendingSessionFrame = false;
+    document.body.classList.remove("session-pending");
+    for (const element of [$("#appView"), $("#bottomNav")]) {
+        element.inert = false;
+        if (!signedIn) element.classList.add("hidden");
+    }
+    if (!signedIn) $("#feedList").replaceChildren();
+}
+
+// Everything of the account that was on screen leaves with its session: the
+// cached profile, feed and classmates and what the app drew from them.
+function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserId()) {
+    clearCachedAppState(userId);
+    state.signedInUserId = null;
+    state.firstFeedPage = null;
+    commitFeedItems([], { reset: true });
+    $("#feedList").replaceChildren();
+    state.profile = null;
+    state.classmates = [];
+    state.classmateDirectory = null;
+    state.classmatesStatus = null;
+    state.contactClassmateIds = new Set();
+    for (const id of ["#auraCount", "#playStreakCount", "#questionIdentityName", "#questionIdentityAvatar"]) $(id).replaceChildren();
 }
 
 function restoreCachedAppState() {
@@ -1080,6 +1140,7 @@ function showSignedOut(message = "") {
     state.personalFeedLoaded = false;
     state.personalInboxVisible = false;
     state.personalInboxCutoff = null;
+    forgetSignedInAccount();
     void commentsViewPromise?.then((view) => view.clear()).catch(() => null);
     const text = friendlyErrorMessage(message, "");
     showSignedOutRoot({ signIn: Boolean(text), message: text });
@@ -1093,12 +1154,19 @@ function hideLaunchSplash() {
 }
 
 function showAuthView() {
+    hidePendingSessionFrame();
     hideLaunchSplash();
     $("#authView").classList.remove("hidden");
 }
 
 async function showSignedIn() {
     sessionRestorePending = false;
+    hidePendingSessionFrame({ signedIn: true });
+    // A different account than the one drawn or cached last: nothing of it stays.
+    const previousUserId = state.signedInUserId || sessionHintUserId();
+    if (previousUserId && String(previousUserId) !== String(api.user.id)) forgetSignedInAccount(previousUserId);
+    state.signedInUserId = api.user.id;
+    rememberSessionHint(api.user.id);
     hideSessionRecovery();
     $("#authView").classList.add("hidden");
     hideLaunchSplash();
@@ -1119,6 +1187,9 @@ async function showSignedIn() {
     setTimeout(syncVisualViewport, 120);
     restoreCachedAppState();
     if (!state.feedItems.length && !isFeedVoteLocked()) renderFeedSkeleton();
+    // The first Feed page is read together with the profile/config group
+    // (a plain read); loadFeed uses it once if nothing has changed since.
+    startFirstFeedPage();
     const deferredAccountState = Promise.all([
         api.getAnonymousAskAccess(api.user.id).catch(() => null),
         api.getAnonymousAskSafetyNotices(api.user.id).catch(() => []),
@@ -1176,6 +1247,7 @@ async function showSignedIn() {
         void refreshBanner({ force: true });
         refreshWebPushStatus({ sync: true });
         if (!isFeedVoteLocked()) await loadFeed(true);
+        state.firstFeedPage = null;
         if (chatsEnabled || storiesOn()) warmChatsRoute();
         await handleNotificationRoute();
         await handleGodModeManagementRoute();
@@ -1201,8 +1273,23 @@ async function showSignedIn() {
             void votesAreIn().then((recap) => recap.maybeAutoOpen({ isBusy: votesAreInWouldCover })).catch(() => null);
         }
     } catch (error) {
+        state.firstFeedPage = null;
         if (!error.confirmedSessionInvalid) $("#feedStatus").textContent = userMessage(error, "Could not load your profile.");
     }
+}
+
+function startFirstFeedPage() {
+    state.firstFeedPage = null;
+    if (state.feedType !== "personal" || state.feedSearch.trim()) return;
+    const promise = api.getPersonalFeed(api.user.id, 0, "");
+    promise.catch(() => null);
+    state.firstFeedPage = { userId: api.user.id, revision: api.sessionRevision, promise };
+}
+
+function takeFirstFeedPage() {
+    const page = state.firstFeedPage;
+    state.firstFeedPage = null;
+    return page && page.userId === api.user?.id && page.revision === api.sessionRevision ? page.promise : null;
 }
 
 // Keep the management intent in the URL through sign-in, then open the same
@@ -3397,7 +3484,7 @@ async function useAnotherAccount() {
     } finally {
         button.disabled = false;
     }
-    forgetPollParticipation();
+    forgetSignedInAccount();
     sessionRestorePending = false;
     showSignedOutRoot();
 }
@@ -6087,7 +6174,8 @@ async function loadFeed(reset = false) {
     loadMore.classList.toggle("loading", !reset);
     try {
         let items;
-        if (feedType === "personal") items = await api.getPersonalFeed(api.user.id, state.feedOffset, search);
+        const firstPage = reset && feedType === "personal" && !search ? takeFirstFeedPage() : (state.firstFeedPage = null);
+        if (feedType === "personal") items = await (firstPage || api.getPersonalFeed(api.user.id, state.feedOffset, search));
         else if (myVotesOnly) items = await api.getUserVotes(api.user.id, state.feedCursor);
         else items = await api.getSchoolFeed(api.user.id, schoolSort === "hottest" ? null : state.feedCursor, search, schoolSort, schoolSort === "hottest" ? 100 : 20);
         const currentRawSearch = state.feedSearch.trim();
@@ -11266,6 +11354,7 @@ async function restoreOrStartAuthFlow() {
         $("#retrySessionButton").disabled = true;
         $("#retrySessionButton").textContent = "Loading account…";
         if (!$("#sessionRecoveryCard").classList.contains("hidden")) $("#sessionRecoveryStatus").textContent = "Checking your session…";
+        if (!sessionRestorePending) showPendingSessionFrame();
         try {
             const session = await api.restoreSession();
             // An explicit sign-in completed while this older read was in flight.
@@ -11285,6 +11374,8 @@ async function restoreOrStartAuthFlow() {
             }
             sessionRestorePending = false;
             hideSessionRecovery();
+            // No session: the last account's cache and the frame hint go.
+            forgetSignedInAccount();
         } finally {
             sessionRestoreInFlight = false;
             $("#retrySessionButton").disabled = false;
