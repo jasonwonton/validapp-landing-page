@@ -111,7 +111,8 @@ test("Not now ends the step on Play, and it never comes back for the account", a
     await walkthrough.getByRole("button", { name: "Not now" }).click();
     await expect(walkthrough).toHaveCount(0);
     await expect(page.locator("#playPanel")).toBeVisible();
-    expect((await events(page)).map(([name, step]) => [name, step])).toEqual([["day1_memento.shown", "after_invite"], ["day1_memento.skipped", "after_invite"]]);
+    // Events are fire and forget: wait for the second to land.
+    await expect.poll(async () => (await events(page)).map(([name, step]) => [name, step])).toEqual([["day1_memento.shown", "after_invite"], ["day1_memento.skipped", "after_invite"]]);
     // Asked again for the same account: nothing is fetched or shown.
     const shown = await page.evaluate(async (path) => {
         const { offerDayOne } = await import(path);
