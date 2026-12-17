@@ -316,14 +316,21 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
 
     // A Story message tapped in a chat (ChatStoryViewer): the Story in its person's run.
     async function openStoryMessage(message) {
-        sequencePromise ||= import("./sequence.js").then(({ createStorySequenceOpener }) => createStorySequenceOpener({ root, api, getUser, loadViewer }))
+        sequencePromise ||= import("./sequence.js").then(({ createStorySequenceOpener }) => createStorySequenceOpener({ root, api, getUser, loadViewer, loadBlockedUserIds }))
             .catch((error) => { sequencePromise = null; throw error; });
         try {
             const opener = await sequencePromise;
             await opener.open(message);
         } catch (error) {
-            showToast?.(userMessage(error, "Couldn't open this Story. Try again."));
+            // The module itself failed to load: the placeholder's words (StorySequenceViewer).
+            showToast?.("Story unavailable");
         }
+    }
+
+    // The people this account blocked, for a chat's Story (StorySequenceBuilder's blockedUserIds).
+    async function loadBlockedUserIds() {
+        const rows = await api.getBlockedUsers?.(getUser()?.id);
+        return new Set((Array.isArray(rows) ? rows : []).map((row) => String(row.user_id ?? row.id)));
     }
 
     // Chats open a Story message here: `valid:open-story-message` with `{ message }`,
