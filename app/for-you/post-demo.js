@@ -6,7 +6,7 @@
 // `?fypost=` picks a case: limit (the daily limit), flaky (the first create
 // answers 503), refuse (403 for_you_profile_audience), private (the profile
 // is private), many (two profiles), nofollowers (nobody follows it), putfail
-// (every upload fails at the network), badphoto (finalize fails), lock (a
+// (every upload fails at the network), slowput (each upload takes 4 s), badphoto (finalize fails), lock (a
 // parent keeps Everyone off), narrow (the server posts to Followers).
 
 const FIXTURES = "/tests/fixtures/for-you";
@@ -118,13 +118,15 @@ export function createPostDemo({ getUserId }) {
 
     async function put(blob, session, { onProgress, signal } = {}) {
         requests.push({ method: "PUT", path: session.upload_url, body: null });
-        await delay(30);
+        await delay(cases.has("slowput") ? 4000 : 30);
         if (signal?.aborted) throw Object.assign(error(0, null, "The media upload was cancelled."), { cancelled: true });
         if (cases.has("putfail")) throw error(0, null, "The media could not be uploaded. Check your connection.");
-        const head = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
+        const head = new Uint8Array(await blob.slice(0, 65536).arrayBuffer());
+        // An EXIF block ("Exif\0\0" in an APP1 segment) anywhere in the head.
+        const exif = head.some((byte, at) => byte === 0x45 && head[at + 1] === 0x78 && head[at + 2] === 0x69 && head[at + 3] === 0x66 && head[at + 4] === 0 && head[at + 5] === 0);
         const id = session.upload_url.split("/").pop();
         const kept = sessions.get(id);
-        uploads.push({ session: id, type: blob.type, size: blob.size, jpeg: head[0] === 0xff && head[1] === 0xd8, contentType: session.required_headers?.["Content-Type"] });
+        uploads.push({ session: id, type: blob.type, size: blob.size, jpeg: head[0] === 0xff && head[1] === 0xd8, exif, contentType: session.required_headers?.["Content-Type"] });
         if (kept && blob.size !== kept.size) throw error(400, { code: "size_mismatch" });
         onProgress?.(1);
     }

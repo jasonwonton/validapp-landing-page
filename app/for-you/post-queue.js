@@ -31,7 +31,11 @@ const POSTED_VISIBLE_MS = 4000;
 
 // ---- storage -------------------------------------------------------------------
 let dbPromise = null;
+// Closed from sign-out until the next account starts the queue: nothing can
+// reopen the database (and write a post back) after sign-out deleted it.
+let closed = true;
 function db() {
+    if (closed) return Promise.resolve(null);
     if (dbPromise) return dbPromise;
     dbPromise = new Promise((resolve) => {
         try {
@@ -39,7 +43,7 @@ function db() {
             request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: "id" });
             request.onsuccess = () => {
                 // Sign-out deletes the database (app.js): let it go at once.
-                request.result.onversionchange = () => { request.result.close(); dbPromise = null; };
+                request.result.onversionchange = () => { closed = true; request.result.close(); dbPromise = null; };
                 resolve(request.result);
             };
             request.onerror = () => resolve(null);
@@ -91,6 +95,7 @@ const mine = () => jobs.filter((job) => job.userId === host?.getUserId());
  */
 export async function connectPostQueue(next) {
     host = next;
+    closed = false;
     mountBanner();
     const owner = host.getUserId();
     const saved = (await loadJobs()) || [];
@@ -117,7 +122,11 @@ export async function resetPostQueue() {
     banner?.remove();
     banner = null;
     host = null;
+    // Cleared (it opens the database unless sign-out already closed it), then closed for good.
     await clearJobs();
+    closed = true;
+    dbPromise?.then((database) => database?.close()).catch(() => null);
+    dbPromise = null;
 }
 
 /**
@@ -360,7 +369,9 @@ function render() {
 }
 
 // The app shown again, or the network back: posts that failed on their own go again.
+// Sign-out (app.js forgetForYouOutboxes) stops every post before it deletes the database.
 if (typeof window !== "undefined") {
+    window.addEventListener("valid:for-you-posts-forget", () => { closed = true; void resetPostQueue(); });
     const again = () => { if (host && !document.hidden) resume(); };
     window.addEventListener("online", again);
     document.addEventListener("visibilitychange", again);

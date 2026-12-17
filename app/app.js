@@ -99,7 +99,9 @@ function forgetForYouOutboxes() {
         // Queued events, and an unfinished For You profile create (handle and bio).
         for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.") || key.startsWith("valid:forYou.pendingProfile:")) localStorage.removeItem(key);
     } catch (_) { /* storage blocked: nothing was kept */ }
-    // Posts to For You still waiting to go (for-you/post-queue.js) are the account's too.
+    // Posts to For You still waiting to go (for-you/post-queue.js) are the account's too:
+    // stopped first, so none writes itself back, then deleted.
+    window.dispatchEvent(new Event("valid:for-you-posts-forget"));
     return new Promise((resolve) => {
         try {
             const request = indexedDB.deleteDatabase("valid-for-you-posts");

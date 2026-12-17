@@ -63,11 +63,11 @@ export function createCarousel(flow, { files = [], notice = null, onClose, model
             <div class="fy-car-dots" data-fy-car-dots aria-hidden="true"></div>
             <div class="fy-car-under" data-fy-car-under>
                 <div class="fy-car-strip-row">
-                    <div class="fy-car-strip" data-fy-car-strip role="listbox" aria-label="Photos" aria-orientation="horizontal"></div>
+                    <div class="fy-car-strip" data-fy-car-strip role="listbox" aria-orientation="horizontal"></div>
                     <span class="fy-car-count" data-fy-car-count></span>
                 </div>
                 <div class="fy-car-panel" data-fy-car-panel></div>
-                <div class="fy-car-tools" data-fy-car-tools role="toolbar" aria-label="Photo tools">
+                <div class="fy-car-tools" data-fy-car-tools role="toolbar">
                     ${toolButton("crop", POST_ICONS.crop, POST_COPY.crop)}
                     ${toolButton("rotate", POST_ICONS.rotate, POST_COPY.rotate)}
                     ${toolButton("filter", POST_ICONS.filter, POST_COPY.filter)}

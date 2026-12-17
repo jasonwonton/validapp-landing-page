@@ -42,33 +42,23 @@ async function writeCaption(page, text) {
     await page.getByRole("button", { name: "Done", exact: true }).click();
 }
 
-test("+ opens the recorder: the camera, Flip and Upload; × closes it", async ({ page, browserName }) => {
-    test.skip(browserName !== "chromium", "fake camera is Chromium's");
-    await openForYou(page);
-    await expect(plus(page)).toBeVisible();
-    await plus(page).click();
-    const screen = page.getByRole("dialog", { name: "Post to For You" });
-    await expect(screen.getByRole("button", { name: "Flip" })).toBeVisible();
-    await expect.poll(() => page.locator("[data-fy-rec-preview]").evaluate((video) => video.readyState >= 2 && !!video.srcObject)).toBe(true);
-    // No shutter until browser recordings can post (the ingest).
-    await expect(screen.getByRole("button", { name: /record/i })).toHaveCount(0);
-    await screen.getByRole("button", { name: "Close" }).click();
-    await expect(screen).toBeHidden();
-    // The camera is let go.
-    await expect.poll(() => page.evaluate(() => document.querySelectorAll("[data-fy-rec-preview]").length)).toBe(0);
-});
-
-test("a camera that is refused says the iPhone's line with Try again", async ({ page }) => {
+test("+ opens the recorder with Upload alone: no camera is asked for until recording ships", async ({ page }) => {
     await page.addInitScript(() => {
-        navigator.mediaDevices.getUserMedia = () => Promise.reject(Object.assign(new Error("denied"), { name: "NotAllowedError" }));
+        window.__cameraAsks = 0;
+        const original = navigator.mediaDevices?.getUserMedia?.bind(navigator.mediaDevices);
+        if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = (constraints) => { window.__cameraAsks += 1; return original(constraints); };
     });
     await openForYou(page);
     await plus(page).click();
-    await expect(page.getByText("Allow camera access in Settings to take photos and videos.")).toBeVisible();
-    await expect(page.getByRole("dialog", { name: "Post to For You" }).getByRole("button", { name: "Try again" })).toBeVisible();
-    // Upload still works without the camera.
-    await page.locator("[data-fy-rec-file]").setInputFiles(photos(1));
-    await expect(page.locator("[data-fy-car-tile]")).toHaveCount(1, { timeout: 15_000 });
+    const screen = page.getByRole("dialog", { name: "Post to For You" });
+    await expect(screen.getByRole("button", { name: "Upload photos or videos" })).toBeVisible();
+    await expect(screen.getByRole("button", { name: "Flip" })).toHaveCount(0);
+    await expect(screen.getByRole("button", { name: /record/i })).toHaveCount(0);
+    await expect(screen.locator("video")).toHaveCount(0);
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.__cameraAsks)).toBe(0);
+    await screen.getByRole("button", { name: "Close" }).click();
+    await expect(screen).toBeHidden();
 });
 
 test("watch only: no + at all", async ({ page }) => {
@@ -79,6 +69,19 @@ test("watch only: no + at all", async ({ page }) => {
     await expect(page.locator(".fy-layer")).toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(500);
     await expect(plus(page)).toBeHidden();
+});
+
+test("a photo's EXIF never leaves the browser: the uploaded JPEG is redrawn without it", async ({ page }) => {
+    await openForYou(page);
+    await plus(page).click();
+    await page.locator("[data-fy-rec-file]").setInputFiles(path.join(FIXTURES, "post", "exif.jpg"));
+    await expect(page.locator("[data-fy-car-tile]")).toHaveCount(1, { timeout: 15_000 });
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await writeCaption(page, "x");
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 15_000 });
+    const { uploads } = await demo(page);
+    expect(uploads).toEqual([expect.objectContaining({ jpeg: true, exif: false, contentType: "image/jpeg" })]);
 });
 
 test("the carousel: order, cover, the tools and the photo count, as on the iPhone", async ({ page }) => {
@@ -414,4 +417,25 @@ test("openPostFlow from another feature: an unknown entry opens the recorder, an
     expect(await posted).toEqual({ posted: true });
     // Reply with video waits for the server's conversion.
     expect(await page.evaluate(() => window.__validForYouPost.canReply())).toBe(false);
+});
+
+test("log out while Posting…: the post stops, the database is gone and stays gone; the next sign-in sees nothing of it", async ({ page }) => {
+    await openForYou(page, "&fypost=slowput");
+    await toPostStep(page, 2);
+    await writeCaption(page, "mine");
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator(".fy-post-status")).toContainText("Posting…");
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("#profileSignOutButton").click();
+    const warning = page.getByRole("dialog", { name: "Don't Lose Your Account" });
+    if (await warning.count()) await warning.getByRole("button", { name: "Sign Out Anyway" }).click();
+    await page.waitForURL(/signin=1/, { timeout: 15_000 });
+    await page.waitForLoadState("load");
+    // Long enough for the slow upload to have finished and tried to write itself back.
+    await page.waitForTimeout(5000);
+    expect(await page.evaluate(async () => (await indexedDB.databases()).some((database) => database.name === "valid-for-you-posts"))).toBe(false);
+    await openForYou(page);
+    await page.waitForTimeout(1000);
+    await expect(page.locator(".fy-post-status")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__validForYouPost.debug().jobs)).toEqual([]);
 });
