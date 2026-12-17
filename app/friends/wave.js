@@ -7,7 +7,10 @@
 // for 1.6 s, and a Wave that failed says so with the button back (the same
 // client request id, so a send whose answer was lost is never doubled). It
 // floats in the top layer near the bottom, so nothing under it moves; a
-// swipe down or a tap anywhere else dismisses it.
+// swipe down, a tap anywhere else or Escape dismisses it. It never goes while
+// the pointer or focus is on it (the iPhone keeps it 30 s under VoiceOver;
+// a browser can't tell a screen reader is on), and an Add made from the
+// keyboard puts focus on Wave so it can be reached at all.
 
 export const WAVE = "\u{1F44B}";
 export const WAVE_COPY = Object.freeze({
@@ -71,6 +74,16 @@ export function createWave({ send, getUserId, timers = globalThis }) {
     let live = null;
     let dismissal = null;
     let sequence = 0;
+    // The pointer or focus is on the toast: its timer waits.
+    let holding = false;
+    let pending = 0;
+    // How the last Add was made: "keyboard" puts focus on Wave.
+    let modality = "pointer";
+    let returnFocus = null;
+    const noteKeyboard = (event) => { if (!event.metaKey && !event.ctrlKey && !event.altKey) modality = "keyboard"; };
+    const notePointer = () => { modality = "pointer"; };
+    document.addEventListener("keydown", noteKeyboard, true);
+    document.addEventListener("pointerdown", notePointer, true);
 
     function ensureElement() {
         if (element?.isConnected) return element;
@@ -81,6 +94,16 @@ export function createWave({ send, getUserId, timers = globalThis }) {
         element.addEventListener("click", (event) => {
             if (event.target.closest("[data-wave-send]")) void wave();
         });
+        // While it is pointed at or focused, it stays; it gets its full time again once left.
+        const hold = () => { holding = true; timers.clearTimeout(dismissal); dismissal = null; };
+        const release = () => {
+            holding = false;
+            if (nudge && nudge.phase !== "sending") schedule(pending || SHOW_MS);
+        };
+        element.addEventListener("pointerenter", hold);
+        element.addEventListener("pointerleave", release);
+        element.addEventListener("focusin", hold);
+        element.addEventListener("focusout", (event) => { if (!element.contains(event.relatedTarget)) release(); });
         // A swipe down (or far sideways) sends it away.
         let start = null;
         element.addEventListener("pointerdown", (event) => { start = { x: event.clientX, y: event.clientY }; });
@@ -97,6 +120,14 @@ export function createWave({ send, getUserId, timers = globalThis }) {
         live.dataset.waveAnnouncer = "";
         document.body.append(element, live);
         return element;
+    }
+
+    function onKeydown(event) {
+        if (event.key === "Escape" && nudge) {
+            // Escape is the toast's while it shows; the screen under it keeps its own Escape after.
+            event.stopPropagation();
+            dismiss();
+        }
     }
 
     /** A tap anywhere else dismisses (alongside whatever it tapped). */
@@ -120,6 +151,7 @@ export function createWave({ send, getUserId, timers = globalThis }) {
             ? `<button class="wave-toast-button ${nudge.phase === "sending" ? "is-working" : ""}" type="button" data-wave-send aria-label="${escapeText(waveLabel(nudge))}" aria-description="${WAVE_COPY.hint}" ${nudge.phase === "sending" ? "disabled aria-busy=\"true\"" : ""}><span class="wave-toast-button-label">${WAVE} Wave</span><span class="wave-toast-spinner" aria-hidden="true"></span></button>`
             : "";
         node.classList.toggle("has-wave", Boolean(button));
+        const hadFocus = node.contains(document.activeElement);
         node.innerHTML = `<span class="wave-toast-title" data-wave-title>${icon}<span class="wave-toast-text">${escapeText(waveTitle(nudge, true))}</span></span>${button}`;
         try { if (!node.matches(":popover-open")) node.showPopover(); else { node.hidePopover(); node.showPopover(); } } catch (_) { /* Without popovers it is a fixed layer. */ }
         node.classList.add("visible");
@@ -127,18 +159,23 @@ export function createWave({ send, getUserId, timers = globalThis }) {
         const text = node.querySelector(".wave-toast-text");
         if (text && text.scrollWidth > text.clientWidth + 1) text.textContent = waveTitle(nudge, false);
         if (announce && nudge.phase !== "sending") live.textContent = waveAnnouncement(nudge);
+        // Redrawn under focus (Wave → sending → Waved): focus stays on the toast.
+        if (hadFocus) {
+            const target = node.querySelector("[data-wave-send]:not([disabled])") || node;
+            if (target === node) node.tabIndex = -1;
+            target.focus({ preventScroll: true });
+        }
     }
 
     function schedule(ms) {
         timers.clearTimeout(dismissal);
+        dismissal = null;
+        pending = ms;
         const id = nudge?.id;
-        if (!id) return;
+        if (!id || holding) return;
         dismissal = timers.setTimeout(() => {
-            if (nudge?.id !== id || nudge.phase === "sending") return;
-            nudge = null;
-            dismissal = null;
-            render();
-            document.removeEventListener("pointerdown", onOutsidePointer, true);
+            if (nudge?.id !== id || nudge.phase === "sending" || holding) return;
+            dismiss();
         }, ms);
     }
 
@@ -146,19 +183,38 @@ export function createWave({ send, getUserId, timers = globalThis }) {
     function show(request) {
         if (!request || String(getUserId?.() || "") !== request.viewerId) return;
         nudge = { id: ++sequence, request, messageRequestId: crypto.randomUUID(), phase: "offered", failed: false };
+        returnFocus = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
         render({ announce: true });
         // The tap that made this Add is over; later taps elsewhere dismiss.
         document.removeEventListener("pointerdown", onOutsidePointer, true);
         timers.setTimeout(() => { if (nudge) document.addEventListener("pointerdown", onOutsidePointer, true); }, 0);
+        document.addEventListener("keydown", onKeydown, true);
+        holding = false;
         schedule(SHOW_MS);
+        // Made from the keyboard: focus goes to Wave (or the toast), so Tab never has to find it at the end of the page.
+        if (modality === "keyboard") {
+            const target = element.querySelector("[data-wave-send]") || element;
+            if (target === element) element.tabIndex = -1;
+            target.focus({ preventScroll: true });
+        }
     }
 
     function dismiss() {
         timers.clearTimeout(dismissal);
         dismissal = null;
+        holding = false;
         document.removeEventListener("pointerdown", onOutsidePointer, true);
+        document.removeEventListener("keydown", onKeydown, true);
+        // Focus was on the toast: back to the page, not lost with it.
+        const hadFocus = element?.contains(document.activeElement);
         // A Wave in flight finishes on its own; only its toast goes.
         if (nudge) { nudge = null; render(); }
+        if (hadFocus) returnFocus?.focus?.({ preventScroll: true });
+    }
+
+    /** They were blocked, reported, removed or un-requested: their toast goes. */
+    function dismissFor(personId) {
+        if (nudge && String(nudge.request.personId).toLowerCase() === String(personId).toLowerCase()) dismiss();
     }
 
     /** Wave: one wave into the request's room. Nothing while one sends or after it went. */
@@ -190,5 +246,5 @@ export function createWave({ send, getUserId, timers = globalThis }) {
         if (live) live.textContent = "";
     }
 
-    return { show, dismiss, wave, reset, get nudge() { return nudge; } };
+    return { show, dismiss, dismissFor, wave, reset, get nudge() { return nudge; } };
 }
