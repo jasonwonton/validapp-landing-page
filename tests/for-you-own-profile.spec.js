@@ -1,0 +1,72 @@
+import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
+
+// Your own For You profile page (OwnForYouProfileScreen) on the localhost demo.
+
+async function signIn(page, query, config = null) {
+    await page.goto(`/app/?demo=1&signin=1&recap=off&tab=feed&${query}`);
+    if (config) {
+        await page.evaluate(async ({ demoModule, extra }) => {
+            const { DemoAPI } = await import(demoModule);
+            const getConfig = DemoAPI.prototype.getConfig;
+            DemoAPI.prototype.getConfig = async function (...args) { return Object.assign(await getConfig.apply(this, args), extra); };
+        }, { demoModule: modulePath("demo-api.js"), extra: config });
+    }
+    const dialog = page.locator("#signInDialog[open]");
+    await page.waitForTimeout(300);
+    await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
+    await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+}
+
+const debug = (page) => page.evaluate(() => window.__validForYou.debug());
+const mine = (page) => page.locator(".fy-profile-screen:not(.hidden)");
+const SAVES = { enable_web_for_you: true, for_you_enabled: true, for_you_saves_enabled: true, for_you_reposts_public: true };
+
+async function openMine(page) {
+    await page.locator(".fy-layer [data-fy-header-profile]").click();
+    await expect(mine(page).getByRole("button", { name: "Edit profile" })).toBeVisible();
+}
+
+test("your profile: your counts, Posts · Reposts · Liked, and the views eye", async ({ page }) => {
+    await signIn(page, "foryou=1", SAVES);
+    await openMine(page);
+    const screen = mine(page);
+    await expect(screen.locator(".fy-profile-stats")).toContainText("12");
+    await expect(screen.locator(".fy-profile-stats")).toContainText("40");
+    await expect(screen.getByRole("tab", { name: "Posts" })).toHaveAttribute("aria-selected", "true");
+    await expect(screen.locator(".fy-tile")).toHaveCount(5);
+    const own = (await debug(page)).requests.find((request) => /posting-identities\/[^/]+\/posts(\?|$)/.test(request.path));
+    expect(own.path).not.toContain("tab=");
+    await screen.getByRole("tab", { name: "Reposts" }).click();
+    await expect(screen.locator(".fy-tile")).toHaveCount(4);
+    await expect(screen.getByText("Only you can see reposts with a lock")).toBeVisible();
+    expect((await debug(page)).requests.some((request) => request.path.includes("/posts?tab=reposts"))).toBe(true);
+    await screen.getByRole("tab", { name: "Liked" }).click();
+    await expect(screen.locator(".fy-tile")).toHaveCount(3);
+    await expect(screen.getByText("Only you can see what you liked")).toBeVisible();
+    expect((await debug(page)).requests.some((request) => request.path.includes("/liked-posts?identity_id="))).toBe(true);
+    await screen.getByRole("tab", { name: "Posts" }).click();
+    await expect(screen.locator(".fy-tile")).toHaveCount(5);
+    const eye = screen.getByRole("button", { name: "12 profile views in the last 7 days" });
+    await eye.click();
+    await expect(screen.getByText("12 profile views in the last 7 days.")).toBeVisible();
+    // A tile plays the tab's posts.
+    await screen.locator(".fy-tile").first().click();
+    await expect(page.locator(".fy-list-screen:not(.hidden) .fy-page").first()).toBeVisible();
+});
+
+test("without saves: only Posts, no eye; an empty Posts says so", async ({ page }) => {
+    await signIn(page, "foryou=1&fysetup=noposts");
+    await openMine(page);
+    await expect(mine(page).locator("[data-fy-own-tabs]")).toHaveCount(0);
+    await expect(mine(page).getByText("No posts yet.")).toBeVisible();
+    await expect(mine(page).locator("[data-fy-views]")).toBeHidden();
+});
+
+test("Reposts on a server before public reposts read your saved posts", async ({ page }) => {
+    await signIn(page, "foryou=1", { ...SAVES, for_you_reposts_public: false });
+    await openMine(page);
+    await mine(page).getByRole("tab", { name: "Reposts" }).click();
+    await expect(mine(page).locator(".fy-tile")).toHaveCount(2);
+    expect((await debug(page)).requests.some((request) => request.path.endsWith("/saved-posts"))).toBe(true);
+});

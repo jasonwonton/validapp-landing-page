@@ -127,3 +127,22 @@ button.fy-manage-stat::before { content: ""; position: absolute; inset: -6px -4p
 .fy-layer .fy-info { max-height: calc(100% - var(--fy-bottom) - env(safe-area-inset-top) - 64px - var(--fy-header-extra, 0px)); }
 .fy-layer .fy-counter { top: calc(env(safe-area-inset-top) + 16px + var(--fy-header-extra, 0px)); }
 .fy-layer .fy-state-card { padding-top: calc(env(safe-area-inset-top) + clamp(76px, 16dvh, 136px) + var(--fy-header-extra, 0px)); }
+
+/* Your own profile (profile.js, OwnForYouProfileScreen): Posts · Reposts ·
+   Liked, the "Only you can see …" line, and the views eye. */
+.fy-own-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); }
+.fy-own-tab { position: relative; display: grid; place-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.fy-own-tab .fy-icon { width: 22px; height: 22px; }
+.fy-own-tab.is-selected { color: var(--ink); }
+.fy-own-tab.is-selected::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 44px; height: 2px; border-radius: 1px; background: currentColor; transform: translateX(-50%); }
+.fy-only-you { display: flex; gap: 6px; align-items: center; justify-content: center; margin: 10px 16px 6px; color: var(--muted); font-size: 13px; }
+.fy-only-you .fy-icon { width: 11px; height: 11px; }
+.fy-bar-end { position: relative; display: flex; justify-content: flex-end; }
+.fy-views-button { display: inline-flex; gap: 4px; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.fy-views-button[hidden] { display: none; }
+.fy-views-button .fy-icon { width: 18px; height: 18px; }
+.fy-views-note {
+    position: absolute; z-index: 3; top: calc(100% + 6px); right: 0; width: max-content; max-width: min(240px, calc(100vw - 32px)); margin: 0; padding: 14px;
+    border-radius: 14px; background: var(--white); color: var(--ink); box-shadow: 0 6px 24px rgba(0,0,0,.18); font-size: 14px; line-height: 1.35;
+}
+.fy-profile-screen .fy-screen-bar { grid-template-columns: minmax(44px, max-content) minmax(0, 1fr) minmax(44px, max-content); }

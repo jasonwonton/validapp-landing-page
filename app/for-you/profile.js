@@ -56,6 +56,9 @@ const OWN_TABS = {
     reposts: { title: "Reposts", icon: tabIcon('<path d="M7 7h10l-2.5-2.5M17 17H7l2.5 2.5M17 7v5M7 17v-5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>') },
     liked: { title: "Liked", icon: tabIcon('<path d="M12 20.5 10.6 19.3C5.6 14.8 2.5 12 2.5 8.4 2.5 5.6 4.7 3.5 7.4 3.5c1.7 0 3.4.8 4.6 2.1 1.2-1.3 2.9-2.1 4.6-2.1 2.7 0 4.9 2.1 4.9 4.9 0 3.6-3.1 6.4-8.1 10.9L12 20.5Z" fill="none" stroke="currentColor" stroke-width="2"/>') },
 };
+const OWN_ICONS = {
+    eye: tabIcon('<path d="M12 5.5c4.6 0 8.3 3.3 9.5 6.5-1.2 3.2-4.9 6.5-9.5 6.5S3.7 15.2 2.5 12C3.7 8.8 7.4 5.5 12 5.5Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>'),
+};
 const OWN_COPY = {
     onlyYouLiked: "Only you can see what you liked",
     onlyYouReposts: "Only you can see reposts with a lock",
@@ -88,7 +91,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         screen.innerHTML = `<header class="fy-screen-bar">
                 <button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button>
                 <strong data-fy-title>${esc(handle)}</strong>
-                <button class="fy-icon-button" type="button" data-fy-profile-menu aria-label="${COPY.profileOptions}" hidden>${ICONS.more}</button>
+                <span class="fy-bar-end"><button class="fy-icon-button" type="button" data-fy-profile-menu aria-label="${COPY.profileOptions}" hidden>${ICONS.more}</button><button class="fy-views-button" type="button" data-fy-views hidden></button></span>
             </header>
             <div class="fy-profile-body" data-fy-profile-body>
                 <div class="fy-profile-header">
@@ -300,6 +303,37 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         if (visit.profile && stats) Object.assign(visit.profile, { posts: stats.posts, followers: stats.followers, following: stats.following, likes: stats.likes ?? visit.profile.likes });
         renderHeader(visit);
         renderTabs(visit);
+        renderViews(visit);
+    }
+
+    /**
+     * The eye and the 7-day count at the top right of your own profile
+     * (ForYouProfileViewsButton): only with saves on and once someone looked.
+     * A tap says what it counts ("12 profile views in the last 7 days.").
+     */
+    function renderViews(visit) {
+        const button = visit.screen.querySelector("[data-fy-views]");
+        const count = Number(visit.own?.identity?.profile_views_7d) || 0;
+        const shown = visit.own?.saves && count > 0;
+        button.hidden = !shown;
+        if (!shown) return;
+        const spoken = `${count.toLocaleString("en-US")} ${count === 1 ? "profile view" : "profile views"} in the last 7 days`;
+        button.setAttribute("aria-label", spoken);
+        button.dataset.note = `${spoken}.`;
+        button.innerHTML = `${OWN_ICONS.eye}<span>${formatShort(count)}</span>`;
+    }
+
+    function toggleViewsNote(visit) {
+        const button = visit.screen.querySelector("[data-fy-views]");
+        let note = visit.screen.querySelector("[data-fy-views-note]");
+        if (note) { note.remove(); button.setAttribute("aria-expanded", "false"); return; }
+        note = document.createElement("p");
+        note.className = "fy-views-note";
+        note.dataset.fyViewsNote = "";
+        note.setAttribute("role", "status");
+        note.textContent = button.dataset.note;
+        button.after(note);
+        button.setAttribute("aria-expanded", "true");
     }
 
     function renderTabs(visit) {
@@ -376,6 +410,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (event.target.closest("[data-fy-retry-profile]")) return loadProfile(visit);
             if (event.target.closest("[data-fy-retry-grid]")) return loadPosts(visit, true);
             if (event.target.closest("[data-fy-profile-menu]")) return profileMenu(visit);
+            if (event.target.closest("[data-fy-views]")) return toggleViewsNote(visit);
+            if (!event.target.closest("[data-fy-views-note]")) visit.screen.querySelector("[data-fy-views-note]")?.remove();
             const follow = event.target.closest("[data-fy-follow-action]");
             if (follow) return followAction(visit, follow);
             const list = event.target.closest("[data-fy-follow-list]");
@@ -394,7 +430,10 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                     visit.identityId = active.id;
                     visit.profile = null;
                     visit.actingHandle = null;
-                    for (const key of Object.keys(visit)) if (key === "posts" || key === "cursor") visit[key] = key === "posts" ? [] : null;
+                    visit.tabs = { posts: newTab() };
+                    visit.tab = "posts";
+                    visit.own = null;
+                    visit.screen.querySelector("[data-fy-own-tabs]")?.remove();
                     visit.tileObserver?.disconnect();
                     visit.screen.querySelector("[data-fy-grid-host]").innerHTML = `<span class="fy-spinner fy-spinner-dark" role="status" aria-label="${COPY.loadingProfile}"></span>`;
                     void loadProfile(visit);
