@@ -978,7 +978,8 @@ test("locked Feed shows received votes, vote-to-unlock, and notification activat
     await page.getByRole("button", { name: "Allow", exact: true }).click();
 
     await expect(notificationButton).toBeHidden();
-    expect(requests.filter((request) => request.path.endsWith("/web-push-subscriptions"))).toHaveLength(1);
+    // The card hides once the browser allows; the subscription is sent just after.
+    await expect.poll(() => requests.filter((request) => request.path.endsWith("/web-push-subscriptions")).length).toBe(1);
 });
 
 test("allowed but unsubscribed browsers re-subscribe quietly once", async ({ page }) => {

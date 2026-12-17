@@ -83,6 +83,11 @@ test.describe("Camera tab and Send to", () => {
     });
 
     test("the tab opens the Memento camera while one is due, and Send to fans one Memento out to several chats", async ({ page }) => {
+        // Midday: in the last 4 hours before midnight (STREAK_WARNING_WINDOW_MS) an
+        // at-risk group moves from Best friends to Save your streaks, as on iOS.
+        const midday = new Date();
+        midday.setHours(12, 0, 0, 0);
+        await page.clock.setFixedTime(midday);
         await signIn(page);
         await recordSends(page);
         const tab = page.getByRole("button", { name: "Camera", exact: true });
