@@ -14,7 +14,7 @@ const AUTHORS = [
 const BODIES = [
     "this is so good", "how did you do that \u{1F62E}", "again!!", "the ending \u{1F602}", "obsessed", "need a tutorial",
     "ok but the second part though, I watched it like four times and I still can't figure out how you did the switch at the end",
-    "\u{1F525}\u{1F525}\u{1F525}", "fr", "teach me",
+    "\u{1F525}\u{1F525}\u{1F525}", "fr", "teach me", "@maya.makes you have to see this #skate",
 ];
 const PAGE = 20;
 const MY_IDENTITY = { id: "d4000000-0000-4000-8000-000000000001", username: "jules.fy", has_avatar: false, creator_badge: false };
@@ -35,6 +35,16 @@ export function createCommentsDemo({ posts, selection, error }) {
         return scenarios.get(postId) || {};
     }
 
+    /** The server resolves each @handle that names a For You profile (profile_mentions.py). */
+    function resolve(text) {
+        const out = [];
+        for (const match of String(text).matchAll(/@([A-Za-z0-9._]{1,30})/g)) {
+            const found = AUTHORS.find((item) => item.identity_kind === "alt" && item.username === match[1].replace(/\.+$/, "").toLowerCase());
+            if (found && !out.some((item) => item.identity_id === found.user_id)) out.push({ username: found.username, identity_id: found.user_id });
+        }
+        return out;
+    }
+
     function author(index) {
         return { ...AUTHORS[index % AUTHORS.length], is_mine: false, has_avatar: false };
     }
@@ -52,6 +62,7 @@ export function createCommentsDemo({ posts, selection, error }) {
                 by_post_owner: index === 3, held: false, can_delete: Boolean(scenario.isOwner), root_comment_id: null,
                 parent_comment_id: null, reply_count: replies, reply_to_username: null, mentions: [],
             };
+            comment.mentions = resolve(comment.body);
             state.comments.push(comment);
             const thread = [];
             for (let r = 0; r < replies; r += 1) {
@@ -119,7 +130,7 @@ export function createCommentsDemo({ posts, selection, error }) {
             if (at < 0) return null;
             return failures.splice(at, 1)[0].error;
         };
-        const known = /\/post-comments\/|\/posts\/[^/]+\/(comments|filtered-comments)|\/posting-identities$|\/from-comment\//.test(path)
+        const known = /\/post-comments\/|\/posts\/[^/]+\/(comments|filtered-comments)|\/posting-identities$|\/from-comment\/|\/for-you-profiles\/search$/.test(path)
             || (method === "GET" && /\/users\/[^/]+\/posts\/[^/]+$/.test(path));
         if (!known) return undefined;
         requests.push({ method, path: `${path}${url.search}`, body: body ?? null });
@@ -130,6 +141,13 @@ export function createCommentsDemo({ posts, selection, error }) {
             const post = posts.find((item) => item.id === decodeURIComponent(match[1]));
             if (!post) throw error(404, { code: "post_unavailable", message: "This post isn't available." });
             return structuredClone(post);
+        }
+        if (method === "GET" && /\/for-you-profiles\/search$/.test(path)) {
+            const q = (url.searchParams.get("q") || "").toLowerCase();
+            const limit = Number(url.searchParams.get("limit") || 20);
+            const profiles = AUTHORS.filter((item) => item.identity_kind === "alt" && item.username.startsWith(q)).slice(0, limit)
+                .map((item) => ({ id: item.user_id, username: item.username, bio: item.username === "maya.makes" ? "Sketchbook, skate and too much matcha." : null, has_avatar: false }));
+            return { profiles };
         }
         if (method === "GET" && /\/posting-identities$/.test(path)) {
             return selection()?.identity_id ? [{ ...MY_IDENTITY }] : [];
@@ -163,7 +181,7 @@ export function createCommentsDemo({ posts, selection, error }) {
                     id: id(), post_id: postId, body: text, created_at: new Date().toISOString(), like_count: 0, liked: false,
                     author: { user_id: MY_IDENTITY.id, username: MY_IDENTITY.username, identity_kind: "alt", is_mine: true, has_avatar: false },
                     by_post_owner: rules.is_post_owner, held, can_delete: true, root_comment_id: root, parent_comment_id: parent?.id || null,
-                    reply_count: 0, reply_to_username: parent && parent.root_comment_id ? parent.author.username : null, mentions: [],
+                    reply_count: 0, reply_to_username: parent && parent.root_comment_id ? parent.author.username : null, mentions: resolve(text),
                     review: held ? "available" : undefined,
                 };
                 if (/#support\b/.test(text)) comment.support = { kind: "self_harm" };
