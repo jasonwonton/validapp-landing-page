@@ -83,6 +83,7 @@ function syncForYou() {
         getAPI: () => api,
         getUserId: () => api?.user?.id || null,
         getConfig: () => state.config,
+        getSchoolName: () => state.profile?.school_name || null,
         switchHost: $("#feedPanel"),
         feedTabActive: () => state.activePanel === "feed" && document.body.classList.contains("authenticated"),
         openScreen: (screen) => openDetailScreen(screen),
@@ -2206,6 +2207,8 @@ function activityInbox() {
         openChat: openChatFromElsewhere,
         openInboxFilter: openFeedInboxFilter,
         openPokes: () => void pokes().then((module) => module.open()).catch(() => null),
+        // A For You row (a like, a comment, a follow): its post or profile, as the iPhone opens them.
+        openForYou: (destination) => void forYouPromise?.then((forYou) => forYou.openDestination(destination)).catch(() => null),
     })).catch((error) => {
         activityInboxPromise = null;
         throw error;
@@ -12411,6 +12414,8 @@ function bindEvents() {
                         if (api.user?.id === userId) openBlockedUsers({ api, userId, backLabel: "Back to Privacy", hiddenAskers: (section) => void asks().then((module) => module.mountHiddenAskers(section)).catch(() => null) });
                     } catch (_) { showToast("Blocked users could not be loaded. Please try again."); }
                 },
+                // PrivacySettingsView: Blocked For You profiles, while For You is on (its module is loaded).
+                openForYouBlocks: forYouPromise ? () => void forYouPromise.then((forYou) => forYou.openBlocks()).catch(() => null) : null,
             });
         } catch (_) { showToast("Privacy couldn’t be loaded. Please try again."); }
     });

@@ -234,6 +234,8 @@ export class WatchSession {
     }
 
     captionOpened() { this.engagement.captionOpens = add(this.engagement.captionOpens); }
+    tagTapped() { this.engagement.tagTaps = add(this.engagement.tagTaps); }
+    mentionTapped() { this.engagement.mentionTaps = add(this.engagement.mentionTaps); }
 
     engagementAt(now) {
         const out = { ...this.engagement };
