@@ -209,6 +209,11 @@ export class ValidAPI {
             throw failure;
         }
 
+        // SnapAuraAwards: a chat response that paid snap aura tells the app once (snap-aura.js shows it).
+        if (Number(payload?.aura_awarded) > 0 && typeof dispatchEvent === "function") {
+            const owner = /^\/users\/([^/]+)\/chats\//.exec(String(path))?.[1];
+            if (owner) dispatchEvent(new CustomEvent("valid:snap-aura-awarded", { detail: { userId: decodeURIComponent(owner), amount: Number(payload.aura_awarded), total: Number.isFinite(Number(payload.total_aura_points)) && payload.total_aura_points !== null ? Number(payload.total_aura_points) : null } }));
+        }
         return includeResponseHeaders ? { data: payload, headers: response.headers } : payload;
     }
 
@@ -424,6 +429,16 @@ export class ValidAPI {
         if (reactionType) params.set("reaction_type", reactionType);
         const query = params.size ? `?${params}` : "";
         return this.request(`/users/${userId}/feed/reactions/${questionAnswerId}${query}`);
+    }
+
+    /** The account's own Creator program submissions (CreatorSubmissionsStore.load). */
+    getCreatorSubmissions(userId) {
+        return this.request(`/users/${userId}/creator-submissions`);
+    }
+
+    /** { platform, handle, post_url, track }: the account comes from the session. */
+    submitCreatorPost(userId, submission) {
+        return this.request(`/users/${userId}/creator-submissions`, { method: "POST", body: JSON.stringify(submission) });
     }
 
     getFeedItem(userId, questionAnswerId) {
