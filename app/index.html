@@ -10,7 +10,7 @@
     <meta name="application-name" content="Valid">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="referrer" content="no-referrer">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'self'; connect-src 'self' https://9472d27fa2e1a3762bd91728bb7d9437.r2.cloudflarestorage.com https://api.six7.lol https://api.validappcdn.com https://validappcdn.com https://six7.lol wss://livekit.six7.lol wss://livekit-staging-150-136-43-223.sslip.io wss://livekit-prod-150-136-43-223.sslip.io; font-src 'self'; form-action 'self'; frame-src https://challenges.cloudflare.com 'self'; img-src 'self' blob: data: https:; manifest-src 'self'; media-src 'self' blob: https:; object-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; worker-src 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'self'; connect-src 'self' https://stories.validappcdn.com https://9472d27fa2e1a3762bd91728bb7d9437.r2.cloudflarestorage.com https://api.six7.lol https://api.validappcdn.com https://validappcdn.com https://six7.lol wss://livekit.six7.lol wss://livekit-staging-150-136-43-223.sslip.io wss://livekit-prod-150-136-43-223.sslip.io; font-src 'self'; form-action 'self'; frame-src https://challenges.cloudflare.com 'self'; img-src 'self' blob: data: https:; manifest-src 'self'; media-src 'self' blob: https:; object-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; worker-src 'self'">
     <meta name="description" content="Answer polls, see your feed, and share your anonymous Valid link from any device.">
     <title>Valid</title>
     <script src="preferences.js"></script>
@@ -770,10 +770,16 @@
                 <h2 id="bioDialogTitle">Bio</h2>
                 <span aria-hidden="true"></span>
             </div>
-            <textarea id="profileBio" maxlength="160" placeholder="Say a little about yourself…" aria-labelledby="bioDialogTitle" aria-describedby="profileBioCount"></textarea>
-            <p id="profileBioCount" class="bio-sheet-count" aria-live="polite">0/160</p>
+            <textarea id="profileBio" maxlength="160" placeholder="Say a little about yourself…" aria-labelledby="bioDialogTitle" aria-describedby="profileBioSafety profileBioCount"></textarea>
+            <!-- BioSafetyHint.swift: the safety line beside the count, always shown. -->
+            <div class="bio-sheet-meta">
+                <p id="profileBioSafety" class="bio-sheet-safety" aria-hidden="true">For your safety, don't put your age, last name, school, phone number or where you live. No curse words, and leave out "single".</p>
+                <p id="profileBioCount" class="bio-sheet-count" aria-live="polite">0/160</p>
+            </div>
+            <!-- BioReviewNoticeView: the server's bio_review message. -->
+            <p id="bioReviewNotice" class="bio-sheet-review" role="status" hidden></p>
             <p id="bioEditStatus" class="status-message" role="status"></p>
-            <button class="primary-button" type="submit">Save Bio</button>
+            <button id="saveBioButton" class="primary-button" type="submit">Save Bio</button>
         </form>
     </dialog>
 
