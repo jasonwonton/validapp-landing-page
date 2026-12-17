@@ -610,7 +610,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         reportActiveChat();
     });
     addEventListener('pagehide', () => { void historyReceipts?.leave(); closeMediaViewer(); closeMessageActions(); stopTyping(); reportActiveChat(); });
-    addEventListener('online', () => { void historyReceipts?.flush(); void refreshSharedHistory(); });
+    addEventListener('online', () => { void historyReceipts?.retry(); void refreshSharedHistory(); });
     if (panel) new MutationObserver(() => {
         if (panel.classList.contains('hidden')) {
             void historyReceipts?.leave(); closeMediaViewer(); closeMessageActions();
@@ -1585,6 +1585,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             if (date < first || date > last) store.state.dailyRowsByDate.delete(date);
         }
         if (row?.ledger_date >= first && row.ledger_date <= last) store.state.dailyRowsByDate.set(row.ledger_date, row);
+        // View receipts the server held back for today's Memento go out once it is posted.
+        if (row?.ledger_date === last && (row.viewer_has_shared === true || row.viewer_is_eligible === false) && store.state.activeChatId) historyReceipts?.unlocked(store.state.activeChatId);
     }
 
     function renderMessages(scrollToBottom = false, { focusMessageId = null, focusAlignment = "center", preservePosition = false } = {}) {
