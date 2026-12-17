@@ -105,12 +105,23 @@ test("incoming calls ring until answered or declined", async () => {
     assert.equal(url.searchParams.get("chat"), "c1");
 });
 
-test("a visible Valid window rings in the page instead of a second system ringer", async () => {
-    const page = client("a", "/app/?tab=feed", { focused: false, visible: true });
+test("a focused Valid window rings in the page instead of a second system ringer", async () => {
+    const ring = { title: "Maya is calling", body: "Incoming voice call", type: "incoming_call", url: "/app/?signin=1&tab=chats&chat=c1&call=call-7", tag: "valid-call-call-7", data: { type: "incoming_call", call_id: "call-7", chat_id: "c1" } };
+    const page = client("a", "/app/?tab=feed", { focused: true, visible: true });
     const worker = harness({ clients: [page] });
-    await worker.push({ title: "Maya is calling", body: "Incoming voice call", type: "incoming_call", url: "/app/?signin=1&tab=chats&chat=c1&call=call-7", tag: "valid-call-call-7", data: { type: "incoming_call", call_id: "call-7", chat_id: "c1" } });
+    await worker.push(ring);
     assert.equal(worker.shown.length, 0);
     assert.deepEqual(plain(page.messages), [{ type: "VALID_INCOMING_CALL", callId: "call-7", chatId: "c1" }]);
+
+    // Visible but not focused (a desktop window behind other apps, whose
+    // ringtone the browser may also keep silent): the page rings and so
+    // does the system.
+    const behind = client("d", "/app/?tab=feed", { focused: false, visible: true });
+    const unfocused = harness({ clients: [behind] });
+    await unfocused.push(ring);
+    assert.equal(unfocused.shown.length, 1);
+    assert.equal(unfocused.shown[0].requireInteraction, true);
+    assert.deepEqual(plain(behind.messages), [{ type: "VALID_INCOMING_CALL", callId: "call-7", chatId: "c1" }]);
 
     // A hidden window (locked phone, background tab) still gets the system ringer.
     const hidden = harness({ clients: [client("b", "/app/?tab=feed", { focused: false, visible: false })] });
