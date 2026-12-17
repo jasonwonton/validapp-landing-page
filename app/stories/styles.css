@@ -32,8 +32,7 @@
 :root[data-theme="dark"] .story-share-search,
 :root[data-theme="dark"] .story-share-preview,
 :root[data-theme="dark"] .story-share-people label,
-:root[data-theme="dark"] .story-viewer-row,
-:root[data-theme="dark"] .story-viewers-more { background: #0f2c2f; border-color: rgba(245,251,251,.25); color: var(--ink); }
+:root[data-theme="dark"] .story-viewer-row { background: #0f2c2f; border-color: rgba(245,251,251,.25); color: var(--ink); }
 
 /* Story viewer (StoryViewerView): full screen on phones; an iPhone-shaped
    stage elsewhere. Captions are placed against the stage, as iOS places them
@@ -156,7 +155,7 @@
 .story-viewers-state > .ui-icon { width: 36px; height: 36px; color: var(--dark-teal); }
 .story-viewers-state strong { font-size: 20px; font-weight: 400; }
 .story-viewers-state p { max-width: 300px; margin: 0; color: var(--muted); font-size: 14px; }
-.story-viewers-more { min-height: 44px; border: 1px solid rgba(0,0,0,.12); border-radius: 14px; background: var(--white); color: var(--ink); }
+.story-viewers-more { display: block; height: 1px; }
 .story-share-sheet form { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .story-share-preview { display: flex; align-items: center; gap: 12px; margin: 0 16px; padding: 12px; border: 1px solid rgba(0,0,0,.12); border-radius: 20px; background: var(--white); }
 .story-share-thumb { position: relative; flex: 0 0 54px; display: grid; width: 54px; height: 72px; place-items: center; overflow: hidden; border-radius: 14px; background: rgba(0,63,66,.12); }
