@@ -52,13 +52,29 @@ export function badgeHandle(username) {
 }
 
 /**
- * MementoShareFaceCheck.decide. `scan` is the faces found in the back-big
- * composite (outside its inset) or null when detection could not run, which
- * counts as a face over the whole photo, as on the iPhone: it asks.
+ * MementoShareFaceCheck.decide. A scan is `{ all, outsideInset }` (face
+ * boxes in one composite, and those outside its inset); a detection that could
+ * not run counts as one face over the whole photo, outside the inset, so it
+ * asks, as on the iPhone (`detect`'s failure path).
+ * Orientation known: the back-big composite's faces outside its inset (the
+ * inset is the sender's own selfie) are bystanders. Unknown: both scans; the
+ * sender's face shows twice (big in one composite, inset in the other), so
+ * anything past that asks, and "Selfie only" is never offered.
  */
-export function faceDecision({ frontIsPrimary, backFaces }) {
-    if (backFaces && !backFaces.length) return { ask: false };
-    return { ask: true, options: frontIsPrimary == null ? ["blur"] : ["selfie", "blur"] };
+export function faceDecision({ frontIsPrimary, primary, swapped = null }) {
+    if (typeof frontIsPrimary === "boolean") {
+        const back = frontIsPrimary ? (swapped ?? primary) : primary;
+        return back.outsideInset.length ? { ask: true, options: ["selfie", "blur"] } : { ask: false };
+    }
+    const total = primary.all.length + (swapped?.all.length ?? 0);
+    const outside = primary.outsideInset.length + (swapped?.outsideInset.length ?? 0);
+    const onlyTheSelfie = swapped == null ? total <= 1 : total <= 2 && outside <= 1;
+    return onlyTheSelfie ? { ask: false } : { ask: true, options: ["blur"] };
+}
+
+/** MementoShareFaceCheck.facesToBlur: the bystanders on the back-big card, every face otherwise. */
+export function facesToBlur({ frontIsPrimary, showingSwapped, scan }) {
+    return frontIsPrimary === showingSwapped ? scan.outsideInset : scan.all;
 }
 
 // The tray's look is the recap's own stylesheet.
@@ -90,19 +106,26 @@ async function loadImage(url) {
     }
 }
 
-/** Faces outside the inset of a composite, or null when this browser cannot look (FaceDetector). */
-async function backFacesIn(image) {
-    if (typeof globalThis.FaceDetector !== "function" || !image) return null;
+/**
+ * One composite's faces (FaceDetector where the browser has it). No detector,
+ * or a failed detection: one face over the whole photo, outside the inset.
+ */
+async function scanFaces(image) {
+    if (!image) return null;
+    const whole = [{ x: 0, y: 0, width: image.width, height: image.height, whole: true }];
+    if (typeof globalThis.FaceDetector !== "function") return { all: whole, outsideInset: whole, failed: true };
     try {
         const faces = await new globalThis.FaceDetector({ fastMode: false, maxDetectedFaces: 20 }).detect(image);
         const scale = image.width / FRAME.width;
         const inset = { x: FRAME.inset.x * scale, y: FRAME.inset.y * scale, width: FRAME.inset.width * scale, height: FRAME.inset.height * scale };
-        return faces.map((face) => face.boundingBox).filter((box) => {
+        const all = faces.map((face) => ({ x: face.boundingBox.x, y: face.boundingBox.y, width: face.boundingBox.width, height: face.boundingBox.height }));
+        const outsideInset = all.filter((box) => {
             const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
             return !(cx >= inset.x && cx <= inset.x + inset.width && cy >= inset.y && cy <= inset.y + inset.height);
         });
+        return { all, outsideInset };
     } catch (_) {
-        return null;
+        return { all: whole, outsideInset: whole, failed: true };
     }
 }
 
@@ -118,7 +141,7 @@ function roundedRect(context, x, y, width, height, radius) {
     context.roundRect(x, y, width, height, radius);
 }
 
-/** MementoShareFaceCheck.blurring; with no face boxes (no detector) the whole photo. */
+/** MementoShareFaceCheck.blurring: each face (grown a quarter) blurred; a failed scan's face is the whole photo. */
 function blurred(image, faces) {
     const canvas = canvasOf(image.width, image.height);
     const context = canvas.getContext("2d");
@@ -127,7 +150,7 @@ function blurred(image, faces) {
     const softContext = soft.getContext("2d");
     softContext.filter = `blur(${Math.max(24, image.width / 30)}px)`;
     softContext.drawImage(image, 0, 0);
-    const regions = faces?.length ? faces : [{ x: 0, y: 0, width: image.width, height: image.height, whole: true }];
+    const regions = faces;
     for (const face of regions) {
         context.save();
         if (face.whole) context.rect(0, 0, image.width, image.height);
@@ -363,12 +386,17 @@ export async function mountShareRow({ host, api, userId, username, source, isCur
             const picture = destination === "save" ? primary : backBig;
             if (!picture) throw new Error("Couldn't load this Memento. Try again.");
             let photo = picture;
-            const decision = faceDecision({ frontIsPrimary, backFaces: await backFacesIn(backBig) });
+            const [primaryScan, swappedScan] = await Promise.all([scanFaces(primary), scanFaces(swapped)]);
+            if (!primaryScan) throw new Error("Couldn't load this Memento. Try again.");
+            const decision = faceDecision({ frontIsPrimary, primary: primaryScan, swapped: swappedScan });
             if (decision.ask) {
                 const options = decision.options.filter((option) => option !== "selfie" || selfieBig);
                 const choice = await askFaces(options);
                 if (!choice || !state.alive) return;
-                photo = choice === "selfie" ? selfieOnly(selfieBig) : blurred(picture, null);
+                // The card draws the back-big composite; save, the photo as opened (never swapped here).
+                const showingSwapped = picture === swapped && destination !== "save";
+                const scan = (showingSwapped ? swappedScan : primaryScan) || primaryScan;
+                photo = choice === "selfie" ? selfieOnly(selfieBig) : blurred(picture, facesToBlur({ frontIsPrimary, showingSwapped, scan }));
             }
             const canvas = destination === "save"
                 ? stampedPhoto(photo, { handle, logo })

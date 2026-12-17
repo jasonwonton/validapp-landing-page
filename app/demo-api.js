@@ -1685,7 +1685,8 @@ export class DemoAPI {
         return this.votesAreInReveal();
     }
 
-    // ?mementoshare=limit|held|screening: the server's refusals of a Memento share card.
+    // ?mementoshare=limit|held|screening: the server's refusals of a Memento share card;
+    // unknown: a Memento whose app did not say which photo is the selfie (front_is_primary null).
     async createMementoShare(_userId, body) {
         const mode = new URLSearchParams(location.search).get("mementoshare");
         (this.mementoShares ||= []).push(structuredClone(body));
@@ -1694,7 +1695,7 @@ export class DemoAPI {
         if (mode === "held") refuse("memento_share_held", 403);
         if (mode === "screening" && this.mementoShares.length < 2) refuse("memento_share_screening", 409);
         const id = `share-${this.mementoShares.length}`;
-        return { share_id: id, share_url: `https://validapp.lol/m/${id}`, expires_at: null, ledger_date: body.ledger_date || null, destination: body.destination, owner_user_id: body.owner_user_id || "demo-user", memento_time: null, front_is_primary: false };
+        return { share_id: id, share_url: `https://validapp.lol/m/${id}`, expires_at: null, ledger_date: body.ledger_date || null, destination: body.destination, owner_user_id: body.owner_user_id || "demo-user", memento_time: null, front_is_primary: mode === "unknown" ? null : false };
     }
 
     async markMementoShareSent(_userId, shareId) {
