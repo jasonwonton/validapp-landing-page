@@ -65,3 +65,13 @@ test("the room names who is typing", async ({ page }) => {
     for (const id of ["classmate-1", "classmate-2", "classmate-3"]) await typing(page, "chat-friends", id, false);
     await expect(indicator).toBeHidden();
 });
+
+test("two people typing are named by id order, as on the iPhone, not by who came first", async ({ page }) => {
+    await page.goto("/app/?signin=1");
+    const text = await page.evaluate(async () => {
+        const { typingPreviewText } = await import("/app/chat/inbox-status.js");
+        const chat = { name: "Crew", member_previews: [{ user_id: "b-user", first_name: "Ava" }, { user_id: "a-user", first_name: "Maya" }] };
+        return [typingPreviewText(chat, ["b-user", "a-user"]), typingPreviewText(chat, ["a-user", "b-user"])];
+    });
+    expect(text).toEqual(["Maya and Ava are typing…", "Maya and Ava are typing…"]);
+});

@@ -42,6 +42,9 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
     const u = () => enc(getUserId());
 
     return {
+        /** A call on this API's terms (comments-api.js). */
+        request: call,
+        userId: getUserId,
         /** setup-api.js's calls: the same headers, session and demo; a FormData body goes as is. */
         async raw(path, { method = "GET", body } = {}) {
             const options = { method, headers: headers() };
@@ -80,15 +83,14 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
             return call(`/users/${u()}/post-comments/${enc(commentId)}/replies?${query}`);
         },
         profileSelection() { return call(`/users/${u()}/for-you-profile-selection`); },
-        /** `source` is the post it was opened from (or null: public). */
-        /** Read through the post it was opened from, the comment (`from-comment`), or `public`. */
+        /** `source` is the post it was opened from, or the comment (or neither: public). */
         profile(identityId, { sourcePostId = null, sourceCommentId = null, prefetch = false } = {}) {
-            const base = sourcePostId ? `from-post/${enc(sourcePostId)}` : sourceCommentId ? `from-comment/${enc(sourceCommentId)}` : "public";
+            const base = sourceCommentId ? `from-comment/${enc(sourceCommentId)}` : sourcePostId ? `from-post/${enc(sourcePostId)}` : "public";
             return call(`/users/${u()}/posting-identities/${enc(identityId)}/${base}?prefetch=${prefetch}`);
         },
         /** `tab` is "posts" or "reposts" (public reposts on). */
         profilePosts(identityId, { sourcePostId = null, sourceCommentId = null, cursor = null, tab = "posts" } = {}) {
-            const base = sourcePostId ? `from-post/${enc(sourcePostId)}` : sourceCommentId ? `from-comment/${enc(sourceCommentId)}` : "public";
+            const base = sourceCommentId ? `from-comment/${enc(sourceCommentId)}` : sourcePostId ? `from-post/${enc(sourcePostId)}` : "public";
             const query = new URLSearchParams({ tab });
             if (cursor) query.set("cursor", cursor);
             return call(`/users/${u()}/posting-identities/${enc(identityId)}/${base}/posts?${query}`);
@@ -107,9 +109,10 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
             return call(`/users/${u()}/posting-identities/${enc(identityId)}/unfollow`, { method: "POST", body: { follower_identity_id: followerIdentityId } });
         },
         blockProfile(identityId, { sourcePostId = null, sourceCommentId = null } = {}) {
-            if (sourcePostId) return call(`/users/${u()}/posting-identities/${enc(identityId)}/block`, { method: "PUT", body: { source_post_id: sourcePostId } });
             if (sourceCommentId) return call(`/users/${u()}/posting-identities/${enc(identityId)}/from-comment/${enc(sourceCommentId)}/block`, { method: "PUT" });
-            return call(`/users/${u()}/posting-identities/${enc(identityId)}/public/block`, { method: "PUT" });
+            return sourcePostId
+                ? call(`/users/${u()}/posting-identities/${enc(identityId)}/block`, { method: "PUT", body: { source_post_id: sourcePostId } })
+                : call(`/users/${u()}/posting-identities/${enc(identityId)}/public/block`, { method: "PUT" });
         },
         /** Discover (discover.js): the page, search v2 and its taps, tags and sounds. */
         discover() { return call(`/users/${u()}/discover`); },

@@ -268,13 +268,12 @@ test("events: honest watch time, a final checkpoint on swipe, and none while the
     expect(events[1].left_app).toBeUndefined();
 });
 
-test("comments are read-only, with the iPhone's title and refusal", async ({ page }) => {
+test("comments open with the iPhone's title; ✕ closes them and the post plays on (flows: for-you-comments.spec.js)", async ({ page }) => {
     await openForYou(page);
     const id = await currentId(page);
     await pageOf(page, id).locator("[data-fy-action=comments]").click();
-    const sheet = page.getByRole("dialog", { name: "Comments" });
+    const sheet = page.getByRole("dialog", { name: "2 comments" });
     await expect(sheet.getByRole("heading", { name: "2 comments" })).toBeVisible();
-    await expect(sheet.locator("textarea, input")).toHaveCount(0);
     await sheet.getByRole("button", { name: "Close comments" }).click();
     await expect(sheet).toHaveCount(0);
     await expect.poll(async () => page.locator("video.fy-video").first().evaluate((video) => !video.paused)).toBe(true);
@@ -517,8 +516,11 @@ test("the header row: a slot each side of the switch; with all three buttons in 
     const before = await header.locator(".fy-mode-switch").boundingBox();
     await page.evaluate(() => {
         const button = (label) => Object.assign(document.createElement("button"), { type: "button", textContent: "", ariaLabel: label });
-        document.querySelector(".fy-layer [data-fy-header-start]").append(button("Post to For You"));
-        // Discover's Search is mounted by For You itself (the slot's last child); the others stand in for their helpers'.
+        // Posting mounts the real + here (for-you/post.js); a stand-in only where it isn't.
+        const start = document.querySelector(".fy-layer [data-fy-header-start]");
+        if (!start.querySelector(".fy-post-plus")) start.append(button("Post to For You"));
+        else start.querySelector(".fy-post-plus").hidden = false;
+        // Discover's Search is For You's own (the slot's last child) once Discover is on; a stand-in until then.
         const end = document.querySelector(".fy-layer [data-fy-header-end]");
         end.prepend(button("Your For You profile"));
         if (!end.querySelector("[data-fy-discover]")) end.append(button("Search"));

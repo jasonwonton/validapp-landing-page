@@ -122,8 +122,12 @@ export async function createForYou(context) {
     stateHost.addEventListener("click", (event) => {
         if (event.target.closest("[data-fy-action=reload]")) void loadFirst("feed");
     });
+    // Posting (post.js): the header's + "Post to For You", its queue and pill.
+    const posting = import("./post.js").then((module) => module.connectPosting({ layer, context, ensureSelection: () => ensureSelection() }));
 
     const hooks = {
+        // Posting (post.js), for the comments' Reply with video.
+        loadPostFlow: () => import("./post.js"),
         removePost,
         blockOwner,
         follow,
@@ -135,6 +139,17 @@ export async function createForYou(context) {
         discoverOn: discoverOn(),
         openTag: (tag) => openTag(tag),
         openSound: (soundId) => openSound(soundId),
+        // A comment's author (comments.js): their profile, reached through the comment.
+        openCommenter: (owner, commentId) => ensureProfiles().then((screens) => screens.open({ owner, sourceCommentId: commentId })),
+        config: () => getConfig(),
+        /**
+         * A push's comment (`open=for_you_post&post_id&comment_id&root_comment_id`): once
+         * `openPost` shows the post, its comments open on that comment, its thread open.
+         */
+        openCommentsFor: (post, { commentId = null, rootCommentId = null } = {}) => {
+            const player = players().find((item) => item.posts.some((shown) => String(shown.id) === String(post?.id))) || feed;
+            return player.openComments(post, { commentId, rootCommentId });
+        },
         nearEnd: (index, total) => { if (index >= total - NEAR_END) void loadMore(); },
         retryEnd: (action) => {
             if (action === "reload") return void loadFirst("feed");
@@ -144,7 +159,7 @@ export async function createForYou(context) {
     const feed = createPostPlayer({
         root: pagerRoot, api, mediaKeys, outbox: () => outbox, selection: () => selection, visits, hooks, sound,
     });
-    const players = () => [feed, ...(profiles?.players() || [])];
+    const players = () => [feed, ...(profiles?.players() || []), ...(postRoute?.players() || [])];
 
     // ---- mode and visibility --------------------------------------------------
     function readMode() {
@@ -192,6 +207,7 @@ export async function createForYou(context) {
         fitToNav();
         document.body.classList.add("fy-showing");
         outbox ||= outboxFor(getUserId());
+        void posting.then((post) => post.shown()).catch(() => null);
         if (document.hidden) return;
         const fresh = visits.playing(now(), "feed");
         if (!list.loadedOnce || (fresh && !list.posts.length && !loading)) void loadFirst("feed");
@@ -689,9 +705,12 @@ export async function createForYou(context) {
             settings.reset();
             settingsFor = null;
             stateHost.innerHTML = "";
+            void posting.then((post) => post.reset()).catch(() => null);
             switchElement.remove();
             document.body.classList.remove("fy-enabled", "fy-showing");
         },
+        /** Demo-only test hook: the link glue's `hooks.openCommentsFor`. */
+        openCommentsFor: demo ? hooks.openCommentsFor : undefined,
         /** Demo-only test hook. */
         debug: demo ? () => ({
             posts: list.posts.map((post) => post.id), owners: list.posts.map((post) => post.owner?.user_id), current: feed.current()?.id || null, soundOn: sound.on,

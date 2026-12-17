@@ -10,6 +10,8 @@
 
 import { NOT_MINE, createSetupDemo } from "./setup-demo.js";
 
+import { createCommentsDemo } from "./comments-demo.js";
+
 const FIXTURES = "/tests/fixtures/for-you";
 const PAGE_SIZE = 6;
 
@@ -89,17 +91,6 @@ function makePosts() {
     return posts;
 }
 
-function comments(post) {
-    const count = post.counts.comments;
-    return Array.from({ length: Math.min(count, 12) }, (_, index) => ({
-        id: `${post.id}-c${index}`, post_id: post.id, created_at: new Date(Date.now() - (index + 1) * 2_700_000).toISOString(),
-        body: ["this is so good", "how did you do that 😮", "again!!", "the ending 😂", "obsessed", "need a tutorial"][index % 6],
-        like_count: index === 0 ? 23 : index % 3, liked: index === 1,
-        author: { user_id: `u${index}`, username: ["ava.r", "noahplays", "zoe", "eli.k", "mia_b", "sam"][index % 6], identity_kind: "alt", has_avatar: false },
-        by_post_owner: index === 2, held: false, reply_count: index === 0 ? 2 : 0, reply_to_username: null,
-    }));
-}
-
 const error = (status, detail, message = "Not found") => Object.assign(new Error(message), { status, detail });
 
 export function createDemoBackend({ getUserId }) {
@@ -132,6 +123,7 @@ export function createDemoBackend({ getUserId }) {
     const feedSettings = { enabled: true, available: true, locked_by_parent: state === "parentlocked" };
     const visible = () => posts.filter((post) => !blocked.has(post.owner.user_id));
     const delay = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
+    const commentsDemo = createCommentsDemo({ posts, selection: () => selection, error });
 
     async function request(path, { method = "GET", body, headers = {} } = {}) {
         const url = new URL(path, location.origin);
@@ -175,21 +167,14 @@ export function createDemoBackend({ getUserId }) {
             return null;
         }
         if (/\/posts\/[^/]+\/reports$/.test(p)) return { post_id: p.split("/").at(-2), reported: true };
-        if ((match = p.match(/\/posts\/([^/]+)\/comments$/))) {
-            const post = posts.find((item) => item.id === match[1]);
-            const off = post?.counts.comments === 0 && Number(post.id.slice(-2)) % 2 === 1;
-            return { comments: post ? comments(post) : [], next_cursor: null, can_comment: !off, reason: off ? "comments_off" : null, comments_off: off, viewer_hidden_count: 0 };
-        }
-        if (p.includes("/post-comments/") && p.endsWith("/replies")) {
-            return { replies: [{ id: "r1", body: "same", created_at: new Date(Date.now() - 600_000).toISOString(), like_count: 0, author: { username: "kai" }, reply_to_username: "ava.r" }, { id: "r2", body: "fr", created_at: new Date(Date.now() - 300_000).toISOString(), like_count: 1, author: { username: "ivy" } }], next_cursor: null };
-        }
-        if (method === "GET" && (match = p.match(/\/users\/[^/]+\/posts\/([^/]+)$/))) {
+        // One post read on its own (post-route.js): a private and a failing read; comments-demo.js answers the rest.
+        if (method === "GET" && (match = p.match(/\/users\/[^/]+\/posts\/(post-private|post-fails)$/))) {
             if (match[1] === "post-private") throw error(404, { code: "post_private" });
-            if (match[1] === "post-fails") throw error(503, "Try again");
-            const post = posts.find((item) => item.id === match[1]);
-            if (!post || blocked.has(post.owner.user_id)) throw error(404, { code: "post_unavailable" });
-            return structuredClone(post);
+            throw error(503, "Try again");
         }
+        // Comments: comments-demo.js answers them as the server does.
+        const commentAnswer = await commentsDemo.handle(method, p, url, body);
+        if (commentAnswer !== undefined) return commentAnswer;
         // Discover, tags and sounds, in the feed's web shape (playable media only).
         const sounds = [
             { id: "e1000000-0000-4000-8000-000000000001", title: "late night keys", owner_username: "leo_on_keys", owner_identity_id: CREATORS[1].id, posts_count: 42, week_uses: 12, trend: "up", duration_ms: 14000 },
@@ -317,6 +302,8 @@ export function createDemoBackend({ getUserId }) {
         throw error(404, "Not found");
     }
 
+    // Specs open a push's comments with the demo's own calls (index.js openCommentsFor).
+    commentsDemo.controls.request = request;
     return {
         request,
         sentEvents: () => sent.slice(),

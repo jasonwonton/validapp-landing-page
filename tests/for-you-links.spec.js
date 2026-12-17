@@ -54,11 +54,13 @@ test("a post push (open=for_you_post) opens that post on its own, then leaves th
     await expect(route(page)).toHaveCount(0);
 });
 
-test("a comment push opens its post too, with or without the comments module's hook", async ({ page }) => {
+test("a comment push opens its post on its own, then the comments on that comment (hooks.openCommentsFor)", async ({ page }) => {
     const id = "c3000000-0000-4000-8000-000000000004";
-    await openPostLink(page, `post_id=${id}&comment_id=${id}-c1&root_comment_id=${id}-c0`);
+    await openPostLink(page, `post_id=${id}&comment_id=f6000000-0000-4000-8000-999999999999`);
     await expect(route(page).locator(`[data-fy-page="${id}"]`)).toBeVisible();
     for (const name of ["comment_id", "root_comment_id"]) expect(new URL(page.url()).searchParams.has(name)).toBe(false);
+    // The comments sheet opens over the post's own page, on the comment (gone here, so it says so).
+    await expect(page.locator("dialog.fy-comments-sheet .fy-c-focus-notice")).toContainText("Comment no longer available");
 });
 
 test("a caption's @mention opens that For You profile and is counted as a mention tap", async ({ page }) => {

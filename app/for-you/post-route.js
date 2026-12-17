@@ -34,6 +34,7 @@ export function postMissing(error) {
 }
 
 export function createPostRoute({ api, mediaKeys, outbox, selection, sound, hooks, playable, openScreen, closeScreen, getUserId }) {
+    const live = new Set();
     async function open(postId, { onShown = () => {} } = {}) {
         const screen = screenElement("fy-list-screen fy-post-route", POST_ROUTE_COPY.loading);
         screen.innerHTML = `<div class="fy-pager" data-fy-pager role="feed" aria-label="${COPY.forYou}" tabindex="-1"></div>
@@ -49,6 +50,7 @@ export function createPostRoute({ api, mediaKeys, outbox, selection, sound, hook
             hooks: { ...hooks, nearEnd: () => null, retryEnd: () => null },
         });
         player.screen = screen;
+        live.add(player);
         const owner = getUserId();
         async function load() {
             state.innerHTML = `<span class="fy-spinner" role="status" aria-label="${POST_ROUTE_COPY.loading}"></span>`;
@@ -80,8 +82,10 @@ export function createPostRoute({ api, mediaKeys, outbox, selection, sound, hook
         openScreen(screen);
         void load();
         await whenHidden(screen);
+        live.delete(player);
         player.destroy();
         screen.remove();
     }
-    return { open };
+    // The open route's player: index.js counts it with the others (sound, leaving the app, blocks, a push's comments).
+    return { open, players: () => [...live] };
 }

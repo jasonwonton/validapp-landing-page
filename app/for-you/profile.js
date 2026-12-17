@@ -62,17 +62,19 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
     function players() { return [...listPlayers]; }
 
     /**
-     * `sourcePost` (opened from a post), `sourceComment` (from a comment's
-     * author: then ⋯ has "Report comment", `onReportComment`), else public.
+     * `sourcePost` (opened from a post), `sourceComment` or `sourceCommentId`
+     * (from a comment's author: with `onReportComment`, ⋯ has "Report
+     * comment"), else public.
      */
-    async function openProfile({ owner, sourcePost, sourceComment = null, onReportComment = null, dwell }) {
+    async function openProfile({ owner, sourcePost, sourceComment = null, sourceCommentId = null, onReportComment = null, dwell }) {
         const identityId = owner.user_id;
         // A push names only the profile: its handle shows once it loads.
         const handle = owner.username ? `@${owner.username}` : "";
         const screen = screenElement("fy-profile-screen", handle);
+        const commentId = sourcePost ? null : sourceCommentId || sourceComment?.id || null;
         const visit = {
             screen, identityId, profile: null, posts: [], cursor: null, loadingPosts: false, dwell,
-            sourcePostId: sourcePost?.id || null, sourceCommentId: sourcePost ? null : sourceComment?.id || null, onReportComment,
+            sourcePostId: sourcePost?.id || null, sourceCommentId: commentId, onReportComment,
             tab: "posts", byTab: {}, bellNotice: null, isMine: Boolean(owner.is_mine), actingHandle: null,
         };
         open.add(visit);

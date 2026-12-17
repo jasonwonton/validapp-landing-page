@@ -37,7 +37,14 @@ export function handleAward(award, { getUserId, applyTotal, storage = globalThis
     if (shown.usesTodaysFloat) {
         try { storage?.setItem(lastFloatDayKey(userId), today); } catch (_) { /* Kept for this page only. */ }
     }
-    if (shown.float) showFloat(shown.float);
+    if (shown.float) {
+        // SnapAuraRewardModel.pendingFloat: under an open media viewer the float waits until it closes.
+        const viewer = document.querySelector("dialog[data-chat-media-viewer][open]");
+        if (viewer) {
+            const amount = shown.float;
+            viewer.addEventListener("close", () => showFloat(amount), { once: true });
+        } else showFloat(shown.float);
+    }
     return shown.float;
 }
 
