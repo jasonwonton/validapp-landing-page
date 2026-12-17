@@ -43,13 +43,18 @@ test("poll comments support bounded threads, replies, reactions, deletion, and r
     await expect(reactors.getByText("Maya Chen").first()).toBeVisible();
     await reactors.getByRole("button", { name: "Done" }).click();
 
-    await comments.locator(`[data-comment-id='${OWN_POLL_ROOT}']`).getByRole("button", { name: "Delete" }).click();
+    // CommentAction.available for your own comment: Reply, Copy text, Delete comment.
+    await comments.locator(`[data-comment-id='${OWN_POLL_ROOT}']`).getByRole("button", { name: /More actions for .+’s comment/ }).click();
+    const ownMenu = page.locator("dialog.safety-action-sheet");
+    await expect(ownMenu.locator(".safety-action-label")).toHaveText(["Reply", "Copy text", "Delete comment"]);
+    await ownMenu.getByRole("button", { name: "Delete comment" }).click();
     await page.locator(".ui-sheet").getByRole("button", { name: "Delete" }).click();
     await expect(comments.locator(`[data-comment-id='${OWN_POLL_ROOT}']`)).toHaveCount(0);
     await expect(page.locator("#feedDetailDialog [data-comment-count]")).toHaveText("4");
 
     // Someone else's comment: iOS's menu (Report…, Block {first}).
     await root.getByRole("button", { name: /More actions for .+’s comment/ }).first().click();
+    await expect(page.locator("dialog.safety-action-sheet .safety-action-label")).toHaveText(["Reply", "Copy text", "Report…", "Block Maya"]);
     await page.getByRole("dialog").getByRole("button", { name: "Report…" }).click();
     // CommentActionSheets: "Why are you reporting this?", one tap per reason.
     const report = page.getByRole("dialog", { name: "Why are you reporting this?" });
@@ -87,7 +92,11 @@ test("a lost create response retries with one stable comment request ID", async 
     const draft = comments.getByLabel("Add a comment");
     await draft.fill("Retry this comment exactly once.");
     await comments.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(comments.locator("#commentsStatus")).toContainText("response was lost");
+    // PollCommentsView: "Couldn't update comments" with the reason.
+    const alert = page.locator(".ui-sheet-alert");
+    await expect(alert).toContainText("Couldn't update comments");
+    await expect(alert).toContainText("response was lost");
+    await alert.getByRole("button", { name: "OK" }).click();
     await expect(draft).toHaveValue("Retry this comment exactly once.");
     await comments.getByRole("button", { name: "Send", exact: true }).click();
     await expect(comments.getByText("Retry this comment exactly once.")).toHaveCount(1);
