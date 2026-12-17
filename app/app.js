@@ -2,7 +2,7 @@ import { ValidAPI } from "./api.js";
 import { deviceInstallationId } from "./installation-id.js";
 import { uiIcon } from "./ui-icons.js";
 import { feedVoterLine, senderGradeIsSafe, senderStatement, tbhSenderLine } from "./feed-sender.js";
-import { createAdditionalPasskey, createSignupPasskey, passkeysSupported, signInWithPasskey } from "./passkeys.js";
+import { PASSKEY_SETUP_NOT_COMPLETED_MESSAGE, createAdditionalPasskey, createSignupPasskey, passkeysSupported, signInWithPasskey } from "./passkeys.js";
 import { authBrowserURL, checkPasskeyEnvironment, completeSignupSafely, enablePreviewSignup, reportAuthFailure, needsPhoneReverification } from './auth-reliability.js';
 import { startPerformanceMonitoring } from "./performance.js";
 import { createRealtimeList } from "./realtime-list.js";
@@ -639,6 +639,7 @@ function writeAppCache(name, data) {
 function clearCachedAppState(userId = api.user?.id) {
     // Sign out and Use another account reload instead of running showSignedOut: forget polls-off here too.
     forgetPollParticipation();
+    clearSignupDraft();
     if (!userId) return;
     for (const name of ["profile", "feed-personal", "classmates", "contact-classmates"]) {
         try { localStorage.removeItem(`valid:pwa:v1:${userId}:${name}`); }
@@ -1060,6 +1061,7 @@ function showSignedOut(message = "") {
     state.playLockTimer = state.playLockTick = null;
     stopStripeCheckoutPolling();
     document.querySelector(".app-banner")?.remove();
+    resetSignupForm();
     showAuthView();
     $("#appView").classList.add("hidden");
     $("#bottomNav").classList.add("hidden");
@@ -3367,6 +3369,9 @@ function closeSignedOutRoot() {
     for (const id of ["#signInDialog", "#addSchoolDialog", "#signupDialog"]) {
         if ($(id).open) $(id).close();
     }
+    // Signed in: an unfinished sign-up in this tab (saved draft included) is
+    // not left for whoever uses it next.
+    resetSignupForm();
     clearInterval(state.signInResendTimer);
     clearInterval(state.signupResendTimer);
 }
@@ -3397,6 +3402,7 @@ async function useAnotherAccount() {
         button.disabled = false;
     }
     forgetPollParticipation();
+    resetSignupForm();
     sessionRestorePending = false;
     showSignedOutRoot();
 }
@@ -3771,7 +3777,8 @@ function openSignupDialog() {
     state.signupUsernameChecked = null;
     state.signupCodeSentTo = null;
     state.signupResendAvailableAt = null;
-    state.signupResumeAtPasskey = false;
+    state.signupResumeStep = null;
+    state.signupVerifiedUntil = 0;
     state.signupHeldCredential = null;
     readInviteToken();
     void loadSignedOutConfig().then(renderSignupConfigOptions);
@@ -4484,12 +4491,13 @@ async function advanceSignup(button) {
             }
             state.signupPhoneVerified = true;
             state.signupVerifiedPhone = phoneNumber;
+            state.signupVerifiedUntil = signupApprovedUntil(verification);
             clearInterval(state.signupResendTimer);
-            // A new code after the approval ran out at the passkey step: the
-            // names, username, gender and photo are already here.
-            const resumeAtPasskey = state.signupResumeAtPasskey;
-            state.signupResumeAtPasskey = false;
-            setSignupStep(resumeAtPasskey ? SIGNUP_STEP.passkey : SIGNUP_STEP.firstName);
+            // A new code after the approval ran out: back to where the person
+            // was (the passkey, or the photo after a reload); the rest is here.
+            const resumeStep = state.signupResumeStep;
+            state.signupResumeStep = null;
+            setSignupStep(resumeStep > SIGNUP_STEP.code ? resumeStep : SIGNUP_STEP.firstName);
         } catch (error) {
             $("#signupStatus").textContent = userMessage(error, "Could not verify that code.");
         } finally { setButtonLoading(button, false); }
@@ -4552,14 +4560,39 @@ async function resendSignupPhoneCode(button) {
 
 // Sign-up comes back after a reload. Android often discards a background tab
 // while the person reads the text, and Back leaves the page; both used to
-// start again at the age screen. Kept in this tab's sessionStorage only (gone
-// when the tab closes), from the phone step on; never the code or the photo.
-// Under 13 (a parent's approval) and a chosen college major start over, as before.
-const SIGNUP_DRAFT_KEY = "valid:signup-draft:v1";
+// start again at the age screen. Kept in this tab's sessionStorage (Chrome can
+// bring it back with a reopened tab) from the phone step on: the step's name,
+// the typed fields, the school's id and name, and until when the number stays
+// approved. Never the code, the photo, contacts or a passkey. Under 13 (a
+// parent's approval) and a chosen college major start over, as before. Every
+// sign-in and sign-out clears it, so the next person in this tab starts empty.
+const SIGNUP_DRAFT_KEY = "valid:signup-draft:v2";
 const SIGNUP_DRAFT_MAX_AGE_MS = 30 * 60 * 1000;
 const SIGNUP_DRAFT_FIELDS = ["signupAge", "signupGrade", "signupPhone", "signupFirstName", "signupLastName", "signupUsername", "signupGender"];
 // The server keeps a passkey challenge 5 minutes from when it was issued.
 const SIGNUP_HELD_CREDENTIAL_MS = 3 * 60 * 1000;
+// How long an approved number stays approved when the server's answer does
+// not say: the shortest production has used (120 s, until 2026-12-16).
+const SIGNUP_APPROVAL_FALLBACK_MS = 120 * 1000;
+
+function signupStepName(index) {
+    return Object.keys(SIGNUP_STEP).find((name) => SIGNUP_STEP[name] === index) || null;
+}
+
+function signupDraftVersion() {
+    return document.querySelector('meta[name="valid-app-version"]')?.content || "";
+}
+
+// Until when (this device's clock) the number stays approved: the server's
+// own lifetime (expires_at − last_check_at, one clock), never past its
+// expires_at as this clock reads it.
+function signupApprovedUntil(verification) {
+    const expires = Date.parse(verification?.expires_at || "");
+    const lifetime = expires - Date.parse(verification?.last_check_at || "");
+    const left = expires - Date.now();
+    const known = [lifetime, left].filter((ms) => Number.isFinite(ms) && ms > 0);
+    return Date.now() + (known.length ? Math.min(...known) : SIGNUP_APPROVAL_FALLBACK_MS);
+}
 
 function clearSignupDraft() {
     try { sessionStorage.removeItem(SIGNUP_DRAFT_KEY); } catch (_) { /* Nothing stored. */ }
@@ -4575,16 +4608,18 @@ function saveSignupDraft() {
         clearSignupDraft();
         return;
     }
+    const verified = state.signupPhoneVerified && state.signupVerifiedPhone === phone;
     const draft = {
+        version: signupDraftVersion(),
         savedAt: Date.now(),
         // The code step only once its text was really sent.
-        step: step === SIGNUP_STEP.code && state.signupCodeSentTo !== phone ? SIGNUP_STEP.phone : step,
+        step: signupStepName(step === SIGNUP_STEP.code && state.signupCodeSentTo !== phone ? SIGNUP_STEP.phone : step),
         fields: Object.fromEntries(SIGNUP_DRAFT_FIELDS.map((id) => [id, $(`#${id}`).value])),
-        school: state.signupSelectedSchool,
-        voteCount: state.signupVoteCount || 0,
-        verifiedPhone: state.signupPhoneVerified ? state.signupVerifiedPhone : null,
+        school: { id: state.signupSelectedSchool.id, name: String(state.signupSelectedSchool.name || "") },
+        verifiedPhone: verified ? phone : null,
+        verifiedUntil: verified ? state.signupVerifiedUntil || 0 : 0,
         resendAvailableAt: state.signupResendAvailableAt || null,
-        resumeAtPasskey: state.signupResumeAtPasskey === true,
+        resumeStep: signupStepName(state.signupResumeStep),
     };
     try { sessionStorage.setItem(SIGNUP_DRAFT_KEY, JSON.stringify(draft)); } catch (_) { /* This page keeps it in memory. */ }
 }
@@ -4593,9 +4628,15 @@ function takeSignupDraft() {
     if (demoMode) return null;
     let draft = null;
     try { draft = JSON.parse(sessionStorage.getItem(SIGNUP_DRAFT_KEY) || "null"); } catch (_) { /* Start over. */ }
-    const step = Number(draft?.step);
-    const fresh = draft && Date.now() - Number(draft.savedAt) < SIGNUP_DRAFT_MAX_AGE_MS;
-    if (!fresh || !draft.school?.id || !(step >= SIGNUP_STEP.phone && step <= SIGNUP_STEP.passkey)) {
+    const age = Date.now() - Number(draft?.savedAt);
+    const step = SIGNUP_STEP[draft?.step];
+    const usable = draft && typeof draft === "object"
+        && draft.version === signupDraftVersion()
+        && age >= 0 && age < SIGNUP_DRAFT_MAX_AGE_MS
+        && step >= SIGNUP_STEP.phone && step <= SIGNUP_STEP.passkey
+        && draft.school?.id && draft.fields && typeof draft.fields === "object"
+        && Number(draft.fields.signupAge) >= 13;
+    if (!usable) {
         clearSignupDraft();
         return null;
     }
@@ -4604,31 +4645,42 @@ function takeSignupDraft() {
 
 function resumeSignupDraft(draft) {
     for (const id of SIGNUP_DRAFT_FIELDS) {
-        if (typeof draft.fields?.[id] === "string") $(`#${id}`).value = draft.fields[id];
+        if (typeof draft.fields[id] === "string") $(`#${id}`).value = draft.fields[id];
     }
     selectSignupAge($("#signupAge").value, { scroll: false });
     selectSignupGrade($("#signupGrade").value);
     selectSignupGender($("#signupGender").value);
-    state.signupSelectedSchool = draft.school;
-    // The age's date of birth and the grade checks live there; normally loaded
-    // when the school is picked.
-    void loadSignupParity().catch(() => null);
-    state.signupVoteCount = Math.max(0, Number(draft.voteCount) || 0);
-    state.signupResumeAtPasskey = draft.resumeAtPasskey === true;
+    state.signupSelectedSchool = { id: draft.school.id, name: String(draft.school.name || "") };
+    // The age's date of birth and the school-kind check live there (normally
+    // loaded when the school is picked); the kind is looked up again.
+    void loadSignupParity().then((module) => module.checkSchoolKind()).catch(() => null);
     const phone = signupPhoneDigits($("#signupPhone").value);
-    // The server still decides: an approval that ran out sends the person back
-    // for a new code at the passkey step, as before.
-    if (draft.verifiedPhone && draft.verifiedPhone === phone) {
+    if (draft.verifiedPhone && draft.verifiedPhone === phone && Date.now() < Number(draft.verifiedUntil)) {
         state.signupPhoneVerified = true;
         state.signupVerifiedPhone = phone;
+        state.signupVerifiedUntil = Number(draft.verifiedUntil);
     }
-    let step = Number(draft.step);
-    if (step > SIGNUP_STEP.code && !state.signupPhoneVerified) step = SIGNUP_STEP.phone;
+    // The photo is never kept: a passkey step comes back at the photo step,
+    // so the person picks it again or skips it knowingly.
+    const reached = (index) => (index === SIGNUP_STEP.passkey ? SIGNUP_STEP.photo : index);
+    let step = reached(SIGNUP_STEP[draft.step]);
+    let resumeStep = SIGNUP_STEP[draft.resumeStep] > SIGNUP_STEP.code ? reached(SIGNUP_STEP[draft.resumeStep]) : null;
+    let approvalRanOut = false;
+    if (step > SIGNUP_STEP.code && !state.signupPhoneVerified) {
+        // The approval ran out while away: a new code, then back here.
+        resumeStep ??= step;
+        step = SIGNUP_STEP.phone;
+        approvalRanOut = true;
+    }
+    state.signupResumeStep = resumeStep;
     if (step === SIGNUP_STEP.code) {
         state.signupCodeSentTo = phone;
         state.signupResendAvailableAt = draft.resendAvailableAt || null;
     }
     setSignupStep(step);
+    if (approvalRanOut || (step === SIGNUP_STEP.phone && resumeStep)) {
+        $("#signupStatus").textContent = "Your phone verification expired. Request a new code to finish signup. Your other details are still here.";
+    }
     if (step === SIGNUP_STEP.code) {
         $("#signupCodeHint").textContent = `Sent to ${formatSignupPhone(phone)}`;
         startResendCountdown($("[data-signup-resend-code]"), state.signupResendAvailableAt, "signupResendTimer");
@@ -4638,7 +4690,7 @@ function resumeSignupDraft(draft) {
 function takeHeldSignupCredential(username) {
     const held = state.signupHeldCredential;
     state.signupHeldCredential = null;
-    if (!held || held.username !== username || Date.now() - held.madeAt > SIGNUP_HELD_CREDENTIAL_MS) return null;
+    if (!held || held.username !== username || !(Date.now() - held.madeAt <= SIGNUP_HELD_CREDENTIAL_MS)) return null;
     return held;
 }
 
@@ -4733,11 +4785,10 @@ async function createAccount(event) {
             try {
                 login = await complete(credential);
             } catch (error) {
-                // Its challenge ran out (5 minutes): make a new passkey once.
                 if (!held || error.code !== "passkey_challenge_invalid") throw error;
-                credential = await createSignupPasskey(api, username);
-                credentialMadeAt = Date.now();
-                login = await complete(credential);
+                // Its challenge ran out (5 minutes): the next tap makes a new passkey.
+                $("#signupStatus").textContent = PASSKEY_SETUP_NOT_COMPLETED_MESSAGE;
+                return;
             }
         }
         api.saveSession(login);
@@ -4761,7 +4812,7 @@ async function createAccount(event) {
         if (needsPhoneReverification(error)) {
             state.signupPhoneVerified = false;
             state.signupVerifiedPhone = null;
-            state.signupResumeAtPasskey = true;
+            state.signupResumeStep = SIGNUP_STEP.passkey;
             if (credential) state.signupHeldCredential = { credential, username, madeAt: credentialMadeAt };
             $("#signupPhoneCode").value = "";
             setSignupStep(SIGNUP_STEP.phone);
@@ -4814,6 +4865,11 @@ async function finishSignupOnboarding(button) {
 
 function resetSignupForm() {
     clearSignupDraft();
+    state.signupHeldCredential = null;
+    state.signupResumeStep = null;
+    state.signupVerifiedUntil = 0;
+    state.signupCodeSentTo = null;
+    state.signupResendAvailableAt = null;
     $("#signupForm").reset();
     selectSignupAge(0, { scroll: false });
     signupParity?.reset();
