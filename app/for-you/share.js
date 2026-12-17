@@ -73,6 +73,11 @@ export function profileLink(identityId, { descriptive = false } = {}) {
     return `https://${HOST}/${descriptive ? "profile" : "u"}/${compactId(identityId) || String(identityId).toLowerCase()}`;
 }
 
+/** Messages with the link written in: `sms:?&body=…`, which iPhone and Android both read. */
+export function messagesHref(url) {
+    return `sms:?&body=${encodeURIComponent(url)}`;
+}
+
 /** ForYouShare.message: the line that goes with the link. */
 export function shareLine(post) {
     const username = post?.owner?.username;
@@ -175,7 +180,7 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
             function chatMarkup(chat) {
                 const status = statusOf(chat.id);
                 const name = chatName(chat);
-                const photo = chat.chat_photo_url || chat.pair_profile_picture_url || chat.photo_url || null;
+                const photo = api.chatPhoto(chat);
                 const caption = status === "sending" ? SHARE_COPY.sending : status === "sent" ? SHARE_COPY.sent : status === "failed" ? SHARE_COPY.retry : name;
                 const state = { idle: "select", selected: "selected", sending: "sending", sent: "sent", failed: "not sent, selected to retry" }[status];
                 const group = chat.name != null || Number(chat.accepted_count || 0) >= 3;
@@ -243,14 +248,19 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                 for (const id of round) { sends.sending.add(id); sends.failed.delete(id); if (!sends.requestIds.has(id)) sends.requestIds.set(id, crypto.randomUUID()); }
                 renderChats();
                 const queue = round.slice();
+                // The round belongs to the account it started for: a sign-out (or another
+                // account signing in) stops what is still queued, and nothing more is reported.
+                const owner = api.account();
                 async function worker() {
                     while (queue.length) {
+                        if (api.account() !== owner) { queue.length = 0; return; }
                         const chatId = queue.shift();
                         let sent = false;
                         try {
-                            await api.sendToChat(chatId, internalLink, sends.requestIds.get(chatId));
+                            await api.sendToChat(chatId, internalLink, sends.requestIds.get(chatId), owner);
                             sent = true;
                         } catch (_) { sent = false; }
+                        if (api.account() !== owner) { queue.length = 0; return; }
                         sends.sending.delete(chatId);
                         if (sent) {
                             sends.selected.delete(chatId);
@@ -262,6 +272,7 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                     }
                 }
                 await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT_SENDS, round.length) }, worker));
+                if (api.account() !== owner) return done(null);
                 const failed = round.filter((id) => sends.failed.has(id));
                 if (!failed.length) {
                     closing = true;
@@ -297,7 +308,7 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                 try {
                     if (name === "messages" && isPhone()) {
                         // Messages with the link written in (ForYouLinkSharing.compose).
-                        location.href = `sms:&body=${encodeURIComponent(url)}`;
+                        location.href = messagesHref(url);
                         report("messages", { share_token: token });
                     } else if (typeof navigator.share === "function") {
                         // The system sheet: the person picks the app there, as on the iPhone.

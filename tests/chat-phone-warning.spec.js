@@ -98,18 +98,143 @@ test("Escape is Edit, and texts without numbers are never asked", async ({ page 
     await expect(page.locator(".chat-composer textarea")).toHaveValue(NUMBER_TEXT);
 });
 
-test("a held number says Can't send, is never retried and can be deleted", async ({ page }) => {
+test("a held number says only Can't send, is never retried, and long-press Remove takes it away", async ({ page }) => {
     await room(page);
     await warnLikeServer(page, { hold: true });
     await type(page, NUMBER_TEXT);
     const bubble = page.locator(".chat-message.mine").filter({ hasText: NUMBER_TEXT });
-    await expect(bubble.locator(".chat-send-failure")).toContainText("Can't send · Held for review: it has a phone number");
-    await expect(bubble.getByRole("button", { name: /retry/i })).toHaveCount(0);
+    await expect(bubble.locator(".chat-send-failure")).toHaveText("Can't send · Held for review: it has a phone number");
+    // As on iOS: no retry, no visible Delete and no "Not sent" in the bubble.
+    await expect(bubble.getByRole("button", { name: /retry|Delete/i })).toHaveCount(0);
+    await expect(bubble.locator(".chat-bubble time")).toHaveCount(0);
     await expect(page.getByRole("dialog", { name: TITLE })).toHaveCount(0);
     const outbox = await page.evaluate(async () => (await import("/app/chat/outbox.js")).listChatTextOutbox("demo-user"));
     expect(outbox).toEqual([]);
-    await bubble.getByRole("button", { name: "Delete unsent message" }).click();
+    await bubble.getByRole("button", { name: "Message actions" }).click();
+    const menu = bubble.getByRole("dialog", { name: "Message actions" });
+    await expect(menu.getByRole("button", { name: "Delete for me" })).toHaveCount(0);
+    await menu.getByRole("button", { name: "Remove" }).click();
     await expect(bubble).toHaveCount(0);
+});
+
+test("a failed text says Not sent · Tap to retry with no Delete beside it", async ({ page }) => {
+    await room(page);
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+        DemoAPI.prototype.sendChatMessage = async function () { throw new APIError("Bad", 400, { code: "nope", message: "Bad" }); };
+    });
+    await type(page, "hello there");
+    const bubble = page.locator(".chat-message.mine").filter({ hasText: "hello there" });
+    await expect(bubble.getByRole("button", { name: "Not sent. Tap to retry" })).toBeVisible();
+    await expect(bubble.getByRole("button", { name: /Delete/ })).toHaveCount(0);
+    await expect(bubble.locator(".chat-bubble time")).toHaveCount(0);
+});
+
+async function seedOutbox(page, records) {
+    await page.evaluate(async (records) => {
+        const outbox = await import("/app/chat/outbox.js");
+        for (const record of records) await outbox.putChatTextOutbox({ userId: "demo-user", ...record });
+    }, records);
+}
+
+test("a background retry that is asked about keeps the text for the room, which asks on retry", async ({ page }) => {
+    await room(page);
+    await warnLikeServer(page);
+    await seedOutbox(page, [{ chatId: "chat-friends", clientRequestId: "bg-number", body: NUMBER_TEXT, phoneNumberConfirmed: false }]);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect.poll(() => page.evaluate(() => window.sendCalls.length)).toBe(1);
+    // No sheet over the wrong room, and the record stays, out of automatic retries.
+    await expect(page.getByRole("dialog", { name: TITLE })).toHaveCount(0);
+    const records = await page.evaluate(async () => (await import("/app/chat/outbox.js")).listChatTextOutbox("demo-user"));
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ client_request_id: "bg-number", phone_number_confirmed: false });
+    expect(records[0].attempts).toBeGreaterThanOrEqual(8);
+    await page.locator('[data-chat-screen="room"]').getByRole("button", { name: "Back to chats" }).click();
+    await page.getByRole("button", { name: /Weekend Crew/ }).first().click();
+    const bubble = page.locator(".chat-message.mine").filter({ hasText: NUMBER_TEXT });
+    await bubble.getByRole("button", { name: "Not sent. Tap to retry" }).click();
+    await expect(page.getByRole("dialog", { name: TITLE })).toBeVisible();
+    await expect(page.locator(".chat-composer textarea")).toHaveValue(NUMBER_TEXT);
+});
+
+test("a held answer to a background retry keeps the text too", async ({ page }) => {
+    await room(page);
+    await warnLikeServer(page, { hold: true });
+    await seedOutbox(page, [{ chatId: "chat-friends", clientRequestId: "bg-held", body: NUMBER_TEXT, phoneNumberConfirmed: false }]);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect.poll(() => page.evaluate(() => window.sendCalls.length)).toBe(1);
+    const records = await page.evaluate(async () => (await import("/app/chat/outbox.js")).listChatTextOutbox("demo-user"));
+    expect(records.map(record => record.client_request_id)).toEqual(["bg-held"]);
+    await page.locator('[data-chat-screen="room"]').getByRole("button", { name: "Back to chats" }).click();
+    await page.getByRole("button", { name: /Weekend Crew/ }).first().click();
+    const bubble = page.locator(".chat-message.mine").filter({ hasText: NUMBER_TEXT });
+    await bubble.getByRole("button", { name: "Not sent. Tap to retry" }).click();
+    await expect(bubble.locator(".chat-send-failure")).toHaveText("Can't send · Held for review: it has a phone number");
+});
+
+test("an automatic retry asked about in the open room never holds up other rooms' texts", async ({ page }) => {
+    await room(page);
+    await warnLikeServer(page);
+    await seedOutbox(page, [
+        { chatId: "chat-noah", clientRequestId: "open-number", body: NUMBER_TEXT, phoneNumberConfirmed: false },
+    ]);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(page.getByRole("dialog", { name: TITLE })).toBeVisible();
+    // While the sheet is open, another room's text still goes.
+    await seedOutbox(page, [{ chatId: "chat-friends", clientRequestId: "other-room", body: "see you soon", phoneNumberConfirmed: false }]);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect.poll(() => page.evaluate(() => window.sendCalls.map(call => call.client_request_id))).toContain("other-room");
+});
+
+test("two warnings in a row show one sheet; Escape and leaving the room send nothing", async ({ page }) => {
+    await room(page);
+    await warnLikeServer(page);
+    await type(page, NUMBER_TEXT);
+    await expect(page.getByRole("dialog", { name: TITLE })).toBeVisible();
+    await seedOutbox(page, [{ chatId: "chat-noah", clientRequestId: "second", body: "or 408 555 0199", phoneNumberConfirmed: false }]);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect.poll(() => page.evaluate(() => window.sendCalls.length)).toBe(2);
+    await expect(page.locator("dialog.chat-phone-warning")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog.chat-phone-warning")).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.sendCalls.length)).toBe(2);
+    // Leaving the room takes an open sheet away, unanswered.
+    await page.getByRole("button", { name: "Send message", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: TITLE })).toBeVisible();
+    await page.evaluate(() => history.back());
+    await expect(page.locator("dialog.chat-phone-warning")).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.sendCalls.map(call => call.confirm_phone_number))).not.toContain(true);
+});
+
+test("a session that ends under the sheet closes it and sends nothing", async ({ page }) => {
+    await room(page);
+    await warnLikeServer(page);
+    await type(page, NUMBER_TEXT);
+    await expect(page.getByRole("dialog", { name: TITLE })).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:session-expired")));
+    await expect(page.locator("dialog.chat-phone-warning")).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.sendCalls.map(call => call.confirm_phone_number))).toEqual([false]);
+});
+
+test("a reply comes back with the text when the warning asks", async ({ page }) => {
+    await room(page);
+    await warnLikeServer(page);
+    const theirs = page.locator(".chat-message.theirs").filter({ has: page.locator(".chat-bubble p") }).last();
+    await theirs.getByRole("button", { name: "Message actions" }).click();
+    await theirs.getByRole("dialog", { name: "Message actions" }).getByRole("button", { name: "Reply" }).click();
+    await expect(page.locator(".chat-reply-draft")).toBeVisible();
+    await type(page, NUMBER_TEXT);
+    await expect(page.getByRole("dialog", { name: TITLE })).toBeVisible();
+    await expect(page.locator(".chat-reply-draft")).toBeVisible();
+    const replyId = await page.evaluate(() => window.sendCalls[0].reply_to_message_id);
+    expect(replyId).toBeTruthy();
+    await page.getByRole("dialog", { name: TITLE }).getByRole("button", { name: "Send anyway" }).click();
+    await expect(page.locator(".chat-reply-draft")).toBeHidden();
+    expect(await page.evaluate(() => window.sendCalls.at(-1))).toMatchObject({ confirm_phone_number: true, reply_to_message_id: replyId });
 });
 
 test("the outbox keeps the question across retries; older records never carry it", async ({ page }) => {

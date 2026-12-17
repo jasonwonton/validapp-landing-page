@@ -550,3 +550,22 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-sound-save[aria-pressed="true"] { background: var(--aqua); }
 .fy-grid-more { justify-self: center; margin-top: 12px; }
 dialog.fy-blocks-screen { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: var(--aqua); color: var(--ink); overflow-y: auto; }
+
+/* The header row (FeedModeHeader): a 44 px slot each side of the centred
+   switch. For You's buttons mount into the For You layer's slots; on the
+   Feed page the same slots are empty, so the switch stays put. */
+.fy-header-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; width: 100%; max-width: 560px; min-height: 44px; }
+.fy-switch-host .fy-header-row { padding-inline: 12px; }
+.fy-header-start, .fy-header-end { display: flex; align-items: center; min-width: 0; min-height: 44px; transition: opacity .22s ease; }
+.fy-header-start { justify-content: flex-start; }
+.fy-header-end { justify-content: flex-end; }
+.fy-header-start > *, .fy-header-end > * { flex: none; min-width: 44px; min-height: 44px; pointer-events: auto; }
+.fy-switch-host :is(.fy-header-start, .fy-header-end) { visibility: hidden; opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .fy-header-start, .fy-header-end { transition: none; } }
+/* 320–359 px wide: room for + on the left and two buttons on the right with
+   the switch still centred (each side needs 88 px). */
+@media (max-width: 359px) {
+    .fy-mode-switch { gap: 14px; }
+    .fy-header { padding-inline: 8px; }
+    .fy-switch-host .fy-header-row { padding-inline: 8px; }
+}

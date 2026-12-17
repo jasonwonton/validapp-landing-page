@@ -17,7 +17,7 @@ import { createPostPlayer } from "./controller.js";
 import { reportSheet, reportThanksSheet } from "./sheets.js";
 import { listenForSupportPrompts } from "./support.js";
 import { createForYouSettings } from "./settings.js";
-import { ICONS, modeSwitchMarkup, stateMarkup } from "./view.js";
+import { ICONS, headerRowMarkup, stateMarkup } from "./view.js";
 
 const MODE_KEY = "valid:forYou.mode";
 const NEAR_END = 4;
@@ -101,7 +101,7 @@ export async function createForYou(context) {
     layer.className = "fy-layer";
     layer.hidden = true;
     layer.setAttribute("aria-label", COPY.forYou);
-    layer.innerHTML = `<header class="fy-header">${modeSwitchMarkup("for-you")}</header>
+    layer.innerHTML = `<header class="fy-header">${headerRowMarkup("for-you")}</header>
         <div class="fy-pager" data-fy-pager role="feed" aria-label="${COPY.forYou}" aria-busy="false" tabindex="-1"></div>
         <div class="fy-state-host" data-fy-state></div>`;
     document.body.append(layer);
@@ -144,7 +144,7 @@ export async function createForYou(context) {
         const on = enabled();
         if (on && switchElement.parentElement !== switchHost) switchHost.prepend(switchElement);
         if (!on) switchElement.remove();
-        switchElement.innerHTML = on ? modeSwitchMarkup("feed") : "";
+        switchElement.innerHTML = on ? headerRowMarkup("feed", { slots: false }) : "";
         document.body.classList.toggle("fy-enabled", on);
     }
 
@@ -254,7 +254,10 @@ export async function createForYou(context) {
     }
     const flushOutbox = () => {
         const box = outbox;
-        box?.flushOnHide((body) => (sameAccount(box.owner) ? api.postEvents(body, { keepalive: true }) : Promise.resolve({ ok: false })));
+        if (!box) return;
+        // Its account has left (a log out on its way): drop it, never store it again.
+        if (!sameAccount(box.owner)) return void box.clear();
+        box.flushOnHide((body) => api.postEvents(body, { keepalive: true }));
     };
 
     // ---- loading -----------------------------------------------------------------

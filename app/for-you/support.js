@@ -3,7 +3,9 @@
 // author, when a response says what they just sent mentions wanting to die or
 // hurt themselves (`support: {kind: "self_harm"}` on a new comment or post,
 // and in Discover's search results). Nothing they wrote is hidden for it.
-// Its words are the iPhone's, word for word.
+// Its words are the iPhone's, word for word. The links use the `sms:<n>?&body=`
+// form, which both iPhone and Android read (the iPhone's own `&body=` form
+// loses the body or the number on Android).
 //
 // Any For You code that gets such a response calls `supportPrompt(response)`
 // (or dispatches `valid:support-prompt` with `{ kind }`); one card at a time.
@@ -18,7 +20,7 @@ export const SUPPORT_COPY = Object.freeze({
     resources: [
         { title: "Call 988", detail: "988 Suicide & Crisis Lifeline", href: "tel:988", icon: "phone" },
         { title: "Text 988", detail: "988 Suicide & Crisis Lifeline", href: "sms:988", icon: "message" },
-        { title: "Text HOME to 741741", detail: "Crisis Text Line", href: "sms:741741&body=HOME", icon: "bubbles" },
+        { title: "Text HOME to 741741", detail: "Crisis Text Line", href: "sms:741741?&body=HOME", icon: "bubbles" },
     ],
 });
 
