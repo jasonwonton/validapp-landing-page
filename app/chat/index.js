@@ -1287,11 +1287,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     // Invitations live in Requests (ChatListView.visibleChats: accepted only).
     const listedChats = () => store.state.chats.filter((chat) => chat.membership_status !== "invited");
 
-    function drawChatRows() {
-        const list = $(".chat-list");
-        const chats = listedChats();
     // The list leaves out chats this account hid on this device (Hide chat).
-    const visibleListChats = () => store.state.chats.filter((chat) => !hiddenChats.isHidden(userId(), chat.id));
+    const visibleListChats = () => listedChats().filter((chat) => !hiddenChats.isHidden(userId(), chat.id));
 
     function drawChatRows() {
         const list = $(".chat-list");
@@ -1340,7 +1337,6 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const list = $(".chat-list");
         $(".chat-list-status").textContent = "";
         renderRequestsRow();
-        if (!listedChats().length) {
         if (!visibleListChats().length) {
             resetChatRows();
             // Hidden while the Say hi card has someone to wave at (ChatListView).
