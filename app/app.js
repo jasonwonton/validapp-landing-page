@@ -5621,6 +5621,7 @@ function prepareFeedView() {
             feedView = route.createFeedView({
                 $, $$, state, api,
                 searchModel: () => inboxSearchModule?.model || null,
+                observeSearchPager,
                 personalInboxFilters: PERSONAL_INBOX_FILTERS,
                 reactionByType: REACTION_BY_TYPE,
                 avatarMarkup, displayName, escapeHTML, formatGrade, relativeTime: shortRelativeTime,
@@ -6820,7 +6821,7 @@ let inboxSearchPromise = null;
 let inboxSearchModule = null;
 function inboxSearch() {
     inboxSearchPromise ||= import("./search/index.js").then(({ createInboxSearch }) => (inboxSearchModule = createInboxSearch({
-        api, state, render: () => renderFeed(), route: routeToAppURL, alert: alertSheet,
+        api, state, render: () => renderFeed(), route: routeToAppURL, alert: alertSheet, openAsk: openSearchAsk,
     }))).catch((error) => {
         inboxSearchPromise = null;
         throw error;
@@ -6828,12 +6829,38 @@ function inboxSearch() {
     return inboxSearchPromise;
 }
 
-function maybeLoadMoreFeed() {
-    // A submitted search's next pages, when its end is in reach.
-    const more = $("#feedList .inbox-search-more");
-    if (more && state.activePanel === "feed" && more.getBoundingClientRect().top <= window.innerHeight + 600) {
-        void inboxSearch().then((search) => more.dataset.searchMore.split(",").forEach((category) => search.loadMore(category))).catch(() => null);
+// A submitted search's next pages: its own pager row, one request per category each time it comes into view.
+let searchPagerObserver = null;
+let observedSearchPager = null;
+function observeSearchPager(element) {
+    if (element === observedSearchPager) return;
+    searchPagerObserver?.disconnect();
+    observedSearchPager = element || null;
+    if (!element || !("IntersectionObserver" in window)) return;
+    searchPagerObserver = new IntersectionObserver((entries) => {
+        if (!entries.some((entry) => entry.isIntersecting) || state.activePanel !== "feed") return;
+        const categories = String(element.dataset.searchMore || "").split(",").filter(Boolean);
+        void inboxSearch().then((search) => categories.forEach((category) => search.loadMore(category))).catch(() => null);
+    }, { rootMargin: "0px 0px 600px 0px" });
+    searchPagerObserver.observe(element);
+}
+
+// An Ask Me search result: from the loaded inbox, else read by id (opening it); false when it's gone.
+async function openSearchAsk(questionId) {
+    const userId = api.user?.id;
+    if (!userId) return false;
+    if (!state.anonymousInbox) await loadAnonymousInbox();
+    const loaded = () => state.anonymousInbox?.questions?.some((question) => String(question.id) === String(questionId));
+    if (!loaded()) {
+        const question = await api.openAnonymousQuestion(userId, questionId).catch(() => null);
+        if (!question?.id || api.user?.id !== userId || !state.anonymousInbox) return false;
+        state.anonymousInbox.questions = [question, ...(state.anonymousInbox.questions || [])];
     }
+    await routeToAppURL(`/app/?${new URLSearchParams({ tab: "feed", notification: "inbox", anonymous_question_id: questionId })}`);
+    return true;
+}
+
+function maybeLoadMoreFeed() {
     const sentinel = $("#loadMoreFeed");
     if (!sentinel || sentinel.classList.contains("hidden") || sentinel.classList.contains("loading")) return;
     if (state.activePanel !== "feed" || isFeedVoteLocked() || state.feedPageFailed || $("#feedStatus").textContent) return;

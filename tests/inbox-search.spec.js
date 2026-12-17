@@ -122,3 +122,106 @@ test("a TBH result opens the TBH (FeedCoordinator.openSearchResult)", async ({ p
     await page.locator('[data-search-result="content"]', { hasText: "TBH from Noah" }).click();
     await expect(page.locator("#tbhDetailDialog")).toBeVisible();
 });
+
+// A search answer with one message per page: a cursor until `pages` pages.
+async function pagedSearch(page, { failPage = false, pages = 2 } = {}) {
+    await page.evaluate(async ({ failPage, pages }) => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        window.__pageRequests = [];
+        window.__searches = [];
+        const section = (items, cursor = null) => ({ items, next_cursor: cursor });
+        const empty = () => ({ query: "demo", polls: section([]), chats: section([]), messages: section([]), asks: section([]), tbhs: section([]) });
+        const message = (n) => ({ id: `0000000${n}-8a0e-4b8e-9d3b-2f6a1c0d9e11`, result_type: "message", title: `Page ${n} result`, subtitle: null, snippet: "demo", occurred_at: new Date(Date.now() - n * 86_400_000).toISOString(), chat_id: "chat-maya", room_sequence: n, source_context: "chat" });
+        DemoAPI.prototype.searchContent = async function (_userId, body) {
+            window.__searches.push(body);
+            const response = empty();
+            if (!body.cursor) {
+                response.messages = section([message(1)], "c1");
+                return response;
+            }
+            window.__pageRequests.push(body.cursor);
+            if (window.__holdPage) await new Promise((resolve) => { window.__releasePage = resolve; });
+            if (failPage) throw new TypeError("Failed to fetch");
+            const n = Number(body.cursor.slice(1)) + 1;
+            response.messages = section([message(n)], n < pages ? `c${n}` : null);
+            return response;
+        };
+    }, { failPage, pages });
+}
+
+test("a search's next page loads by itself on a short Feed (its own pager)", async ({ page }) => {
+    await signIn(page);
+    await pagedSearch(page, { pages: 3 });
+    await page.getByRole("button", { name: "School", exact: true }).click();
+    await page.getByRole("button", { name: "Inbox", exact: true }).click();
+    const field = page.locator("#feedSearch");
+    await field.fill("demo");
+    await field.press("Enter");
+    await expect(page.locator("#feedList")).toContainText("Page 1 result");
+    await expect(page.locator("#feedList")).toContainText("Page 3 result");
+    expect(await page.evaluate(() => window.__pageRequests)).toEqual(["c1", "c2"]);
+});
+
+test("a failed page is asked for once, until the next Enter", async ({ page }) => {
+    await signIn(page);
+    await pagedSearch(page, { failPage: true });
+    const field = page.locator("#feedSearch");
+    await field.fill("demo");
+    await field.press("Enter");
+    await expect(page.locator(".inbox-search-footer")).toHaveText("Couldn't load more messages. Try again. Press Enter to retry.");
+    await page.mouse.wheel(0, 2000);
+    await page.waitForTimeout(500);
+    await page.mouse.wheel(0, -2000);
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.__pageRequests)).toEqual(["c1"]);
+    await field.press("Enter");
+    await expect.poll(() => page.evaluate(() => window.__pageRequests.length)).toBe(2);
+});
+
+test("an Ask Me result not in the loaded inbox is read by id and opens; a gone one says so", async ({ page }) => {
+    await signIn(page);
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const at = new Date(Date.now() - 90 * 86_400_000).toISOString();
+        DemoAPI.prototype.searchContent = async () => ({ query: "proud", polls: { items: [], next_cursor: null }, chats: { items: [], next_cursor: null }, messages: { items: [], next_cursor: null }, tbhs: { items: [], next_cursor: null },
+            asks: { items: [
+                { id: "ask-old-1", result_type: "ask_received", title: "Old question", subtitle: null, snippet: "proud of", occurred_at: at, chat_id: null, room_sequence: null, source_context: "ask" },
+                { id: "ask-gone-1", result_type: "ask_received", title: "Gone question", subtitle: null, snippet: "proud of", occurred_at: at, chat_id: null, room_sequence: null, source_context: "ask" },
+            ], next_cursor: null } });
+        DemoAPI.prototype.openAnonymousQuestion = async (_userId, questionId) => {
+            if (questionId !== "ask-old-1") throw Object.assign(new Error("Not found"), { name: "APIError", status: 404 });
+            return { id: "ask-old-1", body: "What are you proud of from last year?", sender_type: "guest", provenance_label: "From someone anonymous", status: "received", created_at: at, opened_at: new Date().toISOString(), answered_at: null, answer_text: null, aura_points_earned: 0 };
+        };
+    });
+    const field = page.locator("#feedSearch");
+    await field.fill("proud");
+    await field.press("Enter");
+    await page.locator('[data-search-result="content"]', { hasText: "Gone question" }).click();
+    const alert = page.locator(".ui-sheet-alert");
+    await expect(alert).toContainText("This search result is no longer available.");
+    await alert.getByRole("button", { name: "OK" }).click();
+    await page.locator('[data-search-result="content"]', { hasText: "Old question" }).click();
+    await expect(page.locator("#anonymousQuestionDialog")).toBeVisible();
+    await expect(page.locator("#anonymousQuestionDialog")).toContainText("What are you proud of from last year?");
+});
+
+test("a page that answers after the account changed never joins the next account's results", async ({ page }) => {
+    await signIn(page);
+    await pagedSearch(page, { pages: 3 });
+    await page.evaluate(() => { window.__holdPage = true; });
+    const field = page.locator("#feedSearch");
+    await field.fill("demo");
+    await field.press("Enter");
+    await expect.poll(() => page.evaluate(() => typeof window.__releasePage)).toBe("function");
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const save = DemoAPI.prototype.saveSession;
+        DemoAPI.prototype.saveSession = function (response) { save.call(this, { ...response, user: { ...response.user, id: "demo-user-b" } }); };
+    });
+    await page.evaluate(() => dispatchEvent(new Event("valid:session-expired")));
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.getByRole("button", { name: "Feed", exact: true })).toBeVisible();
+    await page.evaluate(() => { window.__holdPage = false; window.__releasePage(); });
+    await page.waitForTimeout(500);
+    await expect(page.locator("#feedList")).not.toContainText("Page 2 result");
+});

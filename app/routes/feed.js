@@ -220,6 +220,7 @@ export function createFeedView(context) {
         const rows = [...anonymousRows, ...personalTbhRows, ...schoolTbhRows, ...voteRows, ...searchRows];
         const sortedRows = rows.sort((left, right) => state.feedType === "school" && state.schoolFeedSort === "hottest" ? schoolHotScore(right) - schoolHotScore(left) : (Date.parse(right.timestamp) || 0) - (Date.parse(left.timestamp) || 0));
         reconcileKeyedElements(list, appliesPersonalFilter ? personalInboxSections(sortedRows) : search ? [...sortedRows, ...searchFooterRows(searchModel, search)] : sortedRows);
+        context.observeSearchPager?.(list.querySelector(".inbox-search-more"));
         renderTabBadges();
     }
 
@@ -258,7 +259,7 @@ export function createFeedView(context) {
     // UnifiedSearchResultsView.searchFooter and its pager.
     function searchFooterRows({ footerText, categoriesWithMore }, search) {
         const rows = [{ key: "search-footer", html: `<p class="inbox-search-footer" role="status">${escapeHTML(footerText({ query: search.query, types: search.types, loading: search.loading, error: search.error, submitted: search.submitted }))}</p>` }];
-        const more = categoriesWithMore(search.response, search.types);
+        const more = categoriesWithMore(search.response, search.types, search.failedMore || []);
         if (search.submitted && more.length) rows.push({ key: "search-more", html: `<div class="inbox-search-more" data-search-more="${escapeHTML(more.join(","))}">${search.loadingMore.length ? `<span class="feed-load-more-spinner" aria-hidden="true"></span>Loading more…` : ""}</div>` });
         return rows;
     }

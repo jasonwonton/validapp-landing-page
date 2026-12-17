@@ -72,9 +72,9 @@ export function requestBody({ query, scope, types, cursorType = null, cursor = n
     return body;
 }
 
-/** The categories a response still has pages of. */
-export function categoriesWithMore(response, types) {
-    return types.filter((type) => Boolean(response?.[type]?.next_cursor));
+/** The categories a response still has pages of (not one whose last page failed: it waits for Enter). */
+export function categoriesWithMore(response, types, failed = []) {
+    return types.filter((type) => Boolean(response?.[type]?.next_cursor) && !failed.includes(type));
 }
 
 /** UnifiedContentSearchResponse.appending(_:for:). */

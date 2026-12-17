@@ -14,7 +14,7 @@ import { ENTER_AT_LEAST_TWO, SEARCH_FAILED, appendPage, moreFailed, requestBody,
  * @param {(href: string) => Promise<void>} options.route the app's in-app router
  * @param {(options: { title: string, message: string }) => Promise<void>} options.alert
  */
-export function createInboxSearch({ api, state, render, route, alert }) {
+export function createInboxSearch({ api, state, render, route, alert, openAsk }) {
     let generation = 0;
     const timezone = () => {
         try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch (_) { return "UTC"; }
@@ -31,7 +31,7 @@ export function createInboxSearch({ api, state, render, route, alert }) {
         const { query, scope, types } = current();
         if (!userId || !query) return;
         if (query.length < 2) {
-            state.inboxSearch = { query, scope, types, userId, response: null, loading: false, error: ENTER_AT_LEAST_TWO, submitted: false, loadingMore: [] };
+            state.inboxSearch = { query, scope, types, userId, response: null, loading: false, error: ENTER_AT_LEAST_TWO, submitted: false, loadingMore: [], failedMore: [] };
             render();
             return;
         }
@@ -39,7 +39,7 @@ export function createInboxSearch({ api, state, render, route, alert }) {
         const duplicate = previous && previous.userId === userId && previous.query === query && previous.scope === scope && previous.types.join() === types.join();
         if (duplicate && (previous.loading || (previous.response && !previous.error))) return;
         const started = ++generation;
-        state.inboxSearch = { query, scope, types, userId, response: null, loading: true, error: null, submitted: true, loadingMore: [] };
+        state.inboxSearch = { query, scope, types, userId, response: null, loading: true, error: null, submitted: true, loadingMore: [], failedMore: [] };
         render();
         try {
             const response = await api.searchContent(userId, requestBody({ query, scope, types, timezone: timezone() }));
@@ -56,19 +56,20 @@ export function createInboxSearch({ api, state, render, route, alert }) {
     async function loadMore(category) {
         const search = state.inboxSearch;
         const cursor = search?.response?.[category]?.next_cursor;
-        if (!search?.submitted || !cursor || search.loadingMore.includes(category) || search.userId !== api.user?.id) return;
+        // A category whose last page failed waits for the next Enter (FeedSearchState.loadMore).
+        if (!search?.submitted || !cursor || search.loadingMore.includes(category) || search.failedMore?.includes(category) || search.userId !== api.user?.id) return;
         state.inboxSearch = { ...search, loadingMore: [...search.loadingMore, category] };
         render();
         const started = generation;
         try {
             const page = await api.searchContent(search.userId, requestBody({ query: search.query, scope: search.scope, types: [category], cursorType: category, cursor, timezone: timezone() }));
-            if (started !== generation || state.inboxSearch?.query !== search.query) return;
+            if (started !== generation || state.inboxSearch?.query !== search.query || state.inboxSearch?.userId !== search.userId) return;
             const latest = state.inboxSearch;
             state.inboxSearch = { ...latest, response: appendPage(latest.response, page, category), loadingMore: latest.loadingMore.filter((item) => item !== category) };
         } catch (_) {
-            if (started !== generation || !state.inboxSearch) return;
+            if (started !== generation || state.inboxSearch?.query !== search.query || state.inboxSearch?.userId !== search.userId) return;
             const latest = state.inboxSearch;
-            state.inboxSearch = { ...latest, error: moreFailed(category), loadingMore: latest.loadingMore.filter((item) => item !== category) };
+            state.inboxSearch = { ...latest, error: moreFailed(category), loadingMore: latest.loadingMore.filter((item) => item !== category), failedMore: [...(latest.failedMore || []), category] };
         }
         render();
     }
@@ -89,6 +90,11 @@ export function createInboxSearch({ api, state, render, route, alert }) {
         }
         const item = ["chats", "messages", "asks", "tbhs"].flatMap((type) => search.response[type]?.items || [])
             .find((candidate) => `${candidate.result_type}:${candidate.id}` === key);
+        // An Ask Me is read by id when the loaded inbox doesn't hold it (openSearchResult's openAnonymousQuestion).
+        if (item?.result_type === "ask_received" && openAsk) {
+            if (!await openAsk(item.id)) void alert({ title: "Error", message: "This search result is no longer available." });
+            return;
+        }
         const href = resultRoute(item);
         if (href) await route(href);
         else void alert({ title: "Error", message: "This search result is no longer available." });
