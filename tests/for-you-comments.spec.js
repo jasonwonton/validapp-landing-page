@@ -501,12 +501,19 @@ test("@ suggestions: after a pause, five at most; a tap puts @handle and a space
     const field = sheet.locator("[data-c-draft]");
     await expect(field).toHaveAttribute("placeholder", /^Comment as @[a-z0-9._]+…$/);
     await field.pressSequentially("so good @ma");
-    const suggestion = sheet.getByRole("option", { name: "Mention @maya.makes" });
+    const suggestion = sheet.getByRole("button", { name: "Mention @maya.makes" });
     await expect(suggestion).toBeVisible();
     await expect(suggestion).toContainText("Sketchbook, skate and too much matcha.");
     const searches = (await commentRequests(page)).filter((request) => request.path.includes("/for-you-profiles/search"));
     expect(searches.at(-1).path).toContain("q=ma");
     expect(searches.at(-1).path).toContain("limit=5");
+    // Escape puts the suggestions away first; the sheet stays.
+    await field.press("Escape");
+    await expect(sheet.locator("[data-c-mentions]")).toBeHidden();
+    await expect(sheet).toBeVisible();
+    await field.press("Backspace");
+    await field.pressSequentially("a");
+    await expect(suggestion).toBeVisible();
     await suggestion.click();
     await expect(field).toHaveValue("so good @maya.makes ");
     await expect(sheet.locator("[data-c-mentions]")).toBeHidden();

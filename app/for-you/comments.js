@@ -150,7 +150,7 @@ export async function openForYouComments({
             <div class="fy-c-status" data-c-status></div>
             <div class="fy-c-toast-host" data-c-toast aria-live="polite"></div>
             <div class="fy-c-gif-picker" data-c-gif-picker hidden></div>
-            <div class="fy-c-mentions" data-c-mentions role="listbox" aria-label="Mention suggestions" hidden></div>
+            <div class="fy-c-mentions" data-c-mentions hidden></div>
             <div class="fy-c-nudge-host" data-c-nudge></div>
         </div>
         <div class="fy-c-composer" data-c-composer>
@@ -1186,7 +1186,7 @@ export async function openForYouComments({
         const fits = Math.max(1, Math.min(3, Math.floor(($(".fy-c-body").clientHeight - 12) / MENTION_ROW)));
         const rows = mention.rows.slice(0, fits);
         host.hidden = !rows.length;
-        host.innerHTML = rows.map((profile) => `<button class="fy-c-suggestion" type="button" role="option" data-c-suggest="${esc(profile.username)}" aria-label="Mention @${esc(profile.username)}">
+        host.innerHTML = rows.map((profile) => `<button class="fy-c-suggestion" type="button" data-c-suggest="${esc(profile.username)}" aria-label="Mention @${esc(profile.username)}">
             <span class="fy-c-at" aria-hidden="true">@</span><span class="fy-c-suggestion-name">${esc(profile.username)}</span>${profile.bio ? `<span class="fy-c-suggestion-bio">${esc(profile.bio)}</span>` : ""}
         </button>`).join("");
     }
@@ -1270,7 +1270,8 @@ export async function openForYouComments({
         if (dialog.open) dialog.close();
     }
     dialog.addEventListener("cancel", (event) => {
-        // Escape: first the nudge (Edit keeps the words), then the sheet.
+        // Escape: first the @ suggestions, then the nudge (Edit keeps the words), then the sheet.
+        if (mention.rows.length || mention.timer) { event.preventDefault(); clearMentions(); return; }
         if (model.nudge) { event.preventDefault(); model.editAfterNudge(); draftField.focus(); }
     });
     // A person blocked anywhere in the app: their comments leave at once.
