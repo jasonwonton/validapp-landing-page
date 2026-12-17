@@ -1176,6 +1176,7 @@ async function showSignedIn() {
         void refreshBanner({ force: true });
         refreshWebPushStatus({ sync: true });
         if (!isFeedVoteLocked()) await loadFeed(true);
+        if (chatsEnabled || storiesOn()) warmChatsRoute();
         await handleNotificationRoute();
         await handleGodModeManagementRoute();
         if (api.user?.deletion_requested_at) showPendingDeletion();
@@ -9325,6 +9326,15 @@ async function refreshMementoDay({ force = false } = {}) {
     const midnight = new Date();
     midnight.setHours(24, 0, 5, 0);
     mementoDayMidnightTimer = setTimeout(() => void refreshMementoDay({ force: true }), midnight - Date.now());
+}
+
+// After the first feed paint, while the page is idle: fetch the Chats route,
+// which the camera also runs on, unless the browser asks to save data.
+function warmChatsRoute() {
+    if (navigator.connection?.saveData) return;
+    const warm = () => { void preloadCameraRoute().catch(() => null); };
+    if (typeof requestIdleCallback === "function") requestIdleCallback(warm, { timeout: 5_000 });
+    else setTimeout(warm, 1_000);
 }
 
 function preloadCameraRoute() {
