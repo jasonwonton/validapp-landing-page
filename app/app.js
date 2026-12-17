@@ -8857,10 +8857,16 @@ function renderBioCount() {
     const bio = $("#profileBio");
     if (bio.value.length > 160) bio.value = bio.value.slice(0, 160);
     $("#profileBioCount").textContent = `${bio.value.length}/160`;
+    // BioEditSheet.hasChanged: Save Bio waits for a change.
+    $("#saveBioButton").disabled = bio.value.trim() === (state.profile?.bio || "");
 }
 
 function openBioDialog() {
-    $("#profileBio").value = state.profile?.bio || "";
+    // BioEditSheet: a hidden bio is still yours to see and fix (bio_review).
+    const review = state.profile?.bio_review;
+    $("#profileBio").value = state.profile?.bio || review?.hidden_bio || "";
+    $("#bioReviewNotice").textContent = review?.message || "";
+    $("#bioReviewNotice").hidden = !review?.message;
     renderBioCount();
     $("#bioEditStatus").textContent = "";
     $("#bioDialog").showModal();
@@ -8876,9 +8882,8 @@ async function saveBio(event) {
         renderProfileHeader();
         renderProfilePanel();
         $("#bioDialog").close();
-        showToast("Bio updated");
     } catch (error) {
-        $("#bioEditStatus").textContent = userMessage(error, "Could not update your bio.");
+        $("#bioEditStatus").textContent = userMessage(error, "Failed to update bio. Please try again.");
     } finally { setButtonLoading(button, false); }
 }
 
