@@ -460,3 +460,15 @@ export function phoneNumberNoticeMarkup(message, mine) {
     if (!showsPhoneNumberNotice(message, mine)) return "";
     return `<small class="chat-phone-notice" data-phone-number-notice>${NOTICE_ICON}<span>${PHONE_NOTICE_LINE}</span></small>`;
 }
+
+/**
+ * Closes an open warning sheet without an answer (the room closed, the
+ * account changed or the session ended), or as `returnValue` ("edit" when a
+ * newer warning replaces it).
+ */
+export function closePhoneNumberWarning(returnValue = "dismissed") {
+    for (const dialog of document.querySelectorAll("dialog.chat-phone-warning")) {
+        if (dialog.open) dialog.close(returnValue);
+        else dialog.remove();
+    }
+}

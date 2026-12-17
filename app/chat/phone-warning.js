@@ -1,7 +1,7 @@
 // The phone-number warning's sheet (ChatPhoneNumberWarningSheet), loaded only
 // when the server asks (409 `phone_number_warning`). Its rules, words and the
 // recipients' notice line live in models.js, which the shell precaches.
-import { PHONE_WARNING_MESSAGE, PHONE_WARNING_TITLE } from "./models.js";
+import { closePhoneNumberWarning, PHONE_WARNING_MESSAGE, PHONE_WARNING_TITLE } from "./models.js";
 
 // SF Symbol phone.badge.waveform, drawn small.
 const WARNING_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5.5 3 3 5-2.5 2.5c1.6 2.8 3.7 4.9 6.5 6.5L15 14.5l5 3-1 3.5C10.5 21.5 2.5 13.5 2 5Z"/><path d="M15 4.5v5M18 2.5v9M21 5v4"/></svg>';
@@ -10,11 +10,10 @@ const WARNING_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="fal
  * ChatPhoneNumberWarningSheet: Edit (prominent) above Send anyway (plain).
  * Escape or a backdrop tap is Edit, as a swipe-down is on iOS: the text is
  * already back in the composer.
- * @returns {Promise<"edit" | "send">}
+ * @returns {Promise<"edit" | "send" | null>} null when closed without an answer.
  */
 export function askAboutPhoneNumber() {
-    const previous = document.querySelector("dialog.chat-phone-warning[open]");
-    previous?.close("edit");
+    closePhoneNumberWarning("edit");
     const dialog = document.createElement("dialog");
     dialog.className = "ui-sheet chat-phone-warning";
     dialog.setAttribute("aria-labelledby", "chatPhoneWarningTitle");
@@ -40,8 +39,12 @@ export function askAboutPhoneNumber() {
             if (!inside) dialog.close("edit");
         });
         dialog.addEventListener("cancel", () => { dialog.returnValue = "edit"; });
+        // A session that ends under the sheet takes it away; nothing is sent.
+        const expired = () => closePhoneNumberWarning();
+        window.addEventListener("valid:session-expired", expired);
         dialog.addEventListener("close", () => {
-            resolve(dialog.returnValue === "send" ? "send" : "edit");
+            window.removeEventListener("valid:session-expired", expired);
+            resolve(dialog.returnValue === "send" ? "send" : dialog.returnValue === "edit" ? "edit" : null);
             dialog.remove();
         }, { once: true });
         document.body.append(dialog);
