@@ -1071,6 +1071,7 @@ function showSignedOut(message = "") {
     void friendsPromise?.then((people) => people.reset()).catch(() => null);
     void playFriendsPromise?.then((friends) => friends.reset()).catch(() => null);
     void activityInboxPromise?.then((inbox) => inbox.reset()).catch(() => null);
+    void pokesPromise?.then((module) => module.reset()).catch(() => null);
     void asksPromise?.then((module) => module.reset()).catch(() => null);
     state.anonymousInbox = null; state.anonymousInboxGeneration += 1;
     state.feedLoadedAt = 0;
@@ -1305,6 +1306,9 @@ async function handleNotificationRoute() {
     } else if (notification === "comment_moderation_notice") {
         switchPanel("feed");
         await showCommentModerationNotice();
+    } else if (notification === "pokes") {
+        // A poke push (the service worker's link): the Pokes list, over where the app is.
+        if (pokesMayShow()) await pokes().then((module) => module.open()).catch(() => null);
     } else if (isFeedVoteLocked()) {
         // A locked Feed still opens: its gate is what the push leads to.
         switchPanel("feed");
@@ -1872,11 +1876,31 @@ function activityInbox() {
         routeTo: (url) => routeToAppURL(url),
         openChat: openChatFromElsewhere,
         openInboxFilter: openFeedInboxFilter,
+        openPokes: () => void pokes().then((module) => module.open()).catch(() => null),
     })).catch((error) => {
         activityInboxPromise = null;
         throw error;
     });
     return activityInboxPromise;
+}
+
+// Pokes (pokes/, six7 docs/pokes.md): Poke on a profile and the Pokes list
+// (the bell's poke rows and a poke push). Loaded on demand with /config
+// pokes_enabled (the demo's /config has no flag).
+let pokesPromise = null;
+const pokesMayShow = () => Boolean(api?.user?.id) && (state.config?.pokes_enabled === true || (demoMode && state.config?.pokes_enabled !== false));
+function pokes() {
+    pokesPromise ||= import("./pokes/index.js").then(({ createPokes }) => createPokes({
+        getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getConfig: () => state.config,
+        openScreen: (screen) => openDetailScreen(screen),
+        closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
+        // Over the list: the profile screen is moved last so it draws on top.
+        openProfile: (person) => { document.body.append($("#classmateProfileDialog")); void openClassmateProfile(person.user_id, person); },
+    })).catch((error) => {
+        pokesPromise = null;
+        throw error;
+    });
+    return pokesPromise;
 }
 
 /** The Feed's Inbox on a filter (polls, tbhs, ask_me); a locked Feed shows its gate. */
@@ -3058,6 +3082,7 @@ function renderClassmateProfile() {
         ${(schoolLine || profile.grade) ? `<div class="profile-school-meta">${schoolLine ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolLine)}</span></span>` : ""}${profile.grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(formatGrade(profile.grade))}</span></span>` : ""}</div>` : ""}
         <div class="friend-profile-slot" data-friend-profile-slot hidden></div>
         ${state.selectedClassmateAskTarget?.public_token ? `<a class="primary-button classmate-ask-button" href="../a/${encodeURIComponent(state.selectedClassmateAskTarget.public_token)}">${appSymbolMarkup("ask", "ask-me-symbol")}<span>Ask anonymously</span></a>` : ""}
+        <div class="poke-profile-slot" data-poke-profile-slot hidden></div>
         <div class="profile-stats-grid ${tbhRequestsEnabled() ? "" : "single"}">
             <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart")}</span>${Number(profile.vote_count || 0).toLocaleString()}</strong><span>Votes Received</span></div>
             ${tbhRequestsEnabled() ? `<div class="profile-stat-card"><strong>${appSymbolMarkup("tbh", "profile-stat-symbol tbh-stat-symbol")}${Number(profile.tbh_unique_requester_count || 0).toLocaleString()}</strong><span>TBH Requests</span></div>` : ""}
@@ -3074,6 +3099,7 @@ function renderClassmateProfile() {
         renderProfilePolls($("#classmateAllTimePolls"), state.selectedClassmateTopQuestionsAllTime, "No polls yet");
     }
     if (friendsMayShow()) void friends().then((people) => people.renderProfileAction($("#classmateProfileDialog"), profile)).catch(() => null);
+    if (pokesMayShow()) void pokes().then((module) => module.renderProfile($("#classmateProfileDialog"), profile)).catch(() => null);
 }
 
 // UserProfileModel.loadBudgetSeconds: another person's profile answers a
