@@ -1134,6 +1134,90 @@ for (const sessionAvailable of [true, false]) test(`signup connection loss resto
     expect(completions).toBe(1);
 });
 
+// Android discards a background tab while the person reads the text (and Back
+// leaves the page): the reload comes back to the code step, not the age screen.
+test("signup resumes at the code step after a reload", async ({ page }) => {
+    await installCredentialStub(page, "create");
+    await installTurnstileStub(page);
+    const requests = await interceptProductionAPI(page, { signup: true });
+    let dialog = await startProductionSignup(page);
+    await fillProductionSignupThroughGrade(dialog);
+    await dialog.getByLabel("Phone number").fill("4155550123");
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await expect(dialog.locator("#signupCodeHint")).toHaveText("Sent to (415) 555-0123");
+
+    await page.reload();
+    await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: "Cancel" }).click();
+    dialog = page.locator("#signupDialog");
+    await expect(dialog.getByLabel("Verification code")).toBeVisible();
+    await expect(dialog.locator("#signupCodeHint")).toHaveText("Sent to (415) 555-0123");
+    expect(await page.evaluate(() => sessionStorage.getItem("valid:signup-draft:v1"))).not.toContain("123456");
+    await dialog.getByLabel("Verification code").fill("123456");
+    await dialog.getByRole("button", { name: "Verify Code" }).click();
+    await expect(dialog.getByLabel("First name")).toBeVisible();
+    await dialog.getByLabel("First name").fill("Taylor");
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await dialog.getByLabel("Last name").fill("Jordan");
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await dialog.getByLabel("Username").fill("taylor_j");
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await dialog.getByRole("radio", { name: "Non-binary" }).click();
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+    await dialog.getByRole("button", { name: "Create passkey", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Let's Go!" })).toBeVisible();
+
+    // One text: the reload did not send another.
+    expect(requests.filter((request) => request.path === "/api/v1/auth/phone/request/web")).toHaveLength(1);
+    const completion = requests.find((request) => request.path === "/api/v1/auth/passkey/signup/complete");
+    expect(completion.body.profile).toMatchObject({ school_id: 77, first_name: "Taylor", username: "taylor_j" });
+    expect(completion.body.profile.date_of_birth).toBe(`${new Date().getFullYear() - 16}-01-01T00:00:00Z`);
+    expect(await page.evaluate(() => sessionStorage.getItem("valid:signup-draft:v1"))).toBeNull();
+});
+
+test("signup whose approval ran out at the passkey step goes back to it with the same passkey", async ({ page }) => {
+    await installCredentialStub(page, "create");
+    await installTurnstileStub(page);
+    // Real Turnstile answers again after reset(); the second text needs a token.
+    await page.addInitScript(() => {
+        let options = null;
+        window.turnstile = {
+            render(_selector, given) { options = given; setTimeout(() => options.callback("verified-browser-token"), 0); return "widget-1"; },
+            getResponse() { return ""; },
+            reset() { if (options) setTimeout(() => options.callback("verified-browser-token"), 0); },
+            remove() { options = null; },
+        };
+    });
+    const requests = await interceptProductionAPI(page, { signup: true });
+    const completions = [];
+    await page.route(`${API_ORIGIN}/api/v1/auth/passkey/signup/complete`, (route) => {
+        completions.push(route.request().postDataJSON());
+        if (completions.length === 1) return route.fulfill({ status: 400, json: { detail: "Phone verification has expired. Request a new code." } });
+        return route.fallback();
+    });
+    const dialog = await startProductionSignup(page);
+    await fillProductionSignup(dialog);
+    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+    await dialog.getByRole("button", { name: "Create passkey", exact: true }).click();
+    await expect(page.locator("#signupStatus")).toContainText("Your phone verification expired.");
+    await expect(dialog.getByLabel("Phone number")).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await dialog.getByLabel("Verification code").fill("654321");
+    await dialog.getByRole("button", { name: "Verify Code" }).click();
+    // Straight back to the passkey: names, username, gender and photo are kept.
+    await expect(dialog.getByRole("button", { name: "Create passkey", exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "Create passkey", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Let's Go!" })).toBeVisible();
+
+    expect(completions).toHaveLength(2);
+    expect(completions[1].credentialId).toBe(completions[0].credentialId);
+    expect(completions[1].profile).toMatchObject({ first_name: "Taylor", username: "taylor_j" });
+    // One passkey prompt: its challenge was asked for once.
+    expect(requests.filter((request) => request.path === "/api/v1/auth/passkey/signup/challenge")).toHaveLength(1);
+    expect(requests.filter((request) => request.path === "/api/v1/auth/phone/request/web")).toHaveLength(2);
+});
+
 test("signup sends existing phone identities back to sign in", async ({ page }) => {
     await installCredentialStub(page, "get");
     const requests = await interceptProductionAPI(page, { signup: true, phoneExists: true });
