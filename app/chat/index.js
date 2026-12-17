@@ -4139,9 +4139,12 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
 
     function recordVisibleHistory() {
         if (!store.state.activeChatId || store.state.loadingRoom || document.hidden || root.closest('.hidden') || chatAccessUnavailable()) return;
-        // Only an accepted member's views count (as refreshSharedHistory): the
-        // server refuses anyone else's.
-        if (store.state.detail?.chat.membership_status !== 'accepted') return;
+        // Only an accepted member's views count: the server refuses anyone
+        // else's. The room's details say so; when they did not load (a timeout,
+        // opening offline from the cached list) the inbox row does, so a visit
+        // without details still reports its views.
+        const membership = store.state.detail?.chat ?? store.state.chats.find(chat => chat.id === store.state.activeChatId);
+        if (membership?.membership_status !== 'accepted') return;
         ensureHistoryReceipts();
         const bounds = timelineElement.getBoundingClientRect();
         if (bounds.height <= 0) return;

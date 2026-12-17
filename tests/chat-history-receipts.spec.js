@@ -25,7 +25,10 @@ async function mount(page, answer) {
             assetURL: value => value, chatEventsURL: () => '/unused',
             getChats: async () => ({ items: fixture.member ? [chat] : [] }), markChatRead: async () => ({}),
             // The list can lag behind the room: here the room's own answer says the viewer is no longer an accepted member.
-            getChat: async () => ({ chat: answer === 'not-accepted' ? { ...chat, membership_status: 'left' } : chat, members: [] }),
+            getChat: async () => {
+                if (answer === 'no-details') throw Object.assign(new Error('Valid is temporarily unavailable.'), { status: 503 });
+                return { chat: answer === 'not-accepted' ? { ...chat, membership_status: 'left' } : chat, members: [] };
+            },
             leaveChat: async () => {
                 fixture.log.push('leave');
                 await new Promise(resolve => setTimeout(resolve, 50));
@@ -40,6 +43,7 @@ async function mount(page, answer) {
                 // As the server: nobody but an accepted member may report.
                 if (!fixture.member) throw refuse(403, { code: 'chat_forbidden', message: 'You are not a member of this chat' });
                 if (ended) return { ok: true };
+                if (fixture.answer === 'no-details') return { ok: true, history_changed: false };
                 if (fixture.answer === 'locked' && !fixture.posted) throw refuse(423, { code: 'chat_memento_required', message: "Post today's Memento to open this chat" });
                 if (fixture.answer === 'forbidden') throw refuse(403, { code: 'chat_forbidden', message: 'You are not a member of this chat' });
                 return { ok: true, history_changed: false };
@@ -137,4 +141,17 @@ test('a room whose own answer says the viewer is not an accepted member records 
     await scrollUp(page);
     await scrollUp(page);
     expect(await page.evaluate(() => receipts.calls)).toEqual([]);
+});
+
+test('a room whose details failed to load still reports its views, from the inbox row\'s membership', async ({ page }) => {
+    await mount(page, 'no-details');
+    await settle(page);
+    // The messages are on screen; the room's details never arrived.
+    expect(await page.evaluate(() => receipts.view.store.state.detail)).toBeNull();
+    const first = await views(page);
+    expect(first).toHaveLength(1);
+    expect(first[0].sequences).toEqual(await onScreen(page));
+    await scrollUp(page);
+    const reported = (await views(page)).flatMap(call => call.sequences);
+    for (const sequence of await onScreen(page)) expect(reported).toContain(sequence);
 });
