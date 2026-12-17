@@ -2033,7 +2033,8 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 #feedList { gap: 8px; }
 #feedList > .feed-card, #feedList > .tbh-row, #feedList > .anonymous-question-row, #feedList > .anonymous-reply-row { padding: 12px; border: 3px solid var(--outline); border-radius: 12px; background: var(--white); box-shadow: 0 2px 4px rgba(0,0,0,.1); }
 #feedList > .feed-card { gap: 8px; min-height: 80px; }
-#feedList .reaction-control { top: 8px; right: 0; }
+/* 8px clear of the card's 3px outline (the pill used to sit on it at 320-412px). */
+#feedList .reaction-control { top: 8px; right: 8px; }
 #feedList .feed-meta, #feedList .tbh-feed-title, #feedList .anonymous-row-title > strong { font-size: 14px; }
 #feedList .feed-question, #feedList .tbh-feed-body, #feedList .anonymous-row-message { font-size: 16px; }
 #feedList .anonymous-row-copy { gap: 6px; }
@@ -2127,8 +2128,8 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .feed-nomination-card > span { position: absolute; right: 4px; top: -22px; font-size: 36px; }
 
 #feedList > .feed-card:has(.comment-count-button) { min-height: 106px; }
-#feedList .feed-detail-row time, #feedList .tbh-feed-meta time { right: 32px; top: 48px; bottom: auto; }
-#feedList .comment-count-button { right: 0; top: 66px; bottom: auto; }
+#feedList .feed-detail-row time, #feedList .tbh-feed-meta time { right: 40px; top: 48px; bottom: auto; }
+#feedList .comment-count-button { right: 8px; top: 66px; bottom: auto; }
 
 .question-image-placeholder svg { width: 32px; height: 32px; }
 .question-image-placeholder strong { font-size: 15px; }

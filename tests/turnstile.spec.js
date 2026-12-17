@@ -54,6 +54,7 @@ test("production CSP permits only Cloudflare's Turnstile script and frame host",
 
 test("signup exchanges a browser challenge token before sending SMS", async ({ page }) => {
     let otpRequest = null;
+    let hintWhileSending = null;
     await page.addInitScript(() => {
         // This tests the SMS step in a passkey-capable browser, not credential
         // creation. Linux WebKit does not provide WebAuthn, so model the required
@@ -118,6 +119,8 @@ test("signup exchanges a browser challenge token before sending SMS", async ({ p
         }
         if (url.pathname.endsWith("/auth/phone/request/web")) {
             otpRequest = route.request().postDataJSON();
+            // Nothing claims the text was sent before this request answers.
+            hintWhileSending = await page.locator("#signupCodeHint").textContent();
             return route.fulfill({
                 status: 200,
                 contentType: "application/json",
@@ -150,7 +153,7 @@ test("signup exchanges a browser challenge token before sending SMS", async ({ p
     await dialog.getByLabel("Phone number").fill("4155550123");
     await dialog.getByRole("button", { name: "Continue" }).click();
 
-    await expect(dialog.locator("#signupCodeHint")).toContainText("(415) 555-0123");
-    // The code hint shows before the SMS request is sent: wait for the request.
-    await expect.poll(() => otpRequest?.turnstile_token).toBe("verified-browser-token");
+    await expect(dialog.locator("#signupCodeHint")).toHaveText("Sent to (415) 555-0123");
+    expect(otpRequest.turnstile_token).toBe("verified-browser-token");
+    expect(hintWhileSending).toBe("Sending…");
 });

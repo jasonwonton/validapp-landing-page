@@ -153,8 +153,13 @@ for (const via of ['Done button', 'history.back()']) {
         await signIn(page);
         await page.getByRole('button', { name: 'School', exact: true }).click();
         await expect(page.locator('#feedList [data-feed-detail]').first()).toBeVisible();
-        await page.evaluate(() => window.scrollTo(0, 500));
-        await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(500);
+        // Late content above the rows (the Stories rail, a banner) moves the page
+        // by scroll anchoring; start from 500 once the layout has settled.
+        await expect.poll(async () => {
+            await page.evaluate(() => window.scrollTo(0, 500));
+            await page.waitForTimeout(100);
+            return page.evaluate(() => Math.round(window.scrollY));
+        }).toBe(500);
         await page.locator('#feedList [data-feed-detail]').last().evaluate((node) => node.click());
         await expect(page.locator('#feedDetailDialog')).toBeVisible();
         if (via === 'Done button') await page.locator('[data-close-feed-detail]').click();

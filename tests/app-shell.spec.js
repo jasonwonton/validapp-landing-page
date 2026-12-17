@@ -234,6 +234,9 @@ test.describe("history and Back", () => {
         const detail = page.locator("#feedDetailDialog");
         await page.locator("[data-feed-detail='9001']").click();
         await expect(detail).toBeVisible();
+        // Drag only once the screen has finished sliding in, as a finger would.
+        await expect(detail).not.toHaveClass(/detail-screen-opening/);
+        await detail.evaluate((screen) => Promise.all(screen.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => null))));
         const cdp = await context.newCDPSession(page);
         const touch = (type, x) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: 400 }] });
 

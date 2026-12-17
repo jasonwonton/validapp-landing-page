@@ -177,8 +177,9 @@ test.describe("poll detail", () => {
         await expect(pitch).toBeVisible();
         await expect(pitch.locator(".god-mode-pitch-grabber")).toBeVisible();
         await expect(pitch.getByRole("button", { name: "Close God Mode" })).toHaveCount(0);
-        await expect(pitch).toContainText("Reveal voters or anonymous school-question authors up to 2 times every week.");
-        await expect(pitch).toContainText("renews every week until you cancel");
+        await expect(pitch).toContainText("Reveal 2 voters or anonymous question authors every week.");
+        // Yearly is offered first (#56); its terms name the yearly renewal.
+        await expect(pitch).toContainText("renews every year until you cancel");
         await pitch.getByRole("button", { name: "Maybe later" }).click();
         await expect(pitch).toBeHidden();
     });
@@ -198,4 +199,63 @@ test.describe("on iPhone", () => {
             return Math.round(box.y + box.height) >= 843 && box.width >= 389;
         }).toBe(true);
     });
+});
+
+test("another person's profile reads again while the server is busy (retryable 503)", async ({ page }) => {
+    await signIn(page, "&nominations=1");
+    await page.evaluate(async () => {
+        window.__profileBusyReads = 0;
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+        const getProfile = DemoAPI.prototype.getProfile;
+        DemoAPI.prototype.getProfile = async function (userId) {
+            if (userId !== this.user?.id && window.__profileBusyReads < 2) {
+                window.__profileBusyReads++;
+                throw new APIError("Profile statistics are temporarily unavailable", 503, "Profile statistics are temporarily unavailable", 1);
+            }
+            return getProfile.call(this, userId);
+        };
+    });
+    await page.getByRole("button", { name: "School", exact: true }).click();
+    await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
+    const dialog = page.locator("#classmateProfileDialog");
+    await expect(dialog).toBeVisible();
+    await expect(page.locator("#classmateProfileStatus")).toHaveText("", { timeout: 10_000 });
+    expect(await page.evaluate(() => window.__profileBusyReads)).toBe(2);
+});
+
+async function profileFailsWith(page, detail) {
+    await signIn(page, "&nominations=1");
+    await page.evaluate(async (detail) => {
+        window.__profileBusyReads = 0;
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+        const getProfile = DemoAPI.prototype.getProfile;
+        DemoAPI.prototype.getProfile = async function (userId) {
+            if (userId !== this.user?.id) {
+                window.__profileBusyReads++;
+                throw new APIError(detail, 503, detail, 1);
+            }
+            return getProfile.call(this, userId);
+        };
+    }, detail);
+    await page.getByRole("button", { name: "School", exact: true }).click();
+    await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
+    await expect(page.locator("#classmateProfileDialog")).toBeVisible();
+}
+
+test("another 503 (load shedding) is not retried by the profile", async ({ page }) => {
+    await profileFailsWith(page, "Service temporarily overloaded");
+    await expect(page.locator("#classmateProfileStatus")).not.toHaveText("");
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => window.__profileBusyReads)).toBe(1);
+});
+
+test("closing the profile stops its busy retries", async ({ page }) => {
+    await profileFailsWith(page, "Profile statistics are temporarily unavailable");
+    await expect.poll(() => page.evaluate(() => window.__profileBusyReads)).toBe(1);
+    await page.locator("#backToClassmatesButton").click();
+    await expect(page.locator("#classmateProfileDialog")).toBeHidden();
+    await page.waitForTimeout(3500);
+    expect(await page.evaluate(() => window.__profileBusyReads)).toBe(1);
 });

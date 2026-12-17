@@ -882,7 +882,6 @@ export class DemoAPI {
     }
 
     async listPollComments(_userId, targetId, before, limit) { return this.listDemoComments("poll", targetId, before, limit); }
-    async getPollComment(_userId, targetId, commentId) { return this.getDemoComment("poll", targetId, commentId); }
     async listPollCommentReplies(_userId, targetId, rootId, after, limit) { return this.listDemoReplies("poll", targetId, rootId, after, limit); }
     async createPollComment(_userId, targetId, body, requestId, parentId) { return this.createDemoComment("poll", targetId, body, requestId, parentId); }
     async setPollCommentReaction(_userId, targetId, commentId, reaction) { return this.mutateDemoCommentReaction("poll", targetId, commentId, reaction); }
@@ -891,7 +890,6 @@ export class DemoAPI {
     async reportPollComment(_userId, targetId, commentId, reason) { this.lastCommentReportReason = reason; this.recordSafetyCall("reportPollComment", { commentId, reason }); return this.hideDemoComment("poll", targetId, commentId, "reported_hidden"); }
     async deletePollComment(_userId, targetId, commentId) { return this.hideDemoComment("poll", targetId, commentId, "author_deleted"); }
     async listFeedActivityComments(_userId, targetId, before, limit) { return this.listDemoComments("activity", targetId, before, limit); }
-    async getFeedActivityComment(_userId, targetId, commentId) { return this.getDemoComment("activity", targetId, commentId); }
     async listFeedActivityCommentReplies(_userId, targetId, rootId, after, limit) { return this.listDemoReplies("activity", targetId, rootId, after, limit); }
     async createFeedActivityComment(_userId, targetId, body, requestId, parentId) { return this.createDemoComment("activity", targetId, body, requestId, parentId); }
     async setFeedActivityCommentReaction(_userId, targetId, commentId, reaction) { return this.mutateDemoCommentReaction("activity", targetId, commentId, reaction); }
@@ -1580,13 +1578,15 @@ export class DemoAPI {
         if (notice) notice.acknowledged_at ||= new Date().toISOString();
     }
 
-    // The votes are in. `?recap=` picks the state: total (default; 115
-    // picks), low (one pick: no total, polls only), one (a single poll),
-    // used (the reveal opened, 14 picks), usedfew (opened, no count
-    // and no photo),
-    // noreveal (no real voter: no envelope), off (not available), 404.
+    // The votes are in. Off unless asked for: the recap opens by itself once
+    // per account and would cover every other demo screen. `?recap=` picks
+    // the state: on or total (115 picks), low (one pick: no total, polls
+    // only), one (a single poll), used (the reveal opened, 14 picks),
+    // usedfew (opened, no count and no photo), noreveal (no real voter: no
+    // envelope), off (not available; the default), 404.
     votesAreInState() {
-        const mode = new URLSearchParams(window.location.search).get("recap") || "total";
+        const requested = new URLSearchParams(window.location.search).get("recap") || "off";
+        const mode = requested === "on" ? "total" : requested;
         this.votesAreIn ??= {
             mode,
             revealed: mode === "used" || mode === "usedfew",
