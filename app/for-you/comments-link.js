@@ -1,38 +1,35 @@
-// A push about a For You comment, opened in the browser
-// (`?tab=feed&open=for_you_post&post_id=…&comment_id=…&root_comment_id=…`,
-// six7 #2399): the post's comments open on that comment, its thread open,
-// as the iPhone's ForYouCommentFocus does. index.js's openFromLink loads
-// this file on demand, after its recipient check and URL clean-up.
-
-const enc = encodeURIComponent;
+// A link to a For You comment (`open=for_you_post&post_id&comment_id&root_comment_id`):
+// glue for index.js's openFromLink. The post itself is the base code's
+// (`openPost`); with a comment id, its comments open on that comment, its
+// thread open, as the iPhone's ForYouCommentFocus does (`hooks.openCommentsFor`).
 
 /**
- * @param {URLSearchParams} params `post_id`, optional `comment_id`, `root_comment_id`
- * @param {object} context { api, mediaKeys, getUserId, selection, openScreen, closeScreen, openProfile, hooks }
- * @returns {Promise<boolean>} true once the comments opened; false when the
- *   link names no comment (the post alone is the base For You code's) or the
- *   post can't be read (gone, or not this viewer's to see).
+ * @param {URLSearchParams} params
+ * @param {{ hooks: { openCommentsFor?: Function } }} context
+ * @param {object} post the post `openPost` showed
+ * @returns {boolean} true when the comments opened
+ */
+export function openLinkedComments(params, context, post) {
+    const commentId = params.get("comment_id") || null;
+    const rootCommentId = params.get("root_comment_id") || null;
+    if (!post?.id || (!commentId && !rootCommentId) || !context?.hooks?.openCommentsFor) return false;
+    void context.hooks.openCommentsFor(post, { commentId, rootCommentId });
+    return true;
+}
+
+/**
+ * The earlier contract (openFromLink before `openPost`): reads the post by id
+ * and opens its comments on the link's comment. False with no comment id
+ * (the post alone is `openPost`'s) or when the post can't be read.
  */
 export async function openForYouPostLink(params, context) {
     const postId = params.get("post_id");
-    const commentId = params.get("comment_id") || null;
-    const rootCommentId = params.get("root_comment_id") || null;
-    if (!postId || (!commentId && !rootCommentId)) return false;
+    if (!postId || (!params.get("comment_id") && !params.get("root_comment_id"))) return false;
     let post;
     try {
-        post = await context.api.request(`/users/${enc(context.getUserId())}/posts/${enc(postId)}`);
+        post = await context.api.request(`/users/${encodeURIComponent(context.getUserId())}/posts/${encodeURIComponent(postId)}`);
     } catch (_) {
         return false;
     }
-    if (!post?.id) return false;
-    const { openForYouComments } = await import("./comments.js");
-    const hooks = context.hooks || {};
-    void openForYouComments({
-        post, api: context.api, selection: context.selection, mediaKeys: context.mediaKeys,
-        config: hooks.config || (() => null),
-        onBlocked: (identityId) => hooks.blockOwner?.(identityId),
-        openProfile: hooks.openCommenter ? (owner, id) => hooks.openCommenter(owner, id) : null,
-        focus: { commentId, rootCommentId },
-    });
-    return true;
+    return openLinkedComments(params, context, post);
 }

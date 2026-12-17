@@ -211,6 +211,8 @@ test("a long press on the words opens the menu; Copy text copies and says so", a
     await context.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
     await openComments(page, { count: 2 });
     const text = rowByText(page, "this is so good").locator(".fy-c-text");
+    // Measured once the sheet has slid up (a box read mid-slide lands lower in the row).
+    await sheetOf(page).evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)));
     const box = await text.boundingBox();
     const at = { x: box.x + 10, y: box.y + 5 };
     if (test.info().project.name === "android") {
@@ -433,7 +435,7 @@ const openLink = (page, query) => page.evaluate(async ([module, search]) => {
     const api = { request: (path, options) => controls.request(path, options), userId: () => "demo-user" };
     return openForYouPostLink(new URLSearchParams(search), {
         api, mediaKeys: null, getUserId: () => "demo-user", selection: () => ({ identity_id: "d4000000-0000-4000-8000-000000000001", for_you_mode: "profile" }),
-        hooks: {},
+        hooks: { openCommentsFor: (post, focus) => window.__validForYou.openCommentsFor(post, focus) },
     });
 }, [modulePath("for-you/comments-link.js"), query]);
 

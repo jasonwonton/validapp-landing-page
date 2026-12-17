@@ -375,14 +375,14 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     // The comments (comments.js, its own lazy chunk), as on the iPhone. Sign-out
     // (`reset`) closes any open one: its draft and lists never outlive the account.
     const commentSheets = new Set();
-    function openComments(post) {
+    function openComments(post, focus = null) {
         const session = current?.post.id === post.id ? current.session : null;
         session?.commentsOpened(now());
         if (current) current.commentsOpen = true;
         const opened = new AbortController();
         commentSheets.add(opened);
         const sheet = import("./comments.js").then(({ openForYouComments }) => openForYouComments({
-            post, api, selection, mediaKeys, signal: opened.signal, config: hooks.config || (() => null),
+            post, api, selection, mediaKeys, focus, signal: opened.signal, config: hooks.config || (() => null),
             stage: (covered) => stagePost(post, covered),
             onCountChange: (delta) => paintCommentCount(post, delta),
             onBlocked: (identityId) => hooks.blockOwner(identityId),
@@ -513,6 +513,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         intent,
         record,
         toggleLike,
+        /** A post's comments, opened on a link's comment and its thread (index.js `openCommentsFor`). */
+        openComments,
         paintLike,
         /** A follow changed for this profile: redraw the rail badges. */
         followChanged(identityId, state) {
