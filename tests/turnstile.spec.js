@@ -91,6 +91,9 @@ test("signup exchanges a browser challenge token before sending SMS", async ({ p
                 body: JSON.stringify({ turnstile_site_key: "public-site-key" }),
             });
         }
+        if (url.pathname.endsWith("/highschools/77/kind")) {
+            return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ school_id: 77, is_college: false }) });
+        }
         if (url.pathname.endsWith("/highschools/nearby")) {
             return route.fulfill({
                 status: 200,
@@ -138,6 +141,7 @@ test("signup exchanges a browser challenge token before sending SMS", async ({ p
     await page.goto("/app/?signin=1");
     await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: "Cancel" }).click();
     const dialog = page.getByRole("dialog");
+    await dialog.locator('[data-signup-age="16"]').click();
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     // No contact picker in this browser: the friends card offers an invite, then Continue.
     await dialog.getByRole("button", { name: "Continue" }).click();

@@ -1,0 +1,26 @@
+/* Friends in Play: the Friends round pill (PlayGameView.friendsRoundTag):
+   peach fill, a 1.5 pt fixed-black outline, black 13 pt bold text with a
+   12 pt person.2.fill, 12 x 5 padding. Black on peach in both themes. */
+.play-friends-tag {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: fit-content;
+    margin: 0 auto 8px;
+    padding: 5px 12px;
+    border: 1.5px solid var(--on-peach);
+    border-radius: 999px;
+    background: var(--peach);
+    color: var(--on-peach);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+.play-friends-tag .ui-icon { width: 14px; height: 14px; }
+/* Short screens (iPhone SE): the pill's row comes out of the choice buttons,
+   as styles.css already trades choice height for artwork, so Shuffle, Nominate
+   and Skip stay above the tab bar. */
+@media (max-height: 669px) {
+    .play-friends-tag { margin-bottom: 4px; padding: 4px 12px; }
+    body.play-active .play-card:has(.play-friends-tag) .choice-button { min-height: 52px; }
+}

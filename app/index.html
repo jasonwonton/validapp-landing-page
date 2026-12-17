@@ -448,9 +448,10 @@
                 <img class="signup-age-logo" src="../assets/valid_logo.png" alt="Valid" width="964" height="372" loading="lazy" decoding="async">
                 <p class="form-hint signup-terms">By entering your age, you agree to our <a href="../terms.html" target="_blank">Terms</a> and <a href="../privacy-policy.html" target="_blank">Privacy Policy</a></p>
                 <div class="signup-age-picker">
-                    <strong id="signupAgeValue" aria-live="polite">13</strong>
+                    <strong id="signupAgeValue" class="is-question" aria-live="polite">How old are you?</strong>
                     <div id="signupAgeWheel" class="signup-age-wheel" role="listbox" aria-label="Age" tabindex="0">
-                        <button type="button" role="option" aria-selected="true" data-signup-age="13">13</button>
+                        <button type="button" role="option" aria-selected="true" data-signup-age="0">Select your age</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="13">13</button>
                         <button type="button" role="option" aria-selected="false" data-signup-age="14">14</button>
                         <button type="button" role="option" aria-selected="false" data-signup-age="15">15</button>
                         <button type="button" role="option" aria-selected="false" data-signup-age="16">16</button>
@@ -473,10 +474,30 @@
                         <button type="button" role="option" aria-selected="false" data-signup-age="33">33</button>
                         <button type="button" role="option" aria-selected="false" data-signup-age="34">34</button>
                         <button type="button" role="option" aria-selected="false" data-signup-age="35">35</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="36">36</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="37">37</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="38">38</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="39">39</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="40">40</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="41">41</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="42">42</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="43">43</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="44">44</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="45">45</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="46">46</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="47">47</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="48">48</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="49">49</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="50">50</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="51">51</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="52">52</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="53">53</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="54">54</button>
+                        <button type="button" role="option" aria-selected="false" data-signup-age="55">55+</button>
                     </div>
-                    <input id="signupAge" type="hidden" value="13">
+                    <input id="signupAge" type="hidden" value="0">
                 </div>
-                <button class="primary-button" type="button" data-signup-next>Get Started!</button>
+                <button class="primary-button" type="button" data-signup-next disabled>Get Started!</button>
                 <button class="text-button signup-login-button" type="button" data-signup-login>Already have an account? <span>Log in</span></button>
             </fieldset>
             <fieldset class="signup-step signup-contacts-step hidden" data-signup-step="1">
@@ -520,11 +541,14 @@
                 <button id="signupSchoolContinue" class="primary-button hidden" type="button" data-signup-next>Continue</button>
             </fieldset>
             <fieldset class="signup-step signup-grade-step hidden" data-signup-step="3">
-                <h2>What grade are you in?</h2>
-                <p class="form-hint">This will affect who shows up in your polls!</p>
+                <h2 id="signupGradeTitle">What grade are you in?</h2>
+                <p id="signupGradeHint" class="form-hint">This will affect who shows up in your polls!</p>
                 <div id="signupGradeOptions" class="signup-grade-options" role="radiogroup" aria-label="Grade"></div>
+                <div id="signupGradeState" class="hidden"></div>
+                <button id="signupGradeOtherKind" class="text-button signup-grade-other-kind" type="button" data-signup-other-kind>In college? Choose your college</button>
                 <input id="signupGrade" type="hidden" value="">
                 <button id="signupGradeContinue" class="primary-button" type="button" data-signup-next disabled>Continue</button>
+                <section id="signupMajorStep" class="signup-major-step hidden" aria-labelledby="signupMajorTitle"></section>
             </fieldset>
             <fieldset class="signup-step signup-entry-step signup-phone-step hidden" data-signup-step="4">
                 <img class="signup-step-logo" src="../assets/valid_logo.png" alt="Valid" width="964" height="372" loading="lazy" decoding="async">
@@ -1004,21 +1028,6 @@
                 <h3 id="classmateAllTimePollsHeading">Top Polls All Time</h3>
                 <div id="classmateAllTimePolls" class="profile-poll-list"></div>
             </section>
-        </div>
-    </section>
-
-    <section id="anonymousAnswerDetailDialog" class="detail-screen hidden" role="dialog" aria-modal="true" aria-label="Reply"><div class="detail-screen-header"><button class="detail-back-button sheet-text-control" aria-label="Close" type="button" data-close-ask-reply>Done</button><strong>Reply</strong><span></span></div>
-        <div class="anonymous-answer-detail-content">
-            <div id="anonymousAnswerRecipient" class="anonymous-answer-recipient"></div>
-            <article class="anonymous-response-card">
-                <small>Your message</small>
-                <p id="anonymousOriginalMessage"></p>
-            </article>
-            <article class="anonymous-response-card reply">
-                <small>Their reply</small>
-                <p id="anonymousReceivedReply"></p>
-            </article>
-            <p id="anonymousAnswerReceivedAt" class="fine-print"></p>
         </div>
     </section>
 

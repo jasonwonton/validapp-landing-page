@@ -100,6 +100,7 @@ test("onboarding keeps every action reachable on compact phones", async ({ page 
     await expect(dialog.getByRole("listbox", { name: "Age" })).toBeVisible();
     await expect(dialog.locator('[data-signup-age="13"]')).toHaveCSS("font-family", /Jua/);
     await expect(dialog.getByRole("button", { name: "Get Started!" })).toBeInViewport();
+    await dialog.locator('[data-signup-age="16"]').click();
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     await expect(dialog.getByRole("button", { name: "Choose Friends" })).toBeInViewport();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
@@ -146,6 +147,7 @@ test("onboarding keeps every action reachable on compact phones", async ({ page 
 
 test("signup school search lists, filters, and falls back from 50 nearby schools", async ({ page }) => {
     const dialog = await openSignup(page);
+    await dialog.locator('[data-signup-age="16"]').click();
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
     await dialog.getByRole("button", { name: "Continue" }).click();
@@ -673,13 +675,13 @@ test("new users vote to unlock Feed just like iOS", async ({ page }) => {
 
 test("anonymous inbox supports private answers and safety controls", async ({ page }) => {
     await signInToDemo(page);
-    await expect(page.locator("#feedList [data-anonymous-answer]")).toHaveCount(1);
+    await expect(page.locator("#feedList [data-ask-sent-row]")).toHaveCount(1);
     await expect(page.locator("#feedList [data-anonymous-question]")).toHaveCount(2);
     await expect(page.locator("#feedList [data-feed-detail]")).toHaveCount(2);
     await expect(page.getByText("Maya wants a TBH")).toBeVisible();
     await expect(page.getByText("Who always knows how to make people laugh?")).toBeVisible();
     await expect(page.locator("[data-anonymous-question='ask-demo-1']")).toBeVisible();
-    await expect(page.locator("[data-anonymous-answer='answer-demo-1']")).toBeVisible();
+    await expect(page.locator("[data-ask-sent-row='answer-demo-1']")).toBeVisible();
     await expect(page.locator("[data-anonymous-question='ask-demo-2']")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Anonymous questions" })).toHaveCount(0);
     await page.getByRole("button", { name: /What is something you are genuinely proud/ }).click();
@@ -697,11 +699,11 @@ test("anonymous inbox supports private answers and safety controls", async ({ pa
     await expect(page.locator("#auraCount")).toHaveText("1,290");
     await answerDialog.getByRole("button", { name: "Done" }).click();
 
-    await page.getByRole("button", { name: /Maya Chen replied to you/ }).click();
-    const replyDialog = page.getByRole("dialog");
+    await page.locator("[data-ask-sent-row='answer-demo-1'] .ask-sent-open").click();
+    const replyDialog = page.getByRole("dialog", { name: "Reply", exact: true });
     await expect(replyDialog.getByText("What always makes you laugh in class?")).toBeVisible();
     await expect(replyDialog.getByText("Your impressions of our history teacher 😂")).toBeVisible();
-    await replyDialog.getByRole("button", { name: "Close" }).click();
+    await replyDialog.getByRole("button", { name: "Done" }).click();
 
     await page.getByRole("button", { name: /Who has been making school better lately/ }).click();
     const safetyMenu = page.locator("#anonymousQuestionDialog");

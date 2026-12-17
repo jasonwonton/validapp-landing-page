@@ -49,6 +49,7 @@ async function fillProductionSignupThroughGrade(dialog) {
     await expect(dialog.getByLabel("Birthday")).toHaveCount(0);
     await dialog.locator('[data-signup-age="16"]').click();
     await expect(dialog.locator("#signupAge")).toHaveValue("16");
+    await dialog.locator('[data-signup-age="16"]').click();
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     // No contact picker in this browser: the friends card offers an invite, then Continue.
     await dialog.getByRole("button", { name: "Continue" }).click();
@@ -691,6 +692,7 @@ async function interceptProductionAPI(page, { signup = false, phoneExists = fals
                 schools: [{ id: 77, name: "Westview High School", city: "Los Angeles", state: "CA", logo_url: "", member_count: 12, min_grade: 9, max_grade: 12, distance_miles: 0.8 }],
             });
         }
+        if (path === "/api/v1/highschools/77/kind") return fulfill({ school_id: 77, is_college: false });
         if (path === "/api/v1/highschools/request") {
             return fulfill({ school: { id: 77, name: body.school_name, city: body.city, state: body.state } });
         }
@@ -752,8 +754,8 @@ async function interceptProductionAPI(page, { signup = false, phoneExists = fals
         }
         if (path === `/api/v1/users/${USER_ID}/feed?limit=20&offset=0`) return fulfill([]);
         if (path.startsWith(`/api/v1/users/${USER_ID}/feed?limit=20&offset=0&search=`)) return fulfill([]);
-        if (path === `/api/v1/users/${USER_ID}/anonymous-inbox?limit=30&offset=0`) {
-            return fulfill({ questions: [], answers: [] });
+        if (path === `/api/v1/users/${USER_ID}/anonymous-inbox?limit=50&offset=0&include_sent=true`) {
+            return fulfill({ questions: [], answers: [], sent: [] });
         }
         if (path === `/api/v1/users/${USER_ID}/questions/unanswered`) {
             return fulfill({ questions: [{ id: 201, question_text: "Who gives the best advice?", image_url: null }] });
@@ -1061,7 +1063,8 @@ test("real adapter links signup only after Turnstile-backed SMS verification", a
             username: "taylor_j",
             gender: "non-binary",
             school_id: 77,
-            grade: "Senior",
+            // GradeSelectionView sends the label with its class year, as iOS does.
+            grade: `Senior (C/O ${new Date().getFullYear() + (new Date().getMonth() >= 6 ? 1 : 0)})`,
             date_of_birth: `${new Date().getFullYear() - 16}-01-01T00:00:00Z`,
         },
     });
@@ -1095,6 +1098,7 @@ test('signup detects Android embedded browsers before requesting SMS', async ({ 
     await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', { value: 'Android; wv) Chrome/110 Instagram' }));
     const requests = await interceptProductionAPI(page, { signup: true });
     const dialog = await startProductionSignup(page);
+    await dialog.locator('[data-signup-age="16"]').click();
     await dialog.getByRole('button', { name: 'Get Started!' }).click();
     await expect(page.locator('#signupStatus')).toContainText('Open Valid in Chrome');
     await expect(page.locator('#signupBrowserHelp')).toHaveAttribute('href', /intent:.*signup=1/);

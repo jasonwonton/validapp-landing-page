@@ -1,0 +1,363 @@
+// Ask Me Received / Sent on the Feed Inbox's "Ask Me" filter, the Sent
+// details, Ask Me paging, and Settings > Blocked's Hidden askers, at parity
+// with the iOS app (AskClassmatesEntry, AnonymousQuestionInboxSection,
+// AskSentItem, FeedCoordinator, HiddenAskersSection). The received question
+// detail and its reply flow stay in app.js.
+//
+// The inbox itself (questions, answers, sent) is one object that app.js keeps
+// in state.anonymousInbox: this module fetches it (one request per inbox
+// load, `include_sent=true`), pages it, and draws the Sent rows from it.
+// Switching Received / Sent is a client-side filter and makes no request.
+
+import { createFeatureRequest } from "../feature-request.js";
+import { alertSheet, confirmSheet } from "../ui-dialogs.js";
+import { userMessage } from "../user-message.js";
+import { loadHiddenAskers, loadInbox, loadInboxPage, loadReply, unblockHiddenAsker } from "./api.js";
+import {
+    COPY, PAGE_SIZE, appendPage, emptyMessage, hiddenAskerBlocks, hiddenAskerRow,
+    normalizeInbox, pageHasMore, sentItems, sentTimestamp, sortSent, upsertAnswer,
+} from "./model.js";
+import { hiddenAskersMarkup, loadMoreMarkup, segmentMarkup, sentDetailMarkup, sentRowMarkup } from "./view.js";
+
+/** Loaded with this module, on demand, so neither joins the startup shell. */
+function ensureStylesheet() {
+    const existing = document.querySelector("link[data-asks-styles]");
+    if (existing) return existing.sheet ? Promise.resolve() : new Promise((resolve) => existing.addEventListener("load", resolve, { once: true }));
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = new URL("./styles.css", import.meta.url).href;
+    link.dataset.asksStyles = "";
+    const loaded = new Promise((resolve) => {
+        link.addEventListener("load", resolve, { once: true });
+        link.addEventListener("error", resolve, { once: true });
+    });
+    document.head.append(link);
+    return loaded;
+}
+
+await ensureStylesheet();
+
+const SCREEN_ID = "askSentDetailScreen";
+
+/**
+ * @param {object} options
+ * @param {() => object} options.getAPI ValidAPI, or DemoAPI on the localhost demo
+ * @param {boolean} options.demoMode
+ * @param {() => string|null} options.getUserId
+ * @param {() => object|null} options.getInbox the loaded inbox (app.js state.anonymousInbox)
+ * @param {() => { personal: boolean, filter: string, searching: boolean }} options.getInboxView
+ * @param {() => void} options.renderFeed redraws the Feed list
+ * @param {(value: unknown) => string} options.escapeHTML
+ * @param {(profile: object, className?: string) => string} options.avatarMarkup
+ * @param {(timestamp: string) => string} options.relativeTime
+ * @param {(screen: HTMLElement) => void} options.openScreen
+ * @param {(screen: HTMLElement) => void} options.closeScreen
+ * @param {(userId: string) => void} options.openProfile the Feed rows' classmate profile opener
+ */
+export function createAsks({
+    getAPI, demoMode, getUserId, getInbox, getInboxView, renderFeed,
+    escapeHTML, avatarMarkup, relativeTime, openScreen, closeScreen, openProfile,
+}) {
+    const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
+    /** Paging per loaded inbox object, so a stale page never lands in a newer inbox. */
+    const pages = new WeakMap();
+    const helpers = { escapeHTML, avatarMarkup, relativeTime };
+    let segment = "received";
+    let segmentHost = null;
+    let sentinel = null;
+    let observer = null;
+    let screen = null;
+    let selectedId = null;
+    let listBound = false;
+    /** Bumped by reset() (sign-out): any answer that arrives later is dropped. */
+    let session = 0;
+
+    // MARK: - Loading
+
+    /** The first page (questions, answers and sent). app.js stores what this returns. */
+    async function load() {
+        const userId = getUserId();
+        if (!userId) return null;
+        const started = session;
+        const inbox = normalizeInbox(await loadInbox(request, userId));
+        // Signed out (or another account signed in) while it loaded: never show it.
+        if (started !== session || getUserId() !== userId) return null;
+        pages.set(inbox, { userId, offset: PAGE_SIZE, hasMore: pageHasMore(inbox), loading: false });
+        bindList();
+        return inbox;
+    }
+
+    async function loadMore() {
+        const inbox = getInbox();
+        const page = inbox && pages.get(inbox);
+        if (!page?.hasMore || page.loading || getUserId() !== page.userId) return;
+        page.loading = true;
+        renderChrome();
+        try {
+            const next = normalizeInbox(await loadInboxPage(request, page.userId, inbox, page.offset));
+            if (getInbox() !== inbox || getUserId() !== page.userId) return;
+            appendPage(inbox, next);
+            page.offset += PAGE_SIZE;
+            page.hasMore = pageHasMore(next);
+        } catch (_) {
+            // iOS logs and stops; the next inbox load starts paging again.
+            page.hasMore = false;
+        } finally {
+            page.loading = false;
+        }
+        if (getInbox() !== inbox) return;
+        renderFeed();
+        requestAnimationFrame(maybeLoadMore);
+    }
+
+    function maybeLoadMore() {
+        if (!sentinel || sentinel.hidden || sentinel.classList.contains("loading")) return;
+        if (sentinel.getBoundingClientRect().top > window.innerHeight + 600) return;
+        void loadMore();
+    }
+
+    // MARK: - The Feed's Ask Me list
+
+    function items() {
+        return sortSent(sentItems(getInbox()));
+    }
+
+    /** Rows for the Feed list (`renderFeed` sorts them with the rest). */
+    function sentRows() {
+        if (!getInbox()) return [];
+        return items().map((item) => ({ key: `ask-sent:${item.id}`, timestamp: sentTimestamp(item), html: sentRowMarkup(item, helpers) }));
+    }
+
+    function askFilterShown() {
+        const view = getInboxView();
+        return view.personal && !view.searching && view.filter === "ask_me";
+    }
+
+    /** The control above the list and the load-more row below it. */
+    function renderChrome() {
+        const shown = askFilterShown() && Boolean(getInbox());
+        const controls = document.getElementById("personalInboxControls");
+        if (!segmentHost && controls && shown) {
+            segmentHost = document.createElement("div");
+            segmentHost.className = "ask-segment-host";
+            segmentHost.hidden = true;
+            segmentHost.addEventListener("click", onSegmentClick);
+            controls.after(segmentHost);
+        }
+        if (segmentHost) {
+            segmentHost.hidden = !shown;
+            if (shown && segmentHost.dataset.segment !== segment) {
+                segmentHost.innerHTML = segmentMarkup(segment);
+                segmentHost.dataset.segment = segment;
+            }
+        }
+        renderSentinel();
+    }
+
+    function renderSentinel() {
+        const feedMore = document.getElementById("loadMoreFeed");
+        const inbox = getInbox();
+        const page = inbox && pages.get(inbox);
+        const view = getInboxView();
+        // On All the polls page first (their own row); then the Ask Me pages.
+        const place = view.personal && !view.searching && (view.filter === "ask_me" || (view.filter === "all" && feedMore?.classList.contains("hidden")));
+        const shown = Boolean(page?.hasMore && place);
+        if (!sentinel && feedMore && shown) {
+            sentinel = document.createElement("div");
+            sentinel.className = "feed-load-more ask-load-more";
+            sentinel.setAttribute("aria-live", "polite");
+            sentinel.dataset.askLoadMore = "";
+            sentinel.innerHTML = loadMoreMarkup();
+            feedMore.before(sentinel);
+            if ("IntersectionObserver" in window) {
+                observer = new IntersectionObserver((entries) => {
+                    if (entries.some((entry) => entry.isIntersecting)) maybeLoadMore();
+                }, { rootMargin: "0px 0px 600px 0px" });
+                observer.observe(sentinel);
+            }
+        }
+        if (!sentinel) return;
+        sentinel.hidden = !shown;
+        sentinel.classList.toggle("loading", Boolean(page?.loading));
+        if (shown) requestAnimationFrame(maybeLoadMore);
+    }
+
+    function onSegmentClick(event) {
+        const button = event.target.closest("[data-ask-segment]");
+        if (!button || button.dataset.askSegment === segment) return;
+        setSegment(button.dataset.askSegment);
+        window.ValidPreferences?.haptic?.("selection");
+    }
+
+    function setSegment(next) {
+        segment = next === "sent" ? "sent" : "received";
+        renderFeed();
+    }
+
+    /** Row taps, bound once on the Feed list (app.js handles the other rows). */
+    function bindList() {
+        if (listBound) return;
+        const list = document.getElementById("feedList");
+        if (!list) return;
+        listBound = true;
+        list.addEventListener("click", (event) => {
+            const profile = event.target.closest("[data-ask-sent-profile]");
+            if (profile) return void openProfile(profile.dataset.askSentProfile);
+            const open = event.target.closest("[data-ask-sent]");
+            if (open) openSent(open.dataset.askSent);
+        });
+    }
+
+    // MARK: - Sent details
+
+    function ensureScreen() {
+        if (screen) return screen;
+        screen = document.createElement("section");
+        screen.id = SCREEN_ID;
+        screen.className = "detail-screen ask-sent-detail-screen hidden";
+        screen.setAttribute("role", "dialog");
+        screen.setAttribute("aria-modal", "true");
+        screen.addEventListener("click", (event) => {
+            if (event.target.closest("[data-ask-sent-close]")) return void closeScreen(screen);
+            const profile = event.target.closest("[data-ask-sent-profile]");
+            if (profile) openProfile(profile.dataset.askSentProfile);
+        });
+        // Below the classmate profile, which opens over it.
+        const profileScreen = document.getElementById("classmateProfileDialog");
+        if (profileScreen) profileScreen.before(screen);
+        else document.body.append(screen);
+        return screen;
+    }
+
+    /** No request: the row's own data. */
+    function openSent(id) {
+        const item = items().find((entry) => entry.id === String(id));
+        if (!item) return false;
+        selectedId = item.id;
+        const root = ensureScreen();
+        root.setAttribute("aria-label", item.answer != null ? COPY.replyTitle : (item.available ? COPY.youAsked(item.name) : COPY.accountUnavailable));
+        root.innerHTML = sentDetailMarkup(item, helpers);
+        openScreen(root);
+        return true;
+    }
+
+    /** A reply push: the Sent list, then that reply (fetched when the page lacks it). */
+    /**
+     * A reply push (FeedCoordinator+Routes.swift:202-224): the Sent list, then
+     * that reply. A loaded row already holding the reply opens at once; else
+     * the reply is fetched (the row may predate it), merged into the list so
+     * the row agrees, and opened.
+     */
+    async function openReplyFromPush(questionId) {
+        segment = "sent";
+        renderFeed();
+        if (!questionId) return;
+        const id = String(questionId);
+        if (items().find((entry) => entry.id === id)?.answer != null) return void openSent(id);
+        const inbox = getInbox();
+        const userId = getUserId();
+        const started = session;
+        if (!inbox || !userId) return;
+        try {
+            const reply = await loadReply(request, userId, id);
+            if (started !== session || getInbox() !== inbox || getUserId() !== userId || !reply?.id) return;
+            upsertAnswer(inbox, reply);
+            renderFeed();
+            openSent(reply.id);
+        } catch (_) {
+            // The reply is gone (removed, or the recipient is unavailable): show the ask as it is.
+            if (started === session && getInbox() === inbox) openSent(id);
+        }
+    }
+
+    // MARK: - Hidden askers (Settings > Blocked)
+
+    /**
+     * Fills `root` (a section under the named blocked people) once the list
+     * loads; `root.hidden` stays true while it is empty, unavailable (404) or
+     * failed, like iOS, which reports errors only on pull to refresh.
+     */
+    function mountHiddenAskers({ root, onChange = () => {}, isCurrent = () => true }) {
+        const userId = getUserId();
+        let blocks = [];
+        let busy = false;
+        root.classList.add("hidden-askers-section");
+        root.dataset.hiddenAskers = "";
+        root.hidden = true;
+        const current = () => root.isConnected && isCurrent() && getUserId() === userId;
+        const draw = () => {
+            const rows = blocks.map((block) => hiddenAskerRow(block));
+            root.innerHTML = hiddenAskersMarkup(rows, { escapeHTML, busy });
+            root.hidden = rows.length === 0;
+            onChange();
+        };
+        const fetchList = async () => {
+            try {
+                const result = await loadHiddenAskers(request, userId);
+                if (current()) blocks = hiddenAskerBlocks(result);
+            } catch (error) {
+                if (current() && error?.status === 404) blocks = [];
+            }
+        };
+        root.addEventListener("click", async (event) => {
+            const button = event.target.closest("[data-unblock-hidden-asker]");
+            const block = button && blocks.find((entry) => entry.handle === button.dataset.unblockHiddenAsker);
+            if (!block || busy || block.can_unblock !== true) return;
+            const confirmed = await confirmSheet({ title: COPY.unblockTitle, message: COPY.unblockMessage, confirmLabel: COPY.unblock, cancelLabel: COPY.cancel });
+            if (!confirmed || busy || !current()) return;
+            busy = true;
+            draw();
+            let failure = null;
+            try {
+                await unblockHiddenAsker(request, userId, block.handle);
+                blocks = blocks.filter((entry) => entry.handle !== block.handle);
+                window.ValidPreferences?.haptic?.("success");
+            } catch (error) {
+                failure = error;
+                // The server refused it (now a safety case, or the list is off): show the rows as they are.
+                if (error?.status === 404) await fetchList();
+            }
+            busy = false;
+            if (!current()) return;
+            draw();
+            if (failure) {
+                const message = failure.status === 404 ? COPY.tryAgain : userMessage(failure, COPY.tryAgain);
+                await alertSheet({ title: COPY.unblockFailedTitle, message });
+            }
+        });
+        void fetchList().then(() => { if (current()) draw(); });
+    }
+
+    // MARK: - Lifecycle
+
+    function reset() {
+        session += 1;
+        segment = "received";
+        selectedId = null;
+        if (segmentHost) {
+            segmentHost.hidden = true;
+            delete segmentHost.dataset.segment;
+        }
+        if (sentinel) sentinel.hidden = true;
+        if (screen && !screen.classList.contains("hidden")) {
+            screen.classList.add("hidden");
+            if (!document.querySelector(".detail-screen:not(.hidden)")) document.body.classList.remove("detail-screen-open");
+        }
+        if (screen) screen.innerHTML = "";
+    }
+
+    return {
+        load,
+        loadMore,
+        sentRows,
+        renderChrome,
+        segment: () => segment,
+        setSegment,
+        emptyMessage: () => emptyMessage(segment),
+        openSent,
+        openReplyFromPush,
+        mountHiddenAskers,
+        reset,
+        selectedSent: () => selectedId,
+    };
+}

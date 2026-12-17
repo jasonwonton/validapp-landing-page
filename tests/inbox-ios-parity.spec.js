@@ -27,17 +27,18 @@ test('inbox badges and TBH detail reactions stay consistent when returning', asy
 test('Ask Me reply opens as a full page and browser back returns to inbox', async ({ page }) => {
     await signIn(page);
     await page.locator('[data-inbox-filter="ask_me"]').click();
-    await expect(page.locator('[data-anonymous-answer] .inbox-content-badge').first()).toHaveText('ASK ME');
-    await page.locator('[data-anonymous-answer]').first().click();
+    await page.getByRole('group', { name: 'Ask Me messages' }).getByRole('button', { name: 'Sent' }).click();
+    await expect(page.locator('[data-ask-sent-row] .inbox-content-badge').first()).toHaveText('ASK ME');
+    await page.locator('[data-ask-sent-row] .ask-sent-open').first().click();
     const reply = page.getByRole('dialog', { name: 'Reply', exact: true });
     await expect(reply).toBeVisible();
     await expect(reply).toHaveJSProperty('tagName', 'SECTION');
     await expect(reply.getByText('Maya Chen replied to you')).toBeVisible();
     await expect(reply.locator('.anonymous-response-card')).toHaveCount(2);
-    await expect(reply.getByRole('button', { name: 'Close' })).toHaveCSS('font-size', '16px');
+    await expect(reply.getByRole('button', { name: 'Done' })).toHaveCSS('font-size', '16px');
     await page.goBack();
     await expect(reply).toBeHidden();
-    await expect(page.locator('[data-anonymous-answer]').first()).toBeVisible();
+    await expect(page.locator('[data-ask-sent-row]').first()).toBeVisible();
 });
 
 test('question submission preserves native privacy copy and scrolls through to submit', async ({ page }) => {

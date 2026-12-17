@@ -215,10 +215,13 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     let shootFirst = null;
     let mementoFromTab = null;
 
+    // ChatsTopBar: two 44 px slots a side keep the title centred. The right side
+    // ([data-chat-header-actions]) is filled by the on-demand Friends (Add friends)
+    // and Activity (the bell) modules; iOS floats New chat, here it sits by Search.
     root.innerHTML = `
         <div class="chat-shell">
             <section class="chat-list-screen" data-chat-screen="list">
-                <header class="chat-page-header"><button class="chat-icon-button" type="button" data-focus-chat-search aria-label="Search chats" aria-expanded="false">${uiIcon('search')}</button><h1>Chats</h1><button class="chat-icon-button" type="button" data-new-chat aria-label="New chat">${uiIcon('compose')}</button></header>
+                <header class="chat-page-header"><div class="chat-header-side"><button class="chat-icon-button" type="button" data-focus-chat-search aria-label="Search chats" aria-expanded="false">${uiIcon('search')}</button><button class="chat-icon-button" type="button" data-new-chat aria-label="New chat">${uiIcon('compose')}</button></div><h1>Chats</h1><div class="chat-header-side chat-header-actions" data-chat-header-actions></div></header>
                 <form class="chat-search-form hidden" role="search"><label><span aria-hidden="true">${uiIcon('search')}</span><input type="search" maxlength="100" placeholder="Search chats &amp; messages" aria-label="Search chats &amp; messages" autocomplete="off" enterkeyhint="search"><button type="button" class="chat-search-clear" data-clear-chat-search aria-label="Clear search" hidden>${uiIcon('close')}</button></label><button type="button" data-cancel-chat-search>Cancel</button></form>
                 <div class="chat-notification-nudge-slot" data-nudge-slot="inbox" hidden></div>
                 <div class="chat-list-status" role="status"></div>

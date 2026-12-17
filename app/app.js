@@ -14,7 +14,7 @@ import { forgetPollParticipation, isPollsOffRefusal, pollsOff, privacyRowSubtitl
 import { PERSON_SAFETY_COPY, SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "./safety/person-safety.js";
 import { showToast } from "./toast.js";
 import { userMessage } from "./user-message.js";
-import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, selectPlayChoices, summarizeContactSync } from "./play-choices.js";
+import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, playFriendsVoteFields, selectPlayChoices, summarizeContactSync } from "./play-choices.js";
 import { ANONYMOUS_SUBMITTER_NAME, AUTHOR_ANONYMITY_HINT, feedQuestionAttribution, playQuestionAttribution } from "./question-attribution.js";
 import { askForNotifications, configureNotificationSoftPrompt } from "./notification-soft-prompt.js";
 import { cameraTabHint, createMementoDay } from "./camera/memento-day.js";
@@ -542,7 +542,7 @@ function mountUIRoot(root) {
 
 function initializeParkedUI() {
     // Detail screens mount on first open (openDetailScreen, renderFeedDetail).
-    document.querySelectorAll("#anonymousAnswerDetailDialog, #feedDetailDialog").forEach(parkUIRoot);
+    document.querySelectorAll("#feedDetailDialog").forEach(parkUIRoot);
     document.querySelectorAll("dialog:not(#deleteAccountDialog):not(#signInDialog)").forEach((dialog) => {
         dialog.addEventListener("close", () => requestAnimationFrame(() => {
             if (!dialog.open) parkUIRoot(dialog);
@@ -894,19 +894,6 @@ function escapeHTML(value = "") {
         .replaceAll("'", "&#039;");
 }
 
-function relativeTime(value) {
-    const seconds = Math.round((new Date(value).getTime() - Date.now()) / 1000);
-    if (!Number.isFinite(seconds)) return "recently";
-    const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-    const ranges = [[60, "second"], [60, "minute"], [24, "hour"], [7, "day"], [4.345, "week"], [12, "month"], [Infinity, "year"]];
-    let duration = seconds;
-    for (const [amount, unit] of ranges) {
-        if (Math.abs(duration) < amount) return formatter.format(Math.round(duration), unit);
-        duration /= amount;
-    }
-    return "recently";
-}
-
 // PollCommentsView.swift / ReactionViews.swift timestamp: "now", "5m", "3h", "2d", then "Sep 3".
 function shortRelativeTime(value) {
     const time = new Date(value).getTime();
@@ -1081,6 +1068,11 @@ function showSignedOut(message = "") {
     state.navigationInitialized = false;
     state.tabScrollPositions = { feed: 0, play: 0, chats: 0, profile: 0 };
     void votesAreInPromise?.then((recap) => recap.reset()).catch(() => null);
+    void friendsPromise?.then((people) => people.reset()).catch(() => null);
+    void playFriendsPromise?.then((friends) => friends.reset()).catch(() => null);
+    void activityInboxPromise?.then((inbox) => inbox.reset()).catch(() => null);
+    void asksPromise?.then((module) => module.reset()).catch(() => null);
+    state.anonymousInbox = null; state.anonymousInboxGeneration += 1;
     state.feedLoadedAt = 0;
     state.playTransition = null;
     state.personalFeedItems = [];
@@ -1187,6 +1179,8 @@ async function showSignedIn() {
         await handleNotificationRoute();
         await handleGodModeManagementRoute();
         if (api.user?.deletion_requested_at) showPendingDeletion();
+        // The bell's count (on the Chats header), read now and on each return to the app.
+        if (chatsEnabled) void activityInbox().then((inbox) => inbox.start()).catch(() => null);
         void deferredAccountState.then(([askAccess, askSafetyNotices, askSafetyNoticeHistory, passkeyStatus]) => {
             state.askAccess = askAccess;
             state.askSafetyNotices = askSafetyNotices;
@@ -1199,6 +1193,8 @@ async function showSignedIn() {
             if (!api.user?.deletion_requested_at && new URL(location.href).searchParams.get("notification") !== "comment_moderation_notice") void showCommentModerationNotice();
             maybePromptForPasskeyEnrollment();
         });
+        // Friends' request count (the Chats header), read now and on each return to the app.
+        if (chatsEnabled && friendsMayShow()) void friends().then((people) => people.start()).catch(() => null);
         // Not yet seen on this browser: load the recap after the open settles.
         if (!api.user?.deletion_requested_at && votesAreInMayAutoOpen()) {
             void votesAreIn().then((recap) => recap.maybeAutoOpen({ isBusy: votesAreInWouldCover })).catch(() => null);
@@ -1386,8 +1382,9 @@ async function openAskInboxFromPush(params) {
     const answerId = params.get("anonymous_answer_id");
     if (!questionId && !answerId) return;
     if (!state.anonymousInbox) await loadAnonymousInbox();
-    if (answerId) openAnonymousAnswerDialog(answerId);
+    if (answerId) await asks().then((module) => module.openReplyFromPush(answerId)).catch(() => null);
     else if (state.anonymousInbox?.questions?.some((question) => String(question.id) === String(questionId))) {
+        asksView?.setSegment("received");
         await openAnonymousQuestionDialog(questionId);
     }
 }
@@ -1858,6 +1855,36 @@ function renderTabBadges() {
     const picture = state.profile?.profile_picture_url;
     const needsPicture = Boolean(state.profile) && (!picture || String(picture).includes("default.png"));
     $("#profileTabBadge").classList.toggle("hidden", !needsPicture);
+}
+
+// The bell (activity/, six7 docs/activity-inbox.md): the Chats header's bell,
+// its count and the Notifications list. Loaded on demand after sign-in.
+let activityInboxPromise = null;
+function activityInbox() {
+    activityInboxPromise ||= import("./activity/index.js").then(({ createActivityInbox }) => createActivityInbox({
+        getAPI: () => api,
+        demoMode,
+        getUserId: () => api?.user?.id || null,
+        getConfig: () => state.config,
+        openScreen: (screen) => openDetailScreen(screen),
+        // Leaving for another screen: the list's history entry stays, so Back returns to it.
+        closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
+        routeTo: (url) => routeToAppURL(url),
+        openChat: openChatFromElsewhere,
+        openInboxFilter: openFeedInboxFilter,
+    })).catch((error) => {
+        activityInboxPromise = null;
+        throw error;
+    });
+    return activityInboxPromise;
+}
+
+/** The Feed's Inbox on a filter (polls, tbhs, ask_me); a locked Feed shows its gate. */
+function openFeedInboxFilter(filter) {
+    switchPanel("feed");
+    if (isFeedVoteLocked()) return;
+    if (state.feedType !== "personal") $('.segment[data-feed="personal"]')?.click();
+    if (state.personalInboxFilter !== filter) $(`[data-inbox-filter="${filter}"]`)?.click();
 }
 
 function renderChatUnreadBadge(count) {
@@ -2990,15 +3017,46 @@ async function openClassmateDirectory() {
     }
 }
 
+// Friends and Add (friends/): the Chats header's Add friends button and count,
+// the Friends page and list, Quick Add and the profile's friend button. Loaded
+// after sign-in with /config friends_enabled (the demo's /config has no flag).
+let friendsPromise = null;
+const friendsMayShow = () => Boolean(api?.user?.id) && (state.config?.friends_enabled === true || (demoMode && state.config?.friends_enabled !== false));
+function friends() {
+    friendsPromise ||= import("./friends/index.js").then(({ createFriends }) => createFriends({
+        getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getConfig: () => state.config,
+        getClassmates: async () => (state.classmateDirectory ||= await api.getClassmates(api.user.id, "", 500)),
+        openScreen: (screen) => openDetailScreen(screen),
+        closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
+        openChat: openChatFromElsewhere, openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,
+        // A block or report from a Friends row's "…": off the lists a profile block clears, and out of Play.
+        onBlocked: (personId) => {
+            state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(personId));
+            state.playBlockedUserIds = [...new Set([...(state.playBlockedUserIds || []), String(personId)])];
+            // Out of Play now, not at the next roster read: off the pool, and a card already dealt with them is dealt afresh.
+            state.playPool = (state.playPool || []).filter((choice) => String(choice.user_id) !== String(personId));
+            for (const [questionId, choices] of state.choicesByQuestion) if (choices.some((choice) => String(choice.user_id) === String(personId))) state.choicesByQuestion.delete(questionId);
+        },
+    })).catch((error) => {
+        friendsPromise = null;
+        throw error;
+    });
+    return friendsPromise;
+}
+
 function renderClassmateProfile() {
     const profile = state.selectedClassmateProfile;
     if (!profile) return;
+    // The viewer's own school only for a classmate; a stranger the server sent no school for shows none.
+    const isClassmate = [...(state.classmateDirectory || []), ...(state.classmates || [])].some((item) => String(item.user_id) === String(profile.user_id));
+    const schoolLine = profile.school_name || (isClassmate ? state.profile?.school_name || "Your school" : null);
     $("#classmateProfileCard").innerHTML = `<article class="full-profile-card classmate-profile-card">
         <span class="full-profile-avatar">${profileImageMarkup(profile, [profile.profile_picture_url_medium, profile.profile_picture_url])}</span>
         <h3>${escapeHTML(displayName(profile))}</h3>
         <div class="profile-handle">${profile.username ? `@${escapeHTML(profile.username)}` : "Valid classmate"}</div>
         ${profile.bio ? `<p class="profile-bio">${escapeHTML(profile.bio)}</p>` : ""}
-        <div class="profile-school-meta"><span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(profile.school_name || state.profile?.school_name || "Your school")}</span></span>${profile.grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(formatGrade(profile.grade))}</span></span>` : ""}</div>
+        ${(schoolLine || profile.grade) ? `<div class="profile-school-meta">${schoolLine ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolLine)}</span></span>` : ""}${profile.grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(formatGrade(profile.grade))}</span></span>` : ""}</div>` : ""}
+        <div class="friend-profile-slot" data-friend-profile-slot hidden></div>
         ${state.selectedClassmateAskTarget?.public_token ? `<a class="primary-button classmate-ask-button" href="../a/${encodeURIComponent(state.selectedClassmateAskTarget.public_token)}">${appSymbolMarkup("ask", "ask-me-symbol")}<span>Ask anonymously</span></a>` : ""}
         <div class="profile-stats-grid ${tbhRequestsEnabled() ? "" : "single"}">
             <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart")}</span>${Number(profile.vote_count || 0).toLocaleString()}</strong><span>Votes Received</span></div>
@@ -3015,6 +3073,7 @@ function renderClassmateProfile() {
     } else {
         renderProfilePolls($("#classmateAllTimePolls"), state.selectedClassmateTopQuestionsAllTime, "No polls yet");
     }
+    if (friendsMayShow()) void friends().then((people) => people.renderProfileAction($("#classmateProfileDialog"), profile)).catch(() => null);
 }
 
 // UserProfileModel.loadBudgetSeconds: another person's profile answers a
@@ -3038,9 +3097,9 @@ async function getProfileRetryingBusy(userId, isCurrent) {
     }
 }
 
-async function openClassmateProfile(userId) {
+async function openClassmateProfile(userId, fallbackPreview = null) {
     const preview = [...(state.classmateDirectory || []), ...(state.classmates || [])]
-        .find((classmate) => String(classmate.user_id) === String(userId));
+        .find((classmate) => String(classmate.user_id) === String(userId)) || fallbackPreview;
     if (!preview) return;
     const generation = ++state.classmateProfileGeneration;
     state.classmateProfileReturnToDirectory = $("#classmateDirectoryDialog").open;
@@ -3102,6 +3161,7 @@ async function moderateSelectedClassmate(action) {
             photosEnabled: state.config?.enable_report_photos === true, userMessage,
         });
         if (!sent) return;
+        void friendsPromise?.then((people) => people.forget(profile.user_id)).catch(() => null);
         state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(profile.user_id));
         closeDetailScreen($("#classmateProfileDialog"));
         // The web's own line from before the categories: a visible sign it went (iOS gives a haptic).
@@ -3113,6 +3173,7 @@ async function moderateSelectedClassmate(action) {
     $("#classmateProfileStatus").textContent = "Blocking profile…";
     try {
         await api.blockUser(api.user.id, profile.user_id);
+        void friendsPromise?.then((people) => people.forget(profile.user_id)).catch(() => null);
         state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(profile.user_id));
         closeDetailScreen($("#classmateProfileDialog"));
         showToast("Profile blocked");
@@ -3505,10 +3566,10 @@ async function finishSignIn() {
     void runPostAuthSheets({ reason: "signin" });
 }
 
+// January 1 of (this year − age), as iOS sends it; "55+" is 55 (app/signup/model.js).
+// The grade step loads app/signup/, so it is always here by account creation.
 function dateOfBirthFromAge(value) {
-    const age = Number(value);
-    if (!Number.isInteger(age) || age < SIGNUP_MIN_AGE || age > SIGNUP_MAX_AGE) return null;
-    return `${new Date().getFullYear() - age}-01-01T00:00:00Z`;
+    return signupParity ? signupParity.dateOfBirth(value, { underThirteenApproved: Boolean(parentApprovalFor(value)) }) : null;
 }
 
 function signupPhoneDigits(value) {
@@ -3534,39 +3595,121 @@ const signupGradeCatalog = [
     { name: "Senior", gradeNumber: 12 },
 ];
 
-// AgeWheelPicker.ages: 13...35.
+// AgeWheelPicker.ages: 0 ("Select your age"), 13...55 ("55+").
 const SIGNUP_MIN_AGE = 13;
-const SIGNUP_MAX_AGE = 35;
+const SIGNUP_MAX_AGE = 55;
 // OnboardingFlowView order.
 const SIGNUP_STEP = Object.freeze({
     age: 0, contacts: 1, school: 2, grade: 3, phone: 4, code: 5, firstName: 6,
     lastName: 7, username: 8, gender: 9, photo: 10, passkey: 11, welcome: 12,
 });
 
+// GettingStartedView: "How old are you?" until a row is picked, then its
+// label; Get Started stays off on "Select your age" (0).
 function selectSignupAge(value, { scroll = true, smooth = false } = {}) {
-    const age = Math.max(SIGNUP_MIN_AGE, Math.min(SIGNUP_MAX_AGE, Number(value) || SIGNUP_MIN_AGE));
+    const rows = $$('[data-signup-age]');
+    const wanted = Number(value) || 0;
+    let index = rows.findIndex((option) => Number(option.dataset.signupAge) === wanted);
+    if (index < 0) index = wanted > SIGNUP_MAX_AGE ? rows.length - 1 : 0;
+    const age = Number(rows[index].dataset.signupAge);
     $("#signupAge").value = String(age);
-    $("#signupAgeValue").textContent = String(age);
-    $$('[data-signup-age]').forEach((option) => {
-        const selected = Number(option.dataset.signupAge) === age;
-        option.setAttribute("aria-selected", String(selected));
-    });
+    $("#signupAgeValue").textContent = age ? rows[index].textContent : "How old are you?";
+    $("#signupAgeValue").classList.toggle("is-question", !age);
+    rows.forEach((option, rowIndex) => option.setAttribute("aria-selected", String(rowIndex === index)));
+    $('[data-signup-step="0"] [data-signup-next]').disabled = age === 0;
     if (scroll) {
-        $("#signupAgeWheel").scrollTo({ top: (age - 13) * 40, behavior: smooth ? "smooth" : "auto" });
+        $("#signupAgeWheel").scrollTo({ top: index * 40, behavior: smooth ? "smooth" : "auto" });
     }
+}
+
+// Sign-up at parity with iOS (app/signup/): the grade step's school-kind
+// check, graduation years for a college and the optional major. Loaded on
+// demand once a school is picked; until then nothing of it runs.
+let signupParity = null;
+let signupParityPromise = null;
+function loadSignupParity() {
+    signupParityPromise ||= import("./signup/index.js").then(({ loadSignupParity: load }) => load({
+        getAPI: () => api,
+        demoMode,
+        getSchool: () => state.signupSelectedSchool,
+        getGrade: () => $("#signupGrade").value,
+        setGrade: selectSignupGrade,
+        isGradeStepShowing: () => state.signupStep === SIGNUP_STEP.grade,
+        goToSchool: () => setSignupStep(SIGNUP_STEP.school),
+        finishGradeStep: () => setSignupStep(SIGNUP_STEP.phone),
+        setStatus: (text) => { $("#signupStatus").textContent = text; },
+    })).then((module) => (signupParity = module), (error) => {
+        signupParityPromise = null;
+        throw error;
+    });
+    return signupParityPromise;
+}
+
+// UNDER-13 WEB SIGN-UP SWITCH. Read this before touching it.
+// What it gates: the "< 13" row on the age wheel and the whole parent-approval
+// flow (app/signup/parent-approval/, iOS ParentApprovalView parity), and the
+// `parental_approval_token` sign-up sends. Off (as shipped): no "< 13" row, the
+// approval code is never loaded, no /parent-approvals request is ever made.
+// Only the localhost demo turns it on (?demo=1&under13=1), for tests and
+// screenshots (tests/signup-under13.spec.js proves off = unreachable).
+// The server refuses under-13 web sign-up today. Before this can work, six7 must:
+//   1. app/models/user_profile_schemas.py:175-190 — WebUserProfileCreate has no
+//      parental_approval_token (dropped silently; SignupUserProfileCreate has it
+//      at :172), and validate_web_signup_age (:180-187) refuses every age under
+//      13 with 422; it must accept a token-backed under-13 sign-up (a model
+//      validator or a route check: a field validator can't see the token).
+//   2. app/api/passkey.py:208-300 (POST /auth/passkey/signup/complete) — a new
+//      server-side switch, default off; PARENT_APPROVAL_ENABLED is shared with
+//      iOS and already on, and a client-only switch stops nothing.
+// Turning it on is a child-safety and legal decision that belongs to Jason
+// (consent method, public 13+ Terms/Privacy, COPPA). Do not turn on without
+// his written go.
+const UNDER_13_WEB_SIGNUP = false;
+const under13SignupOn = UNDER_13_WEB_SIGNUP || (demoMode && new URLSearchParams(location.search).get("under13") === "1");
+// { token, age, parentDigits } once a parent approved; memory only.
+let parentApproval = null;
+let parentApprovalFlowPromise = null;
+function parentApprovalFor(age) {
+    return under13SignupOn && parentApproval && Number(age) === parentApproval.age ? parentApproval : null;
+}
+function openParentApproval() {
+    if (!under13SignupOn) return;
+    parentApprovalFlowPromise ||= import("./signup/parent-approval/index.js").then(({ loadParentApproval }) => loadParentApproval({
+        getAPI: () => api,
+        demoMode,
+        getInstallId: deviceInstallationId,
+        onApproved: (approval) => {
+            parentApproval = approval;
+            renderSignupPhoneWords();
+            setSignupStep(SIGNUP_STEP.contacts);
+        },
+        onBackToAge: () => {
+            selectSignupAge(0);
+            setSignupStep(SIGNUP_STEP.age);
+        },
+    })).catch((error) => {
+        parentApprovalFlowPromise = null;
+        throw error;
+    });
+    void parentApprovalFlowPromise.then((flow) => flow.open()).catch((error) => {
+        $("#signupStatus").textContent = userMessage(error, "Couldn’t complete this request. Try again.");
+    });
+}
+// PhoneNumberEntryView: an approved child's words, else the usual ones.
+function renderSignupPhoneWords() {
+    const child = Boolean(parentApprovalFor($("#signupAge").value));
+    $('[data-signup-step="4"] h2').textContent = child ? "Your phone number" : "What's your phone number?";
+    $(".signup-phone-hint").textContent = child ? "Use your own number, not your parent's" : "This will be used to identify your account";
+}
+function resetParentApproval() {
+    parentApproval = null;
+    void parentApprovalFlowPromise?.then((flow) => flow.reset()).catch(() => null);
+    renderSignupPhoneWords();
 }
 
 function signupGraduationYear(gradeNumber, date = new Date()) {
     const academicYearEnd = date.getFullYear() + (date.getMonth() >= 6 ? 1 : 0);
     return academicYearEnd + (12 - gradeNumber);
-}
-
-function availableSignupGrades() {
-    const school = state.signupSelectedSchool;
-    const minGrade = Number.isFinite(Number(school?.min_grade)) ? Number(school.min_grade) : 6;
-    const maxGrade = Number.isFinite(Number(school?.max_grade)) ? Number(school.max_grade) : 12;
-    const available = signupGradeCatalog.filter(({ gradeNumber }) => gradeNumber >= minGrade && gradeNumber <= maxGrade);
-    return available.length ? available : signupGradeCatalog;
 }
 
 function selectSignupGrade(value) {
@@ -3580,16 +3723,15 @@ function selectSignupGrade(value) {
     $("#signupStatus").textContent = "";
 }
 
+// GradeSelectionView: drawn by app/signup/ from the school's kind (it never
+// guesses); a picked school starts that lookup before the step shows.
 function renderSignupGradeOptions() {
-    const grades = availableSignupGrades();
-    const currentGrade = $("#signupGrade").value;
-    const currentGradeAvailable = grades.some(({ name }) => name === currentGrade);
-    $("#signupGradeOptions").innerHTML = grades.map(({ name, gradeNumber }) => {
-        const selected = currentGradeAvailable && name === currentGrade;
-        return `<button class="signup-grade-option ${selected ? "selected" : ""}" type="button" role="radio" aria-checked="${selected}" data-signup-grade="${escapeHTML(name)}"><span><strong>${escapeHTML(name)}</strong><small>C/O ${signupGraduationYear(gradeNumber)}</small></span></button>`;
-    }).join("");
-    if (!currentGradeAvailable) $("#signupGrade").value = "";
-    $("#signupGradeContinue").disabled = !currentGradeAvailable;
+    if (signupParity) return void signupParity.renderGrade();
+    if (!state.signupSelectedSchool) return;
+    $("#signupGradeContinue").disabled = true;
+    void loadSignupParity().then((module) => module.renderGrade()).catch(() => {
+        if (state.signupStep === SIGNUP_STEP.grade) $("#signupStatus").textContent = "Couldn't check your school";
+    });
 }
 
 function selectSignupGender(value) {
@@ -3642,7 +3784,10 @@ function openSignupDialog() {
     $("#signupUsernameStatus").replaceChildren();
     $("#signupPasskeyExplainer").classList.remove("hidden");
     $("#signupPasskeyDone").classList.add("hidden");
-    selectSignupAge($("#signupAge").value || SIGNUP_MIN_AGE, { scroll: false });
+    if (under13SignupOn && !$('[data-signup-age="12"]')) $('[data-signup-age="0"]').insertAdjacentHTML("afterend", '<button type="button" role="option" aria-selected="false" data-signup-age="12">&lt; 13</button>');
+    selectSignupAge($("#signupAge").value || 0, { scroll: false });
+    signupParity?.reset();
+    resetParentApproval();
     renderSignupGradeOptions();
     setSignupStep(SIGNUP_STEP.age);
     $("#signupDialog").showModal();
@@ -4113,6 +4258,7 @@ function setSignupStep(index) {
 }
 
 function signupStepBack() {
+    if (state.signupStep === SIGNUP_STEP.grade && signupParity?.backFromMajor()) return;
     let previous = state.signupStep - 1;
     // A verified number skips its code step on the way back.
     if (previous === SIGNUP_STEP.code && (state.signupPhoneVerified || demoMode)) previous = SIGNUP_STEP.phone;
@@ -4233,6 +4379,9 @@ async function advanceSignup(button) {
                 return;
             }
         }
+        // "< 13": a parent's approval first (iOS's full-screen cover), then on.
+        if (under13SignupOn && Number($("#signupAge").value) === 12 && !parentApproval) return openParentApproval();
+        renderSignupPhoneWords();
         setSignupStep(SIGNUP_STEP.contacts);
         return;
     }
@@ -4244,10 +4393,16 @@ async function advanceSignup(button) {
         $("#signupStatus").textContent = "Choose your grade before continuing.";
         return;
     }
+    // A college goes on to the optional major; an unknown kind goes nowhere.
+    if (stepIndex === SIGNUP_STEP.grade && (!signupParity || signupParity.interceptGradeContinue())) return;
     if (stepIndex === SIGNUP_STEP.phone) {
         const phoneNumber = signupPhoneDigits($("#signupPhone").value);
         if (phoneNumber.length !== 10) {
             $("#signupStatus").textContent = "Enter a valid 10-digit phone number.";
+            return;
+        }
+        if (parentApprovalFor($("#signupAge").value)?.parentDigits === phoneNumber) {
+            $("#signupStatus").textContent = "Use your own phone number, not your parent's.";
             return;
         }
         $("#signupPhone").value = formatSignupPhone(phoneNumber);
@@ -4391,7 +4546,7 @@ async function createAccount(event) {
     const button = $("#signupCreatePasskey");
     const dateOfBirth = dateOfBirthFromAge($("#signupAge").value);
     if (!dateOfBirth) {
-        $("#signupStatus").textContent = `Choose an age between ${SIGNUP_MIN_AGE} and ${SIGNUP_MAX_AGE}.`;
+        $("#signupStatus").textContent = "Choose your age and complete parent approval if required.";
         return;
     }
     const username = $("#signupUsername").value.trim().toLowerCase();
@@ -4405,6 +4560,12 @@ async function createAccount(event) {
     if (!school?.id) {
         setSignupStep(SIGNUP_STEP.school);
         $("#signupStatus").textContent = "Choose your school before continuing.";
+        return;
+    }
+    const gradeProblem = signupParity?.gradeProblem();
+    if (gradeProblem) {
+        setSignupStep(SIGNUP_STEP.grade);
+        $("#signupStatus").textContent = gradeProblem;
         return;
     }
     const profilePicture = state.signupPhotoFile;
@@ -4422,6 +4583,8 @@ async function createAccount(event) {
             grade: $("#signupGrade").value,
             username,
             profile_picture_filename: null,
+            ...signupParity?.profileExtras(),
+            ...(parentApprovalFor($("#signupAge").value) ? { parental_approval_token: parentApproval.token } : {}),
         };
         let login;
         if (demoMode) {
@@ -4466,6 +4629,17 @@ async function createAccount(event) {
             $("#signupStatus").textContent = "Your phone verification expired. Request a new code to finish signup. Your other details are still here.";
             return;
         }
+        if (/not your parent/.test(String(error?.detail || error?.message || ""))) {
+            setSignupStep(SIGNUP_STEP.phone);
+            $("#signupStatus").textContent = "Use your own phone number, not your parent's.";
+            return;
+        }
+        const gradeRefusal = signupParity?.gradeRefusal(error);
+        if (gradeRefusal) {
+            setSignupStep(SIGNUP_STEP.grade);
+            $("#signupStatus").textContent = gradeRefusal;
+            return;
+        }
         showAuthBrowserHelp(error, true);
         state.signupCompletionUncertain = error.code === 'signup_result_unknown';
         $('#signupRecoverAccount').classList.toggle('hidden', !state.signupCompletionUncertain);
@@ -4501,7 +4675,9 @@ async function finishSignupOnboarding(button) {
 
 function resetSignupForm() {
     $("#signupForm").reset();
-    selectSignupAge(SIGNUP_MIN_AGE, { scroll: false });
+    selectSignupAge(0, { scroll: false });
+    signupParity?.reset();
+    resetParentApproval();
     selectSignupGrade("");
     selectSignupGender("");
     state.signupPhoneVerified = false;
@@ -4804,6 +4980,7 @@ function prepareFeedView() {
                 normalizeReactionState, dominantReaction, promptForKey, tbhAuthorLine,
                 tbhRequestsEnabled, renderTabBadges, formatVoterHint, showToast,
                 commentControlMarkup, personalInboxUnreadCounts,
+                askInbox: () => asksView,
                 openStoryCamera: () => openCamera({ startsWithStory: true }),
             });
             return feedView;
@@ -5584,30 +5761,39 @@ async function refreshFeedGateStatus() {
     } catch (_) { /* Keep the last authoritative gate state. */ }
 }
 
-function renderAnonymousInbox() {
-    renderFeed();
+// Ask Me Received / Sent, its paging and Sent details, and Settings > Blocked's
+// Hidden askers (app/asks/). Loaded with the inbox; `asksView` is the loaded
+// module for the Feed's synchronous render.
+let asksPromise = null;
+let asksView = null;
+function asks() {
+    asksPromise ||= import("./asks/index.js").then(({ createAsks }) => (asksView = createAsks({
+        getAPI: () => api,
+        demoMode,
+        getUserId: () => api?.user?.id || null,
+        getInbox: () => state.anonymousInbox,
+        getInboxView: () => ({ personal: state.feedType === "personal", filter: state.personalInboxFilter, searching: Boolean(state.feedSearch.trim()) }),
+        renderFeed, escapeHTML, avatarMarkup, relativeTime: shortRelativeTime,
+        openScreen: (screen) => openDetailScreen(screen),
+        closeScreen: (screen) => closeDetailScreen(screen),
+        openProfile: (userId) => openFeedRowProfile(userId),
+    }))).catch((error) => {
+        asksPromise = null;
+        throw error;
+    });
+    return asksPromise;
 }
 
-function openAnonymousAnswerDialog(answerId) {
-    const answer = state.anonymousInbox?.answers?.find((item) => String(item.id) === String(answerId));
-    if (!answer) return;
-    const avatarURL = api.assetURL(answer.recipient_profile_picture_url);
-    $("#anonymousAnswerRecipient").innerHTML = `${avatarMarkup({
-        first_name: answer.recipient_display_name,
-        username: answer.recipient_username,
-        profile_picture_url: avatarURL,
-    }, "anonymous-answer-avatar")}<span><strong>${escapeHTML(answer.recipient_display_name)} replied to you</strong><small>@${escapeHTML(answer.recipient_username)}</small></span>`;
-    $("#anonymousOriginalMessage").textContent = answer.question_body;
-    $("#anonymousReceivedReply").textContent = answer.answer_text;
-    $("#anonymousAnswerReceivedAt").textContent = relativeTime(answer.answered_at);
-    openDetailScreen($("#anonymousAnswerDetailDialog"));
+function renderAnonymousInbox() {
+    renderFeed();
 }
 
 async function loadAnonymousInbox() {
     const generation = ++state.anonymousInboxGeneration;
     try {
-        state.anonymousInbox = await api.getAnonymousInbox(api.user.id, 30, 0);
+        const inbox = await (await asks()).load();
         if (generation !== state.anonymousInboxGeneration || state.feedType !== "personal") return;
+        state.anonymousInbox = inbox;
         renderAnonymousInbox();
     } catch (error) {
         if (generation !== state.anonymousInboxGeneration || state.feedType !== "personal") return;
@@ -6070,15 +6256,39 @@ async function toggleUpvote(button) {
     }
 }
 
+// Friends in Play (play-friends/, iOS PlayViewModel+Friends): loaded when a
+// round loads while /config's switch is on (always on the localhost demo).
+// The round waits for the list as the iPhone does: the read's own 30 s budget
+// (play-friends/api.js); this bound only backstops a module import that hangs.
+// A failed read or import plays on: same picks as the control arm.
+const PLAY_FRIENDS_WAIT_MS = 30_000;
+let playFriendsPromise = null;
+let playFriendsLoaded = null;
+function playFriends() {
+    playFriendsPromise ||= import("./play-friends/index.js").then(({ createPlayFriends }) => (playFriendsLoaded = createPlayFriends({
+        getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getConfig: () => state.config,
+    }))).catch((error) => {
+        playFriendsPromise = null;
+        throw error;
+    });
+    return playFriendsPromise;
+}
+function refreshPlayFriends(userId) {
+    if (!demoMode && !playFriendsLoaded && state.config?.play_friends_weighting_enabled !== true) return Promise.resolve();
+    const read = playFriends().then((friends) => friends.refresh(userId)).catch(() => null);
+    return Promise.race([read, new Promise((resolve) => setTimeout(resolve, PLAY_FRIENDS_WAIT_MS))]);
+}
+
 // PlayViewModel.selectWeightedRandomChoices over the contacts + classmates pool.
 function choicesForQuestion(question) {
     if (!state.choicesByQuestion.has(question.id)) {
-        state.choicesByQuestion.set(question.id, selectPlayChoices(state.playPool, {
+        const options = {
             viewer: state.profile,
             viewerUserId: api.user?.id,
             tuning: state.config,
             history: state.playChoiceHistory,
-        }));
+        };
+        state.choicesByQuestion.set(question.id, playFriendsLoaded ? playFriendsLoaded.pickCard(question.id, state.playPool, options) : selectPlayChoices(state.playPool, options));
     }
     return state.choicesByQuestion.get(question.id);
 }
@@ -6103,6 +6313,7 @@ function rebuildPlayPool() {
         blockedUserIds: state.playBlockedUserIds || [],
         filterRules: state.config?.contact_filter_rules,
     });
+    if (playFriendsLoaded) state.playPool = playFriendsLoaded.applyToPool(state.playPool, { selfUserId: api.user?.id, blockedUserIds: state.playBlockedUserIds || [] });
     return state.playPool;
 }
 
@@ -6110,6 +6321,7 @@ function rebuildPlayPool() {
 // A user without a school still plays with contacts, like iOS.
 async function loadPlayRoster() {
     const userId = api.user.id;
+    const friendsReady = refreshPlayFriends(userId);
     const [contacts, classmates, blocked] = await Promise.all([
         api.getAllContacts(userId).catch(() => state.playContacts || []),
         api.getClassmates(userId).catch((error) => {
@@ -6118,6 +6330,7 @@ async function loadPlayRoster() {
         }),
         api.getBlockedUsers(userId).catch(() => null),
     ]);
+    await friendsReady;
     if (api.user?.id !== userId) return state.playPool;
     state.playContacts = Array.isArray(contacts) ? contacts : [];
     state.classmates = Array.isArray(classmates) ? classmates : [];
@@ -6578,7 +6791,7 @@ function renderPlay() {
     const remainingSkips = Math.max(0, Number(state.config?.max_skips_per_set ?? 3) - state.skipsUsedInSet);
     const previousCard = card.dataset.questionId && card.dataset.questionId !== String(question.id) ? card.querySelector(":scope > .play-card") : null;
     card.innerHTML = `<article class="play-card">
-        <div class="play-question-copy"><h3>${escapeHTML(question.question_text)}</h3>${attribution}</div>
+        <div class="play-question-copy">${playFriendsLoaded?.tagMarkup(question.id) || ""}<h3>${escapeHTML(question.question_text)}</h3>${attribution}</div>
         <div class="question-artwork">${artworkURL ? mediaImageMarkup(artworkURL, { loading: "eager", attributes: 'fetchpriority="high"' }) : `<div class="artwork-placeholder"><img decoding="async" src="../assets/app/pencil-clipboard.webp" alt=""><span>Question artwork</span></div>`}</div>
         <div class="choice-grid">${choices.map(choiceMarkup).join("")}</div>
         <div class="play-actions">
@@ -6708,6 +6921,7 @@ async function loadPlaySet() {
 function shufflePlayChoices() {
     const question = state.questions[state.questionIndex];
     if (!question) return;
+    playFriendsLoaded?.markShuffled(question.id);
     state.choicesByQuestion.delete(question.id);
     renderPlay();
 }
@@ -6716,7 +6930,7 @@ function nominationCandidates() {
     const question = state.questions[state.questionIndex];
     if (!question) return [];
     const shown = new Set(choicesForQuestion(question).map((choice) => choice.id));
-    return state.playPool.filter((choice) => choice.user_id !== String(api.user.id) && !shown.has(choice.id));
+    return state.playPool.filter((choice) => choice.user_id !== String(api.user.id) && !shown.has(choice.id) && !choice.added_from_friends);
 }
 
 // NominationSearchView: "Classmates (N)" / "Not on Valid (N)" tabs. Classmates
@@ -6878,6 +7092,7 @@ async function answerPlayQuestion(choiceId) {
             selected,
             choices,
             clientRequestId: crypto.randomUUID?.(),
+            ...(playFriendsLoaded ? playFriendsLoaded.voteFields(selected, question.id) : playFriendsVoteFields(state.config, selected, { viewerId: api.user?.id })),
         }));
         const auraEarned = Math.max(0, Number(result.aura_points_earned ?? expectedAura));
         const earnedDifference = auraEarned - expectedAura;
@@ -7409,7 +7624,19 @@ function availableProfileGrades() {
 }
 
 function profileGradeIsValid() {
-    return availableProfileGrades().some(({ name }) => name === state.profileDraft?.grade);
+    const grade = state.profileDraft?.grade;
+    const original = profileOriginalInformation();
+    // The grade the account already has stays valid at its own school: a
+    // college's "Class of 2029 (C/O 2029)", or "Junior (C/O 2028)" as iOS and
+    // web sign-up store it, neither of which is a bare label below.
+    if (grade && grade === original.grade && String(state.profileDraft?.school_id ?? "") === String(original.school_id ?? "")) return true;
+    return availableProfileGrades().some(({ name }) => name === profileGradeLabel(grade));
+}
+
+// "Junior" from either shape an account may hold: the bare label (web
+// sign-ups before 2026-12-16) or "Junior (C/O 2028)" (iOS, and web since).
+function profileGradeLabel(grade) {
+    return String(grade || "").split(" (C/O ")[0].trim();
 }
 
 function profileChangeFlags() {
@@ -7675,7 +7902,12 @@ function renderProfileGradeOptions() {
     $("#profileGradeHint").textContent = state.profileDraft?.school_name
         ? `Grades available at ${state.profileDraft.school_name}`
         : "Choose a school first.";
-    $("#profileGradeOptions").innerHTML = grades.map(({ name, gradeNumber }) => `<button class="signup-grade-option ${selected === name ? "selected" : ""}" type="button" role="radio" aria-checked="${selected === name}" data-profile-grade="${escapeHTML(name)}"><span><strong>${escapeHTML(name)}</strong><small>C/O ${signupGraduationYear(gradeNumber)}</small></span></button>`).join("");
+    // InformationEditSheet submits "Junior (C/O 2028)", as sign-up does.
+    $("#profileGradeOptions").innerHTML = grades.map(({ name, gradeNumber }) => {
+        const value = `${name} (C/O ${signupGraduationYear(gradeNumber)})`;
+        const isSelected = profileGradeLabel(selected) === name;
+        return `<button class="signup-grade-option ${isSelected ? "selected" : ""}" type="button" role="radio" aria-checked="${isSelected}" data-profile-grade="${escapeHTML(isSelected ? selected : value)}"><span><strong>${escapeHTML(name)}</strong><small>C/O ${signupGraduationYear(gradeNumber)}</small></span></button>`;
+    }).join("");
     $("#profileGrade").value = selected;
     $("#profileGradeStatus").textContent = profileGradeIsValid() ? "" : "Choose a grade available at this school.";
     $('[data-profile-done="grade"]').disabled = !profileGradeIsValid();
@@ -9117,6 +9349,8 @@ function activatePanelRoute(panel) {
     if (panel === "play") context.load = loadPlay;
     if (panel === "chats") Object.assign(context, chatsRouteContext());
     if (panel === "profile") context.load = loadProfilePanel;
+    if (panel === "chats" && friendsMayShow()) void friends().then((people) => people.mountChats($("#chatsRoot"))).catch(() => null);
+    if (panel === "chats") void activityInbox().then((inbox) => inbox.mountBell($("#chatsRoot"))).catch(() => null);
     return activateRoute(panel, context).then(() => {
         const recovered = failedPanelRoutes.delete(panel);
         $(`#${panel}Panel [data-route-retry-card]`)?.remove();
@@ -10259,8 +10493,9 @@ function bindEvents() {
                 signupAgeScrollFrame = null;
                 return;
             }
-            const age = SIGNUP_MIN_AGE + Math.round(wheel.scrollTop / 40);
-            selectSignupAge(age, { scroll: false });
+            const rows = $$('[data-signup-age]');
+            const row = rows[Math.max(0, Math.min(rows.length - 1, Math.round(wheel.scrollTop / 40)))];
+            selectSignupAge(row.dataset.signupAge, { scroll: false });
             signupAgeScrollFrame = null;
         });
     }, { passive: true });
@@ -10268,7 +10503,9 @@ function bindEvents() {
         if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
         event.preventDefault();
         const direction = event.key === 'ArrowDown' ? 1 : -1;
-        selectSignupAge(Number($("#signupAge").value) + direction);
+        const rows = $$('[data-signup-age]');
+        const index = rows.findIndex((option) => option.getAttribute("aria-selected") === "true");
+        selectSignupAge(rows[Math.max(0, Math.min(rows.length - 1, index + direction))].dataset.signupAge);
     });
     $("#signupDialog").addEventListener("cancel", (event) => {
         // The age screen is the signed-out root: Escape never closes it.
@@ -10363,7 +10600,6 @@ function bindEvents() {
         const share = event.target.closest('[data-share-tbh]');
         if (share) void shareTbhDetail(share.dataset.shareTbh);
     });
-    $('[data-close-ask-reply]').addEventListener('click', () => closeDetailScreen($('#anonymousAnswerDetailDialog')));
     $("#feedList").addEventListener("click", (event) => {
         const commentsTarget = event.target.closest("[data-comments-target]");
         if (commentsTarget) return void openCommentsFromValue(commentsTarget.dataset.commentsTarget);
@@ -10383,9 +10619,7 @@ function bindEvents() {
         if (tbhRequest) return openTbhComposer(tbhRequest.dataset.tbhRequest);
         if (tbhDetail) return openTbhDetail(tbhDetail.dataset.tbhDetail);
         const anonymousQuestion = event.target.closest("[data-anonymous-question]");
-        const anonymousAnswer = event.target.closest("[data-anonymous-answer]");
         if (anonymousQuestion) return openAnonymousQuestionDialog(anonymousQuestion.dataset.anonymousQuestion);
-        if (anonymousAnswer) return openAnonymousAnswerDialog(anonymousAnswer.dataset.anonymousAnswer);
         const detail = event.target.closest("[data-feed-detail]");
         if (detail) openFeedDetail(detail.dataset.feedDetail);
     });
@@ -10687,7 +10921,7 @@ function bindEvents() {
                 openBlocked: async () => {
                     try {
                         const { openBlockedUsers } = await import("./blocked-users.js");
-                        if (api.user?.id === userId) openBlockedUsers({ api, userId, backLabel: "Back to Privacy" });
+                        if (api.user?.id === userId) openBlockedUsers({ api, userId, backLabel: "Back to Privacy", hiddenAskers: (section) => void asks().then((module) => module.mountHiddenAskers(section)).catch(() => null) });
                     } catch (_) { showToast("Blocked users could not be loaded. Please try again."); }
                 },
             });

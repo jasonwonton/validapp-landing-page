@@ -24,6 +24,8 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["vault/index.js", "Memories and Vault read signed media from the API"],
     ["share-cards.js", "share images are drawn only when sharing, which needs the network"],
     ["votes-are-in/index.js", "the year-end recap reads the server's recap before it shows anything"],
+    ["activity/index.js", "the bell's count and Notifications list read the server's Activity before they show anything"],
+    ["asks/index.js", "Ask Me Received / Sent and Hidden askers load with the inbox, which needs the network"],
     ["avatar-crop.js", "the crop step precedes an upload"],
     ["notification-soft-prompt.js", "the notification ask ends in a Web Push subscription, which needs the network"],
     ["media-delivery.js", "delivers queued media; runs only online"],
@@ -32,6 +34,10 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["stories/viewer.js", "Stories are network media"],
     ["lenses/index.js", "face lenses need the MediaPipe model download"],
     ["safety/index.js", "report sheets and Privacy send to the API; they open only online"],
+    ["friends/index.js", "Friends and Add read and write people links on the server; nothing shows offline"],
+    ["play-friends/index.js", "Friends in Play reads GET /play/friends; offline, Play goes on without friends"],
+    ["signup/index.js", "the grade step asks the server for the school's kind and the majors list before it shows anything"],
+    ["signup/parent-approval/index.js", "under-13 parent approval (off: localhost demo only) talks to the approval routes at every step"],
 ]);
 
 const appRoot = fileURLToPath(new URL("../../app/", import.meta.url));

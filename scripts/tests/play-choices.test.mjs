@@ -140,8 +140,8 @@ test("vote for a contact not on Valid sends the server's phone hash and no user 
         selected_contact_phone: hash(1),
         presented_options: [
             { phone: hash(1), name: "Riley Stone" },
-            { phone: hash(2), name: "Ana Brown" },
-            { phone: "", name: "Ben Student" },
+            { phone: hash(2), name: "Ana Brown", user_id: "u1" },
+            { phone: "", name: "Ben Student", user_id: "u2" },
         ],
         is_nomination: false,
         client_request_id: "11111111-1111-4111-8111-111111111111",
