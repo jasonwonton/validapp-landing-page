@@ -1108,7 +1108,7 @@ export class ValidAPI {
 
     /** A TBH as this viewer sees it: { viewer_context: received|sent|school, received?, sent?, school? }. */
     getSharedTbhDetail(userId, responseId) {
-        return this.request(`/users/${userId}/tbh-shared-detail/${responseId}`);
+        return this.request(`/users/${userId}/tbh-shared-detail/${encodeURIComponent(responseId)}`);
     }
 
     getTbhResponse(userId, responseId) {

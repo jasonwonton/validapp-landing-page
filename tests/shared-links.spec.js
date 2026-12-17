@@ -96,3 +96,36 @@ test("signing out forgets a link that was waiting", async ({ page }) => {
     if (await confirm.count()) await confirm.click();
     await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), PENDING_KEY)).toBeNull();
 });
+
+test("a link whose read failed stays for the next start, then opens (RootModel keeps it until it resolves)", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&poll=demo-poll-9001");
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        window.__resolves = 0;
+        DemoAPI.prototype.resolveSharedPoll = async () => { window.__resolves += 1; throw new TypeError("Failed to fetch"); };
+    });
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect.poll(() => page.evaluate(() => window.__resolves)).toBe(1);
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.__resolves)).toBe(1);
+    expect(await page.evaluate((key) => localStorage.getItem(key), PENDING_KEY)).toContain("demo-poll-9001");
+    await expect(page.locator("#feedDetailDialog")).toBeHidden();
+    // The next start reads it again, and it opens.
+    await page.goto("/app/?demo=1&signin=1");
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.locator("#feedDetailDialog")).toBeVisible();
+    expect(await page.evaluate((key) => localStorage.getItem(key), PENDING_KEY)).toBeNull();
+});
+
+test("a TBH route with an id that isn't a UUID never reaches the API path", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&notification=tbh_response&tbh_response_id=..%2F..%2Fprofile");
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        window.__detailReads = 0;
+        DemoAPI.prototype.getSharedTbhDetail = async () => { window.__detailReads += 1; throw new Error("no"); };
+    });
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.getByRole("button", { name: "Feed", exact: true })).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.__detailReads)).toBe(0);
+});
