@@ -23,6 +23,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["calls/index.js", "the call controller loads when a call starts or rings; calls need the network"],
     ["vault/index.js", "Memories and Vault read signed media from the API"],
     ["memento/days.js", "the Mementos page reads each day's row and signed photos from the API before it shows anything"],
+    ["memento/share.js", "the Memento share card mints its link (POST /memento-shares) before anything is drawn"],
     ["chat/block-sheet.js", "Block runs only online: the sheet blocks in place and says a failure there"],
     ["friends/model.js", "a friend request's card (warning, first message) is read from the live requests list"],
     ["chat/phone-warning.js", "the phone-number warning's sheet opens only after the server's 409 answer, which needs the network"],

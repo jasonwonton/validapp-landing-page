@@ -976,6 +976,19 @@ export class ValidAPI {
         return this.request(`/users/${userId}/votes-are-in/reveal`, { method: "POST" });
     }
 
+    // The Memento share card's link (POST /memento-shares; MementoTimeAPI.swift).
+    createMementoShare(userId, { destination, timezone, ledger_date = null, owner_user_id = null }) {
+        const body = { destination, timezone };
+        if (ledger_date) body.ledger_date = ledger_date;
+        if (owner_user_id) body.owner_user_id = owner_user_id;
+        return this.request(`/users/${userId}/memento-shares`, { method: "POST", body: JSON.stringify(body) });
+    }
+
+    // The share finished (idempotent): what credits sign-ups to it.
+    markMementoShareSent(userId, shareId) {
+        return this.request(`/users/${userId}/memento-shares/${encodeURIComponent(shareId)}/sent`, { method: "POST" });
+    }
+
     // Client counts, as the iOS app sends them (always 204; unknown names dropped).
     sendOnboardingEvents(body) {
         return this.request("/onboarding-events", { method: "POST", body: JSON.stringify(body), silentAuthFailure: true });
