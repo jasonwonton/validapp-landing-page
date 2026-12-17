@@ -488,7 +488,7 @@ test("with the server's conversion off, a fragmented MP4 or a WebM is refused be
 
 test("a plain MP4 over the post length is refused with the iPhone's line", async ({ page }) => {
     await pickVideo(page, "long.mp4");
-    await expect(page.locator("[data-fy-rec-message]")).toHaveText("This video is too long or too large.", { timeout: 15_000 });
+    await expect(page.locator("[data-fy-rec-message]")).toHaveText("This video is too long to post. Trim it and try again.", { timeout: 15_000 });
 });
 
 test("photos and a video picked together: the iPhone's question, and a video post", async ({ page }) => {
@@ -511,4 +511,19 @@ test("a video's Everyone adds the iPhone's reshare line", async ({ page }) => {
     await page.getByRole("button", { name: "Who can see this, Followers" }).click();
     await page.getByRole("dialog", { name: "Who can see this" }).getByRole("radio", { name: /^Everyone/ }).click();
     await expect(page.getByRole("dialog", { name: "Post to Everyone?" })).toContainText("People can save and reshare this video, even after you delete it.");
+});
+
+test("a post that can't be kept on the device (storage full) isn't started, with the iPhone's line", async ({ page }) => {
+    await openForYou(page);
+    await toPostStep(page, 1);
+    await writeCaption(page, "x");
+    await page.evaluate(() => {
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function () { throw new DOMException("full", "QuotaExceededError"); };
+        window.__restorePut = () => { IDBObjectStore.prototype.put = put; };
+    });
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator("[data-fy-step-message]")).toHaveText("Your post couldn't be saved on this phone. Free up some space and try again.");
+    await expect(page.locator(".fy-post-status")).toHaveCount(0);
+    expect((await page.evaluate(() => window.__validForYouPost.debug())).jobs).toEqual([]);
 });

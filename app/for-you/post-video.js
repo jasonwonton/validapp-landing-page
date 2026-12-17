@@ -7,6 +7,8 @@
 // else, or anything unsure, takes the server's ingest; with the ingest off it
 // is refused before anything is sent.
 
+import { mp4PlaysAsStored, mp4SmallPathInfo } from "../chat/media.js";
+
 const MIB = 1024 * 1024;
 const HEAD_BYTES = MIB;
 const POSTER_EDGE = 720;
@@ -27,73 +29,83 @@ function boxes(view, start, end) {
     const found = [];
     for (let offset = start; offset + 8 <= end;) {
         let size = view.getUint32(offset);
-        const type = fourcc(view, offset + 4);
         let header = 8;
         if (size === 1) {
-            if (offset + 16 > end) break;
+            if (offset + 16 > end) return null;
             size = Number(view.getBigUint64(offset + 8));
             header = 16;
         } else if (size === 0) {
             size = end - offset;
         }
-        if (size < header) break;
-        found.push({ type, start: offset, body: offset + header, end: Math.min(end, offset + size), complete: offset + size <= end });
+        // A box that doesn't fit its parent: unreadable (the shared check's rule).
+        if (size < header || offset + size > end) return null;
+        found.push({ type: fourcc(view, offset + 4), start: offset, body: offset + header, end: offset + size });
         offset += size;
     }
     return found;
 }
 
-const child = (view, box, type) => boxes(view, box.body, box.end).find((item) => item.type === type) || null;
+const child = (view, box, type) => (box ? (boxes(view, box.body, box.end) || []).find((item) => item.type === type) || null : null);
 
-/** The first sample entry of a track: { handler, format, colr }. */
-function trackEntry(view, trak) {
-    const mdia = child(view, trak, "mdia");
-    if (!mdia) return null;
-    const hdlr = child(view, mdia, "hdlr");
-    const handler = hdlr && hdlr.body + 12 <= hdlr.end ? fourcc(view, hdlr.body + 8) : null;
-    const stbl = [["minf"], ["stbl"]].reduce((box, [type]) => (box ? child(view, box, type) : null), mdia);
-    const stsd = stbl && child(view, stbl, "stsd");
-    if (!stsd || stsd.body + 16 > stsd.end) return { handler, format: null, colr: null };
-    const entry = stsd.body + 8;
-    const entrySize = view.getUint32(entry);
-    const format = fourcc(view, entry + 4);
-    let colr = null;
-    if (handler === "vide") {
+/**
+ * HDR or Dolby Vision in any video track (PQ or HLG in an `nclx` `colr`, or
+ * a `dvh1`/`dvhe` entry): true, or null when a video track can't be read.
+ */
+function hdrVideo(view, moov) {
+    for (const trak of (boxes(view, moov.body, moov.end) || []).filter((box) => box.type === "trak")) {
+        const mdia = child(view, trak, "mdia");
+        const hdlr = child(view, mdia, "hdlr");
+        if (!hdlr || hdlr.body + 12 > hdlr.end) return null;
+        if (fourcc(view, hdlr.body + 8) !== "vide") continue;
+        const stsd = child(view, child(view, child(view, mdia, "minf"), "stbl"), "stsd");
+        if (!stsd || stsd.body + 16 > stsd.end) return null;
+        const entry = stsd.body + 8;
+        const format = fourcc(view, entry + 4);
+        if (format === "dvh1" || format === "dvhe") return true;
         // VisualSampleEntry: 8 header + 78 fixed bytes, then its boxes (avcC, colr, ...).
-        const inner = { body: entry + 86, end: Math.min(stsd.end, entry + entrySize) };
-        const found = inner.body < inner.end ? boxes(view, inner.body, inner.end).find((item) => item.type === "colr") : null;
-        if (found && found.body + 10 <= found.end && fourcc(view, found.body) === "nclx") {
-            colr = { transfer: view.getUint16(found.body + 6) };
-        }
+        const inner = Math.min(stsd.end, entry + view.getUint32(entry));
+        const colr = entry + 86 < inner ? (boxes(view, entry + 86, inner) || []).find((box) => box.type === "colr") : null;
+        if (colr && colr.body + 10 <= colr.end && fourcc(view, colr.body) === "nclx" && [16, 18].includes(view.getUint16(colr.body + 6))) return true;
     }
-    return { handler, format, colr };
+    return false;
 }
 
 /**
- * Reads the file's head. `{ direct: true }` when every byte rule holds,
- * else `{ direct: false, reason }`. Never throws.
+ * Reads the file's head. `{ direct: true }` only when it starts with an
+ * `ftyp`, plays as stored on every phone (chat/media.js mp4PlaysAsStored:
+ * fast-start, not fragmented, EVERY video track avc1/hvc1 and every audio
+ * track mp4a, no unreadable track) and is SDR; else `{ direct: false, reason }`.
  */
 export async function inspectMP4(file) {
     try {
         const view = new DataView(await file.slice(0, HEAD_BYTES).arrayBuffer());
-        const top = boxes(view, 0, view.byteLength);
+        const top = boxes(view, 0, view.byteLength) ?? boxesPrefix(view);
         if (top[0]?.type !== "ftyp") return { direct: false, reason: "not_mp4" };
-        const moovIndex = top.findIndex((box) => box.type === "moov");
-        const mdatIndex = top.findIndex((box) => box.type === "mdat" || box.type === "moof");
-        if (moovIndex < 0 || (mdatIndex >= 0 && mdatIndex < moovIndex)) return { direct: false, reason: "not_fast_start" };
-        const moov = top[moovIndex];
-        if (!moov.complete) return { direct: false, reason: "not_fast_start" };
-        if (child(view, moov, "mvex")) return { direct: false, reason: "fragmented" };
-        const entries = boxes(view, moov.body, moov.end).filter((box) => box.type === "trak").map((trak) => trackEntry(view, trak)).filter(Boolean);
-        const video = entries.find((entry) => entry.handler === "vide");
-        const audio = entries.find((entry) => entry.handler === "soun");
-        if (!video || !["avc1", "hvc1"].includes(video.format)) return { direct: false, reason: "codec" };
-        if (audio && audio.format !== "mp4a") return { direct: false, reason: "audio_codec" };
-        if (video.colr && [16, 18].includes(video.colr.transfer)) return { direct: false, reason: "hdr" };
+        const info = await mp4SmallPathInfo(file);
+        if (!info.fastStart) return { direct: false, reason: "not_fast_start" };
+        if (!mp4PlaysAsStored(info)) return { direct: false, reason: "codec" };
+        const moov = top.find((box) => box.type === "moov");
+        const hdr = moov ? hdrVideo(view, moov) : null;
+        if (hdr === null) return { direct: false, reason: "unreadable" };
+        if (hdr) return { direct: false, reason: "hdr" };
         return { direct: true };
     } catch (_) {
         return { direct: false, reason: "unreadable" };
     }
+}
+
+/** The top-level boxes that fit in the head read (the last one may run past it). */
+function boxesPrefix(view) {
+    const found = [];
+    for (let offset = 0; offset + 8 <= view.byteLength;) {
+        let size = view.getUint32(offset);
+        let header = 8;
+        if (size === 1 && offset + 16 <= view.byteLength) { size = Number(view.getBigUint64(offset + 8)); header = 16; }
+        if (size < header) break;
+        found.push({ type: fourcc(view, offset + 4), start: offset, body: offset + header, end: Math.min(view.byteLength, offset + size) });
+        offset += size;
+    }
+    return found;
 }
 
 function once(target, event, timeoutMs = 15_000) {
@@ -166,7 +178,10 @@ export async function videoPath(opened, config, { ingest }) {
     const fits = opened.durationMs && opened.durationMs <= limits.maxDurationMs && opened.file.size <= limits.maxBytes;
     if (head.direct && fits && opened.poster) return { path: "direct" };
     if (ingest) return { path: "ingest" };
-    // The iPhone's lines: a plain MP4 that is only too long or large, else unreadable.
-    if (head.direct && opened.poster && !fits) return { path: null, refusal: "This video is too long or too large." };
+    // The iPhone's lines (ForYouPostVideo.swift:55, :85): a plain MP4 over the
+    // length or the size; anything else can't be posted without the ingest.
+    if (head.direct && opened.poster && !fits) {
+        return { path: null, refusal: opened.file.size > limits.maxBytes ? "This video is too large to post. Try a smaller export." : "This video is too long to post. Trim it and try again." };
+    }
     return { path: null, refusal: "This upload couldn't be processed. Choose the media again." };
 }

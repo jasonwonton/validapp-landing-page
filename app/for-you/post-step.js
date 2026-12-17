@@ -613,10 +613,10 @@ export function createPostStep(flow, { model, back }) {
             if (comments) body.comments_from = comments;
             await flow.post({ identityId: current.id, kind: video ? "video" : "carousel", media, body, pickedAudience: picked, setting });
             recordRecentTags(userId, model.caption);
-        } catch (_) {
+        } catch (error) {
             posting = false;
-            // ForYouCarouselRender's refusal; a video's own file couldn't be read.
-            message = video ? "This video couldn't be opened. Try again." : "A photo couldn't be opened.";
+            // The queue's own line, else ForYouCarouselRender's refusal; a video's own file couldn't be read.
+            message = error?.userMessage || (video ? "This video couldn't be opened. Try again." : "A photo couldn't be opened.");
             render();
         }
     }

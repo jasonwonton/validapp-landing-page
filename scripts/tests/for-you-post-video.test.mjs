@@ -32,10 +32,10 @@ test("anything else takes the ingest: not an MP4, moov after mdat, fragmented, o
     const reason = async (blob) => (await inspectMP4(blob)).reason;
     assert.equal(await reason(mp4(box("moov", track("vide", visualEntry("avc1"))))), "not_mp4");
     assert.equal(await reason(mp4(ftyp, mdat, box("moov", track("vide", visualEntry("avc1"))))), "not_fast_start");
-    assert.equal(await reason(mp4(ftyp, box("moov", track("vide", visualEntry("avc1")), box("mvex")), mdat)), "fragmented");
+    assert.equal(await reason(mp4(ftyp, box("moov", track("vide", visualEntry("avc1")), box("mvex")), mdat)), "not_fast_start");
     assert.equal(await reason(mp4(ftyp, box("moov", track("vide", visualEntry("vp09"))), mdat)), "codec");
     assert.equal(await reason(mp4(ftyp, box("moov", track("vide", visualEntry("dvh1"))), mdat)), "codec");
-    assert.equal(await reason(mp4(ftyp, box("moov", track("vide", visualEntry("avc1")), track("soun", audioEntry("Opus"))), mdat)), "audio_codec");
+    assert.equal(await reason(mp4(ftyp, box("moov", track("vide", visualEntry("avc1")), track("soun", audioEntry("Opus"))), mdat)), "codec");
     assert.equal(await reason(mp4(ftyp, box("moov", track("vide", visualEntry("hvc1", colr(16)))), mdat)), "hdr");
     assert.equal(await reason(mp4(ftyp, box("moov", track("vide", visualEntry("hvc1", colr(18)))), mdat)), "hdr");
     assert.equal(await reason(new Blob([new Uint8Array([1, 2, 3])])), "not_mp4");
@@ -44,4 +44,14 @@ test("anything else takes the ingest: not an MP4, moov after mdat, fragmented, o
 test("the direct limit follows the long-video switch, as the iPhone's recorder does", () => {
     assert.deepEqual(directLimits({}), { maxDurationMs: 60_000, maxBytes: 40 * 1024 * 1024 });
     assert.deepEqual(directLimits({ for_you_long_video_enabled: true }), { maxDurationMs: 180_000, maxBytes: 128 * 1024 * 1024 });
+});
+
+test("every track counts, as the chats' check (chat/media.js mp4PlaysAsStored): a second Opus audio, a second AV1 video or an unreadable track take the ingest", async () => {
+    const reason = async (blob) => (await inspectMP4(blob)).reason;
+    assert.equal(await reason(mp4(ftyp, box("moov", track("vide", visualEntry("avc1")), track("soun", audioEntry("mp4a")), track("soun", audioEntry("Opus"))), mdat)), "codec");
+    assert.equal(await reason(mp4(ftyp, box("moov", track("vide", visualEntry("avc1")), track("vide", visualEntry("av01"))), mdat)), "codec");
+    const broken = [...u32(16), ...ascii("trak"), ...u32(4), ...ascii("mdia")]; // a box that doesn't fit its parent
+    assert.equal((await inspectMP4(mp4(ftyp, box("moov", track("vide", visualEntry("avc1")), broken), mdat))).direct, false);
+    // HDR in a second video track too.
+    assert.equal(await reason(mp4(ftyp, box("moov", track("vide", visualEntry("avc1")), track("vide", visualEntry("hvc1", colr(16)))), mdat)), "hdr");
 });
