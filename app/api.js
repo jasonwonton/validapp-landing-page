@@ -209,6 +209,11 @@ export class ValidAPI {
             throw failure;
         }
 
+        // SnapAuraAwards: a chat response that paid snap aura tells the app once (snap-aura.js shows it).
+        if (Number(payload?.aura_awarded) > 0 && typeof dispatchEvent === "function") {
+            const owner = /^\/users\/([^/]+)\/chats\//.exec(String(path))?.[1];
+            if (owner) dispatchEvent(new CustomEvent("valid:snap-aura-awarded", { detail: { userId: decodeURIComponent(owner), amount: Number(payload.aura_awarded), total: Number.isFinite(Number(payload.total_aura_points)) && payload.total_aura_points !== null ? Number(payload.total_aura_points) : null } }));
+        }
         return includeResponseHeaders ? { data: payload, headers: response.headers } : payload;
     }
 
@@ -426,8 +431,38 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/reactions/${questionAnswerId}${query}`);
     }
 
+    /** POST keeps search terms out of URLs (APIClient.searchUserContent). */
+    searchContent(userId, body) {
+        return this.request(`/users/${userId}/search`, { method: "POST", body: JSON.stringify(body) });
+    }
+
+    /** The account's own Creator program submissions (CreatorSubmissionsStore.load). */
+    getCreatorSubmissions(userId) {
+        return this.request(`/users/${userId}/creator-submissions`);
+    }
+
+    /** { platform, handle, post_url, track }: the account comes from the session. */
+    submitCreatorPost(userId, submission) {
+        return this.request(`/users/${userId}/creator-submissions`, { method: "POST", body: JSON.stringify(submission) });
+    }
+
     getFeedItem(userId, questionAnswerId) {
         return this.request(`/users/${userId}/feed/item/${questionAnswerId}`);
+    }
+
+    /** A shared poll link's token → { question_answer_id } (RootModel.openSharedPoll). */
+    resolveSharedPoll(token) {
+        return this.request(`/polls/shared/${encodeURIComponent(token)}`);
+    }
+
+    /** A shared TBH link's token → { activity_id, tbh_response_id }. */
+    resolveSharedTbh(token) {
+        return this.request(`/tbhs/shared/${encodeURIComponent(token)}`);
+    }
+
+    /** ForYouShareOpens.report: a shared post link opened signed in, with its share's token. */
+    reportPostShareOpen(shareToken, postId) {
+        return this.request("/post-share-opens", { method: "POST", body: JSON.stringify({ share_token: shareToken, post_id: postId }) });
     }
 
     getCommentModerationState(userId) {
@@ -1045,6 +1080,17 @@ export class ValidAPI {
     getTbhSchoolFeed(userId, sort = "recent") {
         const params = new URLSearchParams({ sort });
         return this.request(`/users/${userId}/tbh-school-feed?${params}`);
+    }
+
+    /** The Feed's four TBH surfaces in one read (FeedCoordinator.loadTbhResponses). */
+    getTbhOverview(userId, sort = "recent") {
+        const params = new URLSearchParams({ sort });
+        return this.request(`/users/${userId}/tbh-overview?${params}`);
+    }
+
+    /** A TBH as this viewer sees it: { viewer_context: received|sent|school, received?, sent?, school? }. */
+    getSharedTbhDetail(userId, responseId) {
+        return this.request(`/users/${userId}/tbh-shared-detail/${responseId}`);
     }
 
     getTbhResponse(userId, responseId) {

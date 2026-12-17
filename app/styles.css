@@ -2439,6 +2439,24 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 #profileEditorHub:has(> .profile-delete-account-button:not(.hidden)) { padding-bottom: 4px; }
 #profileEditorHub > .profile-delete-account-button { margin-top: -16px; }
 
+/* Inbox search (UnifiedSearchResultsView): the footer line, the pager, content rows. */
+.inbox-search-footer { margin: 4px 4px 16px; color: var(--muted); font-size: .75rem; }
+.inbox-search-more { min-height: 32px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-size: .875rem; }
+.search-content-icon { width: 48px; height: 48px; display: grid; place-items: center; flex: 0 0 auto; border: 2px solid var(--outline); border-radius: 50%; background: rgba(var(--surface-rgb), .8); }
+.search-content-icon .ui-icon { width: 22px; height: 22px; }
+.search-content-line { overflow: hidden; color: var(--muted); font-size: .875rem; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-search-spinner { width: 32px; height: 32px; border-width: 3px; }
+
+/* SnapAuraRewardLayer → FloatingAuraView: aura and "+N", popping up from 68% to 40% of the screen, then fading. */
+.snap-aura-float { position: fixed; z-index: 2147482000; left: 50%; top: 68%; display: flex; align-items: center; gap: 6px; pointer-events: none; transform: translate(-50%, -50%); animation: snap-aura-float 1.65s ease-out forwards; }
+.snap-aura-float img { width: 36px; height: auto; filter: drop-shadow(0 0 4px rgba(255,177,94,.6)); }
+.snap-aura-float strong { color: var(--ink); font-size: 1.5rem; text-shadow: 0 1px 2px rgba(255,255,255,.8); }
+@keyframes snap-aura-float {
+    0% { top: 68%; opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    9% { transform: translate(-50%, -50%) scale(1.4); }
+    82% { top: 40%; opacity: 1; transform: translate(-50%, -50%) scale(.8); }
+    100% { top: 40%; opacity: 0; transform: translate(-50%, -50%) scale(.8); }
+}
 /* PlayView.errorView: "Unable to Load Questions" and Try Again. */
 .play-load-failure { min-height: 100%; display: grid; align-content: center; justify-items: center; gap: 16px; padding: 24px 32px; text-align: center; }
 .play-load-failure-icon svg { width: 48px; height: 48px; fill: var(--peach); stroke: var(--peach); stroke-width: 1.5; stroke-linejoin: round; }
