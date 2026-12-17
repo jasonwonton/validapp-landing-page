@@ -2757,8 +2757,15 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             || (first.chat && (isGroupChatSummary(first.chat) ? first.chat.chat_photo_url : first.chat.pair_profile_picture_url)), api);
         const subtitle = requestsRowSubtitle(entries.length, friendsEnabled());
         const count = entries.length > 99 ? "99+" : String(entries.length);
-        const markup = `<button class="chat-requests-row" type="button" data-open-requests aria-label="${escapeChatHTML(`Requests, ${subtitle}`)}" aria-description="Shows people who want to chat"><span class="chat-requests-avatar">${photo ? mediaImageMarkup(photo, { initials: "R" }) : uiIcon("person-badge-plus")}</span><span class="chat-requests-text"><strong>Requests</strong><small>${escapeChatHTML(subtitle)}</small></span><b class="chat-requests-count" aria-hidden="true">${count}</b><span class="chat-requests-chevron" aria-hidden="true">${uiIcon("next")}</span></button>`;
-        if (slot.innerHTML !== markup) slot.innerHTML = markup;
+        const inner = `<span class="chat-requests-avatar">${photo ? mediaImageMarkup(photo, { initials: "R" }) : uiIcon("person-badge-plus")}</span><span class="chat-requests-text"><strong>Requests</strong><small>${escapeChatHTML(subtitle)}</small></span><b class="chat-requests-count" aria-hidden="true">${count}</b><span class="chat-requests-chevron" aria-hidden="true">${uiIcon("next")}</span>`;
+        // One element for the row's life: a count change updates it in place.
+        let button = slot.querySelector("[data-open-requests]");
+        if (!button) {
+            slot.innerHTML = `<button class="chat-requests-row" type="button" data-open-requests aria-description="Shows people who want to chat"></button>`;
+            button = slot.firstElementChild;
+        }
+        button.setAttribute("aria-label", `Requests, ${subtitle}`);
+        if (button.__requestsMarkup !== inner) { button.innerHTML = inner; button.__requestsMarkup = inner; }
     }
 
     function loadRequestsView() {
