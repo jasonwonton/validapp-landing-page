@@ -538,7 +538,7 @@ test("a resolved @handle in a comment opens its profile over the comments; #tags
     await mention.click();
     await expect(page.locator(".fy-profile-screen")).toBeVisible();
     const read = (await debug(page)).requests.filter((request) => request.path.includes("/posting-identities/a1000000-0000-4000-8000-000000000001/")).at(-1);
-    expect(read.path).toMatch(/\/public$/);
+    expect(read.path).toMatch(/\/public(\?|$)/);
     await page.locator(".fy-profile-screen").getByRole("button", { name: "Back" }).first().click();
     await expect(sheetOf(page)).toBeVisible();
 });
