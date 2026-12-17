@@ -56,8 +56,9 @@ test("Chats lazy-loads its feature bundle and shows unread conversations and inv
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await expect(page.locator(".chat-list").getByText("Weekend Crew", { exact: true })).toBeVisible();
-    // Invitations read like iOS rows; their buttons live on the invite screen.
-    await expect(page.locator(".chat-list").getByText("Maya Chen invited you · 6 people")).toBeVisible();
+    // Invitations wait in Requests (ChatRequestsInboxRow); their buttons live there.
+    await expect(page.locator("[data-open-requests]")).toContainText("Requests");
+    await expect(page.locator(".chat-list").getByText("Maya Chen invited you · 6 people")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
     await expect(page.locator("#chatsTabBadge")).toHaveText("2");
     for (const source of ["routes/chats.js", "chat/index.js", "chat/appearance.js", "chat/sticker-maker.js", "chat/message-window.js"]) {
@@ -68,12 +69,12 @@ test("Chats lazy-loads its feature bundle and shows unread conversations and inv
 test("declining an invitation removes it from the authoritative chat list", async ({ page }) => {
     await signInToDemo(page);
     await page.getByRole("button", { name: "Chats", exact: true }).click();
-    await expect(page.getByText("Art Club", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: /Art Club/ }).click();
+    await page.locator("[data-open-requests]").click();
+    await page.locator('[data-chat-screen="requests"] article.friends-request').filter({ hasText: "Art Club" }).locator(".friends-request-person").click();
     // Decline is immediate on iOS: no confirmation, straight back to Chats.
     await page.getByRole("button", { name: "Decline" }).click();
-    await expect(page.locator('[data-chat-screen="list"]')).toBeVisible();
-    await expect(page.getByText("Art Club", { exact: true })).toHaveCount(0);
+    await expect(page.locator('[data-chat-screen="requests"]')).toBeVisible();
+    await expect(page.locator('[data-chat-screen="requests"]').getByText("Art Club", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
 });
 
@@ -111,8 +112,8 @@ test("a room never locks: friends' Mementos stay blurred until the viewer posts,
     await expect(page.getByText(/Memento shared/)).toHaveCount(0);
     await page.locator('[data-open-memento-gallery]').click();
     await expect(page.getByRole('dialog', { name: 'Mementos', exact: true })).toBeVisible();
-    await expect(page.locator('.chat-memento-week button')).toHaveCount(7);
-    await expect(page.locator('.chat-memento-week button.selected')).toHaveCount(1);
+    await expect(page.locator('.memento-days-strip button')).toHaveCount(7);
+    await expect(page.locator('.memento-days-strip button.selected')).toHaveCount(1);
 });
 
 test("a Memento stays scoped to the active chat like the released iOS contract", async ({ page }) => {
@@ -132,12 +133,11 @@ test("a Memento stays scoped to the active chat like the released iOS contract",
     await expect(page.getByRole("button", { name: "Take a Memento" })).toBeVisible();
 });
 
-test("Memento gallery can reply, react, and safely reshare its authoritative entry", async ({ page }) => {
+test("a Memento in the chat can reply, react, and safely reshare its authoritative entry", async ({ page }) => {
     await signInToDemo(page);
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await page.getByRole("button", { name: /Noah Williams/ }).click();
-    await page.locator("[data-open-memento-gallery]").click();
-    await page.getByRole("button", { name: /Jules Rivera's Memento/ }).click();
+    await page.locator('[data-message-id="msg-n2"] [data-view-memento]').click();
     const viewer = page.getByRole("dialog", { name: "Chat media" });
     const image = viewer.getByRole("img", { name: /Jules.*preserved in this chat/ });
     await expect(image).toHaveAttribute("src", /pencil-clipboard\.webp$/);
@@ -146,20 +146,18 @@ test("Memento gallery can reply, react, and safely reshare its authoritative ent
     await expect(viewer.getByRole("button", { name: "Show primary Memento view" })).toBeVisible();
     await viewer.getByRole("button", { name: "Reply" }).click();
     await expect(page.locator(".chat-reply-draft")).toContainText("Memento");
-    await page.locator("[data-open-memento-gallery]").click();
-    await page.getByRole("button", { name: /Jules Rivera's Memento/ }).click();
+    await page.locator('[data-message-id="msg-n2"] [data-view-memento]').click();
     await viewer.getByRole("button", { name: /React/ }).click();
     await expect(page.locator('[data-message-id="msg-n2"] .chat-reaction-cluster')).toContainText("❤️");
     await expect(page.locator('[data-message-id="msg-n2"] .chat-reaction-count')).toHaveText("2");
     const before = await page.locator(".memento-label").count();
-    await page.locator("[data-open-memento-gallery]").click();
-    await page.getByRole("button", { name: /Jules Rivera's Memento/ }).click();
+    await page.locator('[data-message-id="msg-n2"] [data-view-memento]').click();
     await viewer.getByRole("button", { name: "Share", exact: true }).click();
     const draft = page.locator(".chat-memento-draft");
     await expect(page.getByText("Memento added to message", { exact: true })).toBeVisible();
-    await expect(draft).toContainText("Sharing Jules Rivera's Memento");
+    await expect(draft).toContainText("Sharing Jules's Memento");
     await expect(draft).toContainText("Add an optional message");
-    await expect(draft.getByRole("img", { name: "Jules Rivera's Memento" })).toHaveAttribute("src", /pencil-clipboard\.webp$/);
+    await expect(draft.getByRole("img", { name: "Jules's Memento" })).toHaveAttribute("src", /pencil-clipboard\.webp$/);
     await page.getByRole("button", { name: "Send message" }).click();
     await expect(draft).toBeHidden();
     await expect(page.locator(".memento-label")).toHaveCount(before + 1);
@@ -167,8 +165,7 @@ test("Memento gallery can reply, react, and safely reshare its authoritative ent
     await expect(sharedAsReply).toHaveClass(/sent/);
     await expect(sharedAsReply.locator(".chat-reply-preview")).toContainText("Memento");
 
-    await page.locator("[data-open-memento-gallery]").click();
-    await page.getByRole("button", { name: /Jules Rivera's Memento/ }).click();
+    await page.locator('[data-message-id="msg-n2"] [data-view-memento]').click();
     await viewer.getByRole("button", { name: "Share", exact: true }).click();
     await page.getByRole("textbox", { name: "Message" }).fill("Still thinking about this");
     await page.getByRole("button", { name: "Send message" }).click();

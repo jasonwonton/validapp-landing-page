@@ -450,6 +450,21 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/item/${questionAnswerId}`);
     }
 
+    /** A shared poll link's token → { question_answer_id } (RootModel.openSharedPoll). */
+    resolveSharedPoll(token) {
+        return this.request(`/polls/shared/${encodeURIComponent(token)}`);
+    }
+
+    /** A shared TBH link's token → { activity_id, tbh_response_id }. */
+    resolveSharedTbh(token) {
+        return this.request(`/tbhs/shared/${encodeURIComponent(token)}`);
+    }
+
+    /** ForYouShareOpens.report: a shared post link opened signed in, with its share's token. */
+    reportPostShareOpen(shareToken, postId) {
+        return this.request("/post-share-opens", { method: "POST", body: JSON.stringify({ share_token: shareToken, post_id: postId }) });
+    }
+
     getCommentModerationState(userId) {
         return this.request(`/users/${userId}/comment-moderation/notice`);
     }
@@ -1065,6 +1080,17 @@ export class ValidAPI {
     getTbhSchoolFeed(userId, sort = "recent") {
         const params = new URLSearchParams({ sort });
         return this.request(`/users/${userId}/tbh-school-feed?${params}`);
+    }
+
+    /** The Feed's four TBH surfaces in one read (FeedCoordinator.loadTbhResponses). */
+    getTbhOverview(userId, sort = "recent") {
+        const params = new URLSearchParams({ sort });
+        return this.request(`/users/${userId}/tbh-overview?${params}`);
+    }
+
+    /** A TBH as this viewer sees it: { viewer_context: received|sent|school, received?, sent?, school? }. */
+    getSharedTbhDetail(userId, responseId) {
+        return this.request(`/users/${userId}/tbh-shared-detail/${responseId}`);
     }
 
     getTbhResponse(userId, responseId) {
