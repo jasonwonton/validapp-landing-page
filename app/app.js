@@ -5394,9 +5394,10 @@ async function runPostAuthSheets({ reason }) {
         if (!userId || api.user?.id !== userId) return;
         await waitForNoOpenDialog();
         if (api.user?.id !== userId) return;
+        // Day1MementoEntry: after the invite sheet when contacts were given, else after Friends.
+        const entry = state.signupContactUpload || state.signupPickedContacts?.length ? "after_invite" : "after_friends";
         await openFriendsClassmatesSheet();
         // Day1MementoFlow: once per account, right after sign-up's sheets.
-        const entry = state.signupContactUpload ? "after_invite" : "after_friends";
         if (reason !== "signup" || !mementosOn() || state.config?.day1_memento_step_enabled !== true) return;
         await waitForNoOpenDialog();
         if (api.user?.id !== userId) return;

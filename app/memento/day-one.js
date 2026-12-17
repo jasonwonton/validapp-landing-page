@@ -210,7 +210,8 @@ function runCamera({ api, userId, isCurrent, friends, events, openCamera }) {
                     const hint = document.createElement("p");
                     hint.className = "day1-shutter-hint";
                     hint.textContent = COPY.shutterHint;
-                    dialog.querySelector("form")?.append(hint);
+                    // On the dialog itself: the camera redraws its own section.
+                    dialog.append(hint);
                     events.once("day1_memento.coach_shown", "coach_shutter");
                 }
                 if (name === "review") {
