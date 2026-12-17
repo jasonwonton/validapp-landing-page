@@ -30,6 +30,8 @@ async function syntheticCamera(page, { width = 640, height = 480, capabilities =
             track.stop = () => { clearInterval(timer); stop(); };
             return stream;
         };
+        // The microphone is on, so a hold records with sound (the off states are camera-microphone.spec.js).
+        Object.defineProperty(navigator, "permissions", { configurable: true, value: { query: async () => ({ state: "granted" }) } });
         // WebKit has no mediaDevices yet when init scripts run; replace it outright.
         Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
             async getUserMedia(constraints) {
