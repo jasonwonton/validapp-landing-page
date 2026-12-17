@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 
+// 44 px minimum touch target, compared to the nearest 0.5 px: layout sizes can come back as 43.99997.
+const MIN_TARGET = 43.5;
+
 async function signIn(page, suffix = '') {
     await page.goto(`/app/?demo=1&signin=1${suffix}`);
     await page.getByRole('button', { name: /^sign in$/i }).click();
@@ -277,8 +280,8 @@ test('feed controls answer to 44px hit areas without changing their drawing', as
     for (const [name, result] of Object.entries(hits)) expect(result.hit, name).toBe(true);
     expect(hits.reactionCountAbove.size).toEqual([26, 32]);
     const tbhMenu = await page.locator('.tbh-row-menu summary').first().boundingBox();
-    expect(tbhMenu.width).toBeGreaterThanOrEqual(44);
-    expect(tbhMenu.height).toBeGreaterThanOrEqual(44);
+    expect(tbhMenu.width).toBeGreaterThanOrEqual(MIN_TARGET);
+    expect(tbhMenu.height).toBeGreaterThanOrEqual(MIN_TARGET);
     // Like iOS FeedItemRow, rows carry no comment button: comments open from the detail.
     expect(await page.locator('#feedList [data-comments-target]').count()).toBe(0);
     // Cards are not buttons that contain buttons.
@@ -287,8 +290,8 @@ test('feed controls answer to 44px hit areas without changing their drawing', as
     await page.locator('[data-feed-detail="9001"]').click();
     for (const name of ['Back', 'More poll actions']) {
         const box = await page.locator('#feedDetailDialog').getByRole('button', { name, exact: true }).boundingBox();
-        expect(box.height, name).toBeGreaterThanOrEqual(44);
-        expect(box.width, name).toBeGreaterThanOrEqual(44);
+        expect(box.height, name).toBeGreaterThanOrEqual(MIN_TARGET);
+        expect(box.width, name).toBeGreaterThanOrEqual(MIN_TARGET);
     }
 });
 
@@ -466,5 +469,5 @@ test('the comments screen keeps keyboard focus inside it', async ({ page }) => {
         expect(await page.evaluate(() => Boolean(document.activeElement?.closest('#commentsDialog')))).toBe(true);
     }
     const actions = await comments.locator('.comment-actions > button').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
-    for (const height of actions) expect(height).toBeGreaterThanOrEqual(44);
+    for (const height of actions) expect(height).toBeGreaterThanOrEqual(MIN_TARGET);
 });

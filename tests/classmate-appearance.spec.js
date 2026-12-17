@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 
+// 44 px minimum touch target, compared to the nearest 0.5 px: layout sizes can come back as 43.99997.
+const MIN_TARGET = 43.5;
+
 async function contrast(locator) {
     return locator.evaluate(node => {
         const rgba = value => value.match(/[\d.]+/g).map(Number);
@@ -51,7 +54,7 @@ for (const theme of ['light', 'dark']) for (const width of [320, 393, 440]) {
         const close = directory.getByRole('button', { name: 'Close', exact: true });
         await expect(close).toHaveCSS('min-height', '44px');
         // Firefox reports this 44px box as 43.999992px after sheet positioning.
-        expect((await close.boundingBox()).height + 0.0001).toBeGreaterThanOrEqual(44);
+        expect((await close.boundingBox()).height).toBeGreaterThanOrEqual(MIN_TARGET);
         await page.screenshot({ path: `artifacts/classmates/${theme}-${width}-${testInfo.project.name}.png`, animations: 'disabled' });
         await directory.getByPlaceholder('Search classmates...').fill('Maya');
         await expect(directory.locator('.classmate-picker-row')).toHaveCount(1);
