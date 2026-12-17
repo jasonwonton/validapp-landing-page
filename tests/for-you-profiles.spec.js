@@ -36,12 +36,14 @@ test("the header shows your profile's photo first in its end slot; a tap opens y
     await expect(myProfile(page).getByRole("button", { name: "For You, @jules.fy" })).toHaveAttribute("aria-description", "Switches accounts");
 });
 
-test("no For You profile: Create profile opens setup; watch only shows no button at all", async ({ page }) => {
+test("no For You profile: Create profile opens setup", async ({ page }) => {
     await signIn(page, "foryou=noprofile");
     await header(page).getByRole("button", { name: "Create profile" }).click();
     await expect(page.locator("dialog[data-for-you-setup][open]")).toBeVisible();
     await page.getByRole("button", { name: "Not now" }).click();
-    await page.goto("about:blank");
+});
+
+test("watch only shows no profile button at all", async ({ page }) => {
     await signIn(page, "foryou=watch");
     await page.waitForTimeout(500);
     await expect(header(page).locator("[data-fy-header-profile]")).toBeHidden();
@@ -114,7 +116,7 @@ test("deleting the profile For You uses says For You will ask again, then the he
     await expect(page.locator('.fy-layer [data-fy-header-profile]')).toHaveAttribute("aria-label", "Create profile");
 });
 
-test("counts that can't be read still say what goes; a refused delete says so", async ({ page }) => {
+test("counts that can't be read still say what goes", async ({ page }) => {
     await signIn(page, "foryou=1&fysetup=nocounts");
     await openSwitcher(page);
     await switcher(page).getByRole("button", { name: "Manage profiles" }).click();
@@ -124,7 +126,9 @@ test("counts that can't be read still say what goes; a refused delete says so", 
     await expect(sheet.locator("[data-delete-message]")).toHaveText("@jules.fy and all of its posts will be deleted. Its followers will lose it. This can't be undone. For You will ask you to choose a profile again.");
     await expect(sheet.getByText("Couldn't load the counts.")).toBeVisible();
     await sheet.getByRole("button", { name: "Cancel" }).click();
-    await page.goto("about:blank");
+});
+
+test("a refused delete says so", async ({ page }) => {
     await signIn(page, "foryou=1&fysetup=nodelete");
     await openSwitcher(page);
     await switcher(page).getByRole("button", { name: "Manage profiles" }).click();
@@ -136,7 +140,7 @@ test("counts that can't be read still say what goes; a refused delete says so", 
     await expect(refused.getByRole("alert")).toHaveText("A parent turned off For You profiles.");
 });
 
-test("Create another: nothing copied from the main profile, Cancel, then the new card; five profiles: no more Create", async ({ page }) => {
+test("Create another: nothing copied from the main profile, Cancel, then the new card", async ({ page }) => {
     await signIn(page, "foryou=1");
     await openSwitcher(page);
     await switcher(page).getByRole("button", { name: "Create profile" }).click();
@@ -152,7 +156,9 @@ test("Create another: nothing copied from the main profile, Cancel, then the new
     await expect(sheet).toHaveCount(0);
     await expect(manage(page).getByText("@jules.two")).toBeVisible();
     expect(await requestsTo(page, (request) => request.method === "PUT" && request.path.endsWith("/for-you-profile-selection"))).toEqual([]);
-    await page.goto("about:blank");
+});
+
+test("five profiles: no more Create", async ({ page }) => {
     await signIn(page, "foryou=1&fysetup=five");
     await openSwitcher(page);
     await expect(switcher(page).getByRole("button", { name: "Create profile" })).toHaveCount(0);
