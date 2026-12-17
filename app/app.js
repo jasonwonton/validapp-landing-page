@@ -1263,7 +1263,7 @@ async function showSignedIn() {
     state.accountLeftThisPage = false;
     state.signedInUserId = api.user.id;
     rememberSessionHint(api.user.id);
-    navigator.serviceWorker?.controller?.postMessage({ type: "VALID_SIGNED_IN" });
+    reportSignedInState(true);
     // The browser's push subscription belongs to another account: it goes before
     // this account's own push setup (which waits for state.deviceRelease). The same
     // account signing back in keeps it and only registers it again.
@@ -10815,11 +10815,29 @@ function rememberPushOwner(userId) {
 // worker shows only a neutral notice for pushes until someone signs in.
 // Then the call listener (and any ring) stops. The push subscription is
 // handled by the callers (it may serve the same account again).
+// Whether an account is signed in on this page, as last told to the worker
+// (null until the session check or a sign-in decides it).
+let deviceSignedIn = null;
+
+// Tells the worker whether an account is signed in here (its push notices
+// depend on it). Sent to the controller at once and to the active worker once
+// it is ready, so a page with no controller (a hard reload, a worker just
+// registered again) still reaches it; re-sent on controllerchange and at
+// start-up. Never waits: sign-in and departures go on.
+function reportSignedInState(signedIn = deviceSignedIn) {
+    if (signedIn === null || !("serviceWorker" in navigator)) return;
+    deviceSignedIn = signedIn;
+    const message = () => ({ type: deviceSignedIn ? "VALID_SIGNED_IN" : "VALID_SIGNED_OUT" });
+    navigator.serviceWorker.controller?.postMessage(message());
+    // The current state when it lands, not the one when it was asked for.
+    void navigator.serviceWorker.ready.then((registration) => registration?.active?.postMessage(message())).catch(() => null);
+}
+
 function releaseDeviceForAccount() {
     const worker = navigator.serviceWorker?.controller;
     worker?.postMessage({ type: "VALID_CLEAR_MEDIA_CACHE" });
     worker?.postMessage({ type: "VALID_BADGE_SYNC", count: 0 });
-    worker?.postMessage({ type: "VALID_SIGNED_OUT" });
+    reportSignedInState(false);
     state.syncedBadgeCount = null;
     if ("clearAppBadge" in navigator) Promise.resolve(navigator.clearAppBadge()).catch(() => null);
     return stopCallListener();
@@ -11912,6 +11930,9 @@ function startApp() {
         addEventListener("valid:active-chat", reportActiveChat);
         document.addEventListener("visibilitychange", reportActiveChat);
         navigator.serviceWorker.addEventListener("controllerchange", reportActiveChat);
+        // A swapped or late worker learns whether anyone is signed in here.
+        navigator.serviceWorker.addEventListener("controllerchange", () => reportSignedInState());
+        void navigator.serviceWorker.ready.then(() => reportSignedInState()).catch(() => null);
     }
     renderIOSInstallRow();
     if (androidInstallGate) {

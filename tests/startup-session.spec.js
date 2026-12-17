@@ -488,10 +488,19 @@ const PUSH_STUB = () => {
         getSubscription: async () => current,
         subscribe: async () => { serial = Date.now(); note(`subscribe:${serial}`); current = make(serial); try { localStorage.setItem("__sub", String(serial)); } catch {} return current; },
     };
-    const controller = { postMessage: (message) => note(`worker:${message.type}${message.type === "VALID_BADGE_SYNC" ? `:${message.count}` : ""}`) };
+    const describe = (message) => `${message.type}${message.type === "VALID_BADGE_SYNC" ? `:${message.count}` : ""}`;
+    const controller = { postMessage: (message) => note(`worker:${describe(message)}`) };
+    // ?nocontroller=1: a page the worker does not control (hard reload, worker just registered again).
+    const noController = new URLSearchParams(location.search).get("nocontroller") === "1";
+    const active = { postMessage: (message) => note(`active:${describe(message)}`) };
+    window.__controllerChange = [];
     const serviceWorker = {
-        ready: Promise.resolve({ pushManager }), register: async () => ({ pushManager, addEventListener() {} }), controller,
-        addEventListener: (type, listener) => { if (type === "message") window.__push.listeners.push(listener); },
+        ready: Promise.resolve({ pushManager, active }), register: async () => ({ pushManager, addEventListener() {} }),
+        controller: noController ? null : controller,
+        addEventListener: (type, listener) => {
+            if (type === "message") window.__push.listeners.push(listener);
+            if (type === "controllerchange") window.__controllerChange.push(listener);
+        },
         getRegistration: async () => ({ pushManager }),
     };
     window.__workerMessage = (data) => { for (const listener of window.__push.listeners) listener({ data }); };
@@ -620,6 +629,68 @@ test("\"Sign out and use another account\" removes the subscription", async ({ p
     await page.getByRole("button", { name: "Sign out and use another account" }).click();
     await expect.poll(() => notes.some((entry) => entry.startsWith("unsubscribe"))).toBe(true);
     expect(await page.evaluate(() => window.__hasSubscription())).toBe(false);
+});
+
+test("with no controlling worker, a sign-in and a departure still reach the active worker, and a worker swap is told again", async ({ page }) => {
+    await page.addInitScript(CREDENTIAL_STUB);
+    await page.addInitScript(PUSH_STUB);
+    const server = { config: CALLS_ON, account: "user-alpha" };
+    await mockServer(page, server);
+    await page.goto("/app/?nocontroller=1");
+    await expect(page.getByText(`${ALPHA.question} 0`)).toBeVisible();
+    expect(await page.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
+    await expect.poll(() => page.evaluate(() => window.__log.includes("active:VALID_SIGNED_IN"))).toBe(true);
+    // A departure with no controller still sets the signed-out state in the worker.
+    server.account = null;
+    await page.evaluate(() => { window.__log.length = 0; window.dispatchEvent(new CustomEvent("valid:session-expired")); });
+    await expect.poll(() => page.evaluate(() => window.__log.includes("active:VALID_SIGNED_OUT"))).toBe(true);
+    // A new worker takes over: it is told the current state (signed out) again.
+    await page.evaluate(() => { window.__log.length = 0; for (const listener of window.__controllerChange) listener(); });
+    await expect.poll(() => page.evaluate(() => window.__log.filter((entry) => entry.endsWith("VALID_SIGNED_OUT")).length)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => window.__log.some((entry) => entry.endsWith("VALID_SIGNED_IN")))).toBe(false);
+});
+
+test.describe("with the real service worker", () => {
+    test.use({ serviceWorkers: "allow" });
+
+    const storedSignedOut = (page) => page.evaluate(() => new Promise((resolve) => {
+        const open = indexedDB.open("valid-worker", 1);
+        open.onupgradeneeded = () => open.result.createObjectStore("state");
+        open.onerror = () => resolve(null);
+        open.onsuccess = () => {
+            const read = open.result.transaction("state", "readonly").objectStore("state").get("signedOut");
+            read.onsuccess = () => { open.result.close(); resolve(read.result ?? null); };
+            read.onerror = () => { open.result.close(); resolve(null); };
+        };
+    }));
+
+    test("a sign-in on a page the worker does not control clears a stored signed-out flag", async ({ page, browserName }) => {
+        test.skip(browserName !== "chromium", "Service workers are blocked in the other projects");
+        await page.addInitScript(CREDENTIAL_STUB);
+        const server = {};
+        await mockServer(page, server);
+        server.account = "user-alpha";
+        await page.goto("/app/");
+        await page.evaluate(() => navigator.serviceWorker.ready);
+        await page.reload();
+        await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+        await expect(page.getByText(`${ALPHA.question} 0`)).toBeVisible();
+        // A departure leaves the signed-out flag in the worker.
+        server.account = null;
+        await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:session-expired")));
+        await expect.poll(() => storedSignedOut(page)).toBe(true);
+        // A hard reload is not controlled by the worker; Alpha signs in there.
+        server.account = "user-alpha";
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send("Page.reload", { ignoreCache: true });
+        await expect(page.getByText(`${ALPHA.question} 0`)).toBeVisible();
+        expect(await page.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
+        await expect.poll(() => storedSignedOut(page)).toBe(false);
+        // And a departure on that uncontrolled page sets it again.
+        server.account = null;
+        await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:session-expired")));
+        await expect.poll(() => storedSignedOut(page)).toBe(true);
+    });
 });
 
 test("a ringing call for the account stops when it signs out in place, and a call_started for it no longer rings", async ({ page }) => {
