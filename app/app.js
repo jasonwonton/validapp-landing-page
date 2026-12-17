@@ -10436,6 +10436,10 @@ function watchAppUpdateWorker(worker) {
 }
 
 let appUpdateReloading = false;
+let appUpdateReloadRetried = false;
+// Chrome can drop a reload started while the new worker is taking control
+// (seen at launch: the page stayed on the old version for good).
+const APP_UPDATE_RELOAD_STUCK_MS = 3000;
 function reloadForAppUpdate() {
     if (appUpdateReloading) return;
     appUpdateReloading = true;
@@ -10445,6 +10449,14 @@ function reloadForAppUpdate() {
     // the next page checks and finishes the job (see resumePendingAppUpdate).
     try { sessionStorage.setItem(APP_UPDATE_PENDING_KEY, `${Date.now()}:${appUpdateReloadCount + 1}`); } catch (_) { /* Reload anyway. */ }
     location.reload();
+    // Still here once the new worker controls the page: that reload was
+    // dropped. Reload once more.
+    setTimeout(() => {
+        if (appUpdateReloadRetried || navigator.serviceWorker.controller?.state !== "activated") return;
+        appUpdateReloadRetried = true;
+        appUpdateReloading = false;
+        reloadForAppUpdate();
+    }, APP_UPDATE_RELOAD_STUCK_MS);
 }
 
 async function currentWaitingWorker() {
