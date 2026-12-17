@@ -40,6 +40,7 @@ async function finishDemoSignup(dialog, page) {
     await dialog.getByRole("button", { name: "Let's Go!" }).click();
     const friends = page.getByRole("dialog", { name: /Friends & Classmates|Classmates/ });
     await friends.getByRole("button", { name: "Continue" }).click();
+    await friends.getByRole("button", { name: "Get Started!" }).click();
     await friends.getByRole("button", { name: "Done" }).click();
 }
 

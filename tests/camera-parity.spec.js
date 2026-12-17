@@ -30,6 +30,8 @@ async function syntheticCamera(page, { width = 640, height = 480, capabilities =
             track.stop = () => { clearInterval(timer); stop(); };
             return stream;
         };
+        // The microphone is on, so a hold records with sound (the off states are camera-microphone.spec.js).
+        Object.defineProperty(navigator, "permissions", { configurable: true, value: { query: async () => ({ state: "granted" }) } });
         // WebKit has no mediaDevices yet when init scripts run; replace it outright.
         Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
             async getUserMedia(constraints) {
@@ -703,4 +705,99 @@ test("uploads can be cancelled and their timeout grows with the file", async ({ 
     });
     expect(result.timeouts[0]).toBe(60_000 + 524 * 1000);
     expect(result).toMatchObject({ cancelled: true, message: "The media upload was cancelled." });
+});
+
+// "@" mentions in a caption (MediaCaptionMentionStrip, CaptionMentionEditing).
+test.describe("caption mentions", () => {
+    test("typing @ offers classmates, a pick puts @Name in the caption, and the mention travels with it", async ({ page }) => {
+        await syntheticCamera(page);
+        const dialog = await openChatCamera(page);
+        await libraryPhoto(page, dialog);
+        await dialog.getByRole("button", { name: "Add or edit caption" }).click();
+        const field = dialog.getByRole("textbox", { name: "Caption" });
+        await field.pressSequentially("with @ma");
+        const strip = dialog.locator(".review-mention-strip");
+        await expect(strip).toBeVisible();
+        await strip.getByRole("option", { name: "Mention Maya Chen" }).click();
+        await expect(field).toHaveValue("with @Maya Chen ");
+        await expect(field).toBeFocused();
+        await expect(strip).toBeHidden();
+        await field.pressSequentially("tonight");
+        await field.press("Enter");
+        const caption = dialog.locator(".review-caption").first();
+        await expect(caption.locator(".caption-mention")).toHaveText("@Maya Chen");
+        await expect(caption).toHaveAttribute("aria-label", /^Media text: with mention, Maya Chen tonight/);
+        await dialog.locator(".chat-media-publish").click();
+        await expect.poll(() => page.evaluate(() => sentPayloads.length)).toBeGreaterThan(0);
+        const overlay = (await page.evaluate(() => sentPayloads.at(-1))).media_text_overlay;
+        expect(overlay).toMatchObject({ text: "with @Maya Chen tonight", mentions: [{ user_id: "classmate-1", utf16_location: 5, utf16_length: 10 }] });
+    });
+
+    test("a backspace into a mention takes the whole token; no match says so", async ({ page }) => {
+        await syntheticCamera(page);
+        const dialog = await openChatCamera(page);
+        await libraryPhoto(page, dialog);
+        await dialog.getByRole("button", { name: "Add or edit caption" }).click();
+        const field = dialog.getByRole("textbox", { name: "Caption" });
+        await field.pressSequentially("hi @ma");
+        await dialog.locator(".review-mention-strip").getByRole("option", { name: "Mention Maya Chen" }).click();
+        await field.press("Backspace"); // the space
+        await field.press("Backspace"); // into the mention: all of it goes
+        await expect(field).toHaveValue("hi ");
+        await field.pressSequentially("@zzz");
+        await expect(dialog.locator(".review-mention-strip")).toHaveText("No classmates match “zzz”");
+    });
+});
+
+test.describe("caption mentions, accounts and retries", () => {
+    test("a failed load is tried again at the next @", async ({ page }) => {
+        await syntheticCamera(page);
+        const dialog = await openChatCamera(page);
+        await page.evaluate(async () => {
+            const { DemoAPI } = await import("/app/demo-api.js");
+            const original = DemoAPI.prototype.getClassmates;
+            window.classmateCalls = 0;
+            DemoAPI.prototype.getClassmates = async function (...args) { window.classmateCalls += 1; if (window.classmateCalls === 1) throw new Error("offline"); return original.apply(this, args); };
+        });
+        await libraryPhoto(page, dialog);
+        await dialog.getByRole("button", { name: "Add or edit caption" }).click();
+        const field = dialog.getByRole("textbox", { name: "Caption" });
+        await field.pressSequentially("@ma");
+        await expect.poll(() => page.evaluate(() => window.classmateCalls)).toBe(1);
+        await field.press("Backspace"); await field.press("Backspace"); await field.press("Backspace");
+        await field.pressSequentially("@ma");
+        await expect(dialog.locator(".review-mention-strip").getByRole("option", { name: "Mention Maya Chen" })).toBeVisible();
+        expect(await page.evaluate(() => window.classmateCalls)).toBe(2);
+    });
+
+    test("another account in this tab never sees the last one's people", async ({ page }) => {
+        await syntheticCamera(page);
+        const dialog = await openChatCamera(page);
+        await page.evaluate(async () => {
+            const { DemoAPI } = await import("/app/demo-api.js");
+            const original = DemoAPI.prototype.getClassmates;
+            DemoAPI.prototype.getClassmates = async function (...args) {
+                window.demoAPI = this;
+                if (String(this.user?.id) !== "account-b") return original.apply(this, args);
+                await new Promise((resolve) => { window.releaseB = resolve; });
+                return [{ user_id: "b-1", first_name: "Mara", last_name: "Bee" }];
+            };
+        });
+        await libraryPhoto(page, dialog);
+        await dialog.getByRole("button", { name: "Add or edit caption" }).click();
+        const field = dialog.getByRole("textbox", { name: "Caption" });
+        await field.pressSequentially("@ma");
+        const strip = dialog.locator(".review-mention-strip");
+        await expect(strip.getByRole("option", { name: "Mention Maya Chen" })).toBeVisible();
+        // A different account under the same editor (sign-out and sign-in in one tab).
+        await page.evaluate(() => { window.demoAPI.user = { ...window.demoAPI.user, id: "account-b" }; });
+        await field.press("Backspace"); await field.press("Backspace"); await field.press("Backspace");
+        await field.pressSequentially("@ma");
+        // Nothing of the last account's while this one's loads.
+        await expect(strip).toHaveText("Finding classmates…");
+        await expect(strip.getByRole("option", { name: "Mention Maya Chen" })).toHaveCount(0);
+        await page.evaluate(() => window.releaseB?.());
+        await expect(strip.getByRole("option", { name: "Mention Mara Bee" })).toBeVisible();
+        await expect(strip.getByRole("option", { name: "Mention Maya Chen" })).toHaveCount(0);
+    });
 });
