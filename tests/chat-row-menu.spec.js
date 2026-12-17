@@ -132,9 +132,14 @@ test("Block on a 1:1 confirms, blocks and drops the row", async ({ page }) => {
     expect((await page.evaluate(() => window.demoCalls))[0][0]).toBe("blockUser");
 });
 
-test("an invitation row has no menu", async ({ page }) => {
+test("an invitation has no menu: it waits in Requests, not as a row", async ({ page }) => {
     await openChats(page);
-    await row(page, "chat-invite").locator(".chat-row-main").click({ button: "right" });
+    await expect(row(page, "chat-invite")).toHaveCount(0);
+    await expect(page.locator("[data-open-requests]")).toBeVisible();
+    await page.locator("[data-open-requests]").click({ button: "right" });
+    await page.waitForTimeout(300);
+    await expect(page.locator("dialog.chat-row-menu")).toHaveCount(0);
+});
     await page.waitForTimeout(300);
     await expect(page.locator("dialog.chat-row-menu")).toHaveCount(0);
 });
