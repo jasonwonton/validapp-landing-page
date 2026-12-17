@@ -3,12 +3,19 @@
 The production frontend is published from the committed `dist/` directory.
 Run `npm run build` and commit the resulting artifact with each frontend change.
 
-The build assigns all app JavaScript and CSS a shared content-derived release
-URL under `/app/_static/<20-hex-release>/`. HTML points to those URLs; relative
-module imports, including lazy route and LiveKit imports, stay in that release.
-CSS artwork/font URLs point to the existing public `/assets/` files. The build
-also versions the service-worker precache list and cache name automatically.
-The production local-config placeholder is precached; LiveKit remains on demand.
+The build bundles and minifies the app (scripts/bundle-app.mjs, esbuild with
+code splitting) into one content-derived release directory,
+`/app/_static/<20-hex-release>/`, with content-hashed file names: the entry
+chunk and the shared chunks it imports (preloaded from index.html), one
+stylesheet for the shell, a chunk per lazy `import()` target, per-feature
+stylesheets, LiveKit, and linked source maps (`*.map`, never precached; they
+point at the unbundled copies under `/app/`). HTML points to those URLs; chunks
+import each other relatively, so lazy chunks stay in their release. CSS
+artwork/font URLs point to the existing public `/assets/` files. The build
+generates the service-worker precache list from the bundle (each module the
+source `APP_SHELL` lists becomes the chunk that holds it, plus that chunk's
+static imports) and the release-scoped cache name. The production local-config
+placeholder is precached; LiveKit remains on demand.
 
 App HTML, service-worker.js, manifest, build-manifest.json and legacy unversioned
 files must remain revalidated. Never cache `/api/` or tracked share-link routes
@@ -43,5 +50,11 @@ version tests run with `npm run test:static-origin`; staging isolation remains i
 
 Roll back by disabling only the new immutable cache rule and deploying a forward
 revert of the source/build changes while retaining published `_static` directories.
+For a bad web release, that means restoring the previous build's files over the
+current `dist/` (for example `git checkout <previous release commit> -- dist`,
+which keeps files the old tree lacks) and deploying that commit; never redeploy
+the previous deployment or build verbatim. A page still open on the bad release
+loads its lazy chunks from its own `_static/<release>/`: without that directory
+they fail (verified in `tests/bundle-rollback.spec.js`).
 HTML and the worker can update normally. Do not purge all caches or use a blanket
 cache-everything rule.

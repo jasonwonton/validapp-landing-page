@@ -8,6 +8,38 @@ npx playwright install chromium firefox webkit
 npm run test:e2e
 ```
 
+### Against the release bundle
+
+Production serves the minified bundle in `dist/` (scripts/bundle-app.mjs), not
+the `app/` sources the suite normally loads. Build a scratch copy (never the
+tracked `dist/` unless you are cutting the release) and point the suite at it:
+
+```bash
+rsync -a dist/ /tmp/valid-dist/          # keeps the old _static releases
+VALID_BUILD_OUTPUT=/tmp/valid-dist npm run build
+PLAYWRIGHT_DIST=/tmp/valid-dist PLAYWRIGHT_PORT=4791 npx playwright test --workers=2
+VALID_DIST=/tmp/valid-dist npm run test:performance
+VALID_DIST=/tmp/valid-dist node --test scripts/tests/static-origin.test.mjs
+```
+
+`PLAYWRIGHT_DIST` serves that directory with `scripts/serve-dist-for-tests.mjs`.
+Pages load the bundle exactly as production does. A test that imports an app
+module by its source path (`await import("/app/demo-api.js")`) reaches the
+app's own instance when the module is an `import()` target (it has its own
+chunk); any other module path gets the unbundled copy `dist/` keeps, a separate
+instance. A test that drives shared state in such a module (the server clock,
+auth reliability) needs a test build in which every module the tests import is
+its own entry point: add `VALID_BUILD_EXPOSE_TEST_MODULES=1` to the build
+command above (only chunk boundaries change; never build `dist/` this way).
+Tests that watch or replace module files use
+`tests/fixtures/app-modules.js`, which maps a source path to its chunk.
+`tests/bundle-update.spec.js` deploys this checkout's bundle over a temporary
+copy of the `dist/` committed at HEAD (read with `git archive`, or
+`PLAYWRIGHT_BUNDLE_FROM`) and checks the installed-app update. With
+`PLAYWRIGHT_DIST`, a test that imports a non-lazy module by path (`/app/api.js`,
+`/app/server-clock.js`...) exercises the unbundled copy, not the bundle.
+No test writes to or removes the tracked `dist/` or `PLAYWRIGHT_DIST`.
+
 To run the edge, signed-out shell, and service-worker smoke suite against an
 already deployed, unbound staging origin, set its HTTPS origin explicitly:
 

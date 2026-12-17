@@ -1,17 +1,17 @@
 import { test, expect } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
+import { moduleRoute, moduleText, withExports } from './fixtures/app-modules.js';
 
 // Keep unrelated account data deterministic, but exercise the real HTTP adapter
 // for all presence and settings requests. No production account is mutated.
 async function setup(page, options = {}) {
     const state = { enabled: true, mode: 'active', requests: [], puts: [], ...options };
-    const source = await readFile(new URL('../app/demo-api.js', import.meta.url), 'utf8');
-    await page.route('**/app/demo-api.js', route => route.fulfill({ contentType: 'text/javascript', body: source + `
-import { ValidAPI } from './api.js';
+    const source = moduleText('demo-api.js');
+    await page.route(moduleRoute('demo-api.js'), route => route.fulfill({ contentType: 'text/javascript', body: source + withExports('demo-api.js', ['DemoAPI'], `
+import { ValidAPI } from '/app/api.js';
 const transport = new ValidAPI();
 for (const method of ['updateChatPresence','getActivityStatus','setActivityStatus']) {
     DemoAPI.prototype[method] = function(...args) { transport.user = this.user; return transport[method](...args); };
-}` }));
+}`) }));
     await page.route('**/api/v1/users/*/chat-presence', async route => {
         const body = route.request().postDataJSON(); state.requests.push(body);
         if (state.mode === 'failure') return route.fulfill({ status: 503, json: { detail: 'Unavailable' } });
@@ -76,16 +76,17 @@ test('last-active labels do not show green dots, and errors never fabricate offl
 test('activity privacy persists via PUT and reconciles a lost save response', async ({page}) => {
     const state=await setup(page,{ambiguous:true});
     await page.getByRole('button',{name:'Profile',exact:true}).click();
-    await page.getByRole('button',{name:'Activity Status',exact:true}).click();
-    const dialog=page.getByRole('dialog',{name:'Activity status',exact:true});
-    const toggle=dialog.getByRole('switch',{name:'Show activity status'});
-    await expect(toggle).toBeChecked();
-    await toggle.uncheck();
+    await page.locator('#privacyButton').click();
+    const dialog=page.getByRole('dialog',{name:'Privacy',exact:true});
+    const toggle=dialog.getByRole('switch',{name:/Show when I’m active/});
+    await expect(toggle).toHaveAttribute('aria-checked','true');
+    await toggle.click();
     await expect(toggle).toBeEnabled();
-    await expect(toggle).not.toBeChecked();
+    await expect(toggle).toHaveAttribute('aria-checked','false');
     expect(state.puts).toEqual([false]);
-    await expect(dialog.getByRole('status')).toContainText('current setting');
-    await dialog.getByRole('button',{name:'Close activity status'}).click();
+    // The PUT's response was lost but the server saved it: the re-read shows it, so no error.
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+    await dialog.getByRole('button',{name:'Back to profile'}).click();
     await page.getByRole('button',{name:'Chats',exact:true}).click();
     await expect.poll(()=>state.requests.some(r=>r.chat_ids.includes('chat-noah'))).toBe(true);
     await expect(page.locator('[data-presence-label="chat-noah"]')).toBeHidden();
@@ -108,16 +109,16 @@ test('two independent clients publish presence and observe a peer leaving on the
     const leases = new Map();
     const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
     const pages = await Promise.all(contexts.map(context => context.newPage()));
-    const source = await readFile(new URL('../app/demo-api.js', import.meta.url), 'utf8');
+    const source = moduleText('demo-api.js');
     try {
         for (const [index,page] of pages.entries()) {
             await page.clock.install();
             const user = index === 0 ? 'demo-user' : 'classmate-2';
-            await page.route('**/app/demo-api.js',route=>route.fulfill({contentType:'text/javascript',body:source.replaceAll('demo-user',user)+`
-import { ValidAPI } from './api.js';
+            await page.route(moduleRoute('demo-api.js'),route=>route.fulfill({contentType:'text/javascript',body:source.replaceAll('demo-user',user)+withExports('demo-api.js',['DemoAPI'],`
+import { ValidAPI } from '/app/api.js';
 const transport = new ValidAPI();
 DemoAPI.prototype.updateChatPresence = function(...args) { transport.user = this.user; return transport.updateChatPresence(...args); };
-`}));
+`)}));
             await page.route('**/api/v1/users/*/chat-presence',async route=>{
                 const body=route.request().postDataJSON(), now=Date.now()/1000;
                 const previous=leases.get(body.session_id);

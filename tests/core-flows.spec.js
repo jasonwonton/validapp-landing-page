@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { BUNDLED, modulePath, moduleRoute } from "./fixtures/app-modules.js";
 
 async function signInToDemo(page, query = "") {
     await page.goto(`/app/?demo=1&signin=1${query}`);
@@ -100,6 +101,7 @@ test("onboarding keeps every action reachable on compact phones", async ({ page 
     await expect(dialog.getByRole("listbox", { name: "Age" })).toBeVisible();
     await expect(dialog.locator('[data-signup-age="13"]')).toHaveCSS("font-family", /Jua/);
     await expect(dialog.getByRole("button", { name: "Get Started!" })).toBeInViewport();
+    await dialog.locator('[data-signup-age="16"]').click();
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     await expect(dialog.getByRole("button", { name: "Choose Friends" })).toBeInViewport();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
@@ -146,6 +148,7 @@ test("onboarding keeps every action reachable on compact phones", async ({ page 
 
 test("signup school search lists, filters, and falls back from 50 nearby schools", async ({ page }) => {
     const dialog = await openSignup(page);
+    await dialog.locator('[data-signup-age="16"]').click();
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
     await dialog.getByRole("button", { name: "Continue" }).click();
@@ -232,6 +235,30 @@ test("android shell surfaces connectivity and install affordances", async ({ pag
     await expect(page.getByRole("button", { name: "Install Valid" })).toBeVisible();
     await page.getByRole("button", { name: "Install Valid" }).click();
     await expect(page.getByRole("button", { name: "Install Valid" })).toBeHidden();
+});
+
+test("offline shows one message, and Back online only once the Feed has recovered", async ({ page, context }) => {
+    await signInToDemo(page);
+    await expect(page.locator("#feedList [data-feed-detail]").first()).toBeVisible();
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const original = DemoAPI.prototype.getSchoolFeed;
+        DemoAPI.prototype.getSchoolFeed = async function (...args) {
+            if (!navigator.onLine) throw new TypeError("Failed to fetch");
+            return original.apply(this, args);
+        };
+    });
+    await context.setOffline(true);
+    await expect(page.locator("#networkBanner")).toBeVisible();
+    await page.getByRole("button", { name: "School", exact: true }).click();
+    await expect.poll(() => page.locator("#feedStatus").textContent()).toBe("");
+    await expect(page.locator("#feedList .feed-skeleton")).toHaveCount(0);
+    await expect(page.getByText("Reconnect, then try again")).toHaveCount(0);
+    await context.setOffline(false);
+    await expect(page.locator("#networkBanner")).toBeHidden();
+    await expect(page.locator("#toast")).toContainText("Back online");
+    await expect(page.locator("[data-feed-detail='9003']")).toBeVisible();
+    await expect(page.getByText("Reconnect, then try again")).toHaveCount(0);
 });
 
 test("installed Chromium shell opens a previously unvisited Chats overlay journey offline", async ({ page, context, browserName }) => {
@@ -337,9 +364,10 @@ test("PWA ships install icons and Web Push worker handlers", async ({ request })
     expect(worker).toContain('url.pathname.includes("/chat-ephemeral/")) return null');
     expect(worker).not.toContain("Jua-Regular.ttf");
     expect(worker).toContain("Jua-Latin.woff2");
-    expect(worker).toContain("./routes/route-loader.js");
-    expect(worker).toContain("./realtime-list.js");
-    expect(worker).toContain("./runtime-style.js");
+    // Unbundled, the precache lists the modules; bundled, the chunks that hold them.
+    for (const source of ["routes/route-loader.js", "realtime-list.js", "runtime-style.js"]) {
+        expect(worker).toContain(BUNDLED ? modulePath(source) : `./${source}`);
+    }
 });
 
 test("Android back and forward follow the in-app detail stack", async ({ page }) => {
@@ -515,7 +543,10 @@ test("feed polls open the iOS-style detail and moderation flow", async ({ page }
     await expect(dialog.getByRole("menuitem", { name: "Delete This Question" })).toBeVisible();
     await expect(dialog.getByRole("menuitem", { name: "Report a Safety Issue" })).toBeVisible();
     await dialog.getByRole("menuitem", { name: "Report a Safety Issue" }).click();
-    await page.locator(".ui-sheet").getByRole("button", { name: "Report for Review" }).click();
+    await expect(page.getByRole("dialog", { name: "Report this question" })).toBeVisible();
+    const report = page.locator("dialog.report-flow");
+    await report.getByRole("button", { name: "Threats or feeling unsafe" }).click();
+    await report.getByRole("button", { name: "Send Report" }).click();
     await expect(dialog).toBeHidden();
     await expect(page.locator("#toast")).toContainText("Question reported");
     await expect(page.locator("[data-feed-detail='9001']")).toHaveCount(0);
@@ -630,10 +661,10 @@ test("non-subscribers can reach God Mode from a received vote", async ({ page })
     const pitch = page.getByRole("dialog", { name: "God Mode", exact: true });
     await expect(pitch.getByText("See who likes you with")).toBeVisible();
     await expect(pitch.getByText("2 Reveals / Week")).toBeVisible();
-    await expect(pitch.getByRole("button", { name: /Earn God Mode/ })).toBeVisible();
+    await expect(pitch.getByRole("button", { name: /Invite friends to earn God Mode/ })).toBeVisible();
     await expect(pitch.getByRole("button", { name: /Start God Mode/ })).toBeVisible();
     await expect(page.locator("#feedDetailDialog")).toBeVisible();
-    await pitch.getByRole("button", { name: /Earn God Mode/ }).click();
+    await pitch.getByRole("button", { name: /Invite friends to earn God Mode/ }).click();
     await expect(pitch).toBeHidden();
     // GodModeEarnView: choose invites or the Creator program first.
     const earn = page.getByRole("dialog", { name: "Earn God Mode" });
@@ -670,13 +701,13 @@ test("new users vote to unlock Feed just like iOS", async ({ page }) => {
 
 test("anonymous inbox supports private answers and safety controls", async ({ page }) => {
     await signInToDemo(page);
-    await expect(page.locator("#feedList [data-anonymous-answer]")).toHaveCount(1);
+    await expect(page.locator("#feedList [data-ask-sent-row]")).toHaveCount(1);
     await expect(page.locator("#feedList [data-anonymous-question]")).toHaveCount(2);
     await expect(page.locator("#feedList [data-feed-detail]")).toHaveCount(2);
     await expect(page.getByText("Maya wants a TBH")).toBeVisible();
     await expect(page.getByText("Who always knows how to make people laugh?")).toBeVisible();
     await expect(page.locator("[data-anonymous-question='ask-demo-1']")).toBeVisible();
-    await expect(page.locator("[data-anonymous-answer='answer-demo-1']")).toBeVisible();
+    await expect(page.locator("[data-ask-sent-row='answer-demo-1']")).toBeVisible();
     await expect(page.locator("[data-anonymous-question='ask-demo-2']")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Anonymous questions" })).toHaveCount(0);
     await page.getByRole("button", { name: /What is something you are genuinely proud/ }).click();
@@ -694,23 +725,23 @@ test("anonymous inbox supports private answers and safety controls", async ({ pa
     await expect(page.locator("#auraCount")).toHaveText("1,290");
     await answerDialog.getByRole("button", { name: "Done" }).click();
 
-    await page.getByRole("button", { name: /Maya Chen replied to you/ }).click();
-    const replyDialog = page.getByRole("dialog");
+    await page.locator("[data-ask-sent-row='answer-demo-1'] .ask-sent-open").click();
+    const replyDialog = page.getByRole("dialog", { name: "Reply", exact: true });
     await expect(replyDialog.getByText("What always makes you laugh in class?")).toBeVisible();
     await expect(replyDialog.getByText("Your impressions of our history teacher 😂")).toBeVisible();
-    await replyDialog.getByRole("button", { name: "Close" }).click();
+    await replyDialog.getByRole("button", { name: "Done" }).click();
 
     await page.getByRole("button", { name: /Who has been making school better lately/ }).click();
     const safetyMenu = page.locator("#anonymousQuestionDialog");
-    await expect(safetyMenu.getByRole("menuitem", { name: "Report" })).toBeHidden();
+    await expect(safetyMenu.getByRole("menuitem", { name: "Report a safety issue" })).toBeHidden();
     await safetyMenu.getByRole("button", { name: "More message actions" }).click();
-    await expect(safetyMenu.getByRole("menuitem", { name: "Report" })).toBeVisible();
-    await expect(safetyMenu.getByRole("menuitem", { name: "Block sender" })).toBeVisible();
-    await expect(safetyMenu.getByRole("menuitem", { name: "Delete" })).toBeVisible();
-    await page.locator("#anonymousQuestionDialog").getByRole("menuitem", { name: "Report" }).click();
-    const reportDialog = page.getByRole("dialog", { name: "Report and block sender" });
-    await reportDialog.getByRole("radio", { name: "Harassment or bullying" }).check();
-    await reportDialog.getByRole("button", { name: "Report and block sender" }).click();
+    await expect(safetyMenu.getByRole("menuitem", { name: "Report a safety issue" })).toBeVisible();
+    await expect(safetyMenu.getByRole("menuitem", { name: "Remove from inbox" })).toBeVisible();
+    await page.locator("#anonymousQuestionDialog").getByRole("menuitem", { name: "Report a safety issue" }).click();
+    // AnonymousQuestionDetailView: "Report a safety issue", one tap per reason.
+    const reportDialog = page.getByRole("dialog", { name: "Report a safety issue" });
+    await expect(reportDialog).toContainText("the hidden asker will be blocked.");
+    await reportDialog.getByRole("button", { name: "Harassment or bullying" }).click();
     await expect(page.locator("#toast")).toContainText("Reported and sender blocked");
     await expect(page.getByRole("button", { name: /Who has been making school better lately/ })).toHaveCount(0);
 });
@@ -774,13 +805,17 @@ test("play exposes safety controls for classmate-submitted polls", async ({ page
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await page.locator("[data-choice]").first().click();
     await expect(page.getByText("Who should plan the senior trip?")).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: "Report a Safety Issue" })).toBeHidden();
-    await expect(page.getByRole("menuitem", { name: "Block User" })).toBeHidden();
+    // PlayGameView: a named sender's rows are Report and Block.
+    await expect(page.getByRole("menuitem", { name: "Report", exact: true })).toBeHidden();
+    await expect(page.getByRole("menuitem", { name: "Block", exact: true })).toBeHidden();
     await page.getByRole("button", { name: "More question actions" }).click();
-    await expect(page.getByRole("menuitem", { name: "Report a Safety Issue" })).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: "Block User" })).toBeVisible();
-    await page.getByRole("menuitem", { name: "Report a Safety Issue" }).click();
-    await page.locator(".ui-sheet").getByRole("button", { name: "Report for Review" }).click();
+    await expect(page.getByRole("menuitem", { name: "Report", exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Block", exact: true })).toBeVisible();
+    await page.getByRole("menuitem", { name: "Report", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Report this question" })).toBeVisible();
+    const report = page.locator("dialog.report-flow");
+    await report.getByRole("button", { name: "Spam or scam" }).click();
+    await report.getByRole("button", { name: "Send Report" }).click();
     await expect(page.locator("#toast")).toContainText("Reported to Valid");
     await expect(page.getByText("Who gives the best advice?")).toBeVisible();
 });
@@ -1016,4 +1051,35 @@ test("settings hides account deletion and policy shortcuts", async ({ page }) =>
     await expect(page.getByRole("button", { name: "Delete account" })).toHaveCount(0);
     await expect(page.getByText("Privacy policy", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Safety & support", { exact: true })).toHaveCount(0);
+});
+
+test("a Chats route that fails to load shows a retry state and recovers on reconnect", async ({ page, context }) => {
+    let blocked = true;
+    await context.route(moduleRoute("routes/chats.js"), (route) => (blocked ? route.abort("internetdisconnected") : route.continue()));
+    await signInToDemo(page);
+    await page.getByRole("button", { name: "Chats", exact: true }).click();
+    const retry = page.locator("#chatsRoot [data-route-retry-card]");
+    await expect(retry).toContainText("Couldn't load chats");
+    await expect(page.getByRole("button", { name: /Noah Williams/ })).toHaveCount(0);
+
+    // Try again while still failing keeps the retry state.
+    await retry.getByRole("button", { name: "Try again" }).click();
+    await expect(page.locator("#chatsRoot [data-route-retry-card]")).toBeVisible();
+
+    // Reconnecting retries the import without another tap.
+    blocked = false;
+    await page.evaluate(() => dispatchEvent(new Event("online")));
+    await expect(page.getByRole("button", { name: /Noah Williams/ })).toBeVisible();
+    await expect(page.locator("#chatsRoot [data-route-retry-card]")).toHaveCount(0);
+});
+
+test("a Feed route that fails to load draws the feed once it reconnects", async ({ page, context }) => {
+    let blocked = true;
+    await context.route(moduleRoute("routes/feed.js"), (route) => (blocked ? route.abort("internetdisconnected") : route.continue()));
+    await signInToDemo(page);
+    await expect(page.locator("#feedList [data-feed-detail]")).toHaveCount(0);
+
+    blocked = false;
+    await page.evaluate(() => dispatchEvent(new Event("online")));
+    await expect(page.locator("#feedList [data-feed-detail]").first()).toBeVisible();
 });

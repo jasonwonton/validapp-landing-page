@@ -23,9 +23,12 @@ test("the age screen is the signed-out root and sign-in is a sheet over it", asy
     const dialog = await openRoot(page);
     await expect(dialog.getByRole("heading", { name: "How old are you?" })).toHaveCount(0);
     await expect(dialog.getByText("By entering your age, you agree to our")).toBeVisible();
-    await expect(dialog.locator("[data-signup-age]")).toHaveCount(23);
-    await expect(dialog.locator('[data-signup-age="35"]')).toHaveCount(1);
-    await expect(dialog.getByRole("button", { name: "Get Started!" })).toBeVisible();
+    // AgeWheelPicker: "Select your age", 13 … 54 and "55+"; Get Started waits for a pick.
+    await expect(dialog.locator("[data-signup-age]")).toHaveCount(44);
+    await expect(dialog.locator('[data-signup-age="55"]')).toHaveText("55+");
+    await expect(dialog.locator('[data-signup-age="12"]')).toHaveCount(0);
+    await expect(dialog.locator("#signupAgeValue")).toHaveText("How old are you?");
+    await expect(dialog.getByRole("button", { name: "Get Started!" })).toBeDisabled();
     await expect(page.getByText("Welcome Back")).toBeHidden();
 
     await page.goto("/app/?demo=1&signin=1");
@@ -83,6 +86,8 @@ test("new users go through the iOS sign-up order and land on Play", async ({ pag
     await dialog.getByLabel("Username").fill("taken");
     await expect(dialog.getByText("Username 'taken' is already taken")).toBeVisible();
     await expect(dialog.getByText("@taken1")).toBeVisible();
+    // A taken (or too short) name turns Continue off, as iOS does.
+    await expect(dialog.locator("#signupUsernameContinue")).toBeDisabled();
     await dialog.getByRole("button", { name: "Use" }).click();
 
     await expect(dialog.getByRole("heading", { name: "What's your gender?" })).toBeVisible();
@@ -163,6 +168,7 @@ test("a contact picker that fails to open falls back to the invite card with Con
 test("browsers without a contact picker keep the friends card with an invite", async ({ page }) => {
     await page.addInitScript(() => { window.__demoNoContactPicker = true; });
     const dialog = await openRoot(page);
+    await dialog.locator('[data-signup-age="16"]').click();
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     await expect(dialog.getByRole("heading", { name: "Pick a Couple Friends" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Invite Friends" })).toBeVisible();
@@ -173,6 +179,7 @@ test("browsers without a contact picker keep the friends card with an invite", a
 
 test("the school step searches first, falls back to ZIP, then adds a school with its grades", async ({ page }) => {
     const dialog = await openRoot(page);
+    await dialog.locator('[data-signup-age="16"]').click();
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
     await dialog.getByRole("button", { name: "Continue" }).click();
@@ -207,6 +214,7 @@ test("the school step searches first, falls back to ZIP, then adds a school with
 
 test("an existing number opens the sign-in sheet over sign-up", async ({ page }) => {
     const dialog = await openRoot(page);
+    await dialog.locator('[data-signup-age="16"]').click();
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
     await dialog.getByRole("button", { name: "Continue" }).click();
@@ -300,7 +308,8 @@ for (const [route, check] of [
     await page.goto(`/app/?demo=1&signin=1&${route}`);
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await check(page);
-    expect(new URL(page.url()).searchParams.get("notification")).toBeNull();
+    // The route is stripped once it has been handled (after sign-in settles).
+    await expect.poll(() => new URL(page.url()).searchParams.get("notification")).toBeNull();
 });
 
 test("a push tap while the app is open routes the vote to its poll", async ({ page }) => {

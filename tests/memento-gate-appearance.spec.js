@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 
+// 44 px minimum touch target, compared to the nearest 0.5 px: layout sizes can come back as 43.99997.
+const MIN_TARGET = 43.5;
+
 // iOS never locks a chat behind a Memento (ChatMementoRevealPolicy). What a
 // room shows instead is the compact "Take a Memento" card above the composer
 // (ChatMementoCaptureCard) and friends' Mementos blurred until the viewer posts.
@@ -22,7 +25,7 @@ for (const theme of ['light', 'dark']) for (const width of [320, 393]) {
         const cardBox = await card.boundingBox();
         const composer = await page.locator('.chat-composer').boundingBox();
         expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(composer.y);
-        expect(cardBox.height + .0001).toBeGreaterThanOrEqual(44);
+        expect(cardBox.height).toBeGreaterThanOrEqual(MIN_TARGET);
         expect(composer.y + composer.height).toBeLessThanOrEqual(740);
         // No lock, no skip: every message is there.
         await expect(page.getByRole('button', { name: 'Skip for today' })).toHaveCount(0);

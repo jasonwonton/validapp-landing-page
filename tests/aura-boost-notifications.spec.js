@@ -32,3 +32,24 @@ test("secret-admirer boost notification opens Play without exposing identity", a
     await expect(page.locator("#toast")).toContainText("A secret admirer is in your polls");
     await expect(page).not.toHaveURL(/notification=|booster/);
 });
+
+// The target ring is a ::after pseudo-element (an opacity fade, not a box-shadow
+// animation); every notification target must carry it, sized to its border.
+test("notification targets show the ring around their border", async ({ page }) => {
+    const ring = (locator) => locator.evaluate((element) => {
+        const after = getComputedStyle(element, "::after");
+        const border = parseFloat(getComputedStyle(element).borderTopWidth);
+        return { animation: after.animationName, shadow: after.boxShadow, inset: after.top, border: `-${border}px` };
+    });
+    await openNotification(page, "tab=profile&notification=aura_gifted");
+    await expect(page.locator("[data-profile-stat='aura']")).toBeFocused();
+    const aura = await ring(page.locator("[data-profile-stat='aura']"));
+    expect(aura).toMatchObject({ animation: "question-target", inset: aura.border });
+    expect(aura.shadow).toMatch(/0px 0px 0px 5px$/);
+
+    await openNotification(page, "tab=profile&notification=boost_expired&boost_type=targeted");
+    await expect(page.locator("#purchasesSection")).toBeFocused();
+    const purchases = await ring(page.locator("#purchasesSection"));
+    expect(purchases).toMatchObject({ animation: "question-target", inset: purchases.border });
+    expect(purchases.shadow).toMatch(/0px 0px 0px 5px$/);
+});

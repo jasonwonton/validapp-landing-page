@@ -5,7 +5,8 @@
 import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { setRuntimeStyles } from "../runtime-style.js";
-import { confirmSheet, reasonSheet } from "../ui-dialogs.js";
+import { confirmSheet } from "../ui-dialogs.js";
+import { SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
 
 export const PHOTO_DURATION_MS = 5_000;
@@ -24,14 +25,8 @@ const MAX_STORY_VIEWERS = 500;
 const MAX_RECORDED_VIEWS = 200;
 const SHARE_LIMIT = 10;
 const MAX_PRELOADED = 4;
-const REPORT_REASONS = [
-    { value: "inappropriate_content", label: "Inappropriate content" },
-    { value: "harassment", label: "Harassment or bullying" },
-    { value: "sexual_content", label: "Sexual content" },
-    { value: "threat", label: "Threat or violence" },
-    { value: "personal_information", label: "Personal information" },
-    { value: "spam", label: "Spam" },
-];
+// iOS StoryViewerModel.perform(.report): "Report this Story" sends this reason at once.
+const STORY_REPORT_REASON = "inappropriate_content";
 
 // Symbols the shared icon set does not carry, drawn on the same 24-point grid.
 const icons = {
@@ -374,11 +369,17 @@ export function createStoryViewer({
         media.mode = "video";
         video.hidden = false;
         video.src = url;
+        // The thumbnail shows as soon as it is decoded (it is usually cached:
+        // warmed on the tray's pointerdown or with the previous Story), under
+        // the video, which keeps the same picture as its poster until its
+        // first frame. Both fill the stage, so nothing moves when it swaps.
+        if (poster) showVideoPoster(poster, expected);
         const playing = () => {
             if (expected !== generation) return;
             media.ready = true;
             clearTimeout(spinnerTimer);
             showMediaState();
+            hideVideoPoster(expected);
             revealed(item);
         };
         const { signal } = mediaListeners;
@@ -392,6 +393,27 @@ export function createStoryViewer({
         }, { once: true, signal });
         video.addEventListener("ended", () => { if (expected === generation) advance(); }, { once: true, signal });
         void playVideo();
+    }
+
+    function showVideoPoster(poster, expected) {
+        photo.alt = "";
+        photo.src = poster;
+        const reveal = () => {
+            if (expected !== generation || media.ready || media.mode !== "video") return;
+            photo.hidden = false;
+        };
+        (photo.decode ? photo.decode() : Promise.reject()).then(reveal, () => {
+            if (photo.complete && photo.naturalWidth) reveal();
+        });
+    }
+    function hideVideoPoster(expected) {
+        if (photo.hidden) return;
+        // Once the video has drawn its first frame over it (its own poster
+        // covers the gap until then), drop the image so a letterboxed clip
+        // shows black bars, as it does without a thumbnail.
+        const hide = () => { if (expected === generation && media.mode === "video") photo.hidden = true; };
+        if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(hide);
+        else requestAnimationFrame(() => requestAnimationFrame(hide));
     }
 
     function loadPhoto(item, url, expected) {
@@ -721,7 +743,10 @@ export function createStoryViewer({
         if (chatsEnabled()) entries.push(`<button type="button" role="menuitem" data-share-story>${uiIcon("paperplane")}<span>Send Story</span></button>`);
         entries.push(author.is_owner
             ? `<button type="button" role="menuitem" class="destructive" data-delete-story>${uiIcon("trash")}<span>Delete Story</span></button>`
-            : `<button type="button" role="menuitem" class="destructive" data-report-story>${icon("alert")}<span>Report inappropriate content</span></button>`);
+            // Someone else's Story: its own row, then the author's (iOS: the person sheet with the Story's rows above).
+            : `<button type="button" role="menuitem" class="destructive" data-report-story>${icon("alert")}<span>Report this Story</span></button>`
+              + `<button type="button" role="menuitem" data-report-author>${icon("alert")}<span>Report</span></button>`
+              + `<button type="button" role="menuitem" class="destructive" data-block-author><span>Block</span></button>`);
         entries.push(`<button type="button" role="menuitem" data-close-menu><span>Cancel</span></button>`);
         menu.innerHTML = entries.join("");
         menu.hidden = false;
@@ -776,20 +801,17 @@ export function createStoryViewer({
     async function reportCurrent() {
         const item = currentItem();
         if (!item || currentAuthor()?.is_owner) return;
-        const report = await whilePaused("dialog", () => reasonSheet({
-            title: "Report this Story",
-            message: "Valid's team will review it. They won't know you reported it.",
-            reasons: REPORT_REASONS,
-            allowOther: true,
-            otherLabel: "Something else",
-            confirmLabel: "Report",
-            destructive: true,
-        }));
-        if (!report) return;
-        const reason = report.details ? `${report.reason}: ${report.details}`.slice(0, 500) : report.reason;
+        // A recording goes whole, as iOS (StoryViewerModel.perform(.report)): every segment of its clip group.
+        // A retry after a partial failure may send a segment again: harmless, the server keeps one report
+        // per Story and reporter (six7 repositories/postgres/stories.py report_story: ON CONFLICT
+        // (story_id, reporter_user_id) DO UPDATE SET reason), so a repeat changes nothing.
+        const group = item.clip_group_id;
+        const ids = group && Number(item.clip_count) > 1
+            ? (currentAuthor()?.items || []).filter((candidate) => candidate.clip_group_id === group).map((candidate) => candidate.id)
+            : [item.id];
         await whilePaused("action", async () => {
             try {
-                await api.reportStory(getUser().id, item.id, reason);
+                for (const id of ids) await api.reportStory(getUser().id, id, STORY_REPORT_REASON);
                 close();
                 haptic("success");
                 showToast?.("Story reported");
@@ -797,6 +819,46 @@ export function createStoryViewer({
             } catch (error) {
                 haptic("error");
                 showToast?.(userMessage(error, "Couldn't report this Story. Try again."));
+            }
+        });
+    }
+
+    // Report {first}: a user report, which blocks them too, so their Stories go and the viewer closes.
+    async function reportAuthor() {
+        const author = currentAuthor();
+        if (!author || author.is_owner) return;
+        const sent = await whilePaused("dialog", async () => {
+            let flows;
+            try { flows = await import("../safety/index.js"); } catch (_) {
+                showToast?.(SAFETY_FLOWS_UNAVAILABLE);
+                return false;
+            }
+            return flows.reportPerson({
+                api, viewerId: getUser().id, reportedUserId: author.user_id,
+                firstName: author.first_name || displayName(author),
+                photosEnabled: getConfig?.()?.enable_report_photos === true, userMessage,
+            });
+        });
+        if (!sent) return;
+        close();
+        haptic("success");
+        await onChanged?.();
+    }
+
+    // Block {first}? (PersonSafetyCopy): their Stories go and the viewer closes.
+    async function blockAuthor() {
+        const author = currentAuthor();
+        if (!author || author.is_owner) return;
+        if (!await whilePaused("dialog", () => confirmBlock(author.first_name || displayName(author)))) return;
+        await whilePaused("action", async () => {
+            try {
+                await api.blockUser(getUser().id, author.user_id);
+                close();
+                haptic("success");
+                await onChanged?.();
+            } catch (error) {
+                haptic("error");
+                showToast?.(userMessage(error, "The user could not be blocked. Please try again."));
             }
         });
     }
@@ -1115,6 +1177,8 @@ export function createStoryViewer({
         if (target.matches("[data-story-viewers]")) return void showViewers();
         if (target.matches("[data-delete-story]")) { closeMenu(); return void deleteCurrent(); }
         if (target.matches("[data-report-story]")) { closeMenu(); return void reportCurrent(); }
+        if (target.matches("[data-report-author]")) { closeMenu(); return void reportAuthor(); }
+        if (target.matches("[data-block-author]")) { closeMenu(); return void blockAuthor(); }
         if (target.matches("[data-story-unmute]")) {
             soundOn = true;
             video.muted = false;

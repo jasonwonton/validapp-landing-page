@@ -48,26 +48,35 @@ test("poll comments support bounded threads, replies, reactions, deletion, and r
     await expect(comments.locator(`[data-comment-id='${OWN_POLL_ROOT}']`)).toHaveCount(0);
     await expect(page.locator("#feedDetailDialog [data-comment-count]")).toHaveText("4");
 
-    await root.getByRole("button", { name: "Report" }).click();
-    const report = page.locator(".ui-sheet");
-    await expect(report).toContainText("Report this comment?");
-    await report.getByText("Harassment or bullying").click();
-    await report.getByRole("button", { name: "Report and hide" }).click();
+    // Someone else's comment: iOS's menu (Report…, Block {first}).
+    await root.getByRole("button", { name: /More actions for .+’s comment/ }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Report…" }).click();
+    // CommentActionSheets: "Why are you reporting this?", one tap per reason.
+    const report = page.getByRole("dialog", { name: "Why are you reporting this?" });
+    await expect(report).toContainText("Your report is anonymous.");
+    await report.getByRole("button", { name: "Bullying or harassment" }).click();
     await expect(root).toHaveCount(0);
     await expect(page.locator("#feedDetailDialog [data-comment-count]")).toHaveText("0");
 });
 
 test("comment moderation notice can be acknowledged while restrictions remain authoritative", async ({ page }) => {
     await signIn(page, "&commentnotice=1&commentrestricted=1");
+    // iOS CommentModerationNoticeView: over the app at launch, closed only by "I understand".
+    const notice = page.getByRole("dialog", { name: "Comment removed" });
+    await expect(notice).toContainText("One of your comments was reported and hidden.");
+    await page.keyboard.press("Escape");
+    await expect(notice).toBeVisible();
+    await notice.getByRole("button", { name: "I understand" }).click();
+    await expect(notice).toBeHidden();
     await page.getByRole("button", { name: "School", exact: true }).click();
     await openPollComments(page);
 
     const comments = page.getByRole("dialog", { name: "Comments" });
-    await expect(comments.getByRole("alert")).toContainText("One of your comments was reported and hidden.");
-    await comments.getByRole("button", { name: "Got it" }).click();
     await expect(comments.getByRole("alert")).toBeHidden();
-    await expect(comments.getByLabel("Add a comment")).toBeDisabled();
-    await expect(comments).toContainText("Commenting is paused until");
+    // PollCommentsView: the composer is replaced by when commenting comes back, and Reply goes.
+    await expect(comments.getByLabel("Add a comment")).toBeHidden();
+    await expect(comments).toContainText("Commenting available again");
+    await expect(comments.getByRole("button", { name: "Reply" })).toHaveCount(0);
 });
 
 test("a lost create response retries with one stable comment request ID", async ({ page }) => {
@@ -127,4 +136,65 @@ test("session expiry removes private comment state from the DOM", async ({ page 
     await expect(page.getByRole("button", { name: /^sign in$/i })).toBeVisible();
     await expect(page.locator("#commentsRoot")).not.toContainText("This one is so accurate.");
     await expect(page.locator("#commentsDialog")).toBeHidden();
+});
+
+async function recordToasts(page) {
+    await page.addInitScript(() => {
+        window.toasts = [];
+        addEventListener("DOMContentLoaded", () => {
+            const toast = document.getElementById("toast");
+            new MutationObserver(() => { if (toast.textContent) window.toasts.push(toast.textContent); })
+                .observe(toast, { childList: true, characterData: true, subtree: true });
+        });
+    });
+}
+
+test("closing the comments stops a comment-link search without a late toast", async ({ page }) => {
+    await recordToasts(page);
+    // A link to a reply the thread no longer has: the search reads replies.
+    await page.goto("/app/?demo=1&signin=1&notification=feed_item&question_answer_id=9003&comment_id=11111111-1111-4111-8111-999999999999");
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const replies = DemoAPI.prototype.listPollCommentReplies;
+        window.replyReads = 0;
+        DemoAPI.prototype.listPollCommentReplies = async function (...args) {
+            window.replyReads++;
+            await new Promise((resolve) => { window.releaseReplies = resolve; });
+            return replies.apply(this, args);
+        };
+    });
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    const comments = page.getByRole("dialog", { name: "Comments" });
+    await expect(comments).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.replyReads)).toBe(1);
+    await comments.getByRole("button", { name: "Done" }).click();
+    await expect(comments).toBeHidden();
+    await page.evaluate(() => window.releaseReplies());
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.replyReads)).toBe(1);
+    expect(await page.evaluate(() => window.toasts)).not.toContain("That comment is no longer available.");
+});
+
+test("a comment-link search shows one replies error, however many threads fail", async ({ page }) => {
+    await recordToasts(page);
+    await page.goto("/app/?demo=1&signin=1&notification=feed_item&question_answer_id=9003&comment_id=11111111-1111-4111-8111-999999999999");
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const list = DemoAPI.prototype.listPollComments;
+        // Three threads with replies, and every replies read fails.
+        DemoAPI.prototype.listPollComments = async function (...args) {
+            const page = await list.apply(this, args);
+            return page.map((comment) => ({ ...comment, visible_reply_count: Math.max(1, Number(comment.visible_reply_count || 0)) }));
+        };
+        window.replyReads = 0;
+        DemoAPI.prototype.listPollCommentReplies = async () => { window.replyReads++; throw Object.assign(new Error("offline"), { status: 0 }); };
+    });
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.getByRole("dialog", { name: "Comments" })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.toasts.length)).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.replyReads)).toBeGreaterThan(1);
+    const toasts = await page.evaluate(() => window.toasts);
+    expect(new Set(toasts).size).toBe(1);
+    expect(toasts.join(" ")).not.toContain("no longer available");
 });

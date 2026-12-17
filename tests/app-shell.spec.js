@@ -43,7 +43,8 @@ test.describe("installed-app viewport", () => {
         await signInToDemo(page);
         const cdp = await context.newCDPSession(page);
         const { width, height } = page.viewportSize();
-        expect(await navBottom(page)).toBe(height);
+        // Same tolerance as below: Chromium mobile emulation can zoom the page by 3px.
+        await expect.poll(async () => nearBottom(height)(await navBottom(page))).toBe(true);
 
         // The keyboard opens: the layout viewport shrinks and the tab bar hides.
         await page.locator("#feedSearch").focus();
@@ -234,6 +235,9 @@ test.describe("history and Back", () => {
         const detail = page.locator("#feedDetailDialog");
         await page.locator("[data-feed-detail='9001']").click();
         await expect(detail).toBeVisible();
+        // Drag only once the screen has finished sliding in, as a finger would.
+        await expect(detail).not.toHaveClass(/detail-screen-opening/);
+        await detail.evaluate((screen) => Promise.all(screen.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => null))));
         const cdp = await context.newCDPSession(page);
         const touch = (type, x) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: 400 }] });
 

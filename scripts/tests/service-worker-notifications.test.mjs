@@ -105,12 +105,23 @@ test("incoming calls ring until answered or declined", async () => {
     assert.equal(url.searchParams.get("chat"), "c1");
 });
 
-test("a visible Valid window rings in the page instead of a second system ringer", async () => {
-    const page = client("a", "/app/?tab=feed", { focused: false, visible: true });
+test("a focused Valid window rings in the page instead of a second system ringer", async () => {
+    const ring = { title: "Maya is calling", body: "Incoming voice call", type: "incoming_call", url: "/app/?signin=1&tab=chats&chat=c1&call=call-7", tag: "valid-call-call-7", data: { type: "incoming_call", call_id: "call-7", chat_id: "c1" } };
+    const page = client("a", "/app/?tab=feed", { focused: true, visible: true });
     const worker = harness({ clients: [page] });
-    await worker.push({ title: "Maya is calling", body: "Incoming voice call", type: "incoming_call", url: "/app/?signin=1&tab=chats&chat=c1&call=call-7", tag: "valid-call-call-7", data: { type: "incoming_call", call_id: "call-7", chat_id: "c1" } });
+    await worker.push(ring);
     assert.equal(worker.shown.length, 0);
     assert.deepEqual(plain(page.messages), [{ type: "VALID_INCOMING_CALL", callId: "call-7", chatId: "c1" }]);
+
+    // Visible but not focused (a desktop window behind other apps, whose
+    // ringtone the browser may also keep silent): the page rings and so
+    // does the system.
+    const behind = client("d", "/app/?tab=feed", { focused: false, visible: true });
+    const unfocused = harness({ clients: [behind] });
+    await unfocused.push(ring);
+    assert.equal(unfocused.shown.length, 1);
+    assert.equal(unfocused.shown[0].requireInteraction, true);
+    assert.deepEqual(plain(behind.messages), [{ type: "VALID_INCOMING_CALL", callId: "call-7", chatId: "c1" }]);
 
     // A hidden window (locked phone, background tab) still gets the system ringer.
     const hidden = harness({ clients: [client("b", "/app/?tab=feed", { focused: false, visible: false })] });
@@ -221,12 +232,21 @@ test("no system notification for the chat the user is looking at", async () => {
     assert.equal(worker.shown.length, 0);
     assert.equal(page.messages[0].type, "VALID_PUSH_IN_ACTIVE_CHAT");
 
-    // Another chat, or the same chat in a background tab, still notifies.
+    // Another chat while Valid is in front: an in-app banner, as on iOS, not a
+    // second system notification.
     await worker.push({ title: "Noah", body: "yo", type: "chat_message", url: "/app/?tab=chats&chat=c2", tag: "valid-chat-c2", data: { chat_id: "c2" } });
-    assert.equal(worker.shown.length, 1);
+    assert.equal(worker.shown.length, 0);
+    assert.equal(page.messages.at(-1).type, "VALID_PUSH_FOREGROUND");
+    // The page says it left the chat (visible: false) while Valid stays in
+    // front: the same chat is no longer treated as open; it gets the banner.
     await worker.message({ type: "VALID_ACTIVE_CHAT", chatId: "c1", visible: false }, "a");
+    await worker.push({ title: "Weekend Crew", body: "left", type: "chat_message", url: "/app/?tab=chats&chat=c1", data: { chat_id: "c1" } });
+    assert.equal(worker.shown.length, 0);
+    assert.equal(page.messages.at(-1).type, "VALID_PUSH_FOREGROUND");
+    // The same chat once the app is in the background notifies.
+    Object.assign(page, { focused: false, visibilityState: "hidden" });
     await worker.push({ title: "Weekend Crew", body: "again", type: "chat_message", url: "/app/?tab=chats&chat=c1", data: { chat_id: "c1" } });
-    assert.equal(worker.shown.length, 2);
+    assert.equal(worker.shown.length, 1);
 });
 
 test("after the worker restarts, a focused client's URL still suppresses its chat", async () => {
@@ -243,5 +263,54 @@ test("Safari still shows (and closes) a suppressed push so it keeps its subscrip
     await worker.push({ title: "Weekend Crew", type: "chat_message", url: "/app/?tab=chats&chat=c1", data: { chat_id: "c1" } });
     assert.equal(worker.shown.length, 1);
     assert.equal(worker.shown[0].silent, true);
+    assert.equal(worker.shown[0].closed, true);
+});
+
+test("a call tap in the running app rings (or answers) at once, then routes without answer", async () => {
+    const data = { type: "incoming_call", url: `${ORIGIN}/app/?signin=1&tab=chats&chat=c1&call=call-7`, callId: "call-7", chatId: "c1" };
+    for (const [action, answer] of [["answer", true], ["", false]]) {
+        const page = client("a", "/app/?tab=feed", { visible: false, focused: false });
+        const worker = harness({ clients: [page] });
+        await worker.click({ data }, action);
+        assert.deepEqual(plain(page.messages[0]), { type: "VALID_INCOMING_CALL", callId: "call-7", chatId: "c1", answer });
+        assert.equal(page.messages[1].type, "VALID_NOTIFICATION_CLICK");
+        const routed = new URL(page.messages[1].url);
+        assert.equal(routed.searchParams.get("call"), "call-7");
+        assert.equal(routed.searchParams.has("answer"), false);
+    }
+    // With no app open the Answer action still opens with answer=1.
+    const cold = harness();
+    await cold.click({ data }, "answer");
+    assert.equal(new URL(cold.opened[0]).searchParams.get("answer"), "1");
+});
+
+test("with no account signed in here, a push for the one that left shows a neutral notice: no sender, no text, no badge", async () => {
+    const page = client("a", "/app/?signin=1", { focused: true, visible: true });
+    const worker = harness({ clients: [page] });
+    await worker.message({ type: "VALID_SIGNED_OUT" }, "a");
+    await worker.push({ title: "Maya", body: "see you at 8", type: "chat_message", url: "/app/?tab=chats&chat=c1", data: { chat_id: "c1" } });
+    await worker.push({ title: "Maya", body: "Incoming voice call", type: "incoming_call", url: "/app/?tab=chats&chat=c1", data: { type: "incoming_call", call_id: "call-9", chat_id: "c1" } });
+    assert.equal(worker.shown.length, 2);
+    for (const notification of worker.shown) {
+        assert.equal(notification.title, "Valid");
+        assert.equal(notification.body, "You have a new update.");
+        assert.equal(notification.tag, "valid-signed-out");
+        assert.equal(notification.actions, undefined);
+        assert.equal(notification.data.url, `${ORIGIN}/app/?signin=1`);
+        assert.doesNotMatch(JSON.stringify(notification), /Maya|see you|call-9/);
+    }
+    assert.deepEqual(worker.badges, []);
+    assert.deepEqual(page.messages, []);
+    // Signed in again: pushes show as before.
+    await worker.message({ type: "VALID_SIGNED_IN" }, "a");
+    await worker.push({ title: "Maya commented", body: "lol", type: "poll_commented", url: "/app/" });
+    assert.equal(worker.shown.at(-1).title, "Maya commented");
+});
+
+test("the page closes a call's system notification once it handled the call", async () => {
+    const worker = harness();
+    await worker.push({ title: "Maya is calling", type: "incoming_call", url: "/app/?signin=1&tab=chats&chat=c1&call=call-7", tag: "valid-call-call-7", data: { type: "incoming_call", call_id: "call-7", chat_id: "c1" } });
+    assert.equal(worker.shown.length, 1);
+    await worker.message({ type: "VALID_CLOSE_CALL_NOTIFICATION", callId: "call-7" }, "page-1");
     assert.equal(worker.shown[0].closed, true);
 });

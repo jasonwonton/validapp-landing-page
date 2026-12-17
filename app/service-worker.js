@@ -10,6 +10,7 @@ const APP_SHELL = [
     "./preferences.js",
     "./app.js",
     "./api.js",
+    "./server-clock.js",
     "./installation-id.js",
     "./session-recovery.js",
     "./passkeys.js",
@@ -27,6 +28,14 @@ const APP_SHELL = [
     "./user-message.js",
     "./tbh-share.js",
     "./blocked-users.js",
+    "./safety/report-model.js",
+    "./safety/privacy-model.js",
+    "./safety/person-safety.js",
+    // Play's Polls are off screen draws offline: its module, markup and stylesheet.
+    "./safety/polls-off.js",
+    "./safety/privacy-view.js",
+    "./safety/stylesheet.js",
+    "./safety/styles.css",
     "./ios-install.js",
     "./onboarding.css",
     "./banner.js",
@@ -38,7 +47,6 @@ const APP_SHELL = [
     "./routes/profile.js",
     "./chat/styles.css",
     "./chat/presence.js",
-    "./chat/activity-settings.js",
     "./chat/index.js",
     "./chat/people.js",
     "./chat/actions.js",
@@ -80,8 +88,6 @@ const APP_SHELL = [
     "./manifest.webmanifest",
     "../assets/AppIconV2.png",
     "../assets/pwa/icon-192.png",
-    "../assets/pwa/icon-512.png",
-    "../assets/pwa/icon-maskable-512.png",
     "../assets/valid_logo.png",
     "../assets/Jua-Latin.woff2",
 ];
@@ -297,8 +303,18 @@ self.addEventListener("message", (event) => {
     const clientId = event.source?.id;
     if (event.data?.type === "VALID_ACTIVE_CHAT" && clientId) {
         activeChats.set(clientId, event.data.visible && event.data.chatId ? String(event.data.chatId) : null);
+    } else if (event.data?.type === "VALID_CLOSE_CALL_NOTIFICATION" && event.data.callId) {
+        // The page answered, declined or ended this call: its system ringer
+        // (shown beside an unfocused window) has nothing left to do.
+        const callId = String(event.data.callId);
+        stoppedRings.add(callId);
+        event.waitUntil(closeCallNotifications(callId).catch(() => null));
     } else if (event.data?.type === "VALID_BADGE_SYNC") {
         event.waitUntil(writeBadgeCount(Math.max(0, Number(event.data.count) || 0)));
+    } else if (event.data?.type === "VALID_SIGNED_OUT" || event.data?.type === "VALID_SIGNED_IN") {
+        event.waitUntil(writeSignedOut(event.data.type === "VALID_SIGNED_OUT"));
+    } else if (event.data?.type === "VALID_PUSH_OWNER") {
+        event.waitUntil(badgeStore("readwrite", (store) => store.put(event.data.userId ? String(event.data.userId) : null, "pushOwner")).catch(() => null));
     }
 });
 
@@ -318,6 +334,11 @@ function badgeStore(mode, operation) {
 
 const readBadgeCount = () => badgeStore("readonly", (store) => store.get("badge")).then((value) => Number(value) || 0).catch(() => 0);
 const writeBadgeCount = (count) => badgeStore("readwrite", (store) => store.put(count, "badge")).catch(() => null);
+// No account is signed in on this device (the page says so at a departure and
+// clears it at sign-in): a push still on its way for the account that left is
+// shown without its sender or text, and does not count on the badge.
+const readSignedOut = () => badgeStore("readonly", (store) => store.get("signedOut")).then((value) => value === true).catch(() => false);
+const writeSignedOut = (value) => badgeStore("readwrite", (store) => store.put(value, "signedOut")).catch(() => null);
 
 async function updateAppBadge(payload) {
     if (!self.navigator || !("setAppBadge" in self.navigator)) return;
@@ -362,6 +383,38 @@ async function visibleAppWindow() {
 
 const callTag = (callId) => `valid-call-${callId}`;
 
+// Re-alert a ringing call: show the same notification again (renotify: sound,
+// vibration, heads-up) every few seconds while the ring lasts, on Android and
+// desktop (never WebKit). OFF until checked on a real Android phone; tests in
+// scripts/tests/service-worker-call-realert.test.mjs run it on. Stops on call_ended, a tap, a close, a
+// visible Valid window, or the ring window: the server's seconds left when the
+// push carries them (ring_seconds_left), else 45 s, from arrival, at most 120 s.
+const CALL_REALERT = false;
+const CALL_REALERT_INTERVAL_MS = 5_000;
+const CALL_RING_DEFAULT_MS = 45_000;
+const CALL_RING_MAX_MS = 120_000;
+// Call ids whose ring stopped (worker memory; a restarted worker also checks
+// that the ringing notification is still the one showing).
+const stoppedRings = new Set();
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function ringWindowMs(payload) {
+    const left = Number(payload.data?.ring_seconds_left ?? payload.ring_seconds_left);
+    return Number.isFinite(left) && left >= 0 ? Math.min(left * 1000, CALL_RING_MAX_MS) : CALL_RING_DEFAULT_MS;
+}
+
+async function realertRing(title, options, callId, windowMs) {
+    const started = performance.now();
+    while (true) {
+        await pause(CALL_REALERT_INTERVAL_MS);
+        if (stoppedRings.has(callId) || performance.now() - started >= windowMs) return;
+        const showing = await self.registration.getNotifications({ tag: options.tag });
+        if (!showing.some((notification) => notification.data?.type === "incoming_call" && notification.data?.callId === callId)) return;
+        if ((await visibleAppWindow())?.focused) return;
+        await self.registration.showNotification(title, options);
+    }
+}
+
 async function closeCallNotifications(callId) {
     if (!callId) return;
     (await self.registration.getNotifications({ tag: callTag(callId) })).forEach((notification) => notification.close());
@@ -376,6 +429,7 @@ async function closeCallNotifications(callId) {
 // close() still in flight could dismiss the replacement.
 async function presentCallEnded(payload, url) {
     const callId = String(payload.data?.call_id || "");
+    stoppedRings.add(callId);
     const chatId = String(payload.data?.chat_id || url.searchParams.get("chat") || "");
     for (const client of await appWindows()) client.postMessage({ type: "VALID_CALL_ENDED", callId, chatId, reason: payload.data?.reason || "" });
     const title = payload.title || "Valid";
@@ -398,9 +452,26 @@ async function presentCallEnded(payload, url) {
 
 async function presentPush(payload) {
     const type = notificationType(payload);
+    // call_ended still closes a ring it replaces; everything else is neutral.
+    if (type !== "call_ended" && await readSignedOut()) {
+        return self.registration.showNotification("Valid", {
+            body: "You have a new update.",
+            icon: "/assets/pwa/icon-192.png",
+            badge: "/assets/pwa/badge-96.png",
+            tag: "valid-signed-out",
+            renotify: false,
+            timestamp: Number(payload.timestamp) || Date.now(),
+            data: { url: new URL("/app/?signin=1", self.location.origin).href, type: "signed_out" },
+        });
+    }
     const url = new URL(safeNotificationURL(payload.url));
     // Story screenshot notices open that Story's viewers list.
     if (type === "story_capture" && url.searchParams.has("story")) url.searchParams.set("viewers", "1");
+    // Pokes open the Pokes list (six7 docs/pokes.md); the server's link is the Feed's.
+    if (type === "poke" || type === "poke_back") {
+        url.searchParams.delete("tab");
+        url.searchParams.set("notification", "pokes");
+    }
     const data = { url: url.href, type };
     const title = payload.title || "Valid";
     const tag = typeof payload.tag === "string" && payload.tag.trim() ? payload.tag.trim() : undefined;
@@ -438,11 +509,12 @@ async function presentPush(payload) {
         const callURL = new URL("/app/", self.location.origin);
         callURL.search = new URLSearchParams({ signin: "1", tab: "chats", chat: chatId, call: callId }).toString();
         const page = await visibleAppWindow();
-        if (page) {
-            // The page's own ringer (with sound) takes it from here.
-            page.postMessage({ type: "VALID_INCOMING_CALL", callId, chatId });
-            return showSuppressedOnWebKit(title, data);
-        }
+        // A visible Valid window rings in the page itself.
+        if (page) page.postMessage({ type: "VALID_INCOMING_CALL", callId, chatId });
+        // Only a focused one replaces the system ringer: a window visible but
+        // behind other apps, or one the browser keeps silent (autoplay, no tap
+        // yet), would otherwise ring unseen or unheard.
+        if (page?.focused) return showSuppressedOnWebKit(title, data);
         Object.assign(options, {
             tag: tag || callTag(callId),
             renotify: true,
@@ -453,7 +525,37 @@ async function presentPush(payload) {
         });
     }
     await Promise.all([self.registration.showNotification(title, options), updateAppBadge(payload)]);
+    if (type === "incoming_call" && CALL_REALERT && !appleWebKit()) {
+        await realertRing(title, options, options.data.callId, ringWindowMs(payload));
+    }
 }
+
+// The browser replaced this subscription (or dropped it: then a new one is
+// made with the same key). The new one is registered for the account that
+// held the old one, with the session cookie; if that fails, the page
+// registers it at its next start (it reads the browser's current one).
+async function renewPushSubscription(event) {
+    try {
+        let subscription = event.newSubscription || null;
+        const key = event.oldSubscription?.options?.applicationServerKey;
+        if (!subscription && key) subscription = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+        if (!subscription) return;
+        const owner = await badgeStore("readonly", (store) => store.get("pushOwner")).catch(() => null);
+        if (!owner) return;
+        await fetch(new URL(`/api/v1/users/${encodeURIComponent(owner)}/web-push-subscriptions`, self.location.origin).href, {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify(subscription.toJSON()),
+        });
+    } catch (_) {
+        // Registered by the page at its next start.
+    }
+}
+
+self.addEventListener("pushsubscriptionchange", (event) => {
+    event.waitUntil(renewPushSubscription(event));
+});
 
 self.addEventListener("push", (event) => {
     let payload = {};
@@ -490,9 +592,17 @@ async function declineCall(data) {
     }).catch(() => null);
 }
 
-async function openNotificationTarget(url) {
+async function openNotificationTarget(url, call = null) {
     const [client] = await appWindows();
     if (client) {
+        // A call rings (or answers) in the running app at once, before the
+        // Chats route finishes loading the room; the route then only shows it.
+        if (call) {
+            client.postMessage({ type: "VALID_INCOMING_CALL", ...call });
+            const routed = new URL(url);
+            routed.searchParams.delete("answer");
+            url = routed.href;
+        }
         // Route inside the running app instead of reloading it.
         client.postMessage({ type: "VALID_NOTIFICATION_CLICK", url });
         return client.focus();
@@ -500,9 +610,14 @@ async function openNotificationTarget(url) {
     return self.clients.openWindow(url);
 }
 
+self.addEventListener("notificationclose", (event) => {
+    if (event.notification?.data?.callId) stoppedRings.add(String(event.notification.data.callId));
+});
+
 self.addEventListener("notificationclick", (event) => {
     event.notification.close();
     const data = event.notification.data || {};
+    if (data.callId) stoppedRings.add(String(data.callId));
     if (event.action === "decline") {
         event.waitUntil(declineCall(data));
         return;
@@ -511,5 +626,7 @@ self.addEventListener("notificationclick", (event) => {
     // Answer joins straight away; a tap on the ringing notification itself
     // opens the in-app ringer so the person can still choose.
     if (event.action === "answer" && data.callId) target.searchParams.set("answer", "1");
-    event.waitUntil(openNotificationTarget(target.href));
+    const call = data.type === "incoming_call" && data.callId
+        ? { callId: data.callId, chatId: data.chatId, answer: event.action === "answer" } : null;
+    event.waitUntil(openNotificationTarget(target.href, call));
 });

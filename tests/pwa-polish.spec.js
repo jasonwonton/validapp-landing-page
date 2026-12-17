@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
 
 async function signInToDemo(page, query = "") {
     await page.goto(`/app/?demo=1&signin=1${query}`);
@@ -10,7 +11,8 @@ test("initial shell parks inactive dialogs until first use", async ({ page }) =>
     await page.goto("/app/?demo=1&signin=1");
     // The signed-out root (age screen and sign-in sheet) is open, not parked.
     const shell = await page.evaluate(() => ({
-        elements: [...document.querySelectorAll("*")].filter((element) => !element.closest("#signupDialog, #signInDialog")).length,
+        // The release bundle's <link rel="modulepreload"> tags are not shell UI.
+        elements: [...document.querySelectorAll("*")].filter((element) => !element.closest("#signupDialog, #signInDialog") && !element.matches('link[rel="modulepreload"]')).length,
         parked: document.querySelectorAll("dialog[data-ui-parked='true']").length,
     }));
     // v93 adds one reconnect button to the 450-node shell; the onboarding
@@ -27,17 +29,18 @@ test("initial shell parks inactive dialogs until first use", async ({ page }) =>
 
 test("route modules load only when their tab is activated", async ({ page }) => {
     await page.goto("/app/?demo=1&signin=1");
-    const loadedRoutes = () => page.evaluate(() => performance.getEntriesByType("resource")
+    const ROUTES = ["routes/feed.js", "routes/play.js", "routes/profile.js"].map(modulePath);
+    const loadedRoutes = () => page.evaluate((ROUTES) => performance.getEntriesByType("resource")
         .map((entry) => new URL(entry.name).pathname)
-        .filter((path) => /\/app\/routes\/(?:feed|play|profile)\.js$/.test(path)));
+        .filter((path) => ROUTES.includes(path)), ROUTES);
     expect(await loadedRoutes()).toEqual([]);
 
     await page.getByRole("button", { name: /^sign in$/i }).click();
-    await expect.poll(loadedRoutes).toContain("/app/routes/feed.js");
-    expect(await loadedRoutes()).not.toContain("/app/routes/profile.js");
+    await expect.poll(loadedRoutes).toContain(modulePath("routes/feed.js"));
+    expect(await loadedRoutes()).not.toContain(modulePath("routes/profile.js"));
 
     await page.getByRole("button", { name: "Profile", exact: true }).click();
-    await expect.poll(loadedRoutes).toContain("/app/routes/profile.js");
+    await expect.poll(loadedRoutes).toContain(modulePath("routes/profile.js"));
 });
 
 test("shared action buttons use the iOS button tokens", async ({ page }) => {
@@ -226,7 +229,14 @@ test("classmate browsing, targeted boost, and TBH use the same iOS-style rows", 
     await expect(askButton).toHaveAttribute("href", "../a/demo-maya_c");
     await expect(askButton).toHaveCSS("border-top-width", "3px");
     await expect(askButton).toHaveCSS("box-shadow", "rgb(0, 0, 0) 4px 5px 0px 0px");
-    expect(await askButton.evaluate((button) => button.nextElementSibling?.matches(".profile-stats-grid"))).toBe(true);
+    // iOS UserProfileHeaderCard: Ask anonymously, then the stat cards. Poke's
+    // round button sits at the end of Ask's row (ProfilePokeSlot), so the
+    // first thing drawn after that row is the stats grid.
+    expect(await askButton.evaluate((button) => {
+        let next = (button.closest("[data-poke-row]") || button).nextElementSibling;
+        while (next && (next.hidden || getComputedStyle(next).display === "none")) next = next.nextElementSibling;
+        return next?.matches(".profile-stats-grid");
+    })).toBe(true);
     await expect(askButton.locator(".ask-me-symbol > g")).toHaveAttribute("transform", "translate(0 -1.5)");
     await expect(classmateProfile.locator(".tbh-stat-symbol")).toBeVisible();
     await expect(classmateProfile.locator(".tbh-stat-symbol > g")).toHaveAttribute("transform", "translate(0 -1.5)");
@@ -401,7 +411,8 @@ test("Ask Me restriction copy does not invite a timed-out user to turn it on", a
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     const askCard = page.locator("#askLinkCard");
 
-    await expect(askCard.getByText("Ask Me access restricted")).toBeVisible();
+    // AskLinkCard: the server's line alone, no title (iOS).
+    await expect(askCard.getByText("Ask Me access restricted")).toHaveCount(0);
     await expect(askCard.getByText("paused for 14 days", { exact: false })).toBeVisible();
     await expect(askCard.getByRole("switch", { name: "Allow private questions" })).toBeDisabled();
     await expect(askCard.getByText("Turn it on whenever", { exact: false })).toHaveCount(0);
@@ -429,18 +440,18 @@ test("Ask Me reports distinguish guests from signed-in member senders", async ({
 
     await page.locator(".anonymous-question-row").filter({ hasText: "genuinely proud" }).click();
     await page.getByRole("button", { name: "More message actions" }).click();
-    await page.getByRole("menuitem", { name: "Report and remove" }).click();
-    let reportDialog = page.getByRole("dialog", { name: "Report and remove" });
-    await expect(reportDialog).toContainText("no person, browser, or device will be blocked");
-    await reportDialog.getByLabel("Harassment or bullying").check();
-    await reportDialog.getByRole("button", { name: "Report and remove" }).click();
+    // AnonymousQuestionDetailView: "Report a safety issue", worded for who sent it.
+    await page.getByRole("menuitem", { name: "Report a safety issue" }).click();
+    let reportDialog = page.getByRole("dialog", { name: "Report a safety issue" });
+    await expect(reportDialog).toContainText("There is no Valid member account to block.");
+    await reportDialog.getByRole("button", { name: "Harassment or bullying" }).click();
     await expect(page.locator("#toast")).toContainText("Reported and removed");
 
     await page.locator(".anonymous-question-row").filter({ hasText: "making school better" }).click();
     await page.getByRole("button", { name: "More message actions" }).click();
-    await page.getByRole("menuitem", { name: "Report and block sender" }).click();
-    reportDialog = page.getByRole("dialog", { name: "Report and block sender" });
-    await expect(reportDialog).toContainText("block this account");
+    await page.getByRole("menuitem", { name: "Report a safety issue" }).click();
+    reportDialog = page.getByRole("dialog", { name: "Report a safety issue" });
+    await expect(reportDialog).toContainText("the hidden asker will be blocked.");
 });
 
 test("Settings feedback form accepts a message and optional screenshot", async ({ page }) => {

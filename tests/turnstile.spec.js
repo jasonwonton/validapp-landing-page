@@ -54,6 +54,7 @@ test("production CSP permits only Cloudflare's Turnstile script and frame host",
 
 test("signup exchanges a browser challenge token before sending SMS", async ({ page }) => {
     let otpRequest = null;
+    let hintWhileSending = null;
     await page.addInitScript(() => {
         // This tests the SMS step in a passkey-capable browser, not credential
         // creation. Linux WebKit does not provide WebAuthn, so model the required
@@ -90,6 +91,9 @@ test("signup exchanges a browser challenge token before sending SMS", async ({ p
                 body: JSON.stringify({ turnstile_site_key: "public-site-key" }),
             });
         }
+        if (url.pathname.endsWith("/highschools/77/kind")) {
+            return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ school_id: 77, is_college: false }) });
+        }
         if (url.pathname.endsWith("/highschools/nearby")) {
             return route.fulfill({
                 status: 200,
@@ -115,6 +119,8 @@ test("signup exchanges a browser challenge token before sending SMS", async ({ p
         }
         if (url.pathname.endsWith("/auth/phone/request/web")) {
             otpRequest = route.request().postDataJSON();
+            // Nothing claims the text was sent before this request answers.
+            hintWhileSending = await page.locator("#signupCodeHint").textContent();
             return route.fulfill({
                 status: 200,
                 contentType: "application/json",
@@ -135,6 +141,7 @@ test("signup exchanges a browser challenge token before sending SMS", async ({ p
     await page.goto("/app/?signin=1");
     await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: "Cancel" }).click();
     const dialog = page.getByRole("dialog");
+    await dialog.locator('[data-signup-age="16"]').click();
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     // No contact picker in this browser: the friends card offers an invite, then Continue.
     await dialog.getByRole("button", { name: "Continue" }).click();
@@ -146,6 +153,88 @@ test("signup exchanges a browser challenge token before sending SMS", async ({ p
     await dialog.getByLabel("Phone number").fill("4155550123");
     await dialog.getByRole("button", { name: "Continue" }).click();
 
-    await expect(dialog.locator("#signupCodeHint")).toContainText("(415) 555-0123");
+    await expect(dialog.locator("#signupCodeHint")).toHaveText("Sent to (415) 555-0123");
     expect(otpRequest.turnstile_token).toBe("verified-browser-token");
+    expect(hintWhileSending).toBe("Sending…");
+});
+
+
+const TURNSTILE_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?*";
+
+test("a signed-in start never requests the Turnstile script", async ({ page }) => {
+    const turnstileRequests = [];
+    await page.route(TURNSTILE_SCRIPT, (route) => {
+        turnstileRequests.push(route.request().url());
+        return route.fulfill({ status: 200, contentType: "application/javascript", body: "" });
+    });
+    await page.route("**/api/v1/**", (route) => {
+        if (new URL(route.request().url()).pathname.endsWith("/auth/session")) {
+            return route.fulfill({ json: { user: { id: "test-user", first_name: "Test", username: "test" } } });
+        }
+        return route.fulfill({ json: {} });
+    });
+    await page.goto("/app/");
+    await expect(page.locator("#appView")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    expect(turnstileRequests).toEqual([]);
+    expect(await page.evaluate(() => [...document.scripts].some((script) => script.src.includes("challenges.cloudflare.com")))).toBe(false);
+});
+
+test("a signed-out start loads Turnstile once, after app.js, without blocking the screen", async ({ page }) => {
+    const turnstileRequests = [];
+    await page.route(TURNSTILE_SCRIPT, (route) => {
+        turnstileRequests.push(route.request().url());
+        return route.fulfill({ status: 200, contentType: "application/javascript", body: "" });
+    });
+    await page.route("**/api/v1/**", (route) => {
+        const path = new URL(route.request().url()).pathname;
+        if (path.endsWith("/auth/session")) {
+            return route.fulfill({ status: 401, headers: { "WWW-Authenticate": "Bearer", "Access-Control-Expose-Headers": "WWW-Authenticate" }, json: { detail: "Authentication required" } });
+        }
+        if (path.endsWith("/config")) return route.fulfill({ json: { turnstile_site_key: "public-site-key", enable_web_phone_login: true } });
+        return route.fulfill({ status: 404, json: { detail: "not mocked" } });
+    });
+    await page.goto("/app/?signin=1");
+    const signIn = page.getByRole("dialog", { name: "Welcome Back" });
+    await expect(signIn).toBeVisible();
+    await expect.poll(() => turnstileRequests.length).toBe(1);
+    expect(turnstileRequests[0]).toBe("https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit");
+    // Async and injected: it never sat in the document ahead of app.js.
+    expect(await page.evaluate(() => [...document.scripts].filter((script) => script.src.includes("challenges.cloudflare.com")).map((script) => script.async))).toEqual([true]);
+    await signIn.getByRole("button", { name: "Sign in with phone number" }).click();
+    await page.waitForLoadState("networkidle");
+    expect(turnstileRequests).toHaveLength(1);
+});
+
+test("a blocked Turnstile script keeps today's wording, and the next try asks for it again", async ({ page }) => {
+    test.setTimeout(60_000);
+    let turnstileRequests = 0;
+    await page.route(TURNSTILE_SCRIPT, (route) => {
+        turnstileRequests++;
+        return route.abort("blockedbyclient");
+    });
+    let loginRequests = 0;
+    await page.route("**/api/v1/**", (route) => {
+        const path = new URL(route.request().url()).pathname;
+        if (path.endsWith("/auth/session")) {
+            return route.fulfill({ status: 401, headers: { "WWW-Authenticate": "Bearer", "Access-Control-Expose-Headers": "WWW-Authenticate" }, json: { detail: "Authentication required" } });
+        }
+        if (path.endsWith("/config")) return route.fulfill({ json: { turnstile_site_key: "public-site-key", enable_web_phone_login: true } });
+        if (path.includes("/auth/phone/")) loginRequests++;
+        return route.fulfill({ status: 404, json: { detail: "not mocked" } });
+    });
+    await page.goto("/app/?signin=1");
+    const signIn = page.getByRole("dialog", { name: "Welcome Back" });
+    await signIn.getByRole("button", { name: "Sign in with phone number" }).click();
+    await signIn.getByLabel("Phone number").fill("4155550123");
+    const send = signIn.locator("#signInSendCode");
+    await send.click();
+    // The existing loading state shows while the check waits.
+    await expect(send).toContainText("Sending…");
+    await expect(signIn.locator("#signInPhoneStatus")).toHaveText("Security check could not load. Please try again.", { timeout: 20_000 });
+    const firstTry = turnstileRequests;
+    expect(firstTry).toBeGreaterThanOrEqual(1);
+    await send.click();
+    await expect.poll(() => turnstileRequests).toBeGreaterThan(firstTry);
+    expect(loginRequests).toBe(0);
 });

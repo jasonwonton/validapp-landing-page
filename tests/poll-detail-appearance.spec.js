@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 
+// 44 px minimum touch target, compared to the nearest 0.5 px: layout sizes can come back as 43.99997.
+const MIN_TARGET = 43.5;
+
 async function contrast(locator) {
     return locator.evaluate(node => {
         const rgba = value => value.match(/[\d.]+/g).map(Number);
@@ -56,7 +59,7 @@ for (const theme of ['light', 'dark']) for (const width of [320, 393, 440]) for 
         for (const name of ['Back', 'More poll actions', 'Share poll to Snapchat', 'Share poll to Instagram', 'Share poll to TikTok']) {
             const button = detail.getByRole('button', { name, exact: true });
             const bounds = await button.boundingBox();
-            expect(bounds.height, name).toBeGreaterThanOrEqual(44);
+            expect(bounds.height, name).toBeGreaterThanOrEqual(MIN_TARGET);
         }
         await page.screenshot({ path: `artifacts/poll-detail/${theme}-${width}-${compact ? 'short' : 'tall'}-${testInfo.project.name}.png`, animations: 'disabled' });
         await detail.getByRole('button', { name: 'More poll actions' }).click();

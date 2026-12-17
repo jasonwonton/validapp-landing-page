@@ -56,6 +56,18 @@ test.describe("Feed", () => {
         await expect(page.locator("#feedSearch")).toHaveAttribute("placeholder", "Search your school...");
     });
 
+    test("a search that only matches classmates shows them without a No results line", async ({ page }) => {
+        await signIn(page);
+        await page.locator("#feedSearch").fill("maya");
+        // Not even while the search is still loading.
+        await expect(page.getByText("No results found")).toHaveCount(0);
+        await expect(page.locator("#feedClassmateResults [data-feed-classmate]").first()).toBeVisible();
+        await page.waitForTimeout(1500);
+        await expect(page.getByText("No results found")).toHaveCount(0);
+        await page.locator("#feedSearch").fill("zzzz");
+        await expect(page.getByText("No results found")).toBeVisible();
+    });
+
     test("the vote lock counts unread votes like iOS", async ({ page }) => {
         await signIn(page, "&locked=1");
         const lock = page.locator("#feedGateLock");
@@ -73,7 +85,12 @@ test.describe("Feed", () => {
         await signIn(page, "&feedpages=1");
         const list = page.locator("#feedList");
         await expect(list.locator(".inbox-section-header").first()).toHaveText("New");
-        await expect(list.getByRole("heading", { name: "Earlier" })).toBeVisible();
+        // On a first visit the first page is all New: "Earlier" starts with the
+        // second page, which loads as the end of the list comes near.
+        await expect.poll(async () => {
+            await page.mouse.wheel(0, 2000);
+            return list.getByRole("heading", { name: "Earlier" }).isVisible();
+        }).toBe(true);
         await expect(page.locator("#loadMoreFeed")).not.toHaveText("Load more");
 
         const card = list.getByRole("button", { name: "Give a TBH. 1 requests waiting." });
@@ -100,6 +117,54 @@ test.describe("Feed", () => {
         await expect(row.locator(".inbox-content-badge")).toHaveCount(0);
         await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
         await expect(page.locator("#classmateProfileDialog")).toBeVisible();
+    });
+});
+
+// Large text as Android scales it: every font 1.5x (line heights in px follow).
+async function scaleText(page, factor = 1.5) {
+    await page.evaluate((f) => {
+        const els = [...document.querySelectorAll("body, body *")];
+        const sizes = els.map((el) => { const s = getComputedStyle(el); return [parseFloat(s.fontSize), s.lineHeight]; });
+        els.forEach((el, i) => {
+            el.style.setProperty("font-size", `${sizes[i][0] * f}px`, "important");
+            if (sizes[i][1].endsWith("px")) el.style.setProperty("line-height", `${parseFloat(sizes[i][1]) * f}px`, "important");
+        });
+    }, factor);
+}
+
+test.describe("large text on a narrow phone", () => {
+    test.use({ viewport: { width: 320, height: 568 } });
+
+    test("a feed row's question uses the card's width and the reaction stays inside the card", async ({ page }) => {
+        await signIn(page);
+        await page.getByRole("button", { name: "School", exact: true }).click();
+        const row = page.locator("#feedList [data-feed-detail='9003']");
+        await expect(row).toBeVisible();
+        const before = await row.locator(".feed-question").evaluate((el) => el.getBoundingClientRect().width);
+        await scaleText(page);
+        await expect.poll(() => row.locator(".feed-question").evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(before + 40);
+        const fits = await row.evaluate((card) => {
+            const c = card.getBoundingClientRect(), r = card.querySelector(".reaction-control").getBoundingClientRect(), t = card.querySelector(".feed-detail-row time").getBoundingClientRect();
+            return r.right <= c.right && t.bottom <= c.bottom && t.right <= c.right;
+        });
+        expect(fits).toBe(true);
+    });
+
+    test("Chats puts whole conversations first: the Say hi card gives way, Recent stays", async ({ page }) => {
+        await signIn(page);
+        await page.getByRole("button", { name: "Chats", exact: true }).click();
+        const rows = page.locator(".chat-list .chat-row");
+        await expect(rows.first()).toBeVisible();
+        // At 100% text the Say hi card is there.
+        await expect(page.locator(".chat-say-hi")).toBeVisible();
+        await scaleText(page);
+        await expect(page.locator(".chat-say-hi")).toBeHidden();
+        await expect(page.locator(".chat-recent")).toBeVisible();
+        const tabTop = await page.locator("#bottomNav").evaluate((el) => el.getBoundingClientRect().top);
+        await expect.poll(() => rows.nth(1).evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(tabTop);
+        // The line under the name may take two lines instead of cutting off "Tap to wave back".
+        const status = rows.first().locator(".chat-status-text");
+        expect(await status.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
     });
 });
 
@@ -141,10 +206,12 @@ test.describe("poll detail", () => {
         await detail.getByRole("button", { name: "More poll actions" }).click();
         await expect(detail.getByRole("menuitem", { name: "Delete This Question" })).toBeVisible();
         await detail.getByRole("menuitem", { name: "Report a Safety Issue" }).click();
-        const confirm = page.getByRole("dialog", { name: "Report a Safety Issue" });
-        await expect(confirm).toContainText("Reporting hides the question across your feeds and sends it for review.");
-        await confirm.getByPlaceholder("Explain why you're reporting this question...").fill("Mean to a classmate");
-        await confirm.getByRole("button", { name: "Report for Review" }).click();
+        await expect(page.getByRole("dialog", { name: "Report this question" })).toBeVisible();
+        const confirm = page.locator("dialog.report-flow");
+        await confirm.getByRole("button", { name: "Bullying or harassment" }).click();
+        await expect(confirm).toContainText("It's hidden across your feeds and sent for review.");
+        await confirm.getByPlaceholder("Add details (optional)").fill("Mean to a classmate");
+        await confirm.getByRole("button", { name: "Send Report" }).click();
         await expect(detail).toBeHidden();
     });
 
@@ -175,8 +242,9 @@ test.describe("poll detail", () => {
         await expect(pitch).toBeVisible();
         await expect(pitch.locator(".god-mode-pitch-grabber")).toBeVisible();
         await expect(pitch.getByRole("button", { name: "Close God Mode" })).toHaveCount(0);
-        await expect(pitch).toContainText("Reveal voters or anonymous school-question authors up to 2 times every week.");
-        await expect(pitch).toContainText("renews every week until you cancel");
+        await expect(pitch).toContainText("Reveal 2 voters or anonymous question authors every week.");
+        // Yearly is offered first (#56); its terms name the yearly renewal.
+        await expect(pitch).toContainText("renews every year until you cancel");
         await pitch.getByRole("button", { name: "Maybe later" }).click();
         await expect(pitch).toBeHidden();
     });
@@ -196,4 +264,63 @@ test.describe("on iPhone", () => {
             return Math.round(box.y + box.height) >= 843 && box.width >= 389;
         }).toBe(true);
     });
+});
+
+test("another person's profile reads again while the server is busy (retryable 503)", async ({ page }) => {
+    await signIn(page, "&nominations=1");
+    await page.evaluate(async () => {
+        window.__profileBusyReads = 0;
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+        const getProfile = DemoAPI.prototype.getProfile;
+        DemoAPI.prototype.getProfile = async function (userId) {
+            if (userId !== this.user?.id && window.__profileBusyReads < 2) {
+                window.__profileBusyReads++;
+                throw new APIError("Profile statistics are temporarily unavailable", 503, "Profile statistics are temporarily unavailable", 1);
+            }
+            return getProfile.call(this, userId);
+        };
+    });
+    await page.getByRole("button", { name: "School", exact: true }).click();
+    await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
+    const dialog = page.locator("#classmateProfileDialog");
+    await expect(dialog).toBeVisible();
+    await expect(page.locator("#classmateProfileStatus")).toHaveText("", { timeout: 10_000 });
+    expect(await page.evaluate(() => window.__profileBusyReads)).toBe(2);
+});
+
+async function profileFailsWith(page, detail) {
+    await signIn(page, "&nominations=1");
+    await page.evaluate(async (detail) => {
+        window.__profileBusyReads = 0;
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+        const getProfile = DemoAPI.prototype.getProfile;
+        DemoAPI.prototype.getProfile = async function (userId) {
+            if (userId !== this.user?.id) {
+                window.__profileBusyReads++;
+                throw new APIError(detail, 503, detail, 1);
+            }
+            return getProfile.call(this, userId);
+        };
+    }, detail);
+    await page.getByRole("button", { name: "School", exact: true }).click();
+    await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
+    await expect(page.locator("#classmateProfileDialog")).toBeVisible();
+}
+
+test("another 503 (load shedding) is not retried by the profile", async ({ page }) => {
+    await profileFailsWith(page, "Service temporarily overloaded");
+    await expect(page.locator("#classmateProfileStatus")).not.toHaveText("");
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => window.__profileBusyReads)).toBe(1);
+});
+
+test("closing the profile stops its busy retries", async ({ page }) => {
+    await profileFailsWith(page, "Profile statistics are temporarily unavailable");
+    await expect.poll(() => page.evaluate(() => window.__profileBusyReads)).toBe(1);
+    await page.locator("#backToClassmatesButton").click();
+    await expect(page.locator("#classmateProfileDialog")).toBeHidden();
+    await page.waitForTimeout(3500);
+    expect(await page.evaluate(() => window.__profileBusyReads)).toBe(1);
 });

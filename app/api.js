@@ -4,11 +4,25 @@ import { reportAuthFailure } from './auth-reliability.js';
 import { authStage, authRejectionCode } from './auth-diagnostics.js';
 import { apiErrorMessage, validationMessage } from './user-message.js';
 import { CLIENT_INSTANCE_HEADER, clientInstanceHash, readyClientInstanceHash } from './installation-id.js';
+import { chatReportBody, reportQuery } from './safety/report-model.js';
+import { measuringFetch } from './server-clock.js';
 
 function apiBaseURL() {
     // Browser auth is first-party: production hosting must reverse-proxy this
     // path to the API just like the local HTTPS server does.
     return window.VALID_API_BASE_URL || `${window.location.origin}/api/v1`;
+}
+
+// After a block, report (the server blocks too) or unblock succeeds: lists that
+// hide blocked people (the feed, Play) follow it, wherever it started.
+// `detail.viewerId` is the account the request was made for (a late answer
+// after a sign-out belongs to no one else); `detail.personId` is null when
+// the client doesn't know who (a poll's hidden sender): read the list again.
+export const BLOCK_CHANGE_EVENT = "valid:block-change";
+
+export function announceBlockChange(viewerId, personId, blocked) {
+    if (typeof globalThis.dispatchEvent !== "function" || typeof CustomEvent !== "function") return;
+    globalThis.dispatchEvent(new CustomEvent(BLOCK_CHANGE_EVENT, { detail: { viewerId: viewerId == null ? null : String(viewerId), personId: personId == null ? null : String(personId), blocked } }));
 }
 
 export class APIError extends Error {
@@ -35,6 +49,16 @@ function retryMessage(seconds) {
     if (seconds < 60) return `Too many requests. Try again in ${seconds} second${seconds === 1 ? "" : "s"}.`;
     const minutes = Math.ceil(seconds / 60);
     return `Too many requests. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
+}
+
+let cachedWebClientVersion;
+
+function webClientVersion() {
+    if (cachedWebClientVersion === undefined) {
+        const version = globalThis.document?.querySelector('meta[name="valid-app-version"]')?.content || "";
+        cachedWebClientVersion = /^web-v\d{1,6}$/.test(version) ? version : null;
+    }
+    return cachedWebClientVersion;
 }
 
 export class ValidAPI {
@@ -79,12 +103,18 @@ export class ValidAPI {
         delete fetchOptions.includeResponseHeaders;
         delete fetchOptions.silentAuthFailure;
         delete fetchOptions.validationOnly;
+        // An early challenge (fetched before the tap) is not the person's
+        // attempt: its failure is not reported; the tap's own fetch reports.
+        const reportFailure = options.quietDiagnostics !== true;
+        delete fetchOptions.quietDiagnostics;
         const headers = new Headers(options.headers || {});
         headers.set("Accept", "application/json");
-        if (authStage(path)) {
-            const version = document.querySelector('meta[name="valid-app-version"]')?.content;
-            if (/^web-v\d{1,6}$/.test(version || '')) headers.set('X-Client-Version', version);
-        }
+        // Every call says which web build it is (web-v<N>), as iOS sends its
+        // version: the server then knows a browser for flag targeting, banners
+        // and metrics. Version gates (version_at_least) still read web-v<N>
+        // as below every iOS minimum, exactly as with no header.
+        const version = webClientVersion();
+        if (version) headers.set('X-Client-Version', version);
         if (instance) headers.set(CLIENT_INSTANCE_HEADER, instance);
 
         if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
@@ -97,9 +127,10 @@ export class ValidAPI {
         let response, payload;
         try {
             const recover = permitsAuthRouteRecovery(path, options, this.baseURL, window.location.origin);
-            const fetcher = recover
+            // Each response also measures the server's clock (server-clock.js).
+            const fetcher = measuringFetch(recover
                 ? (url, init) => fetchAuthWithRecovery(url, init, { signal: init.signal, timeoutMs: options.timeoutMs || 10000 })
-                : fetch;
+                : fetch);
             // Only safe first-party reads retry. Consumed assertions, SMS, votes,
             // uploads and other writes are sent once, even if the response is lost.
             const retry = !recover && this.baseURL === `${window.location.origin}/api/v1`
@@ -117,7 +148,7 @@ export class ValidAPI {
             if (authStage(path)) {
                 failure.stage = authStage(path);
                 failure.code = navigator.onLine === false ? 'offline' : failure.status === 408 ? 'request_timeout' : 'network_failure';
-                reportAuthFailure(failure);
+                if (reportFailure) reportAuthFailure(failure);
             }
             throw failure;
         }
@@ -165,6 +196,7 @@ export class ValidAPI {
                 ? validationMessage(detail) || "Some details aren’t valid. Check them and try again."
                 : apiErrorMessage(response.status, detail?.message);
             const failure = new APIError(message, response.status, detail, waitSeconds);
+            failure.fromJSON = contentType.includes("application/json");
             failure.confirmedSessionInvalid = sessionInvalid;
             failure.path = path;
             failure.requestId = response.headers.get('x-request-id');
@@ -172,7 +204,7 @@ export class ValidAPI {
                 failure.stage = authStage(path);
                 failure.code = authRejectionCode(response.status, detail);
                 failure.requestId = response.headers.get('x-request-id');
-                reportAuthFailure(failure);
+                if (reportFailure) reportAuthFailure(failure);
             }
             throw failure;
         }
@@ -212,8 +244,8 @@ export class ValidAPI {
         return this.request(`/easter-egg/releases/${encodeURIComponent(releaseId)}/leaderboard`, options);
     }
 
-    getPasskeyChallenge() {
-        return this.request("/auth/passkey/authenticate/challenge", { auth: false });
+    getPasskeyChallenge({ quietDiagnostics = false } = {}) {
+        return this.request("/auth/passkey/authenticate/challenge", { auth: false, quietDiagnostics });
     }
 
     authenticatePasskey(assertion) {
@@ -263,7 +295,9 @@ export class ValidAPI {
         return this.request("/auth/phone/confirm", {
             method: "POST",
             auth: false,
-            body: JSON.stringify({ phone_number: phoneNumber, code }),
+            // Ask for a phone proof: the approval then counts at sign-up
+            // only for this browser (completeWebSignup's phoneProof).
+            body: JSON.stringify({ phone_number: phoneNumber, code, want_signup_proof: true }),
         });
     }
 
@@ -400,6 +434,45 @@ export class ValidAPI {
         return this.request(`/users/${userId}/comment-moderation/notice`);
     }
 
+    /** A comment pause's one "Ask for a review" (409 not_paused / appeal_already_requested). */
+    appealCommentModeration(userId) {
+        return this.request(`/users/${userId}/comment-moderation/appeal`, { method: "POST", body: JSON.stringify({}) });
+    }
+
+    // Privacy: Appear in polls (GET answers {in_polls, available, locked_by_parent}).
+    getPollParticipation(userId) {
+        return this.request(`/users/${userId}/poll-participation`);
+    }
+
+    setPollParticipation(userId, inPolls) {
+        return this.request(`/users/${userId}/poll-participation`, { method: "PUT", body: JSON.stringify({ in_polls: inPolls }) });
+    }
+
+    // Privacy: Who can add me (school_contacts_only), message me, see my posts and stories, comment on my posts.
+    getFriendReach(userId) { return this.request(`/users/${userId}/friend-reach`); }
+
+    setFriendReach(userId, schoolContactsOnly) {
+        return this.request(`/users/${userId}/friend-reach`, { method: "PUT", body: JSON.stringify({ school_contacts_only: schoolContactsOnly }) });
+    }
+
+    getMessageRequestSettings(userId) { return this.request(`/users/${userId}/message-requests`); }
+
+    setMessageRequestAudience(userId, audience) {
+        return this.request(`/users/${userId}/message-requests`, { method: "PUT", body: JSON.stringify({ audience }) });
+    }
+
+    getContentAudience(userId) { return this.request(`/users/${userId}/content-audience`); }
+
+    setContentAudience(userId, audience) {
+        return this.request(`/users/${userId}/content-audience`, { method: "PUT", body: JSON.stringify({ audience }) });
+    }
+
+    getCommentAudience(userId) { return this.request(`/users/${userId}/comment-audience`); }
+
+    setCommentAudience(userId, audience) {
+        return this.request(`/users/${userId}/comment-audience`, { method: "PUT", body: JSON.stringify({ audience }) });
+    }
+
     acknowledgeCommentModerationNotice(userId, noticeId) {
         return this.request(`/users/${userId}/comment-moderation/notices/${noticeId}/acknowledge`, { method: "POST" });
     }
@@ -411,9 +484,6 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/polls/${questionAnswerId}/comments?${params}`);
     }
 
-    getPollComment(userId, questionAnswerId, commentId) {
-        return this.request(`/users/${userId}/feed/polls/${questionAnswerId}/comments/${commentId}`);
-    }
 
     listPollCommentReplies(userId, questionAnswerId, rootCommentId, after = null, limit = 50) {
         const params = new URLSearchParams({ limit: String(limit) });
@@ -481,9 +551,6 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/activities/${activityId}/comments?${params}`);
     }
 
-    getFeedActivityComment(userId, activityId, commentId) {
-        return this.request(`/users/${userId}/feed/activities/${activityId}/comments/${commentId}`);
-    }
 
     listFeedActivityCommentReplies(userId, activityId, rootCommentId, after = null, limit = 50) {
         const params = new URLSearchParams({ limit: String(limit) });
@@ -551,34 +618,54 @@ export class ValidAPI {
         return this.request(`/users/${userId}/question-submitter-reveals/${questionId}`, { method: 'POST' });
     }
 
-    reportQuestion(userId, questionId, reason = "inappropriate") {
-        const params = new URLSearchParams({ reason });
-        return this.request(`/users/${userId}/questions/${questionId}/report-question?${params}`, { method: "POST" });
+    // Report categories (safety/report-model.js): `{ reason, category }`;
+    // a bare string is the old reason-only call.
+    reportQuestion(userId, questionId, report = {}) {
+        const params = reportQuery(typeof report === "string" ? { reason: report } : report);
+        const query = params.toString();
+        return this.request(`/users/${userId}/questions/${questionId}/report-question${query ? `?${query}` : ""}`, { method: "POST" });
     }
 
     dismissFeedQuestion(userId, questionId) {
         return this.request(`/users/${userId}/feed/questions/${questionId}/dismiss`, { method: "POST" });
     }
 
-    blockQuestionSubmitter(userId, questionId) {
-        return this.request(`/users/${userId}/questions/${questionId}/block-submitter`, { method: "POST" });
+    async blockQuestionSubmitter(userId, questionId) {
+        const result = await this.request(`/users/${userId}/questions/${questionId}/block-submitter`, { method: "POST" });
+        announceBlockChange(userId, null, true);
+        return result;
     }
 
-    reportUser(userId, reportedUserId, reason = "inappropriate") {
-        const params = new URLSearchParams({ reason });
-        return this.request(`/users/${userId}/reports/users/${reportedUserId}?${params}`, { method: "POST" });
+    // `{ reason, category, photoId }`: the server reports and blocks.
+    async reportUser(userId, reportedUserId, report = {}) {
+        const params = reportQuery(typeof report === "string" ? { reason: report } : report);
+        const query = params.toString();
+        const result = await this.request(`/users/${userId}/reports/users/${reportedUserId}${query ? `?${query}` : ""}`, { method: "POST" });
+        announceBlockChange(userId, reportedUserId, true);
+        return result;
     }
 
-    blockUser(userId, blockedUserId) {
-        return this.request(`/users/${userId}/blocks/${blockedUserId}`, { method: "POST" });
+    /** A report's optional photo (user and chat reports), uploaded first; resolves `{ photo_id }`. */
+    uploadReportPhoto(userId, blob) {
+        const form = new FormData();
+        form.append("photo", blob, "report.jpg");
+        return this.request(`/users/${userId}/report-photos`, { method: "POST", body: form, timeoutMs: 30000 });
+    }
+
+    async blockUser(userId, blockedUserId) {
+        const result = await this.request(`/users/${userId}/blocks/${blockedUserId}`, { method: "POST" });
+        announceBlockChange(userId, blockedUserId, true);
+        return result;
     }
 
     getBlockedUsers(userId) {
         return this.request(`/users/${userId}/blocks/profiles`);
     }
 
-    unblockUser(userId, blockedUserId) {
-        return this.request(`/users/${userId}/blocks/${blockedUserId}`, { method: "DELETE" });
+    async unblockUser(userId, blockedUserId) {
+        const result = await this.request(`/users/${userId}/blocks/${blockedUserId}`, { method: "DELETE" });
+        announceBlockChange(userId, blockedUserId, false);
+        return result;
     }
 
     getPlayQuestions(userId) {
@@ -594,11 +681,9 @@ export class ValidAPI {
     // Public, optionally authenticated. The web client identifies itself so the
     // server never sends it an iOS force-update (min_app_version) banner.
     async getActiveBanner() {
-        const version = document.querySelector('meta[name="valid-app-version"]')?.content;
         try {
             return await this.request("/banner-notifications/active", {
                 silentAuthFailure: true,
-                headers: /^web-v\d{1,6}$/.test(version || "") ? { "X-Client-Version": version } : {},
             });
         } catch (error) {
             if (error.status === 404) return null;
@@ -628,10 +713,8 @@ export class ValidAPI {
     // actions). Callers fire and forget: an older API answers 422 for the
     // web sources, which must never surface.
     recordNotificationPreferencesAction(action, source = null) {
-        const version = document.querySelector('meta[name="valid-app-version"]')?.content;
         return this.request("/notification-preferences", {
             method: "POST",
-            headers: /^web-v\d{1,6}$/.test(version || "") ? { "X-Client-Version": version } : {},
             body: JSON.stringify(source ? { action, source } : { action }),
             keepalive: true,
         });
@@ -744,6 +827,16 @@ export class ValidAPI {
         });
     }
 
+    // A completed share (the share sheet resolved, or the link was copied).
+    // The server credits a signup to an invite only once its send is
+    // recorded; the same sendEventId makes a retry a no-op.
+    recordInviteSent(userId, inviteId, { sendEventId = crypto.randomUUID(), recipientCount = 1 } = {}) {
+        return this.request(`/users/${userId}/invites/${inviteId}/sent`, {
+            method: "POST",
+            body: JSON.stringify({ send_event_id: sendEventId, recipient_count: recipientCount, recipient_phone_numbers: [] }),
+        });
+    }
+
     updateBio(userId, bio) {
         return this.request(`/users/${userId}/bio`, {
             method: "PUT",
@@ -820,8 +913,10 @@ export class ValidAPI {
         });
     }
 
-    createGodModeCheckout(userId) {
-        return this.request(`/users/${userId}/stripe/checkout-session`, { method: "POST" });
+    createGodModeCheckout(userId, plan = null) {
+        // No plan (the server offers no choice): exactly the request older builds sent.
+        const options = plan ? { method: "POST", body: JSON.stringify({ plan }) } : { method: "POST" };
+        return this.request(`/users/${userId}/stripe/checkout-session`, options);
     }
 
     confirmGodModeCheckout(userId, sessionId) {
@@ -1312,8 +1407,8 @@ export class ValidAPI {
         return this.request(`/users/${userId}/calls/${callId}/accept`, { method: "POST" });
     }
 
-    declineCall(userId, callId) {
-        return this.request(`/users/${userId}/calls/${callId}/decline`, { method: "POST" });
+    declineCall(userId, callId, { keepalive = false } = {}) {
+        return this.request(`/users/${userId}/calls/${callId}/decline`, { method: "POST", keepalive });
     }
 
     joinCall(userId, callId) {
@@ -1345,10 +1440,10 @@ export class ValidAPI {
         return this.request(`/users/${userId}/calls/${callId}/leave`, { method: "POST", keepalive });
     }
 
-    reportChat(userId, chatId, reason) {
+    reportChat(userId, chatId, reason, { category, photoId } = {}) {
         return this.request(`/users/${userId}/chats/${chatId}/report`, {
             method: "POST",
-            body: JSON.stringify({ reason }),
+            body: JSON.stringify(chatReportBody({ reason, category, photoId })),
         });
     }
 

@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 
+// 44 px minimum touch target, compared to the nearest 0.5 px: layout sizes can come back as 43.99997.
+const MIN_TARGET = 43.5;
+
 async function signIn(page, suffix = '') {
     await page.goto(`/app/?demo=1&signin=1${suffix}`);
     await page.getByRole('button', { name: /^sign in$/i }).click();
@@ -42,6 +45,9 @@ for (const [width, height] of [[375, 812], [390, 844], [430, 932]]) {
         // engagement row follow it below the fold, as on iOS.
         const share = await detail.locator('.feed-detail-share').boundingBox();
         expect(share.y + share.height).toBeLessThanOrEqual(height);
+        // The screen's first frame can still be settling (the options start 28px
+        // in); measure once the first option sits at its margin.
+        await expect.poll(() => detail.locator('.feed-detail-option').first().evaluate((node) => Math.round(node.getBoundingClientRect().x))).toBe(10);
         const options = await detail.locator('.feed-detail-option').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
         expect(options).toHaveLength(4);
         // PollSnapshot.swift: 10pt between options and 10pt side margins, 100pt minimum height.
@@ -153,8 +159,13 @@ for (const via of ['Done button', 'history.back()']) {
         await signIn(page);
         await page.getByRole('button', { name: 'School', exact: true }).click();
         await expect(page.locator('#feedList [data-feed-detail]').first()).toBeVisible();
-        await page.evaluate(() => window.scrollTo(0, 500));
-        await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(500);
+        // Late content above the rows (the Stories rail, a banner) moves the page
+        // by scroll anchoring; start from 500 once the layout has settled.
+        await expect.poll(async () => {
+            await page.evaluate(() => window.scrollTo(0, 500));
+            await page.waitForTimeout(100);
+            return page.evaluate(() => Math.round(window.scrollY));
+        }).toBe(500);
         await page.locator('#feedList [data-feed-detail]').last().evaluate((node) => node.click());
         await expect(page.locator('#feedDetailDialog')).toBeVisible();
         if (via === 'Done button') await page.locator('[data-close-feed-detail]').click();
@@ -269,8 +280,8 @@ test('feed controls answer to 44px hit areas without changing their drawing', as
     for (const [name, result] of Object.entries(hits)) expect(result.hit, name).toBe(true);
     expect(hits.reactionCountAbove.size).toEqual([26, 32]);
     const tbhMenu = await page.locator('.tbh-row-menu summary').first().boundingBox();
-    expect(tbhMenu.width).toBeGreaterThanOrEqual(44);
-    expect(tbhMenu.height).toBeGreaterThanOrEqual(44);
+    expect(tbhMenu.width).toBeGreaterThanOrEqual(MIN_TARGET);
+    expect(tbhMenu.height).toBeGreaterThanOrEqual(MIN_TARGET);
     // Like iOS FeedItemRow, rows carry no comment button: comments open from the detail.
     expect(await page.locator('#feedList [data-comments-target]').count()).toBe(0);
     // Cards are not buttons that contain buttons.
@@ -279,8 +290,8 @@ test('feed controls answer to 44px hit areas without changing their drawing', as
     await page.locator('[data-feed-detail="9001"]').click();
     for (const name of ['Back', 'More poll actions']) {
         const box = await page.locator('#feedDetailDialog').getByRole('button', { name, exact: true }).boundingBox();
-        expect(box.height, name).toBeGreaterThanOrEqual(44);
-        expect(box.width, name).toBeGreaterThanOrEqual(44);
+        expect(box.height, name).toBeGreaterThanOrEqual(MIN_TARGET);
+        expect(box.width, name).toBeGreaterThanOrEqual(MIN_TARGET);
     }
 });
 
@@ -425,15 +436,15 @@ test('comments show a loading state, post optimistically with rollback, and repo
     await expect(draft).toHaveValue('This one will fail.');
     await expect(page.locator('#feedDetailDialog [data-comment-count]')).toHaveText('5');
 
-    // Reports go through the reason sheet with the iOS safety reasons.
+    // Reports go through iOS's comment menu, then its reasons (CommentActionSheets), one tap each.
     const root = comments.locator("[data-comment-id='11111111-1111-4111-8111-111111111111']");
-    await root.getByRole('button', { name: 'Report' }).click();
-    const sheet = page.locator('.ui-sheet');
-    for (const reason of ['Harassment or bullying', 'Sexual content', 'Threat or violence', 'Personal information', 'Spam', 'Another safety issue']) {
-        await expect(sheet.getByText(reason, { exact: true })).toBeVisible();
+    await root.getByRole('button', { name: /More actions for .+’s comment/ }).click();
+    await page.getByRole('button', { name: 'Report…' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Why are you reporting this?' });
+    for (const reason of ['Bullying or harassment', 'Hate', 'Threats or violence', 'Self-harm or suicide', 'Sexual content', 'Child safety', 'Spam or scam', 'Something else']) {
+        await expect(sheet.getByRole('button', { name: reason, exact: true })).toBeVisible();
     }
-    await sheet.getByText('Threat or violence').click();
-    await sheet.getByRole('button', { name: 'Report and hide' }).click();
+    await sheet.getByRole('button', { name: 'Threats or violence' }).click();
     await expect(root).toHaveCount(0);
 
     // Escape closes the screen; reopening within 30 s shows the cached thread without a spinner.
@@ -458,5 +469,5 @@ test('the comments screen keeps keyboard focus inside it', async ({ page }) => {
         expect(await page.evaluate(() => Boolean(document.activeElement?.closest('#commentsDialog')))).toBe(true);
     }
     const actions = await comments.locator('.comment-actions > button').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
-    for (const height of actions) expect(height).toBeGreaterThanOrEqual(44);
+    for (const height of actions) expect(height).toBeGreaterThanOrEqual(MIN_TARGET);
 });

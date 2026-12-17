@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { readFile, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { gzipSync } from "node:zlib";
+import zlib, { brotliCompressSync, gzipSync } from "node:zlib";
+
+import { bundleApp } from "./bundle-app.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const appRoot = path.join(root, "app");
 const read = (file) => readFile(path.join(root, file), "utf8");
 const bytes = async (file) => (await stat(path.join(root, file))).size;
 
@@ -65,38 +67,101 @@ assert.match(commentsRoute, /const MAX_ROOTS = 100;/, "Comment root DOM state mu
 assert.match(commentsRoute, /const MAX_REPLIES_PER_ROOT = 100;/, "Comment reply DOM state must remain bounded");
 assert.match(commentsRoute, /const MAX_REACTORS = 100;/, "Comment reactor DOM state must remain bounded");
 
-const shellSource = serviceWorker.match(/const APP_SHELL = \[([\s\S]*?)\];/)?.[1] || "";
-const shellEntries = [...shellSource.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
-assert.ok(shellEntries.length > 0, "Could not read the service-worker app shell");
-
-let shellTransferEstimate = 0;
-for (const entry of shellEntries) {
-    const relative = entry === "./"
-        ? "app/index.html"
-        : path.relative(root, path.resolve(appRoot, entry));
-    const body = await readFile(path.join(root, relative));
-    shellTransferEstimate += /\.(?:html|css|js|json|webmanifest|svg)$/.test(relative)
-        ? gzipSync(body, { level: 9 }).length
-        : body.length;
+// ---- The built release (scripts/bundle-app.mjs) ---------------------------
+// Measured on a fresh bundle of this checkout (or VALID_DIST=<built dist>).
+// "Compressed" is what validapp.lol sends: Cloudflare serves brotli to
+// browsers that accept it (Chrome on Android does) at about quality 4
+// (checked against production transfer sizes 2026-12-16) and gzip otherwise.
+const brotli = (body) => brotliCompressSync(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }).length;
+const gzip = (body) => gzipSync(body, { level: 6 }).length;
+let distRoot = process.env.VALID_DIST ? path.resolve(process.env.VALID_DIST) : null;
+let scratch = null;
+if (!distRoot) {
+    scratch = await mkdtemp(path.join(os.tmpdir(), "valid-budget-"));
+    await mkdir(path.join(scratch, "app"), { recursive: true });
+    await bundleApp({ repositoryRoot: root, outputRoot: scratch });
+    distRoot = scratch;
 }
-// 754 KB: chat parity (thumbhash placeholders, shared event stream, call listener,
-// day separators, dialogs) after moving calls, gestures, voice and report UI on demand.
-// 785 KB: the camera, review editor and photo pipeline stay precached so a chat
-// photo can still be drafted offline and queued (core-flows offline journey).
-// Precache downloads after first paint; it does not delay the first screen.
-// 790 KB (web-v107): config refresh, call-notification handoff and the chat media
-// fixes in the startup modules.
-// 830 KB (web-v116): the base release branch was already over at ~804 KB before
-// this release (web-v108..v115 growth); the chat notification card adds ~6 KB.
-// 900 KB (web-v117): iOS flow parity across Feed, Play, Chats, Profile and
-// sign-up (~67 KB, mostly app.js and chat/index.js). Precache only.
-// 915 KB (web-v118): the Camera tab, Send to and the capture queue (~13 KB);
-// precached so a capture can still be queued offline. Precache only.
-assert.ok(shellTransferEstimate <= 915_000, `Estimated app-shell transfer exceeds 915 KB (${shellTransferEstimate} bytes)`);
+try {
+    const manifest = JSON.parse(await readFile(path.join(distRoot, "app/build-manifest.json"), "utf8"));
+    assert.equal(manifest.bundled, true, "The release must be bundled");
+    assert.ok(!manifest.testBuild, "This is a test build (VALID_BUILD_EXPOSE_TEST_MODULES), never a release");
+    const builtFile = (url) => url === "./"
+        ? path.join(distRoot, "app/index.html")
+        : path.join(distRoot, url.startsWith("/") ? url.slice(1) : path.posix.join("app", url));
+    const measure = async (urls) => {
+        const total = { files: 0, raw: 0, brotli: 0, gzip: 0 };
+        for (const url of urls) {
+            // A fresh scratch bundle holds only app/; the manifest, icons and font come from the checkout.
+            const file = builtFile(url);
+            const body = await readFile(file).catch((error) => {
+                if (!scratch || error.code !== "ENOENT") throw error;
+                return readFile(path.join(root, path.relative(scratch, file)));
+            });
+            const text = /\.(?:html|css|js|json|webmanifest|svg)$/.test(url) || url === "./";
+            total.files += 1;
+            total.raw += body.length;
+            total.brotli += text ? brotli(body) : body.length;
+            total.gzip += text ? gzip(body) : body.length;
+        }
+        return total;
+    };
+    const builtIndex = await readFile(path.join(distRoot, "app/index.html"), "utf8");
+    const builtWorker = await readFile(path.join(distRoot, "app/service-worker.js"), "utf8");
+    const classicScripts = [...builtIndex.matchAll(/<script src="([^"]+)"/g)].map(([, src]) => src);
+    const firstLoadJS = await measure([...classicScripts, ...manifest.startup]);
+    const firstLoadCSS = await measure([manifest.stylesheet]);
+    const precacheList = [...builtWorker.match(/const APP_SHELL = \[([\s\S]*?)\];/)[1].matchAll(/"([^"]+)"/g)].map(([, entry]) => entry);
+    assert.deepEqual(precacheList, manifest.precache, "The built worker precaches the generated list");
+    assert.ok(!precacheList.some((entry) => entry.endsWith(".map")), "Source maps are never precached");
+    assert.ok(!precacheList.some((entry) => /livekit/.test(entry)), "LiveKit is never precached");
+    const precache = await measure(precacheList);
+    const startup = new Set(manifest.startup);
+    const lazyChunks = [];
+    for (const url of Object.keys(manifest.chunks)) {
+        if (startup.has(url)) continue;
+        lazyChunks.push({ url, ...(await measure([url])) });
+    }
+    lazyChunks.sort((a, b) => b.brotli - a.brotli);
+    const livekit = await measure([manifest.assets["/app/calls/livekit.bundle.js"]]);
+    assert.ok(!manifest.startup.some((url) => url === manifest.assets["/app/calls/livekit.bundle.js"]), "LiveKit stays out of the first load");
 
-console.log(JSON.stringify({
-    fontBytes,
-    artworkBytes,
-    shellEntries: shellEntries.length,
-    shellTransferEstimate,
-}, null, 2));
+    // Budgets (compressed = brotli q4, what the edge sends). Measured on the
+    // first bundled build, 2026-12-16 (web-v125 sources): first-load JS
+    // 140 KB brotli / 463 KB raw in 17 files (entry, 14 shared chunks the
+    // entry imports, preferences, local-config), CSS 65 KB / 353 KB raw,
+    // precache 537 KB in 55 files (icons and font included), largest lazy chunk
+    // 62 KB (the chat room), LiveKit 145 KB. About 10% headroom; raise a budget
+    // only with the measurement that justifies it.
+    const BUDGETS = {
+        firstLoadJS: { brotli: 155_000, raw: 510_000, files: 20 },
+        firstLoadCSS: { brotli: 72_000, raw: 390_000 },
+        precache: { brotli: 590_000 },
+        lazyChunk: { brotli: 70_000 },
+        livekit: { brotli: 160_000 },
+    };
+    const within = (label, value, budget) => assert.ok(value <= budget, `${label} is ${value}, over its budget of ${budget}`);
+    within("First-load JS (brotli bytes)", firstLoadJS.brotli, BUDGETS.firstLoadJS.brotli);
+    within("First-load JS (raw bytes)", firstLoadJS.raw, BUDGETS.firstLoadJS.raw);
+    within("First-load JS (files)", firstLoadJS.files, BUDGETS.firstLoadJS.files);
+    within("First-load CSS (brotli bytes)", firstLoadCSS.brotli, BUDGETS.firstLoadCSS.brotli);
+    within("First-load CSS (raw bytes)", firstLoadCSS.raw, BUDGETS.firstLoadCSS.raw);
+    within("Service-worker precache (brotli bytes)", precache.brotli, BUDGETS.precache.brotli);
+    for (const chunk of lazyChunks) within(`Lazy chunk ${chunk.url} (brotli bytes)`, chunk.brotli, BUDGETS.lazyChunk.brotli);
+    within("LiveKit (brotli bytes)", livekit.brotli, BUDGETS.livekit.brotli);
+
+    console.log(JSON.stringify({
+        fontBytes,
+        artworkBytes,
+        release: manifest.release,
+        compression: "brotli q4 (Cloudflare to Chrome); gzip level 6 shown for clients without brotli",
+        firstLoadJS,
+        firstLoadCSS,
+        precache,
+        lazyChunks: { count: lazyChunks.length, largest: lazyChunks.slice(0, 5).map(({ url, raw, brotli }) => ({ url: path.posix.basename(url), raw, brotli })) },
+        livekit,
+        budgets: BUDGETS,
+    }, null, 2));
+} finally {
+    if (scratch) await rm(scratch, { recursive: true, force: true });
+}

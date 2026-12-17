@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createStaticOrigin } from "../scripts/serve-production.mjs";
+import { freshStaticRoot } from "./fixtures/fresh-static.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 const CURRENT_VERSION = Number((await readFile(path.join(repositoryRoot, 'app/index.html'), 'utf8')).match(/name="valid-app-version" content="web-v(\d+)"/)?.[1]);
@@ -28,7 +29,10 @@ test("a waiting worker upgrades and rolls back without losing a pending send", a
     test.skip(browserName !== "chromium", "Service-worker lifecycle automation is intentionally Chromium-only");
 
     const fixtureRoot = await mkdtemp(path.join(tmpdir(), "valid-update-soak-"));
-    const sourceRoot = path.join(repositoryRoot, "dist");
+    // PLAYWRIGHT_DIST: the built copy under test (see WEBAPP_TESTING.md);
+    // otherwise a fresh build of this checkout in a directory this test owns.
+    const ownsSource = !process.env.PLAYWRIGHT_DIST;
+    const sourceRoot = ownsSource ? await freshStaticRoot() : path.resolve(process.env.PLAYWRIGHT_DIST);
     await cp(sourceRoot, fixtureRoot, { recursive: true });
     const indexPath = path.join(fixtureRoot, "app/index.html");
     const manifest = JSON.parse(await readFile(path.join(fixtureRoot, "app/build-manifest.json"), "utf8"));
@@ -38,6 +42,8 @@ test("a waiting worker upgrades and rolls back without losing a pending send", a
     const workerPath = path.join(fixtureRoot, "app/service-worker.js");
     const indexTemplate = await readFile(indexPath, "utf8");
     const appTemplate = await readFile(appPath, "utf8");
+    // v67 predates release directories: it runs the unbundled tree under /app/.
+    const legacyAppTemplate = await readFile(path.join(fixtureRoot, "app/app.js"), "utf8");
     const workerTemplate = await readFile(workerPath, "utf8");
     expect(indexTemplate).toContain(`content="web-v${CURRENT_VERSION}"`);
     expect(workerTemplate).toContain(`v${CURRENT_VERSION}-${manifest.release}`);
@@ -49,7 +55,7 @@ test("a waiting worker upgrades and rolls back without losing a pending send", a
             const originalWorker = await readFile(path.join(repositoryRoot, "app/service-worker.js"), "utf8");
             await Promise.all([
                 writeFile(indexPath, originalIndex.replace(`content="web-v${CURRENT_VERSION}"`, 'content="web-v67"')),
-                writeFile(path.join(fixtureRoot, "app/app.js"), `window.__VALID_UPDATE_FIXTURE_VERSION = 67;\n${appTemplate}`),
+                writeFile(path.join(fixtureRoot, "app/app.js"), `window.__VALID_UPDATE_FIXTURE_VERSION = 67;\n${legacyAppTemplate}`),
                 writeFile(workerPath, originalWorker.replace(`v${CURRENT_VERSION}\``, 'v67`')),
             ]);
             return;
@@ -58,7 +64,7 @@ test("a waiting worker upgrades and rolls back without losing a pending send", a
         await cp(path.join(sourceRoot, "app/_static", manifest.release), releaseRoot, { recursive: true });
         await Promise.all([
             writeFile(indexPath, indexTemplate.replaceAll(manifest.release, release).replace(`content="web-v${CURRENT_VERSION}"`, `content="web-v${version}"`)),
-            writeFile(path.join(releaseRoot, "app.js"), `window.__VALID_UPDATE_FIXTURE_VERSION = ${version};\n${appTemplate}`),
+            writeFile(path.join(releaseRoot, path.basename(manifest.assets["/app/app.js"])), `window.__VALID_UPDATE_FIXTURE_VERSION = ${version};\n${appTemplate}`),
             writeFile(workerPath, workerTemplate.replaceAll(manifest.release, release).replace(`v${CURRENT_VERSION}-`, `v${version}-`)),
         ]);
     };
@@ -70,11 +76,14 @@ test("a waiting worker upgrades and rolls back without losing a pending send", a
     const updateButton = page.getByRole("button", { name: "Update", exact: true });
 
     const cacheNames = () => page.evaluate(() => caches.keys().then((names) => names.sort()));
-    const pendingSend = () => page.evaluate(async () => {
+    // A bundled release keeps the outbox in its own chunk beside the entry; the
+    // v67 fixture runs the unbundled tree.
+    const bundledOutbox = manifest.exports?.["/app/chat/outbox.js"] ? `./${path.basename(manifest.exports["/app/chat/outbox.js"])}` : "./chat/outbox.js";
+    const pendingSend = () => page.evaluate(async (bundledOutbox) => {
         const entry = document.querySelector('script[type="module"][src]').src;
-        const outbox = await import(new URL("./chat/outbox.js", entry).href);
+        const outbox = await import(new URL(entry.includes("/_static/") ? bundledOutbox : "./chat/outbox.js", entry).href);
         return outbox.listChatTextOutbox("update-user");
-    });
+    }, bundledOutbox);
     const waitForController = () => page.waitForFunction(async () => {
         const registration = await navigator.serviceWorker.getRegistration();
         return Boolean(registration?.active && navigator.serviceWorker.controller);
@@ -124,16 +133,16 @@ test("a waiting worker upgrades and rolls back without losing a pending send", a
         await expect.poll(() => page.evaluate(() => window.__VALID_UPDATE_FIXTURE_VERSION)).toBe(67);
         await expect.poll(cacheNames).toEqual([cacheFor(67)]);
 
-        await page.evaluate(async () => {
+        await page.evaluate(async (bundledOutbox) => {
             const entry = document.querySelector('script[type="module"][src]').src;
-        const outbox = await import(new URL("./chat/outbox.js", entry).href);
+            const outbox = await import(new URL(entry.includes("/_static/") ? bundledOutbox : "./chat/outbox.js", entry).href);
             await outbox.putChatTextOutbox({
                 userId: "update-user",
                 chatId: "update-chat",
                 clientRequestId: "update-send",
                 body: "keep this pending",
             });
-        });
+        }, bundledOutbox);
 
         await installWaitingVersion(67, CURRENT_VERSION);
 
@@ -152,5 +161,6 @@ test("a waiting worker upgrades and rolls back without losing a pending send", a
         await page.close().catch(() => null);
         await close(server);
         await rm(fixtureRoot, { recursive: true, force: true });
+        if (ownsSource) await rm(sourceRoot, { recursive: true, force: true });
     }
 });

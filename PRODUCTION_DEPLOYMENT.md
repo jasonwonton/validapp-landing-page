@@ -142,8 +142,8 @@ npm run test:static-origin
 ```
 
 Use `npm ci --include=dev && npm run build` as the DigitalOcean build command;
-`esbuild` is needed only while producing the lazy, self-hosted LiveKit bundle
-and is not a runtime dependency.
+`esbuild` bundles and minifies the app and the lazy, self-hosted LiveKit file
+at build time (scripts/bundle-app.mjs) and is not a runtime dependency.
 
 First deploy `.do/app.staging.yaml` as an unbound staging app from the reviewed
 `codex/pwa-parity-release` branch. Do not point `validapp.lol` at it yet. After its

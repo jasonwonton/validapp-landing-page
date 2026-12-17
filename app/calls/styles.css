@@ -189,8 +189,12 @@
 
 /* Mirror the front-camera self view; incoming calls pulse until answered. */
 .call-video-track.mirrored { transform: scaleX(-1); }
-.call-overlay.is-ringing .call-avatar .call-participant-avatar { animation: call-ring 1.3s ease-out infinite; }
-@keyframes call-ring { 0% { box-shadow: 0 0 0 0 rgb(49 190 114 / 55%); } 100% { box-shadow: 0 0 0 28px rgb(49 190 114 / 0%); } }
-@media (prefers-reduced-motion: reduce) { .call-overlay.is-ringing .call-avatar .call-participant-avatar { animation: none; box-shadow: 0 0 0 6px rgb(49 190 114 / 45%); } }
+/* The ring is a disc behind the avatar that grows by 28px a side (96px + 56px)
+   and fades: transform and opacity only, where a box-shadow repainted per frame. */
+.call-overlay.is-ringing .call-avatar { isolation: isolate; }
+.call-overlay.is-ringing .call-avatar .call-participant-avatar { position: relative; }
+.call-overlay.is-ringing .call-avatar .call-participant-avatar::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 50%; background: rgb(49 190 114 / 55%); pointer-events: none; animation: call-ring 1.3s ease-out infinite; }
+@keyframes call-ring { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(calc(152 / 96)); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .call-overlay.is-ringing .call-avatar .call-participant-avatar { box-shadow: 0 0 0 6px rgb(49 190 114 / 45%); } .call-overlay.is-ringing .call-avatar .call-participant-avatar::before { content: none; animation: none; } }
 body.call-minimized #appView { padding-top: 60px; }
 body.call-minimized .chat-room-screen:not(.hidden) { padding-top: calc(max(0px, env(safe-area-inset-top)) + 60px); }
