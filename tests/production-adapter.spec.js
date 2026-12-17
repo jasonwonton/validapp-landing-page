@@ -1679,17 +1679,20 @@ test.describe("signup security-check reporting", () => {
 
 // Safari shows the passkey sheet only while the tap's user activation lasts:
 // the challenge is fetched before the tap, so the tap calls the browser at once.
-test("sign-in and sign-up fetch their passkey challenge before the tap, once", async ({ page }) => {
+test("sign-in fetches its passkey challenge before the tap; sign-up only at the tap", async ({ page }) => {
     await installCredentialStub(page, "create");
     await installTurnstileStub(page);
     const requests = await interceptProductionAPI(page, { signup: true });
     const count = (path) => requests.filter((request) => request.path === path).length;
     const dialog = await startProductionSignup(page);
-    // The signed-out root and the sign-in sheet share one early challenge.
+    // The signed-out root and the sign-in sheet share one early sign-in challenge.
     await expect.poll(() => count("/api/v1/auth/passkey/authenticate/challenge")).toBe(1);
     await fillProductionSignup(dialog);
     await dialog.getByRole("button", { name: "Continue", exact: true }).click();
-    await expect.poll(() => count("/api/v1/auth/passkey/signup/challenge")).toBe(1);
+    await expect(dialog.getByRole("button", { name: "Create passkey", exact: true })).toBeVisible();
+    // The sign-up challenge is the funnel's "Started a passkey": only a tap makes it.
+    await page.waitForTimeout(300);
+    expect(count("/api/v1/auth/passkey/signup/challenge")).toBe(0);
     await dialog.getByRole("button", { name: "Create passkey", exact: true }).click();
     await expect(dialog.getByRole("button", { name: "Let's Go!" })).toBeVisible();
     expect(count("/api/v1/auth/passkey/signup/challenge")).toBe(1);

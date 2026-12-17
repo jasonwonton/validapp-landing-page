@@ -43,35 +43,47 @@ async function runPasskeySheet(stage, call) {
     }
 }
 
-// A challenge fetched before the tap (when the sign-in sheet or the passkey
-// step shows), so the tap goes straight to the browser's passkey sheet.
-// Safari refuses the sheet once the tap's user activation has passed, and a
-// challenge fetch on a slow network can outlast it. Used once; the server
-// keeps a challenge 5 minutes, so an early one is used only up to 4.
-const EARLY_CHALLENGE_MAX_AGE_MS = 4 * 60 * 1000;
+// A sign-in challenge fetched before the tap (when the signed-out screen or
+// the sign-in sheet opens), so "Sign in" goes straight to the browser's
+// passkey sheet: Safari refuses the sheet once the tap's user activation has
+// passed, and a challenge fetch on a slow network can outlast it. Sign-in
+// only: a sign-up challenge is the funnel's "Started a passkey" step and the
+// held-passkey reuse counts from when it was issued.
+// The server keeps a challenge 300 s; the sheet can take 60 s more, so an
+// early one is used only within 3.5 minutes of the server's answer.
+const EARLY_CHALLENGE_MAX_AGE_MS = 210 * 1000;
 let earlyChallenge = null;
 
-function fetchEarly(key, fetch) {
-    if (earlyChallenge?.key === key && Date.now() - earlyChallenge.at < EARLY_CHALLENGE_MAX_AGE_MS) return;
-    const entry = { key, at: Date.now(), promise: fetch().catch(() => null) };
-    earlyChallenge = entry;
-}
-
-async function takeEarlyChallenge(key) {
-    const entry = earlyChallenge;
-    if (!entry || entry.key !== key) return null;
-    earlyChallenge = null;
-    if (Date.now() - entry.at >= EARLY_CHALLENGE_MAX_AGE_MS) return null;
-    const challenge = await entry.promise;
-    return challenge?.challenge ? challenge : null;
+function earlyChallengeFresh(entry) {
+    return entry.answeredAt === null || Date.now() - entry.answeredAt < EARLY_CHALLENGE_MAX_AGE_MS;
 }
 
 export function prefetchSignInChallenge(api) {
-    fetchEarly("signin", () => api.getPasskeyChallenge({ quietDiagnostics: true }));
+    if (earlyChallenge && !earlyChallenge.failed && earlyChallengeFresh(earlyChallenge)) return;
+    const entry = { answeredAt: null, failed: false };
+    entry.promise = api.getPasskeyChallenge({ quietDiagnostics: true }).then((challenge) => {
+        entry.answeredAt = Date.now();
+        if (challenge?.challenge) return challenge;
+        entry.failed = true;
+        return null;
+    }, () => {
+        entry.failed = true;
+        return null;
+    });
+    earlyChallenge = entry;
 }
 
-export function prefetchSignupChallenge(api, username) {
-    if (username) fetchEarly(`signup:${username}`, () => api.getWebSignupChallenge(username, { quietDiagnostics: true }));
+// Signed in, signed out or another account: an early challenge is not carried over.
+export function clearEarlyChallenge() {
+    earlyChallenge = null;
+}
+
+async function takeEarlySignInChallenge() {
+    const entry = earlyChallenge;
+    earlyChallenge = null;
+    if (!entry) return null;
+    const challenge = await entry.promise;
+    return challenge && earlyChallengeFresh(entry) ? challenge : null;
 }
 
 export function passkeysSupported() {
@@ -130,7 +142,7 @@ async function signInWithPasskeyOnce(api) {
         throw new Error("This browser does not support passkeys. Try Chrome or Safari on a recent device.");
     }
 
-    const challenge = await takeEarlyChallenge("signin")
+    const challenge = await takeEarlySignInChallenge()
         || await requestAuthChallenge(() => api.getPasskeyChallenge(), 'signin_challenge');
     await checkPasskeyEnvironment(challenge.rpId);
     const allowCredentials = challenge.allowCredentials?.map((credentialId) => ({
@@ -185,8 +197,7 @@ export async function createSignupPasskey(api, username) {
         throw new Error("This browser does not support passkeys. Try current Chrome, Safari, or Edge.");
     }
     return retryPasskeySetup(async () => {
-        const options = await takeEarlyChallenge(`signup:${username}`)
-            || await requestAuthChallenge(() => api.getWebSignupChallenge(username), 'signup_challenge');
+        const options = await requestAuthChallenge(() => api.getWebSignupChallenge(username), 'signup_challenge');
         return createRegistrationCredential(options);
     });
 }

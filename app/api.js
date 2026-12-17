@@ -256,11 +256,10 @@ export class ValidAPI {
         });
     }
 
-    getWebSignupChallenge(username, { quietDiagnostics = false } = {}) {
+    getWebSignupChallenge(username) {
         return this.request("/auth/passkey/signup/challenge", {
             method: "POST",
             auth: false,
-            quietDiagnostics,
             body: JSON.stringify({ username }),
         });
     }

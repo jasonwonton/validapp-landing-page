@@ -303,40 +303,84 @@ test('browser version buckets carry only a major version', async ({ page }) => {
     expect(buckets).toEqual(['chrome-131', 'ios-18', 'safari-17', 'firefox-133', 'other']);
 });
 
-test('an early sign-in challenge is used by the tap once, and an early failure is not reported', async ({ page }) => {
-    await mount(page, { ua: ANDROID_CHROME });
-    await page.route('**/api/v1/auth/passkey/authenticate/challenge', route => route.fulfill({ status: 404, json: { detail: 'Not Found' } }));
-    const reports = [];
-    page.on('request', request => { if (request.url().endsWith('/client-logs')) reports.push(request.postDataJSON()); });
-    const result = await page.evaluate(async () => {
-        const { prefetchSignInChallenge, prefetchSignupChallenge, signInWithPasskey, createSignupPasskey } = await import('/app/passkeys.js');
-        const calls = { signin: [], signup: [] };
+// One sign-in against a fake API that records each challenge fetch:
+// true = an early (quiet) fetch, false = the tap's own.
+async function signInScript(page, { answers = [], advanceMs = 0, clear = false } = {}) {
+    return page.evaluate(async ({ answers, advanceMs, clear }) => {
+        const realNow = Date.now.bind(Date);
+        let offset = 0;
+        Date.now = () => realNow() + offset;
+        const { prefetchSignInChallenge, clearEarlyChallenge, signInWithPasskey } = await import('/app/passkeys.js');
         navigator.credentials.get = async () => ({ rawId: new Uint8Array([1]).buffer, response: {
             authenticatorData: new Uint8Array([2]).buffer, signature: new Uint8Array([3]).buffer, clientDataJSON: new Uint8Array([4]).buffer, userHandle: null } });
-        navigator.credentials.create = async () => ({ rawId: new Uint8Array([1]).buffer, response: {
-            attestationObject: new Uint8Array([5]).buffer, clientDataJSON: new Uint8Array([6]).buffer, getPublicKey: () => new Uint8Array([7]).buffer } });
+        const calls = [];
         const api = {
-            getPasskeyChallenge: async (options) => { calls.signin.push(options?.quietDiagnostics === true); return { challenge: 'AQID', rpId: 'six7.lol' }; },
-            getWebSignupChallenge: async (username, options) => { calls.signup.push([username, options?.quietDiagnostics === true]); return { challenge: 'AQID', rpId: 'six7.lol', rpName: 'Six7', userId: 'new-user', userName: username }; },
+            getPasskeyChallenge: async (options) => {
+                const answer = answers[calls.length] || 'ok';
+                calls.push(options?.quietDiagnostics === true);
+                if (answer === '429') throw Object.assign(new Error('Too many requests.'), { status: 429 });
+                if (answer === 'network') throw Object.assign(new Error('Could not reach Valid.'), { status: 0 });
+                return { challenge: 'AQID', rpId: 'six7.lol' };
+            },
             authenticatePasskey: async () => ({ user: { id: '11111111-1111-1111-1111-111111111111' } }),
         };
         prefetchSignInChallenge(api);
         prefetchSignInChallenge(api);
-        await signInWithPasskey(api);
-        await signInWithPasskey(api);
-        prefetchSignupChallenge(api, 'other_name');
-        await createSignupPasskey(api, 'taylor_j');
-        prefetchSignupChallenge(api, 'taylor_j');
-        await createSignupPasskey(api, 'taylor_j');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        offset += advanceMs;
+        if (clear) clearEarlyChallenge();
+        const signedIn = await signInWithPasskey(api).then((session) => Boolean(session?.user?.id), () => false);
+        return { calls, signedIn };
+    }, { answers, advanceMs, clear });
+}
+
+test('an early sign-in challenge is used by the tap once', async ({ page }) => {
+    await mount(page, { ua: ANDROID_CHROME });
+    // Two opens of the sheet share one early fetch; the tap uses it.
+    expect(await signInScript(page)).toEqual({ calls: [true], signedIn: true });
+});
+
+for (const refusal of ['429', 'network']) test(`an early sign-in challenge refused (${refusal}) is fetched again at the tap, unreported`, async ({ page }) => {
+    await mount(page, { ua: ANDROID_CHROME });
+    const reports = [];
+    page.on('request', request => { if (request.url().endsWith('/client-logs')) reports.push(request.postDataJSON()); });
+    expect(await signInScript(page, { answers: [refusal, 'ok'] })).toEqual({ calls: [true, false], signedIn: true });
+    await page.waitForTimeout(200);
+    expect(reports).toHaveLength(0);
+});
+
+test('an early sign-in challenge older than 3.5 minutes is not used', async ({ page }) => {
+    await mount(page, { ua: ANDROID_CHROME });
+    expect(await signInScript(page, { advanceMs: 211 * 1000 })).toEqual({ calls: [true, false], signedIn: true });
+});
+
+test('a cleared early sign-in challenge is not used', async ({ page }) => {
+    await mount(page, { ua: ANDROID_CHROME });
+    expect(await signInScript(page, { clear: true })).toEqual({ calls: [true, false], signedIn: true });
+});
+
+test('two tabs each use their own early sign-in challenge', async ({ page, context }) => {
+    await mount(page, { ua: ANDROID_CHROME });
+    const other = await context.newPage();
+    await mount(other, { ua: ANDROID_CHROME });
+    const [first, second] = await Promise.all([signInScript(page), signInScript(other)]);
+    expect(first).toEqual({ calls: [true], signedIn: true });
+    expect(second).toEqual({ calls: [true], signedIn: true });
+});
+
+test('an early challenge fetch that fails is not reported; the same fetch at a tap is', async ({ page }) => {
+    await mount(page, { ua: ANDROID_CHROME });
+    await page.route('**/api/v1/auth/passkey/authenticate/challenge', route => route.fulfill({ status: 404, json: { detail: 'Not Found' } }));
+    const reports = [];
+    page.on('request', request => { if (request.url().endsWith('/client-logs')) reports.push(request.postDataJSON()); });
+    const statuses = await page.evaluate(async () => {
         const { ValidAPI } = await import('/app/api.js');
         const quiet = await new ValidAPI().getPasskeyChallenge({ quietDiagnostics: true }).then(() => 'ok', (error) => error.status);
-        return { calls, quiet };
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        const loud = await new ValidAPI().getPasskeyChallenge().then(() => 'ok', (error) => error.status);
+        return [quiet, loud];
     });
-    // One early challenge used by the first tap; the second tap fetched its own.
-    expect(result.calls.signin).toEqual([true, false]);
-    // An early challenge for another username is not used.
-    expect(result.calls.signup).toEqual([['other_name', true], ['taylor_j', false], ['taylor_j', true]]);
-    expect(result.quiet).toBe(404);
-    await page.waitForTimeout(300);
-    expect(reports).toHaveLength(0);
+    expect(statuses).toEqual([404, 404]);
+    await expect.poll(() => reports.length).toBe(1);
+    expect(reports[0].context).toMatchObject({ stage: 'signin_challenge' });
 });
