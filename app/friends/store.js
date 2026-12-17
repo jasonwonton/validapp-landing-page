@@ -163,6 +163,9 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
                     can_add_people: answer?.can_add_people !== false,
                     incoming: Array.isArray(answer?.incoming) ? answer.incoming : [],
                     outgoing: Array.isArray(answer?.outgoing) ? answer.outgoing : [],
+                    // A public account's fan adds (Followers reads them when there are any).
+                    fan_count: Math.max(0, Number(answer?.fan_count || 0)),
+                    fans_while_public: answer?.fans_while_public === true,
                 };
                 state.requestsAt = now().getTime();
                 state.requestsError = null;
@@ -361,6 +364,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
     function dropFan(personId) {
         if (!state.follows) return;
         state.follows = { ...state.follows, fans: state.follows.fans.filter((card) => !sameId(card.user_id, personId)) };
+        emit({ kind: "follows" });
     }
 
     /** A follower removed here (an add ignored, a friend removed): the public account's Followers less one. */
@@ -375,6 +379,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
     function dropFollowing(personId) {
         if (!state.follows) return;
         state.follows = { ...state.follows, publicFollowing: state.follows.publicFollowing.filter((card) => !sameId(card.user_id, personId)) };
+        emit({ kind: "follows" });
     }
 
     /** The Friends page's first load, in parallel (FriendsModel.load). */

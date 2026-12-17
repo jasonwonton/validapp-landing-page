@@ -191,7 +191,7 @@ test("remove a friend from the list and from the profile's menu", async ({ page 
     await expect(list.locator(".friends-row")).toHaveCount(4);
     await list.locator("[data-friends-list-search]").fill("noah");
     await expect(list.locator(".friends-row")).toHaveCount(1);
-    await list.locator("[data-friends-list-act=unfriend]").click();
+    await list.locator("[data-friends-list-act=row]").click();
     await expect(sheet(page).locator("h2")).toHaveText("Remove Noah Williams as a friend?");
     await expect(sheet(page)).toContainText("Your chat stays. If either of you sends a message, it asks the other to be friends again.");
     await sheet(page).getByRole("button", { name: "Remove friend" }).click();

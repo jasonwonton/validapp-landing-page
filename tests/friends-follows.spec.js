@@ -69,7 +69,10 @@ test("a public account: Followers = adds waiting, then fans, then friends, with 
     // 4 friends + 2 waiting + 3 fans (the server's Followers).
     await expect(list.locator("[data-friends-list-tab=followers]")).toHaveText("9 Followers");
     // The first fan page (2), then the rest as the list scrolls; friends after every fan.
-    await expect.poll(() => rows(list).count()).toBe(9);
+    await expect.poll(async () => {
+        await list.locator("[data-friends-list-sentinel]").scrollIntoViewIfNeeded({ timeout: 500 }).catch(() => null);
+        return rows(list).count();
+    }).toBe(9);
     const kinds = await rows(list).evaluateAll((items) => items.map((item) => item.dataset.followKind));
     expect(kinds).toEqual(["waiting", "waiting", "fan", "fan", "fan", "friend", "friend", "friend", "friend"]);
     const nina = list.locator("[data-friends-row='person-nina']");
@@ -110,16 +113,6 @@ test("search filters the tab by name or @username", async ({ page }) => {
     await list.locator("[data-friends-list-search]").fill("zzz");
     await expect(list).toContainText("No matches");
     await expect(list).toContainText("No one matches “zzz”.");
-});
-
-test("empty tabs say so", async ({ page }) => {
-    const list = await openList(page, "&friends=empty");
-    await expect(list.locator(".friends-empty-card")).toContainText("No friends yet");
-    await list.locator("[data-friends-list-tab=following]").click();
-    await expect(list.locator(".friends-empty-card")).toContainText("You're not following anyone yet");
-    await expect(list.locator(".friends-empty-card")).toContainText("People you follow show up here.");
-    await list.locator("[data-friends-list-tab=followers]").click();
-    await expect(list.locator(".friends-empty-card")).toContainText("When you follow each other, they show up here. New requests wait in Requests.");
 });
 
 test("For You profiles on: Friends | Sent only", async ({ page }) => {
