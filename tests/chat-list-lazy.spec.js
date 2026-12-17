@@ -339,7 +339,9 @@ test("a chat that arrives while a room is open: the list comes back at the same 
 
 // The same return, in the real app shell: the in-app Back button goes back in
 // history, and app.js answers the popstate by re-entering the Chats route.
-test("in the app, Back from a room returns to the place although the page was put back at the top", async ({ page }) => {
+// `whileOpen` changes something while the room covers the list; `shift` is how
+// far that moved the list down the page.
+async function backFromRoomReturnsToPlace(page, { whileOpen = async () => {}, shift = 0 } = {}) {
     const source = moduleText("demo-api.js");
     // A long demo inbox: 120 more chats behind the demo's own.
     await page.route(moduleRoute("demo-api.js"), (route) => route.fulfill({ contentType: "text/javascript", body: source + withExports("demo-api.js", ["DemoAPI"], `
@@ -382,11 +384,36 @@ DemoAPI.prototype.getChats = function (...args) {
     await expect(page.locator('[data-chat-screen="room"]')).toBeVisible();
     await expect(page).toHaveURL(/chat=long-chat-70/);
     await page.evaluate(() => window.scrollTo(0, 0));
+    await whileOpen(page);
     await page.locator('[data-chat-screen="room"] [data-chat-list]').click();
     await expect(page).not.toHaveURL(/chat=/);
     await expect(target).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.__resetAtPopstate)).toBe("done");
     await expect.poll(() => rowTop(page, "long-chat-70")).toBe(place.top);
-    expect(Math.abs(await page.evaluate(() => Math.round(window.scrollY)) - place.scroll)).toBeLessThanOrEqual(1);
+    expect(Math.abs(await page.evaluate(() => Math.round(window.scrollY)) - place.scroll - shift)).toBeLessThanOrEqual(1);
     expect(await rowCount(page)).toBeGreaterThanOrEqual(place.rows);
+}
+
+test("in the app, Back from a room returns to the place although the page was put back at the top", ({ page }) => backFromRoomReturnsToPlace(page));
+
+// In the last four hours before a Memento streak breaks, an at-risk row's
+// hourglass drains: its markup changes every few seconds, so the list redraws
+// those rows when it comes back. A row above the screen keeps the height it was
+// drawn at (a new element would fall back to content-visibility's placeholder,
+// a few pixels taller, and push the place down by that for every row).
+test("in the app, rows redrawn while a room is open keep their height: Back returns to the place", async ({ page }) => {
+    await page.clock.install({ time: new Date("2026-12-16T22:55:00") });
+    const hourglass = () => page.locator('.chat-list > [data-list-key="long-chat-0"] .streak-hourglass clipPath').getAttribute("id");
+    let before = null;
+    await backFromRoomReturnsToPlace(page, { whileOpen: async () => { before = await hourglass(); await page.clock.fastForward(15_000); } });
+    expect(before).toMatch(/^hourglass-\d+$/);
+    expect(await hourglass()).not.toBe(before);
+});
+
+test("in the app, content above the list that grows while a room is open moves no row", async ({ page }) => {
+    await backFromRoomReturnsToPlace(page, { shift: 150, whileOpen: (page) => page.evaluate(() => {
+        const taller = document.createElement("div");
+        taller.style.height = "150px";
+        document.querySelector(".chat-list").before(taller);
+    }) });
 });
