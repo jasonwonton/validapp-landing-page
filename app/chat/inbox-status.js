@@ -116,7 +116,8 @@ export function streakLabelMarkup(chat, { now = new Date(), countdown = false } 
 // ChatInboxRowContent.typingPreviewText: who is typing in a row, by the
 // first names its previews carry (a 1:1's other name, else "Someone").
 export function typingPreviewText(chat, typingUserIds) {
-    const ids = [...(typingUserIds || [])];
+    // ChatTypingPresenceStore.typingUserIds: sorted by id, not by arrival.
+    const ids = [...(typingUserIds || [])].map(String).sort();
     if (!ids.length) return null;
     const firstOf = (name) => String(name || "").split(/\s+/)[0] || String(name || "");
     const byId = new Map((chat?.member_previews || []).map((member) => [String(member.user_id), firstOf(member.display_name || [member.first_name, member.last_name].filter(Boolean).join(" ") || member.username)]));

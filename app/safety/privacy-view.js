@@ -62,7 +62,7 @@ function toggleMarkup({ id, title, subtitle, checked, disabled }) {
 }
 
 /** The Privacy screen. */
-export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, activity }) {
+export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, activity, school = null }) {
     const whoCan = rows.length
         ? `<section class="privacy-section" aria-labelledby="privacyWhoCan">
             <h3 id="privacyWhoCan" class="privacy-section-title">${escapeHTML(copy.whoCan)}</h3>
@@ -109,6 +109,11 @@ export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, 
             ${whoCan}
             <section class="privacy-section">
                 <div class="privacy-card">
+                    ${school ? `<button class="privacy-row" type="button" data-privacy-school aria-haspopup="dialog">
+                        <span class="privacy-row-icon">${school.icon}</span>
+                        <span class="privacy-row-text"><strong>${escapeHTML(school.title)}</strong><small>${escapeHTML(school.subtitle)}</small></span>
+                        <span class="privacy-row-chevron">${ROW_ICONS.chevron}</span>
+                    </button>` : ""}
                     ${pollsTile}
                     ${activityTile}
                     <button class="privacy-row" type="button" data-privacy-blocked>

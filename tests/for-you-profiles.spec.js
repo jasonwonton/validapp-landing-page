@@ -60,7 +60,8 @@ test("the switcher: each profile, the active one checked; a tap makes another ac
     await expect(sheet).toHaveCount(0);
     const put = (await requestsTo(page, (request) => request.method === "PUT" && request.path.endsWith("/for-you-profile-selection")))[0];
     expect(put.body).toEqual({ identity_id: "d4000000-0000-4000-8000-000000000021" });
-    await expect(header(page).getByRole("button", { name: "Your For You profile @jules.plays" })).toBeAttached();
+    // The layer is inert under your page: read the button itself.
+    await expect(page.locator('.fy-layer [data-fy-header-profile]')).toHaveAttribute("aria-label", "Your For You profile @jules.plays");
     await expect(myProfile(page).getByRole("button", { name: "For You, @jules.plays" })).toBeVisible();
 });
 
@@ -108,7 +109,7 @@ test("deleting the profile For You uses says For You will ask again, then the he
     await sheet.getByRole("button", { name: "Delete @jules.fy" }).click();
     await sheet.getByRole("button", { name: "Tap again to delete" }).click();
     await expect(manage(page).getByText("Choose which profile For You uses.")).toBeVisible();
-    await expect(header(page).getByRole("button", { name: "Create profile" })).toBeAttached();
+    await expect(page.locator('.fy-layer [data-fy-header-profile]')).toHaveAttribute("aria-label", "Create profile");
 });
 
 test("counts that can't be read still say what goes; a refused delete says so", async ({ page }) => {
@@ -171,34 +172,88 @@ test("Blocked For You profiles: Unblock asks first, then the row goes", async ({
     expect((await requestsTo(page, (request) => request.method === "DELETE"))[0].path).toMatch(/posting-identity-blocks\/b1$/);
 });
 
-test("320 px at 150% text: the header's buttons and the switch never overlap or leave the screen", async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 568 });
-    await signIn(page, "foryou=1");
-    await expect(header(page).getByRole("button", { name: /^Your For You profile/ })).toBeVisible();
-    await page.evaluate(() => {
-        document.documentElement.style.zoom = "1.5";
-        const button = (label) => Object.assign(document.createElement("button"), { type: "button", ariaLabel: label });
-        document.querySelector(".fy-layer [data-fy-header-start]").append(button("Post to For You"));
-        document.querySelector(".fy-layer [data-fy-header-end]").append(button("Search"));
+for (const scheme of ["light", "dark"]) {
+    test(`320 px at 150% text (${scheme}): the switch takes its own line under the 44 px buttons; nothing overlaps, leaves the screen or covers a post`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.setViewportSize({ width: 320, height: 568 });
+        await signIn(page, "foryou=1");
+        await expect(header(page).getByRole("button", { name: /^Your For You profile/ })).toBeVisible();
+        await page.evaluate(() => {
+            document.documentElement.style.zoom = "1.5";
+            // The real + (post.js) when it is mounted; a stand-in only where it isn't.
+            const start = document.querySelector(".fy-layer [data-fy-header-start]");
+            const plus = start.querySelector(".fy-post-plus");
+            if (plus) plus.hidden = false;
+            else start.append(Object.assign(document.createElement("button"), { type: "button", ariaLabel: "Post to For You" }));
+            document.querySelector(".fy-layer [data-fy-header-end]").append(Object.assign(document.createElement("button"), { type: "button", ariaLabel: "Search" }));
+        });
+        await page.waitForTimeout(300);
+        const boxes = await page.evaluate(() => {
+            const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
+            const layer = document.querySelector(".fy-layer");
+            const page = [...layer.querySelectorAll(".fy-page")].find((item) => { const r = item.getBoundingClientRect(); return r.top >= -1 && r.top < 10; });
+            const info = page?.querySelector(".fy-info");
+            const firstText = info ? [...info.querySelectorAll("*")].map(box).filter((item) => item.height > 0).sort((a, b) => a.top - b.top)[0] : null;
+            return {
+                width: document.documentElement.clientWidth,
+                header: box(layer.querySelector(".fy-header-row")),
+                switch: box(layer.querySelector(".fy-mode-switch")),
+                buttons: [...layer.querySelectorAll(".fy-header-start > :not([hidden]), .fy-header-end > :not([hidden])")].map(box),
+                firstText,
+                extra: getComputedStyle(layer).getPropertyValue("--fy-header-extra").trim(),
+            };
+        });
+        expect(boxes.buttons).toHaveLength(3);
+        expect(boxes.extra).not.toBe("");
+        for (const button of boxes.buttons) {
+            expect(button.width).toBeGreaterThanOrEqual(43.5);
+            expect(button.height).toBeGreaterThanOrEqual(43.5);
+            expect(button.left).toBeGreaterThanOrEqual(-0.5);
+            expect(button.right).toBeLessThanOrEqual(boxes.width + 0.5);
+            const overlaps = button.left < boxes.switch.right && button.right > boxes.switch.left && button.top < boxes.switch.bottom && button.bottom > boxes.switch.top;
+            expect(overlaps).toBe(false);
+        }
+        expect(boxes.switch.top).toBeGreaterThanOrEqual(Math.max(...boxes.buttons.map((button) => button.bottom)) - 0.5);
+        expect(Math.abs((boxes.switch.left + boxes.switch.right) / 2 - boxes.width / 2)).toBeLessThan(2);
+        // The post's caption block starts below the taller header.
+        if (boxes.firstText) expect(boxes.firstText.top).toBeGreaterThanOrEqual(boxes.header.bottom - 0.5);
     });
-    const boxes = await page.evaluate(() => {
-        const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
-        const layer = document.querySelector(".fy-layer");
-        return {
-            width: document.documentElement.clientWidth,
-            switch: box(layer.querySelector(".fy-mode-switch")),
-            buttons: [...layer.querySelectorAll(".fy-header-start > *, .fy-header-end > *")].map(box),
-        };
+}
+
+for (const width of [360, 390, 412]) {
+    test(`${width} px at 100% text: the header row and the post under it are exactly as without the wrap rules`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await signIn(page, "foryou=1");
+        await expect(header(page).getByRole("button", { name: /^Your For You profile/ })).toBeVisible();
+        await page.waitForTimeout(500);
+        const read = () => page.evaluate(() => {
+            const box = (el) => { const r = el?.getBoundingClientRect(); return r ? [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 100) / 100) : null; };
+            const layer = document.querySelector(".fy-layer");
+            const info = [...layer.querySelectorAll(".fy-page .fy-info")].find((item) => item.getBoundingClientRect().height > 0);
+            return { row: box(layer.querySelector(".fy-header-row")), switch: box(layer.querySelector(".fy-mode-switch")), plus: box(layer.querySelector(".fy-post-plus:not([hidden])")), info: box(info), extra: getComputedStyle(layer).getPropertyValue("--fy-header-extra").trim() };
+        });
+        const withRules = await read();
+        const shotWith = await page.locator(".fy-layer").screenshot({ animations: "disabled", mask: [page.locator("video, .fy-poster, .fy-photo")] });
+        await page.evaluate(() => { for (const link of document.querySelectorAll("link[data-for-you-switcher-styles]")) link.disabled = true; document.querySelector(".fy-layer .fy-header-profile").style.display = "none"; });
+        await page.waitForTimeout(200);
+        const without = await read();
+        expect(withRules.extra).toBe("");
+        expect(withRules.row).toEqual(without.row);
+        expect(withRules.switch).toEqual(without.switch);
+        expect(withRules.plus).toEqual(without.plus);
+        expect(withRules.info).toEqual(without.info);
+        // Below the header the pixels are the same.
+        await page.evaluate(() => { for (const link of document.querySelectorAll("link[data-for-you-switcher-styles]")) link.disabled = false; });
+        await page.waitForTimeout(200);
+        const clip = { x: 0, y: withRules.row[1] + withRules.row[3] + 8, width, height: 300 };
+        const a = await page.screenshot({ clip, animations: "disabled", mask: [page.locator("video, .fy-poster, .fy-photo")] });
+        await page.evaluate(() => { for (const link of document.querySelectorAll("link[data-for-you-switcher-styles]")) link.disabled = true; });
+        await page.waitForTimeout(200);
+        const b = await page.screenshot({ clip, animations: "disabled", mask: [page.locator("video, .fy-poster, .fy-photo")] });
+        expect(Buffer.compare(a, b)).toBe(0);
+        expect(shotWith.length).toBeGreaterThan(0);
     });
-    for (const button of boxes.buttons) {
-        expect(button.width).toBeGreaterThanOrEqual(43.5);
-        expect(button.left).toBeGreaterThanOrEqual(-0.5);
-        expect(button.right).toBeLessThanOrEqual(boxes.width + 0.5);
-        const overlaps = button.left < boxes.switch.right && button.right > boxes.switch.left && button.top < boxes.switch.bottom && button.bottom > boxes.switch.top;
-        expect(overlaps).toBe(false);
-    }
-    expect(Math.abs((boxes.switch.left + boxes.switch.right) / 2 - boxes.width / 2)).toBeLessThan(2);
-});
+}
 
 test("an in-place sign-out closes the switcher and Manage profiles", async ({ page }) => {
     await signIn(page, "foryou=1&fysetup=two");
