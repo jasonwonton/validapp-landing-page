@@ -3289,6 +3289,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             allowsChats: true, haptic: feedback,
             // The day-one step (memento/day-one.js): its picks ticked.
             picks: context.day1?.picks || null, onShown: () => context.day1?.phase?.("send-to", $("[data-memento-dialog]")),
+            // Contacts not on Valid: only numbers picked in this tab (memento/README in send-to.js).
+            inviteNumbers: context.inviteNumbers, isDay1: Boolean(context.day1),
         });
         if (!choice?.chatIds.length || mementoFromTab !== context || !selectedMementoFile) return;
         mementoPublishing = true;
@@ -3338,9 +3340,9 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     // The Camera tab (CameraTabCover): the Memento camera while one is due,
     // otherwise the shoot-first camera; the Story rail's + opens the latter
     // with My Story ticked in Send to.
-    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, onClose = null, onMementoSent = null, day1 = null } = {}) {
+    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, onClose = null, onMementoSent = null, day1 = null, inviteNumbers = null } = {}) {
         if (chatMediaPublishing || mementoPublishing) return false;
-        const context = { startsWithStory, mementoAvailable, postedChatIds, onClose, onMementoSent, day1 };
+        const context = { startsWithStory, mementoAvailable, postedChatIds, onClose, onMementoSent, day1, inviteNumbers };
         document.activeElement?.blur();
         if (mode === "memento") {
             mementoFromTab = context;
