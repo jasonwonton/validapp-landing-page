@@ -244,3 +244,99 @@ test('sign-in recovers browser setup once with a fresh challenge and one verific
     });
     expect(result).toEqual({ challenges: 2, ceremonies: 2, verifications: 1, user: 'user' });
 });
+
+const ANDROID_CHROME = 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+const signupChallenge = { getWebSignupChallenge: async () => ({ challenge: 'AQID', rpId: 'six7.lol', rpName: 'Six7', userId: 'new-user', userName: 'private_name' }) };
+
+test('a passkey sheet that ends without a passkey reports its name, how long it was up and the tap activation', async ({ page }) => {
+    await mount(page, { ua: ANDROID_CHROME });
+    const reports = [];
+    page.on('request', request => { if (request.url().endsWith('/client-logs')) reports.push(request.postDataJSON()); });
+    const result = await page.evaluate(async (api) => {
+        const { createSignupPasskey } = await import('/app/passkeys.js');
+        const { reportAuthFailure } = await import('/app/auth-reliability.js');
+        navigator.credentials.create = () => new Promise((_resolve, reject) => setTimeout(() => reject(new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError')), 150));
+        try { await createSignupPasskey({ getWebSignupChallenge: async () => api }, 'private_name'); }
+        catch (error) { reportAuthFailure(error); return { code: error.code, message: error.message }; }
+    }, { challenge: 'AQID', rpId: 'six7.lol', rpName: 'Six7', userId: 'new-user', userName: 'private_name' });
+    expect(result).toEqual({ code: 'passkey_not_completed', message: 'Passkey setup was canceled or timed out. Try again when you’re ready.' });
+    await expect.poll(() => reports.length).toBe(1);
+    const context = reports[0].context;
+    expect(context).toMatchObject({
+        stage: 'credential_create', error_code: 'passkey_not_completed', underlying_error_code: 'dom.NotAllowedError',
+        display_mode: 'browser', system_version: 'chrome-131',
+    });
+    // page.evaluate runs as a user gesture in Chromium, so either value is real here.
+    expect(context.diagnostic_type).toMatch(/^activation_(active|lost)$/);
+    expect(Number(context.ms_since_appear)).toBeGreaterThanOrEqual(140);
+    expect(JSON.stringify(reports)).not.toContain('private_name');
+});
+
+test('any other passkey failure is reported as that step, and the person sees the same words', async ({ page }) => {
+    await mount(page, { ua: ANDROID_CHROME });
+    const reports = [];
+    page.on('request', request => { if (request.url().endsWith('/client-logs')) reports.push(request.postDataJSON()); });
+    const result = await page.evaluate(async () => {
+        const { signInWithPasskey } = await import('/app/passkeys.js');
+        const { reportAuthFailure } = await import('/app/auth-reliability.js');
+        navigator.credentials.get = async () => { throw new DOMException('An unknown error occurred while talking to the credential manager.', 'NotReadableError'); };
+        try { await signInWithPasskey({ getPasskeyChallenge: async () => ({ challenge: 'AQID', rpId: 'six7.lol' }) }); }
+        catch (error) { reportAuthFailure(error); return { dom: error instanceof DOMException, name: error.name, message: error.message }; }
+    });
+    expect(result).toEqual({ dom: true, name: 'NotReadableError', message: 'An unknown error occurred while talking to the credential manager.' });
+    await expect.poll(() => reports.length).toBe(1);
+    expect(reports[0].context).toMatchObject({ stage: 'credential_get', error_code: 'passkey_failed', underlying_error_code: 'dom.NotReadableError' });
+});
+
+test('browser version buckets carry only a major version', async ({ page }) => {
+    await mount(page);
+    const buckets = await page.evaluate(async () => {
+        const { browserVersionBucket } = await import('/app/auth-reliability.js');
+        return [
+            'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.81 Mobile Safari/537.36',
+            'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15',
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
+            'curl/8',
+        ].map(browserVersionBucket);
+    });
+    expect(buckets).toEqual(['chrome-131', 'ios-18', 'safari-17', 'firefox-133', 'other']);
+});
+
+test('an early sign-in challenge is used by the tap once, and an early failure is not reported', async ({ page }) => {
+    await mount(page, { ua: ANDROID_CHROME });
+    await page.route('**/api/v1/auth/passkey/authenticate/challenge', route => route.fulfill({ status: 404, json: { detail: 'Not Found' } }));
+    const reports = [];
+    page.on('request', request => { if (request.url().endsWith('/client-logs')) reports.push(request.postDataJSON()); });
+    const result = await page.evaluate(async () => {
+        const { prefetchSignInChallenge, prefetchSignupChallenge, signInWithPasskey, createSignupPasskey } = await import('/app/passkeys.js');
+        const calls = { signin: [], signup: [] };
+        navigator.credentials.get = async () => ({ rawId: new Uint8Array([1]).buffer, response: {
+            authenticatorData: new Uint8Array([2]).buffer, signature: new Uint8Array([3]).buffer, clientDataJSON: new Uint8Array([4]).buffer, userHandle: null } });
+        navigator.credentials.create = async () => ({ rawId: new Uint8Array([1]).buffer, response: {
+            attestationObject: new Uint8Array([5]).buffer, clientDataJSON: new Uint8Array([6]).buffer, getPublicKey: () => new Uint8Array([7]).buffer } });
+        const api = {
+            getPasskeyChallenge: async (options) => { calls.signin.push(options?.quietDiagnostics === true); return { challenge: 'AQID', rpId: 'six7.lol' }; },
+            getWebSignupChallenge: async (username, options) => { calls.signup.push([username, options?.quietDiagnostics === true]); return { challenge: 'AQID', rpId: 'six7.lol', rpName: 'Six7', userId: 'new-user', userName: username }; },
+            authenticatePasskey: async () => ({ user: { id: '11111111-1111-1111-1111-111111111111' } }),
+        };
+        prefetchSignInChallenge(api);
+        prefetchSignInChallenge(api);
+        await signInWithPasskey(api);
+        await signInWithPasskey(api);
+        prefetchSignupChallenge(api, 'other_name');
+        await createSignupPasskey(api, 'taylor_j');
+        prefetchSignupChallenge(api, 'taylor_j');
+        await createSignupPasskey(api, 'taylor_j');
+        const { ValidAPI } = await import('/app/api.js');
+        const quiet = await new ValidAPI().getPasskeyChallenge({ quietDiagnostics: true }).then(() => 'ok', (error) => error.status);
+        return { calls, quiet };
+    });
+    // One early challenge used by the first tap; the second tap fetched its own.
+    expect(result.calls.signin).toEqual([true, false]);
+    // An early challenge for another username is not used.
+    expect(result.calls.signup).toEqual([['other_name', true], ['taylor_j', false], ['taylor_j', true]]);
+    expect(result.quiet).toBe(404);
+    await page.waitForTimeout(300);
+    expect(reports).toHaveLength(0);
+});

@@ -2,7 +2,7 @@ import { BLOCK_CHANGE_EVENT, ValidAPI } from "./api.js";
 import { deviceInstallationId } from "./installation-id.js";
 import { uiIcon } from "./ui-icons.js";
 import { feedVoterLine, senderGradeIsSafe, senderStatement, tbhSenderLine } from "./feed-sender.js";
-import { PASSKEY_SETUP_NOT_COMPLETED_MESSAGE, createAdditionalPasskey, createSignupPasskey, passkeysSupported, signInWithPasskey } from "./passkeys.js";
+import { PASSKEY_SETUP_NOT_COMPLETED_MESSAGE, createAdditionalPasskey, createSignupPasskey, passkeysSupported, prefetchSignInChallenge, prefetchSignupChallenge, signInWithPasskey } from "./passkeys.js";
 import { authBrowserURL, checkPasskeyEnvironment, completeSignupSafely, enablePreviewSignup, reportAuthFailure, needsPhoneReverification } from './auth-reliability.js';
 import { startPerformanceMonitoring } from "./performance.js";
 import { createRealtimeList } from "./realtime-list.js";
@@ -3680,6 +3680,8 @@ async function useAnotherAccount() {
 
 function openSignInSheet({ startPasskey = false, message = "" } = {}) {
     const dialog = $("#signInDialog");
+    // The challenge before the tap, so "Sign in" opens the passkey sheet at once.
+    if (!demoMode && passkeysSupported()) prefetchSignInChallenge(api);
     showSignInSection("passkey");
     $("#authStatus").textContent = message;
     if (!passkeysSupported() && !demoMode) {
@@ -4039,6 +4041,8 @@ function showAuthBrowserHelp(error, signup) {
 function openSignupDialog() {
     // Read before anything below resets the steps (and with them the draft).
     const draft = takeSignupDraft();
+    // "Log in" here opens the passkey sheet in its tap: its challenge comes first.
+    if (!demoMode && passkeysSupported()) prefetchSignInChallenge(api);
     state.signupCompletionUncertain = false;
     state.signupAccountCreated = false;
     state.signupPickedContacts = [];
@@ -4569,6 +4573,12 @@ function setSignupStep(index) {
     if (state.signupStep === SIGNUP_STEP.grade) renderSignupGradeOptions();
     if (state.signupStep === SIGNUP_STEP.firstName) renderSignupVoteBanner();
     if (state.signupStep === SIGNUP_STEP.welcome) void preloadNotificationSoftPrompt();
+    // The passkey challenge before "Create passkey" is tapped (not when a
+    // passkey made before is waiting to be sent again).
+    if (state.signupStep === SIGNUP_STEP.passkey && !demoMode && !state.signupAccountCreated
+        && !state.signupHeldCredential && passkeysSupported()) {
+        prefetchSignupChallenge(api, $("#signupUsername").value.trim().toLowerCase());
+    }
     saveSignupDraft();
 }
 
