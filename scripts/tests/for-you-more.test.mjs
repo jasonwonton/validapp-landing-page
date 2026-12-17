@@ -43,7 +43,8 @@ test("bio mentions, the favorite song", () => {
     assert.match(bioMarkup("hi @maya and @nobody", [{ username: "maya", identity_id: "m1" }]), /data-fy-mention="m1">@maya<\/button> and @nobody/);
     assert.equal(favoriteSongMarkup({ status: "unavailable", title: "x", provider: "spotify", track_id: "1" }), "");
     assert.match(favoriteSongMarkup({ status: "ok", title: "Song", provider: "spotify", track_id: "abc" }), /open\.spotify\.com\/track\/abc/);
-    assert.match(favoriteSongMarkup({ status: "ok", title: "Song", provider: "apple", link_url: "https://music.apple.com/x" }), /Apple Music/);
+    assert.match(favoriteSongMarkup({ status: "ok", title: "Song", provider: "apple", url: "https://music.apple.com/us/song/1" }), /href="https:\/\/music\.apple\.com\/us\/song\/1"[^>]*>[\s\S]*Apple Music/);
+    assert.doesNotMatch(favoriteSongMarkup({ status: "ok", title: "Song", provider: "apple", link_url: "https://music.apple.com/x" }), /music\.apple\.com\/x/);
 });
 
 test("a post read on its own: private, gone, or failed (ForYouPostMissing)", () => {

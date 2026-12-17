@@ -43,7 +43,7 @@ test("the For You feed switch: on, then off hides For You in the Feed tab, then 
 test("the ⓘ says what the switch does", async ({ page }) => {
     await signIn(page);
     await openSettings(page);
-    await settings(page).getByRole("button", { name: "More information" }).click();
+    await settings(page).getByRole("button", { name: "About For You feed" }).click();
     await expect(page.getByText("When this is off, the Feed tab shows only your Feed, and Valid opens there.", { exact: false })).toBeVisible();
 });
 
@@ -55,6 +55,25 @@ test("held off by a parent: off, can't be changed, and says who", async ({ page 
     await expect(toggle).toContainText("Off: no For You on this account");
     await expect(settings(page).getByText("Turned off by your parent.")).toBeVisible();
     await expect(settings(page).getByRole("button", { name: /Refresh your For You/ })).toHaveCount(0);
+});
+
+test("a parent's lock that lands on save (for_you_feed_locked_by_parent) shows the locked state, not an error", async ({ page }) => {
+    await signIn(page, "foryou=1&foryoufeed=lockonsave");
+    await openSettings(page);
+    const toggle = settings(page).getByRole("switch", { name: /For You feed/ });
+    await toggle.click();
+    await expect(toggle).toBeDisabled();
+    await expect(toggle).toContainText("Off: no For You on this account");
+    await expect(settings(page).getByText("Turned off by your parent.")).toBeVisible();
+    await expect(settings(page).locator(".fy-settings-error")).toHaveCount(0);
+});
+
+test("a failed save shows the server's words as text", async ({ page }) => {
+    await signIn(page, "foryou=1&foryoufeed=failmarkup");
+    await openSettings(page);
+    await settings(page).getByRole("switch", { name: /For You feed/ }).click();
+    await expect(settings(page).locator(".fy-settings-error")).toHaveText("<img src=x data-injected>");
+    await expect(settings(page).locator("[data-injected]")).toHaveCount(0);
 });
 
 test("Refresh your For You asks first, then says it's fresh; a limit says so", async ({ page }) => {

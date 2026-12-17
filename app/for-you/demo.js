@@ -254,6 +254,9 @@ export function createDemoBackend({ getUserId }) {
             return null;
         }
         if (p.endsWith("/for-you-feed")) {
+            // A stale tab: a parent locked it since the page loaded (posts_feed.py FOR_YOU_FEED_LOCKED).
+            if (method === "PUT" && params.get("foryoufeed") === "lockonsave") throw error(403, { code: "for_you_feed_locked_by_parent", message: "Turned off by your parent." });
+            if (method === "PUT" && params.get("foryoufeed") === "failmarkup") throw error(500, { code: "server_error" }, "<img src=x data-injected>");
             if (method === "PUT") feedSettings.enabled = body?.enabled !== false;
             return structuredClone(feedSettings);
         }

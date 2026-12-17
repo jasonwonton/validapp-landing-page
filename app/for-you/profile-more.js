@@ -36,7 +36,7 @@ export function bioMarkup(bio, mentions = []) {
 export function favoriteSongMarkup(song) {
     if (!song || (song.status && song.status !== "ok") || !song.title) return "";
     const provider = song.provider === "apple" ? "Apple Music" : "Spotify";
-    const link = song.provider === "apple" ? song.link_url : (song.track_id ? `https://open.spotify.com/track/${encodeURIComponent(song.track_id)}` : song.link_url);
+    const link = song.provider === "apple" ? song.url : (song.track_id ? `https://open.spotify.com/track/${encodeURIComponent(song.track_id)}` : song.url);
     if (!link || !/^https:\/\//.test(link)) return "";
     return `<a class="fy-song" href="${esc(link)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(`${song.title}${song.artist ? `, ${song.artist}` : ""}, ${provider}`)}">
         ${song.artwork_url ? `<img class="fy-song-art" src="${esc(song.artwork_url)}" alt="" width="48" height="48" decoding="async">` : `<span class="fy-song-art"></span>`}
