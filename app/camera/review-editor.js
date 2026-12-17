@@ -448,8 +448,10 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
         if (!editing || !editor) return hideMentionStrip();
         const query = activeMentionQuery(editing.text, editor.selectionEnd, editing.mentions || []);
         if (!query) return hideMentionStrip();
+        // Loads when the strip appears (CaptionMentionDirectory.loadIfNeeded on appear), so a
+        // failed load is tried again at the next "@", not at every keystroke.
+        if (mentionStrip.hidden) loadMentionPeople();
         mentionQuery = query;
-        loadMentionPeople();
         const mentioned = mentionedElsewhere();
         for (const mention of editing.mentions || []) mentioned.add(String(mention.user_id));
         let markup;
