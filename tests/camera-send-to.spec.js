@@ -349,3 +349,68 @@ test.describe("Camera tab and Send to", () => {
         await expect.poll(() => page.evaluate(() => sends.stories.length)).toBe(1);
     });
 });
+
+// A caption's @mentions become the Story's tags, mentions first, at most five
+// (StoryTags.merged, CaptureFlowModel.swift:344-346).
+test.describe("caption mentions tag the Story", () => {
+    test.beforeEach(async ({ page }) => {
+        const supported = await page.evaluate(() => typeof HTMLCanvasElement.prototype.captureStream === "function").catch(() => true);
+        test.skip(!supported, "Synthetic camera needs canvas.captureStream");
+    });
+
+    async function storyWithCaption(page, names) {
+        await page.getByRole("button", { name: "Add another Story" }).click();
+        const camera = page.getByRole("dialog", { name: "Send media" });
+        await camera.getByRole("button", { name: "Take photo", exact: true }).click();
+        await camera.getByRole("button", { name: "Add or edit caption" }).click();
+        const field = camera.getByRole("textbox", { name: "Caption" });
+        for (const name of names) {
+            await field.pressSequentially(`@${name.slice(0, 3).toLowerCase()}`);
+            await camera.locator(".review-mention-strip").getByRole("option", { name: `Mention ${name}` }).click();
+        }
+        await field.press("Enter");
+        await camera.locator(".chat-media-publish").click();
+        return { camera, sheet: page.getByRole("dialog", { name: "Send to" }) };
+    }
+
+    test("a mention alone tags its person", async ({ page }) => {
+        await syntheticCamera(page);
+        await signIn(page);
+        await recordSends(page);
+        const { sheet } = await storyWithCaption(page, ["Maya Chen"]);
+        await sheet.locator(".send-to-send").click();
+        await expect.poll(() => page.evaluate(() => sends.stories)).toEqual([{ tags: ["classmate-1"] }]);
+    });
+
+    test("mentions come before picked tags, each once", async ({ page }) => {
+        await syntheticCamera(page);
+        await signIn(page);
+        await recordSends(page);
+        const { sheet } = await storyWithCaption(page, ["Maya Chen"]);
+        await sheet.getByRole("button", { name: "Tag classmates" }).click();
+        const tags = page.getByRole("dialog", { name: "Tag classmates" });
+        await tags.getByRole("button", { name: /Ava Patel/ }).click();
+        await tags.locator(".send-to-send").click();
+        await sheet.locator(".send-to-send").click();
+        await expect.poll(() => page.evaluate(() => sends.stories)).toEqual([{ tags: ["classmate-1", "classmate-3"] }]);
+    });
+
+    test("the tags stop at five, mentions kept", async ({ page }) => {
+        await syntheticCamera(page);
+        await signIn(page);
+        await recordSends(page);
+        const { sheet } = await storyWithCaption(page, ["Maya Chen", "Noah Williams"]);
+        await sheet.getByRole("button", { name: "Tag classmates" }).click();
+        const tags = page.getByRole("dialog", { name: "Tag classmates" });
+        for (const button of await tags.locator("button[aria-pressed]").all()) {
+            if ((await tags.locator("button[aria-pressed=true]").count()) >= 5) break;
+            await button.click();
+        }
+        await tags.locator(".send-to-send").click();
+        await sheet.locator(".send-to-send").click();
+        await expect.poll(() => page.evaluate(() => sends.stories.length)).toBe(1);
+        const sent = await page.evaluate(() => sends.stories[0].tags);
+        expect(sent.length).toBe(5);
+        expect(sent.slice(0, 2)).toEqual(["classmate-1", "classmate-2"]);
+    });
+});

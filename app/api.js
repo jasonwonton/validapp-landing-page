@@ -209,6 +209,11 @@ export class ValidAPI {
             throw failure;
         }
 
+        // SnapAuraAwards: a chat response that paid snap aura tells the app once (snap-aura.js shows it).
+        if (Number(payload?.aura_awarded) > 0 && typeof dispatchEvent === "function") {
+            const owner = /^\/users\/([^/]+)\/chats\//.exec(String(path))?.[1];
+            if (owner) dispatchEvent(new CustomEvent("valid:snap-aura-awarded", { detail: { userId: decodeURIComponent(owner), amount: Number(payload.aura_awarded), total: Number.isFinite(Number(payload.total_aura_points)) && payload.total_aura_points !== null ? Number(payload.total_aura_points) : null } }));
+        }
         return includeResponseHeaders ? { data: payload, headers: response.headers } : payload;
     }
 
@@ -426,6 +431,16 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/reactions/${questionAnswerId}${query}`);
     }
 
+    /** The account's own Creator program submissions (CreatorSubmissionsStore.load). */
+    getCreatorSubmissions(userId) {
+        return this.request(`/users/${userId}/creator-submissions`);
+    }
+
+    /** { platform, handle, post_url, track }: the account comes from the session. */
+    submitCreatorPost(userId, submission) {
+        return this.request(`/users/${userId}/creator-submissions`, { method: "POST", body: JSON.stringify(submission) });
+    }
+
     getFeedItem(userId, questionAnswerId) {
         return this.request(`/users/${userId}/feed/item/${questionAnswerId}`);
     }
@@ -620,10 +635,25 @@ export class ValidAPI {
 
     // Report categories (safety/report-model.js): `{ reason, category }`;
     // a bare string is the old reason-only call.
+    // The details go in a JSON body, never the URL, once the server says it
+    // reads them there (/config `report_details_in_body`, six7 #2408); until
+    // then exactly the old query. No retry: a report is never filed twice.
     reportQuestion(userId, questionId, report = {}) {
-        const params = reportQuery(typeof report === "string" ? { reason: report } : report);
-        const query = params.toString();
-        return this.request(`/users/${userId}/questions/${questionId}/report-question${query ? `?${query}` : ""}`, { method: "POST" });
+        const details = typeof report === "string" ? { reason: report } : report;
+        return this.sendReport(`/users/${userId}/questions/${questionId}/report-question`, details, ["reason", "category"]);
+    }
+
+    sendReport(path, details, fields) {
+        if (this.config?.report_details_in_body !== true) {
+            const query = reportQuery(details).toString();
+            return this.request(`${path}${query ? `?${query}` : ""}`, { method: "POST" });
+        }
+        const body = Object.fromEntries(Object.entries({
+            reason: String(details?.reason || "").trim() || undefined,
+            category: details?.category || undefined,
+            photo_id: details?.photoId || undefined,
+        }).filter(([key, value]) => fields.includes(key) && value !== undefined));
+        return this.request(path, { method: "POST", body: JSON.stringify(body) });
     }
 
     dismissFeedQuestion(userId, questionId) {
@@ -638,9 +668,8 @@ export class ValidAPI {
 
     // `{ reason, category, photoId }`: the server reports and blocks.
     async reportUser(userId, reportedUserId, report = {}) {
-        const params = reportQuery(typeof report === "string" ? { reason: report } : report);
-        const query = params.toString();
-        const result = await this.request(`/users/${userId}/reports/users/${reportedUserId}${query ? `?${query}` : ""}`, { method: "POST" });
+        const details = typeof report === "string" ? { reason: report } : report;
+        const result = await this.sendReport(`/users/${userId}/reports/users/${reportedUserId}`, details, ["reason", "category", "photo_id"]);
         announceBlockChange(userId, reportedUserId, true);
         return result;
     }
