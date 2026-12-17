@@ -392,3 +392,19 @@ test("the queue survives a reload; a hide sends with keepalive and keeps it unti
     const second = createOutbox({ send: async () => {}, ...fakeTimers(), storage, storageKey: "k" });
     assert.deepEqual(second.pending().map((event) => event.impression_token), ["a"]);
 });
+
+test("an answer that lands after the account changed is never used (no posts, no media key)", async () => {
+    const { createForYouAPI } = await import("../../app/for-you/api.js");
+    let user = "account-a";
+    let answer;
+    const demo = { request: () => new Promise((resolve) => { answer = resolve; }) };
+    const api = createForYouAPI({ getAPI: () => ({}), getUserId: () => user, demo });
+    const page = api.page();
+    user = "account-b";
+    answer({ posts: [{ id: "p1", media: [{ url: "https://stories.validappcdn.com/x?v=1", request_headers: { "x-valid-media-key": "a-key" } }] }], next_cursor: null });
+    await assert.rejects(page, (error) => error.staleAccount === true);
+    // The same account still gets its answer.
+    const same = api.page();
+    answer({ posts: [], next_cursor: null });
+    assert.deepEqual(await same, { posts: [], next_cursor: null });
+});

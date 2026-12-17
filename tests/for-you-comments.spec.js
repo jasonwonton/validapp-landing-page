@@ -34,6 +34,7 @@ async function openComments(page, options = null, query) {
 
 async function send(page, text) {
     const field = sheetOf(page).locator("[data-c-draft]");
+    await expect(sheetOf(page).locator("[data-c-profile-row]")).not.toContainText("Loading your For You profile…");
     await field.fill(text);
     await sheetOf(page).getByRole("button", { name: "Send comment" }).click();
 }
@@ -94,6 +95,8 @@ test("Return sends; the count shows near the limit and Send goes away past it", 
     await openComments(page, { count: 1 });
     const sheet = sheetOf(page);
     const field = sheet.locator("[data-c-draft]");
+    // Until the profile is read, nothing sends (the iPhone's "Loading your For You profile…").
+    await expect(field).toHaveAttribute("placeholder", "Comment as @you.on.valid…");
     await field.fill("x".repeat(251));
     await expect(sheet.locator("[data-c-counter]")).toHaveText("49");
     await field.fill("x".repeat(301));
@@ -213,12 +216,12 @@ test("a long press on the words opens the menu; Copy text copies and says so", a
         // A finger held on the words (touch events, as a phone sends them).
         const cdp = await context.newCDPSession(page);
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
-        await page.waitForTimeout(650);
+        await page.waitForTimeout(900);
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     } else {
         await page.mouse.move(at.x, at.y);
         await page.mouse.down();
-        await page.waitForTimeout(650);
+        await page.waitForTimeout(900);
         await page.mouse.up();
     }
     const sheetMenu = page.locator("dialog.safety-action-sheet[open]");
@@ -453,4 +456,38 @@ test("a push opens the comments on its comment: the thread open, the reply marke
     // The post alone is the base code's; a post that can't be read opens nothing.
     expect(await openLink(page, `post_id=${id}`)).toBe(false);
     expect(await openLink(page, "post_id=c3000000-0000-4000-8000-000000009999&comment_id=x")).toBe(false);
+});
+
+test("signed out with the comments open: the sheet and its draft go, and the next account starts clean", async ({ page }) => {
+    await openComments(page, { count: 2 });
+    await sheetOf(page).locator("[data-c-draft]").fill("a draft from the first account");
+    await page.evaluate(async (demoModule) => {
+        const { DemoAPI } = await import(demoModule);
+        const login = DemoAPI.prototype.demoLogin;
+        DemoAPI.prototype.demoLogin = async function (...args) {
+            const answer = await login.apply(this, args);
+            return { ...answer, user: { ...answer.user, id: "demo-user-b" } };
+        };
+        window.dispatchEvent(new Event("valid:session-expired"));
+    }, modulePath("demo-api.js"));
+    await expect(sheetOf(page)).toHaveCount(0);
+    const dialog = page.locator("#signInDialog[open]");
+    await page.waitForTimeout(300);
+    await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
+    await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+    const id = await currentId(page);
+    await page.locator(`[data-fy-page="${id}"] [data-fy-action=comments]`).click();
+    await expect(sheetOf(page)).toBeVisible();
+    await expect(sheetOf(page).locator("[data-c-draft]")).toHaveValue("");
+    await expect.poll(async () => (await commentRequests(page)).filter((request) => request.path.includes("/comments")).at(-1)?.path).toMatch(/^\/users\/demo-user-b\//);
+});
+
+test("a person blocked anywhere in the app: their comments leave at once (this account's blocks only)", async ({ page }) => {
+    await openComments(page, { count: 6 });
+    const person = "b2000000-0000-4000-8000-000000000009";
+    await expect(rowByText(page, "obsessed")).toBeVisible();
+    await page.evaluate((personId) => window.dispatchEvent(new CustomEvent("valid:block-change", { detail: { viewerId: "someone-else", personId, blocked: true } })), person);
+    await expect(rowByText(page, "obsessed")).toBeVisible();
+    await page.evaluate((personId) => window.dispatchEvent(new CustomEvent("valid:block-change", { detail: { viewerId: "demo-user", personId, blocked: true } })), person);
+    await expect(rowByText(page, "obsessed")).toHaveCount(0);
 });

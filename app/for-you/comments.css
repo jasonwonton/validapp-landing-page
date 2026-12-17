@@ -17,7 +17,11 @@
 .fy-comments-sheet[open] { animation: fy-c-slide .28s cubic-bezier(.2, .8, .2, 1); }
 @keyframes fy-c-slide { from { translate: 0 100%; } }
 :root[data-theme="dark"] .fy-comments-sheet { --fy-c-school-pages: #1c4a45; }
-.fy-comments-sheet::backdrop { background: rgba(0, 0, 0, .28); }
+/* The post shows whole above the comments (controller.js stagePost): no dimming over it. */
+.fy-comments-sheet::backdrop { background: transparent; }
+.fy-page .fy-media { transform-origin: 50% 0; transition: transform .28s cubic-bezier(.2, .8, .2, 1); }
+.fy-page.fy-commenting :is(.fy-info, .fy-rail, .fy-progress, .fy-sound-hint, .fy-paused, .fy-pill) { opacity: 0; pointer-events: none; transition: opacity .2s; }
+body:has(.fy-comments-sheet[open]) .fy-layer .fy-header { opacity: 0; transition: opacity .2s; }
 .fy-comments-sheet [hidden] { display: none; }
 :where(.fy-comments-sheet) button { font: inherit; color: inherit; }
 
@@ -41,11 +45,17 @@
 .fy-c-row.is-busy { opacity: .5; }
 .fy-c-avatar { display: block; padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; }
 span.fy-c-avatar { cursor: default; }
+/* 44 px targets around the 36 px photo and the one-line handle, without moving them. */
+button.fy-c-avatar, button.fy-c-handle { position: relative; }
+button.fy-c-avatar::before { content: ""; position: absolute; inset: -4px; }
+.fy-c-row.is-reply button.fy-c-avatar::before { inset: -8px; }
+button.fy-c-handle::before { content: ""; position: absolute; inset: -14px -4px -13px; }
 .fy-c-row .fy-avatar-comment { width: 36px; height: 36px; background: var(--mint); color: var(--dark-teal); }
 .fy-c-row.is-reply .fy-avatar-comment { width: 28px; height: 28px; }
 .fy-c-main { display: grid; gap: 3px; min-width: 0; }
 .fy-c-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.3; min-width: 0; }
-.fy-c-handle { min-width: 0; max-width: 100%; overflow: hidden; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.fy-c-handle { display: inline-flex; min-width: 0; max-width: 100%; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
+.fy-c-handle-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 span.fy-c-handle { cursor: default; }
 .fy-c-creator-mark, .fy-c-school-mark { display: inline-grid; flex: none; }
 .fy-c-creator-mark .fy-icon { width: 13px; height: 13px; }
@@ -183,5 +193,5 @@ span.fy-c-handle { cursor: default; }
 .fy-c-support-small { font-size: 13px; }
 
 @media (prefers-reduced-motion: reduce) {
-    .fy-comments-sheet, .fy-comments-sheet[open], .fy-c-toast, .fy-c-nudge, .fy-c-send, .fy-c-like.is-liked .fy-icon { animation: none; transition: none; }
+    .fy-comments-sheet, .fy-comments-sheet[open], .fy-page .fy-media, .fy-c-toast, .fy-c-nudge, .fy-c-send, .fy-c-like.is-liked .fy-icon { animation: none; transition: none; }
 }

@@ -93,6 +93,12 @@ function syncForYou() {
     });
     void forYouPromise.then((forYou) => forYou.sync()).catch(() => null);
 }
+// For You's queued watch events are the account's own: none stay on the device after a sign-out.
+function forgetForYouOutboxes() {
+    try {
+        for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.")) localStorage.removeItem(key);
+    } catch (_) { /* storage blocked: nothing was kept */ }
+}
 let presenceLifecycle = null;
 let callListenerStarted = false;
 let weeklyGame = null;
@@ -1250,6 +1256,7 @@ function showSignedOut(message = "") {
     void asksPromise?.then((module) => module.reset()).catch(() => null);
     state.anonymousInbox = null; state.anonymousInboxGeneration += 1;
     void forYouPromise?.then((forYou) => forYou.reset()).catch(() => null);
+    forgetForYouOutboxes();
     state.feedLoadedAt = 0;
     state.playTransition = null;
     state.personalFeedItems = [];
@@ -8825,10 +8832,16 @@ function renderBioCount() {
     const bio = $("#profileBio");
     if (bio.value.length > 160) bio.value = bio.value.slice(0, 160);
     $("#profileBioCount").textContent = `${bio.value.length}/160`;
+    // BioEditSheet.hasChanged: Save Bio waits for a change.
+    $("#saveBioButton").disabled = bio.value.trim() === (state.profile?.bio || "");
 }
 
 function openBioDialog() {
-    $("#profileBio").value = state.profile?.bio || "";
+    // BioEditSheet: a hidden bio is still yours to see and fix (bio_review).
+    const review = state.profile?.bio_review;
+    $("#profileBio").value = state.profile?.bio || review?.hidden_bio || "";
+    $("#bioReviewNotice").textContent = review?.message || "";
+    $("#bioReviewNotice").hidden = !review?.message;
     renderBioCount();
     $("#bioEditStatus").textContent = "";
     $("#bioDialog").showModal();
@@ -8844,9 +8857,8 @@ async function saveBio(event) {
         renderProfileHeader();
         renderProfilePanel();
         $("#bioDialog").close();
-        showToast("Bio updated");
     } catch (error) {
-        $("#bioEditStatus").textContent = userMessage(error, "Could not update your bio.");
+        $("#bioEditStatus").textContent = userMessage(error, "Failed to update bio. Please try again.");
     } finally { setButtonLoading(button, false); }
 }
 
@@ -9891,6 +9903,7 @@ async function logoutAndReset() {
     await import("./chat/outbox.js")
         .then(({ clearChatOutboxes }) => clearChatOutboxes(userId))
         .catch(() => null);
+    forgetForYouOutboxes();
     clearQuestionSubmissionState();
     api.clearSession();
     location.href = "./?signin=1";

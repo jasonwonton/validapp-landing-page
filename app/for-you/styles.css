@@ -73,13 +73,17 @@ body.fy-showing .pull-refresh-indicator { display: none; }
 .fy-tap { position: absolute; inset: 0; width: 100%; border: 0; padding: 0; background: transparent; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .fy-media-photos + .fy-scrim + .fy-tap { pointer-events: none; }
 
+/* ForYouCarouselSoundFailedLabel: shown only when the browser refused sound. */
 .fy-sound-hint {
-    position: absolute; top: calc(env(safe-area-inset-top) + 12px); left: var(--fy-left); display: none;
-    width: 32px; height: 32px; place-items: center; border-radius: 50%; background: rgba(0,0,0,.5); pointer-events: none;
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: none;
+    gap: 8px; align-items: center; width: max-content; max-width: min(320px, calc(100% - 32px)); padding: 9px 14px;
+    z-index: 3; border-radius: 999px; background: rgba(0,0,0,.45); box-shadow: 0 0 12px rgba(0,0,0,.35);
+    font-size: 15px; line-height: 1.25; pointer-events: none;
 }
-.fy-list-screen .fy-sound-hint { top: calc(env(safe-area-inset-top) + 60px); }
-.fy-sound-hint .fy-icon { width: 20px; height: 20px; }
-body:not(.fy-sound-on) .fy-media-video ~ .fy-sound-hint { display: grid; }
+.fy-sound-hint .fy-icon { flex: none; width: 18px; height: 18px; }
+.fy-sound-hint > span { flex: 1 1 auto; min-width: 0; }
+body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
+.fy-page:has(.fy-pill:not([hidden])) .fy-sound-hint { display: none; }
 .fy-paused, .fy-pill { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; }
 .fy-paused { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: rgba(0,0,0,.45); }
 .fy-page.is-playing .fy-paused, .fy-paused:has(+ .fy-pill:not([hidden])) { opacity: 0; }
@@ -135,7 +139,7 @@ body:not(.fy-sound-on) .fy-media-video ~ .fy-sound-hint { display: grid; }
 .fy-rail-button:disabled { opacity: .6; cursor: default; }
 .fy-like.is-liked { color: var(--heart-pink); }
 .fy-rail-count { color: #fff; font-size: 13px; line-height: 16px; font-variant-numeric: tabular-nums; }
-.fy-more .fy-icon { width: 26px; height: 26px; }
+.fy-share .fy-icon { width: 32px; height: 32px; }
 .fy-page:has(.fy-progress) { --fy-bottom: 24px; }
 
 .fy-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(255,255,255,.2); pointer-events: none; }
@@ -193,6 +197,15 @@ body:not(.fy-sound-on) .fy-media-video ~ .fy-sound-hint { display: grid; }
 .fy-sheet-row .fy-icon { flex: none; width: 22px; height: 22px; }
 .fy-sheet-row.is-destructive { color: var(--danger-text); }
 .fy-sheet-row:active { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.fy-share-header { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding-top: 6px; }
+.fy-share-header h2 { margin: 0; font-size: 20px; line-height: 1.15; font-weight: 400; }
+.fy-share-close { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -6px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
+.fy-share-close .fy-icon { box-sizing: content-box; width: 16px; height: 16px; padding: 9px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.fy-share-row { display: flex; gap: 16px; padding: 8px 0 4px; overflow-x: auto; }
+.fy-share-action { display: grid; justify-items: center; gap: 7px; width: 72px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 13px; line-height: 1.2; text-align: center; cursor: pointer; }
+.fy-share-circle { display: grid; place-items: center; width: 56px; height: 56px; border: 1px solid color-mix(in srgb, var(--ink) 6%, transparent); border-radius: 50%; background: var(--white); }
+.fy-share-circle .fy-icon { width: 24px; height: 24px; }
+.fy-share-action.is-destructive .fy-share-circle { color: var(--danger-text); }
 .fy-sheet-cancel { margin-top: 4px; font-size: 17px; transition: opacity .12s; }
 .fy-sheet-header { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; min-height: 44px; text-align: center; }
 .fy-sheet-header h2, .fy-report-heading h2 { margin: 0; font-size: 20px; line-height: 1.15; font-weight: 400; }
@@ -319,15 +332,11 @@ body:not(.fy-sound-on) .fy-media-video ~ .fy-sound-hint { display: grid; }
 /* The caption block never reaches up under the For You | Feed switch. */
 .fy-info { max-height: calc(100% - var(--fy-bottom) - env(safe-area-inset-top) - 64px); overflow: hidden; align-content: end; }
 /* Narrow layouts (a 320 px phone with text at 150%, laid out about 213 px wide):
-   the sound hint drops below the For You | Feed switch instead of under it,
-   and the profile's four stats wrap to two rows instead of overlapping. */
+   the profile's four stats wrap to two rows instead of overlapping. */
 @media (max-width: 300px) {
-    .fy-sound-hint { top: calc(env(safe-area-inset-top) + 60px); }
-    .fy-info { max-height: calc(100% - var(--fy-bottom) - env(safe-area-inset-top) - 100px); }
     .fy-profile-stats { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 10px; }
 }
-/* Short layouts: the caption block and the rail stay below the switch (and
-   the sound hint). The block drops "Liked by" and shows two caption lines
+/* Short layouts: the caption block and the rail stay below the switch. The block drops "Liked by" and shows two caption lines
    before "more"; the rail tightens its gaps. */
 @media (max-height: 520px) {
     .fy-liked-by { display: none; }

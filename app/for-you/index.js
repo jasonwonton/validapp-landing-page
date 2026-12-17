@@ -4,6 +4,7 @@
 // from it. app.js loads this on demand, only while the server's switch is on
 // (contract.js); with it off nothing here runs and the Feed tab is as before.
 
+import { BLOCK_CHANGE_EVENT } from "../api.js";
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { showToast } from "../toast.js";
 import { setRuntimeStyles } from "../runtime-style.js";
@@ -62,17 +63,21 @@ export async function createForYou(context) {
     let list = new FeedList();
     let loading = null;
     let loadFailed = false;
+    let failures = 0;
+    let retryAt = 0;
     let selection;
     let outbox = null;
     let visits = new Visits();
     let profiles = null;
 
-    // One sound state for every player: muted until the viewer taps.
+    // One sound state for every player. As on the iPhone, posts play with
+    // sound; only when the browser refuses it (no tap on the page yet) do they
+    // play muted, with the iPhone's "Sound couldn't play. Tap to retry".
     const sound = {
-        on: false,
+        on: true,
         set(on) {
             this.on = on;
-            document.body.classList.toggle("fy-sound-on", on);
+            document.body.classList.toggle("fy-sound-off", !on);
             for (const player of players()) player.pager.setMuted(!on);
         },
     };
@@ -107,8 +112,7 @@ export async function createForYou(context) {
         nearEnd: (index, total) => { if (index >= total - NEAR_END) void loadMore(); },
         retryEnd: (action) => {
             if (action === "reload") return void loadFirst("feed");
-            loadFailed = false;
-            void loadMore();
+            void loadMore({ retry: true });
         },
     };
     const feed = createPostPlayer({
@@ -160,10 +164,7 @@ export async function createForYou(context) {
         layer.hidden = false;
         fitToNav();
         document.body.classList.add("fy-showing");
-        outbox ||= createOutbox({
-            send: (body) => api.postEvents(body),
-            storageKey: `valid:forYou.outbox.${String(getUserId()).toLowerCase()}`,
-        });
+        outbox ||= outboxFor(getUserId());
         if (document.hidden) return;
         const fresh = visits.playing(now(), "feed");
         if (!list.loadedOnce || (fresh && !list.posts.length && !loading)) void loadFirst("feed");
@@ -184,7 +185,7 @@ export async function createForYou(context) {
             for (const player of players()) if (player.isShown()) { player.hide({ leftApp: true }); player.wasShown = true; }
             visits.stopped(now());
             profiles?.pause();
-            outbox?.flushOnHide((body) => api.postEvents(body, { keepalive: true }));
+            flushOutbox();
             return;
         }
         const resumed = players().filter((player) => player.wasShown);
@@ -200,7 +201,7 @@ export async function createForYou(context) {
 
     function onPageHide() {
         for (const player of players()) if (player.isShown()) player.hide({ leftApp: true });
-        outbox?.flushOnHide((body) => api.postEvents(body, { keepalive: true }));
+        flushOutbox();
     }
 
     // Another screen of the app over For You (a detail screen, the recap):
@@ -212,6 +213,12 @@ export async function createForYou(context) {
         else if (!covered && !feed.isShown() && list.loadedOnce) feed.show();
     }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
 
+    // A person blocked anywhere in the app (a chat, a profile, the Feed, a
+    // report): their posts leave For You at once (api.js announces each block).
+    addEventListener(BLOCK_CHANGE_EVENT, (event) => {
+        const { viewerId, personId, blocked } = event.detail || {};
+        if (blocked && personId && viewerId && viewerId === String(getUserId())) blockOwner(personId, { alt: false });
+    });
     document.addEventListener("visibilitychange", onVisibility);
     addEventListener("pagehide", onPageHide);
     document.addEventListener("click", (event) => {
@@ -219,11 +226,33 @@ export async function createForYou(context) {
         if (button) setMode(button.dataset.fyMode);
     });
 
+    // ---- the signed-in account -----------------------------------------------------
+    // Everything a load or a queue does is for the account it started with: a
+    // result that lands after a sign-out (or a sign-in as someone else) is
+    // dropped, and an outbox only ever sends to its own account's route.
+    const sameAccount = (owner) => Boolean(owner) && getUserId() === owner;
+    function outboxFor(owner) {
+        const refuse = () => Promise.reject(Object.assign(new Error("signed out"), { status: 0 }));
+        const box = createOutbox({
+            send: (body) => (sameAccount(owner) ? api.postEvents(body) : refuse()),
+            storageKey: `valid:forYou.outbox.${String(owner).toLowerCase()}`,
+        });
+        box.owner = owner;
+        return box;
+    }
+    const flushOutbox = () => {
+        const box = outbox;
+        box?.flushOnHide((body) => (sameAccount(box.owner) ? api.postEvents(body, { keepalive: true }) : Promise.resolve({ ok: false })));
+    };
+
     // ---- loading -----------------------------------------------------------------
     connectProfileGate({ ensureSelection: () => ensureSelection() });
     async function ensureSelection() {
         if (selection !== undefined) return selection;
-        try { selection = await api.profileSelection(); } catch (_) { selection = null; }
+        const owner = getUserId();
+        let read = null;
+        try { read = await api.profileSelection(); } catch (_) { read = null; }
+        if (sameAccount(owner)) selection = read;
         return selection;
     }
 
@@ -261,19 +290,25 @@ export async function createForYou(context) {
         stateHost.innerHTML = stateMarkup("loading");
         pagerRoot.setAttribute("aria-busy", "true");
         const generation = (loading = Symbol("first"));
+        const owner = getUserId();
+        const current = () => loading === generation && sameAccount(owner);
+        failures = 0;
+        retryAt = 0;
         try {
             await outbox?.settle(300);
             const [page] = await Promise.all([api.page({ entry }), ensureSelection()]);
-            if (loading !== generation) return;
+            if (!current()) return;
             if (page?.for_you_off) return turnOff();
-            list.append(page, { playable: await playable(page) });
+            const keep = await playable(page);
+            if (!current()) return;
+            list.append(page, { playable: keep });
             loading = null;
             render();
             if (shown && !document.hidden) feed.show();
             if (!list.posts.length && list.hasMore) void loadMore();
             else if (list.posts.length && !list.posts.some((post) => !needsMediaKey(post)) && !mediaKeys.controlled()) turnOff();
         } catch (error) {
-            if (loading !== generation) return;
+            if (!current()) return;
             if (isOffAnswer(error)) return turnOff();
             loadFailed = true;
             stateHost.innerHTML = stateMarkup("failed");
@@ -283,22 +318,37 @@ export async function createForYou(context) {
         }
     }
 
-    async function loadMore() {
+    /**
+     * The next page. After a failure nothing is asked again until the viewer
+     * taps Try again (`retry`) or the back-off ends: the server's Retry-After,
+     * else 2 s doubling to 2 minutes. Reaching the end again does not retry.
+     */
+    async function loadMore({ retry = false } = {}) {
         if (loading || !list.hasMore) return;
+        if (loadFailed && !retry && Date.now() < retryAt) return;
         const generation = (loading = Symbol("more"));
+        const owner = getUserId();
+        const current = () => loading === generation && sameAccount(owner);
+        loadFailed = false;
         feed.renderEnd({ hasMore: true, loading: true });
         try {
             await outbox?.settle(300);
             const page = await api.page({ cursor: list.cursor });
-            if (loading !== generation) return;
+            if (!current()) return;
             if (page?.for_you_off) return turnOff();
-            list.append(page, { playable: await playable(page) });
-            loadFailed = false;
+            const keep = await playable(page);
+            if (!current()) return;
+            list.append(page, { playable: keep });
+            failures = 0;
+            retryAt = 0;
         } catch (error) {
-            if (loading !== generation) return;
+            if (!current()) return;
             if (isOffAnswer(error)) return turnOff();
             if (error?.status === 400) list.cursor = null;
             loadFailed = true;
+            failures += 1;
+            const waitMs = Number(error?.retryAfterSeconds) > 0 ? Math.min(3600, Number(error.retryAfterSeconds)) * 1000 : Math.min(120_000, 2000 * 2 ** (failures - 1));
+            retryAt = Date.now() + waitMs;
         } finally {
             if (loading === generation) loading = null;
         }
@@ -429,15 +479,22 @@ export async function createForYou(context) {
         reset() {
             if (shown) hide();
             profiles?.closeAll();
-            outbox?.flushOnHide((body) => api.postEvents(body, { keepalive: true }));
+            // A load still out for the account that left is dropped when it lands.
+            loading = null;
+            loadFailed = false;
+            failures = 0;
+            retryAt = 0;
+            // Its queued events go with it: never sent under another account.
+            outbox?.clear();
             outbox = null;
             list = new FeedList();
             feed.reset();
             selection = undefined;
             off = false;
-            sound.set(false);
+            sound.set(true);
             Object.assign(visits, new Visits());
             mediaKeys.reset();
+            navigator.serviceWorker?.controller?.postMessage({ type: "VALID_CLEAR_MEDIA_KEYS" });
             stateHost.innerHTML = "";
             switchElement.remove();
             document.body.classList.remove("fy-enabled", "fy-showing");

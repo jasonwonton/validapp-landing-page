@@ -11,6 +11,7 @@
 // (ForYouCommentsLayout: 62% of the window, at least 240 px; typing leaves
 // the post a band of a fifth of the window, 150 to 180 px).
 
+import { BLOCK_CHANGE_EVENT } from "../api.js";
 import { alertSheet } from "../ui-dialogs.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
 import { SAFETY_FLOWS_UNAVAILABLE } from "../safety/person-safety.js";
@@ -97,12 +98,15 @@ async function safetyFlows(notify) {
  * @param {(delta: number) => void} [options.onCountChange] the rail's count
  * @param {(identityId: string) => void} [options.onBlocked] For You drops the profile's posts
  * @param {(owner: object, commentId: string) => Promise<void>} [options.openProfile]
+ * @param {(covered: number|null) => void} [options.stage] the post shrinks into the room above the comments
+ * @param {AbortSignal} [options.signal] aborted on sign-out (`reset()`): the sheet, its draft and its lists go
  * @param {{ commentId?: string, rootCommentId?: string }} [options.focus] a notification's comment (a push: its thread open, scrolled to it)
  */
 export async function openForYouComments({
     post, api, selection, config = () => null, mediaKeys = null, onCountChange = () => {}, onBlocked = () => {},
-    openProfile = null, focus = null,
+    openProfile = null, focus = null, signal = null, stage = () => {},
 }) {
+    if (signal?.aborted) return;
     await ensureStylesheet();
     const userId = String(api.userId());
     const data = createCommentsAPI({ request: api.request, getUserId: api.userId });
@@ -219,7 +223,7 @@ export async function openForYouComments({
             ${authorButton(avatar, "fy-c-avatar")}
             <div class="fy-c-main">
                 <p class="fy-c-meta">
-                    ${authorButton(esc(handle), "fy-c-handle")}
+                    ${authorButton(`<span class="fy-c-handle-text">${esc(handle)}</span>`, "fy-c-handle")}
                     ${author.creator_badge ? CREATOR_MARK : ""}${author.school_email_verified ? SCHOOL_MARK : ""}
                     ${comment.reply_to_username ? `<span class="fy-c-whom"><i aria-hidden="true">▶</i>@${esc(comment.reply_to_username)}</span>` : ""}
                     ${comment.by_post_owner ? `<span class="fy-c-creator">Creator</span>` : ""}
@@ -649,9 +653,14 @@ export async function openForYouComments({
     }, { root: scroller, rootMargin: "0px 0px 400px 0px" });
 
     // ---- events -----------------------------------------------------------------------
-    let suppressClick = false;
+    // The finger lifting after a hold is a click: it must not land on the menu
+    // that just opened (or its dimmed edge, which closes it).
+    function swallowNextClick() {
+        const swallow = (event) => { event.preventDefault(); event.stopPropagation(); };
+        document.addEventListener("click", swallow, { capture: true, once: true });
+        setTimeout(() => document.removeEventListener("click", swallow, { capture: true }), 800);
+    }
     dialog.addEventListener("click", (event) => {
-        if (suppressClick) { suppressClick = false; event.preventDefault(); return; }
         const target = event.target;
         // The dimmed post above the panel closes it.
         if (target === dialog) {
@@ -715,7 +724,7 @@ export async function openForYouComments({
         press = { text, start, timer: setTimeout(() => {
             press = null;
             text.classList.remove("is-held");
-            suppressClick = true;
+            swallowNextClick();
             navigator.vibrate?.(10);
             void openMenu(text.dataset.cText);
         }, LONG_PRESS_MS) };
@@ -730,7 +739,11 @@ export async function openForYouComments({
         if (press && Math.hypot(event.clientX - press.start.x, event.clientY - press.start.y) > 10) endPress();
     });
     scroller.addEventListener("pointerup", endPress);
-    scroller.addEventListener("pointercancel", endPress);
+    // A phone's own long-press cancels the pointer while the finger stays down:
+    // the hold goes on until the finger lifts (touchend) or the list scrolls.
+    scroller.addEventListener("pointercancel", (event) => { if (event.pointerType !== "touch") endPress(); });
+    scroller.addEventListener("touchend", endPress, { passive: true });
+    scroller.addEventListener("touchcancel", endPress, { passive: true });
     scroller.addEventListener("scroll", endPress, { passive: true });
     scroller.addEventListener("contextmenu", (event) => {
         const text = event.target.closest("[data-c-press]");
@@ -774,7 +787,10 @@ export async function openForYouComments({
     });
     drag.addEventListener("pointermove", (event) => {
         if (!dragStart) return;
-        setRuntimeStyles(dialog, { "--fy-c-drag": `${Math.max(0, event.clientY - dragStart.y)}px` });
+        const pulled = Math.max(0, event.clientY - dragStart.y);
+        setRuntimeStyles(dialog, { "--fy-c-drag": `${pulled}px` });
+        // The post grows with the pull.
+        stage(Math.max(0, panelCovers - pulled));
     });
     const dragEnd = (event, cancelled = false) => {
         if (!dragStart) return;
@@ -782,6 +798,7 @@ export async function openForYouComments({
         const speed = distance / Math.max(1, performance.now() - dragStart.t);
         dragStart = null;
         clearRuntimeStyles(dialog, "--fy-c-drag");
+        stage(panelCovers);
         if (!cancelled && (distance > 90 || (distance > 30 && speed > 0.6))) close();
     };
     drag.addEventListener("pointerup", (event) => dragEnd(event));
@@ -804,7 +821,10 @@ export async function openForYouComments({
             "--fy-c-bottom": `${Math.max(0, window.innerHeight - visible - (viewport?.offsetTop || 0))}px`,
         });
         dialog.classList.toggle("is-typing", typing);
+        panelCovers = Math.round(height + Math.max(0, window.innerHeight - visible - (viewport?.offsetTop || 0)));
+        if (!closing) stage(panelCovers);
     }
+    let panelCovers = 0;
     window.visualViewport?.addEventListener("resize", layout);
     window.visualViewport?.addEventListener("scroll", layout);
     window.addEventListener("resize", layout);
@@ -821,8 +841,32 @@ export async function openForYouComments({
         // Escape: first the nudge (Edit keeps the words), then the sheet.
         if (model.nudge) { event.preventDefault(); model.editAfterNudge(); draftField.focus(); }
     });
+    // A person blocked anywhere in the app: their comments leave at once.
+    const onBlockChange = (event) => {
+        const { viewerId, personId, blocked } = event.detail || {};
+        if (blocked && personId && String(viewerId) === userId) model.removeByAuthor(String(personId));
+    };
+    addEventListener(BLOCK_CHANGE_EVENT, onBlockChange);
+    // Sign-out (or another account): everything here goes, the draft included.
+    const onAbort = () => {
+        suspended = false;
+        model.draft = "";
+        draftField.value = "";
+        if (dialog.open) dialog.close();
+        else dialog.dispatchEvent(new Event("close"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    // However it was opened (the rail, a push): signed out, or now another account, it goes.
+    const accountWatch = new MutationObserver(() => {
+        if (!document.body.classList.contains("authenticated") || String(api.userId() || "") !== userId) onAbort();
+    });
+    accountWatch.observe(document.body, { attributes: true, attributeFilter: ["class"] });
     dialog.addEventListener("close", () => {
         if (suspended) return;
+        if (closing) return;
+        removeEventListener(BLOCK_CHANGE_EVENT, onBlockChange);
+        signal?.removeEventListener("abort", onAbort);
+        accountWatch.disconnect();
         closing = true;
         cancelAnimationFrame(frame);
         clearTimeout(toastTimer);
@@ -831,6 +875,7 @@ export async function openForYouComments({
         window.visualViewport?.removeEventListener("scroll", layout);
         window.removeEventListener("resize", layout);
         dialog.remove();
+        stage(null);
         resolveClosed();
     });
 
