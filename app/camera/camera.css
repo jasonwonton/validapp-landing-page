@@ -185,3 +185,8 @@
 :root[data-theme="dark"] .send-to-mark.selected { color: var(--peach); }
 :root[data-theme="dark"] .send-to-row.selected { border-color: var(--peach); background: color-mix(in srgb, var(--peach) 30%, rgb(var(--surface-rgb))); }
 @media (prefers-reduced-motion: reduce) { .send-to-sheet[open] { animation: none; } }
+
+/* The microphone sheet (CameraMicrophonePromptCard): the one fix on top, "Record without sound" under it. */
+.ui-sheet.camera-mic-sheet .ui-sheet-actions { display: flex; flex-direction: column-reverse; gap: 8px; }
+.ui-sheet.camera-mic-sheet .ui-sheet-actions button { width: 100%; white-space: normal; }
+.ui-sheet.camera-mic-sheet .ui-sheet-cancel { border: 0; background: transparent; color: var(--muted); }

@@ -61,6 +61,6 @@ export async function microphonePrompt(kind) {
     }
     const title = kind === "busy" ? copy.busyTitle : kind === "lost" ? copy.lostTitle : copy.offTitle;
     const message = kind === "busy" ? copy.busyBody : kind === "lost" ? copy.lostBody : copy.offBody;
-    const choice = await choiceSheet({ title, message, confirmLabel: copy.retryMicrophone, secondaryLabel: copy.recordWithoutSound });
+    const choice = await choiceSheet({ title, message, confirmLabel: copy.retryMicrophone, secondaryLabel: copy.recordWithoutSound, className: "camera-mic-sheet" });
     return choice === "confirm" ? "primary" : choice === "secondary" ? "recordWithoutSound" : null;
 }
