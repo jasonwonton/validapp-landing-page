@@ -4,12 +4,11 @@
 // (a removal, a block, a follow) goes through `hooks`, which index.js owns.
 
 import { confirmSheet, alertSheet } from "../ui-dialogs.js";
-import { setRuntimeStyles } from "../runtime-style.js";
+import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
 import { isWebOff, linkExpiry, needsMediaKey } from "./contract.js";
 import { VideoMeasure, WatchSession } from "./measure.js";
-import { COPY, canFollow, followBadge, isVideoPost, ownerLine, watchOnlyLine } from "./model.js";
+import { COPY, canFollow, followBadge, formatShort, isVideoPost, ownerLine, spokenCount, watchOnlyLine } from "./model.js";
 import { createPager } from "./player.js";
-import { commentsSheet } from "./sheets.js";
 import { shareSheet } from "./share.js";
 import { endPageMarkup, followBadgeMarkup, railLikeMarkup } from "./view.js";
 import { requireForYouProfile } from "./profile-gate.js";
@@ -381,14 +380,58 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         try { return await open(); } finally { sheetsOpen--; }
     }
 
-    function openComments(post) {
+    // The comments (comments.js, its own lazy chunk), as on the iPhone. Sign-out
+    // closes them with every For You sheet (index.js reset).
+    function openComments(post, focus = null) {
         const session = current?.post.id === post.id ? current.session : null;
         session?.commentsOpened(now());
         if (current) current.commentsOpen = true;
-        return withSheet(() => commentsSheet({ post, api })).finally(() => {
+        const sheet = import("./comments.js").then(({ openForYouComments }) => openForYouComments({
+            post, api, selection, mediaKeys, focus, config: hooks.config || (() => null),
+            stage: (covered) => stagePost(post, covered),
+            // A comment's #tag opens its page where the base has one (hooks.openTag); else tags stay text.
+            openTag: hooks.openTag ? (tag) => hooks.openTag(tag) : null,
+            onCountChange: (delta) => paintCommentCount(post, delta),
+            onBlocked: (identityId) => hooks.blockOwner(identityId),
+            openProfile: async (owner, commentId) => {
+                if (!hooks.openCommenter) return;
+                const wasShown = shown;
+                if (wasShown) instance.hide();
+                try { await hooks.openCommenter(owner, commentId); } finally { if (wasShown && !document.hidden) instance.show(); }
+            },
+        }));
+        return withSheet(() => sheet).finally(() => {
             session?.commentsClosed(now());
             if (current) current.commentsOpen = false;
         });
+    }
+
+    // ForYouCommentsScreen: as the comments come up, the post shrinks into the
+    // space above them, whole and still playing, and its header, rail and
+    // caption fade; it grows back as they close. `covered`: the comments'
+    // height from the bottom of the window (null: closed).
+    function stagePost(post, covered) {
+        const page = pager.page(post.id);
+        const media = page?.querySelector(".fy-media");
+        if (!media) return;
+        if (covered == null) {
+            page.classList.remove("fy-commenting");
+            clearRuntimeStyles(media, "transform");
+            return;
+        }
+        const box = page.getBoundingClientRect();
+        const room = Math.max(0, window.innerHeight - covered - 8 - Math.max(0, box.top));
+        const scale = Math.min(1, Math.max(0.05, room / Math.max(1, box.height)));
+        page.classList.add("fy-commenting");
+        setRuntimeStyles(media, { transform: `translateY(${Math.round(Math.max(0, -box.top))}px) scale(${scale.toFixed(4)})` });
+    }
+
+    function paintCommentCount(post, delta) {
+        post.counts = { ...(post.counts || {}), comments: Math.max(0, (Number(post.counts?.comments) || 0) + delta) };
+        const button = pager.page(post.id)?.querySelector("[data-fy-action=comments]");
+        if (!button) return;
+        button.querySelector(".fy-rail-count").textContent = formatShort(post.counts.comments);
+        button.setAttribute("aria-description", spokenCount(post.counts.comments, "comment"));
     }
 
     async function openShare(post) {
@@ -448,7 +491,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         else if (["ArrowUp", "PageUp", "k"].includes(event.key)) { event.preventDefault(); pager.previous(); }
     });
 
-    return {
+    const instance = {
         pager,
         get posts() { return posts; },
         setPosts(next, { end = null } = {}) {
@@ -476,6 +519,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         intent,
         record,
         toggleLike,
+        /** A post's comments, opened on a link's comment and its thread (index.js `openCommentsFor`). */
+        openComments,
         paintLike,
         /** A follow changed for this profile: redraw the rail badges. */
         followChanged(identityId, state) {
@@ -507,4 +552,5 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         },
         endMarkup: endPageMarkup,
     };
+    return instance;
 }
