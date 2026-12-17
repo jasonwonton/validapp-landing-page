@@ -1,0 +1,103 @@
+// The account's own For You profiles and the follow lists, as the iPhone
+// calls them (six7 ios Services/Networking/PostingIdentitiesAPI.swift,
+// ForYouFavoriteSongAPI.swift edit, ForYouPrivacyAPI.swift,
+// PostingIdentityFollowsAPI.swift, ForYouPublicFollowListModel.swift).
+// Through For You's api.raw: the web version header, the session, the demo.
+// Never `for-you-profiles/auto`: the web makes a profile only from setup.
+
+import { clientVersion } from "./contract.js";
+
+const enc = encodeURIComponent;
+
+function query(params) {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) if (value !== null && value !== undefined && value !== "") search.set(key, String(value));
+    const text = search.toString();
+    return text ? `?${text}` : "";
+}
+
+export function createSetupAPI({ forYouAPI, getAPI, getUserId }) {
+    const u = () => enc(getUserId());
+    const raw = (path, options) => forYouAPI.raw(path, options);
+    const isDemo = () => typeof getAPI()?.demoLogin === "function";
+
+    return {
+        selection() { return raw(`/users/${u()}/for-you-profile-selection`); },
+        select(identityId) { return raw(`/users/${u()}/for-you-profile-selection`, { method: "PUT", body: { identity_id: identityId } }); },
+        profiles() { return raw(`/users/${u()}/posting-identities`); },
+        create({ username, bio, requestId }) {
+            return raw(`/users/${u()}/posting-identities`, { method: "POST", body: { username, bio: bio ?? null, client_request_id: requestId } });
+        },
+        /** PUT with the handle and bio (no song: the web has no song editor). */
+        edit(identityId, { username, bio }) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}`, { method: "PUT", body: { username, bio: bio ?? null } });
+        },
+        setPrivate(identityId, isPrivate) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}`, { method: "PUT", body: { is_private: isPrivate } });
+        },
+        setShowFollowLists(identityId, show) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}`, { method: "PUT", body: { show_follow_lists: show } });
+        },
+        friendSuggestionConsent(identityId) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/friend-suggestion-consent`);
+        },
+        setFriendSuggestionConsent(identityId, enabled) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/friend-suggestion-consent`, { method: "PUT", body: { enabled } });
+        },
+        /** multipart `file` (a canvas JPEG: no metadata), as uploadPostingIdentityAvatar. */
+        uploadAvatar(identityId, jpeg, { onlyIfAbsent = false } = {}) {
+            const form = new FormData();
+            form.append("file", jpeg, "avatar.jpg");
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/avatar${onlyIfAbsent ? "?only_if_absent=true" : ""}`, { method: "POST", body: form });
+        },
+        /** The owner's photo of one of their profiles, as an object URL; null without one. */
+        async avatar(identityId) {
+            const path = `/users/${u()}/posting-identities/${enc(identityId)}/avatar?variant=thumb`;
+            if (isDemo()) {
+                const answer = await raw(path);
+                return answer?.url || null;
+            }
+            const api = getAPI();
+            const headers = { Accept: "image/*" };
+            const version = clientVersion();
+            if (version) headers["X-Client-Version"] = version;
+            if (api.token) headers.Authorization = `Bearer ${api.token}`;
+            const response = await fetch(`${api.baseURL}${path}`, { credentials: "include", headers, cache: "no-store" });
+            if (response.status === 404) return null;
+            if (!response.ok) throw Object.assign(new Error("avatar"), { status: response.status });
+            return URL.createObjectURL(await response.blob());
+        },
+        /** Someone else's Followers or Following (`.../public/followers|following`). */
+        publicFollowPage(identityId, list, { cursor = null, sort = "default", search = null } = {}) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/public/${list}${query({ limit: 30, cursor, sort, q: search })}`);
+        },
+        /** One of your profiles' Followers or Following. */
+        ownFollowPage(identityId, list, { cursor = null, sort = null, search = null } = {}) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/${list}${query({ limit: 30, cursor, sort, q: search })}`);
+        },
+        /** As from search: `public/follow` with your selected profile. */
+        follow(identityId, followerIdentityId) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/public/follow`, { method: "PUT", body: { follower_identity_id: followerIdentityId } });
+        },
+        unfollow(identityId, followerIdentityId) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/unfollow`, { method: "POST", body: { follower_identity_id: followerIdentityId } });
+        },
+        removeFollower(identityId, followerId) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/followers/${enc(followerId)}`, { method: "DELETE" })
+                .catch((error) => { if (error?.status === 404) return null; throw error; });
+        },
+        /** A private profile's follow requests (`{requests, next_cursor}`). */
+        followRequests(identityId, { cursor = null } = {}) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/follow-requests${query({ cursor })}`);
+        },
+        approveRequest(identityId, requesterId) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/follow-requests/${enc(requesterId)}/approve`, { method: "POST" });
+        },
+        removeRequest(identityId, requesterId) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/follow-requests/${enc(requesterId)}`, { method: "DELETE" });
+        },
+        block(identityId) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/public/block`, { method: "PUT" });
+        },
+    };
+}

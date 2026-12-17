@@ -80,11 +80,11 @@ test("liked-by, refusal and watch-only lines are the iPhone's", () => {
     assert.equal(watchOnlyLine({ for_you_mode: "watch_only", for_you_mode_reason: "parent" }), "A parent turned off For You profiles.");
 });
 
-test("Follow is offered only with a selected For You profile; never made silently", () => {
+test("Follow is offered to anyone but watch only; with no profile it opens setup first", () => {
     assert.equal(canFollow({ identity_id: "i1", for_you_mode: "profile" }), true);
-    assert.equal(canFollow({ identity_id: null, for_you_mode: "profile" }), false);
+    assert.equal(canFollow({ identity_id: null, for_you_mode: "profile" }), true);
     assert.equal(canFollow({ identity_id: "i1", for_you_mode: "watch_only" }), false);
-    assert.equal(canFollow(null), false);
+    assert.equal(canFollow(null), true);
 });
 
 test("the report reasons and wire values match ForYouReportSheet, in order", () => {
@@ -407,4 +407,24 @@ test("an answer that lands after the account changed is never used (no posts, no
     const same = api.page();
     answer({ posts: [], next_cursor: null });
     assert.deepEqual(await same, { posts: [], next_cursor: null });
+});
+
+test("Messages and the crisis text line use the sms: form iPhone and Android both read", async () => {
+    globalThis.btoa ||= (value) => Buffer.from(value, "binary").toString("base64");
+    const { messagesHref } = await import("../../app/for-you/share.js");
+    const { SUPPORT_COPY } = await import("../../app/for-you/support.js");
+    assert.equal(messagesHref("https://validapp.lol/v/x?s=abc"), "sms:?&body=https%3A%2F%2Fvalidapp.lol%2Fv%2Fx%3Fs%3Dabc");
+    assert.deepEqual(SUPPORT_COPY.resources.map((item) => item.href), ["tel:988", "sms:988", "sms:741741?&body=HOME"]);
+});
+
+test("a chat send is refused once its account has signed out", async () => {
+    const { createForYouAPI } = await import("../../app/for-you/api.js");
+    let user = "account-a";
+    const sent = [];
+    const api = createForYouAPI({ getAPI: () => ({ sendChatMessage: async (owner, chatId) => { sent.push([owner, chatId]); } }), getUserId: () => user });
+    const owner = api.account();
+    await api.sendToChat("c1", "link", "r1", owner);
+    user = "account-b";
+    await assert.rejects(api.sendToChat("c2", "link", "r2", owner), (error) => error.staleAccount === true);
+    assert.deepEqual(sent, [["account-a", "c1"]]);
 });
