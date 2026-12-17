@@ -9,7 +9,7 @@ import { createRealtimeList } from "./realtime-list.js";
 import { activateRoute, preloadRoute } from "./routes/route-loader.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "./runtime-style.js";
 import { configureMediaFallback, imageCandidates, installMediaImageFallback, mediaImageMarkup, setMediaImageSource } from "./media-url.js";
-import { choiceSheet, confirmSheet } from "./ui-dialogs.js";
+import { alertSheet, choiceSheet, confirmSheet } from "./ui-dialogs.js";
 import { forgetPollParticipation, isPollsOffRefusal, pollsOff, privacyRowSubtitle, recordPollParticipation } from "./safety/privacy-model.js";
 import { PERSON_SAFETY_COPY, SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "./safety/person-safety.js";
 import { showToast } from "./toast.js";
@@ -775,11 +775,13 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     clearCachedAppState(userId);
     forgetForYouOutboxes();
     if (addLinksPromise || addLinkWaiting()) void addLinks().then((links) => links.forgetAccount()).catch(() => null);
+    dismissVoteFailure();
     state.signedInUserId = null;
     state.firstFeedPage = null;
     commitFeedItems([], { reset: true });
     $("#feedList").replaceChildren();
     state.profile = null;
+    godModeMemify?.forgetMemifyAvailability();
     state.classmates = [];
     state.classmateDirectory = null;
     state.classmatesStatus = null;
@@ -1223,6 +1225,7 @@ function showSignedOut(message = "") {
     weeklyGameGeneration++;
     weeklyGame?.close();
     resetWeeklyGameEntry();
+    dismissVoteFailure();
     stopPlayInviteRefresh();
     document.querySelector("#playInviteDialog")?.close();
     void presenceLifecycle?.stop();
@@ -1509,12 +1512,7 @@ async function handleNotificationRoute() {
         switchPanel("profile");
         await openFeedbackDialog(params.get("feedback_id"));
     } else if (notification === "targeted_by_boost") {
-        await preloadRoute("play");
-        switchPanel("play");
-        await loadPlay();
-        const message = "A secret admirer is now appearing more often in your polls.";
-        $("#playStatus").textContent = message;
-        showToast("A secret admirer is in your polls");
+        await openTargetBack();
     } else if (["aura_gifted", "boost_expired", "target_voted"].includes(notification)) {
         await preloadRoute("profile");
         switchPanel("profile");
@@ -2395,26 +2393,52 @@ function openNotificationSettings() {
     void refreshWebPushStatus();
 }
 
-// GodModeCard.swift: a yellow crown, "$6.99/week", the four value props and
-// "Start God Mode"; subscribers see "God Mode Active" and "\u2728 Active".
+// GodModeCard.swift: a yellow crown, the server's weekly price, the benefit
+// lines (settings/god-mode-benefits.js) and "Start God Mode"; subscribers see
+// "God Mode Active", "Your benefits are active" and "\u2728 Active". With no
+// server price both apps show $6.99 (ServerConfig.swift:161); a server 0 also
+// shows the fallback here, never a $0 price.
 const GOD_MODE_CROWN_ICON = '<svg class="god-mode-crown-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3.2 7.6a1.3 1.3 0 0 1 2-1.3l3.7 3 2.1-4.6a1.1 1.1 0 0 1 2 0l2.1 4.6 3.7-3a1.3 1.3 0 0 1 2 1.3l-1.7 9.2H4.9ZM5.2 18.3h13.6v1.2a1.2 1.2 0 0 1-1.2 1.2H6.4a1.2 1.2 0 0 1-1.2-1.2Z"/></svg>';
 
 function godModeConfigPrice() {
     return Math.max(0, Number(state.config?.god_mode_price || 6.99));
 }
 
+// GodModeBenefit.offered as the profile card lists it (descriptions only;
+// no Make a Filter line there): Memify's line only while the server offers
+// Memify to this account (settings/god-mode-benefits.js, loaded only when
+// /config names this account).
+let godModeMemify = null;
+function godModeCardLines(userId) {
+    const configured = Number(state.config?.max_full_reveals_per_week);
+    const reveals = Number.isInteger(configured) && configured > 0 ? configured : 2;
+    return [
+        `Reveal ${reveals} voters or anonymous question authors every week.`,
+        "Get the first letter on every personal poll.",
+        "Earn double aura on every answer you give in Play.",
+        "Get boosted to the top of your classmates\u2019 polls.",
+        ...(godModeMemify?.memifyOffered(userId) ? ["Memify up to 100 times a day."] : []),
+    ];
+}
+
+function refreshGodModeMemify(userId) {
+    if (!userId || (!godModeMemify && state.config?.ai_photo_edits_enabled_for !== userId)) return;
+    void import("./settings/god-mode-benefits.js").then((module) => {
+        godModeMemify = module;
+        return module.refreshMemifyAvailability(api, state.config, userId);
+    }).then((changed) => {
+        if (changed && api.user?.id === userId) renderGodModeCard();
+    }).catch(() => {});
+}
+
 function renderGodModeCard() {
     const active = api.user?.subscribed_user === true;
-    const multiplier = Math.max(1, Number(state.profile?.god_mode_aura_multiplier || 2));
-    const weeklyReveals = Math.max(1, Number(state.config?.max_full_reveals_per_week || 2));
-    const valueProps = [
-        `${weeklyReveals} weekly reveals for voters or anonymous question authors.`,
-        "First-letter hints on every poll.",
-        `${multiplier}\u00d7 aura on every answer you give.`,
-        "Get boosted to the top of classmates' polls.",
-    ];
+    const userId = api.user?.id;
+    const valueProps = godModeCardLines(userId);
+    // SettingsView.task: Memify's line waits for the server's yes.
+    refreshGodModeMemify(userId);
     $("#godModeCard").innerHTML = `<article class="god-mode-card ${active ? "active" : ""}">
-        <div class="god-mode-title"><span>${GOD_MODE_CROWN_ICON}</span><div><strong>${active ? "God Mode Active" : "God Mode"}</strong><small>${active ? "Everything unlocked" : `$${godModeConfigPrice().toFixed(2)}/week`}</small></div>${active ? `<span class="god-mode-active">\u2728 Active</span>` : ""}</div>
+        <div class="god-mode-title"><span>${GOD_MODE_CROWN_ICON}</span><div><strong>${active ? "God Mode Active" : "God Mode"}</strong><small>${active ? "Your benefits are active" : `$${godModeConfigPrice().toFixed(2)}/week`}</small></div>${active ? `<span class="god-mode-active">\u2728 Active</span>` : ""}</div>
         <p class="god-mode-benefits-heading">${active ? "You\u2019re enjoying:" : "Go legendary with:"}</p>
         <ul>${valueProps.map((prop) => `<li>${escapeHTML(prop)}</li>`).join("")}</ul>
         ${active ? "" : `<button class="god-mode-start-button" type="button" data-open-god-mode><span><strong>Start God Mode</strong></span></button>`}
@@ -2600,7 +2624,6 @@ function renderGodModePitch() {
     void refreshGodModeBilling().then(() => {
         if ($("#godModePitchDialog").open) renderGodModePitchActions();
     });
-    const multiplier = Math.max(1, Number(state.profile?.god_mode_aura_multiplier || 2));
     const revealNames = ["Sydney Sweeney", "LaMelo Ball", "Jordan Lee", "Taylor Swift"];
     // GodModePitchView: a sheet with a grabber and no close button; drag down or "Maybe later".
     $("#godModePitchBody").innerHTML = `<span class="god-mode-pitch-grabber" aria-hidden="true"></span>
@@ -2616,9 +2639,9 @@ function renderGodModePitch() {
                 </div>
                 <h3>${weeklyReveals} Reveals / Week</h3><p>Reveal ${weeklyReveals} voters or anonymous question authors every week.</p>
             </article>
-            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image scroll" src="../assets/app/scroll.webp" alt=""><h3>First-Letter Hints</h3><p>Get the first letter on every personal poll automatically.</p></article>
-            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image aura" src="../assets/app/aura.webp" alt=""><h3>${multiplier}× Aura Boost</h3><p>Earn ${multiplier === 2 ? "double" : `${multiplier}×`} aura for every answer you give in Play.</p></article>
-            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image rocket" src="../assets/app/rocket.webp" alt=""><h3>Get boosted</h3><p>Get boosted to the top of your classmates' polls to see what they think of you.</p></article>
+            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image scroll" src="../assets/app/scroll.webp" alt=""><h3>First-Letter Hints</h3><p>Get the first letter on every personal poll.</p></article>
+            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image aura" src="../assets/app/aura.webp" alt=""><h3>2× Aura Boost</h3><p>Earn double aura on every answer you give in Play.</p></article>
+            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image rocket" src="../assets/app/rocket.webp" alt=""><h3>Get boosted</h3><p>Get boosted to the top of your classmates\u2019 polls.</p></article>
         </div>
         <div class="god-mode-page-dots" aria-hidden="true"><span class="active"></span><span></span><span></span><span></span></div>
         <div class="god-mode-pitch-actions">${godModePitchActionsHTML()}</div>
@@ -3218,9 +3241,11 @@ async function confirmAuraSpend() {
                 ? "You're boosted"
                 : `Boosted toward ${displayName(purchase.target)}`);
     } catch (error) {
-        $("#auraSpendStatus").textContent = userMessage(error, purchase.kind === "reveal"
-            ? "Could not reveal this sender."
-            : purchase.kind === "nominate" ? "Could not save your nomination." : "Could not purchase this boost.");
+        if (purchase.kind === "reveal" || (purchase.kind === "targeted" && purchase.targetBack)) {
+            // QuestionDetailPresentations' reveal alert; TargetBackSheet's "Couldn't send it".
+            $("#auraSpendDialog").close();
+            void alertSheet({ title: purchase.kind === "reveal" ? "Couldn't reveal who sent this" : "Couldn't send it", message: userMessage(error, "Please try again.") });
+        } else $("#auraSpendStatus").textContent = userMessage(error, purchase.kind === "nominate" ? "Could not save your nomination." : "Could not purchase this boost.");
     } finally {
         setButtonLoading(button, false);
         if (state.pendingAuraPurchase) {
@@ -3250,10 +3275,22 @@ function renderTargetedBoostList() {
     });
 }
 
-async function openTargetedBoostPicker() {
+// TargetBackSheet (ActivityHost .targetBack): enough aura opens the targeted
+// boost picker as "Target someone back 💘"; short of it, NeedsMoreAuraCard.
+async function openTargetBack() {
+    if (!state.profile) await refreshProfile();
+    const { needsMoreAuraSheet, targetBackOffer } = await import("./target-back/index.js");
+    const offer = targetBackOffer(state.profile?.aura_points, auraCost("targeted"));
+    if (offer.kind === "canSend") return openTargetedBoostPicker({ targetBack: true });
+    if (await needsMoreAuraSheet(offer) === "play") switchPanel("play");
+}
+
+async function openTargetedBoostPicker({ targetBack = false } = {}) {
+    state.targetBackPicker = targetBack;
     $("#targetedBoostSearch").value = "";
     $("#targetedBoostStatus").textContent = "Loading classmates...";
     $("#targetedBoostDialog").showModal();
+    $("#targetedBoostDialog").querySelector("h2").textContent = targetBack ? "Target someone back 💘" : "Choose your crush";
     requestAnimationFrame(() => {
         if (document.activeElement?.closest?.("#targetedBoostDialog")) document.activeElement.blur();
     });
@@ -5577,6 +5614,7 @@ function prepareFeedView() {
                 commentControlMarkup, personalInboxUnreadCounts,
                 askInbox: () => asksView,
                 openStoryCamera: () => openCamera({ startsWithStory: true }),
+                openPersonProfile: (person) => openClassmateProfile(person.user_id, person),
                 hidesBlockedFeedRow,
             });
             return feedView;
@@ -5897,7 +5935,7 @@ async function revealQuestionSubmitter(button) {
     if (api.user?.subscribed_user !== true) return openGodModePitch();
     const remaining = Number(state.profile?.remaining_reveals || 0);
     const cost = Number(state.config?.full_reveal_aura_cost ?? DEFAULT_FULL_REVEAL_AURA_COST);
-    if (remaining <= 0 && Number(state.profile?.aura_points || 0) < cost) return showToast('You need another reveal or more aura to do that.');
+    if (remaining <= 0 && Number(state.profile?.aura_points || 0) < cost) return void alertSheet({ title: "Couldn't reveal this question", message: "You need another reveal or more aura to do that." });
     if (!await confirmSheet({
         title: "Reveal who made this question?",
         message: remaining > 0 ? freeRevealConfirmationMessage(remaining) : `Spend ${cost.toLocaleString()} aura to reveal the classmate who submitted it.`,
@@ -5913,7 +5951,7 @@ async function revealQuestionSubmitter(button) {
         state.profile.remaining_reveals = Number(result.remaining_reveals || 0);
         state.profile.aura_points = Number(result.total_aura_points ?? state.profile.aura_points);
         renderProfileHeader(); renderProfilePanel(); renderFeed(); renderFeedDetail();
-    } catch (error) { showToast(userMessage(error, 'Could not reveal question author.')); button.disabled = false; }
+    } catch (error) { void alertSheet({ title: "Couldn't reveal this question", message: userMessage(error, "Please try again.") }); button.disabled = false; }
 }
 
 function renderFeedDetail() {
@@ -6132,7 +6170,7 @@ async function revealFeedSender() {
         applyFeedSenderReveal(item, result);
         showToast(`Revealed: ${result.full_name}`);
     } catch (error) {
-        $("#feedDetailStatus").textContent = userMessage(error, "Could not reveal this sender.");
+        void alertSheet({ title: "Couldn't reveal who sent this", message: userMessage(error, "Please try again.") });
         setButtonLoading(button, false);
     }
 }
@@ -6222,9 +6260,9 @@ function renderFeedGate() {
             ${votesText ? `<span class="feed-gate-votes-cast"><i aria-hidden="true"></i>${votesText}</span>` : ""}
             <button class="primary-button feed-gate-vote-button" type="button" data-vote-to-unlock>Vote now to unlock Feed</button>
         </article>
-        <button class="feed-gate-notification feed-lock-alerts" type="button" data-enable-feed-notifications aria-label="Turn on alerts for votes">
+        <button class="feed-gate-notification feed-lock-alerts" type="button" data-enable-feed-notifications aria-label="Vote alerts">
             <span class="feed-lock-alerts-icon" aria-hidden="true">${uiIcon("bell-badge")}</span>
-            <span class="feed-lock-alerts-copy"><strong>Turn on vote alerts</strong><small>Know right away when someone picks you.</small></span>
+            <span class="feed-lock-alerts-copy"><strong>Vote alerts</strong><small>Know right away when someone picks you.</small></span>
             <span class="feed-lock-alerts-chevron" aria-hidden="true">${uiIcon("next")}</span>
         </button>
     </div>`;
@@ -6254,7 +6292,7 @@ async function refreshLockedUnreadVoteCount() {
     try { await lockedUnreadRefresh; } finally { lockedUnreadRefresh = null; }
 }
 
-// FeedVoteLockedView "Turn on vote alerts" and the unlocked Feed card. A
+// FeedVoteLockedView "Vote alerts" and the unlocked Feed card. A
 // browser that blocked notifications keeps a card with the "How to turn on"
 // steps; iPhone Safari gets the Home Screen steps.
 function feedNotificationCardState() {
@@ -6270,11 +6308,11 @@ function feedNotificationCardState() {
 function renderFeedNotificationPrompt() {
     const cardState = feedNotificationCardState();
     const copy = {
-        install: ["Turn on vote alerts", "Add Valid to your Home Screen to know when someone picks you.", "Add to Home Screen"],
+        install: ["Vote alerts", "Add Valid to your Home Screen to know when someone picks you.", "Add to Home Screen"],
         blocked: ["Notifications are blocked", "Allow notifications for Valid in your browser settings to know when someone picks you.", "How to turn on"],
-        error: ["Turn on vote alerts", "Know right away when someone picks you.", "Retry notifications"],
-        syncing: ["Turn on vote alerts", "Know right away when someone picks you.", "Finishing setup…"],
-        ask: ["Turn on vote alerts", "Know right away when someone picks you.", "Turn on"],
+        error: ["Vote alerts", "Know right away when someone picks you.", "Retry notifications"],
+        syncing: ["Vote alerts", "Know right away when someone picks you.", "Finishing setup…"],
+        ask: ["Vote alerts", "Know right away when someone picks you.", "Turn on"],
     }[cardState] || null;
     if (cardState === "ask") void preloadNotificationSoftPrompt();
     // iOS has no card on the unlocked Feed; only the vote lock carries one.
@@ -6295,7 +6333,7 @@ function renderFeedNotificationPrompt() {
         if (!copy) continue;
         card.querySelector("strong").textContent = copy[0];
         card.querySelector("small").textContent = copy[1];
-        card.setAttribute("aria-label", cardState === "ask" || cardState === "error" ? "Turn on alerts for votes" : `${copy[0]}. ${copy[2]}`);
+        card.setAttribute("aria-label", cardState === "ask" || cardState === "error" ? "Vote alerts" : `${copy[0]}. ${copy[2]}`);
     }
 }
 
@@ -6701,7 +6739,9 @@ async function loadFeed(reset = false) {
     const status = $("#feedStatus");
     const loadMore = $("#loadMoreFeed");
     if (reset) {
-        status.textContent = hadVisibleFeed ? "Refreshing…" : "Loading votes...";
+        // FeedView+PersonalInbox / +SchoolFeed: a line only while nothing is shown yet.
+        status.textContent = hadVisibleFeed ? "" : feedType === "personal" ? "Loading your inbox…" : "Loading school feed…";
+        state.feedPageFailed = false;
         loadMore.classList.add("hidden");
     }
     loadMore.classList.toggle("loading", !reset);
@@ -6737,21 +6777,33 @@ async function loadFeed(reset = false) {
     } catch (error) {
         if (generation !== state.feedGeneration) return;
         loadMore.classList.remove("loading");
-        if (navigator.onLine === false) {
-            // The offline banner already says it and reconnects; no second message or loading rows.
-            state.feedFailedOffline = true;
-            status.textContent = "";
-            if (!state.feedItems.length) $("#feedList").replaceChildren();
-            return;
+        status.textContent = "";
+        // Reloaded when the connection returns ("Connecting…" over the Feed says it is down).
+        if (navigator.onLine === false) state.feedFailedOffline = true;
+        if (!state.feedItems.length) $("#feedList").replaceChildren();
+        // FeedViewModel's errorAlert ("Error" / OK). A refresh over rows already
+        // shown and My Votes fail quietly, as on the iPhone.
+        let fallback = null;
+        if (!reset) {
+            state.feedPageFailed = true;
+            fallback = "Couldn't load more. Please try again.";
+        } else if (feedType === "personal") {
+            if (!hadVisibleFeed) fallback = "Couldn't load your feed. Please try again.";
+        } else if (!myVotesOnly) {
+            fallback = schoolSort === "hottest" ? "Couldn't load the hottest school posts." : "Couldn't load the school feed. Please try again.";
         }
-        status.textContent = userMessage(error, "Could not load the feed.");
+        if (!fallback) return;
+        const hottest = reset && feedType !== "personal" && schoolSort === "hottest";
+        const shown = alertSheet({ title: "Error", message: hottest ? fallback : userMessage(error, fallback) });
+        // The next page is tried again once the alert is gone, at the next scroll.
+        if (!reset) void shown.then(() => { state.feedPageFailed = false; });
     }
 }
 
 function maybeLoadMoreFeed() {
     const sentinel = $("#loadMoreFeed");
     if (!sentinel || sentinel.classList.contains("hidden") || sentinel.classList.contains("loading")) return;
-    if (state.activePanel !== "feed" || isFeedVoteLocked() || $("#feedStatus").textContent) return;
+    if (state.activePanel !== "feed" || isFeedVoteLocked() || state.feedPageFailed || $("#feedStatus").textContent) return;
     if (sentinel.getBoundingClientRect().top > window.innerHeight + 600) return;
     void loadFeed(false);
 }
@@ -7668,10 +7720,75 @@ async function loadPlaySet() {
             state.playInviteStatusLoaded = true;
             $("#playStatus").textContent = "";
             renderLockedPlay();
-        } else {
-            setPlayHeaderVisible(false);
-            $("#playStatus").textContent = userMessage(error, "Could not load Play.");
-        }
+        } else renderPlayLoadFailure(userMessage(error, "Please try again."));
+    }
+}
+
+// PlayView.errorView: "Unable to Load Questions", the reason, "Try Again".
+function renderPlayLoadFailure(message) {
+    setPlayHeaderVisible(false);
+    $("#playStatus").textContent = "";
+    $("#playCard").innerHTML = `<div class="play-load-failure" role="alert"><span class="play-load-failure-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10.3 3.9 1.9 18.2A2 2 0 0 0 3.6 21h16.8a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path class="play-load-failure-mark" d="M12 9v4.5M12 17h.01"/></svg></span><h2>Unable to Load Questions</h2><p>${escapeHTML(message)}</p><button class="primary-button" type="button" data-retry-play-load>Try Again</button></div>`;
+}
+
+// PlayView.VoteFailureBanner + PlayViewModel.retryFailedVotes: a vote that
+// failed floats a banner over Play; "Try again" resends every retryable one
+// (same client_request_id, so a vote the server did store is not counted twice).
+const VOTE_INVALID_STATUS = 422;
+function voteFailureRetryable(error) {
+    const status = Number(error?.status);
+    if (!Number.isInteger(status) || status === 0) return error?.name !== "AbortError";
+    return status === 408 || status === 429 || status >= 500;
+}
+
+function reportVoteFailure(payload, error) {
+    const userId = api.user?.id;
+    if (!userId) return;
+    state.failedVotes = (state.failedVotes || []).filter((vote) => vote.userId === userId);
+    if (voteFailureRetryable(error)) state.failedVotes.push({ userId, payload });
+    const message = Number(error?.status) === VOTE_INVALID_STATUS ? "This question was skipped." : userMessage(error, "Please try again.");
+    state.voteFailure = { userId, message, retryable: state.failedVotes.length };
+    renderVoteFailureBanner();
+}
+
+function renderVoteFailureBanner() {
+    const panel = $("#playPanel");
+    let banner = $("#voteFailureBanner");
+    const failure = state.voteFailure?.userId === api.user?.id ? state.voteFailure : null;
+    if (!failure) return void banner?.remove();
+    if (!banner) {
+        banner = document.createElement("div");
+        banner.id = "voteFailureBanner";
+        banner.className = "vote-failure-banner";
+        banner.setAttribute("role", "alert");
+        banner.addEventListener("click", (event) => {
+            if (event.target.closest("[data-retry-failed-votes]")) retryFailedVotes();
+            else if (event.target.closest("[data-dismiss-vote-failure]")) dismissVoteFailure();
+        });
+        panel.append(banner);
+    }
+    const count = failure.retryable;
+    banner.innerHTML = `<span class="vote-failure-icon" aria-hidden="true">!</span><span class="vote-failure-copy"><strong>${count > 1 ? `${count} votes didn't go through` : "Your vote didn't go through"}</strong><small>${escapeHTML(failure.message)}</small></span>${count > 0 ? `<button class="vote-failure-retry" type="button" data-retry-failed-votes>Try again</button>` : ""}<button class="vote-failure-dismiss" type="button" data-dismiss-vote-failure aria-label="Dismiss">${uiIcon("close")}</button>`;
+}
+
+function dismissVoteFailure() {
+    state.failedVotes = [];
+    state.voteFailure = null;
+    renderVoteFailureBanner();
+}
+
+function retryFailedVotes() {
+    const userId = api.user?.id;
+    const votes = (state.failedVotes || []).filter((vote) => vote.userId === userId);
+    dismissVoteFailure();
+    for (const vote of votes) {
+        void api.answerQuestion(userId, vote.payload).then(() => {
+            if (api.user?.id !== userId) return;
+            refreshProfile();
+            refreshFeedGateStatus();
+        }).catch((error) => {
+            if (api.user?.id === userId) reportVoteFailure(vote.payload, error);
+        });
     }
 }
 
@@ -7754,7 +7871,7 @@ function nominateClassmate(candidateId) {
     if (!question || !candidate) return;
     const cost = auraCost("nominate");
     if (Number(state.profile?.aura_points || 0) < cost) {
-        $("#nominationStatus").textContent = `You need ${cost} aura to nominate someone.`;
+        $("#nominationStatus").textContent = `You need ${cost} aura to nominate someone. You have ${Number(state.profile?.aura_points || 0)} aura.`;
         return;
     }
     $("#nominationStatus").textContent = "";
@@ -7843,14 +7960,15 @@ async function answerPlayQuestion(choiceId) {
     const invitePrompt = votePromptInvite(selected);
     if (invitePrompt) void promptVoteInvite(question, invitePrompt);
     else schedulePlayAdvance(question, PLAY_ANSWER_HOLD_MS);
+    const payload = answerPayload({
+        questionId: question.id,
+        selected,
+        choices,
+        clientRequestId: crypto.randomUUID?.(),
+        ...(playFriendsLoaded ? playFriendsLoaded.voteFields(selected, question.id) : playFriendsVoteFields(state.config, selected, { viewerId: api.user?.id })),
+    });
     try {
-        const result = await api.answerQuestion(api.user.id, answerPayload({
-            questionId: question.id,
-            selected,
-            choices,
-            clientRequestId: crypto.randomUUID?.(),
-            ...(playFriendsLoaded ? playFriendsLoaded.voteFields(selected, question.id) : playFriendsVoteFields(state.config, selected, { viewerId: api.user?.id })),
-        }));
+        const result = await api.answerQuestion(api.user.id, payload);
         const auraEarned = Math.max(0, Number(result.aura_points_earned ?? expectedAura));
         const earnedDifference = auraEarned - expectedAura;
         state.playAuraEarned = Math.max(0, state.playAuraEarned + earnedDifference);
@@ -7885,8 +8003,7 @@ async function answerPlayQuestion(choiceId) {
         }
         if (state.playComplete && !state.playTransition) renderPlayCongrats();
         if (isPollsOffRefusal(error)) return void renderPlay();
-        const fallback = "Your vote didn't go through. That poll will come back in a later set.";
-        showToast(error?.status >= 400 && error.status < 500 ? userMessage(error, fallback) : fallback);
+        reportVoteFailure(payload, error);
     }
 }
 
@@ -8020,7 +8137,7 @@ async function revealPlayQuestionSubmitter(button) {
     if (api.user?.subscribed_user !== true) return openGodModePitch();
     const remaining = Math.max(0, Number(state.profile?.remaining_reveals || 0));
     const cost = Math.max(0, Number(state.config?.full_reveal_aura_cost ?? DEFAULT_FULL_REVEAL_AURA_COST));
-    if (remaining <= 0 && Number(state.profile?.aura_points || 0) < cost) return showToast(`You need ${cost.toLocaleString()} aura.`);
+    if (remaining <= 0 && Number(state.profile?.aura_points || 0) < cost) return void alertSheet({ title: "Couldn't reveal this question", message: "You need another reveal or more aura to do that." });
     const left = Math.max(0, remaining - 1);
     if (!await confirmSheet(remaining > 0
         ? { title: "Reveal who made this question?", message: `This uses 1 of your weekly reveals. You will have ${left} ${left === 1 ? "reveal" : "reveals"} left.`, confirmLabel: "Use 1 Reveal" }
@@ -8036,7 +8153,7 @@ async function revealPlayQuestionSubmitter(button) {
         }
         if (state.questions[state.questionIndex] === question && !state.playTransition) renderPlay();
     } catch (error) {
-        showToast(userMessage(error, "Could not reveal question author."));
+        void alertSheet({ title: "Couldn't reveal this question", message: userMessage(error, "Please try again.") });
         if (button.isConnected) button.disabled = false;
     }
 }
@@ -8171,7 +8288,7 @@ function renderAskLink() {
             <span class="settings-switch" aria-hidden="true"><span></span></span>
         </button>
         ${link.is_active && !restricted ? `<button class="ask-url" type="button" data-copy-link aria-label="Copy ask link"><span class="ask-url-icon">${appSymbolMarkup("link")}</span><span>${escapeHTML(link.share_url.replace(/^https:\/\//, ""))}</span><strong>Copy</strong></button>` : ""}
-        ${link.is_active && !restricted ? `<div class="share-platform-row"><span class="share-platform-label">Open on:</span><button class="share-platform-button snapchat" type="button" data-share-link="snapchat" aria-label="Share ask link to Snapchat">${shareIconMarkup("snapchat")}</button><button class="share-platform-button instagram" type="button" data-share-link="instagram" aria-label="Share ask link to Instagram">${shareIconMarkup("instagram")}</button></div>` : ""}
+        ${link.is_active && !restricted ? `<div class="share-platform-row"><span class="share-platform-label">Open On:</span><button class="share-platform-button snapchat" type="button" data-share-link="snapchat" aria-label="Share ask link to Snapchat">${shareIconMarkup("snapchat")}</button><button class="share-platform-button instagram" type="button" data-share-link="instagram" aria-label="Share ask link to Instagram">${shareIconMarkup("instagram")}</button></div>` : ""}
         ${!link.is_active || restricted ? `<p class="ask-link-paused">${escapeHTML(inactiveCopy)}</p>` : ""}
         <div class="ask-link-controls"><button class="text-button icon-text-button" type="button" data-rotate-link>${appSymbolMarkup("reset")}<span>Reset ask link</span></button></div>
         ${state.askSafetyNoticeHistory.length ? `<button class="text-button ask-safety-history-button icon-text-button" type="button" data-ask-safety-history>${appSymbolMarkup("shield")}<span>Ask Me safety notices</span></button>` : ""}
@@ -8918,9 +9035,11 @@ function renderBioCount() {
     const bio = $("#profileBio");
     if (bio.value.length > 160) bio.value = bio.value.slice(0, 160);
     $("#profileBioCount").textContent = `${bio.value.length}/160`;
-    // BioEditSheet.hasChanged: Save Bio waits for a change.
-    $("#saveBioButton").disabled = bio.value.trim() === (state.profile?.bio || "");
+    // BioEditSheet: Save Bio waits for a change and stays off while saving.
+    $("#saveBioButton").disabled = bioSaving || bio.value.trim() === (state.profile?.bio || "");
 }
+
+let bioSaving = false;
 
 function openBioDialog() {
     // BioEditSheet: a hidden bio is still yours to see and fix (bio_review).
@@ -8935,7 +9054,12 @@ function openBioDialog() {
 
 async function saveBio(event) {
     event.preventDefault();
+    if (bioSaving) return;
+    bioSaving = true;
     const button = event.currentTarget.querySelector("button[type=submit]");
+    const cancel = $("#bioDialog .bio-sheet-cancel");
+    // BioEditSheet: Cancel is off while the save runs, too.
+    cancel.disabled = true;
     setButtonLoading(button, true, "Saving...");
     $("#bioEditStatus").textContent = "";
     try {
@@ -8945,7 +9069,12 @@ async function saveBio(event) {
         $("#bioDialog").close();
     } catch (error) {
         $("#bioEditStatus").textContent = userMessage(error, "Failed to update bio. Please try again.");
-    } finally { setButtonLoading(button, false); }
+    } finally {
+        bioSaving = false;
+        cancel.disabled = false;
+        setButtonLoading(button, false);
+        renderBioCount();
+    }
 }
 
 function feedbackHistoryDate(value) {
@@ -10404,18 +10533,24 @@ function installEdgeSwipeBack(screen, onBack, { onTrack, onSettle } = {}) {
     screen.addEventListener("touchcancel", end, { passive: true });
 }
 
+// ConnectionIndicatorModel: "Connecting…" floats over the Feed once the
+// network has been gone 1.5 s (a blip never shows) and goes when it returns.
+const CONNECTING_SHOW_AFTER_MS = 1500;
+let connectingTimer = 0;
 function updateNetworkStatus() {
     const offline = !navigator.onLine;
     const banner = $("#networkBanner");
-    const wasOffline = !banner.classList.contains("hidden");
-    banner.classList.toggle("hidden", !offline);
-    if (offline || !wasOffline) return;
-    // The banner was the one offline message; whatever the Feed couldn't load (or said) offline loads again now.
-    if (state.feedFailedOffline || $("#feedStatus").textContent) {
+    clearTimeout(connectingTimer);
+    if (offline) {
+        connectingTimer = setTimeout(() => banner.classList.toggle("hidden", navigator.onLine), CONNECTING_SHOW_AFTER_MS);
+        return;
+    }
+    banner.classList.add("hidden");
+    // Whatever the Feed couldn't load offline loads again now.
+    if (state.feedFailedOffline) {
         state.feedFailedOffline = false;
         if (api.user?.id) void loadFeed(true);
     }
-    showToast("Back online");
 }
 
 function isStandaloneApp() {
@@ -11655,6 +11790,7 @@ function bindEvents() {
         if (skip) skipPlayQuestion(Number(skip.dataset.skip));
         if (invite) inviteAndUnlock(invite);
         if (event.target.closest("[data-find-classmates]")) openClassmatesDialog();
+        if (event.target.closest("[data-retry-play-load]")) void loadPlay();
         if (event.target.closest("[data-shuffle]")) shufflePlayChoices();
         if (event.target.closest("[data-nominate]")) openNominationDialog();
         const safetyAction = event.target.closest("[data-play-question-action]");
@@ -11889,8 +12025,10 @@ function bindEvents() {
         const row = event.target.closest("[data-targeted-boost]");
         const target = state.targetedBoostClassmates?.find((classmate) => String(classmate.user_id) === String(row?.dataset.targetedBoost));
         if (target) {
+            const targetBack = state.targetBackPicker;
             $("#targetedBoostDialog").close();
             openAuraSpend("targeted", target);
+            if (targetBack && state.pendingAuraPurchase?.kind === "targeted") state.pendingAuraPurchase.targetBack = true;
         }
     });
     $("#confirmAuraSpend").addEventListener("click", confirmAuraSpend);

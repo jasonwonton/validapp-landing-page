@@ -123,7 +123,11 @@ img.media-placeholder { background: var(--mint); object-fit: cover; }
     background: rgba(204, 247, 244, .95);
     border-bottom: 1px solid rgba(5, 9, 20, .1);
 }
-.network-banner { position: sticky; top: 66px; z-index: 19; padding: 9px 18px; border-bottom: 2px solid var(--outline); background: #ffe0bb; text-align: center; }
+/* ConnectingBanner: a pill floating over the Feed during an outage; it moves no content. */
+.network-banner { position: fixed; z-index: 19; top: calc(env(safe-area-inset-top) + 6px); left: 50%; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 2px solid var(--outline); border-radius: 999px; background: var(--white); color: var(--muted); font-size: .8125rem; white-space: nowrap; pointer-events: none; transform: translateX(-50%); animation: network-banner-in .2s ease-out; }
+.network-banner-spinner { width: 12px; height: 12px; border: 2px solid rgba(5,9,20,.18); border-top-color: var(--muted); border-radius: 50%; animation: play-gear-spin .8s linear infinite; }
+@keyframes network-banner-in { from { opacity: 0; transform: translate(-50%, -8px); } }
+body:has(#feedPanel.hidden) .network-banner, body:not(.authenticated) .network-banner { display: none; }
 .app-update-prompt { position: fixed; z-index: 2147483000; left: 50%; bottom: calc(82px + var(--safe-bottom)); width: min(430px, calc(100% - 28px)); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 12px 11px 15px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); box-shadow: 0 8px 22px rgba(5,9,20,.2); transform: translateX(-50%); }
 body:not(.authenticated) .app-update-prompt { bottom: calc(18px + var(--safe-bottom)); }
 .app-update-prompt > span { display: grid; gap: 2px; }
@@ -172,7 +176,6 @@ main {
     padding: 24px 0 calc(105px + var(--safe-bottom));
 }
 .authenticated .topbar, .session-pending .topbar { display: none; }
-.authenticated .network-banner, .session-pending .network-banner { top: 0; }
 .authenticated main, .session-pending main { padding-top: max(18px, env(safe-area-inset-top)); }
 /* Signed in, the top bar is hidden and content scrolls under the transparent iPhone
    status bar. Like iOS, fade it out under the clock: a status-bar-tall scrim above page
@@ -674,8 +677,6 @@ h3 { font-size: 1.45rem; }
 .feed-empty-state p { max-width: 330px; margin: 0; color: var(--muted); font-size: 16px; line-height: 1.35; }
 /* UnifiedSearchResultsView: a grey magnifier, "No results found". */
 .feed-empty-state.search-empty { min-height: 0; align-content: start; gap: 12px; padding-top: 60px; }
-/* Offline, the banner is the one message: no Feed status line or loading rows under it. */
-body:has(#networkBanner:not(.hidden)) :is(#feedStatus, #feedList .feed-skeleton) { display: none; }
 /* Short screens (320x568): the title and message clear the tab bar. */
 @media (max-height: 640px) {
     .feed-empty-state { min-height: 0; padding-top: 16px; }
@@ -2003,7 +2004,6 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 :root[data-theme="dark"],
 :root[data-theme="dark"] body { background: var(--aqua); }
 :root[data-theme="dark"] .topbar { background: rgba(7, 24, 26, .94); border-bottom-color: rgba(255,255,255,.14); }
-:root[data-theme="dark"] .network-banner { background: #5c381b; }
 :root[data-theme="dark"] .passkey-face-icon,
 :root[data-theme="dark"] .school-feed-controls button,
 :root[data-theme="dark"] .reaction-control,
@@ -2438,3 +2438,22 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .settings-row small.settings-row-warning { color: var(--danger-text); }
 #profileEditorHub:has(> .profile-delete-account-button:not(.hidden)) { padding-bottom: 4px; }
 #profileEditorHub > .profile-delete-account-button { margin-top: -16px; }
+
+/* PlayView.errorView: "Unable to Load Questions" and Try Again. */
+.play-load-failure { min-height: 100%; display: grid; align-content: center; justify-items: center; gap: 16px; padding: 24px 32px; text-align: center; }
+.play-load-failure-icon svg { width: 48px; height: 48px; fill: var(--peach); stroke: var(--peach); stroke-width: 1.5; stroke-linejoin: round; }
+.play-load-failure-icon .play-load-failure-mark { stroke: var(--on-peach); stroke-width: 2.2; stroke-linecap: round; fill: none; }
+.play-load-failure h2 { margin: 0; font-size: 1.375rem; }
+.play-load-failure p { margin: 0; color: var(--muted); font-size: 1.0625rem; }
+.play-load-failure .primary-button { min-width: 180px; }
+/* PlayView.VoteFailureBanner: floats over Play, above the tab bar. */
+.vote-failure-banner { position: fixed; z-index: 30; left: 50%; bottom: calc(84px + var(--safe-bottom)); width: min(560px, calc(100% - 32px)); display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; background: var(--white); box-shadow: 0 2px 8px rgba(0,0,0,.12); transform: translateX(-50%); animation: vote-failure-in .2s ease-out; }
+@keyframes vote-failure-in { from { opacity: 0; transform: translate(-50%, 12px); } }
+.vote-failure-icon { width: 20px; height: 20px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 50%; background: var(--peach); color: var(--on-peach); font-size: .8rem; font-weight: 700; }
+.vote-failure-copy { min-width: 0; flex: 1; display: grid; gap: 2px; }
+.vote-failure-copy strong { font-size: .875rem; }
+.vote-failure-copy small { color: var(--muted); font-size: .75rem; }
+.vote-failure-retry { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--peach-pressed); font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer; }
+.vote-failure-dismiss { width: 44px; height: 44px; margin: -8px -8px -8px -4px; display: grid; place-items: center; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.vote-failure-dismiss .ui-icon { width: 12px; height: 12px; }
+body:not(.play-active) .vote-failure-banner { display: none; }
