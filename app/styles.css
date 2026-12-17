@@ -179,6 +179,11 @@ main {
    content (bottom nav 30, chat room 11) and below detail screens (60) and dialogs (top
    layer). It has no height where there is no inset. */
 body.authenticated::before, body.session-pending::before { content: ""; position: fixed; z-index: 50; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0px); background: linear-gradient(to bottom, var(--aqua) 55%, transparent); pointer-events: none; }
+.session-pending-frame { display: none; }
+.session-pending .session-pending-frame { display: grid; gap: 12px; }
+.session-pending #appView > .panel { display: none; }
+/* Where inert is missing (iOS 15.4 and earlier, Chrome before 102). */
+.session-pending #appView, .session-pending #bottomNav { pointer-events: none; }
 
 /* Shown until the stored session is known, like the iOS launch screen, so a
    returning user never sees the sign-in card flash on every cold start. */

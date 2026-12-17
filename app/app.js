@@ -445,6 +445,26 @@ const state = {
     appUpdateRequested: false,
 };
 
+// What one account's session put in `state`: reset to these starting values
+// when that account leaves the page (forgetSignedInAccount), so the next
+// account starts from nothing of it. Generation counters are bumped instead,
+// so a late answer for the old account is dropped.
+const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults", "feedOffset", "feedCursor",
+    "selectedFeedItemId", "tbhPendingRequests", "tbhInboxItems", "tbhSentItems", "schoolTbhItems", "selectedTbhRequestId",
+    "selectedTbhItem", "tbhTargets", "selectedTbhTargetId", "reactorTarget", "selectedTopPoll", "questions", "classmates",
+    "activeClassmatesThisWeek", "classmatesStatus", "questionIndex", "choicesByQuestion", "playContacts", "playPool",
+    "playChoiceHistory", "playBlockedUserIds", "playNeedsFriends", "playLocked", "playComplete", "playAuraEarned",
+    "skipsUsedInSet", "inviteStatus", "questionSubmissions", "highlightedQuestionSubmissionId", "askLink", "askAccess",
+    "askSafetyNotices", "askSafetyNoticeHistory", "topQuestionsWeekly", "topQuestionsAllTime", "classmateDirectory",
+    "selectedClassmateProfile", "selectedClassmateAskTarget", "selectedClassmateTopQuestionsWeekly",
+    "selectedClassmateTopQuestionsAllTime", "passkeyStatus", "targetedBoostClassmates", "godModeCancellation",
+    "godModeBilling", "contactClassmateIds", "optimisticEarnedProfile", "pendingProfileInformation", "profileDraft",
+    "profilePanelLoadedAt", "feedbackHistory", "feedLoadedAt", "personalFeedItems", "personalFeedHasMore",
+    "personalFeedLoaded", "tabScrollPositions"];
+const ACCOUNT_STATE_DEFAULTS = structuredClone(Object.fromEntries(ACCOUNT_STATE_KEYS.map((key) => [key, state[key]])));
+const ACCOUNT_STATE_GENERATIONS = ["feedGeneration", "tbhGeneration", "questionSubmissionsGeneration", "classmateProfileGeneration",
+    "feedbackHistoryGeneration", "anonymousInboxGeneration"];
+
 const feedItemsStore = createRealtimeList({
     keyOf: (item) => item.question_answer_id,
 });
@@ -668,15 +688,22 @@ function sessionHintUserId() {
 
 function showPendingSessionFrame() {
     if (demoMode || !sessionHintUserId() || api.hasSession()) return;
+    enterPendingFrame();
+    // The splash's timer stays: a slow check still turns into the recovery card.
+    $("#launchSplash").classList.add("hidden");
+}
+
+// The waiting frame: the tab bar and feed placeholders, inert, every panel
+// hidden (styles.css .session-pending). Used while the session check runs and
+// after an in-place account change until the next account's first render.
+function enterPendingFrame() {
     state.pendingSessionFrame = true;
     document.body.classList.add("session-pending");
     for (const element of [$("#appView"), $("#bottomNav")]) {
         element.inert = true;
         element.classList.remove("hidden");
     }
-    renderFeedSkeleton();
-    // The splash's timer stays: a slow check still turns into the recovery card.
-    $("#launchSplash").classList.add("hidden");
+    renderFeedSkeleton($("#sessionPendingFrame"));
 }
 
 function hidePendingSessionFrame({ signedIn = false } = {}) {
@@ -687,12 +714,14 @@ function hidePendingSessionFrame({ signedIn = false } = {}) {
         element.inert = false;
         if (!signedIn) element.classList.add("hidden");
     }
-    if (!signedIn) $("#feedList").replaceChildren();
+    $("#sessionPendingFrame").replaceChildren();
 }
 
 // Everything of the account that was on screen leaves with its session: the
 // cached profile, feed and classmates and what the app drew from them.
 function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserId()) {
+    // The next account signing in on this page waits in the frame until its first render.
+    if (state.signedInUserId) state.accountLeftThisPage = true;
     clearCachedAppState(userId);
     state.signedInUserId = null;
     state.firstFeedPage = null;
@@ -704,6 +733,20 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     state.classmatesStatus = null;
     state.contactClassmateIds = new Set();
     for (const id of ["#auraCount", "#playStreakCount", "#questionIdentityName", "#questionIdentityAvatar"]) $(id).replaceChildren();
+    Object.assign(state, structuredClone(ACCOUNT_STATE_DEFAULTS));
+    for (const key of ACCOUNT_STATE_GENERATIONS) state[key] = Number(state[key] || 0) + 1;
+    state.playLoading = null;
+    state.profilePanelLoading = null;
+    // No tab of that account stays up, and no count of it on the tabs or the icon.
+    $$("#appView > .panel").forEach((panel) => panel.classList.add("hidden"));
+    state.activePanel = "feed";
+    state.navigationInitialized = false;
+    for (const id of ["#feedTabBadge", "#chatsTabBadge", "#profileTabBadge"]) {
+        $(id).textContent = "";
+        $(id).classList.add("hidden");
+    }
+    if ("clearAppBadge" in navigator) Promise.resolve(navigator.clearAppBadge()).catch(() => null);
+    state.syncedBadgeCount = null;
 }
 
 function restoreCachedAppState() {
@@ -1169,6 +1212,10 @@ function showAuthView() {
 async function showSignedIn() {
     sessionRestorePending = false;
     hidePendingSessionFrame({ signedIn: true });
+    // An account left this page in place: this one waits in the frame, so
+    // nothing still drawn for the last one shows before this one's first render.
+    const waitForFirstRender = state.accountLeftThisPage === true;
+    state.accountLeftThisPage = false;
     // A different account than the one drawn or cached last: nothing of it stays.
     const previousUserId = state.signedInUserId || sessionHintUserId();
     if (previousUserId && String(previousUserId) !== String(api.user.id)) forgetSignedInAccount(previousUserId);
@@ -1186,6 +1233,7 @@ async function showSignedIn() {
     }
     $("#appView").classList.remove("hidden");
     $("#bottomNav").classList.remove("hidden");
+    if (waitForFirstRender) enterPendingFrame();
     $("#logoutButton").classList.remove("hidden");
     document.body.classList.add("authenticated");
     document.body.classList.toggle("android-device", isAndroidDevice());
@@ -1255,6 +1303,7 @@ async function showSignedIn() {
         refreshWebPushStatus({ sync: true });
         if (!isFeedVoteLocked()) await loadFeed(true);
         state.firstFeedPage = null;
+        hidePendingSessionFrame({ signedIn: true });
         if (chatsEnabled || storiesOn()) warmChatsRoute();
         await handleNotificationRoute();
         await handleGodModeManagementRoute();
@@ -1281,6 +1330,7 @@ async function showSignedIn() {
         }
     } catch (error) {
         state.firstFeedPage = null;
+        if (api.hasSession()) hidePendingSessionFrame({ signedIn: true });
         if (!error.confirmedSessionInvalid) $("#feedStatus").textContent = userMessage(error, "Could not load your profile.");
     }
 }
@@ -5418,8 +5468,8 @@ function renderFeedClassmateResults() {
     void prepareFeedView().then((view) => view.renderFeedClassmateResults());
 }
 
-function renderFeedSkeleton() {
-    $("#feedList").innerHTML = Array.from({ length: 4 }, (_, index) => `<article class="feed-card feed-skeleton" aria-hidden="true">
+function renderFeedSkeleton(list = $("#feedList")) {
+    list.innerHTML = Array.from({ length: 4 }, (_, index) => `<article class="feed-card feed-skeleton" aria-hidden="true">
         <span class="skeleton-block skeleton-avatar"></span>
         <span class="skeleton-copy"><i></i><i></i><i></i></span>
         <span class="skeleton-block skeleton-reaction"></span>

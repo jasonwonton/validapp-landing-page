@@ -7,9 +7,19 @@ import { test, expect } from "@playwright/test";
 test.use({ serviceWorkers: "block" });
 
 const ACCOUNTS = {
-    "user-alpha": { first: "Alphonse", question: "Alpha question about the library" },
-    "user-bravo": { first: "Brigitte", question: "Bravo question about the gym" },
+    "user-alpha": { first: "Alphonse", question: "Alpha question about the library", play: "Alpha play question", chat: "Alpha chat preview", classmate: "Alphaclass" },
+    "user-bravo": { first: "Brigitte", question: "Bravo question about the gym", play: "Bravo play question", chat: "Bravo chat preview", classmate: "Bravoclass" },
 };
+
+function chatItem(userId) {
+    const now = new Date().toISOString();
+    return { id: `chat-${userId}`, display_name: `${ACCOUNTS[userId].classmate} Chat`, name: null, status: "active", owner_user_id: userId,
+        membership_id: `m-${userId}`, membership_status: "accepted", role: "owner", accepted_count: 2, pending_count: 0, moment_streak: 0,
+        today_memento_count: 0, today_memento_eligible_count: 2, has_posted_today_memento: false, is_memento_eligible_today: true, member_cap: 50,
+        unread_count: userId === "user-alpha" ? 3 : 0, regular_unread_count: userId === "user-alpha" ? 3 : 0, last_room_sequence: 3, last_read_sequence: 0,
+        notification_level: "all", member_previews: [{ user_id: `${userId}-c1`, first_name: ACCOUNTS[userId].classmate, last_name: "One" }],
+        last_message_body: ACCOUNTS[userId].chat, created_at: now, updated_at: now, last_message_at: now };
+}
 
 function feedItem(userId, index) {
     return {
@@ -43,13 +53,17 @@ async function mockServer(page, server) {
             server.account = server.nextAccount;
             return json({ user: { id: server.account } });
         }
-        if (path === "/config") return json({});
+        if (path === "/config") return json(server.config || {});
         const owner = path.match(/^\/users\/([^/]+)/)?.[1];
         if (owner && owner !== server.account) return json({ detail: "Authentication required" }, 401);
         if (owner && path === `/users/${owner}`) return json({ id: owner, first_name: ACCOUNTS[owner].first });
         if (owner && path === `/users/${owner}/profile` && server.profileDelay) await new Promise((resolve) => setTimeout(resolve, server.profileDelay));
         if (owner && path === `/users/${owner}/profile`) return json({ user_id: owner, first_name: ACCOUNTS[owner].first, last_name: "Test", username: owner, aura_points: 10 });
         if (owner && path === `/users/${owner}/classmates/status`) return json({ is_unlocked: true, lock_reasons: [], votes_cast: 0, required_votes: 0 });
+        if (owner && path === `/users/${owner}/chats`) return json({ items: [chatItem(owner)] });
+        if (owner && path === `/users/${owner}/chats-unread-count`) return json({ unread_count: owner === "user-alpha" ? 3 : 0 });
+        if (owner && path === `/users/${owner}/questions/unanswered`) return json({ questions: [{ id: owner === "user-alpha" ? 301 : 302, question_text: ACCOUNTS[owner].play, image_url: null }] });
+        if (owner && path === `/users/${owner}/classmates`) return json(Array.from({ length: 5 }, (_, index) => ({ user_id: `${owner}-c${index}`, first_name: ACCOUNTS[owner].classmate, last_name: `Number${index}`, username: `${owner}${index}`, grade: "Junior" })));
         if (owner && path === `/users/${owner}/feed`) return json(Array.from({ length: 3 }, (_, index) => feedItem(owner, index)));
         return json({ detail: "not mocked" }, 404);
     });
@@ -59,12 +73,14 @@ async function mockServer(page, server) {
 async function watchForAccountContent(page) {
     await page.addInitScript((accounts) => {
         window.__seen = new Set();
-        const needles = Object.values(accounts).flatMap((account) => [account.first, account.question]);
+        const needles = Object.values(accounts).flatMap((account) => [account.first, account.question, account.play, account.chat, account.classmate]);
         const check = () => {
             const app = document.querySelector("#appView");
             if (!app || app.classList.contains("hidden")) return;
             const text = app.innerText || "";
             for (const needle of needles) if (text.includes(needle)) window.__seen.add(needle);
+            // Counts on the tabs (innerText is empty for hidden badges).
+            for (const badge of document.querySelectorAll("#bottomNav .tab-badge")) if (badge.checkVisibility?.() && badge.innerText.trim()) window.__seen.add(`badge:${badge.id}:${badge.innerText.trim()}`);
         };
         const start = () => new MutationObserver(check).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
         if (document.documentElement) start(); else addEventListener("DOMContentLoaded", start);
@@ -99,7 +115,7 @@ test("a returning device shows the empty signed-in frame while the session check
     await expect(page.locator("#bottomNav")).toBeVisible();
     expect(server.sessionAnsweredAt === undefined || Date.now() < server.sessionAnsweredAt).toBe(true);
     await expect(page.locator("#appView")).toHaveJSProperty("inert", true);
-    await expect(page.locator("#feedList .feed-skeleton").first()).toBeVisible();
+    await expect(page.locator("#sessionPendingFrame .feed-skeleton").first()).toBeVisible();
     expect(await seen(page)).toEqual([]);
     await expect(page.getByText(`${ACCOUNTS["user-alpha"].question} 0`)).toBeVisible();
     await expect(page.locator("#appView")).toHaveJSProperty("inert", false);
@@ -194,4 +210,90 @@ test("a sign-out in place, then another account signing in, never shows the firs
     await page.waitForTimeout(300);
     expect(await page.evaluate(() => window.__feedKeptPrevious)).toBe(false);
     expect((await seen(page)).filter((needle) => needle === ACCOUNTS["user-alpha"].question || needle === ACCOUNTS["user-alpha"].first)).toEqual([]);
+});
+
+
+const CREDENTIAL_STUB = () => {
+    class TestPublicKeyCredential {}
+    Object.defineProperty(window, "PublicKeyCredential", { value: TestPublicKeyCredential });
+    const bytes = (...values) => Uint8Array.from(values).buffer;
+    const credential = { rawId: bytes(1, 2, 3, 4), response: { authenticatorData: bytes(5, 6), signature: bytes(7, 8), clientDataJSON: bytes(9, 10), userHandle: null } };
+    Object.defineProperty(Navigator.prototype, "credentials", { configurable: true, get: () => ({ get: async () => credential, create: async () => credential }) });
+};
+const ALPHA = ACCOUNTS["user-alpha"];
+const alphaSeen = async (page) => (await seen(page)).filter((needle) => Object.values(ALPHA).includes(needle) || needle === "badge:chatsTabBadge:3");
+
+for (const tab of ["Chats", "Profile", "Play"]) test(`a sign-out in place on ${tab}, then another account: nothing of the first shows while the next one loads`, async ({ page }) => {
+    await page.addInitScript(CREDENTIAL_STUB);
+    const server = { config: { enable_chats: true, enable_web_chats: true } };
+    await mockServer(page, server);
+    await watchForAccountContent(page);
+    await previousVisit(page, server, "user-alpha");
+    await page.getByRole("button", { name: tab, exact: true }).click();
+    const proof = { Chats: ALPHA.classmate, Profile: ALPHA.first, Play: ALPHA.play }[tab];
+    await expect(page.locator(`#${tab.toLowerCase()}Panel`).getByText(proof).first()).toBeVisible();
+    if (tab === "Chats") await expect(page.locator("#chatsTabBadge")).toHaveText("3");
+    server.account = null;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:session-expired")));
+    await expect(page.getByRole("dialog", { name: "Welcome Back" })).toBeVisible();
+    await page.evaluate(() => { window.__seen = new Set(); });
+    server.profileDelay = 1_500;
+    server.nextAccount = "user-bravo";
+    await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: /^sign in$/i }).click();
+    // While Bravo's profile and config are on the way: the frame only, inert.
+    await expect(page.locator("#sessionPendingFrame .feed-skeleton").first()).toBeVisible();
+    await expect(page.locator("#appView")).toHaveJSProperty("inert", true);
+    expect(await alphaSeen(page)).toEqual([]);
+    await expect(page.getByText(`${ACCOUNTS["user-bravo"].question} 0`)).toBeAttached();
+    await expect(page.locator("#sessionPendingFrame .feed-skeleton")).toHaveCount(0);
+    await page.waitForTimeout(500);
+    expect(await alphaSeen(page)).toEqual([]);
+    // And Bravo's own tab never draws what Alpha left behind.
+    await page.locator("dialog[open]").evaluateAll((dialogs) => dialogs.forEach((dialog) => dialog.close()));
+    await page.getByRole("button", { name: tab, exact: true }).click();
+    await page.waitForTimeout(800);
+    expect(await alphaSeen(page)).toEqual([]);
+});
+
+for (const failure of ["serverError", "offline", "hung"]) test(`a ${failure} session check takes the waiting frame down for the recovery card`, async ({ page }) => {
+    test.setTimeout(30_000);
+    const server = {};
+    await mockServer(page, server);
+    await previousVisit(page, server, "user-alpha");
+    await watchForAccountContent(page);
+    await page.route("**/api/v1/auth/session", (route) => {
+        if (failure === "serverError") return route.fulfill({ status: 503, json: { detail: "Temporary failure" } });
+        if (failure === "offline") return route.abort("internetdisconnected");
+        return new Promise(() => {}); // never answers
+    });
+    await page.reload();
+    await expect(page.locator("#retrySessionButton")).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("#bottomNav")).toBeHidden();
+    await expect(page.locator("#appView")).toBeHidden();
+    expect(await seen(page)).toEqual([]);
+    // Not confirmed signed out: the account's cache stays for its return.
+    expect((await cacheKeys(page)).length).toBeGreaterThan(0);
+});
+
+test("a session change between the early Feed read and its use never draws the old account's page", async ({ page }) => {
+    await page.addInitScript(CREDENTIAL_STUB);
+    const server = {};
+    await mockServer(page, server);
+    await watchForAccountContent(page);
+    // Alpha's start: the Feed page is read early, the profile/config group is slow.
+    server.account = "user-alpha";
+    server.profileDelay = 2_000;
+    await page.goto("/app/");
+    await expect.poll(() => server.requests.some((request) => request.path === "/users/user-alpha/feed")).toBe(true);
+    // The session ends and Bravo signs in before Alpha's group returns.
+    server.account = null;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:session-expired")));
+    server.profileDelay = 0;
+    server.nextAccount = "user-bravo";
+    await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.getByText(`${ACCOUNTS["user-bravo"].question} 0`)).toBeAttached();
+    await page.waitForTimeout(2_500);
+    expect(await page.locator("#feedList").textContent()).not.toContain(ALPHA.question);
+    expect(await alphaSeen(page)).toEqual([]);
+    expect(server.requests.filter((request) => request.path === "/users/user-bravo/feed")).toHaveLength(1);
 });
