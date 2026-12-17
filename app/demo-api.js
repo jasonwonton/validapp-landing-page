@@ -742,6 +742,22 @@ export class DemoAPI {
     async setFeedReaction(_userId, answerId, reactionType) { return this.mutateReaction(answerId, reactionType, false); }
     async removeFeedReaction(_userId, answerId) { return this.mutateReaction(answerId, null, false); }
     async getFeedReactors(_userId, answerId) { return structuredClone(this.reactors[String(answerId)] || []); }
+    // Shared links (/app/?poll= / ?tbh=): "demo-poll-<id>" and "demo-tbh-<id>" resolve; anything else is not found.
+    async resolveSharedPoll(token) {
+        const match = /^demo-poll-(\d+)$/.exec(String(token));
+        if (!match) throw Object.assign(new Error("Poll link not found"), { name: "APIError", status: 404 });
+        return { question_answer_id: Number(match[1]), view_count: 1 };
+    }
+    async resolveSharedTbh(token) {
+        const match = /^demo-tbh-(.+)$/.exec(String(token));
+        const item = match && [...this.tbhInbox, ...this.tbhSent].find((candidate) => String(candidate.id) === match[1]);
+        if (!item) throw Object.assign(new Error("TBH link not found"), { name: "APIError", status: 404 });
+        return { activity_id: item.activity_id || null, tbh_response_id: item.id, view_count: 1 };
+    }
+    async reportPostShareOpen(shareToken, postId) {
+        (this.postShareOpens ||= []).push({ share_token: shareToken, post_id: postId });
+        return { ok: true };
+    }
     // Inbox search over all history: polls by question text, plus one result of each other kind for "demo".
     async searchContent(_userId, body) {
         const q = String(body.q || "").toLowerCase();
@@ -1800,6 +1816,19 @@ export class DemoAPI {
         const response = { id: `tbh-response-${Date.now()}`, request_id: requestId, body, prompt_key: request.prompt_key, author_user_id: "demo-user", author_first_name: "Jules", author_last_name: "Rivera", author_username: "jules", author_profile_picture_url: this.profile.profile_picture_url, created_at: new Date().toISOString(), opened_at: null, activity_id: `activity-${Date.now()}`, reaction_count: 0, reaction_summary: {}, current_user_reaction: null, can_react: true };
         this.tbhPending = this.tbhPending.filter((item) => item.id !== requestId);
         return structuredClone(response);
+    }
+    async getTbhOverview(userId, sort = "recent") {
+        const [pending, inbox, sent, school] = await Promise.all([this.getPendingTbhRequests(userId), this.getTbhInbox(userId), this.getSentTbhs(userId), this.getTbhSchoolFeed(userId, sort)]);
+        return { pending, inbox, sent, school_feed: school };
+    }
+    async getSharedTbhDetail(_userId, responseId) {
+        const received = this.tbhInbox.find((item) => String(item.id) === String(responseId));
+        if (received) return { viewer_context: "received", received: structuredClone(received) };
+        const sent = this.tbhSent.find((item) => String(item.id) === String(responseId));
+        if (sent) return { viewer_context: "sent", sent: structuredClone(sent) };
+        const school = (this.tbhSchoolFeed || []).find?.((item) => String(item.id) === String(responseId));
+        if (school) return { viewer_context: "school", school: structuredClone(school) };
+        throw Object.assign(new Error("TBH not found"), { name: "APIError", status: 404 });
     }
     async getTbhInbox() { return { items: structuredClone(this.tbhInbox) }; }
     async getSentTbhs() { return { items: structuredClone(this.tbhSent) }; }

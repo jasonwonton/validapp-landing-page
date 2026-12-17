@@ -15,6 +15,7 @@ import { setRuntimeStyles } from "../runtime-style.js";
 import { reconcileKeyedElements } from "../keyed-list.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { vaultClient } from "./api.js";
+import { onPlaybackFailure, playableSourceFor } from "../media/hevc-fallback.js";
 
 const cssURL = new URL("./styles.css", import.meta.url).href;
 const PAGE_SIZE = 36;
@@ -990,15 +991,48 @@ export function createVault(context) {
         }, PROCESSING_POLL_MS[Math.min(attempt, PROCESSING_POLL_MS.length - 1)]);
     }
 
+    // A video with no browser rendition ("unavailable") plays from its HEVC
+    // master where this browser decodes HEVC (media/hevc-fallback.js), as the
+    // iPhone always does. By media URL: "checking", "master" or "failed".
+    const masterPlayback = new Map();
+
+    function videoStateOf(item) {
+        if (item.media_type !== "video") return null;
+        const state = item.video_state || "ready";
+        if (state !== "unavailable") return state;
+        const known = masterPlayback.get(item.media_url);
+        return known === "master" ? "ready" : known === "failed" ? "unavailable" : "checking";
+    }
+
+    function checkMasterPlayback(item) {
+        if (masterPlayback.has(item.media_url)) return;
+        masterPlayback.set(item.media_url, "checking");
+        void playableSourceFor({ video_state: "unavailable", url: item.media_url }).then((source) => {
+            masterPlayback.set(item.media_url, source.status === "ready" ? "master" : "failed");
+            refillPage(item);
+        });
+    }
+
+    function refillPage(item) {
+        const node = $(`[data-vault-page="${CSS.escape(item.id)}"]`);
+        if (!node) return;
+        node.dataset.source = "";
+        fillPage(node, item, ui.viewer?.id === item.id);
+        paintViewerChrome();
+    }
+
     function fillPage(page, item, active) {
-        const videoState = item.media_type === "video" ? item.video_state || "ready" : null;
+        const videoState = videoStateOf(item);
+        if (videoState === "checking") checkMasterPlayback(item);
         const source = `${item.media_url}|${item.thumbnail_url || ""}|${videoState || ""}`;
-        if (videoState === "processing" || videoState === "unavailable") {
+        if (videoState === "processing" || videoState === "unavailable" || videoState === "checking") {
             if (page.dataset.source !== source) {
                 page.dataset.source = source;
                 page.innerHTML = `${item.thumbnail_url ? mediaImageMarkup(item.thumbnail_url, { className: "vault-page-media", loading: "eager", alt: "" }) : ""}
                     ${videoState === "processing"
                         ? processingStateMarkup("Processing video…", "It will play here as soon as it's ready.", true)
+                        : videoState === "checking" ? ""
+                        // Only where neither a rendition nor this browser can play it.
                         : processingStateMarkup("This video can't play on the web yet.", "Open it in the Valid app to watch.", false)}`;
             }
             if (active && videoState === "processing") pollProcessingItem(item);
@@ -1018,6 +1052,10 @@ export function createVault(context) {
         }
         const video = page.querySelector("video");
         if (!video) return;
+        if (item.video_state === "unavailable" && !video.dataset.masterWatched) {
+            video.dataset.masterWatched = "1";
+            onPlaybackFailure(video, () => { masterPlayback.set(item.media_url, "failed"); refillPage(item); });
+        }
         video.muted = ui.muted;
         if (active) playVideo(video);
         else video.pause();
@@ -1079,7 +1117,7 @@ export function createVault(context) {
             : saved ? `${uiIcon("check")}<span>Saved</span>` : `${ICONS.download}<span>Save</span>`;
         save.disabled = ui.saving || saved;
         const mute = viewer.querySelector("[data-vault-mute]");
-        mute.classList.toggle("hidden", item.media_type !== "video" || ["processing", "unavailable"].includes(item.video_state));
+        mute.classList.toggle("hidden", item.media_type !== "video" || ["processing", "unavailable", "checking"].includes(videoStateOf(item)));
         mute.innerHTML = ui.muted ? ICONS.muted : uiIcon("speaker");
         mute.setAttribute("aria-label", ui.muted ? "Unmute" : "Mute");
         const move = viewer.querySelector("[data-vault-move]");
