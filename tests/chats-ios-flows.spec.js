@@ -135,7 +135,7 @@ test("a group invite shows who is in it and asks before joining strangers", asyn
     await expect(screen.getByRole("heading", { name: "Who's in this group" })).toBeVisible();
     await expect(screen).toContainText("Eli Brooks");
     const decline = screen.getByRole("button", { name: "Decline" });
-    const accept = screen.getByRole("button", { name: "Accept" });
+    const accept = screen.getByRole("button", { name: "Join" });
     expect((await decline.boundingBox()).x).toBeLessThan((await accept.boundingBox()).x);
     await accept.click();
     const safety = page.getByRole("dialog", { name: "Do you know everyone here?" });
