@@ -37,17 +37,29 @@ export function historyReceiptAnswer(error) {
     return null;
 }
 
+// How long to wait after the nth failure in a row that may pass by itself
+// (offline, a timeout, a 5xx, a 404 while chats are switched off): 30 s, then
+// doubling to at most 5 minutes (ChatHistoryReceiptRetry on iPhone).
+export function historyReceiptRetryDelay(failures) {
+    return Math.min(300_000, 30_000 * 2 ** Math.min(Math.max(failures - 1, 0), 4));
+}
+
 function availableStorage() { try { return globalThis.localStorage; } catch (_) { return null; } }
 export function createHistoryReceipts({ api, userId, onChange = () => {}, storage = availableStorage(),
     now = () => Date.now(), sessionId = crypto.randomUUID() }) {
     const prefix = `valid:chat-history-views:v1:${userId}:`;
     const key = prefix + sessionId;
     const rooms = new Map();
-    // Rooms the server refused for good (until the next visit), rooms waiting
-    // for today's Memento, and a hold after a wrong-account answer. None of
-    // them is retried on the 30 s timer: the answer would be the same.
-    const refused = new Set(), locked = new Set();
+    // Rooms the server refused for good (until the room is opened again),
+    // rooms waiting for today's Memento (with the day they were locked on),
+    // and a hold after a wrong-account answer. None of them is retried on the
+    // 30 s timer: the answer would be the same.
+    const refused = new Set(), locked = new Map();
     let running = null, closed = false, held = false;
+    // Failures that may pass by themselves back off: how many in a row, and
+    // when the timer or a new view may try again.
+    let failures = 0, retryAt = 0;
+    const day = () => new Date(now()).toDateString();
     // Separate keys prevent one tab from overwriting another's receipts. Open
     // rows survive crashes; reclaim only expired leases, never another live tab.
     function persist() {
@@ -94,6 +106,7 @@ export function createHistoryReceipts({ api, userId, onChange = () => {}, storag
                         const batch = numbers.slice(i, i + 200);
                         try {
                             const result = await api.recordChatHistoryViews(userId, chat, batch, ended);
+                            failures = 0; retryAt = 0;
                             for (const n of batch) { if (ended) r.ended.delete(n); else r.sent.add(n); }
                             persist();
                             if (result.history_changed) onChange(chat);
@@ -111,8 +124,9 @@ export function createHistoryReceipts({ api, userId, onChange = () => {}, storag
                                 persist();
                                 continue;
                             }
-                            if (answer === 'locked') { locked.add(chat); continue room; }
+                            if (answer === 'locked') { locked.set(chat, day()); continue room; }
                             if (answer === 'other_account') held = true;
+                            else { failures += 1; retryAt = now() + historyReceiptRetryDelay(failures); }
                             return; // Retain exact receipts for reconnect/retry.
                         }
                     }
@@ -130,18 +144,30 @@ export function createHistoryReceipts({ api, userId, onChange = () => {}, storag
         if (r.open.size === size) return;
         persist();
         held = false;
-        void flush();
+        // While backing off, new rows wait for the retry with the rest.
+        if (now() >= retryAt) void flush();
     }
     function leave(chat) {
         for (const [id, r] of rooms) if (!chat || id === chat) {
             for (const n of r.open) r.ended.add(n);
             r.open.clear(); r.sent.clear();
         }
-        // The next visit asks again: membership and the day's lock can change.
-        if (chat) { refused.delete(chat); locked.delete(chat); } else { refused.clear(); locked.clear(); }
+        // A refusal stays until the room is opened again (`entered`): an answer
+        // still in flight may only land after this.
         held = false;
         persist();
         return flush().then(flush); // Include exits queued during an open receipt.
+    }
+    // The room is opened: membership and the day's lock may have changed since
+    // the server last refused it, so it may be asked again.
+    function entered(chat) {
+        refused.delete(chat); locked.delete(chat);
+    }
+    // The account left the room (or was told it is no longer in it): nothing
+    // queued for it can be accepted any more, and nothing new is recorded.
+    function forget(chat) {
+        refused.add(chat); locked.delete(chat);
+        if (rooms.delete(chat)) persist();
     }
     // The viewer posted today's Memento (or the room no longer asks for one):
     // the views of what is on screen, kept while it was locked, go out now.
@@ -150,13 +176,16 @@ export function createHistoryReceipts({ api, userId, onChange = () => {}, storag
         void flush();
     }
     // The timer and reconnects resend what failed in transit, never what the
-    // server answered for good.
-    function retry() {
-        if (held) return;
+    // server answered for good, and not before the back-off is over. A
+    // reconnect (`immediately`) is a reason to try at once. A lock from an
+    // earlier day is over: the new day asks again.
+    function retry({ immediately = false } = {}) {
+        for (const [chat, lockedOn] of locked) if (lockedOn !== day()) locked.delete(chat);
+        if (held || (!immediately && now() < retryAt)) return;
         return flush();
     }
     recover();
     if (rooms.size) void flush();
     const timer = setInterval(() => { if (api.user?.id === userId) { recover(); persist(); void retry(); } }, 30_000);
-    return { viewed, leave, flush, retry, unlocked, close: async () => { closed = true; clearInterval(timer); await leave(); } };
+    return { viewed, leave, flush, retry, unlocked, entered, forget, close: async () => { closed = true; clearInterval(timer); await leave(); } };
 }
