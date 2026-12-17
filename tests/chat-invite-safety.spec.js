@@ -12,9 +12,9 @@ const REQUEST = {
     invited_by_first_name: "Riley", invited_by_last_name: "Park", people_request: "added_you", friend_request: "incoming",
 };
 
-async function openChatsWithRequest(page) {
+async function openChatsWithRequest(page, { card = null, chat = {}, failBlock = false } = {}) {
     await page.goto("/app/?demo=1&signin=1");
-    await page.evaluate(async (request) => {
+    await page.evaluate(async ({ request, card, failBlock }) => {
         const { DemoAPI } = await import("/app/demo-api.js");
         window.demoCalls = [];
         const getChats = DemoAPI.prototype.getChats;
@@ -22,15 +22,25 @@ async function openChatsWithRequest(page) {
             if (!this.requestSeeded) { this.requestSeeded = true; this.chats.unshift({ ...request, last_message_at: new Date().toISOString(), created_at: new Date().toISOString(), updated_at: new Date().toISOString() }); }
             return getChats.apply(this, args);
         };
-        for (const name of ["blockUser", "reportUser", "declineChatInvitation"]) {
+        window.blockEvents = [];
+        window.addEventListener("valid:block-change", (event) => window.blockEvents.push(event.detail));
+        const demoRequest = DemoAPI.prototype.request;
+        DemoAPI.prototype.request = async function (path, options) {
+            if (String(path).endsWith("/people/requests")) return { can_add_people: true, incoming: card ? [card] : [], outgoing: [] };
+            return demoRequest.call(this, path, options);
+        };
+        for (const name of ["blockUser", "reportUser", "declineChatInvitation", "acceptChatInvitation"]) {
             const original = DemoAPI.prototype[name];
             DemoAPI.prototype[name] = async function (...args) {
                 window.demoCalls.push([name, structuredClone(args.slice(1))]);
+                if (name === "blockUser" && window.failBlock) throw new Error("offline");
+                if (name === "acceptChatInvitation") return { ...structuredClone(this.chats.find((chat) => chat.id === "chat-request")), membership_status: "accepted", status: "active" };
                 if (name !== "declineChatInvitation") this.chats = this.chats.filter((chat) => chat.id !== "chat-request");
                 return original?.apply(this, args);
             };
         }
-    }, REQUEST);
+        window.failBlock = failBlock;
+    }, { request: { ...REQUEST, ...chat }, card, failBlock });
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await expect(page.locator(".chat-list .chat-row").first()).toBeVisible();
@@ -72,6 +82,7 @@ test("Block from the …: confirms, blocks, closes the request and drops its row
     await expect(page.locator('[data-chat-screen="list"]')).toBeVisible();
     await expect(page.locator('[data-list-key="chat-request"]')).toHaveCount(0);
     expect(await page.evaluate(() => window.demoCalls)).toEqual([["blockUser", ["stranger-1"]]]);
+    expect(await page.evaluate(() => window.blockEvents)).toEqual([expect.objectContaining({ personId: "stranger-1", blocked: true })]);
 });
 
 test("Report from the …: the report steps, then the request is gone", async ({ page }) => {
@@ -108,4 +119,94 @@ test("cancelling the … changes nothing; a group invite and a friend's wave hav
     await page.locator('[data-list-key="chat-wave"] .chat-row-main').click();
     await expect(screen.locator("[data-invite-title]")).toHaveText("Chat invite");
     await expect(screen.getByRole("button", { name: "More" })).toBeHidden();
+});
+
+const CARD = {
+    user_id: "stranger-1", first_name: "Riley", last_name: "Park", name: "Riley Park", chat_id: "chat-request",
+    held: true, messages_held: false, latest_message_kind: "text", latest_message_body: "hey it's riley from bio",
+    connection: { known_outside_school: false, mutual_friend_count: 0 }, requester_is_adult: false,
+};
+
+test("a request's first message is quoted", async ({ page }) => {
+    await openChatsWithRequest(page, { card: CARD });
+    const screen = await openRequest(page);
+    await expect(screen.locator(".chat-invite-request-preview")).toHaveText("hey it's riley from bio");
+    await expect(screen.locator(".chat-invite-no-message")).toHaveCount(0);
+});
+
+test("held messages say No message", async ({ page }) => {
+    await openChatsWithRequest(page, { card: { ...CARD, messages_held: true } });
+    const held = await openRequest(page);
+    await expect(held.locator(".chat-invite-no-message")).toHaveText("No message");
+    await expect(held.locator(".chat-invite-request-preview")).toHaveCount(0);
+});
+
+test("the room's own preview is quoted while the card is missing, unless held", async ({ page }) => {
+    await openChatsWithRequest(page, { chat: { invitation_preview: null, people_request_messages_held: true } });
+    const screen = await openRequest(page);
+    await expect(screen.locator(".chat-invite-no-message")).toHaveText("No message");
+});
+
+test("the warning box shows for someone with no connection, and an adult; not for someone known", async ({ page }) => {
+    await openChatsWithRequest(page, { card: { ...CARD, requester_is_adult: true } });
+    const screen = await openRequest(page);
+    const box = screen.locator(".chat-invite-warning");
+    await expect(box).toContainText("Valid can't check your contacts, and you and Riley don't have friends in common. Only follow back if you know them in real life.");
+    await expect(box).toContainText("They're 18 or older. Are you sure you know them? Don't talk to strangers.");
+    // Above the buttons.
+    expect((await box.boundingBox()).y).toBeLessThan((await screen.getByRole("button", { name: "Follow back" }).boundingBox()).y);
+});
+
+test("no warning box for someone the server counts as known", async ({ page }) => {
+    await openChatsWithRequest(page, { card: { ...CARD, held: false, connection: { known_outside_school: true } } });
+    const known = await openRequest(page);
+    await expect(known.locator(".chat-invite-request-preview")).toBeVisible();
+    await expect(known.locator(".chat-invite-warning")).toHaveCount(0);
+});
+
+test("a known request with a warning asks Do you know them? before Follow back", async ({ page }) => {
+    await openChatsWithRequest(page, { card: { ...CARD, held: false } });
+    const screen = await openRequest(page);
+    await expect(screen.locator(".chat-invite-warning")).toBeVisible();
+    await screen.getByRole("button", { name: "Follow back" }).click();
+    const check = page.getByRole("dialog", { name: "Do you know Riley?" });
+    await expect(check).toContainText("Only follow back if you know them in real life.");
+    await check.getByRole("button", { name: "Cancel" }).click();
+    expect(await page.evaluate(() => window.demoCalls)).toEqual([]);
+});
+
+test("a known request without a warning accepts in one tap", async ({ page }) => {
+    await openChatsWithRequest(page, { card: { ...CARD, held: false, connection: { known_outside_school: true } } });
+    const known = await openRequest(page);
+    await known.getByRole("button", { name: "Follow back" }).click();
+    await expect.poll(() => page.evaluate(() => window.demoCalls.map(([name]) => name))).toEqual(["acceptChatInvitation"]);
+    await expect(page.getByRole("dialog", { name: /Do you know/ })).toHaveCount(0);
+});
+
+test("a failed block (offline) keeps the confirm sheet open with the iPhone's error; nothing is announced", async ({ page }) => {
+    await openChatsWithRequest(page, { failBlock: true });
+    const screen = await openRequest(page);
+    await screen.getByRole("button", { name: "More" }).click();
+    await page.getByRole("dialog", { name: "Riley Park" }).getByRole("button", { name: "Block" }).click();
+    const confirm = page.getByRole("dialog", { name: "Block Riley?" });
+    await confirm.getByRole("button", { name: "Block" }).click();
+    await expect(confirm.getByRole("alert")).toHaveText("The user could not be blocked. Please try again.");
+    await expect(confirm).toBeVisible();
+    expect(await page.evaluate(() => window.blockEvents)).toEqual([]);
+    // Back online: the same sheet blocks, announces it and closes the request.
+    await page.evaluate(() => { window.failBlock = false; });
+    await confirm.getByRole("button", { name: "Block" }).click();
+    await expect(page.locator('[data-chat-screen="list"]')).toBeVisible();
+    expect(await page.evaluate(() => window.blockEvents)).toEqual([expect.objectContaining({ personId: "stranger-1", blocked: true })]);
+});
+
+test("a double tap on … opens one sheet, and the buttons wait while it is open", async ({ page }) => {
+    await openChatsWithRequest(page);
+    const screen = await openRequest(page);
+    await screen.getByRole("button", { name: "More" }).evaluate((button) => { button.click(); button.click(); });
+    await expect(page.locator("dialog.safety-action-sheet")).toHaveCount(1);
+    await expect(screen.getByRole("button", { name: "Follow back" })).toBeDisabled();
+    await expect(screen.getByRole("button", { name: "Remove" })).toBeDisabled();
+    await page.getByRole("dialog", { name: "Riley Park" }).getByRole("button", { name: "Cancel" }).click();
+    await expect(screen.getByRole("button", { name: "Follow back" })).toBeEnabled();
 });
