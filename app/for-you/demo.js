@@ -28,7 +28,7 @@ const MAIN_OWNER = { user_id: "b2000000-0000-4000-8000-000000000001", identity_k
 const CAPTIONS = [
     "first try at the kickflip 🛹 #skate",
     "late night practice, don't judge",
-    "this sunset though with @leo_on_keys",
+    "this sunset though with @maya.makes",
     "POV: the bus is late again and you have a test first period. Honestly the whole week has been like this and I am running on two hours of sleep and a granola bar.",
     "",
     "new song cover dropping soon",
@@ -73,7 +73,7 @@ function makePosts() {
             kind: carousel ? "carousel" : "video",
             caption: CAPTIONS[n % CAPTIONS.length],
             hashtags: (CAPTIONS[n % CAPTIONS.length].match(/#\w+/g) || []).map((tag) => tag.slice(1)),
-            caption_mentions: CAPTIONS[n % CAPTIONS.length].includes("@leo_on_keys") ? [{ username: "leo_on_keys", identity_id: "a1000000-0000-4000-8000-000000000002" }] : [],
+            caption_mentions: CAPTIONS[n % CAPTIONS.length].includes("@maya.makes") ? [{ username: "maya.makes", identity_id: "a1000000-0000-4000-8000-000000000001" }] : [],
             created_at: new Date(Date.now() - n * 3_600_000).toISOString(),
             owner,
             media: carousel ? photoMedia(n, n % 3 === 0 ? 1 : 3) : videoMedia((n % 5) + 1),
@@ -85,7 +85,7 @@ function makePosts() {
             liked_by_friends_count: n === 1 ? 4 : 0,
             recommendation: { impression_id: `imp-${n}`, token: `demo-token-${n}`, source: "global", stage: "proven" },
             music_credit: n === 6 ? { title: "Golden Hour", artist: "JVKE" } : null,
-            sound: n % 3 === 1 ? { id: "e1000000-0000-4000-8000-000000000001", title: "late night keys", source: "user", owner_username: "leo_on_keys" } : null,
+            sound: n % 3 === 1 ? { id: "e1000000-0000-4000-8000-000000000003", title: "Valid theme", source: "user", owner_username: null } : null,
         });
     }
     return posts;

@@ -122,9 +122,9 @@ test("Discover's reads stop For You when the switch goes off", async ({ page }) 
 test("the rail's sound disc names its sound and opens the sound's page", async ({ page }) => {
     await openForYou(page);
     const disc = page.locator(".fy-page [data-fy-action=sound]").first();
-    await expect(disc).toHaveAttribute("aria-label", "Sound: late night keys · @leo_on_keys");
+    await expect(disc).toHaveAttribute("aria-label", "Sound: Valid theme");
     await disc.click();
-    await expect(page.locator(".fy-sound-screen:not(.hidden)").getByRole("heading", { name: "late night keys" })).toBeVisible();
+    await expect(page.locator(".fy-sound-screen:not(.hidden)").getByRole("heading", { name: "Valid theme" })).toBeVisible();
 });
 
 test("until PR E, Discover is off: no Search, #tags and sounds are plain, and the open calls resolve at once", async ({ page }) => {

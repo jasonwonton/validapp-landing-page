@@ -71,7 +71,7 @@ test("a caption's @mention opens that For You profile and is counted as a mentio
     await page.locator("[data-fy-pager]").evaluate((pager, at) => pager.scrollTo({ top: pager.clientHeight * at, behavior: "instant" }), index);
     await expect.poll(async () => (await debug(page)).current).toBe(posts[index]);
     await page.locator(`[data-fy-page="${posts[index]}"] [data-fy-caption-mention]`).click();
-    await expect(page.locator(".fy-profile-screen:not(.hidden) .fy-profile-handle")).toContainText("@leo_on_keys");
+    await expect(page.locator(".fy-profile-screen:not(.hidden) .fy-profile-handle")).toContainText("@maya.makes");
 });
 
 test("an Activity row's For You destination opens its post or its profile", async ({ page }) => {
