@@ -12,9 +12,9 @@ const AUTHORS = [
     { user_id: "e5000000-0000-4000-8000-000000000006", username: "noahplays", identity_kind: "alt" },
 ];
 const BODIES = [
-    "this is so good", "how did you do that 😮", "again!!", "the ending 😂", "obsessed", "need a tutorial",
+    "this is so good", "how did you do that \u{1F62E}", "again!!", "the ending \u{1F602}", "obsessed", "need a tutorial",
     "ok but the second part though, I watched it like four times and I still can't figure out how you did the switch at the end",
-    "🔥🔥🔥", "fr", "teach me",
+    "\u{1F525}\u{1F525}\u{1F525}", "fr", "teach me",
 ];
 const PAGE = 20;
 const MY_IDENTITY = { id: "d4000000-0000-4000-8000-000000000001", username: "jules.fy", has_avatar: false, creator_badge: false };
