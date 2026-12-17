@@ -3081,7 +3081,13 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     function leaveInvitationScreen() {
         if (requestsFromRequests) {
             requestsFromRequests = false;
-            if (history.state?.chatId != null) history.back();
+            // The request's entry becomes Requests again (a sheet may have
+            // added its own entry since, so never a blind history.back()).
+            const url = new URL(location.href);
+            url.searchParams.set("tab", "chats");
+            url.searchParams.set("requests", "1");
+            url.searchParams.delete("chat");
+            history.replaceState({ validApp: true, panel: "chats", requests: true }, "", `${url.pathname}${url.search}`);
             showScreen("requests");
             requestsView?.render();
             return;
