@@ -490,3 +490,15 @@ export function requestsRowSubtitle(count, friendsEnabled) {
     if (friendsEnabled) return count === 1 ? "1 request waiting" : `${count} requests waiting`;
     return count === 1 ? "1 person wants to chat" : `${count} people want to chat`;
 }
+
+/**
+ * Closes an open warning sheet without an answer (the room closed, the
+ * account changed or the session ended), or as `returnValue` ("edit" when a
+ * newer warning replaces it).
+ */
+export function closePhoneNumberWarning(returnValue = "dismissed") {
+    for (const dialog of document.querySelectorAll("dialog.chat-phone-warning")) {
+        if (dialog.open) dialog.close(returnValue);
+        else dialog.remove();
+    }
+}
