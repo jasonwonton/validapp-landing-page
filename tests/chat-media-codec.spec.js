@@ -11,12 +11,15 @@ test("only H.264/HEVC with AAC or no audio takes the small path; the rest goes t
         const u32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
         const box = (type, ...children) => { const body = children.flat(); return [...u32(8 + body.length), ...ascii(type), ...body]; };
         const full = (type, ...children) => box(type, [0, 0, 0, 0], ...children);
-        const trak = (handler, codec, { stsd = true } = {}) => box("trak",
+        const big = (type, payload) => [...u32(1), ...ascii(type), ...u32(0), ...u32(16 + payload.length), ...payload];
+        const trak = (handler, codec, { stsd = true, shortHdlr = false, pastParent = false } = {}) => box("trak",
             box("mdia",
-                full("hdlr", [0, 0, 0, 0], ascii(handler), new Array(12).fill(0), [0]),
-                box("minf", box("stbl", stsd ? full("stsd", u32(1), box(codec, new Array(8).fill(0))) : box("stts", u32(0))))));
-        const mp4 = (tracks, { fragmented = false, moovLast = false } = {}) => {
-            const moov = box("moov", full("mvhd", new Array(96).fill(0)), ...tracks, fragmented ? box("mvex", []) : []);
+                shortHdlr ? full("hdlr", [0, 0]) : full("hdlr", [0, 0, 0, 0], ascii(handler), new Array(12).fill(0), [0]),
+                box("minf", box("stbl", stsd ? full("stsd", u32(1), box(codec, new Array(8).fill(0))) : box("stts", u32(0)),
+                    pastParent ? [...u32(4096), ...ascii("stco"), 0, 0, 0, 0] : []))));
+        const mp4 = (tracks, { fragmented = false, moovLast = false, extra = [], truncate = 0, leading = [] } = {}) => {
+            let moov = box("moov", ...leading, full("mvhd", new Array(96).fill(0)), ...tracks, fragmented ? box("mvex", []) : [], ...extra);
+            if (truncate) moov = [...u32(moov.length + truncate), ...moov.slice(4)];
             const mdat = box("mdat", new Array(64).fill(0));
             const bytes = [...box("ftyp", ascii("isom"), u32(512), ascii("isomavc1")), ...(moovLast ? [...mdat, ...moov] : [...moov, ...mdat])];
             return new File([new Uint8Array(bytes)], "clip.mp4", { type: "video/mp4" });
@@ -32,6 +35,14 @@ test("only H.264/HEVC with AAC or no audio takes the small path; the rest goes t
             no_video: mp4([trak("soun", "mp4a")]),
             fragmented: mp4([trak("vide", "avc1")], { fragmented: true }),
             moov_last: mp4([trak("vide", "avc1")], { moovLast: true }),
+            truncated_moov: mp4([trak("vide", "avc1")], { truncate: 64 }),
+            zero_size_first: mp4([trak("vide", "avc1")], { leading: [[...u32(0), ...ascii("free")]] }),
+            largesize_box: mp4([trak("vide", "avc1"), trak("soun", "mp4a")], { extra: [big("free", new Array(8).fill(0))] }),
+            past_parent: mp4([trak("vide", "avc1", { pastParent: true })]),
+            short_audio_hdlr: mp4([trak("vide", "avc1"), trak("soun", "mp4a", { shortHdlr: true })]),
+            second_video_vp09: mp4([trak("vide", "avc1"), trak("vide", "vp09")]),
+            second_audio_opus: mp4([trak("vide", "avc1"), trak("soun", "mp4a"), trak("soun", "Opus")]),
+            two_allowed: mp4([trak("vide", "avc1"), trak("vide", "hvc1"), trak("soun", "mp4a"), trak("soun", "mp4a")]),
         };
         const poster = new Blob([new Uint8Array([255, 216, 255])], { type: "image/jpeg" });
         const out = {};
@@ -52,4 +63,11 @@ test("only H.264/HEVC with AAC or no audio takes the small path; the rest goes t
     expect(results.no_video).toMatchObject({ direct: false, ingest: true });
     expect(results.fragmented).toMatchObject({ direct: false, ingest: true });
     expect(results.moov_last).toMatchObject({ direct: false, ingest: true });
+    // Cannot tell always means the ingest.
+    for (const name of ["truncated_moov", "zero_size_first", "past_parent", "short_audio_hdlr", "second_video_vp09", "second_audio_opus"]) {
+        expect(results[name], name).toMatchObject({ direct: false, ingest: true });
+    }
+    // A well-formed largesize box is read; every track allowed goes direct.
+    expect(results.largesize_box).toMatchObject({ video: "avc1", audio: "mp4a", direct: true, ingest: false });
+    expect(results.two_allowed).toMatchObject({ direct: true, ingest: false });
 });
