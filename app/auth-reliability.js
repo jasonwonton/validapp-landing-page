@@ -174,9 +174,45 @@ export function reportAuthFailure(error) {
     try { sendAuthDiagnostic(error); } catch (_) { /* Diagnostics must never interrupt authentication. */ }
 }
 
+// The browser's major version, for the passkey reports only: "chrome-131",
+// "ios-18" (every iPhone browser is the system's WebKit), "safari-18", "firefox-133".
+export function browserVersionBucket(ua = '') {
+    const major = (pattern) => ua.match(pattern)?.[1];
+    if (/iPhone|iPad|iPod/i.test(ua)) return major(/OS (\d{1,3})_/) ? `ios-${major(/OS (\d{1,3})_/)}` : 'ios-other';
+    if (/Firefox\/(\d+)/.test(ua)) return `firefox-${major(/Firefox\/(\d{1,4})/)}`;
+    if (/(Chrome|CriOS)\/(\d+)/.test(ua)) return `chrome-${major(/(?:Chrome|CriOS)\/(\d{1,4})/)}`;
+    if (/Version\/(\d+).*Safari/.test(ua)) return `safari-${major(/Version\/(\d{1,3})/)}`;
+    return 'other';
+}
+
+function displayMode() {
+    try {
+        if (matchMedia('(display-mode: standalone)').matches || navigator.standalone === true) return 'standalone';
+        if (matchMedia('(display-mode: fullscreen)').matches) return 'fullscreen';
+        if (matchMedia('(display-mode: minimal-ui)').matches) return 'minimal-ui';
+    } catch (_) { /* Old browsers: a tab. */ }
+    return 'browser';
+}
+
+// What the passkey sheet said when it ended without a passkey (passkeys.js),
+// in context keys the server already accepts: the DOMException name, how long
+// the sheet was up, the tap's user activation, the browser version and
+// whether the page is the installed app.
+function passkeySheetContext(sheet) {
+    if (!sheet) return {};
+    return {
+        ms_since_appear: String(Math.min(86_400_000, Math.max(0, Number(sheet.elapsedMs) || 0))),
+        diagnostic_type: `activation_${['active', 'lost'].includes(sheet.activation) ? sheet.activation : 'unknown'}`,
+        display_mode: displayMode(),
+        system_version: browserVersionBucket(navigator.userAgent),
+    };
+}
+
 function sendAuthDiagnostic(error) {
     if (!WEB_ORIGINS.has(location.origin) || diagnosticsSent >= 3) return;
-    const code = /^[a-z_]{1,48}$/.test(error.code || '') ? error.code : 'request_failed';
+    const sheet = error.passkeySheet;
+    const ownCode = sheet?.code || error.code;
+    const code = /^[a-z_]{1,48}$/.test(typeof ownCode === 'string' ? ownCode : '') ? ownCode : 'request_failed';
     // A failed API call after the passkey step (loading the app) is not a
     // browser failure: label it and record which route, ids removed.
     const route = typeof error.path === 'string'
@@ -194,7 +230,9 @@ function sendAuthDiagnostic(error) {
         http_status: String(Number(error.status) || 0), route: route && !error.stage ? `api${route}` : location.hostname,
         device_model: authDeviceFamily(navigator.userAgent),
         ...(['webauthn.same_rp', 'webauthn.related_origin_supported', 'webauthn.related_origin_unsupported', 'webauthn.related_origin_unknown', 'webauthn.related_origin_unreachable'].includes(error.passkeyContext)
-            ? { underlying_error_code: error.passkeyContext } : {}),
+            ? { underlying_error_code: error.passkeyContext }
+            : sheet?.name ? { underlying_error_code: `dom.${sheet.name}` } : {}),
+        ...passkeySheetContext(sheet),
         ...( /^[a-f0-9-]{12,36}$/i.test(error.requestId || '') ? { server_request_id: error.requestId } : {} ),
         network_connected: String(navigator.onLine),
     }, breadcrumbs: [] });

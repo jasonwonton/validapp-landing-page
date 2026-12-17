@@ -252,6 +252,12 @@ self.addEventListener("message", (event) => {
     const clientId = event.source?.id;
     if (event.data?.type === "VALID_ACTIVE_CHAT" && clientId) {
         activeChats.set(clientId, event.data.visible && event.data.chatId ? String(event.data.chatId) : null);
+    } else if (event.data?.type === "VALID_CLOSE_CALL_NOTIFICATION" && event.data.callId) {
+        // The page answered, declined or ended this call: its system ringer
+        // (shown beside an unfocused window) has nothing left to do.
+        const callId = String(event.data.callId);
+        stoppedRings.add(callId);
+        event.waitUntil(closeCallNotifications(callId).catch(() => null));
     } else if (event.data?.type === "VALID_BADGE_SYNC") {
         event.waitUntil(writeBadgeCount(Math.max(0, Number(event.data.count) || 0)));
     } else if (event.data?.type === "VALID_SIGNED_OUT" || event.data?.type === "VALID_SIGNED_IN") {
@@ -351,7 +357,7 @@ async function realertRing(title, options, callId, windowMs) {
         if (stoppedRings.has(callId) || performance.now() - started >= windowMs) return;
         const showing = await self.registration.getNotifications({ tag: options.tag });
         if (!showing.some((notification) => notification.data?.type === "incoming_call" && notification.data?.callId === callId)) return;
-        if (await visibleAppWindow()) return;
+        if ((await visibleAppWindow())?.focused) return;
         await self.registration.showNotification(title, options);
     }
 }
@@ -450,11 +456,12 @@ async function presentPush(payload) {
         const callURL = new URL("/app/", self.location.origin);
         callURL.search = new URLSearchParams({ signin: "1", tab: "chats", chat: chatId, call: callId }).toString();
         const page = await visibleAppWindow();
-        if (page) {
-            // The page's own ringer (with sound) takes it from here.
-            page.postMessage({ type: "VALID_INCOMING_CALL", callId, chatId });
-            return showSuppressedOnWebKit(title, data);
-        }
+        // A visible Valid window rings in the page itself.
+        if (page) page.postMessage({ type: "VALID_INCOMING_CALL", callId, chatId });
+        // Only a focused one replaces the system ringer: a window visible but
+        // behind other apps, or one the browser keeps silent (autoplay, no tap
+        // yet), would otherwise ring unseen or unheard.
+        if (page?.focused) return showSuppressedOnWebKit(title, data);
         Object.assign(options, {
             tag: tag || callTag(callId),
             renotify: true,

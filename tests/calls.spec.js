@@ -698,9 +698,10 @@ async function captureCallReports(page, { rejectWebKeys = false } = {}) {
 }
 
 // A published microphone whose capture level is zero until it restarts.
-async function installFakeMicrophone(page, { silent }) {
-    await page.evaluate((silent) => {
-        Object.assign(window, { __micEnergy: 0, __micDuration: 0, __micSilent: silent });
+// held: restarts that still get a silent mic (another app holds it).
+async function installFakeMicrophone(page, { silent, held = 0 }) {
+    await page.evaluate(({ silent, held }) => {
+        Object.assign(window, { __micEnergy: 0, __micDuration: 0, __micSilent: silent, __micHeld: held });
         const track = {
             kind: 'audio', sid: 'TR_MIC', mediaStreamTrack: { muted: false, readyState: 'live' },
             attach() { const element = document.createElement('audio'); element.play = async () => {}; return element; },
@@ -710,18 +711,22 @@ async function installFakeMicrophone(page, { silent }) {
                 if (!__micSilent) __micEnergy += 0.01;
                 return new Map([['S', { id: 'S', type: 'media-source', kind: 'audio', totalAudioEnergy: __micEnergy, totalSamplesDuration: __micDuration }]]);
             },
-            async restartTrack() { __callLog.push(['restartMic']); __micSilent = false; },
+            async restartTrack() { __callLog.push(['restartMic']); if (__micHeld-- <= 0) { __micSilent = false; track.mediaStreamTrack.readyState = 'live'; } },
         };
         __fakeRoom.localParticipant.trackPublications.set('mic', { kind: 'audio', source: 'microphone', track, isMuted: false });
-    }, silent);
+    }, { silent, held });
 }
 
 test('a silent microphone warns, restarts, and the call reports its audio', async ({ page }) => {
     const reports = await captureCallReports(page);
     await installCallHarness(page); await page.clock.install();
     await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 2 }));
-    await installFakeMicrophone(page, { silent: true });
+    // Another app holds the mic: the automatic restart does not help.
+    await installFakeMicrophone(page, { silent: true, held: 1 });
     const warning = page.locator('[data-call-audio-warning]');
+    await page.clock.runFor(10000);
+    await expect(warning).toBeHidden();
+    expect(await page.evaluate(() => __callLog.filter(([name]) => name === 'restartMic'))).toHaveLength(1);
     await page.clock.runFor(8000);
     await expect(warning).toBeHidden();
     await page.clock.runFor(2000);
@@ -736,7 +741,7 @@ test('a silent microphone warns, restarts, and the call reports its audio', asyn
     await expect(warning).toBeVisible();
     await page.getByRole('button', { name: 'Restart mic' }).click();
     await expect(warning).toBeHidden();
-    expect(await page.evaluate(() => __callLog.filter(([name]) => name === 'restartMic'))).toHaveLength(1);
+    expect(await page.evaluate(() => __callLog.filter(([name]) => name === 'restartMic'))).toHaveLength(2);
     await page.clock.runFor(10000);
     await expect(warning).toBeHidden();
     await page.locator('[data-call-hangup]').click();
@@ -1240,4 +1245,221 @@ test('a declined invitation in a group call that still rings does not ring when 
     await page.evaluate(() => __calls.open('incoming-1'));
     await expect(page.locator('.call-overlay')).not.toBeVisible();
     expect(await page.evaluate(() => __callLog.some(([name]) => ['accept', 'join'].includes(name)))).toBe(false);
+});
+
+// Call sound: the remote voice must start from the person's own tap.
+async function addRemoteAudio(page, { refuse = false } = {}) {
+    await page.evaluate((refuse) => {
+        window.__playRefused = refuse;
+        const track = new __FakeTrack('audio');
+        track.attach = (element) => {
+            __callLog.push(['attachAudio', element ? element.dataset.callAudioUnlock : null]);
+            const audio = element || document.createElement('audio');
+            audio.play = async () => { __callLog.push(['playRemote']); if (window.__playRefused) throw new DOMException('Tap required', 'NotAllowedError'); };
+            return audio;
+        };
+        __fakeRoom.remoteParticipants.set('peer', { name: 'Peer', trackPublications: new Map([['a', { kind: 'audio', track }]]) });
+        __fakeRoom.handlers.get('trackSubscribed')();
+    }, refuse);
+}
+const withPlaybackEvent = (page) => page.evaluate(() => {
+    const loader = window.__VALID_LIVEKIT_LOADER__;
+    window.__VALID_LIVEKIT_LOADER__ = async () => { const module = await loader(); return { ...module, RoomEvent: { ...module.RoomEvent, AudioPlaybackStatusChanged: 'audioPlaybackChanged' } }; };
+});
+
+test('the Accept tap readies the element that plays the other person\'s voice', async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(() => __calls.handleRealtimeEvent({ type: 'call_started', call_id: 'incoming-1', actor_user_id: 'user-2' }));
+    await page.locator('[data-call-accept]').click();
+    await expect(page.locator('[data-call-active-actions]')).toBeVisible();
+    await addRemoteAudio(page);
+    // LiveKit attaches the voice to an element already played inside the tap.
+    expect(await page.evaluate(() => __callLog.find(([name]) => name === 'attachAudio')[1])).toBe('ready');
+    await expect(page.locator('[data-call-audio-warning]')).toBeHidden();
+    await page.locator('[data-call-hangup]').click();
+});
+
+test('the Call tap readies the voice element too', async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 2 }));
+    await expect(page.locator('[data-call-status]')).toHaveText('Waiting for an answer…');
+    await addRemoteAudio(page);
+    expect(await page.evaluate(() => __callLog.find(([name]) => name === 'attachAudio')[1])).toBe('ready');
+    await page.locator('[data-call-hangup]').click();
+});
+
+test('LiveKit reporting a suspended audio context is not "sound blocked" while the voice plays', async ({ page }) => {
+    const reports = await captureCallReports(page);
+    await installCallHarness(page); await withPlaybackEvent(page);
+    await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 2 }));
+    await addRemoteAudio(page);
+    await page.evaluate(() => { __fakeRoom.canPlaybackAudio = false; __fakeRoom.handlers.get('audioPlaybackChanged')(false); });
+    await expect.poll(() => page.evaluate(() => __callLog.filter(([name]) => name === 'playRemote').length)).toBeGreaterThanOrEqual(2);
+    await expect(page.locator('[data-call-audio-warning]')).toBeHidden();
+    await page.locator('[data-call-hangup]').click();
+    await expect.poll(() => reports.find(report => report.event === 'call.quality_summary')?.context.cq_playback_blocked_s).toBe('0');
+});
+
+test('a call answered from a notification with sound refused starts it on the first tap anywhere', async ({ page }) => {
+    await installCallHarness(page); await withPlaybackEvent(page); await page.clock.install();
+    const reports = await captureCallReports(page);
+    // No tap at all: the Answer action opened the page and joined.
+    await page.evaluate(() => __calls.open('incoming-1', { answer: true }));
+    await expect(page.locator('[data-call-active-actions]')).toBeVisible();
+    await addRemoteAudio(page, { refuse: true });
+    const warning = page.locator('[data-call-audio-warning]');
+    await expect(warning).toContainText('Your browser is blocking call sound.');
+    await expect(page.getByRole('button', { name: 'Tap to enable sound' })).toBeVisible();
+    await page.clock.runFor(6_000);
+    // The person taps somewhere else on the page.
+    await page.evaluate(() => { window.__playRefused = false; __callLog.length = 0; });
+    await page.locator('[data-call-title]').click();
+    await expect(warning).toBeHidden();
+    expect(await page.evaluate(() => __callLog.map(([name]) => name))).toEqual(expect.arrayContaining(['startAudio', 'playRemote']));
+    await page.locator('[data-call-hangup]').click();
+    await expect.poll(() => reports.find(report => report.event === 'call.quality_summary')?.context.cq_playback_blocked_s).toBeDefined();
+    expect(Number(reports.find(report => report.event === 'call.quality_summary').context.cq_playback_blocked_s)).toBeGreaterThanOrEqual(4);
+});
+
+test('a microphone capture that ends on screen is restarted without asking', async ({ page }) => {
+    await installCallHarness(page); await page.clock.install();
+    await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 2 }));
+    await installFakeMicrophone(page, { silent: false });
+    await page.clock.runFor(4_000);
+    await page.evaluate(() => { __fakeRoom.localParticipant.trackPublications.get('mic').track.mediaStreamTrack.readyState = 'ended'; });
+    // One sample for LiveKit to bring it back itself, then the page restarts it.
+    await page.clock.runFor(2_500);
+    expect(await page.evaluate(() => __callLog.filter(([name]) => name === 'restartMic').length)).toBe(0);
+    await page.clock.runFor(2_000);
+    expect(await page.evaluate(() => __callLog.filter(([name]) => name === 'restartMic').length)).toBe(1);
+    await page.clock.runFor(20_000);
+    await expect(page.locator('[data-call-audio-warning]')).toBeHidden();
+    expect(await page.evaluate(() => __callLog.filter(([name]) => name === 'restartMic').length)).toBe(1);
+    await page.locator('[data-call-hangup]').click();
+});
+
+test('a silent microphone that one restart fixes never shows the warning', async ({ page }) => {
+    await installCallHarness(page); await page.clock.install();
+    await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 2 }));
+    await installFakeMicrophone(page, { silent: true });
+    await page.clock.runFor(30_000);
+    await expect(page.locator('[data-call-audio-warning]')).toBeHidden();
+    expect(await page.evaluate(() => __callLog.filter(([name]) => name === 'restartMic').length)).toBe(1);
+    await page.locator('[data-call-hangup]').click();
+});
+
+const restarts = (page) => page.evaluate(() => __callLog.filter(([name]) => name === 'restartMic').length);
+const endMic = (page) => page.evaluate(() => { __fakeRoom.localParticipant.trackPublications.get('mic').track.mediaStreamTrack.readyState = 'ended'; });
+
+test('an ended mic LiveKit brings back by itself is not restarted again', async ({ page }) => {
+    await installCallHarness(page); await page.clock.install();
+    await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 2 }));
+    await installFakeMicrophone(page, { silent: false });
+    await page.clock.runFor(4_000);
+    await endMic(page);
+    await page.clock.runFor(1_000);
+    // LiveKit's handleTrackEnded: a new live capture on the same track.
+    await page.evaluate(() => { __fakeRoom.localParticipant.trackPublications.get('mic').track.mediaStreamTrack = { muted: false, readyState: 'live' }; });
+    await page.clock.runFor(20_000);
+    expect(await restarts(page)).toBe(0);
+    await page.locator('[data-call-hangup]').click();
+});
+
+for (const [when, setup] of [
+    ['muted', (page) => page.locator('[data-call-audio]').click()],
+    ['hidden', (page) => page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); })],
+]) {
+    test(`no automatic mic restart while ${when}`, async ({ page }) => {
+        await installCallHarness(page); await page.clock.install();
+        await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 2 }));
+        await installFakeMicrophone(page, { silent: true });
+        await setup(page);
+        await endMic(page);
+        await page.clock.runFor(30_000);
+        expect(await restarts(page)).toBe(0);
+        await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); });
+        await page.locator('[data-call-hangup]').click();
+    });
+}
+
+test('automatic mic restarts start again with each call', async ({ page }) => {
+    await installCallHarness(page); await page.clock.install();
+    for (let call = 1; call <= 2; call++) {
+        await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 2 }));
+        await installFakeMicrophone(page, { silent: true, held: 5 });
+        await page.clock.runFor(30_000);
+        expect(await restarts(page)).toBe(call);
+        await page.locator('[data-call-hangup]').click();
+        await expect(page.locator('.call-overlay')).not.toBeVisible();
+    }
+});
+
+test('a mute tap during an automatic mic restart is applied when it finishes', async ({ page }) => {
+    await installCallHarness(page); await page.clock.install();
+    await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 2 }));
+    await installFakeMicrophone(page, { silent: true });
+    await page.evaluate(() => {
+        const track = __fakeRoom.localParticipant.trackPublications.get('mic').track;
+        const restart = track.restartTrack;
+        track.restartTrack = () => new Promise((resolve) => { window.__finishRestart = () => resolve(restart()); });
+    });
+    await page.clock.runFor(10_000);
+    await expect.poll(() => page.evaluate(() => typeof window.__finishRestart)).toBe('function');
+    const mute = page.locator('[data-call-audio]');
+    await expect(mute).toBeEnabled();
+    await mute.click();
+    await expect(mute).toHaveAttribute('aria-label', 'Mute');
+    await page.evaluate(() => __finishRestart());
+    await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+    expect(await page.evaluate(() => __callLog.filter(([name, on]) => name === 'microphone' && on === false).length)).toBe(1);
+    await page.locator('[data-call-hangup]').click();
+});
+
+test('more than four voices all play through elements readied by the tap, and elements are reused', async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 8 }));
+    await expect(page.locator('[data-call-status]')).toHaveText('Waiting for an answer…');
+    const join = (count, prefix) => page.evaluate(({ count, prefix }) => {
+        for (let index = 0; index < count; index++) {
+            const track = new __FakeTrack('audio');
+            track.attach = (element) => { __callLog.push(['attachAudio', element ? element.dataset.callAudioUnlock : null]); const audio = element || document.createElement('audio'); audio.play = async () => {}; return audio; };
+            __fakeRoom.remoteParticipants.set(`${prefix}${index}`, { name: `P${index}`, identity: `${prefix}${index}`, trackPublications: new Map([['a', { kind: 'audio', track }]]) });
+        }
+        __fakeRoom.handlers.get('trackSubscribed')();
+    }, { count, prefix });
+    await join(7, 'a');
+    expect(await page.evaluate(() => __callLog.filter(([name]) => name === 'attachAudio').map(([, ready]) => ready))).toEqual(Array(7).fill('ready'));
+    // Everyone leaves; seven others join on the returned elements.
+    await page.evaluate(() => { __fakeRoom.remoteParticipants.clear(); __fakeRoom.handlers.get('participantDisconnected')(); __callLog.length = 0; });
+    await join(7, 'b');
+    expect(await page.evaluate(() => __callLog.filter(([name]) => name === 'attachAudio').map(([, ready]) => ready))).toEqual(Array(7).fill('ready'));
+    await page.locator('[data-call-hangup]').click();
+});
+
+test('a refused waiting tone stops counting as blocked once the voice plays', async ({ page }) => {
+    await installCallHarness(page); await installToneProbe(page);
+    await page.evaluate(async () => { window.__blockTone = true; await __calls.start('audio', { id: 'chat-1', accepted_count: 2 }); });
+    await expect(page.locator('[data-call-enable-sound]')).toBeVisible();
+    await addRemoteAudio(page);
+    await expect(page.locator('[data-call-audio-warning]')).toBeHidden();
+    await page.locator('[data-call-hangup]').click();
+});
+
+test('answering, declining or ending in the page closes the call\'s system notification', async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(() => {
+        window.__workerMessages = [];
+        Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { controller: { postMessage: (message) => __workerMessages.push(message) } } });
+    });
+    const closes = () => page.evaluate(() => __workerMessages.filter((message) => message.type === 'VALID_CLOSE_CALL_NOTIFICATION').map((message) => message.callId));
+    await page.evaluate(() => __calls.handleRealtimeEvent({ type: 'call_started', call_id: 'incoming-1', actor_user_id: 'user-2' }));
+    await page.locator('[data-call-accept]').click();
+    await expect(page.locator('[data-call-active-actions]')).toBeVisible();
+    expect(await closes()).toEqual(['incoming-1']);
+    await page.locator('[data-call-hangup]').click();
+    await expect.poll(closes).toEqual(['incoming-1', 'incoming-1']);
+    await page.evaluate(() => { __workerMessages.length = 0; __callAPI.getCall = async (_user, callId) => ({ id: callId, chat_id: 'chat-1', initiated_by_user_id: 'user-2', media_type: 'audio', state: 'ringing', caller_name: 'Maya', viewer_invitation_state: 'invited' }); });
+    await page.evaluate(() => __calls.handleRealtimeEvent({ type: 'call_started', call_id: 'incoming-2', actor_user_id: 'user-2' }));
+    await page.locator('[data-call-decline]').click();
+    await expect.poll(closes).toEqual(['incoming-2']);
 });

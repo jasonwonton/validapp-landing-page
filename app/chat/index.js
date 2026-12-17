@@ -610,7 +610,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         reportActiveChat();
     });
     addEventListener('pagehide', () => { void historyReceipts?.leave(); closeMediaViewer(); closeMessageActions(); stopTyping(); reportActiveChat(); });
-    addEventListener('online', () => { void historyReceipts?.flush(); void refreshSharedHistory(); });
+    addEventListener('online', () => { void historyReceipts?.retry({ immediately: true }); void refreshSharedHistory(); });
     if (panel) new MutationObserver(() => {
         if (panel.classList.contains('hidden')) {
             void historyReceipts?.leave(); closeMediaViewer(); closeMessageActions();
@@ -1320,6 +1320,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             store.state.typingUserIds.clear();
             $(".chat-typing").classList.add("hidden");
             void historyReceipts?.leave(store.state.activeChatId);
+            // A room the server refused before may be asked again on a new visit.
+            historyReceipts?.entered(String(chatId));
             viewOnceSessionByMessage.clear(); viewOnceStates.clear();
             closeMediaViewer();
             resetChatMediaComposer();
@@ -1585,6 +1587,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             if (date < first || date > last) store.state.dailyRowsByDate.delete(date);
         }
         if (row?.ledger_date >= first && row.ledger_date <= last) store.state.dailyRowsByDate.set(row.ledger_date, row);
+        // View receipts the server held back for today's Memento go out once it is posted.
+        if (row?.ledger_date === last && (row.viewer_has_shared === true || row.viewer_is_eligible === false) && store.state.activeChatId) historyReceipts?.unlocked(store.state.activeChatId);
     }
 
     function renderMessages(scrollToBottom = false, { focusMessageId = null, focusAlignment = "center", preservePosition = false } = {}) {
@@ -4135,6 +4139,12 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
 
     function recordVisibleHistory() {
         if (!store.state.activeChatId || store.state.loadingRoom || document.hidden || root.closest('.hidden') || chatAccessUnavailable()) return;
+        // Only an accepted member's views count: the server refuses anyone
+        // else's. The room's details say so; when they did not load (a timeout,
+        // opening offline from the cached list) the inbox row does, so a visit
+        // without details still reports its views.
+        const membership = store.state.detail?.chat ?? store.state.chats.find(chat => chat.id === store.state.activeChatId);
+        if (membership?.membership_status !== 'accepted') return;
         ensureHistoryReceipts();
         const bounds = timelineElement.getBoundingClientRect();
         if (bounds.height <= 0) return;
@@ -4879,7 +4889,12 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const chatId = store.state.activeChatId;
         if (!chatId) return;
         presence?.invalidate();
+        // The exit receipts go while this account is still a member; after
+        // leaving, the server refuses them. Never wait long for them.
+        await Promise.race([Promise.resolve(historyReceipts?.leave(chatId)).catch(() => null), new Promise(resolve => setTimeout(resolve, 3_000))]);
         await api.leaveChat(userId(), chatId).then(async () => {
+            // Nothing more is recorded or sent for a room this account has left.
+            historyReceipts?.forget(chatId);
             presence?.invalidate();
             $("[data-chat-settings-dialog]").close();
             await loadChats({ quiet: true });

@@ -103,6 +103,10 @@ export class ValidAPI {
         delete fetchOptions.includeResponseHeaders;
         delete fetchOptions.silentAuthFailure;
         delete fetchOptions.validationOnly;
+        // An early challenge (fetched before the tap) is not the person's
+        // attempt: its failure is not reported; the tap's own fetch reports.
+        const reportFailure = options.quietDiagnostics !== true;
+        delete fetchOptions.quietDiagnostics;
         const headers = new Headers(options.headers || {});
         headers.set("Accept", "application/json");
         // Every call says which web build it is (web-v<N>), as iOS sends its
@@ -144,7 +148,7 @@ export class ValidAPI {
             if (authStage(path)) {
                 failure.stage = authStage(path);
                 failure.code = navigator.onLine === false ? 'offline' : failure.status === 408 ? 'request_timeout' : 'network_failure';
-                reportAuthFailure(failure);
+                if (reportFailure) reportAuthFailure(failure);
             }
             throw failure;
         }
@@ -200,7 +204,7 @@ export class ValidAPI {
                 failure.stage = authStage(path);
                 failure.code = authRejectionCode(response.status, detail);
                 failure.requestId = response.headers.get('x-request-id');
-                reportAuthFailure(failure);
+                if (reportFailure) reportAuthFailure(failure);
             }
             throw failure;
         }
@@ -240,8 +244,8 @@ export class ValidAPI {
         return this.request(`/easter-egg/releases/${encodeURIComponent(releaseId)}/leaderboard`, options);
     }
 
-    getPasskeyChallenge() {
-        return this.request("/auth/passkey/authenticate/challenge", { auth: false });
+    getPasskeyChallenge({ quietDiagnostics = false } = {}) {
+        return this.request("/auth/passkey/authenticate/challenge", { auth: false, quietDiagnostics });
     }
 
     authenticatePasskey(assertion) {

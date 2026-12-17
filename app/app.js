@@ -2,7 +2,7 @@ import { BLOCK_CHANGE_EVENT, ValidAPI } from "./api.js";
 import { deviceInstallationId } from "./installation-id.js";
 import { uiIcon } from "./ui-icons.js";
 import { feedVoterLine, senderGradeIsSafe, senderStatement, tbhSenderLine } from "./feed-sender.js";
-import { PASSKEY_SETUP_NOT_COMPLETED_MESSAGE, createAdditionalPasskey, createSignupPasskey, passkeysSupported, signInWithPasskey } from "./passkeys.js";
+import { PASSKEY_SETUP_NOT_COMPLETED_MESSAGE, clearEarlyChallenge, createAdditionalPasskey, createSignupPasskey, passkeysSupported, prefetchSignInChallenge, signInWithPasskey } from "./passkeys.js";
 import { authBrowserURL, checkPasskeyEnvironment, completeSignupSafely, enablePreviewSignup, reportAuthFailure, needsPhoneReverification } from './auth-reliability.js';
 import { startPerformanceMonitoring } from "./performance.js";
 import { createRealtimeList } from "./realtime-list.js";
@@ -1204,6 +1204,7 @@ function showSignedOut(message = "") {
     stopStripeCheckoutPolling();
     document.querySelector(".app-banner")?.remove();
     resetSignupForm();
+    clearEarlyChallenge();
     showAuthView();
     $("#appView").classList.add("hidden");
     $("#bottomNav").classList.add("hidden");
@@ -3639,6 +3640,7 @@ function closeSignedOutRoot() {
     // Signed in: an unfinished sign-up in this tab (saved draft included) is
     // not left for whoever uses it next.
     resetSignupForm();
+    clearEarlyChallenge();
     clearInterval(state.signInResendTimer);
     clearInterval(state.signupResendTimer);
 }
@@ -3674,12 +3676,15 @@ async function useAnotherAccount() {
     state.deviceRelease = Promise.resolve(previousRelease).catch(() => null)
         .then(() => detachWebPushSubscription({ server: false })).catch(() => null);
     resetSignupForm();
+    clearEarlyChallenge();
     sessionRestorePending = false;
     showSignedOutRoot();
 }
 
 function openSignInSheet({ startPasskey = false, message = "" } = {}) {
     const dialog = $("#signInDialog");
+    // The challenge before the tap, so "Sign in" opens the passkey sheet at once.
+    if (!demoMode && passkeysSupported()) prefetchSignInChallenge(api);
     showSignInSection("passkey");
     $("#authStatus").textContent = message;
     if (!passkeysSupported() && !demoMode) {
@@ -4039,6 +4044,8 @@ function showAuthBrowserHelp(error, signup) {
 function openSignupDialog() {
     // Read before anything below resets the steps (and with them the draft).
     const draft = takeSignupDraft();
+    // "Log in" here opens the passkey sheet in its tap: its challenge comes first.
+    if (!demoMode && passkeysSupported()) prefetchSignInChallenge(api);
     state.signupCompletionUncertain = false;
     state.signupAccountCreated = false;
     state.signupPickedContacts = [];
@@ -5190,6 +5197,7 @@ async function finishSignupOnboarding(button) {
 
 function resetSignupForm() {
     clearSignupDraft();
+    clearEarlyChallenge();
     state.signupHeldCredential = null;
     state.signupRetryAt = 0;
     state.signupResumeStep = null;
