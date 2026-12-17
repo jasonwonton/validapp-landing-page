@@ -801,3 +801,127 @@ test('a call that never connects sends no summary', async ({ page }) => {
     await page.waitForTimeout(300);
     expect(reports.filter(report => report.event === 'call.quality_summary')).toHaveLength(0);
 });
+
+// Call deadlines are on the server's clock. These shift the browser's clock
+// against the "server" (page.clock fakes Date, timers and performance.now
+// together) and feed the estimate the way an API round trip would.
+async function measureClock(page, deviceAheadMs) {
+    await page.evaluate(async (ahead) => {
+        const { serverClock } = await import('/app/server-clock.js');
+        serverClock.reset();
+        const receivedAt = performance.now();
+        serverClock.record({ serverTime: Date.now() - ahead - 40, sentAt: receivedAt - 80, receivedAt });
+        window.__serverNow = () => Date.now() + serverClock.correction();
+    }, deviceAheadMs);
+}
+
+async function ringIncoming(page, { deviceAheadMs = 0, ringMs = 45_000, hangRefresh = false } = {}) {
+    await page.evaluate(({ ahead, ringMs, hangRefresh }) => {
+        const server = Date.now() - ahead;
+        const call = { id: 'incoming-1', chat_id: 'chat-1', initiated_by_user_id: 'user-2', media_type: 'audio', state: 'ringing',
+            caller_name: 'Maya', viewer_invitation_state: 'invited',
+            created_at: new Date(server).toISOString(), ringing_expires_at: new Date(server + ringMs).toISOString() };
+        let reads = 0;
+        __callAPI.getCall = async () => { __callLog.push(['get', call.id]); if (hangRefresh && reads++ > 0) return new Promise(() => {}); return structuredClone(call); };
+    }, { ahead: deviceAheadMs, ringMs, hangRefresh });
+    await page.evaluate(() => __calls.handleRealtimeEvent({ type: 'call_started', call_id: 'incoming-1', actor_user_id: 'user-2' }));
+    await expect(page.locator('.call-overlay')).toHaveClass(/is-ringing/);
+}
+
+test('an incoming ring on a clock 47 s fast rings for the server\'s whole ring window', async ({ page }) => {
+    await installCallHarness(page); await page.clock.install();
+    await measureClock(page, 47_000);
+    await ringIncoming(page, { deviceAheadMs: 47_000 });
+    await page.clock.runFor(30_000);
+    await expect(page.locator('.call-overlay')).toHaveClass(/is-ringing/);
+    await expect(page.locator('[data-call-status]')).toHaveText('Incoming voice call');
+    await expect(page.locator('[data-call-accept]')).toBeVisible();
+    await page.clock.runFor(16_000);
+    await expect(page.locator('.call-overlay')).not.toHaveClass(/is-ringing/);
+});
+
+test('a ringing call opened from a notification on a clock 47 s fast can still be answered', async ({ page }) => {
+    await installCallHarness(page); await page.clock.install();
+    await measureClock(page, 47_000);
+    await page.evaluate(() => {
+        const server = __serverNow();
+        __callAPI.getCall = async () => ({ id: 'incoming-1', chat_id: 'chat-1', initiated_by_user_id: 'user-2', media_type: 'audio', state: 'ringing',
+            caller_name: 'Maya', viewer_invitation_state: 'invited', created_at: new Date(server - 10_000).toISOString(),
+            ringing_expires_at: new Date(server + 35_000).toISOString() });
+    });
+    await page.evaluate(() => __calls.open('incoming-1'));
+    await page.clock.runFor(20_000);
+    await expect(page.locator('[data-call-accept]')).toBeVisible();
+    await expect(page.locator('[data-call-status]')).toHaveText('Incoming voice call');
+    await page.locator('[data-call-accept]').click();
+    await expect(page.locator('[data-call-active-actions]')).toBeVisible();
+    await page.locator('[data-call-hangup]').click();
+});
+
+test('the caller on a clock 47 s fast hears ringback until the server deadline', async ({ page }) => {
+    await installCallHarness(page); await installToneProbe(page); await page.clock.install();
+    await measureClock(page, 47_000);
+    await page.evaluate(async () => {
+        const original = __callAPI.joinCall;
+        __callAPI.joinCall = async (...args) => {
+            const response = await original(...args);
+            response.call.ringing_expires_at = new Date(__serverNow() + 45_000).toISOString();
+            return response;
+        };
+        __callAPI.getCall = () => new Promise(() => {});
+        await __calls.start('audio', { id: 'chat-1', accepted_count: 2 });
+    });
+    await page.clock.runFor(30_000);
+    expect(await page.evaluate(() => __toneLog)).toEqual(['prepare', 'start']);
+    await expect(page.locator('[data-call-status]')).toHaveText('Waiting for an answer…');
+    await page.clock.runFor(16_000);
+    expect(await page.evaluate(() => __toneLog)).toEqual(['prepare', 'start', 'stop']);
+    await page.locator('[data-call-hangup]').click();
+});
+
+test('on a correct clock the ring check runs at the server deadline as before, and the ring stops there even if the read hangs', async ({ page }) => {
+    await installCallHarness(page); await page.clock.install();
+    await measureClock(page, 0);
+    await ringIncoming(page, { hangRefresh: true });
+    await page.clock.runFor(44_000);
+    await expect(page.locator('.call-overlay')).toHaveClass(/is-ringing/);
+    await page.clock.runFor(2_000);
+    await expect(page.locator('.call-overlay')).not.toHaveClass(/is-ringing/);
+    await expect(page.locator('[data-call-status]')).toHaveText('Checking call status…');
+});
+
+test('before the clock is measured a ring never ends on the device clock, only at the hard bound', async ({ page }) => {
+    await installCallHarness(page); await page.clock.install();
+    await page.evaluate(async () => (await import('/app/server-clock.js')).serverClock.reset());
+    // The device is 47 s fast and has no sample: by its own clock the call
+    // expired two seconds ago, and every status read hangs (no network).
+    await ringIncoming(page, { deviceAheadMs: 47_000, hangRefresh: true });
+    await page.clock.runFor(30_000);
+    await expect(page.locator('.call-overlay')).toHaveClass(/is-ringing/);
+    await expect(page.locator('[data-call-status]')).toHaveText('Incoming voice call');
+    // The ring window (45 s) after it began ringing here, at the latest.
+    await page.clock.runFor(16_000);
+    await expect(page.locator('.call-overlay')).not.toHaveClass(/is-ringing/);
+});
+
+test('API responses measure the clock; reads that could be cached do not', async ({ page }) => {
+    await page.goto('/app/?demo=1');
+    const serverNow = () => String((Date.now() - 47_000) / 1000);
+    await page.route('**/api/v1/clock-probe', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}', headers: { 'X-Server-Now': serverNow() } }));
+    const offset = await page.evaluate(async () => {
+        const [{ ValidAPI }, { serverClock }] = await Promise.all([import('/app/api.js'), import('/app/server-clock.js')]);
+        serverClock.reset();
+        const api = new ValidAPI();
+        api.baseURL = `${location.origin}/api/v1`;
+        await api.request('/clock-probe');
+        return serverClock.offset();
+    });
+    expect(Math.abs(offset + 47_000)).toBeLessThan(1_500);
+    const unmeasured = await page.evaluate(async () => {
+        const { serverClock, measuringFetch } = await import('/app/server-clock.js');
+        serverClock.reset();
+        await measuringFetch(fetch)('/api/v1/clock-probe');
+        return serverClock.measured();
+    });
+    expect(unmeasured).toBe(false);
+});
