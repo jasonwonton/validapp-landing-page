@@ -43,8 +43,8 @@ await ensureStylesheet();
 const SCREEN_ID = "askMePromptScreen";
 /** AskMePromptHost: a moment after the app becomes active, so the root's own offers go first. */
 export const OFFER_DELAY_MS = 2000;
-const RETRY_MS = 2000;
-const MAX_RETRIES = 30;
+/** How often a covered app is checked again. */
+const RETRY_MS = 500;
 
 /** SF Symbol dice.fill, drawn for the web (no interface icon has it). */
 const DICE = '<svg class="ask-prompt-dice" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="5" fill="currentColor"/><g fill="var(--white)"><circle cx="8.2" cy="8.2" r="1.7"/><circle cx="15.8" cy="8.2" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="8.2" cy="15.8" r="1.7"/><circle cx="15.8" cy="15.8" r="1.7"/></g></svg>';
@@ -91,23 +91,29 @@ export function createAskMePrompt({
         return isDue({ userId, createdAt: await createdAt(), config: getConfig(), storage });
     }
 
-    /** AskMePromptHost.offer: after the delay, if due and nothing covers the app; retried while covered. */
+    /**
+     * AskMePromptHost.offer: after the delay, if due and nothing covers the
+     * app. While something covers it, it waits for as long as that lasts and
+     * offers the delay after it clears (iOS re-runs the task when `isBlocked`
+     * flips). A hidden tab stops it; the next return to the app offers again.
+     */
     async function maybeOffer({ delayMs = OFFER_DELAY_MS } = {}) {
         const userId = getUserId();
         if (offering || shown || !userId || document.hidden) return false;
         offering = true;
         const started = session;
+        const current = () => started === session && getUserId() === userId && !shown && !document.hidden;
         try {
             await sleep(delayMs);
-            for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
-                if (started !== session || getUserId() !== userId || shown || document.hidden) return false;
-                if (!await due(userId)) return false;
-                if (started !== session || getUserId() !== userId) return false;
+            while (current()) {
+                if (!await due(userId) || !current()) return false;
                 if (!isBusy()) {
                     open(userId);
                     return true;
                 }
-                await sleep(RETRY_MS);
+                // Covered: wait until it clears, then the delay again.
+                while (current() && isBusy()) await sleep(RETRY_MS);
+                if (current()) await sleep(delayMs);
             }
             return false;
         } finally {
@@ -138,9 +144,29 @@ export function createAskMePrompt({
         document.body.append(screen);
         // Closed by Back (app.js popstate) as well as by the ✕.
         new MutationObserver(() => {
-            if (screen.classList.contains("hidden") && shown) shown = null;
+            if (!screen.classList.contains("hidden")) return;
+            shown = null;
+            setBackgroundInert(false);
         }).observe(screen, { attributes: true, attributeFilter: ["class"] });
         return screen;
+    }
+
+    /**
+     * aria-modal: the app behind the prompt takes no focus or taps while it is
+     * up. Only the app's own layers go inert; sheets the prompt opens (the
+     * Story steps, an alert) are body-level dialogs and stay live.
+     */
+    let inerted = [];
+    function setBackgroundInert(on) {
+        for (const element of inerted) element.inert = false;
+        inerted = [];
+        if (!on) return;
+        for (const element of document.body.children) {
+            if (element === screen || element.tagName === "DIALOG" || element.tagName === "SCRIPT" || element.inert) continue;
+            if (element.matches("#toast, [popover], .ui-sheet, .ui-sheet-backdrop")) continue;
+            element.inert = true;
+            inerted.push(element);
+        }
     }
 
     function open(userId) {
@@ -150,6 +176,7 @@ export function createAskMePrompt({
         const root = ensureScreen();
         draw();
         openScreen(root);
+        setBackgroundInert(true);
         void load(shown);
     }
 
@@ -248,6 +275,7 @@ export function createAskMePrompt({
     function reset() {
         session += 1;
         shown = null;
+        setBackgroundInert(false);
         if (!screen) return;
         if (!screen.classList.contains("hidden")) {
             screen.classList.add("hidden");
