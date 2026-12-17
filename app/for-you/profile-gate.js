@@ -32,6 +32,15 @@ export function connectProfileGate(next) {
     prompt = null;
 }
 
+/**
+ * Sign-out (index.js reset): setup, Edit profile and Why separate? close with
+ * their drafts, and whatever waited on setup is dropped.
+ */
+export function resetProfileGate() {
+    prompt = null;
+    for (const dialog of document.querySelectorAll("dialog[data-for-you-setup][open], dialog[data-for-you-edit][open], dialog.fy-setup-why[open]")) dialog.close();
+}
+
 /** setup-api.js for the other screens (follow lists, Edit profile); null before For You starts. */
 export async function forYouSetupAPI() {
     return host?.setupAPI ? host.setupAPI() : null;

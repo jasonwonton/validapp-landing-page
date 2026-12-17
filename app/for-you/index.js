@@ -14,7 +14,7 @@ import { ProfileDwell, Visits } from "./measure.js";
 import { COPY, FeedList, isAltOwner, isVideoPost, ownerLine, watchOnlyLine } from "./model.js";
 import { createOutbox } from "./outbox.js";
 import { createPostPlayer } from "./controller.js";
-import { connectProfileGate, profileRequired, requireForYouProfile } from "./profile-gate.js";
+import { connectProfileGate, profileRequired, requireForYouProfile, resetProfileGate } from "./profile-gate.js";
 import { reportSheet, reportThanksSheet } from "./sheets.js";
 import { modeSwitchMarkup, stateMarkup } from "./view.js";
 
@@ -533,6 +533,10 @@ export async function createForYou(context) {
         reset() {
             if (shown) hide();
             profiles?.closeAll();
+            // Setup, Edit profile and their drafts go with the account.
+            resetProfileGate();
+            // Follow lists and requests opened from a push have no profile screen under them.
+            for (const screen of document.querySelectorAll(".fy-screen:not(.hidden)")) context.closeScreen(screen);
             // A load still out for the account that left is dropped when it lands.
             loading = null;
             loadFailed = false;

@@ -11,6 +11,10 @@ test("the hint is the first 12 hex of SHA-256 over the user id string", async ()
     assert.equal(await recipientHint(user.toUpperCase()), expected);
 });
 
+test("the server's test vector (six7 #2399)", async () => {
+    assert.equal(await recipientHint("00000000-0000-4000-8000-000000000001"), "11e594f48195");
+});
+
 test("a link for the signed-in account passes; another account's never does", async () => {
     assert.equal(await linkIsForSignedInAccount(new URLSearchParams({ r: expected }), user), true);
     assert.equal(await linkIsForSignedInAccount(new URLSearchParams({ r: expected.toUpperCase() }), user), true);

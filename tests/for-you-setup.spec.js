@@ -340,3 +340,13 @@ for (const [label, options, query] of [
         expect(new URL(page.url()).searchParams.has("open")).toBe(false);
     });
 }
+
+test("an in-place sign-out (session expiry) closes setup with its draft and drops the waiting follow", async ({ page }) => {
+    await signIn(page, "foryou=noprofile");
+    await followFromRail(page);
+    await setup(page).locator("[data-setup-input=handle]").fill("someone.else");
+    await page.evaluate(() => window.__validForYou.reset());
+    await expect(setup(page)).toHaveCount(0);
+    await expect(page.locator("dialog[data-for-you-setup]")).toHaveCount(0);
+    expect(await requestsTo(page, (request) => request.method !== "GET" && !request.path.endsWith("/post-events"))).toEqual([]);
+});
