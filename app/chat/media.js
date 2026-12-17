@@ -106,25 +106,33 @@ function boxType(view, offset) {
     return String.fromCharCode(view.getUint8(offset + 4), view.getUint8(offset + 5), view.getUint8(offset + 6), view.getUint8(offset + 7));
 }
 
-// The child boxes of [start, end): { type, start (payload), end }.
+// The child boxes of [start, end): { type, start (payload), end }, or null
+// when they don't tile the parent exactly (a box past its parent, a size
+// smaller than its header, stray bytes): what can't be read goes to the ingest.
 function childBoxes(view, start, end) {
     const boxes = [];
-    for (let offset = start; offset + 8 <= end;) {
+    let offset = start;
+    while (offset + 8 <= end) {
         let size = view.getUint32(offset);
         let header = 8;
         if (size === 1) {
-            if (offset + 16 > end) break;
+            if (offset + 16 > end) return null;
             size = Number(view.getBigUint64(offset + 8));
             header = 16;
-        } else if (size === 0) size = end - offset;
-        if (size < header || offset + size > end) break;
+        } else if (size === 0) size = end - offset; // runs to the parent's end
+        if (size < header || offset + size > end) return null;
         boxes.push({ type: boxType(view, offset), start: offset + header, end: offset + size });
         offset += size;
     }
-    return boxes;
+    return offset === end ? boxes : null;
 }
 
-const child = (view, box, type) => box && childBoxes(view, box.start, box.end).find((item) => item.type === type);
+// The one child of that type; undefined when there is none, null when unreadable.
+const child = (view, box, type) => {
+    if (!box) return box;
+    const boxes = childBoxes(view, box.start, box.end);
+    return boxes === null ? null : boxes.find((item) => item.type === type);
+};
 
 // One track's handler ("vide", "soun") and its first sample entry's fourcc.
 function trackCodec(view, trak) {
@@ -152,13 +160,18 @@ export async function mp4SmallPathInfo(file) {
                 if (size < 8 || offset + size > view.byteLength) return none;
                 const moov = { start: offset + 8, end: offset + size };
                 const children = childBoxes(view, moov.start, moov.end);
-                if (children.some((box) => box.type === "mvex")) return none;
-                const tracks = children.filter((box) => box.type === "trak").map((trak) => trackCodec(view, trak)).filter(Boolean);
+                if (!children || children.some((box) => box.type === "mvex")) return none;
+                const tracks = children.filter((box) => box.type === "trak").map((trak) => trackCodec(view, trak));
+                // Any track that can't be read: cannot tell, so the ingest.
+                if (tracks.some((track) => !track)) return none;
+                const videos = tracks.filter((track) => track.handler === "vide").map((track) => track.codec);
+                const audios = tracks.filter((track) => track.handler === "soun").map((track) => track.codec);
                 return {
                     fastStart: true,
-                    video: tracks.find((track) => track.handler === "vide")?.codec || null,
-                    audio: tracks.find((track) => track.handler === "soun")?.codec || null,
-                    hasAudio: tracks.some((track) => track.handler === "soun"),
+                    video: videos[0] || null,
+                    audio: audios[0] || null,
+                    hasAudio: audios.length > 0,
+                    videos, audios,
                 };
             }
             if (type === "mdat" || type === "moof") return none;
@@ -172,9 +185,11 @@ export async function mp4SmallPathInfo(file) {
     return none;
 }
 
+// Every video track avc1 or hvc1 (at least one), every audio track mp4a.
 export function mp4PlaysAsStored(info) {
-    if (!info?.fastStart || !SMALL_PATH_VIDEO_CODECS.includes(info.video)) return false;
-    return !info.hasAudio || SMALL_PATH_AUDIO_CODECS.includes(info.audio);
+    if (!info?.fastStart || !info.videos?.length) return false;
+    return info.videos.every((codec) => SMALL_PATH_VIDEO_CODECS.includes(codec))
+        && (info.audios || []).every((codec) => SMALL_PATH_AUDIO_CODECS.includes(codec));
 }
 
 async function audioDuration(file) {
