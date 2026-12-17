@@ -457,7 +457,8 @@ function drawAskStoryArrow(context, x, y, direction, color, rotation = 0) {
     context.restore();
 }
 
-export async function createAskStoryFile(platform) {
+/** `prompt`: the Story card's headline (iOS AskPromptTheme.headline). */
+export async function createAskStoryFile(platform, prompt = "send me anonymous messages") {
     await document.fonts?.ready;
     const canvas = document.createElement("canvas");
     canvas.width = 1080;
@@ -492,7 +493,7 @@ export async function createAskStoryFile(platform) {
 
     context.fillStyle = "#000000";
     context.font = '94px "Jua", "Apple Color Emoji", sans-serif';
-    const titleBottom = drawCenteredCanvasText(context, "send me anonymous messages", centerX, 490, 735, 106, 3);
+    const titleBottom = drawCenteredCanvasText(context, prompt, centerX, 490, 735, 106, 3);
     context.fillStyle = "#3d7777";
     context.font = '46px "Jua", sans-serif';
     drawCenteredCanvasText(context, `@${username}`, centerX, titleBottom + 42, 710, 54, 1);
