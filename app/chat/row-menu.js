@@ -93,7 +93,3 @@ export async function chooseFromSheet({ title, message = "", actions }) {
     });
 }
 
-/** Closes an open row menu unanswered (sign-out, another account). */
-export function closeRowMenus() {
-    for (const dialog of document.querySelectorAll("dialog.chat-row-menu")) dialog.close();
-}

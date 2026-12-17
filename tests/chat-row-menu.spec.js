@@ -138,3 +138,104 @@ test("an invitation row has no menu", async ({ page }) => {
     await page.waitForTimeout(300);
     await expect(page.locator("dialog.chat-row-menu")).toHaveCount(0);
 });
+
+// An answer that arrives after the account changed belongs to nobody on
+// screen: no patch, no undo, no alert (review of #124).
+async function holdAndSwitch(page, method) {
+    await page.evaluate((method) => {
+        window.__held = null;
+        return import("/app/demo-api.js").then(({ DemoAPI }) => {
+            const { APIError } = window.__apiModule || {};
+            const original = DemoAPI.prototype[method];
+            const request = DemoAPI.prototype.request;
+            const hold = function () {
+                window.__demo = this;
+                return new Promise((_, reject) => { window.__held = () => reject(Object.assign(new Error("Couldn't update right now."), { status: 409, detail: { message: "Couldn't update right now." } })); });
+            };
+            if (method === "unread") DemoAPI.prototype.request = function (path, options = {}) { return String(path).includes("/unread") ? hold.call(this) : request.call(this, path, options); };
+            else DemoAPI.prototype[method] = hold;
+            const getChats = DemoAPI.prototype.getChats;
+            DemoAPI.prototype.getChats = async function (...args) { return this.user?.id === "second-account" ? { items: [] } : getChats.apply(this, args); };
+            void original;
+        });
+    }, method);
+}
+
+async function switchAccount(page) {
+    await expect.poll(() => page.evaluate(() => typeof window.__held === "function")).toBe(true);
+    await page.evaluate(() => { window.__demo.user = { ...window.__demo.user, id: "second-account", first_name: "Robin" }; });
+    // The tab activates again for the next account (resetForUser), then A's answer arrives.
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.getByRole("button", { name: "Chats", exact: true }).click();
+    await expect(page.locator(".chat-list .chat-row")).toHaveCount(0);
+    await page.evaluate(() => window.__held());
+    await page.waitForTimeout(400);
+    await expect(page.locator(".chat-list .chat-row")).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Couldn't update chat" })).toHaveCount(0);
+}
+
+for (const [label, method, rowName] of [["Mark as unread", "unread", "Mark as unread"], ["Mute", "updateChatNotificationLevel", "Mute"], ["Delete chat", "leaveChat", "Delete chat"]]) {
+    test(`a failing ${label} answered after an account switch leaves the next account's list alone`, async ({ page }) => {
+        await openChats(page);
+        await holdAndSwitch(page, method);
+        await row(page, "chat-noah").locator(".chat-row-main").click({ button: "right" });
+        await menu(page, "Noah Williams").getByRole("button", { name: rowName }).click();
+        if (method === "leaveChat") await menu(page, "Leave & delete this chat?").getByRole("button", { name: "Leave & Delete" }).click();
+        await switchAccount(page);
+    });
+}
+
+test("an open row menu goes with the account", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1");
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const getChats = DemoAPI.prototype.getChats;
+        DemoAPI.prototype.getChats = async function (...args) { window.__demo = this; return this.user?.id === "second-account" ? { items: [] } : getChats.apply(this, args); };
+    });
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await page.getByRole("button", { name: "Chats", exact: true }).click();
+    await row(page, "chat-noah").locator(".chat-row-main").click({ button: "right" });
+    await expect(menu(page, "Noah Williams")).toBeVisible();
+    // The next account reaches Chats (its activation resets the view).
+    await page.evaluate(() => {
+        window.__demo.user = { ...window.__demo.user, id: "second-account" };
+        history.pushState({ validApp: true, panel: "chats" }, "", "/app/?demo=1&tab=chats");
+        window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+    });
+    await expect(page.locator("dialog.chat-row-menu")).toHaveCount(0);
+});
+
+test("keyboard: More actions appears only on focus, Enter opens the menu, Escape returns to it", async ({ page }) => {
+    await openChats(page);
+    const more = row(page, "chat-noah").getByRole("button", { name: "More actions" });
+    expect((await more.boundingBox()).width).toBeLessThanOrEqual(1);
+    // Invitations have no menu, so no button.
+    await expect(page.locator('[data-list-key="chat-invite"] [data-row-more]')).toHaveCount(0);
+    await row(page, "chat-noah").locator(".chat-row-main").focus();
+    await page.keyboard.press("Tab");
+    await expect(more).toBeFocused();
+    const box = await more.boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    await page.keyboard.press("Enter");
+    await expect(menu(page, "Noah Williams")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu(page, "Noah Williams")).toHaveCount(0);
+    await expect(more).toBeFocused();
+});
+
+test("the focused More actions holds inside the row at 320 px and 150% text", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await openChats(page);
+    await page.locator("html").evaluate((el) => { el.style.fontSize = "150%"; });
+    const rowBox = await row(page, "chat-noah").boundingBox();
+    await row(page, "chat-noah").locator(".chat-row-main").focus();
+    await page.keyboard.press("Tab");
+    const more = row(page, "chat-noah").getByRole("button", { name: "More actions" });
+    await expect(more).toBeFocused();
+    const box = await more.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(rowBox.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 1);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    // The row itself didn't move or grow.
+    expect(Math.round((await row(page, "chat-noah").boundingBox()).height)).toBe(Math.round(rowBox.height));
+});

@@ -461,7 +461,13 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         return member || null;
     }
 
-    function patchChatRow(chatId, patch) {
+    // Every change a menu action makes waits on the server; if the account
+    // changed meanwhile (sign-out, session expiry, a switch), the answer
+    // belongs to nobody on screen and is dropped: no patch, undo or alert.
+    const stillOwner = (owner) => Boolean(owner) && String(userId() || '') === owner;
+
+    function patchChatRow(chatId, patch, owner) {
+        if (!stillOwner(owner)) return null;
         const chat = store.state.chats.find((item) => item.id === chatId);
         if (!chat) return null;
         const before = { ...chat };
@@ -487,52 +493,54 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 actions: menu.rowMenuActions({ isGroup, showsUnread, muted: chat.notification_level === 'muted', person }),
             });
             if (!choice || String(userId() || '') !== owner) return;
-            await runRowMenuAction(choice, chat, { menu, isGroup, person });
+            await runRowMenuAction(choice, chat, { menu, isGroup, person, owner });
         } catch (_) {
-            showToast?.(SAFETY_FLOWS_UNAVAILABLE);
+            if (stillOwner(owner)) showToast?.(SAFETY_FLOWS_UNAVAILABLE);
         } finally {
             rowMenuOpen = false;
         }
     }
 
-    async function rowMenuRefused(error, revert) {
+    async function rowMenuRefused(error, revert, owner) {
+        if (!stillOwner(owner)) return;
         revert?.();
         renderChatList();
         const { alertSheet } = await import("../ui-dialogs.js");
         await alertSheet({ title: "Couldn't update chat", message: userMessage(error, "Try again.") });
     }
 
-    async function runRowMenuAction(choice, chat, { menu, isGroup, person }) {
+    async function runRowMenuAction(choice, chat, { menu, isGroup, person, owner }) {
         const chatId = chat.id;
+        const uid = owner;
         if (choice === 'unread') {
             // One unread on the row and in the badge at once, until any read.
             const before = patchChatRow(chatId, {
                 marked_unread: true,
                 unread_count: Math.max(1, Number(chat.unread_count || 0)),
                 regular_unread_count: Math.max(1, Number(chat.regular_unread_count || 0)),
-            });
+            }, owner);
             try {
                 const tz = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
-                const server = await api.request(`/users/${userId()}/chats/${chatId}/unread?timezone=${tz}`, { method: 'PUT' });
-                if (server) patchChatRow(chatId, { marked_unread: server.marked_unread, unread_count: server.unread_count, regular_unread_count: server.regular_unread_count, last_read_sequence: server.last_read_sequence });
-            } catch (error) { await rowMenuRefused(error, () => before && store.upsertChat(before)); }
+                const server = await api.request(`/users/${uid}/chats/${chatId}/unread?timezone=${tz}`, { method: 'PUT' });
+                if (server) patchChatRow(chatId, { marked_unread: server.marked_unread, unread_count: server.unread_count, regular_unread_count: server.regular_unread_count, last_read_sequence: server.last_read_sequence }, owner);
+            } catch (error) { await rowMenuRefused(error, () => before && store.upsertChat(before), owner); }
             return;
         }
         if (choice === 'read') {
             // Read through the latest message; unopened snaps stay to open.
             const through = Math.max(Number(chat.last_read_sequence || 0), Number(chat.last_room_sequence || 0));
-            const before = patchChatRow(chatId, { marked_unread: false, last_read_sequence: through, unread_count: 0, regular_unread_count: 0 });
-            try { await api.markChatRead(userId(), chatId, through); }
-            catch (error) { await rowMenuRefused(error, () => before && store.upsertChat(before)); }
+            const before = patchChatRow(chatId, { marked_unread: false, last_read_sequence: through, unread_count: 0, regular_unread_count: 0 }, owner);
+            try { await api.markChatRead(uid, chatId, through); }
+            catch (error) { await rowMenuRefused(error, () => before && store.upsertChat(before), owner); }
             return;
         }
         if (choice === 'mute' || choice === 'unmute') {
             const level = choice === 'mute' ? 'muted' : 'all';
-            const before = patchChatRow(chatId, { notification_level: level });
+            const before = patchChatRow(chatId, { notification_level: level }, owner);
             try {
-                const server = await api.updateChatNotificationLevel(userId(), chatId, level);
-                if (server?.notification_level) patchChatRow(chatId, { notification_level: server.notification_level });
-            } catch (error) { await rowMenuRefused(error, () => before && store.upsertChat(before)); }
+                const server = await api.updateChatNotificationLevel(uid, chatId, level);
+                if (server?.notification_level) patchChatRow(chatId, { notification_level: server.notification_level }, owner);
+            } catch (error) { await rowMenuRefused(error, () => before && store.upsertChat(before), owner); }
             return;
         }
         if (choice === 'report') {
@@ -540,11 +548,11 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 // A 1:1: the person report (it blocks them too); the row goes.
                 const { reportPerson } = await import("../safety/index.js");
                 const sent = await reportPerson({
-                    api, viewerId: userId(), reportedUserId: person.user_id,
+                    api, viewerId: uid, reportedUserId: person.user_id,
                     firstName: person.first_name || displayMember(person),
                     photosEnabled: getConfig()?.enable_report_photos === true, userMessage,
                 });
-                if (sent) removeChatRow(chatId);
+                if (sent && stillOwner(owner)) removeChatRow(chatId);
                 return;
             }
             // A group: the chat report, then the offer to leave.
@@ -552,16 +560,16 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             if (!tools) return void showToast?.(SAFETY_FLOWS_UNAVAILABLE);
             await tools.reportChatFlow({
                 chatName: chat.display_name || "this chat", isGroup,
-                api, viewerId: userId(), photosEnabled: getConfig()?.enable_report_photos === true,
-                submit: (reason, extra) => api.reportChat(userId(), chatId, reason, extra),
-                leave: () => leaveChatFromRow(chat),
+                api, viewerId: uid, photosEnabled: getConfig()?.enable_report_photos === true,
+                submit: (reason, extra) => api.reportChat(uid, chatId, reason, extra),
+                leave: () => leaveChatFromRow(chat, owner),
                 showToast, haptic: feedback,
             });
             return;
         }
         if (choice === 'block' && person) {
             // The same in-place Block as everywhere (PersonActionsSheet): a failure stays in the sheet.
-            if (await blockInSheet(person.first_name || displayMember(person), person.user_id)) removeChatRow(chatId);
+            if (await blockInSheet(person.first_name || displayMember(person), person.user_id) && stillOwner(owner)) removeChatRow(chatId);
             return;
         }
         if (choice === 'leave') {
@@ -569,7 +577,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 title: menu.leaveTitle(isGroup), message: menu.leaveMessage(isGroup),
                 actions: [{ value: 'confirm', label: menu.leaveLabel(isGroup), icon: isGroup ? 'leave' : 'trash', destructive: true }],
             });
-            if (confirmed === 'confirm') await leaveChatFromRow(chat);
+            if (confirmed === 'confirm' && stillOwner(owner)) await leaveChatFromRow(chat, owner);
         }
     }
 
@@ -580,21 +588,22 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
 
     // The row goes now and comes back if the server refuses; once it went,
     // what this browser kept for the room goes too.
-    async function leaveChatFromRow(chat) {
+    async function leaveChatFromRow(chat, owner) {
+        if (!stillOwner(owner)) return;
         const before = store.state.chats.slice();
         removeChatRow(chat.id);
         try {
             presence?.invalidate();
-            await api.leaveChat(userId(), chat.id);
+            await api.leaveChat(owner, chat.id);
             presence?.invalidate();
+            if (!stillOwner(owner)) return;
             historyReceipts?.forget(chat.id);
             store.state.messagesByChat.delete(String(chat.id));
             store.state.messagePageByChat.delete(String(chat.id));
-            const records = await listChatTextOutbox(userId()).catch(() => []);
-            for (const record of records.filter((item) => item.chat_id === String(chat.id))) await removeChatTextOutbox(userId(), record.client_request_id).catch(() => null);
+            const records = await listChatTextOutbox(owner).catch(() => []);
+            for (const record of records.filter((item) => item.chat_id === String(chat.id))) await removeChatTextOutbox(owner, record.client_request_id).catch(() => null);
         } catch (error) {
-            store.replaceChats(before);
-            await rowMenuRefused(error);
+            await rowMenuRefused(error, () => store.replaceChats(before), owner);
         }
     }
 
@@ -1018,7 +1027,11 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
 
     // The route keeps one view for the page's lifetime; a different account
     // must never see the previous account's inbox, rooms or timers.
+    // A row menu or its Leave step open across a sign-out goes with it (ChatInboxRowMenu).
+    const closeRowMenus = () => document.querySelectorAll("dialog.chat-row-menu").forEach((dialog) => dialog.open ? dialog.close() : dialog.remove());
+
     function resetForUser() {
+        closeRowMenus();
         closePhoneNumberWarning();
         if (store.state.activeChatId) leaveRoom();
         viewUserId = userId() ? String(userId()) : null;
@@ -1502,7 +1515,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             : invited && chat.has_viewer_blocked_member === true ? `<span class="chat-row-warning" role="img" aria-label="Invitation includes a blocked person">!</span>` : '';
         const attention = attentionPriority(chat) > 1;
         const presenceAttributes = eligibleForPresence(chat) ? `data-presence-watch="${escapeChatHTML(chat.id)}"` : "";
-        return `<article class="chat-row ${attention ? "attention" : ""} ${invited ? "invitation" : ""} ${trailing ? 'has-inbox-action' : ''}" data-list-key="${escapeChatHTML(chat.id)}"><button class="chat-row-main" type="button" data-open-chat="${escapeChatHTML(chat.id)}"><span class="chat-avatar-wrap" ${presenceAttributes}><span class="chat-avatar">${avatar}</span><i class="inbox-content-badge chat" aria-hidden="true">CHAT</i>${eligibleForPresence(chat) ? `<i class="chat-presence-dot" role="img" data-presence-dot="${escapeChatHTML(chat.id)}" aria-label="Active now" hidden></i>` : ""}</span><span class="chat-row-copy"><span class="chat-row-title"><strong>${escapeChatHTML(chat.display_name)}</strong>${streakLabelMarkup(chat)}</span>${inboxStatusLineMarkup(status, chat)}</span><span class="chat-row-trailing">${badge}</span></button>${trailing}</article>`;
+        return `<article class="chat-row ${attention ? "attention" : ""} ${invited ? "invitation" : ""} ${trailing ? 'has-inbox-action' : ''}" data-list-key="${escapeChatHTML(chat.id)}"><button class="chat-row-main" type="button" data-open-chat="${escapeChatHTML(chat.id)}"><span class="chat-avatar-wrap" ${presenceAttributes}><span class="chat-avatar">${avatar}</span><i class="inbox-content-badge chat" aria-hidden="true">CHAT</i>${eligibleForPresence(chat) ? `<i class="chat-presence-dot" role="img" data-presence-dot="${escapeChatHTML(chat.id)}" aria-label="Active now" hidden></i>` : ""}</span><span class="chat-row-copy"><span class="chat-row-title"><strong>${escapeChatHTML(chat.display_name)}</strong>${streakLabelMarkup(chat)}</span>${inboxStatusLineMarkup(status, chat)}</span><span class="chat-row-trailing">${badge}</span></button>${trailing}${invited ? "" : `<button class="chat-row-more" type="button" data-row-more="${escapeChatHTML(chat.id)}">More actions</button>`}</article>`;
     }
 
     async function openChat(chatId, { updateHistory = true, force = false, latest = false } = {}) {
@@ -5019,6 +5032,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     // change) runs this, so typing, receipts and timers always stop.
     function leaveRoom() {
         const chatId = store.state.activeChatId;
+        closeRowMenus();
         closePhoneNumberWarning();
         closeMessageActions();
         void historyReceipts?.leave(chatId);
@@ -5101,6 +5115,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if (target.matches("[data-invite-decline]")) return declineInvitation();
         if (target.matches("[data-invite-more]")) return inviteMoreActions();
         if (target.matches("[data-invite-retry-people]")) return loadInvitationPeople();
+        // ChatInboxListRow's "More actions" accessibility action: keyboard users reach the menu here.
+        if (target.dataset.rowMore) return openRowMenu(target.dataset.rowMore);
         if (target.matches("[data-remind-invite]")) return remindInvite();
         if (target.dataset.searchChat) return openSearchResult(target.dataset.searchChat, target.dataset.searchMessage || null);
         // Call back starts the call from the inbox, without opening the room.
@@ -5342,6 +5358,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     }
 
     return { activate, refresh, openChat, store, openCaptureFlow, beforeSessionEnd: async () => {
+        closeRowMenus();
         stopTyping();
         if (store.state.activeChatId) leaveRoom();
         realtime.stop();
