@@ -52,7 +52,7 @@ const SCREEN_ID = "askSentDetailScreen";
  * @param {(timestamp: string) => string} options.relativeTime
  * @param {(screen: HTMLElement) => void} options.openScreen
  * @param {(screen: HTMLElement) => void} options.closeScreen
- * @param {(userId: string) => void} options.openProfile the Feed rows' classmate profile opener
+ * @param {(userId: string, preview?: object) => void} options.openProfile the Feed rows' classmate profile opener
  */
 export function createAsks({
     getAPI, demoMode, getUserId, getInbox, getInboxView, renderFeed,
@@ -194,6 +194,12 @@ export function createAsks({
         renderFeed();
     }
 
+    /** The name and photo a sent row already shows, for its profile until that loads. */
+    function sentProfilePreview(userId) {
+        const item = sentItems(getInbox()).find((candidate) => String(candidate.recipientUserId) === String(userId));
+        return item ? { first_name: item.name || "", username: item.username || undefined, profile_picture_url: item.photo || null } : null;
+    }
+
     /** Row taps, bound once on the Feed list (app.js handles the other rows). */
     function bindList() {
         if (listBound) return;
@@ -202,7 +208,7 @@ export function createAsks({
         listBound = true;
         list.addEventListener("click", (event) => {
             const profile = event.target.closest("[data-ask-sent-profile]");
-            if (profile) return void openProfile(profile.dataset.askSentProfile);
+            if (profile) return void openProfile(profile.dataset.askSentProfile, sentProfilePreview(profile.dataset.askSentProfile));
             const open = event.target.closest("[data-ask-sent]");
             if (open) openSent(open.dataset.askSent);
         });
@@ -220,7 +226,7 @@ export function createAsks({
         screen.addEventListener("click", (event) => {
             if (event.target.closest("[data-ask-sent-close]")) return void closeScreen(screen);
             const profile = event.target.closest("[data-ask-sent-profile]");
-            if (profile) openProfile(profile.dataset.askSentProfile);
+            if (profile) openProfile(profile.dataset.askSentProfile, sentProfilePreview(profile.dataset.askSentProfile));
         });
         // Below the classmate profile, which opens over it.
         const profileScreen = document.getElementById("classmateProfileDialog");

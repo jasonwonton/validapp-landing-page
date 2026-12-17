@@ -1,6 +1,9 @@
 import { confirmSheet } from "../ui-dialogs.js";
 import { SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
+
+// A refused read (not visible to this account, or gone) shows the screen's own line, never the server's sentence.
+const readMessage = (error, fallback) => ([400, 403, 404].includes(error?.status) ? fallback : userMessage(error, fallback));
 import { uiIcon } from "../ui-icons.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
 
@@ -345,7 +348,7 @@ export function createCommentsView(context) {
         } catch (error) {
             if (target !== targetAtStart) return;
             // A thread already shown from the cache stays put instead of flashing an error.
-            if (!quiet) $("#commentsStatus").textContent = userMessage(error, "Could not load comments.");
+            if (!quiet) $("#commentsStatus").textContent = readMessage(error, "Could not load comments.");
         } finally {
             if (target === targetAtStart) {
                 loading = false;
@@ -365,7 +368,7 @@ export function createCommentsView(context) {
         } catch (error) {
             // A focus search reports one failure for the whole search.
             if (quiet) return error;
-            showToast(userMessage(error, "Could not load replies."));
+            showToast(readMessage(error, "Could not load replies."));
         }
         return null;
     }
@@ -408,7 +411,7 @@ export function createCommentsView(context) {
         if (!comment) {
             highlightedCommentId = null;
             render();
-            showToast(replyError ? userMessage(replyError, "Could not load replies.") : "That comment is no longer available.");
+            showToast(replyError ? readMessage(replyError, "Could not load replies.") : "That comment is no longer available.");
             return;
         }
         highlightedCommentId = String(comment.id);
@@ -611,7 +614,7 @@ export function createCommentsView(context) {
             reactorState.rows = uniqueById([...reactorState.rows, ...page]).slice(0, MAX_REACTORS);
             reactorState.hasMore = page.length === REACTOR_PAGE_SIZE && reactorState.rows.length < MAX_REACTORS;
         } catch (error) {
-            showToast(userMessage(error, "Could not load reactions."));
+            showToast(readMessage(error, "Could not load reactions."));
         } finally {
             reactorState.loading = false;
             renderReactors();

@@ -112,3 +112,185 @@ test("a refused reactions read closes the sheet when its row is gone", async ({ 
     await expect(page.locator("[data-feed-detail='9003']")).toHaveCount(0);
     await expect(page.locator("[data-feed-detail='9004']")).toBeVisible();
 });
+
+// Review follow-ups (PR #73): one account's list, no flash, honest previews,
+// counts of what is shown, the screen's own words, and closing what's gone.
+
+async function blockMayaFromHerProfile(page) {
+    await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
+    const profile = page.locator("#classmateProfileDialog");
+    await profile.getByRole("button", { name: "More profile actions" }).click();
+    await profile.getByRole("menuitem", { name: "Block" }).click();
+    await page.getByRole("dialog", { name: "Block Maya?" }).getByRole("button", { name: "Block" }).click();
+    await expect(profile).toBeHidden();
+}
+
+async function expireAndSignInAgain(page) {
+    await page.evaluate(() => dispatchEvent(new Event("valid:session-expired")));
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.getByRole("button", { name: "Feed", exact: true })).toBeVisible();
+}
+
+test("another account on the same tab never inherits the blocked list", async ({ page }) => {
+    await signIn(page);
+    await openSchool(page);
+    await blockMayaFromHerProfile(page);
+    await expect(page.locator("[data-feed-detail='9003']")).toHaveCount(0);
+    // Account B signs in after A's session expired, and B's list can't be read.
+    await page.evaluate(async (arg) => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+
+        const save = DemoAPI.prototype.saveSession;
+        DemoAPI.prototype.saveSession = function (response) { save.call(this, { ...response, user: { ...response.user, id: "demo-user-b" } }); };
+        DemoAPI.prototype.getBlockedUsers = async () => { throw new APIError("Valid is having trouble", 503, "Valid is having trouble"); };
+    
+    }, null);
+    await expireAndSignInAgain(page);
+    await openSchool(page);
+    await expect(page.locator("[data-feed-detail='9003']")).toBeVisible();
+});
+
+test("a returning account's blocked rows never show while its list loads, or when the read fails", async ({ page }) => {
+    await signIn(page);
+    await openSchool(page);
+    await blockMayaFromHerProfile(page);
+    // Same account again: the list answers late (2.5 s), then not at all.
+    await page.evaluate(async (arg) => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+
+        const read = DemoAPI.prototype.getBlockedUsers;
+        DemoAPI.prototype.getBlockedUsers = async function () { await new Promise((r) => setTimeout(r, 2500)); return read.call(this); };
+    
+    }, null);
+    await expireAndSignInAgain(page);
+    await page.getByRole("button", { name: "School", exact: true }).click();
+    await expect(page.locator("[data-feed-detail='9004']")).toBeVisible();
+    await expect(page.locator("[data-feed-detail='9003']")).toHaveCount(0);
+    await page.waitForTimeout(2700);
+    await expect(page.locator("[data-feed-detail='9003']")).toHaveCount(0);
+
+    await page.evaluate(async (arg) => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+DemoAPI.prototype.getBlockedUsers = async () => { throw new APIError("Valid is having trouble", 503, "Valid is having trouble"); };
+    }, null);
+    await expireAndSignInAgain(page);
+    await page.getByRole("button", { name: "School", exact: true }).click();
+    await expect(page.locator("[data-feed-detail='9004']")).toBeVisible();
+    await expect(page.locator("[data-feed-detail='9003']")).toHaveCount(0);
+});
+
+test("an Ask Me sent row opens its person with the row's name, not stand-in counts", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&recap=off&asks=mixed");
+    await page.evaluate(async (arg) => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+
+        DemoAPI.prototype.getClassmates = async () => [];
+        const read = DemoAPI.prototype.getProfile;
+        DemoAPI.prototype.getProfile = async function (userId) { if (userId !== "demo-user") await new Promise((r) => { window.__releaseProfile = r; }); return read.call(this, userId); };
+    
+    }, null);
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await page.locator('[data-inbox-filter="ask_me"]').click();
+    await page.getByRole("group", { name: "Ask Me messages" }).getByRole("button", { name: "Sent" }).click();
+    await page.getByRole("button", { name: "Open Noah’s profile" }).click();
+    const card = page.locator("#classmateProfileCard");
+    await expect(card.locator("h3")).toContainText("Noah");
+    await expect(card).not.toContainText("Valid classmate");
+    await expect(card.locator(".profile-stat-card strong").first()).not.toContainText("0");
+    await page.evaluate(() => window.__releaseProfile());
+    await expect(card.locator(".profile-stat-card strong").first()).toContainText("44");
+});
+
+test("a feed row's profile shows no stand-in handle or counts while it loads", async ({ page }) => {
+    await signIn(page);
+    await page.evaluate(async (arg) => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+
+        DemoAPI.prototype.getClassmates = async () => [];
+        const read = DemoAPI.prototype.getProfile;
+        DemoAPI.prototype.getProfile = async function (userId) { if (userId !== "demo-user") await new Promise((r) => { window.__releaseProfile = r; }); return read.call(this, userId); };
+    
+    }, null);
+    await openSchool(page);
+    await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
+    const card = page.locator("#classmateProfileCard");
+    await expect(card.locator("h3")).toContainText("Maya Chen");
+    await expect(card.locator(".profile-handle")).toHaveText("");
+    await expect(card.locator(".profile-stat-card strong").first()).toHaveText("");
+    await page.evaluate(() => window.__releaseProfile());
+    await expect(card.locator(".profile-handle")).toHaveText("@maya_c");
+    await expect(card.locator(".profile-stat-card strong").first()).toContainText("61");
+});
+
+for (const blocked of [false, true]) {
+    test(`the Feed badge counts only Inbox polls that are shown (voter blocked: ${blocked})`, async ({ page }) => {
+        // Play first: the Inbox hasn't been seen on this device, so its polls are unread.
+        await page.goto("/app/?demo=1&signin=1&recap=off&tab=play");
+        await page.evaluate(async (arg) => {
+            const { DemoAPI } = await import("/app/demo-api.js");
+            DemoAPI.prototype.getPersonalFeed = async function () {
+                return [{ ...this.personalFeed[0], question_answer_id: 9500, timestamp: new Date().toISOString(), voter_id: "classmate-4", voter_name: "Eli Brooks" }];
+            };
+            if (arg) DemoAPI.prototype.getBlockedUsers = async () => [{ user_id: "classmate-4", first_name: "Eli", last_name: "Brooks" }];
+        }, blocked);
+        await page.getByRole("button", { name: /^sign in$/i }).click();
+        // One unopened TBH request counts too.
+        await expect(page.locator("#feedTabBadge")).toHaveText(blocked ? "1" : "2");
+    });
+}
+
+test("comments a server refuses show the screen's own line, not the server's", async ({ page }) => {
+    await signIn(page);
+    await page.evaluate(async (arg) => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+DemoAPI.prototype.listFeedActivityComments = async () => { throw new APIError("Feed activity is not visible", 403, "Feed activity is not visible"); };
+    }, null);
+    await page.locator("[data-tbh-detail]").first().click();
+    await page.locator("#tbhDetailDialog [data-comments-target^='activity:']").click();
+    await expect(page.locator("#commentsStatus")).toHaveText("Could not load comments.");
+    await expect(page.getByText("Feed activity is not visible")).toHaveCount(0);
+});
+
+test("a refused reactions read for an item no longer loaded says so", async ({ page }) => {
+    await signIn(page);
+    await page.evaluate(async (arg) => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+DemoAPI.prototype.getFeedReactors = async () => { await new Promise((r) => { window.__releaseReactors = r; }); throw new APIError("Poll not found", 400, "Poll not found"); };
+    }, null);
+    await openSchool(page);
+    await page.locator("[data-feed-detail='9003'] [data-reactors]").click();
+    const sheet = page.locator("#reactorListDialog");
+    await expect(sheet).toContainText("Loading reactions…");
+    // The School list is replaced by the Inbox (no 9003) while the read is out.
+    await page.evaluate(() => document.querySelector('[data-feed="personal"]').click());
+    await expect.poll(() => page.evaluate(() => !document.querySelector("[data-feed-detail='9003']"))).toBe(true);
+    await page.evaluate(() => window.__releaseReactors());
+    await expect(sheet).toContainText("Couldn't load reactions");
+    await expect(sheet).toContainText("Please try again.");
+    await expect(sheet).not.toContainText("Poll not found");
+});
+
+test("blocking a row's person closes its poll detail back to the feed", async ({ page }) => {
+    await signIn(page);
+    await page.evaluate(async (arg) => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+DemoAPI.prototype.getFeedReactors = async function () { await this.blockUser(this.user.id, "classmate-1"); throw new APIError("Poll is not visible", 403, "Poll is not visible"); };
+    }, null);
+    await openSchool(page);
+    await page.locator("[data-feed-detail='9003'] .feed-question").click();
+    const detail = page.getByRole("dialog", { name: "Poll details" });
+    await expect(detail).toBeVisible();
+    await detail.locator("[data-reactors]").click();
+    await expect(detail).toBeHidden();
+    await expect(page.locator("#reactorListDialog")).toBeHidden();
+    await expect(page.locator("[data-feed-detail='9003']")).toHaveCount(0);
+    await expect(page.locator("[data-feed-detail='9004']")).toBeVisible();
+});
