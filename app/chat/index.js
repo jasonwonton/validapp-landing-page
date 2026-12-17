@@ -4047,6 +4047,9 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if (videoState === "processing") return void openProcessingVideo(message);
         if (videoState === "unavailable") return void showToast?.(VIDEO_UNAVAILABLE_MESSAGE);
         const isStory = message.kind === "story";
+        // On iOS a shared Story opens in the Story viewer at that person's run:
+        // the Stories view cancels this event when it handled it.
+        if (isStory && !window.dispatchEvent(new CustomEvent("valid:open-story-message", { cancelable: true, detail: { message } }))) return;
         const kind = isStory ? message.story_media_type : message.kind === "video" ? "video" : "photo";
         const url = safeMediaURL(isStory ? (message.story_is_available === false ? null : message.story_media_url) : kind === "video" ? message.video_url : message.sticker_image_url || message.photo_image_url, api);
         const overlay = isStory ? { text: message.story_text_overlay, x: message.story_text_overlay_x, y: message.story_text_overlay_y } : message.media_text_overlay;
