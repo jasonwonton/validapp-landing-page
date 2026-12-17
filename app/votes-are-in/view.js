@@ -24,20 +24,43 @@ export function entryMarkup({ title, subtitle, expiry, share, imageURL }) {
     </button>`;
 }
 
-function shareTray(state, reveal) {
-    const action = reveal ? "share-reveal" : "share-card";
-    const busy = state.sharing && state.sharingReveal === reveal ? state.sharing : null;
-    return `<div class="votes-share-tray" role="group" aria-label="${escapeHTML(state.copy.share)}">
-        <span class="votes-share-tab" aria-hidden="true">${escapeHTML(state.copy.share)}</span>
-        ${state.shareMethods.map((method) => `<button class="votes-share-option" type="button" data-votes-action="${action}" data-method="${escapeHTML(method)}" ${state.sharing ? "disabled" : ""} ${busy === method ? 'aria-busy="true"' : ""}>
+/**
+ * The share tray (VotesAreInShareButtons): a "share" tab and one button per
+ * method ("share", "save"), each [data-votes-action=<action>][data-method].
+ * Shared with the Memento share card, so both draw the same tray.
+ * @param {object} options
+ * @param {string} options.label the group's label and the tab ("share")
+ * @param {string} options.shareLabel @param {string} options.saveLabel the buttons' words
+ * @param {string[]} options.methods shareMethods(): ["share", "save"] or ["save"]
+ * @param {boolean} options.sharing every button off while one share runs
+ * @param {string|null} options.busyMethod the one that runs (aria-busy)
+ * @param {string} options.action the buttons' data-votes-action
+ * @param {string} [options.extraAttributes] more attributes on each button (already escaped)
+ */
+export function shareTrayMarkup({ label, shareLabel, saveLabel, methods, sharing, busyMethod, action, extraAttributes = "" }) {
+    return `<div class="votes-share-tray" role="group" aria-label="${escapeHTML(label)}">
+        <span class="votes-share-tab" aria-hidden="true">${escapeHTML(label)}</span>
+        ${methods.map((method) => `<button class="votes-share-option" type="button" data-votes-action="${escapeHTML(action)}" data-method="${escapeHTML(method)}" ${sharing ? "disabled" : ""} ${busyMethod === method ? 'aria-busy="true"' : ""}${extraAttributes ? ` ${extraAttributes}` : ""}>
             <span class="votes-share-icon" aria-hidden="true">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="${method === "save" ? "M12 3v13m-5-5 5 5 5-5M4 21h16" : "M12 15V2m-4 4 4-4 4 4M7.5 9H5v12h14V9h-2.5"}"/>
                 </svg>
             </span>
-            <span>${escapeHTML(method === "save" ? state.copy.save : state.copy.share)}</span>
+            <span>${escapeHTML(method === "save" ? saveLabel : shareLabel)}</span>
         </button>`).join("")}
     </div>`;
+}
+
+function shareTray(state, reveal) {
+    return shareTrayMarkup({
+        label: state.copy.share,
+        shareLabel: state.copy.share,
+        saveLabel: state.copy.save,
+        methods: state.shareMethods,
+        sharing: Boolean(state.sharing),
+        busyMethod: state.sharing && state.sharingReveal === reveal ? state.sharing : null,
+        action: reveal ? "share-reveal" : "share-card",
+    });
 }
 
 function noteLine(state, place) {
