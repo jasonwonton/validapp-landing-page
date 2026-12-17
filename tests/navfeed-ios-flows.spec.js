@@ -145,16 +145,20 @@ test.describe("large text on a narrow phone", () => {
         expect(fits).toBe(true);
     });
 
-    test("Chats shows its first conversation above the tabs", async ({ page }) => {
+    test("Chats puts whole conversations first: the Say hi card gives way, Recent stays", async ({ page }) => {
         await signIn(page);
         await page.getByRole("button", { name: "Chats", exact: true }).click();
-        const first = page.locator(".chat-list .chat-row").first();
-        await expect(first).toBeVisible();
+        const rows = page.locator(".chat-list .chat-row");
+        await expect(rows.first()).toBeVisible();
+        // At 100% text the Say hi card is there.
+        await expect(page.locator(".chat-say-hi")).toBeVisible();
         await scaleText(page);
+        await expect(page.locator(".chat-say-hi")).toBeHidden();
+        await expect(page.locator(".chat-recent")).toBeVisible();
         const tabTop = await page.locator("#bottomNav").evaluate((el) => el.getBoundingClientRect().top);
-        await expect.poll(() => first.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(tabTop);
+        await expect.poll(() => rows.nth(1).evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(tabTop);
         // The line under the name may take two lines instead of cutting off "Tap to wave back".
-        const status = first.locator(".chat-status-text");
+        const status = rows.first().locator(".chat-status-text");
         expect(await status.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
     });
 });

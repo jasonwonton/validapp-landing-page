@@ -817,15 +817,15 @@
    composer, and at the top of the chats list. */
 .chat-notification-nudge-slot[hidden] { display: none; }
 .chat-list-screen > .chat-notification-nudge-slot { margin: 8px 0 6px; }
-/* Large text on a narrow phone (150% at 320-390): a row's line under the name may take two lines
-   ("Tap to wave back" stays readable), and on a short screen the Recent strip, whose chats are all
-   in the list below it, gives way so the first conversation shows above the tabs. */
+/* Large text on a narrow phone (150% at 320-390; never at 100%): conversations come first. A row's
+   line under the name may take two lines ("Tap to wave back" stays readable), and on phones up to
+   760px tall the optional Say hi card gives way so whole conversations show above the tabs. */
 .chat-list-screen { container: chat-list / inline-size; }
 @container chat-list (max-width: 15em) {
     .chat-status-visual .chat-status-text { display: -webkit-box; line-height: 1.25; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 }
-@media (max-height: 640px) {
-    @container chat-list (max-width: 15em) { .chat-recent { display: none; } }
+@media (max-height: 760px) {
+    @container chat-list (max-width: 15em) { .chat-list-screen .chat-say-hi { display: none; } }
 }
 .chat-room-screen > .chat-notification-nudge-slot { flex: 0 0 auto; padding: 10px 4px 0; }
 .chat-room-screen:has(.chat-composer.hidden) > .chat-notification-nudge-slot,
