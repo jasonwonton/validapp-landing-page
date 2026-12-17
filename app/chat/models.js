@@ -257,10 +257,28 @@ export function displayMember(member = {}) {
         || (member.username ? `@${member.username}` : "Student");
 }
 
+// Building an Intl.DateTimeFormat costs far more than formatting with one, and
+// a chat render formats every row in the window (it was about half of the work
+// for each incoming message). One formatter per option set, rebuilt when the
+// browser language or the time zone offset changes.
+const dateFormats = new Map();
+let dateFormatsKey = "";
+function dateFormat(options) {
+    const key = `${globalThis.navigator?.languages?.join(",") || globalThis.navigator?.language || ""}|${new Date().getTimezoneOffset()}`;
+    if (key !== dateFormatsKey) {
+        dateFormats.clear();
+        dateFormatsKey = key;
+    }
+    const optionsKey = JSON.stringify(options);
+    let format = dateFormats.get(optionsKey);
+    if (!format) dateFormats.set(optionsKey, format = new Intl.DateTimeFormat(undefined, options));
+    return format;
+}
+
 export function messageTime(value) {
     const date = new Date(value);
     if (!Number.isFinite(date.getTime())) return "";
-    return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(date);
+    return dateFormat({ hour: "numeric", minute: "2-digit" }).format(date);
 }
 
 const DAY_MS = 86_400_000;
@@ -279,8 +297,8 @@ export function chatDayLabel(value, now = new Date()) {
     const days = Math.round((localDayStart(now) - localDayStart(date)) / DAY_MS);
     if (days === 0) return "Today";
     if (days === 1) return "Yesterday";
-    if (days > 1 && days < 7) return new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(date);
-    return new Intl.DateTimeFormat(undefined, {
+    if (days > 1 && days < 7) return dateFormat({ weekday: "short" }).format(date);
+    return dateFormat({
         month: "short", day: "numeric",
         ...(date.getFullYear() !== new Date(now).getFullYear() ? { year: "numeric" } : {}),
     }).format(date);
@@ -343,7 +361,7 @@ export function relativeChatTime(value) {
     if (minutes < 60) return `${minutes}m`;
     if (minutes < 1_440) return `${Math.floor(minutes / 60)}h`;
     if (minutes < 10_080) return `${Math.floor(minutes / 1_440)}d`;
-    return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(date);
+    return dateFormat({ month: "short", day: "numeric" }).format(date);
 }
 
 export function escapeChatHTML(value) {
