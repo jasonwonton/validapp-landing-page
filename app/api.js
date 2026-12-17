@@ -426,6 +426,16 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/reactions/${questionAnswerId}${query}`);
     }
 
+    /** The account's own Creator program submissions (CreatorSubmissionsStore.load). */
+    getCreatorSubmissions(userId) {
+        return this.request(`/users/${userId}/creator-submissions`);
+    }
+
+    /** { platform, handle, post_url, track }: the account comes from the session. */
+    submitCreatorPost(userId, submission) {
+        return this.request(`/users/${userId}/creator-submissions`, { method: "POST", body: JSON.stringify(submission) });
+    }
+
     getFeedItem(userId, questionAnswerId) {
         return this.request(`/users/${userId}/feed/item/${questionAnswerId}`);
     }
