@@ -403,15 +403,32 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
     }
     // "@" mentions (MediaCaptionMentionStrip, CaptionMentionDirectory): classmates,
     // minus you and anyone blocked, loaded once per camera at the first "@".
-    let mentionPeople = null, mentionLoad = null, mentionQuery = null;
+    // Kept per account: another account in this tab never sees this one's classmates.
+    let mentionPeople = null, mentionLoad = null, mentionQuery = null, mentionUserId = null;
+    function forgetMentionPeople() {
+        mentionPeople = null;
+        mentionLoad = null;
+        mentionUserId = null;
+    }
+    function currentMentionPeople() {
+        return mentionUserId !== null && String(api?.user?.id ?? "") === mentionUserId ? mentionPeople : null;
+    }
     function loadMentionPeople() {
-        if (mentionPeople || mentionLoad || !api?.user?.id) return;
-        const userId = api.user.id;
-        mentionLoad = storyShareCandidates({
+        const userId = api?.user?.id;
+        if (!userId) return;
+        if (mentionUserId !== String(userId)) forgetMentionPeople();
+        if (mentionPeople || mentionLoad) return;
+        mentionUserId = String(userId);
+        const load = mentionLoad = storyShareCandidates({
             classmates: api.getClassmates(userId, "", 500),
             contacts: [], blocked: api.getBlockedUsers ? api.getBlockedUsers(userId) : [], savedYou: [],
             userId, storyOwnerUserId: userId, includesContacts: false,
-        }).then((people) => { mentionPeople = people; }, () => null).finally(() => {
+        }).then((people) => {
+            // A load that finishes for another account (or after a reset) is dropped.
+            if (load === mentionLoad && mentionUserId === String(api?.user?.id ?? "")) mentionPeople = people;
+        }, () => null).finally(() => {
+            // A failed load is tried again at the next "@" (CaptionMentionDirectory.loadIfNeeded).
+            if (load !== mentionLoad) return;
             mentionLoad = null;
             const editor = captionLayer.querySelector(".review-caption-editor");
             if (editor) renderMentionStrip(editor);
@@ -439,14 +456,15 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
         if (mentioned.size >= MENTION_LIMIT) {
             markup = `<p>${escapeMentionHTML(`You can mention up to ${MENTION_LIMIT} people`)}</p>`;
         } else {
-            const suggestions = (mentionPeople || []).filter((person) => !mentioned.has(person.id) && mentionMatches(query.text, person.displayName, person.username)).slice(0, SUGGESTION_LIMIT);
+            const people = currentMentionPeople();
+            const suggestions = (people || []).filter((person) => !mentioned.has(person.id) && mentionMatches(query.text, person.displayName, person.username)).slice(0, SUGGESTION_LIMIT);
             markup = suggestions.length
                 ? suggestions.map((person) => {
                     const initial = escapeMentionHTML(person.displayName.slice(0, 1).toUpperCase());
                     const avatar = person.avatarURL ? `<img src="${escapeMentionHTML(api?.assetURL ? api.assetURL(person.avatarURL) : person.avatarURL)}" alt="" width="30" height="30" decoding="async">` : `<span>${initial}</span>`;
                     return `<button type="button" role="option" aria-selected="false" data-mention-person="${escapeMentionHTML(person.id)}" aria-label="${escapeMentionHTML(`Mention ${person.displayName}`)}"><i aria-hidden="true">${avatar}</i>${escapeMentionHTML(person.displayName)}</button>`;
                 }).join("")
-                : `<p>${escapeMentionHTML(mentionPeople ? `No classmates match “${query.text}”` : "Finding classmates…")}</p>`;
+                : `<p>${escapeMentionHTML(people ? `No classmates match “${query.text}”` : "Finding classmates…")}</p>`;
         }
         if (mentionStrip.innerHTML !== markup) mentionStrip.innerHTML = markup;
         mentionStrip.hidden = false;
@@ -461,7 +479,7 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
         const button = event.target.closest("[data-mention-person]");
         const editor = captionLayer.querySelector(".review-caption-editor");
         if (!button || !editing || !editor || !mentionQuery) return;
-        const person = (mentionPeople || []).find((candidate) => candidate.id === button.dataset.mentionPerson);
+        const person = (currentMentionPeople() || []).find((candidate) => candidate.id === button.dataset.mentionPerson);
         if (!person) return;
         const inserted = insertMention({ userId: person.id, name: person.displayName, query: mentionQuery, text: editing.text, mentions: editing.mentions || [], characterLimit: CAPTION_LIMIT });
         if (!inserted) return;
@@ -667,6 +685,7 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
     }
     function resetState() {
         mode = null;
+        forgetMentionPeople();
         if (graded && graded !== display) graded.width = graded.height = 0;
         if (display && display !== photo) display.width = display.height = 0;
         photo = display = graded = null;
@@ -748,6 +767,8 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
         get filter() { return filters[filterIndex]; },
         get filters() { return filters; },
         get captions() { return captions.map(({ text, y, mentions }) => ({ text, y, mentions: [...(mentions || [])] })); },
+        /** The Story's tags: everyone @mentioned first, then those picked, each once, at most five (StoryTags.merged). */
+        storyTags(picked = []) { return mergedStoryTags(this.mentionedUserIds(), picked || []); },
         /** Everyone @mentioned, in caption order, each once: they become the Story's tags first (StoryTags.merged). */
         mentionedUserIds() {
             if (editing) commitCaption();

@@ -746,3 +746,56 @@ test.describe("caption mentions", () => {
         await expect(dialog.locator(".review-mention-strip")).toHaveText("No classmates match “zzz”");
     });
 });
+
+test.describe("caption mentions, accounts and retries", () => {
+    test("a failed load is tried again at the next @", async ({ page }) => {
+        await syntheticCamera(page);
+        const dialog = await openChatCamera(page);
+        await page.evaluate(async () => {
+            const { DemoAPI } = await import("/app/demo-api.js");
+            const original = DemoAPI.prototype.getClassmates;
+            window.classmateCalls = 0;
+            DemoAPI.prototype.getClassmates = async function (...args) { window.classmateCalls += 1; if (window.classmateCalls === 1) throw new Error("offline"); return original.apply(this, args); };
+        });
+        await libraryPhoto(page, dialog);
+        await dialog.getByRole("button", { name: "Add or edit caption" }).click();
+        const field = dialog.getByRole("textbox", { name: "Caption" });
+        await field.pressSequentially("@ma");
+        await expect.poll(() => page.evaluate(() => window.classmateCalls)).toBe(1);
+        await field.press("Backspace"); await field.press("Backspace"); await field.press("Backspace");
+        await field.pressSequentially("@ma");
+        await expect(dialog.locator(".review-mention-strip").getByRole("option", { name: "Mention Maya Chen" })).toBeVisible();
+        expect(await page.evaluate(() => window.classmateCalls)).toBe(2);
+    });
+
+    test("another account in this tab never sees the last one's people", async ({ page }) => {
+        await syntheticCamera(page);
+        const dialog = await openChatCamera(page);
+        await page.evaluate(async () => {
+            const { DemoAPI } = await import("/app/demo-api.js");
+            const original = DemoAPI.prototype.getClassmates;
+            DemoAPI.prototype.getClassmates = async function (...args) {
+                window.demoAPI = this;
+                if (String(this.user?.id) !== "account-b") return original.apply(this, args);
+                await new Promise((resolve) => { window.releaseB = resolve; });
+                return [{ user_id: "b-1", first_name: "Mara", last_name: "Bee" }];
+            };
+        });
+        await libraryPhoto(page, dialog);
+        await dialog.getByRole("button", { name: "Add or edit caption" }).click();
+        const field = dialog.getByRole("textbox", { name: "Caption" });
+        await field.pressSequentially("@ma");
+        const strip = dialog.locator(".review-mention-strip");
+        await expect(strip.getByRole("option", { name: "Mention Maya Chen" })).toBeVisible();
+        // A different account under the same editor (sign-out and sign-in in one tab).
+        await page.evaluate(() => { window.demoAPI.user = { ...window.demoAPI.user, id: "account-b" }; });
+        await field.press("Backspace"); await field.press("Backspace"); await field.press("Backspace");
+        await field.pressSequentially("@ma");
+        // Nothing of the last account's while this one's loads.
+        await expect(strip).toHaveText("Finding classmates…");
+        await expect(strip.getByRole("option", { name: "Mention Maya Chen" })).toHaveCount(0);
+        await page.evaluate(() => window.releaseB?.());
+        await expect(strip.getByRole("option", { name: "Mention Mara Bee" })).toBeVisible();
+        await expect(strip.getByRole("option", { name: "Mention Maya Chen" })).toHaveCount(0);
+    });
+});
