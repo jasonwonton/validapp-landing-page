@@ -73,3 +73,14 @@ test("Hide chat takes it off the list on this device; opening it again brings it
     await expect(page.locator(".chat-list .chat-row").first()).toBeVisible();
     await expect(page.locator('.chat-list [data-list-key="chat-friends"]')).toHaveCount(0);
 });
+
+test("a refused notification change goes back and says Couldn't update chat", async ({ page }) => {
+    const dialog = await openDetails(page);
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        DemoAPI.prototype.updateChatNotificationLevel = async function () { const error = new Error("x"); error.status = 503; throw error; };
+    });
+    await dialog.locator('[data-notification-level="muted"]').click();
+    await expect(page.getByRole("dialog", { name: "Couldn't update chat" })).toBeVisible();
+    await expect(dialog.locator('[data-notification-level="all"]')).toHaveAttribute("aria-checked", "true");
+});

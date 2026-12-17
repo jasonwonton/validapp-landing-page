@@ -98,3 +98,42 @@ test("a deep link to Requests opens it after sign-in, and Back leaves it", async
     await expect(screen(page)).toBeVisible();
     await expect(screen(page).locator("article.friends-request")).toHaveCount(3);
 });
+
+test("a refused Join says the server's reason in Couldn't update, and the request comes back", async ({ page }) => {
+    await openChats(page);
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+        DemoAPI.prototype.acceptChatInvitation = async function () { throw new APIError("This group is full.", 409, { code: "chat_full", message: "This group is full." }); };
+    });
+    await requestsRow(page).click();
+    await screen(page).getByRole("button", { name: "Join Art Club" }).click();
+    const alert = page.getByRole("dialog", { name: "Couldn't update" });
+    await expect(alert).toContainText("This group is full.");
+    await alert.getByRole("button", { name: "OK" }).click();
+    await expect(screen(page).locator("article.friends-request").filter({ hasText: "Art Club" })).toHaveCount(1);
+});
+
+test("one account's answered requests never hide the next account's", async ({ page }) => {
+    test.skip(Boolean(process.env.PLAYWRIGHT_DIST), "demo-api.js is inside the bundle: its decline can't be stubbed there");
+    await page.goto("/app/?demo=1&signin=1");
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const getChats = DemoAPI.prototype.getChats;
+        DemoAPI.prototype.getChats = async function (...args) { window.__demo = this; return getChats.apply(this, args); };
+        // The decline fails quietly on the server's side for this test: the row stays in the data.
+        DemoAPI.prototype.declineChatInvitation = async function () { return {}; };
+    });
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await page.getByRole("button", { name: "Chats", exact: true }).click();
+    await requestsRow(page).click();
+    await screen(page).getByRole("button", { name: "Decline Art Club" }).click();
+    await expect(screen(page).locator("article.friends-request").filter({ hasText: "Art Club" })).toHaveCount(0);
+    // Another account (the same invitation exists for them) opens Requests.
+    await page.evaluate(() => {
+        window.__demo.user = { ...window.__demo.user, id: "second-account" };
+        history.pushState({ validApp: true, panel: "chats" }, "", "/app/?demo=1&tab=chats&requests=1");
+        window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+    });
+    await expect(screen(page).locator("article.friends-request").filter({ hasText: "Art Club" })).toHaveCount(1, { timeout: 15_000 });
+});
