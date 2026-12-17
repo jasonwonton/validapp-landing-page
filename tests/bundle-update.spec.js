@@ -85,7 +85,10 @@ test("an installed app moves from the deployed release to the bundle with nothin
             await writeFile(target, (await readFile(target, "utf8")).replaceAll(built.release, NEW_RELEASE));
         }
         const manifest = JSON.parse(await readFile(path.join(fixtureRoot, "app/build-manifest.json"), "utf8"));
-        const newCache = `valid-web-${oldCache.replace(/-[0-9a-f]{20}$/, "")}-${NEW_RELEASE}`;
+        // The bundle's cache: this checkout's version (a release bumps it past
+        // the old one's) and the new release.
+        const sourceVersion = (await readFile(path.join(repositoryRoot, "app/service-worker.js"), "utf8")).match(/const CACHE_NAME = `\$\{CACHE_PREFIX\}(v\d+)`/)[1];
+        const newCache = `valid-web-${sourceVersion}-${NEW_RELEASE}`;
         const precached = manifest.precache.map((entry) => new URL(entry, `${origin}/app/`).pathname).sort();
 
         // The new worker installs beside the old one and waits.
