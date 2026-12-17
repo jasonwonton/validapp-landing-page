@@ -148,9 +148,6 @@ export const PRIVACY_COPY = Object.freeze({
     tryAgain: "Try again",
     blockedTitle: "Blocked",
     blockedSubtitle: "See and unblock people",
-    // PrivacySettingsView.swift: shown while For You profiles are on.
-    forYouBlocksTitle: "Blocked For You profiles",
-    forYouBlocksSubtitle: "See and unblock For You profiles",
 });
 
 /** The Settings row's subtitle (SettingsPreferencesCard.privacySubtitle). */

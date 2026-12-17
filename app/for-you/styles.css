@@ -520,7 +520,6 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-sound-save { width: auto; flex: 1; max-width: 280px; }
 .fy-sound-save[aria-pressed="true"] { background: var(--aqua); }
 .fy-grid-more { justify-self: center; margin-top: 12px; }
-dialog.fy-blocks-screen { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: var(--aqua); color: var(--ink); overflow-y: auto; }
 
 /* The header row (FeedModeHeader): a 44 px slot each side of the centred
    switch. For You's buttons mount into the For You layer's slots; on the

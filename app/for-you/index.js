@@ -80,7 +80,6 @@ export async function createForYou(context) {
     let off = false;
     let settingsFor = null;
     let postRoute = null;
-    let blocksScreen = null;
     let discover = null;
     let watchHistory = null;
     let shown = false;
@@ -588,14 +587,6 @@ export async function createForYou(context) {
         return watchHistory.open();
     }
 
-    /** Settings → Privacy → Blocked For You profiles. */
-    async function openBlocks() {
-        if (!getUserId()) return;
-        const { createBlocksScreen } = await import("./blocks.js");
-        blocksScreen ||= createBlocksScreen({ api, getUserId });
-        return blocksScreen.open();
-    }
-
     /** An Activity row's For You destination (ActivityModels.swift: post, for_you_profile). */
     function openDestination(destination = {}) {
         if (destination.route === "post" && destination.post_id) return openPost(destination.post_id, { commentId: destination.comment_id || null, rootCommentId: destination.root_comment_id || null });
@@ -671,7 +662,6 @@ export async function createForYou(context) {
         /** Opens one post by id (the link route `open=for_you_post&post_id=…` calls this). */
         openPost,
         openDestination,
-        openBlocks,
         openWatchHistory,
         openDiscover,
         openTag,

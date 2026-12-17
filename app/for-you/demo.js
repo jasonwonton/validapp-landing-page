@@ -117,7 +117,6 @@ export function createDemoBackend({ getUserId }) {
     let switchedOff = false;
     const blocked = new Set();
     const bells = new Map();
-    const unblocked = new Set();
     const savedSounds = new Set();
     let watchCleared = false;
     const feedSettings = { enabled: true, available: true, locked_by_parent: state === "parentlocked" };
@@ -227,16 +226,6 @@ export function createDemoBackend({ getUserId }) {
             const offsets = [0, 60_000, day, day + 60_000, 9 * day];
             return { posts: watched.map((post) => structuredClone(post)), next_cursor: null, retention_days: 180,
                 watched_at: Object.fromEntries(watched.map((post, index) => [post.id, new Date(Date.now() - offsets[index]).toISOString()])) };
-        }
-        if (p.endsWith("/posting-identity-blocks")) {
-            const shown = [...blocked].map((id) => CREATORS.find((creator) => creator.id === id)).filter(Boolean);
-            if (params.get("foryoublocks") === "one" && !shown.length && !unblocked.has("demo")) shown.push(CREATORS[2]);
-            return { blocks: shown.map((creator) => ({ id: `block-${creator.id}`, shown_username: creator.username, created_at: new Date().toISOString() })), next_cursor: null };
-        }
-        if (method === "DELETE" && (match = p.match(/\/posting-identity-blocks\/block-(.+)$/))) {
-            blocked.delete(match[1]);
-            unblocked.add("demo");
-            return null;
         }
         if (p.endsWith("/for-you-feed")) {
             // A stale tab: a parent locked it since the page loaded (posts_feed.py FOR_YOU_FEED_LOCKED).

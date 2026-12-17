@@ -134,9 +134,6 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         /** Watch history (watch-history.js): the server's copy, newest first, and Clear. */
         watchedPosts(cursor = null) { return call(`/users/${u()}/watched-posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
         clearWatchedPosts() { return call(`/users/${u()}/watched-posts`, { method: "DELETE" }); },
-        /** Blocked For You profiles: 40 a page, and an unblock by its block id. */
-        identityBlocks(cursor = null) { return call(`/users/${u()}/posting-identity-blocks${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
-        unblockIdentity(blockId) { return call(`/users/${u()}/posting-identity-blocks/${enc(blockId)}`, { method: "DELETE" }); },
         /** One post on its own (a link, a notification): GET /users/{u}/posts/{p}. */
         post(postId) { return call(`/users/${u()}/posts/${enc(postId)}`); },
         /** Settings (settings.js): the For You feed switch and Refresh your For You. */

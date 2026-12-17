@@ -12414,8 +12414,6 @@ function bindEvents() {
                         if (api.user?.id === userId) openBlockedUsers({ api, userId, backLabel: "Back to Privacy", hiddenAskers: (section) => void asks().then((module) => module.mountHiddenAskers(section)).catch(() => null) });
                     } catch (_) { showToast("Blocked users could not be loaded. Please try again."); }
                 },
-                // While For You is on for this account (its module is loaded): Blocked For You profiles.
-                openForYouBlocks: forYouPromise ? () => void forYouPromise.then((forYou) => forYou.openBlocks()).catch(() => null) : null,
             });
         } catch (_) { showToast("Privacy couldn’t be loaded. Please try again."); }
     });

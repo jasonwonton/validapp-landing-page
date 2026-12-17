@@ -37,7 +37,6 @@ const ROW_ICONS = {
     comments: svg('<path d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-5 4V5a1 1 0 0 1 1-1Z"/><path d="M8 9h8M8 12.5h5"/>'),
     polls: svg('<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10V4.5a1.5 1.5 0 0 1 3 0V11"/><path d="M14 10.5V6a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-7 7h-.5a6 6 0 0 1-5-2.7L3 15a1.5 1.5 0 0 1 2.4-1.8L8 16"/>'),
     activity: svg('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/>'),
-    hand: svg('<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V4a1.5 1.5 0 0 1 3 0v7m0-6a1.5 1.5 0 0 1 3 0v7m0-4a1.5 1.5 0 0 1 3 0v5c0 4.4-3.1 8-7.5 8-3 0-4.8-1.4-6.3-3.6L3.4 13a1.6 1.6 0 0 1 2.6-1.8L8 14"/>'),
     blocked: svg('<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 9.6-5.7"/><circle cx="18" cy="17" r="4"/><path d="m15.2 19.8 5.6-5.6"/>'),
     info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5h.01" stroke-width="2.6"/>'),
     chevron: svg('<path d="m9 6 6 6-6 6"/>'),
@@ -63,7 +62,7 @@ function toggleMarkup({ id, title, subtitle, checked, disabled }) {
 }
 
 /** The Privacy screen. */
-export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, activity, school = null, forYouBlocks = false }) {
+export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, activity, school = null }) {
     const whoCan = rows.length
         ? `<section class="privacy-section" aria-labelledby="privacyWhoCan">
             <h3 id="privacyWhoCan" class="privacy-section-title">${escapeHTML(copy.whoCan)}</h3>
@@ -122,11 +121,6 @@ export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, 
                         <span class="privacy-row-text"><strong>${escapeHTML(copy.blockedTitle)}</strong><small>${escapeHTML(copy.blockedSubtitle)}</small></span>
                         <span class="privacy-row-chevron">${ROW_ICONS.chevron}</span>
                     </button>
-                    ${forYouBlocks ? `<button class="privacy-row" type="button" data-privacy-for-you-blocks>
-                        <span class="privacy-row-icon">${ROW_ICONS.hand}</span>
-                        <span class="privacy-row-text"><strong>${escapeHTML(copy.forYouBlocksTitle)}</strong><small>${escapeHTML(copy.forYouBlocksSubtitle)}</small></span>
-                        <span class="privacy-row-chevron">${ROW_ICONS.chevron}</span>
-                    </button>` : ""}
                 </div>
                 <p class="privacy-footer">${escapeHTML(`${copy.schoolSeesYouFooter} ${copy.adultsFooter}`)}</p>
             </section>

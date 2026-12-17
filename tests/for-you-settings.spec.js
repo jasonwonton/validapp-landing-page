@@ -103,21 +103,6 @@ test("a sign-out leaves no For You settings drawn", async ({ page }) => {
     await expect(settings(page).locator("*")).toHaveCount(0);
 });
 
-test("Privacy has Blocked For You profiles: the list, Unblock with its confirm, then empty", async ({ page }) => {
-    await signIn(page, "foryou=1&foryoublocks=one");
-    await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
-    await page.getByRole("button", { name: "Profile", exact: true }).click();
-    await page.locator("#privacyButton").click();
-    await page.getByRole("button", { name: /Blocked For You profiles/ }).click();
-    const screen = page.locator(".fy-blocks-screen:not(.hidden)");
-    await expect(screen.getByRole("heading", { name: "Blocked For You profiles" })).toBeVisible();
-    await expect(screen.getByText("@sunny.days")).toBeVisible();
-    await screen.getByRole("button", { name: "Unblock" }).click();
-    await expect(page.getByText("You may see their For You profiles again. Follows aren't restored.")).toBeVisible();
-    await page.getByRole("button", { name: "Unblock" }).last().click();
-    await expect(screen.getByText("No blocked For You profiles.")).toBeVisible();
-});
-
 test("Watch history (behind its readiness switch): days, the only-you line, a tile plays, Clear asks first, then empty", async ({ page }) => {
     await signIn(page, "foryou=1&foryouwatch=1");
     await openSettings(page);
