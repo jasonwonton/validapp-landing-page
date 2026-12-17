@@ -244,3 +244,23 @@ test("the focused More actions holds inside the row at 320 px and 150% text", as
     // The row itself didn't move or grow.
     expect(Math.round((await row(page, "chat-noah").boundingBox()).height)).toBe(Math.round(rowBox.height));
 });
+
+test("the Block sheet a row menu opened goes with the account too", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1");
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const getChats = DemoAPI.prototype.getChats;
+        DemoAPI.prototype.getChats = async function (...args) { window.__demo = this; return this.user?.id === "second-account" ? { items: [] } : getChats.apply(this, args); };
+    });
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await page.getByRole("button", { name: "Chats", exact: true }).click();
+    await row(page, "chat-noah").locator(".chat-row-main").click({ button: "right" });
+    await menu(page, "Noah Williams").getByRole("button", { name: "Block" }).click();
+    await expect(page.locator("dialog.chat-block-sheet")).toBeVisible();
+    await page.evaluate(() => {
+        window.__demo.user = { ...window.__demo.user, id: "second-account" };
+        history.pushState({ validApp: true, panel: "chats" }, "", "/app/?demo=1&tab=chats");
+        window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+    });
+    await expect(page.locator("dialog.chat-block-sheet")).toHaveCount(0);
+});

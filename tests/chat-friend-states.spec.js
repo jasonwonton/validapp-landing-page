@@ -73,3 +73,19 @@ test("friendship_ended on a send marks the room unfriended", async ({ page }) =>
     await page.getByRole("button", { name: "Send message", exact: true }).click();
     await expect(line(page)).toHaveText("You're no longer friends. A message asks Noah to follow you back.");
 });
+
+test("a failed Follow back says it as the iPhone's room does", async ({ page }) => {
+    await openNoah(page, { friendship: "ended", friend_request: "incoming" });
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const request = DemoAPI.prototype.request;
+        DemoAPI.prototype.request = async function (path, o = {}) {
+            if (/\/people\/requests\/[^/]+\/accept/.test(String(path))) { const error = new Error("x"); error.status = 503; throw error; }
+            return request.call(this, path, o);
+        };
+    });
+    await page.locator(".chat-ended-composer").getByRole("button", { name: "Follow back" }).click();
+    const alert = page.getByRole("dialog", { name: "Couldn't update chat" });
+    await expect(alert).toBeVisible();
+    await expect(page.locator(".chat-ended-composer")).toBeVisible();
+});

@@ -851,7 +851,9 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             Object.assign(chat, { friendship: "friends", friend_request: null, read_only: false });
             successHaptic?.();
         } catch (error) {
-            showToast?.(userMessage(error, "Couldn't update chat. Try again."));
+            // ChatRoomView.acceptFriendAfterEnd: the room's "Couldn't update chat" alert.
+            const { alertSheet } = await import("../ui-dialogs.js");
+            void alertSheet({ title: "Couldn't update chat", message: userMessage(error, "Couldn't accept. Try again.") });
         } finally {
             followingBack = false;
             renderFriendshipState();
@@ -1122,10 +1124,13 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     // The route keeps one view for the page's lifetime; a different account
     // must never see the previous account's inbox, rooms or timers.
     // A row menu or its Leave step open across a sign-out goes with it (ChatInboxRowMenu).
-    const closeRowMenus = () => document.querySelectorAll("dialog.chat-row-menu").forEach((dialog) => dialog.open ? dialog.close() : dialog.remove());
+    // With them, the in-place Block sheet and the report steps a row menu opened.
+    const closeRowMenus = () => document.querySelectorAll("dialog.chat-row-menu, dialog.chat-block-sheet, dialog.report-flow").forEach((dialog) => dialog.open ? dialog.close() : dialog.remove());
 
     function resetForUser() {
         closeRowMenus();
+        friendshipEndedHere.clear();
+        requestedAfterEndHere.clear();
         closePhoneNumberWarning();
         clearTyping();
         if (store.state.activeChatId) leaveRoom();
@@ -1659,7 +1664,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             : invited && chat.has_viewer_blocked_member === true ? `<span class="chat-row-warning" role="img" aria-label="Invitation includes a blocked person">!</span>` : '';
         const attention = attentionPriority(chat) > 1;
         const presenceAttributes = eligibleForPresence(chat) ? `data-presence-watch="${escapeChatHTML(chat.id)}"` : "";
-        return `<article class="chat-row ${attention ? "attention" : ""} ${invited ? "invitation" : ""} ${trailing ? 'has-inbox-action' : ''}" data-list-key="${escapeChatHTML(chat.id)}"><button class="chat-row-main" type="button" data-open-chat="${escapeChatHTML(chat.id)}"><span class="chat-avatar-wrap" ${presenceAttributes}><span class="chat-avatar">${avatar}</span><i class="inbox-content-badge chat" aria-hidden="true">CHAT</i>${eligibleForPresence(chat) ? `<i class="chat-presence-dot" role="img" data-presence-dot="${escapeChatHTML(chat.id)}" aria-label="Active now" hidden></i>` : ""}</span><span class="chat-row-copy"><span class="chat-row-title"><strong>${escapeChatHTML(chat.display_name)}</strong>${streakLabelMarkup(chat)}</span>${rowTyping(chat, status) || inboxStatusLineMarkup(status, chat)}</span><span class="chat-row-trailing">${badge}</span></button>${trailing}${invited ? "" : `<button class="chat-row-more" type="button" data-row-more="${escapeChatHTML(chat.id)}">More actions</button>`}</article>`;
+        return `<article class="chat-row ${attention ? "attention" : ""} ${invited ? "invitation" : ""} ${trailing ? 'has-inbox-action' : ''}" data-list-key="${escapeChatHTML(chat.id)}"><button class="chat-row-main" type="button" data-open-chat="${escapeChatHTML(chat.id)}"><span class="chat-avatar-wrap" ${presenceAttributes}><span class="chat-avatar">${avatar}</span><i class="inbox-content-badge chat" aria-hidden="true">CHAT</i>${eligibleForPresence(chat) ? `<i class="chat-presence-dot" role="img" data-presence-dot="${escapeChatHTML(chat.id)}" aria-label="Active now" hidden></i>` : ""}</span><span class="chat-row-copy"><span class="chat-row-title"><strong>${escapeChatHTML(chat.display_name)}</strong>${streakLabelMarkup(chat)}</span>${rowTyping(chat, status) || inboxStatusLineMarkup(status, chat)}</span><span class="chat-row-trailing">${badge}</span></button>${trailing}${chat.membership_status !== "accepted" ? "" : `<button class="chat-row-more" type="button" data-row-more="${escapeChatHTML(chat.id)}">More actions</button>`}</article>`;
     }
 
     async function openChat(chatId, { updateHistory = true, force = false, latest = false } = {}) {
@@ -5103,7 +5108,9 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             if (store.state.detail) store.state.detail.chat = { ...store.state.detail.chat, ...updated };
         } catch (error) {
             if (store.state.detail?.chat) store.state.detail.chat.notification_level = before;
-            showToast?.(userMessage(error, "Could not update notifications."));
+            // ChatDetailsView.saveNotificationLevel: the details' "Couldn't update chat" alert.
+            const { alertSheet } = await import("../ui-dialogs.js");
+            void alertSheet({ title: "Couldn't update chat", message: userMessage(error, "Try again.") });
         } finally {
             notificationSaving = false;
             renderSettings();
