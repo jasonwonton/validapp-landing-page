@@ -1,0 +1,374 @@
+// Posts to For You that survive a reload, as the iPhone's queue keeps them
+// (six7 ios Services/Feed/ForYouPostQueue.swift, ForYouPostQueue+Job.swift,
+// ForYouPostPublisher.swift) and the pill over every tab that shows them
+// (Views/Feed/ForYou/ForYouPostStatusBanner.swift).
+//
+// A job is written to this browser's storage (IndexedDB, keyed by the
+// account) before anything is uploaded, and removed once the post is made.
+// Each photo's upload has its own client_request_id and its asset id is
+// written as it arrives, so a retry or a reload resumes where it stopped and
+// never sends finished bytes again. The job's id is the post_id, which the
+// server dedupes on, so a create sent again returns the same post.
+//
+// A lost network, a timeout, 408, 429 and 5xx are retried with growing
+// pauses ("Posting…" stays up); then "Couldn't post", tried again when the
+// app is next shown or back online, or with Retry. Another refusal waits for
+// Retry or Discard. The daily limit (429 posts_rate_limited) holds the post
+// until its reset or Retry. A refusal the server will never take back drops
+// the post with the iPhone's note. Posts of an account run one at a time;
+// sign-out discards them, on disk too. A browser can't upload once the tab
+// is closed: the post resumes the next time Valid is open.
+
+import { POST_COPY, bannerDetail, bannerTitle, closeLabel, errorCode, isDailyLimit, isTerminal, isWorthRetrying, offersRetry, postedNote, terminalNote } from "./post-model.js";
+import { actionSheet } from "./post-sheets.js";
+import { POST_ICONS as ICONS } from "./post-icons.js";
+import { esc } from "./view.js";
+
+const DB_NAME = "valid-for-you-posts";
+const STORE = "jobs";
+const PAUSES_MS = [2000, 5000, 10_000, 20_000, 40_000];
+const POSTED_VISIBLE_MS = 4000;
+
+// ---- storage -------------------------------------------------------------------
+let dbPromise = null;
+function db() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve) => {
+        try {
+            const request = indexedDB.open(DB_NAME, 1);
+            request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: "id" });
+            request.onsuccess = () => {
+                // Sign-out deletes the database (app.js): let it go at once.
+                request.result.onversionchange = () => { request.result.close(); dbPromise = null; };
+                resolve(request.result);
+            };
+            request.onerror = () => resolve(null);
+            request.onblocked = () => resolve(null);
+        } catch (_) { resolve(null); }
+    });
+    return dbPromise;
+}
+
+async function store(mode, run) {
+    const database = await db();
+    if (!database) return null;
+    return new Promise((resolve, reject) => {
+        try {
+            const transaction = database.transaction(STORE, mode);
+            const result = run(transaction.objectStore(STORE));
+            transaction.oncomplete = () => resolve(result?.result ?? null);
+            transaction.onerror = () => reject(transaction.error);
+            transaction.onabort = () => reject(transaction.error || new Error("aborted"));
+        } catch (error) { reject(error); }
+    });
+}
+
+const saveJob = (job) => store("readwrite", (jobs) => jobs.put(serializable(job)));
+const removeJob = (id) => store("readwrite", (jobs) => jobs.delete(id)).catch(() => null);
+const loadJobs = () => store("readonly", (jobs) => jobs.getAll()).catch(() => []);
+const clearJobs = () => store("readwrite", (jobs) => jobs.clear()).catch(() => null);
+
+function serializable(job) {
+    const { running, controller, ...kept } = job;
+    return kept;
+}
+
+// ---- the queue ---------------------------------------------------------------------
+let host = null;
+let jobs = [];
+let posted = null;
+let postedTimer = 0;
+let generation = 0;
+let banner = null;
+let turn = null;
+let limitTimer = 0;
+
+const mine = () => jobs.filter((job) => job.userId === host?.getUserId());
+
+/**
+ * Starts the queue for the signed-in account (For You's start): the pill,
+ * and the account's kept posts resumed.
+ */
+export async function connectPostQueue(next) {
+    host = next;
+    mountBanner();
+    const owner = host.getUserId();
+    const saved = (await loadJobs()) || [];
+    if (host?.getUserId() !== owner) return;
+    for (const job of saved) {
+        // Another account's post on this browser is never shown, sent or kept.
+        if (job.userId !== owner) { void removeJob(job.id); continue; }
+        if (jobs.some((known) => known.id === job.id)) continue;
+        jobs.push({ ...job, state: job.state === "posting" ? "waiting" : job.state });
+    }
+    render();
+    resume();
+}
+
+/** Sign-out: running posts stop and every kept post is discarded, on disk too. */
+export async function resetPostQueue() {
+    generation += 1;
+    for (const job of jobs) job.controller?.abort();
+    jobs = [];
+    posted = null;
+    turn = null;
+    clearTimeout(postedTimer);
+    clearTimeout(limitTimer);
+    banner?.remove();
+    banner = null;
+    host = null;
+    await clearJobs();
+}
+
+/**
+ * A post to send: `media` is [{ blob, contentType, requestId }] in order;
+ * `body` the create's fields apart from post_id, kind and media_asset_ids.
+ * Written before anything is sent; false when it couldn't be kept.
+ */
+export async function enqueuePost({ userId, identityId, kind, media, body, pickedAudience, setting = null }) {
+    const job = {
+        id: crypto.randomUUID(), userId, identityId, kind,
+        media: media.map((item) => ({ ...item, assetId: null })),
+        body, pickedAudience, setting, state: "waiting", createdAt: Date.now(), lastAttemptAt: null, resetsAt: null, tapOnly: false,
+    };
+    try { await saveJob(job); } catch (_) { /* memory only: kept while this tab is open */ }
+    jobs.push(job);
+    posted = null;
+    render();
+    resume();
+    return true;
+}
+
+/** Retry on the pill: failed and held posts go again. */
+export function retryFailed() {
+    for (const job of mine()) if (job.state === "failed" || job.state === "limit") Object.assign(job, { state: "waiting", tapOnly: false });
+    render();
+    resume({ tapped: true });
+}
+
+export function discardFailed() {
+    for (const job of mine().filter((item) => item.state === "failed" || item.state === "limit")) {
+        jobs = jobs.filter((item) => item !== job);
+        void removeJob(job.id);
+    }
+    render();
+}
+
+/** Posts that wait their turn go, one at a time. */
+function resume({ tapped = false } = {}) {
+    if (!host || turn) return;
+    const owner = host.getUserId();
+    const runnable = () => jobs.filter((job) => job.userId === owner && job.state === "waiting"
+        || (!tapped && job.userId === owner && job.state === "failed" && !job.tapOnly));
+    if (!runnable().length) return;
+    for (const job of runnable()) job.state = "waiting";
+    const mark = generation;
+    turn = (async () => {
+        let next;
+        while (mark === generation && (next = jobs.filter((job) => job.userId === owner && job.state === "waiting")
+            .sort((a, b) => (a.lastAttemptAt ?? 0) - (b.lastAttemptAt ?? 0) || a.createdAt - b.createdAt)[0])) {
+            const stop = await run(next, mark);
+            if (stop) break;
+        }
+    })().finally(() => { if (mark === generation) turn = null; render(); });
+    render();
+}
+
+const pause = (ms, signal) => new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, host?.fastPauses ? 30 : ms);
+    signal.addEventListener("abort", () => { clearTimeout(timer); reject(Object.assign(new Error("cancelled"), { cancelled: true })); }, { once: true });
+});
+
+/** One post. True when the rest of the turn should wait (the daily limit, offline). */
+async function run(job, mark) {
+    job.state = "posting";
+    job.controller = new AbortController();
+    render();
+    try {
+        let post = null;
+        for (let attempt = 0; ; attempt += 1) {
+            try {
+                post = await attemptJob(job, mark);
+                break;
+            } catch (error) {
+                if (mark !== generation || error?.cancelled) throw error;
+                if (isDailyLimit(error) || !isWorthRetrying(error) || attempt >= PAUSES_MS.length) throw error;
+                await pause(PAUSES_MS[attempt], job.controller.signal);
+            }
+        }
+        if (mark !== generation) return true;
+        jobs = jobs.filter((item) => item !== job);
+        void removeJob(job.id);
+        showPosted(postedNote(job.pickedAudience, post?.audience, job.setting), false);
+        return false;
+    } catch (error) {
+        if (mark !== generation) return true;
+        job.lastAttemptAt = Date.now();
+        if (isDailyLimit(error)) {
+            const after = Number(error?.retryAfterSeconds ?? error?.retryAfter);
+            const told = Number.isFinite(after) && after > 0 ? Date.now() + after * 1000 : Date.parse(error?.detail?.resets_at || "") || nextUTCMidnight();
+            Object.assign(job, { state: "limit", resetsAt: Math.max(told, Date.now() + 60_000) });
+            scheduleLimitWake(job.resetsAt);
+            void saveJob(job).catch(() => null);
+            return true;
+        }
+        if (isTerminal(error)) {
+            jobs = jobs.filter((item) => item !== job);
+            void removeJob(job.id);
+            const note = terminalNote(error);
+            if (note) showPosted(note, true);
+            return false;
+        }
+        Object.assign(job, { state: "failed", tapOnly: !isWorthRetrying(error) || error?.unconfirmed === true });
+        void saveJob(job).catch(() => null);
+        return !error?.status && navigator.onLine === false;
+    } finally {
+        job.controller = null;
+        render();
+    }
+}
+
+/** The post goes only as the account and the For You profile that made it. */
+async function checkOwner(job, mark, { identity = false } = {}) {
+    const stop = () => Object.assign(new Error("cancelled"), { cancelled: true });
+    if (mark !== generation || !host || host.getUserId() !== job.userId) throw stop();
+    if (!identity) return;
+    const mine = await host.postAPI.identities();
+    if (mark !== generation || host.getUserId() !== job.userId) throw stop();
+    if (!mine.some((item) => String(item?.id) === String(job.identityId))) {
+        throw Object.assign(new Error("That For You profile was deleted, so this post wasn't posted."), { status: 404, detail: { code: "identity_unavailable" } });
+    }
+}
+
+async function attemptJob(job, mark) {
+    const api = host.postAPI;
+    await checkOwner(job, mark, { identity: true });
+    for (const item of job.media) {
+        if (item.assetId) continue;
+        await checkOwner(job, mark);
+        try {
+            item.assetId = await api.uploadMedia(job.identityId, item, { signal: job.controller.signal });
+        } catch (error) {
+            // 409 request_conflict: this request id named another file; a new one, once.
+            if (errorCode(error) !== "request_conflict") throw error;
+            item.requestId = crypto.randomUUID();
+            void saveJob(job).catch(() => null);
+            item.assetId = await api.uploadMedia(job.identityId, item, { signal: job.controller.signal });
+        }
+        if (mark !== generation) throw Object.assign(new Error("cancelled"), { cancelled: true });
+        // Each finished upload is kept: a reload skips it.
+        void saveJob(job).catch(() => null);
+    }
+    await checkOwner(job, mark, { identity: true });
+    const post = await api.createPost(job.identityId, {
+        ...job.body, post_id: job.id, kind: job.kind, media_asset_ids: job.media.map((item) => item.assetId),
+    });
+    // The post's id and its profile prove which profile posted it.
+    if (String(post?.id) !== job.id || post?.owner?.identity_kind !== "alt" || String(post?.owner?.user_id) !== String(job.identityId)) {
+        throw Object.assign(new Error("Couldn't confirm which profile posted this. Check your drafts before retrying."), { status: 409, detail: { code: "post_unconfirmed" }, unconfirmed: true });
+    }
+    return post;
+}
+
+function nextUTCMidnight() {
+    const now = new Date();
+    return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+}
+
+function scheduleLimitWake(at) {
+    clearTimeout(limitTimer);
+    limitTimer = setTimeout(() => {
+        for (const job of mine()) if (job.state === "limit" && job.resetsAt <= Date.now() + 1000) job.state = "waiting";
+        resume();
+    }, Math.max(1000, Math.min(at - Date.now(), 2 ** 31 - 1)));
+}
+
+function showPosted(note, refused) {
+    posted = { note, refused, id: crypto.randomUUID() };
+    clearTimeout(postedTimer);
+    const id = posted.id;
+    postedTimer = setTimeout(() => { if (posted?.id === id) { posted = null; render(); } }, POSTED_VISIBLE_MS);
+    render();
+}
+
+/** ForYouPostQueue.status. */
+export function postStatus() {
+    const list = mine();
+    const posting = list.filter((job) => job.state === "posting" || job.state === "waiting").length;
+    if (posting) return { kind: "posting", count: posting };
+    const failed = list.filter((job) => job.state === "failed" || job.state === "limit");
+    if (failed.some((job) => job.state === "limit")) {
+        const resets = failed.map((job) => job.resetsAt).filter(Boolean);
+        return { kind: "dailyLimit", count: failed.length, resetsAt: resets.length ? new Date(Math.max(...resets)) : null };
+    }
+    if (failed.length) return { kind: "failed", count: failed.length };
+    if (posted) return { kind: posted.refused ? "refused" : "posted", note: posted.note };
+    return null;
+}
+
+// ---- the pill -----------------------------------------------------------------------
+function mountBanner() {
+    if (banner?.isConnected) return;
+    banner = document.createElement("div");
+    banner.className = "fy-post-status-host";
+    banner.setAttribute("role", "status");
+    banner.setAttribute("aria-live", "polite");
+    banner.addEventListener("click", async (event) => {
+        const action = event.target.closest("[data-fy-post-status]")?.dataset.fyPostStatus;
+        if (!action) return;
+        const status = postStatus();
+        if (!status) return;
+        if (action === "retry") return retryFailed();
+        if (!offersRetry(status)) { posted = null; render(); return; }
+        const choice = await actionSheet({
+            title: status.kind === "dailyLimit" ? POST_COPY.dailyLimitTitle : POST_COPY.didntGoThrough,
+            actions: [{ label: POST_COPY.tryAgain, value: "retry", role: "primary" }, { label: POST_COPY.discard, value: "discard", role: "destructive" }],
+        });
+        if (choice === "retry") retryFailed();
+        if (choice === "discard") discardFailed();
+    });
+    document.body.append(banner);
+}
+
+function icon(status) {
+    switch (status.kind) {
+    case "posting": return `<span class="fy-post-status-icon is-posting" aria-hidden="true">${ICONS.upload}</span>`;
+    case "posted": return `<span class="fy-post-status-icon is-posted" aria-hidden="true">${ICONS.checkCircle}</span>`;
+    case "dailyLimit": return `<span class="fy-post-status-icon is-limit" role="img" aria-label="${POST_COPY.waitingForLimit}">${ICONS.hourglass}</span>`;
+    default: return `<span class="fy-post-status-icon is-failed" aria-hidden="true">${ICONS.alertCircle}</span>`;
+    }
+}
+
+function render() {
+    if (!banner) return;
+    const status = host ? postStatus() : null;
+    const key = status ? JSON.stringify(status) : "";
+    if (banner.dataset.key === key) return;
+    banner.dataset.key = key;
+    if (!status) { banner.innerHTML = ""; banner.hidden = true; return; }
+    banner.hidden = false;
+    const detail = bannerDetail(status);
+    banner.innerHTML = `<div class="fy-post-status" data-kind="${status.kind}">
+        ${icon(status)}
+        <div class="fy-post-status-words">
+            <strong>${esc(bannerTitle(status))}</strong>
+            ${detail ? `<span>${esc(detail)}</span>` : ""}
+        </div>
+        ${offersRetry(status) ? `<button type="button" class="fy-post-status-retry" data-fy-post-status="retry">${POST_COPY.retry}</button>` : ""}
+        ${status.kind === "posting" ? "" : `<button type="button" class="fy-post-status-close" data-fy-post-status="close" aria-label="${esc(closeLabel(status))}">${ICONS.close}</button>`}
+    </div>`;
+}
+
+// The app shown again, or the network back: posts that failed on their own go again.
+if (typeof window !== "undefined") {
+    const again = () => { if (host && !document.hidden) resume(); };
+    window.addEventListener("online", again);
+    document.addEventListener("visibilitychange", again);
+}
+
+/** Demo-only test hooks. */
+export function postQueueDebug() {
+    return { jobs: jobs.map((job) => ({ id: job.id, state: job.state, assets: job.media.map((item) => item.assetId) })), status: postStatus() };
+}
+
+export { errorCode };

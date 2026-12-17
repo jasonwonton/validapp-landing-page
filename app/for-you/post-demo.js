@@ -1,0 +1,138 @@
+// The localhost demo's answers for posting to For You (post-api.js sends
+// every call here on the demo, the byte upload included). Never part of
+// production: only post-api.js imports it, and only on the demo.
+//
+// `?foryou=` as demo.js (watch: watch only; noprofile: no profile yet).
+// `?fypost=` picks a case: limit (the daily limit), flaky (the first create
+// answers 503), refuse (403 for_you_profile_audience), private (the profile
+// is private), many (two profiles), nofollowers (nobody follows it), putfail
+// (every upload fails at the network), badphoto (finalize fails), lock (a
+// parent keeps Everyone off), narrow (the server posts to Followers).
+
+const FIXTURES = "/tests/fixtures/for-you";
+const MAIN = "d4000000-0000-4000-8000-000000000001";
+const SECOND = "d4000000-0000-4000-8000-000000000002";
+
+const error = (status, detail, message = detail?.message || "Request failed") => Object.assign(new Error(message), { status, detail });
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+let shared = null;
+
+export function postDemoState() {
+    return shared ? {
+        requests: shared.requests.map((request) => ({ ...request })),
+        uploads: shared.uploads.map((upload) => ({ ...upload })),
+        posts: shared.posts.map((post) => ({ ...post })),
+        selection: { ...shared.selection },
+    } : null;
+}
+
+export function createPostDemo({ getUserId }) {
+    if (shared) return shared.api;
+    const params = new URLSearchParams(location.search);
+    const mode = params.get("foryou") || "1";
+    const cases = new Set((params.get("fypost") || "").split(",").filter(Boolean));
+    const requests = [];
+    const uploads = [];
+    const posts = [];
+    const sessions = new Map();
+    let creates = 0;
+    const selection = mode === "watch"
+        ? { identity_id: null, for_you_mode: "watch_only", for_you_mode_reason: "age" }
+        : mode === "noprofile" ? { identity_id: null, for_you_mode: "profile" } : { identity_id: MAIN, for_you_mode: "profile" };
+    const identities = mode === "noprofile" || mode === "watch" ? [] : [
+        { id: MAIN, username: "skatebird", bio: "Skate, snacks, sunsets.", slot: 1, allowed_post_audiences: cases.has("lock") ? ["followers", "only_me"] : ["everyone", "followers", "only_me"],
+            default_post_audience: "followers", is_private: cases.has("private"), private_locked: false, comments_from: "everyone", default_post_comments_from: "everyone", has_avatar: true },
+        ...(cases.has("many") ? [{ id: SECOND, username: "nightshots", bio: null, slot: 2, allowed_post_audiences: ["everyone", "followers", "only_me"], default_post_audience: "everyone", is_private: false, comments_from: "followers", default_post_comments_from: "followers", has_avatar: false }] : []),
+    ];
+
+    async function request(path, { method = "GET", body } = {}) {
+        const url = new URL(path, location.origin);
+        requests.push({ method, path: url.pathname + url.search, body: body ?? null });
+        await delay(Number(params.get("foryoudelay") || 40));
+        const p = url.pathname;
+        let match;
+        if (p.endsWith("/for-you-profile-selection")) return structuredClone(selection);
+        if (p.endsWith("/content-audience")) return { audience: "school_contacts", everyone_allowed: true, locked_by_parent: cases.has("lock") };
+        if (p.endsWith("/posting-identities") && method === "GET") return structuredClone(identities);
+        if (p.endsWith("/discover")) return { challenges: [], trending_tags: [{ tag: "skate", posts_count: 1200, scope: "school" }, { tag: "sunset", posts_count: 87, scope: "everywhere" }, { tag: "fyp", posts_count: 9000, scope: "everywhere" }] };
+        if (p.endsWith("/hashtags")) {
+            const q = (url.searchParams.get("q") || "").toLowerCase();
+            return { tags: ["skatepark", "skateboarding", "skate", "sunset", "snacks", "fyp"].filter((tag) => tag.startsWith(q)).map((tag, index) => ({ tag, posts_count: 1000 - index * 300 })) };
+        }
+        if (p.endsWith("/for-you-profiles/search")) {
+            const q = (url.searchParams.get("q") || "").toLowerCase();
+            return { profiles: [{ id: "p1", username: "mia_b", bio: "Film photos", has_avatar: false }, { id: "p2", username: "milo", bio: null, has_avatar: false }].filter((profile) => profile.username.startsWith(q)) };
+        }
+        if ((match = p.match(/\/posting-identities\/([^/]+)\/delete-impact$/))) return { posts: 3, followers: cases.has("nofollowers") ? 0 : 42, following: 10 };
+        if ((match = p.match(/\/posting-identities\/([^/]+)$/)) && method === "PUT") {
+            const identity = identities.find((item) => item.id === match[1]);
+            if (!identity) throw error(404, { code: "identity_unavailable" });
+            Object.assign(identity, body);
+            return structuredClone(identity);
+        }
+        if ((match = p.match(/\/posting-identities\/([^/]+)\/media-uploads$/)) && method === "POST") {
+            if (!identities.some((item) => item.id === match[1])) throw error(403, { code: "for_you_profile_required" });
+            const existing = [...sessions.values()].find((session) => session.requestId === body.client_request_id);
+            if (existing) return existing.state === "pending" ? existing.answer : { id: existing.id, state: existing.state, failure_code: null };
+            const id = crypto.randomUUID();
+            const answer = {
+                id, state: "pending", failure_code: null,
+                upload_url: `https://storage.demo.invalid/${id}`, required_headers: { "Content-Type": body.content_type, "Cache-Control": "private, max-age=300" },
+                expires_at: new Date(Date.now() + 1800_000).toISOString(),
+            };
+            sessions.set(id, { id, requestId: body.client_request_id, state: "pending", answer, contentType: body.content_type, size: body.size_bytes, polls: 0 });
+            return answer;
+        }
+        if ((match = p.match(/\/media-uploads\/([^/]+)\/finalize$/))) {
+            const session = sessions.get(match[1]);
+            if (!session) throw error(404, { code: "media_unavailable" });
+            if (session.state === "pending") session.state = cases.has("badphoto") ? "failed" : "queued";
+            return { id: session.id, state: session.state };
+        }
+        if ((match = p.match(/\/media-uploads\/([^/]+)$/))) {
+            const session = sessions.get(match[1]);
+            if (!session) throw error(404, { code: "media_unavailable" });
+            session.polls += 1;
+            if (session.state === "queued" && session.polls >= 1) session.state = "ready";
+            return { id: session.id, state: session.state, failure_code: session.state === "failed" ? "media_invalid" : null };
+        }
+        if ((match = p.match(/\/posting-identities\/([^/]+)\/posts$/)) && method === "POST") {
+            creates += 1;
+            if (cases.has("flaky") && creates === 1) throw error(503, "Valid is temporarily unavailable. Please try again in a moment.");
+            if (cases.has("limit")) {
+                const resets = new Date(Date.now() + 3 * 3600_000);
+                throw Object.assign(error(429, { code: "posts_rate_limited", message: "You've reached today's post limit.", resets_at: resets.toISOString() }), { retryAfterSeconds: 3 * 3600 });
+            }
+            if (cases.has("refuse")) throw error(422, { code: "for_you_profile_audience", message: "This profile can't post to that audience." });
+            const identity = identities.find((item) => item.id === match[1]);
+            if (!identity) throw error(404, { code: "identity_unavailable" });
+            for (const id of body.media_asset_ids) if (sessions.get(id)?.state !== "ready") throw error(409, { code: "media_not_ready" });
+            const known = posts.find((post) => post.id === body.post_id);
+            const audience = cases.has("narrow") ? "followers" : body.audience;
+            if (!known) posts.push({ id: body.post_id, identity: identity.id, kind: body.kind, media: body.media_asset_ids.length, caption: body.caption, audience, comments_from: body.comments_from ?? null });
+            return { id: body.post_id, kind: body.kind, caption: body.caption, audience, owner: { user_id: identity.id, identity_kind: "alt", username: identity.username, is_mine: true }, media: [] };
+        }
+        throw error(404, { message: "Not found" });
+    }
+
+    async function put(blob, session, { onProgress, signal } = {}) {
+        requests.push({ method: "PUT", path: session.upload_url, body: null });
+        await delay(30);
+        if (signal?.aborted) throw Object.assign(error(0, null, "The media upload was cancelled."), { cancelled: true });
+        if (cases.has("putfail")) throw error(0, null, "The media could not be uploaded. Check your connection.");
+        const head = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
+        const id = session.upload_url.split("/").pop();
+        const kept = sessions.get(id);
+        uploads.push({ session: id, type: blob.type, size: blob.size, jpeg: head[0] === 0xff && head[1] === 0xd8, contentType: session.required_headers?.["Content-Type"] });
+        if (kept && blob.size !== kept.size) throw error(400, { code: "size_mismatch" });
+        onProgress?.(1);
+    }
+
+    async function avatar(id) {
+        return id === MAIN ? `${FIXTURES}/photo1.jpg` : null;
+    }
+
+    shared = { requests, uploads, posts, selection, api: { request, put, avatar }, owner: getUserId() };
+    return shared.api;
+}
