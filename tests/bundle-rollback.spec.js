@@ -55,6 +55,8 @@ function recordFailures(page, failures) {
     });
     page.on("requestfailed", (request) => {
         const url = new URL(request.url());
+        // A reload that a newer one replaced is aborted by design (app.js: the fallback reload, then controllerchange's).
+        if (request.isNavigationRequest() && request.failure()?.errorText === "net::ERR_ABORTED") return;
         if (!url.pathname.startsWith("/api/")) failures.push(`failed ${url.pathname} ${request.failure()?.errorText}`);
     });
 }
@@ -95,6 +97,8 @@ async function fixture() {
 }
 
 async function signedIn(context, origin) {
+    // The previous build's page loads Turnstile: answered here, so no test reaches Cloudflare.
+    await context.route("https://challenges.cloudflare.com/**", (route) => route.fulfill({ contentType: "text/javascript", body: "" }));
     await context.route(`${origin}/api/v1/auth/session`, (route) => route.fulfill({
         contentType: "application/json",
         body: JSON.stringify({ access_token: null, user: { id: "rollback-user", first_name: "Taylor", username: "rollback_taylor" } }),
