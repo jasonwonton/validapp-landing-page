@@ -408,6 +408,9 @@ test("openPostFlow from another feature: an unknown entry opens the recorder, an
     await expect(page.getByRole("button", { name: "Upload photos or videos" })).toBeVisible();
     await page.getByRole("dialog", { name: "Post to For You" }).getByRole("button", { name: "Close" }).click();
     expect(await cancelled).toEqual({ posted: false });
+    // The app's Back step for the closed screen lands first (as a person's next tap would).
+    await expect.poll(() => page.evaluate(() => location.hash.includes("forYouPostScreen"))).toBe(false);
+    await page.waitForTimeout(300);
     const posted = page.evaluate(() => window.__validForYouPost.open(null));
     await page.locator("[data-fy-rec-file]").setInputFiles(photos(1));
     await expect(page.locator("[data-fy-car-tile]")).toHaveCount(1, { timeout: 15_000 });

@@ -80,7 +80,8 @@
 .fy-car-dots i, .fy-step-dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.35); }
 .fy-car-dots i.is-on, .fy-step-dots i.is-on { background: #fff; }
 .fy-car-index { font-size: 14px; color: rgba(255,255,255,.8); font-variant-numeric: tabular-nums; }
-.fy-car-under { display: grid; gap: 10px; }
+.fy-car-under { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
+.fy-car > *, .fy-car-strip-row > * { min-width: 0; }
 .fy-car-strip-row { display: flex; align-items: center; gap: 10px; height: 84px; }
 .fy-car-strip { position: relative; flex: 1; display: flex; gap: 8px; padding: 6px 12px; overflow-x: auto; scrollbar-width: none; }
 .fy-car-strip::-webkit-scrollbar { display: none; }
