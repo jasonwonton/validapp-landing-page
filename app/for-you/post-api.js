@@ -11,6 +11,24 @@
 // go straight to storage, as chat media and Stories do.
 
 import { clientVersion } from "./contract.js";
+import { IngestFailedError, ingestBaseType, uploadIngest, waitForIngest } from "../media-ingest.js";
+
+// The server's caps for a post's ingest, as its last create answered them
+// (they change only with the long-video switch): a file over them is refused
+// before it is sent.
+const CAPS_KEY = "valid:forYou.postIngestCaps";
+const INGEST_WAIT_MS = 10 * 60_000;
+export function ingestCaps() {
+    try {
+        const caps = JSON.parse(localStorage.getItem(CAPS_KEY) || "null");
+        return Number(caps?.max_size_bytes) > 0 && Number(caps?.max_duration_ms) > 0 ? caps : null;
+    } catch (_) { return null; }
+}
+function keepCaps(answer) {
+    if (!(Number(answer?.max_size_bytes) > 0 && Number(answer?.max_duration_ms) > 0)) return;
+    try { localStorage.setItem(CAPS_KEY, JSON.stringify({ max_size_bytes: Number(answer.max_size_bytes), max_duration_ms: Number(answer.max_duration_ms) })); } catch (_) { /* memory only */ }
+}
+let ingestRefused = false;
 
 const enc = encodeURIComponent;
 // The iPhone polls a photo 12 times (about 25 s); a video up to 2 minutes.
@@ -65,8 +83,37 @@ export function createPostAPI({ getAPI, getUserId }) {
 
     return {
         isDemo,
-        /** The server converts browser videos for posts (the ingest, slice 3): not used yet. */
-        ingestUsable() { return false; },
+        /** False once the server answered the post ingest 404 or 422 (not deployed, or off for the account). */
+        ingestUsable() { return !ingestRefused; },
+
+        /**
+         * A browser video through the server's conversion (contract "Ingest
+         * path"): create (idempotent per request id: a repeat resumes it and
+         * renews an expired upload window), PUT, finalize, poll up to 10
+         * minutes. Resolves the one ready profile media session to publish.
+         */
+        async uploadIngest(identityId, { blob, contentType, requestId, durationMs = null }, { signal } = {}) {
+            const body = { purpose: "profile_post", identity_id: identityId, content_type: ingestBaseType(contentType || blob.type), size_bytes: blob.size, client_request_id: requestId };
+            if (Number(durationMs) > 0) body.duration_ms = Math.round(Number(durationMs));
+            let session;
+            try {
+                session = await call(`/users/${u()}/media-ingests`, { method: "POST", body });
+            } catch (error) {
+                const code = error?.detail?.code || null;
+                if ((error?.status === 404 || error?.status === 422) && !String(code || "").startsWith("media_ingest_") && !String(code || "").startsWith("for_you_")) ingestRefused = true;
+                throw error;
+            }
+            keepCaps(session);
+            const adapter = {
+                request: (path, options = {}) => call(path, { method: options.method || "GET", body: options.body ? JSON.parse(options.body) : undefined, timeoutMs: options.timeoutMs }),
+                putDirectUpload: (file, target, options) => put(file, target, options),
+            };
+            const finalized = await uploadIngest(adapter, u(), session, blob, { signal });
+            const ready = await waitForIngest(adapter, u(), session.ingest_id, { signal, initial: finalized?.state ? finalized : null, timeoutMs: isDemo() ? 20_000 : INGEST_WAIT_MS, sleep: isDemo() ? (() => sleep(40, signal)) : undefined });
+            const assetId = ready.segments?.[0]?.media_asset_id;
+            if (!assetId) throw new IngestFailedError({ failure_code: "processing_failed" });
+            return String(assetId);
+        },
         selection() { return call(`/users/${u()}/for-you-profile-selection`); },
         async identities() {
             const answer = await call(`/users/${u()}/posting-identities`);

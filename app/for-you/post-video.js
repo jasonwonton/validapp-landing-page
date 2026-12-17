@@ -8,6 +8,7 @@
 // is refused before anything is sent.
 
 import { mp4PlaysAsStored, mp4SmallPathInfo } from "../chat/media.js";
+import { ingestCaps } from "./post-api.js";
 
 const MIB = 1024 * 1024;
 const HEAD_BYTES = MIB;
@@ -177,11 +178,17 @@ export async function videoPath(opened, config, { ingest }) {
     const head = quickTime ? { direct: false, reason: "quicktime" } : await inspectMP4(opened.file);
     const fits = opened.durationMs && opened.durationMs <= limits.maxDurationMs && opened.file.size <= limits.maxBytes;
     if (head.direct && fits && opened.poster) return { path: "direct" };
-    if (ingest) return { path: "ingest" };
+    const tooLarge = "This video is too large to post. Try a smaller export.";
+    const tooLong = "This video is too long to post. Trim it and try again.";
+    if (ingest) {
+        // The server's own caps, as its last create answered them: over them, refused before sending.
+        const caps = ingestCaps();
+        if (caps && opened.file.size > caps.max_size_bytes) return { path: null, refusal: tooLarge };
+        if (caps && opened.durationMs && opened.durationMs > caps.max_duration_ms) return { path: null, refusal: tooLong };
+        return { path: "ingest" };
+    }
     // The iPhone's lines (ForYouPostVideo.swift:55, :85): a plain MP4 over the
     // length or the size; anything else can't be posted without the ingest.
-    if (head.direct && opened.poster && !fits) {
-        return { path: null, refusal: opened.file.size > limits.maxBytes ? "This video is too large to post. Try a smaller export." : "This video is too long to post. Trim it and try again." };
-    }
+    if (head.direct && opened.poster && !fits) return { path: null, refusal: opened.file.size > limits.maxBytes ? tooLarge : tooLong };
     return { path: null, refusal: "This upload couldn't be processed. Choose the media again." };
 }

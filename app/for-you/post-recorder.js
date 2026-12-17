@@ -1,17 +1,20 @@
 // The For You recorder (six7 ios Views/Feed/ForYou/ForYouRecorderView.swift,
-// ForYouRecorderView+Library.swift). Upload picks photos from the library;
-// they open in the carousel composer; a video goes to the post step: a
-// plain MP4 the direct way, anything else through the server's conversion
-// when it announces it, else refused with the iPhone's line before anything
-// is sent. The clip editor (trim, several clips joined) comes with slice 4:
-// until then one video is posted as it is.
+// ForYouRecorderView+Library.swift): the camera full screen, × to close,
+// the takes along the top, Flip, Timer (and Flash where the browser's camera
+// has a torch) on the side, the length chips, the shutter (tap to start and
+// stop, or hold), Upload, and the checkmark (Next) once something is
+// recorded. Upload picks photos (the carousel composer) or a video.
 //
-// Recording in the browser (the camera, its shutter, timer and flash) waits
-// for the server's video ingest (/media-ingests, slice 3). Until then the
-// camera is never turned on: the screen is what the iPhone's recorder shows
-// with no camera (ForYouRecorderView.swift:79 black, 329-339 ×, 434-452
-// Upload while nothing is recorded), so the browser never asks for a camera
-// that can do nothing.
+// A browser records with MediaRecorder: WebM on Chrome, Android and
+// Firefox, fragmented MP4 on Safari. Every recording goes through the
+// server's conversion (the `profile_post` ingest), so the shutter shows only
+// while the server announces it (`enable_web_media_ingest`, and the route
+// has not answered 404/422). Takes are one recording paused between them.
+//
+// Browser limits, each said in the PR: no Speed (a recording can't be
+// retimed without re-encoding it), no Delete last clip (takes share one
+// file), no clip editor yet (slice 4), and the microphone's "Open Settings"
+// (a page can't open the browser's settings).
 
 import { POST_COPY, splitPick } from "./post-model.js";
 import { POST_ICONS } from "./post-icons.js";
@@ -19,39 +22,319 @@ import { actionSheet } from "./post-sheets.js";
 
 const MAX_LIBRARY_BYTES = 512 * 1024 * 1024;
 
-export function createRecorder(flow) {
+// CameraSessionHost's words (ChatMediaCaptureView).
+const CAMERA_DENIED = "Allow camera access in Settings to take photos and videos.";
+const CAMERA_FAILED = "The camera couldn't start. Tap Try again.";
+const NO_CAMERA = "No camera is available on this device.";
+// CameraMicrophoneCopy.swift.
+const MIC = Object.freeze({
+    primerTitle: "Sound for your videos",
+    primerBody: "Valid uses your microphone so friends can hear your videos.",
+    primerContinue: "Continue",
+    offTitle: "Your microphone is off",
+    offBody: "Videos won't have sound.",
+    busyTitle: "Your microphone is busy",
+    busyBody: "Another app might be using it. Videos won't have sound.",
+    retry: "Retry microphone",
+    withoutSound: "Record without sound",
+    badge: "Microphone off",
+});
+// ForYouRecorderModel.Length / Timer.
+const LENGTHS = [{ seconds: 180, title: "3m", long: true }, { seconds: 60, title: "60s" }, { seconds: 15, title: "15s" }];
+const TIMERS = [0, 3, 10];
+const MINIMUM_SECONDS = 1;
+
+function recorderType() {
+    if (typeof MediaRecorder === "undefined") return null;
+    for (const type of ["video/mp4;codecs=avc1,mp4a", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"]) {
+        if (MediaRecorder.isTypeSupported?.(type)) return type;
+    }
+    return "";
+}
+
+/**
+ * @param {object} flow the posting flow (post.js)
+ * @param {object} [options] `entry`: a reply ({ kind: "reply", ... }): video only.
+ */
+export function createRecorder(flow, { entry = null } = {}) {
+    const isReply = entry?.kind === "reply";
     let root = null;
+    let stream = null;
+    let facing = "user";
+    let starting = 0;
     let message = null;
+    let canRetry = false;
+    // Recording.
+    const config = flow.config();
+    const longVideo = config?.for_you_long_video_enabled === true;
+    let length = longVideo ? 180 : 60;
+    let timer = 0;
+    let countdown = null;
+    let countdownTimer = 0;
+    let recorder = null;
+    let chunks = [];
+    let takes = [];
+    let takeStartedAt = 0;
+    let holdStartedAt = 0;
+    let holding = false;
+    let tick = 0;
+    let micChoice = null; // "on" | "off" (Record without sound, kept for this recorder)
+    let micStream = null;
+    let torch = false;
+
+    const canRecordHere = () => Boolean(flow.recordingAvailable?.()) && recorderType() !== null;
+    const recordedSeconds = () => takes.reduce((sum, take) => sum + take, 0) + (recorder?.state === "recording" ? (performance.now() - takeStartedAt) / 1000 : 0);
+    const isRecording = () => recorder?.state === "recording";
+    const hasTakes = () => takes.length > 0 || isRecording();
 
     function markup() {
+        const record = canRecordHere();
         return `<div class="fy-rec" data-fy-rec>
+            ${record ? `<video class="fy-rec-preview" data-fy-rec-preview playsinline muted autoplay aria-hidden="true"></video>` : ""}
+            ${record ? `<div class="fy-rec-progress" data-fy-rec-progress role="img"><i data-fy-rec-fill></i></div>` : ""}
             <div class="fy-rec-top">
                 <button type="button" class="fy-round" data-fy-rec-close aria-label="${POST_COPY.close}">${POST_ICONS.close}</button>
             </div>
+            ${record ? `<div class="fy-rec-rail" data-fy-rec-rail>
+                <button type="button" class="fy-rec-rail-button" data-fy-rec-flip aria-label="${POST_COPY.flip}">${POST_ICONS.flip}<span>${POST_COPY.flip}</span></button>
+                <button type="button" class="fy-rec-rail-button" data-fy-rec-timer>${POST_ICONS.timer}<span data-fy-rec-timer-title>Timer</span></button>
+                <button type="button" class="fy-rec-rail-button" data-fy-rec-flash hidden aria-label="Flash">${POST_ICONS.flashOff}<span>Flash</span></button>
+            </div>` : ""}
+            <div class="fy-rec-countdown" data-fy-rec-countdown aria-live="assertive" hidden></div>
             <div class="fy-rec-bottom">
                 <p class="fy-rec-message" data-fy-rec-message role="status" hidden></p>
-                <div class="fy-rec-busy" data-fy-rec-busy hidden><span class="fy-spinner" aria-hidden="true"></span><span>Adding your videos…</span></div>
+                <button type="button" class="fy-rec-retry" data-fy-rec-retry hidden>${POST_COPY.tryAgain}</button>
+                <div class="fy-rec-busy" data-fy-rec-busy hidden><span class="fy-spinner" aria-hidden="true"></span><span data-fy-rec-busy-text>Adding your videos…</span></div>
+                ${record ? `<div class="fy-rec-lengths" data-fy-rec-lengths role="radiogroup">${LENGTHS.filter((item) => !item.long || longVideo).map((item) => `<button type="button" role="radio" class="fy-chip" data-fy-rec-length="${item.seconds}">${item.title}</button>`).join("")}</div>` : ""}
                 <div class="fy-rec-bar">
-                    <button type="button" class="fy-rec-upload" data-fy-rec-upload aria-label="${POST_COPY.uploadLabel}" aria-describedby="fy-rec-upload-hint">
-                        ${POST_ICONS.library}<span>${POST_COPY.upload}</span>
+                    <button type="button" class="fy-rec-upload" data-fy-rec-upload aria-label="${isReply ? "Upload video" : POST_COPY.uploadLabel}"${isReply ? "" : ` aria-describedby="fy-rec-upload-hint"`}>
+                        ${isReply ? POST_ICONS.videoIcon : POST_ICONS.library}<span>${isReply ? "Upload video" : POST_COPY.upload}</span>
                     </button>
                     <span id="fy-rec-upload-hint" hidden>${POST_COPY.uploadHint}</span>
+                    ${record ? `<button type="button" class="fy-rec-shutter" data-fy-rec-shutter aria-label="Record"><span></span><b class="fy-rec-mic-off" data-fy-rec-mic-badge hidden aria-label="${MIC.badge}">${POST_ICONS.micOff}</b></button>
+                    <button type="button" class="fy-rec-next" data-fy-rec-next aria-label="Next" hidden>${POST_ICONS.check}</button>` : ""}
                 </div>
             </div>
-            <input type="file" accept="image/*,video/*" multiple hidden data-fy-rec-file>
+            <input type="file" accept="${isReply ? "video/*" : "image/*,video/*"}" ${isReply ? "" : "multiple"} hidden data-fy-rec-file>
         </div>`;
     }
 
-    function showMessage(text) {
+    function showMessage(text, retry = false) {
         message = text;
+        canRetry = retry;
         const line = root?.querySelector("[data-fy-rec-message]");
         if (!line) return;
         line.hidden = !text;
         line.textContent = text || "";
+        root.querySelector("[data-fy-rec-retry]").hidden = !retry;
     }
 
+    function stopCamera() {
+        starting += 1;
+        for (const track of stream?.getTracks() || []) track.stop();
+        stream = null;
+        const video = root?.querySelector("[data-fy-rec-preview]");
+        if (video) video.srcObject = null;
+    }
+
+    function releaseMic() {
+        for (const track of micStream?.getTracks() || []) track.stop();
+        micStream = null;
+    }
+
+    async function startCamera() {
+        stopCamera();
+        const mark = ++starting;
+        if (!navigator.mediaDevices?.getUserMedia) return showMessage(NO_CAMERA);
+        try {
+            const next = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1080 }, height: { ideal: 1920 } }, audio: false });
+            if (mark !== starting || !root) { for (const track of next.getTracks()) track.stop(); return; }
+            stream = next;
+            const video = root.querySelector("[data-fy-rec-preview]");
+            video.classList.toggle("is-mirrored", facing === "user");
+            video.srcObject = stream;
+            await video.play().catch(() => null);
+            showMessage(null);
+            const capabilities = stream.getVideoTracks()[0]?.getCapabilities?.() || {};
+            const flash = root.querySelector("[data-fy-rec-flash]");
+            if (flash) flash.hidden = !capabilities.torch;
+        } catch (error) {
+            if (mark !== starting) return;
+            if (error?.name === "NotAllowedError" || error?.name === "SecurityError") showMessage(CAMERA_DENIED, true);
+            else if (error?.name === "NotFoundError" || error?.name === "OverconstrainedError") showMessage(NO_CAMERA);
+            else showMessage(CAMERA_FAILED, true);
+        }
+    }
+
+    // ---- the takes ---------------------------------------------------------------------
+    function render() {
+        if (!root || !canRecordHere()) return;
+        const recording = isRecording();
+        root.classList.toggle("is-recording", recording);
+        const seconds = recordedSeconds();
+        const fill = root.querySelector("[data-fy-rec-fill]");
+        if (fill) fill.style.width = `${Math.min(100, (seconds / length) * 100)}%`;
+        const progress = root.querySelector("[data-fy-rec-progress]");
+        progress.setAttribute("aria-label", `Recorded ${Math.floor(seconds)} of ${length} seconds`);
+        let at = 0;
+        progress.querySelectorAll("[data-fy-rec-tick]").forEach((tickMark) => tickMark.remove());
+        for (const take of takes) {
+            at += take;
+            const mark = document.createElement("b");
+            mark.dataset.fyRecTick = "";
+            mark.style.left = `${Math.min(100, (at / length) * 100)}%`;
+            progress.append(mark);
+        }
+        const shutter = root.querySelector("[data-fy-rec-shutter]");
+        shutter.classList.toggle("is-recording", recording);
+        shutter.setAttribute("aria-label", recording ? "Stop recording" : "Record");
+        shutter.disabled = !recording && length - seconds < 0.5;
+        root.querySelector("[data-fy-rec-mic-badge]").hidden = micChoice !== "off";
+        root.querySelector("[data-fy-rec-next]").hidden = recording || countdown !== null || seconds < MINIMUM_SECONDS;
+        const upload = root.querySelector("[data-fy-rec-upload]");
+        upload.hidden = hasTakes() || countdown !== null;
+        const lengths = root.querySelector("[data-fy-rec-lengths]");
+        lengths.hidden = hasTakes() || recording;
+        for (const chip of lengths.querySelectorAll("[data-fy-rec-length]")) {
+            const on = Number(chip.dataset.fyRecLength) === length;
+            chip.classList.toggle("is-on", on);
+            chip.setAttribute("aria-checked", String(on));
+        }
+        root.querySelector("[data-fy-rec-timer-title]").textContent = timer ? `${timer}s` : "Timer";
+        root.querySelector("[data-fy-rec-rail]").classList.toggle("is-hidden", recording);
+        root.querySelector("[data-fy-rec-flip]").disabled = hasTakes();
+        const count = root.querySelector("[data-fy-rec-countdown]");
+        count.hidden = countdown === null;
+        count.textContent = countdown ?? "";
+    }
+
+    /** The microphone, asked on the first record as the iPhone asks: a primer, then the browser's question. */
+    async function microphone() {
+        if (micChoice === "off") return null;
+        if (micStream?.getAudioTracks().some((track) => track.readyState === "live")) return micStream;
+        let state = "prompt";
+        try { state = (await navigator.permissions?.query({ name: "microphone" }))?.state || "prompt"; } catch (_) { /* unknown: ask */ }
+        if (state === "prompt" && micChoice === null) {
+            const go = await actionSheet({ title: MIC.primerTitle, message: MIC.primerBody, actions: [{ label: MIC.primerContinue, value: "go", role: "primary" }] });
+            if (go !== "go") return undefined;
+        }
+        try {
+            micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+            micChoice = "on";
+            return micStream;
+        } catch (error) {
+            const busy = error?.name === "NotReadableError" || error?.name === "AbortError";
+            const choice = await actionSheet({
+                title: busy ? MIC.busyTitle : MIC.offTitle, message: busy ? MIC.busyBody : MIC.offBody,
+                actions: [...(busy ? [{ label: MIC.retry, value: "retry", role: "primary" }] : []), { label: MIC.withoutSound, value: "off" }],
+            });
+            if (choice === "retry") return microphone();
+            if (choice === "off") { micChoice = "off"; return null; }
+            return undefined;
+        }
+    }
+
+    async function pressRecord() {
+        if (!stream || isRecording() || countdown !== null || length - recordedSeconds() < 0.5) return;
+        showMessage(null);
+        if (!timer) return startTake();
+        countdown = timer;
+        render();
+        countdownTimer = setInterval(() => {
+            countdown -= 1;
+            if (countdown <= 0) {
+                clearInterval(countdownTimer);
+                countdown = null;
+                void startTake();
+            }
+            render();
+        }, 1000);
+    }
+
+    async function startTake() {
+        if (!recorder) {
+            const audio = await microphone();
+            if (audio === undefined || !root || !stream) { holding = false; return render(); }
+            const tracks = [...stream.getVideoTracks(), ...(audio?.getAudioTracks() || [])];
+            const type = recorderType();
+            try {
+                recorder = new MediaRecorder(new MediaStream(tracks), type ? { mimeType: type, videoBitsPerSecond: 4_000_000 } : undefined);
+            } catch (_) {
+                return showMessage(CAMERA_FAILED, true);
+            }
+            chunks = [];
+            recorder.addEventListener("dataavailable", (event) => { if (event.data?.size) chunks.push(event.data); });
+            recorder.start(1000);
+        } else {
+            recorder.resume();
+        }
+        takeStartedAt = performance.now();
+        clearInterval(tick);
+        tick = setInterval(() => {
+            render();
+            // The time left: the take stops itself at the length.
+            if (recordedSeconds() >= length) stopTake();
+        }, 100);
+        render();
+    }
+
+    function stopTake() {
+        if (!isRecording()) return;
+        recorder.pause();
+        clearInterval(tick);
+        takes.push(Math.min(length - takes.reduce((sum, take) => sum + take, 0), (performance.now() - takeStartedAt) / 1000));
+        render();
+    }
+
+    function cancelCountdown() {
+        clearInterval(countdownTimer);
+        countdown = null;
+        render();
+    }
+
+    async function finishRecording() {
+        if (!recorder || isRecording() || recordedSeconds() < MINIMUM_SECONDS) return;
+        const busy = root.querySelector("[data-fy-rec-busy]");
+        busy.querySelector("[data-fy-rec-busy-text]").textContent = "Getting your video ready…";
+        busy.hidden = false;
+        const done = new Promise((resolve) => recorder.addEventListener("stop", resolve, { once: true }));
+        recorder.stop();
+        await done;
+        const type = (recorder.mimeType || chunks[0]?.type || "video/webm").split(";")[0];
+        const blob = new Blob(chunks, { type });
+        const durationMs = Math.round(takes.reduce((sum, take) => sum + take, 0) * 1000);
+        recorder = null;
+        chunks = [];
+        const file = new File([blob], type.includes("mp4") ? "recording.mp4" : "recording.webm", { type, lastModified: Date.now() });
+        busy.hidden = true;
+        // Every browser recording is converted by the server (MediaRecorder never makes a plain MP4).
+        await openPostStep(file, { path: "ingest", durationMs });
+    }
+
+    async function discardTakes() {
+        if (isRecording()) recorder.pause();
+        clearInterval(tick);
+        cancelCountdown();
+        if (recorder) { try { recorder.stop(); } catch (_) { /* already stopped */ } }
+        recorder = null;
+        chunks = [];
+        takes = [];
+        render();
+    }
+
+    async function close() {
+        if (!hasTakes()) return flow.close();
+        // "Save this video?": Drafts come with slice 4; until then Discard or Keep recording.
+        const choice = await actionSheet({ title: "Save this video?", actions: [{ label: "Discard", value: "discard", role: "destructive" }], cancelLabel: "Keep recording" });
+        if (choice !== "discard") return;
+        await discardTakes();
+        flow.close();
+    }
+
+    // ---- the library ---------------------------------------------------------------------
     async function picked(files) {
         const pick = splitPick(files);
+        if (isReply) return pick.videos.length ? pickedVideo(pick.videos) : undefined;
         if (pick.isMixed) {
             const choice = await actionSheet({
                 title: POST_COPY.mixedTitle, message: POST_COPY.mixedMessage,
@@ -63,12 +346,13 @@ export function createRecorder(flow) {
             return pickedVideo(pick.videos);
         }
         if (!pick.photos.length) return;
+        stopCamera();
         const { createCarousel } = await import("./post-carousel.js");
         await flow.show(createCarousel(flow, {
             files: pick.photos,
             notice: pick.notice,
             // The composer's ×, Discard: back to the camera.
-            onClose: () => flow.show(createRecorder(flow)),
+            onClose: () => flow.show(createRecorder(flow, { entry })),
         }));
     }
 
@@ -78,35 +362,96 @@ export function createRecorder(flow) {
         const file = videos[0];
         // ForYouClipEditorFocus.importMessage's lines.
         if (file.size > MAX_LIBRARY_BYTES) return showMessage("Some videos couldn't be added. Choose files under 512 MB.");
+        await openPostStep(file, { path: null });
+    }
+
+    /** A video (picked or recorded) to the post step, on the path it can take. */
+    async function openPostStep(file, { path, durationMs = null }) {
         importing = true;
         showMessage(null);
-        root?.querySelector("[data-fy-rec-busy]")?.removeAttribute("hidden");
+        const busy = root?.querySelector("[data-fy-rec-busy]");
+        busy?.removeAttribute("hidden");
         const { openVideo, videoPath, ingestAnnounced } = await import("./post-video.js");
         let opened = null;
         try {
             opened = await openVideo(file);
-            const way = await videoPath(opened, flow.config(), { ingest: ingestAnnounced(flow.config()) && flow.api.ingestUsable() });
+            if (durationMs && !(opened.durationMs > 0)) opened.durationMs = durationMs;
+            const way = path ? { path } : await videoPath(opened, flow.config(), { ingest: ingestAnnounced(flow.config()) && flow.api.ingestUsable() });
             if (!way.path) {
                 opened.release();
                 return showMessage(way.refusal);
             }
+            stopCamera();
+            releaseMic();
             const { createPostStep } = await import("./post-step.js");
             await flow.show(createPostStep(flow, {
-                model: { video: opened, videoPath: way.path, caption: "", audience: null, commentsByProfile: {} },
-                back: () => { opened.release(); return flow.show(createRecorder(flow)); },
+                model: { video: opened, videoPath: way.path, caption: "", audience: null, commentsByProfile: {}, reply: isReply ? entry : null },
+                back: () => { opened.release(); return flow.show(createRecorder(flow, { entry })); },
             }));
         } catch (_) {
             opened?.release();
             showMessage("Those videos couldn't be added. Try them again.");
         } finally {
             importing = false;
-            root?.querySelector("[data-fy-rec-busy]")?.setAttribute("hidden", "");
+            busy?.setAttribute("hidden", "");
         }
     }
 
+    // ---- events ----------------------------------------------------------------------------
     function onClick(event) {
-        if (event.target.closest("[data-fy-rec-close]")) return flow.close();
-        if (event.target.closest("[data-fy-rec-upload]")) root.querySelector("[data-fy-rec-file]").click();
+        const target = event.target;
+        if (target.closest("[data-fy-rec-close]")) return void close();
+        if (target.closest("[data-fy-rec-flip]")) {
+            if (hasTakes()) return;
+            facing = facing === "user" ? "environment" : "user";
+            return void startCamera();
+        }
+        if (target.closest("[data-fy-rec-retry]")) { showMessage(null); return void startCamera(); }
+        if (target.closest("[data-fy-rec-upload]")) return root.querySelector("[data-fy-rec-file]").click();
+        if (target.closest("[data-fy-rec-next]")) return void finishRecording();
+        if (target.closest("[data-fy-rec-timer]")) { timer = TIMERS[(TIMERS.indexOf(timer) + 1) % TIMERS.length]; return render(); }
+        const lengthChip = target.closest("[data-fy-rec-length]");
+        if (lengthChip && !hasTakes()) { length = Number(lengthChip.dataset.fyRecLength); return render(); }
+        if (target.closest("[data-fy-rec-flash]")) {
+            torch = !torch;
+            void stream?.getVideoTracks()[0]?.applyConstraints({ advanced: [{ torch }] }).catch(() => { torch = false; });
+            const button = root.querySelector("[data-fy-rec-flash]");
+            button.innerHTML = `${torch ? POST_ICONS.flashOn : POST_ICONS.flashOff}<span>Flash</span>`;
+        }
+    }
+
+    // The shutter: a tap starts and a second tap stops; a hold records while held.
+    function shutterDown(event) {
+        if (!event.target.closest("[data-fy-rec-shutter]")) return;
+        event.preventDefault();
+        holdStartedAt = performance.now();
+        if (countdown !== null) { cancelCountdown(); holdStartedAt = 0; return; }
+        if (isRecording()) { holdStartedAt = 0; return stopTake(); }
+        holding = true;
+        void pressRecord();
+    }
+
+    function shutterUp(event) {
+        if (!holdStartedAt) return;
+        const held = (performance.now() - holdStartedAt) / 1000;
+        holdStartedAt = 0;
+        if (holding) {
+            holding = false;
+            if (held > 0.35 && isRecording()) stopTake();
+        }
+        event.preventDefault();
+    }
+
+    function onKey(event) {
+        // Keyboard: Space or Enter on the shutter taps it.
+        if (!event.target.closest?.("[data-fy-rec-shutter]") || !["Enter", " "].includes(event.key)) return;
+        event.preventDefault();
+        if (countdown !== null) return cancelCountdown();
+        if (isRecording()) stopTake(); else void pressRecord();
+    }
+
+    function onVisibility() {
+        if (document.hidden) { stopTake(); stopCamera(); } else if (root && !stream && canRecordHere()) void startCamera();
     }
 
     return {
@@ -114,15 +459,29 @@ export function createRecorder(flow) {
             screen.innerHTML = markup();
             root = screen.querySelector("[data-fy-rec]");
             root.addEventListener("click", onClick);
+            root.addEventListener("pointerdown", shutterDown);
+            root.addEventListener("pointerup", shutterUp);
+            root.addEventListener("pointercancel", shutterUp);
+            root.addEventListener("keydown", onKey);
             root.querySelector("[data-fy-rec-file]").addEventListener("change", (event) => {
                 const files = [...event.target.files];
                 event.target.value = "";
                 void picked(files);
             });
-            if (message) showMessage(message);
+            document.addEventListener("visibilitychange", onVisibility);
+            if (message) showMessage(message, canRetry);
+            render();
             root.querySelector("[data-fy-rec-close]").focus({ preventScroll: true });
+            // The camera only with a shutter: Upload alone otherwise, never a preview that can do nothing.
+            if (canRecordHere()) void startCamera();
         },
-        leave() {
+        async leave() {
+            document.removeEventListener("visibilitychange", onVisibility);
+            clearInterval(tick);
+            clearInterval(countdownTimer);
+            if (recorder) { try { recorder.stop(); } catch (_) { /* stopped */ } recorder = null; }
+            stopCamera();
+            releaseMic();
             root = null;
         },
     };

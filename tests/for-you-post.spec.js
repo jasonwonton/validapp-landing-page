@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
+import { modulePath } from "./fixtures/app-modules.js";
 
 // Posting to For You from the web (app/for-you/post*.js) on the localhost
 // demo: post-demo.js answers the routes; window.__validForYouPost.demo()
@@ -526,4 +527,126 @@ test("a post that can't be kept on the device (storage full) isn't started, with
     await expect(page.locator("[data-fy-step-message]")).toHaveText("Your post couldn't be saved on this phone. Free up some space and try again.");
     await expect(page.locator(".fy-post-status")).toHaveCount(0);
     expect((await page.evaluate(() => window.__validForYouPost.debug())).jobs).toEqual([]);
+});
+
+// ---- Slice 3: recording, and every other video through the server's conversion ----------
+
+async function openWithIngest(page, query = "&fypost=ingest", { long = false } = {}) {
+    await page.goto(`/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1${query}`);
+    await page.evaluate(async ({ demoModule, extra }) => {
+        const { DemoAPI } = await import(demoModule);
+        const getConfig = DemoAPI.prototype.getConfig;
+        DemoAPI.prototype.getConfig = async function (...args) { return Object.assign(await getConfig.apply(this, args), extra); };
+    }, { demoModule: modulePath("demo-api.js"), extra: { enable_web_media_ingest: true, ...(long ? { for_you_long_video_enabled: true } : {}) } });
+    const dialog = page.locator("#signInDialog[open]");
+    await page.waitForTimeout(300);
+    await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
+    await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+}
+
+test("recording: the primer, a take, Next; the recording goes through the server's conversion and posts", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "fake camera and microphone are Chromium's");
+    await openWithIngest(page);
+    await plus(page).click();
+    const screen = page.getByRole("dialog", { name: "Post to For You" });
+    await expect.poll(() => page.locator("[data-fy-rec-preview]").evaluate((video) => video.readyState >= 2)).toBe(true);
+    await expect(screen.getByRole("radio", { name: "60s" })).toHaveAttribute("aria-checked", "true");
+    await expect(screen.getByRole("radio", { name: "15s" })).toBeVisible();
+    await expect(screen.getByRole("radio", { name: "3m" })).toHaveCount(0);
+    const shutter = screen.getByRole("button", { name: "Record" });
+    await shutter.click();
+    const primer = page.getByRole("dialog", { name: "Sound for your videos" });
+    if (await primer.count()) await primer.getByRole("button", { name: "Continue" }).click();
+    await expect(screen.getByRole("button", { name: "Stop recording" })).toBeVisible({ timeout: 10_000 });
+    await page.waitForTimeout(1600);
+    await screen.getByRole("button", { name: "Stop recording" }).click();
+    await expect(screen.getByRole("button", { name: "Next" })).toBeVisible();
+    await expect(screen.getByRole("button", { name: "Upload photos or videos" })).toBeHidden();
+    await screen.getByRole("button", { name: "Next" }).click();
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    // The server makes the poster from the converted video: no Cover here.
+    await expect(page.locator("[data-fy-step-cover]")).toHaveCount(0);
+    await writeCaption(page, "rec");
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 20_000 });
+    const state = await demo(page);
+    const create = state.requests.find((request) => request.path.endsWith("/media-ingests") && request.method === "POST");
+    expect(create.body).toMatchObject({ purpose: "profile_post", identity_id: "d4000000-0000-4000-8000-000000000001", content_type: expect.stringMatching(/^video\/(webm|mp4)$/) });
+    expect(create.body.duration_ms).toBeGreaterThan(1000);
+    expect(state.ingests).toEqual([expect.objectContaining({ state: "ready" })]);
+    expect(state.posts).toEqual([expect.objectContaining({ kind: "video", caption: "rec" })]);
+});
+
+test("the microphone refused: the iPhone's sheet, Record without sound, and the shutter's badge", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "fake camera is Chromium's");
+    await page.addInitScript(() => {
+        const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getUserMedia = (constraints) => (constraints?.audio ? Promise.reject(Object.assign(new Error("denied"), { name: "NotAllowedError" })) : original(constraints));
+    });
+    await openWithIngest(page);
+    await plus(page).click();
+    const screen = page.getByRole("dialog", { name: "Post to For You" });
+    await expect.poll(() => page.locator("[data-fy-rec-preview]").evaluate((video) => video.readyState >= 2)).toBe(true);
+    await screen.getByRole("button", { name: "Record" }).click();
+    const primer = page.getByRole("dialog", { name: "Sound for your videos" });
+    if (await primer.count()) await primer.getByRole("button", { name: "Continue" }).click();
+    const off = page.getByRole("dialog", { name: "Your microphone is off" });
+    await expect(off).toContainText("Videos won't have sound.");
+    await off.getByRole("button", { name: "Record without sound" }).click();
+    await expect(screen.getByRole("button", { name: "Stop recording" })).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator("[data-fy-rec-mic-badge]")).toBeVisible();
+});
+
+test("a WebM from the library goes through the conversion when the server offers it", async ({ page }) => {
+    await openWithIngest(page);
+    await plus(page).click();
+    await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "clip.webm"));
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await writeCaption(page, "webm");
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 20_000 });
+    const state = await demo(page);
+    expect(state.uploads).toEqual([expect.objectContaining({ contentType: "video/webm" })]);
+});
+
+test("a conversion that fails drops the post with the iPhone's line", async ({ page }) => {
+    await openWithIngest(page, "&fypost=ingest,ingestfail");
+    await plus(page).click();
+    await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "fragmented.mp4"));
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await writeCaption(page, "x");
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator(".fy-post-status")).toContainText("This upload couldn't be processed. Choose the media again.", { timeout: 20_000 });
+});
+
+test("a server without the conversion: Couldn't post, then no shutter and the old refusal", async ({ page }) => {
+    await openWithIngest(page, "&fypost=ingestoff");
+    await plus(page).click();
+    await expect(page.getByRole("dialog", { name: "Post to For You" }).getByRole("button", { name: "Record" })).toBeVisible();
+    await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "clip.webm"));
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await writeCaption(page, "x");
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator(".fy-post-status")).toContainText("Couldn't post", { timeout: 20_000 });
+    await plus(page).click();
+    await expect(page.getByRole("dialog", { name: "Post to For You" }).getByRole("button", { name: "Record" })).toHaveCount(0);
+    await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "clip.webm"));
+    await expect(page.locator("[data-fy-rec-message]")).toHaveText("This upload couldn't be processed. Choose the media again.", { timeout: 15_000 });
+});
+
+test("Reply with video: a video-only recorder, and the post answers the comment", async ({ page }) => {
+    await openWithIngest(page);
+    expect(await page.evaluate(() => window.__validForYouPost.canReply())).toBe(true);
+    const closed = page.evaluate(() => window.__validForYouPost.open({ kind: "reply", target: "comment", post_id: "p-1", comment_id: "c-1", root_comment_id: null, body: "nice", username: "mia_b" }));
+    const screen = page.getByRole("dialog", { name: "Post to For You" });
+    await expect(screen.getByRole("button", { name: "Upload video" })).toBeVisible();
+    await expect(page.locator("[data-fy-rec-file]")).toHaveAttribute("accept", "video/*");
+    await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "portrait.mp4"));
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await writeCaption(page, "reply");
+    await page.locator("[data-fy-step-post]").click();
+    expect(await closed).toEqual({ posted: true });
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 20_000 });
+    const create = (await demo(page)).requests.find((request) => request.method === "POST" && request.path.endsWith("/posts"));
+    expect(create.body).toMatchObject({ kind: "video", reply_to_comment_id: "c-1" });
 });
