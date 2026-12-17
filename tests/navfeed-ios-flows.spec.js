@@ -115,6 +115,50 @@ test.describe("Feed", () => {
     });
 });
 
+// Large text as Android scales it: every font 1.5x (line heights in px follow).
+async function scaleText(page, factor = 1.5) {
+    await page.evaluate((f) => {
+        const els = [...document.querySelectorAll("body, body *")];
+        const sizes = els.map((el) => { const s = getComputedStyle(el); return [parseFloat(s.fontSize), s.lineHeight]; });
+        els.forEach((el, i) => {
+            el.style.setProperty("font-size", `${sizes[i][0] * f}px`, "important");
+            if (sizes[i][1].endsWith("px")) el.style.setProperty("line-height", `${parseFloat(sizes[i][1]) * f}px`, "important");
+        });
+    }, factor);
+}
+
+test.describe("large text on a narrow phone", () => {
+    test.use({ viewport: { width: 320, height: 568 } });
+
+    test("a feed row's question uses the card's width and the reaction stays inside the card", async ({ page }) => {
+        await signIn(page);
+        await page.getByRole("button", { name: "School", exact: true }).click();
+        const row = page.locator("#feedList [data-feed-detail='9003']");
+        await expect(row).toBeVisible();
+        const before = await row.locator(".feed-question").evaluate((el) => el.getBoundingClientRect().width);
+        await scaleText(page);
+        await expect.poll(() => row.locator(".feed-question").evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(before + 40);
+        const fits = await row.evaluate((card) => {
+            const c = card.getBoundingClientRect(), r = card.querySelector(".reaction-control").getBoundingClientRect(), t = card.querySelector(".feed-detail-row time").getBoundingClientRect();
+            return r.right <= c.right && t.bottom <= c.bottom && t.right <= c.right;
+        });
+        expect(fits).toBe(true);
+    });
+
+    test("Chats shows its first conversation above the tabs", async ({ page }) => {
+        await signIn(page);
+        await page.getByRole("button", { name: "Chats", exact: true }).click();
+        const first = page.locator(".chat-list .chat-row").first();
+        await expect(first).toBeVisible();
+        await scaleText(page);
+        const tabTop = await page.locator("#bottomNav").evaluate((el) => el.getBoundingClientRect().top);
+        await expect.poll(() => first.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(tabTop);
+        // The line under the name may take two lines instead of cutting off "Tap to wave back".
+        const status = first.locator(".chat-status-text");
+        expect(await status.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+    });
+});
+
 test.describe("poll detail", () => {
     test("shows share row, then Reveal, then reactions, comments and Send", async ({ page }) => {
         await signIn(page);
