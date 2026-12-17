@@ -288,3 +288,4 @@
 .fy-requests-answers .fy-follows-action { min-width: 0; min-height: 44px; border-radius: 22px; padding: 4px 16px; }
 .fy-requests-answers .fy-follows-action::before { content: none; }
 .fy-requests-none { margin: 24px 0 0; color: var(--muted); font-size: 16px; text-align: center; }
+.fy-setup-body-text { margin: 0; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }

@@ -339,7 +339,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         <dialog class="chat-sheet" data-chat-settings-dialog aria-label="Chat settings"><div class="chat-settings-content"></div></dialog>
         <dialog class="chat-sheet" data-chat-reactors-dialog aria-label="Message reactions"><div class="chat-reactors-content"></div></dialog>
         <dialog class="chat-sheet" data-chat-readers-dialog aria-label="Read receipts"><div class="chat-readers-content"></div></dialog>
-        <dialog class="chat-media-viewer" data-chat-media-viewer aria-label="Chat media" aria-describedby="chatViewerHint"><span class="visually-hidden" id="chatViewerHint">Drag down to close. Pinch or double-tap to zoom.</span><button type="button" data-close-media aria-label="Close">${uiIcon('close')}</button><div class="chat-viewer-stage"><div class="chat-viewer-media"><img class="chat-viewer-placeholder" alt="" aria-hidden="true" hidden><img alt="" hidden><video playsinline controls hidden></video><div class="chat-viewer-overlay" hidden></div></div></div><progress class="chat-ephemeral-progress" max="1" value="0" aria-label="Media time remaining" hidden></progress><small class="chat-capture-note" hidden>Screenshots aren’t detected on the web</small><button type="button" data-pause-ephemeral aria-label="Pause media" hidden>${uiIcon("pause")}</button><p></p><div class="chat-viewer-actions"><button type="button" data-swap-viewed-memento aria-label="Swap front and back photos" hidden>⇄ Swap views</button><button type="button" data-share-viewed-memento hidden>Share</button><button type="button" data-reply-viewed-media hidden>Reply</button><button type="button" data-react-viewed-media hidden>${uiIcon("heart")} React</button></div></dialog>`;
+        <dialog class="chat-media-viewer" data-chat-media-viewer aria-label="Chat media" aria-describedby="chatViewerHint"><span class="visually-hidden" id="chatViewerHint">Drag down to close. Pinch or double-tap to zoom.</span><button type="button" data-close-media aria-label="Close">${uiIcon('close')}</button><div class="chat-viewer-stage"><div class="chat-viewer-media"><img class="chat-viewer-placeholder" alt="" aria-hidden="true" hidden><img alt="" hidden><video playsinline controls hidden></video><div class="chat-viewer-overlay" hidden></div></div></div><progress class="chat-ephemeral-progress" max="1" value="0" aria-label="Media time remaining" hidden></progress><small class="chat-capture-note" hidden>Screenshots aren’t detected on the web</small><button type="button" data-pause-ephemeral aria-label="Pause media" hidden>${uiIcon("pause")}</button><p></p><div class="chat-viewer-actions"><button type="button" data-swap-viewed-memento aria-label="Swap front and back photos" hidden>⇄ Swap views</button><button type="button" data-share-viewed-memento hidden>Send</button><button type="button" data-reply-viewed-media hidden>Reply</button><button type="button" data-react-viewed-media hidden>${uiIcon("heart")} React</button></div><div class="chat-viewer-memento-share" data-viewer-memento-share></div></dialog>`;
 
     // The camera, Memento and viewer sheets open over any tab (the Camera tab,
     // the Story rail's +), so they live outside the hidden Chats panel.
@@ -1925,6 +1925,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         await mementoDays.open($('[data-memento-gallery-dialog]'), {
             api, userId: userId(), chatId, isCurrent, userMessage,
             alert: async (options) => (await import("../ui-dialogs.js")).alertSheet(options),
+            share: { enabled: getConfig()?.memento_share_card_enabled === true, username: getUser()?.username || null },
             chat: () => store.state.chats.find((chat) => String(chat.id) === chatId) || store.state.detail?.chat || null,
             todayRow: () => store.state.dailyRow,
             rows: store.state.dailyRowsByDate,
@@ -4372,6 +4373,13 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if (!working) renderChatMediaSave();
     }
 
+    // Post to For You (CaptureSendSheet): the same flattened file chats get;
+    // the camera's text is not carried there, as on the iPhone.
+    function forYouMediaOf(payload, media) {
+        if (!["photo", "video"].includes(payload?.kind) || !payload.file) return null;
+        return { blob: payload.file, kind: payload.kind, durationMs: payload.durationMs, poster: payload.thumbnail || null, cameraFilterId: media?.cameraFilterId || null };
+    }
+
     // Shoot-first "Send" (CameraFirstFlowView): pick in Send to, queue every
     // destination, close the camera. Chats open once unless ∞ was chosen.
     async function sendShootFirst() {
@@ -4393,6 +4401,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const choice = await openSendTo({
             api, userId: userId(), config: getConfig(), mode: "capture", chatsViewOnce: chatViewOnce, showsChatsCaption: true,
             startsWithStory: context.startsWithStory, allowsStory: storiesEnabled(), allowsChats: chatsEnabled(), haptic: feedback,
+            forYouMedia: forYouMediaOf(payload, media),
         });
         if (!choice || media !== selectedChatMedia || shootFirst !== context) return;
         chatMediaPublishing = true;
@@ -4429,6 +4438,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const choice = await openSendTo({
             api, userId: userId(), config: getConfig(), mode: "capture", keptChat: chat, chatsViewOnce: chatViewOnce,
             allowsStory: storiesEnabled(), allowsChats: true, haptic: feedback,
+            forYouMedia: forYouMediaOf(payload, media),
         });
         if (!choice || media !== selectedChatMedia || store.state.activeChatId !== chat.id) return;
         const others = choice.chatIds.filter(chatId => String(chatId) !== String(chat.id));
@@ -4644,9 +4654,34 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         swapButton.textContent = "⇄ Alternate view";
         swapButton.setAttribute("aria-label", "Show alternate Memento view");
         $("[data-share-viewed-memento]").hidden = !viewedMementoEntryId;
+        mountViewedMementoShare(viewedMessageId ? store.messages().find((message) => message.id === viewedMessageId) : null);
         $("[data-reply-viewed-media]").hidden = !viewedMessageId;
         $("[data-react-viewed-media]").hidden = !viewedMessageId;
         void showMediaViewer(url, { label: `${owner || "Memento"} · preserved in this chat` }).catch((error) => showToast?.(userMessage(error, "That Memento could not be opened.")));
+    }
+
+    // ViewerMementoShareBar on a Memento opened from its chat bubble
+    // (MementoShareSource(message:)): memento/share.js draws the row.
+    let viewedMementoShare = null;
+    function mountViewedMementoShare(message) {
+        const host = $("[data-viewer-memento-share]");
+        viewedMementoShare?.then((row) => row?.destroy());
+        viewedMementoShare = null;
+        host.innerHTML = "";
+        const ownerId = message?.sender_user_id || (message?.viewer_is_sender ? userId() : null);
+        if (getConfig()?.memento_share_card_enabled !== true || !message || message.kind !== "memento" || message.view_once || message.status !== "active"
+            || message.delivery_state !== "sent" || !message.memento_ledger_date || !ownerId || !message.memento_image_url) return;
+        const generation = mediaOpenGeneration;
+        const mounting = import("../memento/share.js").then(({ mountShareRow }) => (generation !== mediaOpenGeneration || viewedMementoShare !== mounting ? null : mountShareRow({
+            host, api, userId: userId(), username: getUser()?.username || null,
+            isCurrent: () => generation === mediaOpenGeneration,
+            source: {
+                ownerId: String(ownerId), ledgerDate: message.memento_ledger_date,
+                primaryURL: safeMediaURL(message.memento_image_url, api), swappedURL: safeMediaURL(message.memento_swapped_image_url, api) || null,
+                postedAt: message.created_at || null, tag: null,
+            },
+        }))).catch(() => null);
+        viewedMementoShare = mounting;
     }
 
     async function swapViewedMemento() {
@@ -4716,6 +4751,9 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         $("[data-share-viewed-memento]").hidden = true;
         $("[data-reply-viewed-media]").hidden = true;
         $("[data-react-viewed-media]").hidden = true;
+        viewedMementoShare?.then((row) => row?.destroy());
+        viewedMementoShare = null;
+        $("[data-viewer-memento-share]").innerHTML = "";
     }
 
     function replyToViewedMedia() {

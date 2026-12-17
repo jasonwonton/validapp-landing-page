@@ -252,39 +252,12 @@ export function listFrameMarkup() {
         <span aria-hidden="true"></span>
     </header>
     <div class="friends-page friends-list-page">
-        <p class="friends-explainer">${escapeHTML(COPY.friendsExplainer)}</p>
+        <div class="friends-segments friends-follow-tabs" role="tablist" aria-label="${attr(COPY.title)}" data-friends-list-tabs hidden></div>
+        <p class="friends-explainer" data-friends-list-explainer>${escapeHTML(COPY.friendsExplainer)}</p>
         <label class="friends-search"><span aria-hidden="true">${uiIcon("search")}</span><input type="search" data-friends-list-search placeholder="${attr(COPY.listSearchPrompt)}" aria-label="${attr(COPY.listSearchPrompt)}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" enterkeyhint="search"></label>
         <div class="friends-notices" data-friends-list-notices></div>
         <div class="friends-content" data-friends-list-content aria-live="polite"></div>
     </div>`;
-}
-
-export function listContentMarkup({ phase, friends, query, faceOf, busyOf, hasMore, moreFailed, loadingMore }) {
-    if (phase === "loading") return spinnerMarkup();
-    if (phase === "failed") {
-        return `<div class="friends-empty-card">
-            <span class="friends-empty-icon" aria-hidden="true">${uiIcon("person")}</span>
-            <strong>${escapeHTML(COPY.loadFailed)}</strong>
-            <button class="secondary-button friends-retry" type="button" data-friends-list-action="retry">${escapeHTML(COPY.tryAgain)}</button>
-        </div>`;
-    }
-    if (!friends.length) {
-        return query
-            ? emptyCardMarkup({ icon: "search", title: COPY.noOneMatches(query) })
-            : emptyCardMarkup({ icon: "group", title: COPY.noFriends, detail: COPY.friendsEmptyDetail });
-    }
-    const rows = friends.map((friend) => personRowMarkup(friend, {
-        face: faceOf(friend),
-        trailing: busyOf(friend)
-            ? '<span class="friends-spinner" aria-hidden="true"></span>'
-            : `<button class="friends-pill friends-pill-quiet friends-pill-button" type="button" data-friends-list-act="unfriend" data-person-id="${attr(friend.user_id)}" aria-label="${attr(`${COPY.friendsPill}, ${displayName(friend)}`)}">${escapeHTML(COPY.friendsPill)}</button>`,
-    })).join("");
-    const more = hasMore && !query
-        ? loadingMore ? spinnerMarkup()
-            : moreFailed ? `<p class="friends-more-failed">${escapeHTML(COPY.loadMoreFailed)} <button class="friends-link-button" type="button" data-friends-list-action="more">${escapeHTML(COPY.tryAgain)}</button></p>`
-                : '<div class="friends-sentinel" data-friends-list-sentinel aria-hidden="true"></div>'
-        : "";
-    return `<div class="friends-list">${rows}</div>${more}`;
 }
 
 // MARK: - Quick Add (QuickAddStrip)
@@ -350,4 +323,55 @@ export function profileActionMarkup({ action, name, isPublic = false, busy = fal
     default:
         return "";
     }
+}
+
+// MARK: - Followers | Following | Friends (MyFollowsScreen)
+
+/** The switch at the top: "12 Followers", "Following", "4 Friends"… */
+export function followTabsMarkup({ tabs, selected }) {
+    return tabs.map(({ tab, title }) => `<button class="friends-segment${tab === selected ? " is-selected" : ""}" type="button" role="tab" aria-selected="${tab === selected}" data-friends-list-tab="${attr(tab)}">${escapeHTML(title)}</button>`).join("");
+}
+
+/**
+ * One person (MyFollowPersonRow): photo, name and "· Follow back" for an add
+ * you haven't answered, @username or why they're here, and the one button.
+ */
+export function followRowMarkup(row, { face, detail, label, busy, followBack }) {
+    const person = row.person;
+    const id = attr(person.user_id);
+    const name = displayName(person);
+    const sub = detail ?? handle(person) ?? (String(person.school_name || "").trim() || null);
+    const back = followBack
+        ? `<button class="friends-name-link" type="button" data-friends-list-act="follow-back" data-person-id="${id}" aria-label="${attr(COPY.followBackLabel(name))}">· ${escapeHTML(COPY.followBack)}</button>` : "";
+    const trailing = busy
+        ? '<span class="friends-spinner" aria-hidden="true"></span>'
+        : label ? `<button class="friends-pill friends-pill-quiet friends-pill-button" type="button" data-friends-list-act="row" data-person-id="${id}" aria-label="${attr(`${label}, ${name}`)}">${escapeHTML(label)}</button>` : "";
+    return `<div class="friends-card friends-row friends-follow-row" data-friends-row="${id}" data-follow-kind="${attr(row.kind)}">
+        <button class="friends-row-person" type="button" data-friends-person="${id}" aria-description="${attr(COPY.opensTheirProfile)}">${faceMarkup(person, { url: face })}<span class="friends-person-text"><strong class="friends-name">${escapeHTML(name)}</strong>${sub ? `<small>${escapeHTML(sub)}</small>` : ""}</span></button>
+        ${back ? `<span class="friends-follow-back">${back}</span>` : ""}
+        <span class="friends-row-trailing">${trailing}</span>
+    </div>`;
+}
+
+export function followContentMarkup({ phase, rows, empty, failedText, query, noMatchesText, rowOf, hasMore, moreFailed, loadingMore }) {
+    if (phase === "loading" && !rows.length) return spinnerMarkup();
+    if (phase === "failed" && !rows.length) {
+        return `<div class="friends-empty-card">
+            <span class="friends-empty-icon" aria-hidden="true">${uiIcon("person")}</span>
+            <strong>${escapeHTML(failedText)}</strong>
+            <button class="secondary-button friends-retry" type="button" data-friends-list-action="retry">${escapeHTML(COPY.tryAgain)}</button>
+        </div>`;
+    }
+    if (!rows.length) {
+        if (query && hasMore && !moreFailed) return spinnerMarkup();
+        return query
+            ? emptyCardMarkup({ icon: "search", title: COPY.noMatches, detail: noMatchesText })
+            : emptyCardMarkup(empty);
+    }
+    const more = hasMore && !query
+        ? loadingMore ? spinnerMarkup()
+            : moreFailed ? `<p class="friends-more-failed">${escapeHTML(COPY.loadMoreFailed)} <button class="friends-link-button" type="button" data-friends-list-action="more">${escapeHTML(COPY.tryAgain)}</button></p>`
+                : '<div class="friends-sentinel" data-friends-list-sentinel aria-hidden="true"></div>'
+        : "";
+    return `<div class="friends-list friends-follows-list">${rows.map(rowOf).join("")}</div>${more}`;
 }
