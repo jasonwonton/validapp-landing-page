@@ -56,6 +56,15 @@ test.describe("Feed", () => {
         await expect(page.locator("#feedSearch")).toHaveAttribute("placeholder", "Search your school...");
     });
 
+    test("a search that only matches classmates shows them without a No results line", async ({ page }) => {
+        await signIn(page);
+        await page.locator("#feedSearch").fill("maya");
+        await expect(page.locator("#feedClassmateResults [data-feed-classmate]").first()).toBeVisible();
+        await expect(page.getByText("No results found")).toHaveCount(0);
+        await page.locator("#feedSearch").fill("zzzz");
+        await expect(page.getByText("No results found")).toBeVisible();
+    });
+
     test("the vote lock counts unread votes like iOS", async ({ page }) => {
         await signIn(page, "&locked=1");
         const lock = page.locator("#feedGateLock");
