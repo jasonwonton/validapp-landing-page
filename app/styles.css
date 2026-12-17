@@ -1481,7 +1481,7 @@ body.play-active .play-actions { margin: 0; }
 .signup-grade-step > .primary-button { width: min(100%, 460px); }
 .signup-terms { max-width: 420px; font-size: .9rem; text-align: center; }
 .signup-terms a { color: var(--dark-teal); text-underline-offset: 2px; }
-.signup-phone-hint { max-width: 430px; font-size: 1rem; text-align: center; }
+.signup-phone-hint { max-width: 430px; font-size: 1rem; text-align: center; text-wrap: balance; }
 .signup-phone-step h2 { font-size: clamp(1.05rem, 4.65vw, 1.65rem); letter-spacing: -.01em; white-space: nowrap; }
 .signup-turnstile { width: 100%; min-height: 1px; display: flex; justify-content: center; }
 .signup-turnstile:empty { display: none; }
