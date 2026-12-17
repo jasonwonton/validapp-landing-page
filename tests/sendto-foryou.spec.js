@@ -49,8 +49,10 @@ async function signIn(page, { flags = true } = {}) {
 async function captureWithCaption(page) {
     await page.getByRole("button", { name: "Camera", exact: true }).click();
     const memento = page.getByRole("dialog", { name: "Today's Memento" });
-    if (await memento.isVisible().catch(() => false)) await memento.getByRole("button", { name: "Camera", exact: true }).click();
     const camera = page.getByRole("dialog", { name: "Send media" });
+    // The tab opens the Memento camera while one is due; its mode bar switches.
+    await expect(memento.or(camera)).toBeVisible();
+    if (await memento.isVisible()) await memento.getByRole("button", { name: "Camera", exact: true }).click();
     await camera.getByRole("button", { name: "Take photo", exact: true }).click();
     await expect(camera.locator(".chat-media-publish")).toBeEnabled();
     const box = await camera.locator(".review-stage").boundingBox();
