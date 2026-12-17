@@ -29,11 +29,33 @@ export function mementoAudienceCap(config) {
 }
 
 // The send bar of the shoot-first sheet (CaptureSendSheet.sendTitle).
-export function captureSendTitle({ story, count, lastName }) {
-    if (!story && count === 0) return "Choose where to send";
-    if (story && count === 0) return "Post to My Story";
+export function captureSendTitle({ story, count, lastName, forYou = false }) {
+    const posts = story || forYou;
+    if (!posts && count === 0) return "Choose where to send";
+    if (posts && count === 0) {
+        if (story && forYou) return "Post";
+        return story ? "Post to My Story" : "Post to For You";
+    }
     const target = count === 1 && lastName ? lastName : String(count);
-    return story ? `Post + send to ${target}` : `Send to ${target}`;
+    return posts ? `Post + send to ${target}` : `Send to ${target}`;
+}
+
+// Post to For You inside the send sheet (CaptureSendSheet.forYouRow): the
+// posting helper (for-you/post.js) draws the row, its notices and options;
+// this sheet places it after My Story, counts it and posts on Send.
+export function forYouAllowed(config) {
+    return config?.enable_web_for_you === true && config?.for_you_enabled === true;
+}
+
+async function mountForYou(host, context, kind) {
+    try {
+        const module = await import("../for-you/post.js");
+        if (typeof module?.mountSendSheetForYou !== "function") return null;
+        const send = await module.mountSendSheetForYou(host, context, { kind });
+        return send && typeof send.selected === "function" && typeof send.post === "function" ? send : null;
+    } catch (_) {
+        return null;
+    }
 }
 
 // MementoAudiencePicker.sendTitle.
@@ -66,11 +88,14 @@ let sheetSequence = 0;
  * @param {boolean} options.allowsStory /config allows Stories.
  * @param {boolean} options.allowsChats /config allows chats.
  * @param {Set<string>} options.postedChatIds chats this device already sent today's Memento to.
- * @returns {Promise<{ story: boolean, tags: string[], chatIds: string[], chats: object[] } | null>}
+ * @param {{ blob: Blob, kind: "photo" | "video", durationMs?: number, poster?: Blob, cameraFilterId?: string | null } | null} [options.forYouMedia]
+ *   capture: the final file (the one chats get) for Post to For You; without it the row is not offered.
+ * @returns {Promise<{ story: boolean, tags: string[], chatIds: string[], chats: object[], forYou: boolean } | null>}
  */
 export function openSendTo({
     api, userId, config = null, mode = "capture", keptChat = null, chatsViewOnce = true, startsWithStory = false,
     allowsStory = false, allowsChats = true, postedChatIds = new Set(), haptic = null, showsChatsCaption = false,
+    forYouMedia = null,
 } = {}) {
     const memento = mode === "memento";
     const id = `send-to-${++sheetSequence}`;
@@ -94,6 +119,7 @@ export function openSendTo({
             <header class="send-to-header"><button type="button" class="send-to-cancel" data-send-to-cancel>Cancel</button><h2 id="${id}-title">Send to</h2><span aria-hidden="true"></span></header>
             <div class="send-to-scroll">
                 <div class="send-to-story-slot"></div>
+                <div class="send-to-foryou-slot" hidden></div>
                 <label class="send-to-search"><span aria-hidden="true">${uiIcon("search")}</span><input type="search" placeholder="Search chats and people" aria-label="Search chats and people" autocomplete="off" enterkeyhint="search"><button type="button" data-send-to-clear aria-label="Clear search" hidden>${uiIcon("close")}</button></label>
                 <div class="send-to-list" aria-live="polite"></div>
             </div>
@@ -234,13 +260,15 @@ export function openSendTo({
         const { chats, people } = chosen();
         const count = chats.length + people.length;
         const names = chosenNames();
+        const forYou = Boolean(state.forYou?.selected());
         const title = state.working
             ? (memento ? "Starting chats…" : "Sending…")
-            : memento ? mementoSendTitle({ chats, people }) : captureSendTitle({ story: state.story, count, lastName: names.at(-1) });
+            : memento ? mementoSendTitle({ chats, people }) : captureSendTitle({ story: state.story, count, lastName: names.at(-1), forYou });
         $(".send-to-send-title").textContent = title;
-        $("[data-send-to-confirm]").disabled = state.working || !(state.story || count > 0);
+        // CaptureSendSheet.canSend: For You alone can send, once it is ready.
+        $("[data-send-to-confirm]").disabled = state.working || !(state.story || forYou || count > 0) || (forYou && !state.forYou.ready());
         $("[data-send-to-confirm]").setAttribute("aria-busy", String(state.working));
-        const summary = sendSummary([...(state.story ? ["My Story"] : []), ...names]);
+        const summary = sendSummary([...(state.story ? ["My Story"] : []), ...(forYou ? ["For You"] : []), ...names]);
         $(".send-to-summary").textContent = summary;
         $(".send-to-summary").hidden = !summary;
         const caption = $(".send-to-caption");
@@ -386,7 +414,9 @@ export function openSendTo({
         async function confirm() {
             if (state.working) return;
             const { people } = chosen();
-            if (!state.story && !chosenCount()) return;
+            const forYou = Boolean(state.forYou?.selected());
+            if (!state.story && !forYou && !chosenCount()) return;
+            if (forYou && !state.forYou.ready()) return;
             state.working = true;
             renderBar();
             const failed = people.length ? await startChats(people) : [];
@@ -397,11 +427,33 @@ export function openSendTo({
                 await alertSheet(startFailureMessage(failed));
                 return;
             }
+            // The one Send posts to For You too (CaptureSendSheet.confirm); the
+            // composer never opens. The posting helper reports its own errors.
+            if (forYou && !state.forYouPosted) {
+                state.working = true;
+                renderBar();
+                try {
+                    // CaptureFlowModel.deliver: the flattened file and the worn filter; the
+                    // camera's text stays with chats and the Story, as on the iPhone.
+                    const post = { blob: forYouMedia.blob, kind: forYouMedia.kind };
+                    if (forYouMedia.kind === "video") Object.assign(post, { durationMs: forYouMedia.durationMs, poster: forYouMedia.poster });
+                    if (forYouMedia.cameraFilterId) post.cameraFilterId = forYouMedia.cameraFilterId;
+                    await state.forYou.post(post);
+                    state.forYouPosted = true;
+                } catch (error) {
+                    state.working = false;
+                    render();
+                    const { alertSheet } = await import("../ui-dialogs.js");
+                    await alertSheet({ title: "Couldn't send", message: userMessage(error, "Couldn't post to For You. Try again.") });
+                    return;
+                }
+                state.working = false;
+            }
             const list = sections().filter((section) => section.chats).flatMap((section) => section.chats);
             const order = new Map(list.map((chat, index) => [chat.id, index]));
             const chats = chosen().chats.sort((a, b) => Number(isKept(b)) - Number(isKept(a)) || (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
             haptic?.("success");
-            finish({ story: state.story, tags: state.story ? [...state.tags] : [], chatIds: chats.map((chat) => chat.id), chats });
+            finish({ story: state.story, tags: state.story ? [...state.tags] : [], chatIds: chats.map((chat) => chat.id), chats, forYou: Boolean(state.forYouPosted) });
         }
 
         dialog.addEventListener("click", (event) => {
@@ -419,7 +471,16 @@ export function openSendTo({
         search.addEventListener("input", () => { state.query = search.value; render(); });
         // No dismissing while chats are being started (interactiveDismissDisabled).
         dialog.addEventListener("cancel", (event) => { event.preventDefault(); if (!state.working) finish(null); });
-        dialog.addEventListener("close", () => { if (!settled) { settled = true; resolve(null); } dialog.remove(); }, { once: true });
+        // A session that ends in place takes the sheet (and the row) with it.
+        const onSessionEnd = () => { state.working = false; finish(null); };
+        window.addEventListener("valid:session-expired", onSessionEnd);
+        dialog.addEventListener("close", () => {
+            window.removeEventListener("valid:session-expired", onSessionEnd);
+            state.forYou?.destroy?.();
+            state.forYou = null;
+            if (!settled) { settled = true; resolve(null); }
+            dialog.remove();
+        }, { once: true });
 
         async function openTags() {
             const tags = await openStoryTags({ api, classmates: state.classmates, loading: state.loading, selected: state.tags });
@@ -432,6 +493,21 @@ export function openSendTo({
         render();
         $("[data-send-to-confirm]").focus({ preventScroll: true });
         void load().catch((error) => { state.loading = false; state.error = userMessage(error, "Couldn't load your chats."); render(); });
+        // Post to For You, right after My Story; hidden if the module or its mount fails.
+        if (!memento && forYouMedia?.blob && forYouAllowed(config)) {
+            const host = $(".send-to-foryou-slot");
+            void mountForYou(host, { api, userId, config }, forYouMedia.kind).then((send) => {
+                if (settled) { send?.destroy?.(); return; }
+                if (!send) { host.hidden = true; host.innerHTML = ""; return; }
+                state.forYou = send;
+                host.hidden = false;
+                // The row's own taps (toggle, options) change what Send says.
+                host.addEventListener("click", () => queueMicrotask(renderBar));
+                host.addEventListener("input", () => queueMicrotask(renderBar));
+                host.addEventListener("change", () => queueMicrotask(renderBar));
+                renderBar();
+            });
+        }
     });
 }
 
