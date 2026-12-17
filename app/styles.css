@@ -2030,6 +2030,7 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 /* Beats the dark translucent-surface rule for .school-feed-controls button above. */
 :root[data-theme="dark"] .school-feed-controls button.active { background: var(--peach); color: var(--on-peach); }
 :root[data-theme="dark"] .profile-school-meta-item img { filter: brightness(0) invert(1); }
+:root[data-theme="dark"] .profile-editor-row-icon img { filter: brightness(0) invert(1); }
 :root[data-theme="dark"] :focus-visible { outline-color: #ffc58f; }
 :root[data-theme="dark"] input::placeholder,
 :root[data-theme="dark"] textarea::placeholder { color: var(--muted); opacity: 1; }
