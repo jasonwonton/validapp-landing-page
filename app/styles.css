@@ -1724,7 +1724,7 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
     .feed-notification-prompt { grid-template-columns: 40px minmax(0, 1fr); }
     .feed-notification-icon { width: 40px; height: 40px; }
     .feed-notification-prompt .secondary-button { grid-column: 1 / -1; width: 100%; }
-    .signup-flow form { width: calc(100% - 22px); gap: 11px; padding-top: max(6px, env(safe-area-inset-top)); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+    .signup-flow form { width: calc(100% - 26px); gap: 11px; padding-top: max(6px, env(safe-area-inset-top)); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
     .signup-flow-controls .icon-button, .signup-back-button { width: 44px; height: 44px; }
     .signup-step { gap: 12px; padding: 58px 1px 12px; }
     .signup-step h2 { font-size: clamp(1.85rem, 9vw, 2.45rem); }
