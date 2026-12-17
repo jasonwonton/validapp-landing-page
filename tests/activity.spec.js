@@ -109,7 +109,8 @@ test("a boost row opens the Feed Inbox on Polls", async ({ page }) => {
 test("rows for screens the web doesn't have stay on the list", async ({ page }) => {
     await openChats(page);
     await openBell(page);
-    for (const text of ["Something new happened ✨", "Noah poked you 👉", "Maya liked your video.", "Disco ball is ready ✨"]) {
+    // Poke rows open the Pokes list now (tests/pokes.spec.js).
+    for (const text of ["Something new happened ✨", "Maya liked your video.", "Disco ball is ready ✨"]) {
         await row(page, text).click();
         await expect(screen(page)).toBeVisible();
     }
