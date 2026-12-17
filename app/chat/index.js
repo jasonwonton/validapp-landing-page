@@ -888,7 +888,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         // Leaving the list remembers where it was read; coming back returns there.
         const listScreen = $('[data-chat-screen=list]');
         const listWasShown = !listScreen.classList.contains("hidden");
-        if (name !== "list" && listWasShown && listScreen.getClientRects().length) chatListPlace = { top: window.scrollY, drawn: chatListDrawn, at: 0 };
+        if (name !== "list" && listWasShown && listScreen.getClientRects().length) chatListPlace = { top: window.scrollY, list: window.scrollY - chatListTop(), drawn: chatListDrawn, at: 0 };
         $$('[data-chat-screen]').forEach((screen) => screen.classList.toggle("hidden", screen.dataset.chatScreen !== name));
         if (name === "list" && !listWasShown && chatListPlace) {
             chatListPlace.at = performance.now();
@@ -978,7 +978,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const list = $(".chat-list");
         const chats = store.state.chats;
         const drawn = Math.min(chats.length, chatListDrawn);
-        reconcileKeyedElements(list, chats.slice(0, drawn).map((chat) => ({ key: chat.id, html: chatRowMarkup(chat) })));
+        reconcileKeyedElements(list, chats.slice(0, drawn).map((chat) => ({ key: chat.id, html: chatRowMarkup(chat) })), { keepElements: true });
         setRuntimeStyles(list, { "padding-bottom": drawn < chats.length ? `${Math.round((chats.length - drawn) * chatListPitch)}px` : null });
         const tail = drawn < chats.length ? list.lastElementChild : null;
         if (tail === chatListTail) return;
@@ -999,8 +999,11 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     // it: the page's scroll position and how many rows were drawn. Some
     // browsers put the page back at the top while the list is hidden, or when
     // they go back in history just after, so the place is put back by hand:
-    // first the rows that cover it, then the scroll position.
+    // first the rows that cover it, then the scroll position. That position
+    // is measured from the list, so the Say hi card or the Recent strip
+    // changing height meanwhile moves no row; the top of the page stays the top.
     const chatListPlaceIsFresh = () => !!chatListPlace && (chatListPlace.at === 0 || performance.now() - chatListPlace.at < 2_000);
+    function chatListTop() { return $(".chat-list").getBoundingClientRect().top + window.scrollY; }
     function restoreChatListPlace() {
         const place = chatListPlace;
         if (!place || !$('[data-chat-screen=list]').getClientRects().length) return;
@@ -1008,7 +1011,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             chatListDrawn = Math.max(chatListDrawn, place.drawn);
             if (store.state.chats.length) drawChatRows();
         }
-        if (Math.abs(window.scrollY - place.top) > 1) window.scrollTo(0, place.top);
+        const top = place.top < 1 ? 0 : Math.max(0, chatListTop() + place.list);
+        if (Math.abs(window.scrollY - top) > 1) window.scrollTo(0, top);
     }
 
     function renderChatList() {
