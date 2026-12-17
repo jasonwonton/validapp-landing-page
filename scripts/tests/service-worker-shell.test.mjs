@@ -40,6 +40,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["snap-aura.js", "it reacts to a chat response that paid snap aura, which only comes from the network"],
     ["target-back/index.js", "the secret-admirer sheet decides from the account's aura and buys the boost through the server; offline the push opens nothing to act on"],
     ["for-you/index.js", "For You plays network media from the server's feed; it loads only while /config turns it on"],
+    ["for-you/post.js", "Post to For You in Send To posts to the server; the row loads only while /config turns For You on"],
     ["avatar-crop.js", "the crop step precedes an upload"],
     ["settings/god-mode-benefits.js", "Memify's God Mode line waits for the server's /ai-photo-edits/policy yes; offline the card shows the other four"],
     ["notification-soft-prompt.js", "the notification ask ends in a Web Push subscription, which needs the network"],
