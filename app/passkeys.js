@@ -1,5 +1,7 @@
 import { authError, checkPasskeyEnvironment, requestAuthChallenge, passkeySecurityFailure, completePasskeySignInSafely, retryPasskeySetup } from './auth-reliability.js';
 
+export const PASSKEY_SETUP_NOT_COMPLETED_MESSAGE = "Passkey setup was canceled or timed out. Try again when you’re ready.";
+
 function normalizeBase64(value) {
     const standard = value.replace(/-/g, "+").replace(/_/g, "/");
     return standard + "=".repeat((4 - (standard.length % 4)) % 4);
@@ -49,7 +51,7 @@ async function createRegistrationCredential(options) {
             },
         });
     } catch (error) {
-        if (error?.name === "NotAllowedError") throw authError("passkey_not_completed", "Passkey setup was canceled or timed out. Try again when you’re ready.", "credential_create");
+        if (error?.name === "NotAllowedError") throw authError("passkey_not_completed", PASSKEY_SETUP_NOT_COMPLETED_MESSAGE, "credential_create");
         if (error?.name === "SecurityError") throw await passkeySecurityFailure(options.rpId, 'credential_create');
         throw error;
     }
