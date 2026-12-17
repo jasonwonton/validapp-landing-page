@@ -668,6 +668,8 @@ export async function createForYou(context) {
         /** Opens one post by id (the link route `open=for_you_post&post_id=…` calls this). */
         openPost,
         openDestination,
+        /** Settings → Privacy → Blocked For You profiles: Manage profiles' screen (profiles-manage.js). */
+        openBlocks: () => import("./profiles-manage.js").then((module) => module.openBlockedForYouProfiles()),
         openWatchHistory,
         openDiscover,
         openTag,
