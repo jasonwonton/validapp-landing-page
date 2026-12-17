@@ -112,6 +112,17 @@ export async function createForYou(context) {
         report,
         turnOff,
         openProfile: (post) => openProfile(post, feed),
+        // A comment's author (comments.js): their profile, reached through the comment.
+        openCommenter: (owner, commentId) => ensureProfiles().then((screens) => screens.open({ owner, sourceCommentId: commentId })),
+        config: () => getConfig(),
+        /**
+         * A push's comment (`open=for_you_post&post_id&comment_id&root_comment_id`): once
+         * `openPost` shows the post, its comments open on that comment, its thread open.
+         */
+        openCommentsFor: (post, { commentId = null, rootCommentId = null } = {}) => {
+            const player = players().find((item) => item.posts.some((shown) => String(shown.id) === String(post?.id))) || feed;
+            return player.openComments(post, { commentId, rootCommentId });
+        },
         nearEnd: (index, total) => { if (index >= total - NEAR_END) void loadMore(); },
         retryEnd: (action) => {
             if (action === "reload") return void loadFirst("feed");
@@ -267,7 +278,13 @@ export async function createForYou(context) {
         },
         getAPI,
         getConfig,
+        screens: {
+            openProfile: async (owner) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null }),
+            openScreen: context.openScreen, closeScreen: context.closeScreen, mediaKeys,
+        },
     });
+    // Your For You profile in the header (the profile slot before Search).
+    void import("./profile-switcher.js").then(({ mountHeaderProfile }) => mountHeaderProfile(layer)).catch(() => null);
     async function ensureSelection() {
         if (selection !== undefined) return selection;
         const owner = getUserId();
@@ -543,7 +560,8 @@ export async function createForYou(context) {
         reset() {
             if (shown) hide();
             profiles?.closeAll();
-            // Setup, Edit profile and their drafts go with the account.
+            // Setup, Edit profile, and every For You sheet still open (Share,
+            // Report, comments, a list's confirmation) close with the account.
             resetProfileGate();
             // Follow lists and requests opened from a push have no profile screen under them.
             for (const screen of document.querySelectorAll(".fy-screen:not(.hidden)")) context.closeScreen(screen);
@@ -563,13 +581,13 @@ export async function createForYou(context) {
             Object.assign(visits, new Visits());
             mediaKeys.reset();
             navigator.serviceWorker?.controller?.postMessage({ type: "VALID_CLEAR_MEDIA_KEYS" });
-            // A For You sheet still open (Share, Report, comments) closes with its account.
-            document.querySelectorAll("dialog.fy-sheet[open]").forEach((dialog) => dialog.close());
             stateHost.innerHTML = "";
             void posting.then((post) => post.reset()).catch(() => null);
             switchElement.remove();
             document.body.classList.remove("fy-enabled", "fy-showing");
         },
+        /** Demo-only test hook: the link glue's `hooks.openCommentsFor`. */
+        openCommentsFor: demo ? hooks.openCommentsFor : undefined,
         /** Demo-only test hook. */
         debug: demo ? () => ({
             posts: list.posts.map((post) => post.id), owners: list.posts.map((post) => post.owner?.user_id), current: feed.current()?.id || null, soundOn: sound.on,

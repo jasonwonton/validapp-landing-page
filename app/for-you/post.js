@@ -50,7 +50,7 @@ export async function startPosting({ getAPI, getUserId, getConfig }) {
     if (!owner || startedFor === owner) return;
     startedFor = owner;
     await ensureStylesheet();
-    postAPI = createPostAPI({ getAPI, getUserId });
+    postAPI = createPostAPI({ getAPI, getUserId, getConfig });
     await connectPostQueue({ postAPI, getUserId, getConfig, fastPauses: postAPI.isDemo() && /[?&]fypostfast=1/.test(location.search) });
     if (postAPI.isDemo()) {
         window.__validForYouPost = {
@@ -183,7 +183,9 @@ function conversionAvailable(app) {
  * comments' `{ api, mediaKeys, selection, hooks }`): a browser's reply is a
  * recording or a library video the server converts (the ingest), so only
  * while the server announces it, and only for a viewer with a For You
- * profile (never watch only).
+ * profile (never watch only). It does not read the comment or post itself:
+ * whether that one takes a video reply (its `can_video_reply`, the iPhone's
+ * post-level conditions) is the caller's check before it offers the entry.
  */
 export async function canReplyWithVideo(postContext) {
     if (!conversionAvailable(appContext)) return false;

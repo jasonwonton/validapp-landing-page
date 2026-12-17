@@ -14,19 +14,22 @@ import { clientVersion } from "./contract.js";
 import { IngestFailedError, ingestBaseType, uploadIngest, waitForIngest } from "../media-ingest.js";
 
 // The server's caps for a post's ingest, as its last create answered them
-// (they change only with the long-video switch): a file over them is refused
-// before it is sent.
-const CAPS_KEY = "valid:forYou.postIngestCaps";
+// for this account with the long-video switch as it is (they change only
+// with it): a file over them is refused before it is sent. Gone at sign-out
+// (app.js forgetForYouOutboxes).
+const CAPS_PREFIX = "valid:forYou.postIngestCaps.";
 const INGEST_WAIT_MS = 10 * 60_000;
-export function ingestCaps() {
+const capsKey = (userId, long) => `${CAPS_PREFIX}${userId}.${long ? "long" : "short"}`;
+export function ingestCaps(userId, long) {
+    if (!userId) return null;
     try {
-        const caps = JSON.parse(localStorage.getItem(CAPS_KEY) || "null");
+        const caps = JSON.parse(localStorage.getItem(capsKey(userId, long)) || "null");
         return Number(caps?.max_size_bytes) > 0 && Number(caps?.max_duration_ms) > 0 ? caps : null;
     } catch (_) { return null; }
 }
-function keepCaps(answer) {
-    if (!(Number(answer?.max_size_bytes) > 0 && Number(answer?.max_duration_ms) > 0)) return;
-    try { localStorage.setItem(CAPS_KEY, JSON.stringify({ max_size_bytes: Number(answer.max_size_bytes), max_duration_ms: Number(answer.max_duration_ms) })); } catch (_) { /* memory only */ }
+function keepCaps(userId, long, answer) {
+    if (!userId || !(Number(answer?.max_size_bytes) > 0 && Number(answer?.max_duration_ms) > 0)) return;
+    try { localStorage.setItem(capsKey(userId, long), JSON.stringify({ max_size_bytes: Number(answer.max_size_bytes), max_duration_ms: Number(answer.max_duration_ms) })); } catch (_) { /* memory only */ }
 }
 let ingestRefused = false;
 
@@ -38,7 +41,8 @@ const POLL_MS = 2000;
 
 const failure = (message, status, detail = null) => Object.assign(new Error(message), { status, detail });
 
-export function createPostAPI({ getAPI, getUserId }) {
+export function createPostAPI({ getAPI, getUserId, getConfig = null }) {
+    const longVideo = () => getConfig?.()?.for_you_long_video_enabled === true;
     let demo = null;
     const isDemo = () => typeof getAPI()?.demoLogin === "function";
     const demoBackend = async () => (demo ||= await import("./post-demo.js").then(({ createPostDemo }) => createPostDemo({ getUserId })));
@@ -103,7 +107,7 @@ export function createPostAPI({ getAPI, getUserId }) {
                 if ((error?.status === 404 || error?.status === 422) && !String(code || "").startsWith("media_ingest_") && !String(code || "").startsWith("for_you_")) ingestRefused = true;
                 throw error;
             }
-            keepCaps(session);
+            keepCaps(getUserId(), longVideo(), session);
             const adapter = {
                 request: (path, options = {}) => call(path, { method: options.method || "GET", body: options.body ? JSON.parse(options.body) : undefined, timeoutMs: options.timeoutMs }),
                 putDirectUpload: (file, target, options) => put(file, target, options),

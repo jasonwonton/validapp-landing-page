@@ -10,6 +10,8 @@
 
 import { NOT_MINE, createSetupDemo } from "./setup-demo.js";
 
+import { createCommentsDemo } from "./comments-demo.js";
+
 const FIXTURES = "/tests/fixtures/for-you";
 const PAGE_SIZE = 6;
 
@@ -87,17 +89,6 @@ function makePosts() {
     return posts;
 }
 
-function comments(post) {
-    const count = post.counts.comments;
-    return Array.from({ length: Math.min(count, 12) }, (_, index) => ({
-        id: `${post.id}-c${index}`, post_id: post.id, created_at: new Date(Date.now() - (index + 1) * 2_700_000).toISOString(),
-        body: ["this is so good", "how did you do that 😮", "again!!", "the ending 😂", "obsessed", "need a tutorial"][index % 6],
-        like_count: index === 0 ? 23 : index % 3, liked: index === 1,
-        author: { user_id: `u${index}`, username: ["ava.r", "noahplays", "zoe", "eli.k", "mia_b", "sam"][index % 6], identity_kind: "alt", has_avatar: false },
-        by_post_owner: index === 2, held: false, reply_count: index === 0 ? 2 : 0, reply_to_username: null,
-    }));
-}
-
 const error = (status, detail, message = "Not found") => Object.assign(new Error(message), { status, detail });
 
 export function createDemoBackend({ getUserId }) {
@@ -125,6 +116,7 @@ export function createDemoBackend({ getUserId }) {
     const blocked = new Set();
     const visible = () => posts.filter((post) => !blocked.has(post.owner.user_id));
     const delay = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
+    const commentsDemo = createCommentsDemo({ posts, selection: () => selection, error });
 
     async function request(path, { method = "GET", body, headers = {} } = {}) {
         const url = new URL(path, location.origin);
@@ -168,16 +160,11 @@ export function createDemoBackend({ getUserId }) {
             return null;
         }
         if (/\/posts\/[^/]+\/reports$/.test(p)) return { post_id: p.split("/").at(-2), reported: true };
-        if ((match = p.match(/\/posts\/([^/]+)\/comments$/))) {
-            const post = posts.find((item) => item.id === match[1]);
-            const off = post?.counts.comments === 0 && Number(post.id.slice(-2)) % 2 === 1;
-            return { comments: post ? comments(post) : [], next_cursor: null, can_comment: !off, reason: off ? "comments_off" : null, comments_off: off, viewer_hidden_count: 0 };
-        }
-        if (p.includes("/post-comments/") && p.endsWith("/replies")) {
-            return { replies: [{ id: "r1", body: "same", created_at: new Date(Date.now() - 600_000).toISOString(), like_count: 0, author: { username: "kai" }, reply_to_username: "ava.r" }, { id: "r2", body: "fr", created_at: new Date(Date.now() - 300_000).toISOString(), like_count: 1, author: { username: "ivy" } }], next_cursor: null };
-        }
+        // Comments: comments-demo.js answers them as the server does.
+        const commentAnswer = await commentsDemo.handle(method, p, url, body);
+        if (commentAnswer !== undefined) return commentAnswer;
         if (p.endsWith("/for-you-profile-selection")) return structuredClone(selection);
-        if ((match = p.match(/\/posting-identities\/([^/]+)\/(?:from-post\/[^/]+|public)(\/posts)?$/))) {
+        if ((match = p.match(/\/posting-identities\/([^/]+)\/(?:from-post\/[^/]+|from-comment\/[^/]+|public)(\/posts)?$/))) {
             const creator = CREATORS.find((item) => item.id === match[1]);
             if (!creator || blocked.has(creator.id)) throw error(404, { code: "identity_unavailable", message: "This profile isn't available." });
             const following = posts.find((post) => post.owner.user_id === creator.id)?.owner.follow?.following || false;
@@ -219,6 +206,8 @@ export function createDemoBackend({ getUserId }) {
         throw error(404, "Not found");
     }
 
+    // Specs open a push's comments with the demo's own calls (comments-link.js).
+    commentsDemo.controls.request = request;
     return {
         request,
         sentEvents: () => sent.slice(),

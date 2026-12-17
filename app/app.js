@@ -97,7 +97,7 @@ function syncForYou() {
 function forgetForYouOutboxes() {
     try {
         // Queued events, and an unfinished For You profile create (handle and bio).
-        for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.") || key.startsWith("valid:forYou.pendingProfile:")) localStorage.removeItem(key);
+        for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.") || key.startsWith("valid:forYou.pendingProfile:") || key.startsWith("valid:forYou.postIngestCaps.")) localStorage.removeItem(key);
     } catch (_) { /* storage blocked: nothing was kept */ }
     // Posts to For You still waiting to go (for-you/post-queue.js) are the account's too:
     // stopped first, so none writes itself back, then deleted.
@@ -10577,6 +10577,9 @@ function chatsRouteContext() {
         onUnreadChange: renderChatUnreadBadge,
         notifications: chatNotificationBridge,
         onChatsLoaded: (chats) => mementoDay.setChats(chats),
+        // Chats → Requests: the Friends store's add requests beside the invitations.
+        getFriends: () => (friendsMayShow() ? friends() : null),
+        openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,
         onPlay: async () => {
             if (!state.profile?.school_id) return showToast('Join a school to play the Game of the Week.');
             await openWeeklyGame({ launch: true });

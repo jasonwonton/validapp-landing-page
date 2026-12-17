@@ -55,12 +55,12 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
 
     function players() { return [...listPlayers]; }
 
-    async function openProfile({ owner, sourcePost, dwell }) {
+    async function openProfile({ owner, sourcePost, sourceCommentId = null, dwell }) {
         const identityId = owner.user_id;
         // A push names only the profile: its handle shows once it loads.
         const handle = owner.username ? `@${owner.username}` : "";
         const screen = screenElement("fy-profile-screen", handle);
-        const visit = { screen, identityId, profile: null, posts: [], cursor: null, loadingPosts: false, dwell, sourcePostId: sourcePost?.id || null, isMine: Boolean(owner.is_mine), actingHandle: null };
+        const visit = { screen, identityId, profile: null, posts: [], cursor: null, loadingPosts: false, dwell, sourcePostId: sourcePost?.id || null, sourceCommentId, isMine: Boolean(owner.is_mine), actingHandle: null, fromHeader: Boolean(owner.fromHeader) };
         open.add(visit);
         screen.innerHTML = `<header class="fy-screen-bar">
                 <button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button>
@@ -88,7 +88,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
     async function loadProfile(visit) {
         const { screen, identityId } = visit;
         try {
-            const profile = await api.profile(identityId, { sourcePostId: visit.sourcePostId });
+            const profile = await api.profile(identityId, { sourcePostId: visit.sourcePostId, sourceCommentId: visit.sourceCommentId });
             visit.profile = profile;
             if (profile?.avatar_url) mediaKeys.handHeaders(profile.avatar_url, profile.avatar_request_headers);
             renderHeader(visit);
@@ -142,7 +142,13 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const { profile, screen } = visit;
         const handle = `@${profile.username}`;
         screen.setAttribute("aria-label", handle);
-        screen.querySelector("[data-fy-title]").textContent = handle;
+        const title = screen.querySelector("[data-fy-title]");
+        if (visit.fromHeader) {
+            // ForYouMyProfileScreen: its title switches profiles (ProfileAccountTitle).
+            title.innerHTML = `<button class="fy-title-switch" type="button" data-fy-switcher aria-label="${esc(`For You, ${handle}`)}" aria-description="Switches accounts"><span>${esc(handle)}</span><svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></button>`;
+        } else {
+            title.textContent = handle;
+        }
         screen.querySelector("[data-fy-profile-menu]").hidden = visit.isMine;
         const stats = profileStats(profile);
         const watchOnly = watchOnlyLine(selection());
@@ -219,7 +225,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         visit.loadingPosts = true;
         const host = visit.screen.querySelector("[data-fy-grid-host]");
         try {
-            const page = await api.profilePosts(visit.identityId, { sourcePostId: visit.sourcePostId, cursor: first ? null : visit.cursor });
+            const page = await api.profilePosts(visit.identityId, { sourcePostId: visit.sourcePostId, sourceCommentId: visit.sourceCommentId, cursor: first ? null : visit.cursor });
             const keep = await playable(page);
             const fresh = (page?.posts || []).filter(keep).filter((post) => !visit.posts.some((item) => item.id === post.id));
             visit.posts.push(...fresh);
@@ -279,6 +285,23 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             const list = event.target.closest("[data-fy-follow-list]");
             if (list) return openLists(visit, list.dataset.fyFollowList);
             if (event.target.closest("[data-fy-edit-profile]")) return editProfile(visit);
+            if (event.target.closest("[data-fy-switcher]")) {
+                // A switch shows the new profile here (ForYouMyProfileScreen follows the gate).
+                return import("./profile-switcher.js").then(async ({ openSwitcher, switcherStore }) => {
+                    await openSwitcher();
+                    await switcherStore().load();
+                    const active = switcherStore().active();
+                    if (!active || active.id === visit.identityId || visit.screen.classList.contains("hidden")) return;
+                    // The same page, now the new profile (iOS redraws it in place: .id(active.id)).
+                    visit.identityId = active.id;
+                    visit.profile = null;
+                    visit.actingHandle = null;
+                    for (const key of Object.keys(visit)) if (key === "posts" || key === "cursor") visit[key] = key === "posts" ? [] : null;
+                    visit.tileObserver?.disconnect();
+                    visit.screen.querySelector("[data-fy-grid-host]").innerHTML = `<span class="fy-spinner fy-spinner-dark" role="status" aria-label="${COPY.loadingProfile}"></span>`;
+                    void loadProfile(visit);
+                });
+            }
             const tile = event.target.closest("[data-fy-tile]");
             if (tile) return openList(visit, Number(tile.dataset.fyTile));
         });
@@ -343,7 +366,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         });
         if (!ok) return;
         try {
-            await api.blockProfile(visit.identityId, { sourcePostId: visit.sourcePostId });
+            await api.blockProfile(visit.identityId, { sourcePostId: visit.sourcePostId, sourceCommentId: visit.sourceCommentId });
         } catch (error) {
             if (isOffAnswer(error) && error?.status === 403) return hooks.turnOff();
             return alertSheet({ title: COPY.blockFailed, confirmLabel: COPY.ok });

@@ -597,6 +597,80 @@ test("the microphone refused: the iPhone's sheet, Record without sound, and the 
     await expect(page.locator("[data-fy-rec-mic-badge]")).toBeVisible();
 });
 
+const micHooks = () => {
+    window.__micPerm = "granted";
+    window.__audioAsks = 0;
+    const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+        const stream = await original(constraints);
+        if (constraints?.audio) { window.__audioAsks += 1; window.__micTrack = stream.getAudioTracks()[0]; }
+        return stream;
+    };
+    const query = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = async (descriptor) => (descriptor?.name === "microphone" ? { state: window.__micPerm } : query(descriptor));
+};
+
+async function oneTake(page) {
+    const screen = page.getByRole("dialog", { name: "Post to For You" });
+    await expect.poll(() => page.locator("[data-fy-rec-preview]").evaluate((video) => video.readyState >= 2)).toBe(true);
+    await screen.getByRole("button", { name: "Record" }).click();
+    await expect(screen.getByRole("button", { name: "Stop recording" })).toBeVisible({ timeout: 10_000 });
+    await page.waitForTimeout(1200);
+    return screen;
+}
+
+for (const [label, permissionAfter, title, button] of [
+    ["access still on", "granted", "Your microphone turned off", "Retry microphone"],
+    ["access turned off", "denied", "Your microphone turned off", "Record without sound"],
+]) {
+    test(`the microphone lost mid-take (${label}): the recording stops unsaved, with the camera's sheet`, async ({ page, browserName }) => {
+        test.skip(browserName !== "chromium", "fake camera and microphone are Chromium's");
+        await page.addInitScript(micHooks);
+        await openWithIngest(page);
+        await plus(page).click();
+        const screen = await oneTake(page);
+        await page.evaluate((state) => { window.__micPerm = state; window.__micTrack.dispatchEvent(new Event("ended")); }, permissionAfter);
+        const sheet = page.getByRole("dialog", { name: title });
+        await expect(sheet).toContainText("Recording stopped so the video wouldn't be missing sound. It wasn't saved.");
+        await expect(sheet.getByRole("button", { name: button })).toBeVisible();
+        if (permissionAfter === "denied") await expect(sheet.getByRole("button", { name: "Retry microphone" })).toHaveCount(0);
+        await page.keyboard.press("Escape");
+        // Nothing kept: no Next, Upload is back, nothing recording.
+        await expect(screen.getByRole("button", { name: "Next" })).toBeHidden();
+        await expect(screen.getByRole("button", { name: "Upload photos or videos" })).toBeVisible();
+        await expect(screen.getByRole("button", { name: "Record" })).toBeVisible();
+    });
+}
+
+test("hidden mid-recording: the microphone is let go, and the next take asks for it again without the primer", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "fake camera and microphone are Chromium's");
+    await page.addInitScript(micHooks);
+    await openWithIngest(page);
+    await plus(page).click();
+    const screen = await oneTake(page);
+    await screen.getByRole("button", { name: "Stop recording" }).click();
+    expect(await page.evaluate(() => window.__micTrack.readyState)).toBe("live");
+    await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+        document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(await page.evaluate(() => window.__micTrack.readyState)).toBe("ended");
+    await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+        document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect.poll(() => page.locator("[data-fy-rec-preview]").evaluate((video) => video.readyState >= 2)).toBe(true);
+    await screen.getByRole("button", { name: "Record" }).click();
+    await expect(screen.getByRole("button", { name: "Stop recording" })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("dialog", { name: "Sound for your videos" })).toHaveCount(0);
+    expect(await page.evaluate(() => window.__audioAsks)).toBe(2);
+    await page.waitForTimeout(800);
+    await screen.getByRole("button", { name: "Stop recording" }).click();
+    // Both takes are one recording.
+    await screen.getByRole("button", { name: "Next" }).click();
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+});
+
 test("a WebM from the library goes through the conversion when the server offers it", async ({ page }) => {
     await openWithIngest(page);
     await plus(page).click();
@@ -607,6 +681,9 @@ test("a WebM from the library goes through the conversion when the server offers
     await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 20_000 });
     const state = await demo(page);
     expect(state.uploads).toEqual([expect.objectContaining({ contentType: "video/webm" })]);
+    // The server's caps are kept for this account and the long-video state only.
+    const keys = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("valid:forYou.postIngestCaps.")));
+    expect(keys).toEqual([expect.stringMatching(/^valid:forYou\.postIngestCaps\.[^.]+\.short$/)]);
 });
 
 test("a conversion that fails drops the post with the iPhone's line", async ({ page }) => {

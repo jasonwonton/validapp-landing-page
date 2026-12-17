@@ -1242,6 +1242,30 @@
 .chat-phone-notice { display: flex; align-items: flex-start; gap: 5px; margin-top: 6px; color: var(--muted); font: 600 .66rem/1.3 var(--chat-appearance-font); text-align: left; }
 .chat-phone-notice svg { flex: 0 0 auto; width: 13px; height: 13px; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .chat-send-failure.refused .chat-retry { min-height: 0; padding-block: 0; font-weight: 600; }
+
+/* ChatRequestsInboxRow and the Requests screen (ChatRequestsView). */
+.chat-requests-slot:empty { display: none; }
+.chat-requests-slot { padding: 12px 14px 0; }
+.chat-requests-row { width: 100%; min-height: 72px; display: flex; align-items: center; gap: 12px; padding: 0 14px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.chat-requests-avatar { flex: 0 0 52px; width: 52px; height: 52px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: rgba(0,63,66,.12); color: var(--dark-teal); }
+.chat-requests-avatar img { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; }
+.chat-requests-avatar .ui-icon { width: 24px; height: 24px; }
+.chat-requests-text { flex: 1 1 auto; min-width: 0; display: grid; gap: 3px; }
+.chat-requests-text strong { font-size: 17px; font-weight: 700; }
+.chat-requests-text small { overflow: hidden; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.chat-requests-count { min-width: 24px; height: 24px; display: grid; place-items: center; padding: 0 7px; border-radius: 999px; background: #ff3b30; color: #fff; font: 700 13px/1 system-ui, sans-serif; }
+.chat-requests-chevron { color: var(--muted); }
+.chat-requests-chevron .ui-icon { width: 14px; height: 14px; }
+.chat-requests-screen.hidden { display: none; }
+.chat-requests-body { display: grid; gap: 10px; padding: 12px 16px 24px; }
+.chat-requests-explainer { margin: 0 4px 2px; color: var(--muted); font-size: 14px; }
+.chat-requests-empty { display: grid; justify-items: center; gap: 8px; padding: 24px; text-align: center; }
+.chat-requests-empty strong { font-size: 18px; font-weight: 400; }
+.chat-requests-empty-icon svg { width: 30px; height: 30px; fill: none; stroke: var(--dark-teal); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+:root[data-theme="dark"] .chat-requests-empty-icon svg { stroke: var(--ink); }
+.chat-request-row .friends-more svg { width: 18px; height: 18px; fill: currentColor; }
+/* A row's long press opens its menu (ChatInboxRowMenu), never the browser's. */
+.chat-list .chat-row { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 /* PeopleRequestWarningBox, and a request's first message. */
 .chat-invite-warning { width: 100%; display: grid; gap: 6px; padding: 14px; border: 1px solid rgba(255,149,0,.6); border-radius: 16px; background: #fff4e0; text-align: left; }
 .chat-invite-warning p { margin: 0; color: var(--ink); font-size: 14px; line-height: 1.3; }
@@ -1250,6 +1274,38 @@
 .chat-block-error { margin: 0; color: var(--danger-text); font-size: 15px; }
 .chat-block-error[hidden] { display: none; }
 
+/* Draft chat (ChatDraftView): intro in the middle, the note and composer (or
+   "Send friend request") at the bottom, sized once. */
+.chat-draft-screen.hidden { display: none; }
+.chat-draft-screen { min-height: calc(var(--visual-viewport-height, 100dvh) - 120px); display: flex; flex-direction: column; }
+.chat-draft-body { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; padding: 24px 0 12px; }
+.chat-draft-intro { display: grid; justify-items: center; gap: 10px; padding: 24px 16px 0; text-align: center; }
+.chat-draft-avatar { width: 96px; height: 96px; display: grid; place-items: center; overflow: hidden; padding: 0; border: 2px solid #000; border-radius: 50%; background: var(--peach); color: #000; font: 400 40px/1 var(--app-font); cursor: pointer; }
+.chat-draft-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.chat-draft-intro h2 { margin: 0; font-size: 22px; font-weight: 400; }
+.chat-draft-line { margin: 0; color: var(--muted); font-size: 14px; }
+.chat-draft-headline { margin: 8px 0 0; font-size: 15px; }
+.chat-draft-bottom { display: grid; gap: 8px; padding: 8px 12px calc(10px + var(--safe-bottom)); }
+.chat-draft-note { margin: 0 0 0 6px; color: var(--muted); font-size: 12px; }
+.chat-draft-detail { margin: 0; color: var(--muted); font-size: 13px; text-align: center; }
+.chat-draft-composer { display: flex; align-items: flex-end; gap: 8px; }
+.chat-draft-composer textarea { flex: 1 1 auto; min-height: 44px; max-height: 132px; resize: none; padding: 11px 14px; border: 1px solid rgba(0,0,0,.16); border-radius: 22px; background: var(--white); color: var(--ink); font: 16px/1.3 var(--app-font); }
+.chat-draft-composer textarea:focus { outline: none; border: 2px solid var(--dark-teal); padding: 10px 13px; }
+.chat-draft-send { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; border: 2px solid #000; border-radius: 50%; background: var(--peach); color: #000; }
+.chat-draft-send:disabled { opacity: .45; }
+.chat-draft-send svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.chat-draft-request { width: 100%; height: 52px; margin: 0; border-radius: 16px; }
+.chat-draft-error { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 14px; background: #ffe1e5; color: #8a1c2c; font-size: 14px; }
+.chat-draft-error button { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: inherit; font-size: 20px; }
+:root[data-theme="dark"] .chat-draft-composer textarea { border-color: rgba(255,255,255,.2); }
+:root[data-theme="dark"] .chat-draft-error { background: #4b202b; color: #ffb6c5; }
+.chat-draft-title { min-width: 0; display: grid; justify-items: center; padding: 2px; border: 0; background: transparent; color: inherit; font: inherit; }
+.chat-draft-title strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* "More actions" (ChatInboxListRow's accessibility action): out of sight for
+   touch and mouse, shown only while keyboard-focused, over the row's end. */
+.chat-list .chat-row { position: relative; }
+.chat-row-more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; padding: 0; }
+.chat-row-more:focus-visible { top: 50%; right: 10px; width: auto; height: auto; min-height: 44px; max-width: calc(100% - 20px); clip: auto; clip-path: none; padding: 8px 16px; transform: translateY(-50%); border: 2px solid var(--outline); border-radius: 999px; background: var(--white); color: var(--ink); font: 700 15px/1.2 var(--app-font); white-space: normal; z-index: 2; box-shadow: 0 2px 8px rgba(0,0,0,.18); }
 /* Chat details: history actions, notification choices (ChatSettingsChoice), the group note. */
 .chat-history-action { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 10px 14px; border: 2px solid var(--outline); border-radius: 14px; background: var(--white); color: var(--ink); font: inherit; text-align: left; }
 .chat-history-action .ui-icon { width: 20px; height: 20px; }
@@ -1285,3 +1341,8 @@
 .chat-typing { display: inline-flex; align-items: center; gap: 7px; }
 .chat-typing.hidden { display: none; }
 :root[data-theme="dark"] .chat-typing-capsule { border-color: rgba(204,247,244,.25); background: rgba(204,247,244,.1); color: var(--ink); }
+/* "More actions" (ChatInboxListRow's accessibility action): out of sight for
+   touch and mouse, shown only while keyboard-focused, over the row's end. */
+.chat-list .chat-row { position: relative; }
+.chat-row-more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; padding: 0; }
+.chat-row-more:focus-visible { top: 50%; right: 10px; width: auto; height: auto; min-height: 44px; max-width: calc(100% - 20px); clip: auto; clip-path: none; padding: 8px 16px; transform: translateY(-50%); border: 2px solid var(--outline); border-radius: 999px; background: var(--white); color: var(--ink); font: 700 15px/1.2 var(--app-font); white-space: normal; z-index: 2; box-shadow: 0 2px 8px rgba(0,0,0,.18); }
