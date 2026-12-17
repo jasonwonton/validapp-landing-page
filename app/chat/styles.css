@@ -635,6 +635,7 @@
 .chat-needs-memento { margin: auto 0; color: var(--ink); }
 .chat-needs-memento .ui-icon { width: 24px; height: 24px; }
 .chat-row.has-inbox-action .chat-row-trailing { min-width: 76px; }
+.chat-row:not(.has-inbox-action) .chat-row-trailing:empty { min-width: 0; }
 .chat-inbox-action { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 11px; border: 2px solid var(--outline); border-radius: 99px; background: var(--white); color: var(--ink); font-size: 14px; cursor: pointer; }
 .chat-inbox-action i { width: 13px; height: 13px; border-radius: 3px; background: var(--heart-pink); }
 .chat-inbox-action i.video { background: #7a3db8; }

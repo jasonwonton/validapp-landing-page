@@ -283,7 +283,7 @@ h3 { font-size: 1.45rem; }
 .round-button { width: 48px; height: 48px; padding: 0; border: 3px solid var(--outline); border-radius: 50%; background: var(--peach); color: var(--on-peach); box-shadow: none; font-size: 1.8rem; }
 .round-button:active { transform: none; background: var(--peach-pressed); opacity: var(--button-pressed-opacity); }
 .segmented-control { display: grid; grid-template-columns: 1fr 1fr; gap: 0; padding: 8px; margin-bottom: 18px; border: 3px solid var(--outline); border-radius: 16px; background: rgba(var(--surface-rgb),.9); box-shadow: 0 2px 3px rgba(0,0,0,.08); }
-.segment { min-height: 42px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; font-size: 1.125rem; transition: background-color .12s ease, color .12s ease, opacity .12s ease; }
+.segment { min-height: 44px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; font-size: 1.125rem; transition: background-color .12s ease, color .12s ease, opacity .12s ease; }
 .segment.active { background: var(--peach); color: var(--on-peach); }
 .segment:active { opacity: var(--button-pressed-opacity); }
 .inline-status { min-height: 22px; margin: 12px 0; color: var(--muted); }
@@ -298,6 +298,7 @@ h3 { font-size: 1.45rem; }
 .feed-classmate-list { display: grid; overflow: hidden; border: 2px solid var(--outline); border-radius: 15px; background: var(--white); }
 .feed-classmate-list button { display: grid; grid-template-columns: 46px 1fr auto; align-items: center; gap: 10px; padding: 9px 11px; border: 0; border-bottom: 1px solid rgba(5,9,20,.16); background: transparent; color: inherit; cursor: pointer; font: inherit; text-align: left; }
 .feed-classmate-list button:last-child { border-bottom: 0; }
+.feed-classmate-list .row-avatar { width: 46px; height: 46px; }
 .feed-classmate-list button > span:nth-child(2) { display: grid; gap: 2px; }
 .feed-classmate-list button small { color: var(--muted); }
 
@@ -379,7 +380,7 @@ h3 { font-size: 1.45rem; }
 .feed-notification-prompt small { color: var(--muted); line-height: 1.25; }
 .feed-notification-prompt .secondary-button { width: auto; min-height: 44px; padding: 0 14px; white-space: nowrap; }
 
-.feed-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 9px; margin-bottom: 15px; }
+.feed-tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; margin-bottom: 15px; }
 .feed-search { min-height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: var(--line); border-radius: 12px; background: rgba(var(--surface-rgb),.82); }
 .personal-inbox-controls { display: grid; gap: 7px; margin: -2px 0 14px; }
 .personal-inbox-filter-rail { display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; padding: 1px 14px 2px 1px; scroll-padding-inline: 14px; scrollbar-width: none; touch-action: pan-x; -webkit-overflow-scrolling: touch; }
@@ -543,6 +544,7 @@ h3 { font-size: 1.45rem; }
 .play-congrats-two-x { position: absolute; left: 85px; top: -15px; width: 80px; height: 80px; object-fit: contain; }
 .play-congrats > p { margin: 0; padding: 0 16px; font-size: 32px; line-height: 1.1; }
 .play-congrats-actions { width: 100%; display: grid; justify-items: center; gap: 12px; }
+@media (max-height: 640px) { .play-congrats { gap: 20px; padding-block: 12px; } }
 .play-congrats-actions .primary-button { width: calc(100% - 80px); max-width: 420px; font-size: 24px; }
 .play-congrats-game { min-height: 48px; display: inline-flex; align-items: center; gap: 10px; padding: 8px 16px; border: 0; background: none; color: var(--ink); font-size: 17px; text-align: left; cursor: pointer; }
 .play-congrats-game > :first-child { flex: 0 0 32px; width: 32px; height: 32px; display: grid; place-items: center; overflow: hidden; border-radius: 6px; }
@@ -573,6 +575,7 @@ h3 { font-size: 1.45rem; }
 /* InviteFriendsView: "Unlock More Polls" / "Invite Friends" with Snapchat and contacts. */
 .play-invite-dialog { height: min(92dvh, 820px); display: none; }
 .play-invite-dialog[open] { display: block; }
+.ui-sheet.play-invite-dialog { width: min(440px, calc(100% - 24px)); }
 .play-invite-sheet { height: 100%; display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
 .play-invite-toolbar { position: relative; display: flex; justify-content: flex-end; padding: 8px 12px 0; }
 .play-invite-toolbar .ui-sheet-grabber { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); }
@@ -582,7 +585,7 @@ h3 { font-size: 1.45rem; }
 .play-invite-header img { width: 96px; height: 96px; object-fit: cover; }
 .play-invite-header h2 { margin: 0; font-size: 32px; font-weight: 400; line-height: 1.05; }
 .play-invite-header p { max-width: 340px; margin: 0; color: var(--muted); font-size: 18px; line-height: 1.3; }
-.play-invite-scroll { display: grid; align-content: start; gap: 12px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 20px 40px; }
+.play-invite-scroll { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 16px 40px; }
 .play-invite-snapchat { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 3px solid #e6c900; border-radius: 16px; background: linear-gradient(90deg, #fffc00, #ffe600); color: #000; box-shadow: 0 4px 10px rgba(0,0,0,.12); }
 .play-invite-snapchat img { width: 40px; height: 40px; object-fit: contain; }
 .play-invite-snapchat > span { flex: 1; display: grid; gap: 2px; text-align: left; }
@@ -663,6 +666,11 @@ h3 { font-size: 1.45rem; }
 .feed-empty-state p { max-width: 330px; margin: 0; color: var(--muted); font-size: 16px; line-height: 1.35; }
 /* UnifiedSearchResultsView: a grey magnifier, "No results found". */
 .feed-empty-state.search-empty { min-height: 0; align-content: start; gap: 12px; padding-top: 60px; }
+/* Short screens (320x568): the title and message clear the tab bar. */
+@media (max-height: 640px) {
+    .feed-empty-state { min-height: 0; padding-top: 16px; }
+    .feed-empty-artwork { width: min(220px, 70vw); margin: 12px 0 20px; }
+}
 .feed-search-empty-art { color: var(--muted); opacity: .55; }
 .feed-search-empty-art svg { width: 48px; height: 48px; }
 .feed-empty-state.search-empty > strong { color: var(--muted); font-size: 18px; }
@@ -950,10 +958,10 @@ h3 { font-size: 1.45rem; }
     .god-mode-pitch-hero h2 { font-size: 1.15rem; }
     .god-mode-pitch-brand { font-size: 2.1rem; }
     .god-mode-pitch-brand img { width: 40px; height: 40px; }
-    .god-mode-benefit-card { gap: 6px; padding: 14px 16px; border-radius: 26px; }
+    .god-mode-benefit-card { gap: 6px; padding: 10px 16px; border-radius: 26px; }
     .god-mode-benefit-card h3 { font-size: 1.4rem; }
     .god-mode-benefit-card p { font-size: .95rem; }
-    .god-mode-benefit-image { height: 80px; }
+    .god-mode-benefit-image { height: 56px; }
     .god-mode-reveal-preview { zoom: .45; }
     .god-mode-pitch-actions { gap: 8px; }
 }
@@ -1473,7 +1481,7 @@ body.play-active .play-actions { margin: 0; }
 .signup-grade-step > .primary-button { width: min(100%, 460px); }
 .signup-terms { max-width: 420px; font-size: .9rem; text-align: center; }
 .signup-terms a { color: var(--dark-teal); text-underline-offset: 2px; }
-.signup-phone-hint { max-width: 430px; font-size: 1rem; text-align: center; }
+.signup-phone-hint { max-width: 430px; font-size: 1rem; text-align: center; text-wrap: balance; }
 .signup-phone-step h2 { font-size: clamp(1.05rem, 4.65vw, 1.65rem); letter-spacing: -.01em; white-space: nowrap; }
 .signup-turnstile { width: 100%; min-height: 1px; display: flex; justify-content: center; }
 .signup-turnstile:empty { display: none; }
@@ -1616,7 +1624,7 @@ body.play-active .play-actions { margin: 0; }
 .detail-screen { position: fixed; z-index: 60; inset: 0; overflow: auto; overscroll-behavior: contain; background: var(--aqua); }
 .detail-screen:not(.hidden) { animation: detail-push-in .2s cubic-bezier(.2,.8,.2,1); }
 @keyframes detail-push-in { from { opacity: .8; transform: translateX(28px); } to { opacity: 1; transform: translateX(0); } }
-.detail-screen-header { position: sticky; z-index: 3; top: 0; min-height: calc(56px + env(safe-area-inset-top)); display: grid; grid-template-columns: minmax(90px, 1fr) auto minmax(90px, 1fr); align-items: center; padding: env(safe-area-inset-top) 14px 6px; border-bottom: 1px solid rgba(var(--surface-rgb),.16); background: var(--aqua); color: var(--ink); }
+.detail-screen-header { position: sticky; z-index: 3; top: 0; min-height: calc(56px + env(safe-area-inset-top)); display: grid; grid-template-columns: minmax(90px, 1fr) auto minmax(90px, 1fr); align-items: center; padding: env(safe-area-inset-top) 16px 6px; border-bottom: 1px solid rgba(var(--surface-rgb),.16); background: var(--aqua); color: var(--ink); }
 .detail-screen-header > strong { align-self: end; padding-bottom: 4px; font-size: 1.15rem; text-align: center; }
 #feedDetailDialog .detail-screen-header { grid-template-columns: 64px minmax(0, 1fr) 64px; }
 #feedDetailDialog .detail-screen-header > strong { min-width: 0; font-size: clamp(15px, 4.8vw, 18px); line-height: 1.2; white-space: normal; overflow-wrap: anywhere; text-wrap: balance; }
@@ -1707,6 +1715,8 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
     dialog.modal:not(.reaction-picker-dialog) { inset: auto 0 0; width: 100%; max-width: none; max-height: min(90dvh, var(--visual-viewport-height, 90dvh)); margin: 0; border-radius: 28px 28px 0 0; transform: translateY(var(--sheet-drag, 0px)); transition: transform .16s ease; }
     dialog.modal:not(.reaction-picker-dialog)::before { content: ""; position: sticky; z-index: 5; top: 8px; width: 42px; height: 5px; display: block; margin: 8px auto 2px; border-radius: 999px; background: rgba(0,63,66,.28); }
     dialog.modal:not(.reaction-picker-dialog)::backdrop { background: rgba(5,9,20,.56); backdrop-filter: none; }
+    /* The sheet is at most 90dvh plus its 15px grabber; the editor form fills what is left, so Delete account stays reachable. */
+    .profile-information-flow #profileForm { height: min(740px, calc(min(90dvh, var(--visual-viewport-height, 90dvh)) - 15px)); min-height: 0; }
     .classmate-picker-dialog { inset: auto 0 0; width: 100%; max-width: none; max-height: calc(100dvh - env(safe-area-inset-top)); margin: 0; border-radius: 28px 28px 0 0; transform: none; }
     dialog.classmate-picker-dialog { transform: translateY(var(--sheet-drag, 0px)); }
     .classmate-picker-shell { height: min(86dvh, 760px); min-height: 0; padding: 0 14px calc(14px + env(safe-area-inset-bottom)); }
@@ -1714,7 +1724,7 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
     .feed-notification-prompt { grid-template-columns: 40px minmax(0, 1fr); }
     .feed-notification-icon { width: 40px; height: 40px; }
     .feed-notification-prompt .secondary-button { grid-column: 1 / -1; width: 100%; }
-    .signup-flow form { width: calc(100% - 22px); gap: 11px; padding-top: max(6px, env(safe-area-inset-top)); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+    .signup-flow form { width: calc(100% - 26px); gap: 11px; padding-top: max(6px, env(safe-area-inset-top)); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
     .signup-flow-controls .icon-button, .signup-back-button { width: 44px; height: 44px; }
     .signup-step { gap: 12px; padding: 58px 1px 12px; }
     .signup-step h2 { font-size: clamp(1.85rem, 9vw, 2.45rem); }
@@ -1745,7 +1755,6 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
     .signup-photo-benefit { font-size: 1rem; }
     .signup-photo-preview { width: 140px; height: 140px; }
     .signup-library-button { min-height: var(--button-height-small); padding: 8px 20px; }
-    .feed-tools { grid-template-columns: minmax(0, 1fr) auto; }
     .feed-search { padding-inline: 10px; }
     .filter-button { padding-inline: 10px; }
     .play-card { padding: 13px; }
@@ -2021,6 +2030,7 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 /* Beats the dark translucent-surface rule for .school-feed-controls button above. */
 :root[data-theme="dark"] .school-feed-controls button.active { background: var(--peach); color: var(--on-peach); }
 :root[data-theme="dark"] .profile-school-meta-item img { filter: brightness(0) invert(1); }
+:root[data-theme="dark"] .profile-editor-row-icon img { filter: brightness(0) invert(1); }
 :root[data-theme="dark"] :focus-visible { outline-color: #ffc58f; }
 :root[data-theme="dark"] input::placeholder,
 :root[data-theme="dark"] textarea::placeholder { color: var(--muted); opacity: 1; }
@@ -2333,7 +2343,7 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .blocked-user-row { display: flex; align-items: center; gap: 12px; padding: 14px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); }
 .blocked-user-text { display: grid; gap: 3px; min-width: 0; flex: 1; }
 .blocked-user-text strong { overflow-wrap: anywhere; }
-.blocked-user-text small { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.blocked-user-text small { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .blocked-users-empty { display: grid; gap: 6px; padding: 32px; text-align: center; }
 .blocked-users-empty[hidden] { display: none; }
 .blocked-users-empty strong { font-size: 20px; font-weight: 400; }
