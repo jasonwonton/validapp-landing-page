@@ -129,3 +129,37 @@ test("an older server without the follows lists: friends and requests still show
     await expect(tabs(list)).toHaveText(["4 Followers", "6 Following", "4 Friends"]);
     await expect(rows(list)).toHaveCount(4);
 });
+
+test("a failing fans page is asked once, says so, and Try again reads it", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&recap=off&follows=public");
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await page.getByRole("button", { name: "Chats", exact: true }).click();
+    await page.locator("[data-open-friends]").click();
+    await page.evaluate(() => { window.__validFriendsDemo.fansPageFailures = 1; });
+    await page.locator("#friendsScreen [data-friends-action=open-list]").click();
+    const list = page.locator("#friendsListScreen");
+    await list.locator("[data-friends-list-tab=followers]").click();
+    const laterPages = () => page.evaluate(() => window.__validFriendsDemo.requests.filter((item) => item.path.includes("/people/fans?before=")).length);
+    await list.locator("[data-friends-list-sentinel]").scrollIntoViewIfNeeded({ timeout: 2_000 }).catch(() => null);
+    await expect(list.locator(".friends-more-failed")).toBeVisible();
+    await page.waitForTimeout(1_500);
+    expect(await laterPages()).toBe(1);
+    await expect(list.locator("[data-friends-list-sentinel]")).toHaveCount(0);
+    await list.locator(".friends-more-failed [data-friends-list-action=more]").click();
+    await expect.poll(() => rows(list).count()).toBe(9);
+    expect(await laterPages()).toBe(2);
+});
+
+test("a public account blocked elsewhere leaves Following at once", async ({ page }) => {
+    const list = await openList(page, "&follows=public");
+    await list.locator("[data-friends-list-tab=following]").click();
+    await expect(list.locator("[data-friends-row='person-zoe']")).toBeVisible();
+    // Blocked from their profile (app.js tells the friends module to forget them).
+    await list.locator("[data-friends-row='person-zoe'] [data-friends-person]").click();
+    await page.locator("#classmateProfileDialog [data-toggle-classmate-menu]").click();
+    await page.locator("#classmateProfileDialog [data-block-classmate]").click();
+    const confirm = page.locator("dialog.ui-sheet[open]");
+    await confirm.getByRole("button", { name: /^Block/ }).click();
+    await expect(page.locator("#classmateProfileDialog")).toBeHidden();
+    await expect(list.locator("[data-friends-row='person-zoe']")).toHaveCount(0);
+});

@@ -353,9 +353,15 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
             const fans = replacing ? page?.fans || [] : [...follows.fans, ...(page?.fans || []).filter((card) => !seen.has(String(card.user_id).toLowerCase()))];
             const next = page?.next_before && page.next_before !== follows.fansNext ? page.next_before : null;
             state.follows = { ...follows, fans, fansNext: next, fansComplete: !next };
-        } catch (_) {
-            // Without them the friends still show; the next open reads them again.
-            if (replacing && state.follows === follows) state.follows = { ...follows, fans: [], fansNext: null, fansComplete: true };
+        } catch (error) {
+            // The first page: without fans the friends still show; the next open reads them again.
+            if (replacing) {
+                if (state.follows === follows) state.follows = { ...follows, fans: [], fansNext: null, fansComplete: true };
+                emit({ kind: "follows" });
+                return;
+            }
+            // A later page: the list says so and waits for Try again (never asked again on its own).
+            throw error;
         }
         emit({ kind: "follows" });
     }
@@ -696,6 +702,13 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         }
         if (state.suggestions) state.suggestions = { ...state.suggestions, items: without(state.suggestions.items) };
         if (state.quickAddPool) state.quickAddPool = without(state.quickAddPool);
+        if (state.follows) {
+            state.follows = {
+                ...state.follows,
+                fans: without(state.follows.fans),
+                publicFollowing: without(state.follows.publicFollowing),
+            };
+        }
         state.cards.delete(String(personId).toLowerCase());
         state.relations.delete(String(personId).toLowerCase());
         state.forgotten.add(String(personId).toLowerCase());

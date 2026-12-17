@@ -125,6 +125,8 @@ export function createDemo(api) {
             ["person-leo", { requested_at: minutesAgo(30), source: null, connection: connection({ known: false, same_school: false, mutual_count: 0 }) }],
         ] : []),
         publicFollowing: new Set(followsMode === "public" ? ["person-zoe"] : []),
+        // Tests set this: the next N later fan pages fail (503).
+        fansPageFailures: 0,
         // Add me links: the viewer's own link (on unless addlink=off).
         linkEnabled: linkMode !== "off",
         linkReads: 0,
@@ -387,6 +389,10 @@ export function createDemo(api) {
             }
             const all = [...state.fans.entries()].map(([id, extra]) => requestCard(id, extra));
             const start = url.searchParams.get("before") ? Number(url.searchParams.get("before")) : 0;
+            if (start > 0 && state.fansPageFailures > 0) {
+                state.fansPageFailures--;
+                throw demoError(503, "Valid is having trouble right now. Please try again in a moment.");
+            }
             const slice = all.slice(start, start + 2);
             return { fans: slice, total: all.length, while_public: false, next_before: start + 2 < all.length ? String(start + 2) : null };
         }

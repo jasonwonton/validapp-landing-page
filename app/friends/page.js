@@ -306,8 +306,13 @@ export function createFriendsPages({
 
     /** A search reads every friend (and fan) first: the server has no search. */
     async function loadAllForSearch() {
-        for (let pages = 0; pages < 20 && store.state.follows?.fansNext; pages++) await store.loadFans();
-        await store.loadAllFriends();
+        try {
+            for (let pages = 0; pages < 20 && store.state.follows?.fansNext; pages++) await store.loadFans();
+            await store.loadAllFriends();
+        } catch (_) {
+            // A failed page stops here; "Try again" (or the next search) asks again.
+            listView.moreFailed = true;
+        }
         renderList();
     }
 
