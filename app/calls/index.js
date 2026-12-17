@@ -105,6 +105,11 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     // In-call audio checks (audio-health.js): sampled while connected.
     let audioHealth = null, audioTimer = null, audioSampling = false, audioCall = null;
     let soundBlocked = false, micSilent = false, audioWarning = null, autoMicRestarts = { ended: 0, silent: 0 };
+    let micRestarting = false, pendingMuteToggle = false;
+    // A capture seen ended at the last sample: LiveKit restarts an ended mic
+    // itself (LocalParticipant handleTrackEnded), so the page restarts it only
+    // if it is still the same ended capture one sample later.
+    let endedCapture = null;
     const isCurrent = token => token === generation && !ending;
     const startRequestIds = new Map();
     const attachedMedia = new Map();
@@ -182,7 +187,12 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     function playRemoteAudio(element) {
         const playing = element.play?.();
         if (!playing?.then) return;
-        playing.then(() => { if (refusedAudio.delete(element)) refreshSoundBlocked(); }, (error) => {
+        playing.then(() => {
+            // A voice is playing: a waiting tone refused earlier no longer matters.
+            const changed = refusedAudio.delete(element) || toneBlocked;
+            toneBlocked = false;
+            if (changed) refreshSoundBlocked();
+        }, (error) => {
             if (error?.name !== 'NotAllowedError' || !attachedMedia.has(element)) return;
             refusedAudio.add(element);
             refreshSoundBlocked();
@@ -190,6 +200,10 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     }
     // While sound is blocked, the person's next tap anywhere in the page
     // (a call answered from a notification has had none) starts it.
+    // Asks the worker to close this call's system notification.
+    function closeSystemRinger(callId) {
+        if (callId) try { navigator.serviceWorker?.controller?.postMessage({ type: 'VALID_CLOSE_CALL_NOTIFICATION', callId: String(callId) }); } catch (_) { /* No worker. */ }
+    }
     function soundTap() { if (soundBlocked && room) void enableAudioPlayback(); }
     for (const type of ['click', 'keydown', 'touchend']) document.addEventListener(type, soundTap, true);
 
@@ -353,7 +367,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         cameraButton.setAttribute('aria-label', cameraEnabled ? 'Turn camera off' : 'Turn camera on');
         cameraButton.setAttribute("aria-pressed", String(cameraEnabled));
         cameraButton.disabled = operationInFlight || !room;
-        microphoneButton.disabled = operationInFlight || !room;
+        microphoneButton.disabled = (operationInFlight && !micRestarting) || !room;
         incomingActions.querySelectorAll('button').forEach(button => { button.disabled = operationInFlight; });
         const output = dialog.querySelector('[data-call-output]');
         output.hidden = !(navigator.mediaDevices?.selectAudioOutput && HTMLMediaElement.prototype.setSinkId);
@@ -365,7 +379,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         const compactMute = compactBar.querySelector('[data-call-compact-mute]');
         compactMute.innerHTML = uiIcon(muted ? 'mic-off' : 'mic');
         compactMute.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
-        compactMute.disabled = operationInFlight || !room;
+        compactMute.disabled = (operationInFlight && !micRestarting) || !room;
     }
 
     // Every way this fails is before the server hears of the call, so each one
@@ -412,6 +426,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         try { track?.detach?.(element); } catch (_) { /* The room is already closing. */ }
         element.remove();
         attachedMedia.delete(element);
+        audioUnlock.release(element);
     }
 
     function removeTile(key) {
@@ -572,6 +587,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
 
     function startAudioChecks(token) {
         autoMicRestarts = { ended: 0, silent: 0 };
+        endedCapture = null;
         audioHealth = new CallAudioHealth(Date.now());
         audioCall = { id: currentCall?.id, direction: outgoing ? 'outgoing' : 'incoming', mediaType: currentCall?.media_type };
         audioTimer = setInterval(() => { void sampleAudio(token); }, AUDIO_SAMPLE_INTERVAL_MS);
@@ -634,8 +650,11 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             // Only on screen (LiveKit already re-acquires an ended mic when a
             // phone brings the page back); an ended mic twice a call at most,
             // a silent one once.
-            const ended = micOn && capture?.readyState === 'ended';
-            const retry = ended ? autoMicRestarts.ended < 2 : result.micSilent && autoMicRestarts.silent < 1;
+            const endedNow = micOn && capture?.readyState === 'ended';
+            // Ended at two samples in a row: LiveKit did not bring it back.
+            const ended = endedNow && endedCapture === capture;
+            endedCapture = endedNow ? capture : null;
+            const retry = ended ? autoMicRestarts.ended < 2 : !endedNow && result.micSilent && autoMicRestarts.silent < 1;
             if (retry && !document.hidden && !operationInFlight) {
                 autoMicRestarts[ended ? 'ended' : 'silent'] += 1;
                 void restartMicrophone({ quiet: true });
@@ -652,6 +671,8 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         if (!room || operationInFlight) return;
         const token = generation;
         operationInFlight = true;
+        // Mute stays available: a tap meanwhile is applied when this finishes.
+        micRestarting = true;
         updateControls();
         try {
             const track = microphonePublication()?.track;
@@ -666,7 +687,12 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         } catch (error) {
             if (isCurrent(token) && !quiet) showToast?.(permissionMessage(error, 'audio'));
         } finally {
-            if (isCurrent(token)) { operationInFlight = false; updateControls(); }
+            micRestarting = false;
+            if (isCurrent(token)) {
+                operationInFlight = false;
+                updateControls();
+                if (pendingMuteToggle) { pendingMuteToggle = false; void toggleMute(); }
+            } else pendingMuteToggle = false;
         }
     }
 
@@ -926,6 +952,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             if (TERMINAL_STATES.has(latest.state)) return void await finish({ notifyBackend: false, outcome: callOutcome(latest.state) });
             // Recorded before the request, so a lost response still counts as here.
             markJoinedHere(call.id);
+            closeSystemRinger(call.id);
             const accepted = await api.acceptCall(userId(), call.id);
             if (!isCurrent(token)) return;
             currentCall = accepted;
@@ -948,6 +975,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     async function decline() {
         if (!currentCall || operationInFlight) return;
         stopIncomingAlert();
+        closeSystemRinger(currentCall.id);
         const token = generation;
         operationInFlight = true;
         let declined = false;
@@ -1075,6 +1103,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     }
 
     async function toggleMute() {
+        if (room && micRestarting) { pendingMuteToggle = !pendingMuteToggle; return; }
         if (!room || operationInFlight) return;
         const token = generation;
         operationInFlight = true;
@@ -1107,6 +1136,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         clearAttachedMedia();
         try { await room?.disconnect(); } catch (_) { /* Provider cleanup is best effort. */ }
         room = null;
+        if (call && notifyBackend) closeSystemRinger(call.id);
         if (call && notifyBackend && userId()) {
             // A ring this tab never answered is declined, not ended: if the
             // person answered on another device meanwhile, the server ignores

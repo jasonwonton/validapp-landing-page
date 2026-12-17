@@ -252,6 +252,12 @@ self.addEventListener("message", (event) => {
     const clientId = event.source?.id;
     if (event.data?.type === "VALID_ACTIVE_CHAT" && clientId) {
         activeChats.set(clientId, event.data.visible && event.data.chatId ? String(event.data.chatId) : null);
+    } else if (event.data?.type === "VALID_CLOSE_CALL_NOTIFICATION" && event.data.callId) {
+        // The page answered, declined or ended this call: its system ringer
+        // (shown beside an unfocused window) has nothing left to do.
+        const callId = String(event.data.callId);
+        stoppedRings.add(callId);
+        event.waitUntil(closeCallNotifications(callId).catch(() => null));
     } else if (event.data?.type === "VALID_BADGE_SYNC") {
         event.waitUntil(writeBadgeCount(Math.max(0, Number(event.data.count) || 0)));
     } else if (event.data?.type === "VALID_SIGNED_OUT" || event.data?.type === "VALID_SIGNED_IN") {
