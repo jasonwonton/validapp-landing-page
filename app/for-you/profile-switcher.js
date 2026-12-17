@@ -174,7 +174,8 @@ export function openMyProfile(identity) {
 
 /** The switcher sheet (ForYouProfileSwitcherSheet). */
 export async function openSwitcher() {
-    await ensureStyles();
+    // The rows use setup.css's avatar and text button.
+    await Promise.all([ensureStyles(), import("./setup.js").then(({ ensureSetupStyles }) => ensureSetupStyles())]);
     await store.load();
     const state = { activating: null, error: null };
     const dialog = document.createElement("dialog");
