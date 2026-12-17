@@ -118,3 +118,11 @@ test("Discover's reads stop For You when the switch goes off", async ({ page }) 
     await page.evaluate(() => void window.__validForYou.openTag("skate"));
     await expect(page.locator(".fy-layer")).toBeHidden();
 });
+
+test("the rail's sound disc names its sound and opens the sound's page", async ({ page }) => {
+    await openForYou(page);
+    const disc = page.locator(".fy-page [data-fy-action=sound]").first();
+    await expect(disc).toHaveAttribute("aria-label", "Sound: late night keys · @leo_on_keys");
+    await disc.click();
+    await expect(page.locator(".fy-sound-screen:not(.hidden)").getByRole("heading", { name: "late night keys" })).toBeVisible();
+});

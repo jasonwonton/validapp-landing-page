@@ -126,6 +126,7 @@ export async function createForYou(context) {
         openProfile: (post) => openProfile(post, feed),
         openProfileById: (options) => openProfileById(options),
         openTag: (tag) => openTag(tag),
+        openSound: (soundId) => openSound(soundId),
         nearEnd: (index, total) => { if (index >= total - NEAR_END) void loadMore(); },
         retryEnd: (action) => {
             if (action === "reload") return void loadFirst("feed");

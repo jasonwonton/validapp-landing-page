@@ -75,6 +75,12 @@ function captionMarkup(post) {
     </div>`;
 }
 
+/** SoundText.line: "title · @owner" ("original sound" when unnamed). */
+export function soundRowText(sound) {
+    const title = String(sound?.title || "").trim() || "original sound";
+    return sound?.owner_username ? `${title} · @${sound.owner_username}` : title;
+}
+
 export function railLikeMarkup(post, { watchOnly = false } = {}) {
     const liked = Boolean(post.liked_by_me);
     const count = likeCount(post);
@@ -139,6 +145,7 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true } 
             ${railLikeMarkup(post, { watchOnly: Boolean(watchOnlyLine) })}
             <button class="fy-rail-button" type="button" data-fy-action="comments" aria-label="${COPY.comments}" aria-description="${esc(spokenCount(post.counts?.comments, "comment"))}">${ICONS.comment}<span class="fy-rail-count">${formatShort(post.counts?.comments)}</span></button>
             ${owner.is_mine ? "" : `<button class="fy-rail-button fy-share" type="button" data-fy-action="share" aria-label="${COPY.share}">${ICONS.share}<span class="fy-rail-count">${Number(post.counts?.shares) > 0 ? formatShort(post.counts.shares) : COPY.share}</span></button>`}
+            ${post.sound?.id ? `<button class="fy-sound-disc" type="button" data-fy-action="sound" aria-label="${esc(`Sound: ${soundRowText(post.sound)}`)}"><span class="fy-sound-disc-art">${post.sound.artwork_url ? `<img src="${esc(post.sound.artwork_url)}" alt="" decoding="async" loading="lazy">` : ICONS.music}</span></button>` : ""}
         </div>
         ${isVideoPost(post) ? '<div class="fy-progress" aria-hidden="true"><span data-fy-progress></span></div>' : ""}
         <span class="fy-burst" data-fy-burst aria-hidden="true">${ICONS.heart}</span>

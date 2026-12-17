@@ -430,6 +430,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (action === "follow") return void followFromPost(post);
         if (action === "comments") return void openComments(post);
         if (action === "share") return void openShare(post);
+        if (action === "sound" && post.sound?.id) return void hooks.openSound?.(post.sound.id);
         if (action === "profile") return void hooks.openProfile(post);
         const tag = event.target.closest("[data-fy-tag]");
         if (tag) {
