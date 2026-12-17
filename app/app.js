@@ -1594,8 +1594,8 @@ async function handleNotificationRoute() {
             : state.tbhSentItems.some((item) => String(item.id) === String(responseId))
             ? "sent"
             : state.schoolTbhItems.some((item) => String(item.id) === String(responseId)) ? "school" : null;
-        // FeedCoordinator.navigateToTbhResponse: the TBH as this viewer sees it.
-        if (!kind && responseId) {
+        // FeedCoordinator.navigateToTbhResponse: the TBH as this viewer sees it (ids are UUIDs).
+        if (!kind && responseId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(responseId)) {
             const detail = await api.getSharedTbhDetail(api.user.id, responseId).catch((error) => ({ error }));
             const list = { received: "tbhInboxItems", sent: "tbhSentItems", school: "schoolTbhItems" }[detail?.viewer_context];
             const item = list && detail[detail.viewer_context];
@@ -3517,10 +3517,11 @@ async function openPendingSharedLink() {
     if (!sharedLinkWaiting() || !api?.user?.id) return;
     const links = await sharedLinks().catch(() => null);
     const link = links?.readPending(localStorage);
-    forgetSharedLink();
     if (!link || !api?.user?.id) return;
     const userId = api.user.id;
-    await links.openLink(link, {
+    // RootModel keeps a shared link until it resolves: one try per sign-in (or start), kept
+    // through a failed read (no connection, the server busy), dropped once it opened or is gone.
+    const outcome = await links.openLink(link, {
         api,
         userId: () => api?.user?.id || null,
         storage: localStorage,
@@ -3528,6 +3529,7 @@ async function openPendingSharedLink() {
         openForYouPost: (postId) => openForYouFromLink("for_you_post", { post_id: postId }, userId),
         openForYouProfile: (identityId) => openForYouFromLink("for_you_profile", { identity_id: identityId }, userId),
     });
+    if (outcome !== "retry" && api?.user?.id === userId) forgetSharedLink();
 }
 // For You's own opener (for-you/index.js openFromLink); nothing when For You is off for this account.
 async function openForYouFromLink(open, values, userId) {
