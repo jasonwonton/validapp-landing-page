@@ -572,7 +572,7 @@ const PHOTO = new URL("./fixtures/for-you/photo1.jpg", import.meta.url).pathname
 test("comments draw their photo, GIF, and the iPhone's lines for ones not shown; a photo opens full screen", async ({ page }) => {
     await openWithMedia(page, { count: 5, media: true });
     const sheet = sheetOf(page);
-    await expect(sheet.getByRole("button", { name: "Photo" })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Photo", exact: true })).toBeVisible();
     await expect(sheet.locator("video[data-c-gif]")).toHaveCount(1);
     await expect(sheet.getByText("Image unavailable")).toBeVisible();
     await expect(sheet.getByText("GIF unavailable")).toBeVisible();
@@ -580,7 +580,7 @@ test("comments draw their photo, GIF, and the iPhone's lines for ones not shown;
     const read = (await commentRequests(page)).find((request) => /\/posts\/[^/]+\/comments\?/.test(request.path));
     expect(read.path).toContain("images=true");
     expect(read.path).toContain("gifs=true");
-    await sheet.getByRole("button", { name: "Photo" }).click();
+    await sheet.getByRole("button", { name: "Photo", exact: true }).click();
     const viewer = page.locator("dialog.fy-c-viewer[open]");
     await expect(viewer.locator("img")).toBeVisible();
     await viewer.getByRole("button", { name: "Close" }).click();
