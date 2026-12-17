@@ -36,17 +36,39 @@ function whenHidden(screen) {
     });
 }
 
-function tileMarkup(post, index, handle) {
+function tileMarkup(post, index, handle, privateRepost = false) {
     const media = post.media?.[0] || {};
     const image = isVideoPost(post) ? media.thumbnail_url : (media.thumbnail_url || media.url);
     const views = Number(post.counts?.views) || 0;
-    const label = `Post by ${handle}, ${views} views${post.pinned ? ", pinned" : ""}`;
+    // ForYouPostGridView.spoken: the post's own author (a repost's isn't this profile).
+    const by = post.owner?.username ? `@${post.owner.username}` : handle;
+    const label = `Post by ${by}, ${views} views${post.pinned ? ", pinned" : privateRepost ? ", only you can see this repost" : ""}`;
     return `<button class="fy-tile" type="button" data-fy-tile="${index}" aria-label="${esc(label)}">
         ${image ? `<img src="${esc(image)}" alt="" decoding="async" loading="lazy" width="240" height="320">` : ""}
-        ${post.pinned ? `<span class="fy-tile-pinned">${COPY.pinned}</span>` : ""}
+        ${post.pinned ? `<span class="fy-tile-pinned">${COPY.pinned}</span>` : privateRepost ? `<span class="fy-tile-lock">${ICONS.lock}</span>` : ""}
         ${post.kind === "carousel" && (post.media || []).length > 1 ? `<span class="fy-tile-stack">${ICONS.stack}</span>` : ""}
         <span class="fy-tile-views">${ICONS.play}${formatShort(views)}</span>
     </button>`;
+}
+
+/** Your own profile's tabs (ForYouOwnProfileTab) and its lines (OwnForYouProfileScreen). */
+const tabIcon = (body) => `<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${body}</svg>`;
+const OWN_TABS = {
+    posts: { title: "Posts", icon: ICONS.grid },
+    reposts: { title: "Reposts", icon: tabIcon('<path d="M7 7h10l-2.5-2.5M17 17H7l2.5 2.5M17 7v5M7 17v-5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>') },
+    liked: { title: "Liked", icon: tabIcon('<path d="M12 20.5 10.6 19.3C5.6 14.8 2.5 12 2.5 8.4 2.5 5.6 4.7 3.5 7.4 3.5c1.7 0 3.4.8 4.6 2.1 1.2-1.3 2.9-2.1 4.6-2.1 2.7 0 4.9 2.1 4.9 4.9 0 3.6-3.1 6.4-8.1 10.9L12 20.5Z" fill="none" stroke="currentColor" stroke-width="2"/>') },
+};
+const OWN_ICONS = {
+    eye: tabIcon('<path d="M12 5.5c4.6 0 8.3 3.3 9.5 6.5-1.2 3.2-4.9 6.5-9.5 6.5S3.7 15.2 2.5 12C3.7 8.8 7.4 5.5 12 5.5Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>'),
+};
+const OWN_COPY = {
+    onlyYouLiked: "Only you can see what you liked",
+    onlyYouReposts: "Only you can see reposts with a lock",
+    empty: { posts: "No posts yet.", reposts: "Posts you repost show up here.", liked: "Posts you like show up here." },
+};
+
+function newTab() {
+    return { posts: [], cursor: null, loading: false, loadedOnce: false, failed: false, privateIds: new Set() };
 }
 
 export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, outbox, openScreen, closeScreen, playable }) {
@@ -60,12 +82,18 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         // A push names only the profile: its handle shows once it loads.
         const handle = owner.username ? `@${owner.username}` : "";
         const screen = screenElement("fy-profile-screen", handle);
-        const visit = { screen, identityId, profile: null, posts: [], cursor: null, loadingPosts: false, dwell, sourcePostId: sourcePost?.id || null, sourceCommentId, isMine: Boolean(owner.is_mine), actingHandle: null, fromHeader: Boolean(owner.fromHeader) };
+        const visit = { screen, identityId, profile: null, tabs: { posts: newTab() }, tab: "posts", dwell, sourcePostId: sourcePost?.id || null, sourceCommentId, isMine: Boolean(owner.is_mine), actingHandle: null, fromHeader: Boolean(owner.fromHeader) };
+        // The grid code reads the tab on screen (your own profile: Posts, Reposts, Liked).
+        Object.defineProperties(visit, {
+            posts: { get() { return this.tabs[this.tab].posts; }, set(value) { this.tabs[this.tab].posts = value; } },
+            cursor: { get() { return this.tabs[this.tab].cursor; }, set(value) { this.tabs[this.tab].cursor = value; } },
+            loadingPosts: { get() { return this.tabs[this.tab].loading; }, set(value) { this.tabs[this.tab].loading = value; } },
+        });
         open.add(visit);
         screen.innerHTML = `<header class="fy-screen-bar">
                 <button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button>
                 <strong data-fy-title>${esc(handle)}</strong>
-                <button class="fy-icon-button" type="button" data-fy-profile-menu aria-label="${COPY.profileOptions}" hidden>${ICONS.more}</button>
+                <span class="fy-bar-end"><button class="fy-icon-button" type="button" data-fy-profile-menu aria-label="${COPY.profileOptions}" hidden>${ICONS.more}</button><button class="fy-views-button" type="button" data-fy-views hidden></button></span>
             </header>
             <div class="fy-profile-body" data-fy-profile-body>
                 <div class="fy-profile-header">
@@ -93,6 +121,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (profile?.avatar_url) mediaKeys.handHeaders(profile.avatar_url, profile.avatar_request_headers);
             renderHeader(visit);
             void loadActing(visit);
+            if (visit.isMine) await setUpOwn(visit);
             if (profile?.is_private && !profile.can_view_posts && !profile.is_following) renderPrivate(visit);
             else void loadPosts(visit, true);
         } catch (error) {
@@ -220,38 +249,141 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         visit.screen.querySelector("[data-fy-grid-host]").innerHTML = `<div class="fy-private-card">${ICONS.lock}<strong>${COPY.privateTitle}</strong><span>${COPY.privateMessage}</span></div>`;
     }
 
+    /** One page of a tab: someone else's posts (public routes), or your own Posts, Reposts and Liked. */
+    async function fetchTab(visit, tab, cursor) {
+        if (!visit.isMine || !visit.own) return api.profilePosts(visit.identityId, { sourcePostId: visit.sourcePostId, sourceCommentId: visit.sourceCommentId, cursor });
+        const setupAPI = await forYouSetupAPI();
+        if (tab === "liked") return setupAPI.likedPosts(visit.identityId, { cursor });
+        if (tab === "reposts") return visit.own.repostsPublic ? setupAPI.ownPosts(visit.identityId, { cursor, tab: "reposts" }) : setupAPI.savedPosts({ cursor });
+        return setupAPI.ownPosts(visit.identityId, { cursor });
+    }
+
     async function loadPosts(visit, first = false) {
-        if (visit.loadingPosts || (!first && !visit.cursor)) return;
-        visit.loadingPosts = true;
+        const name = visit.tab;
+        const tab = visit.tabs[name];
+        if (tab.loading || (!first && !tab.cursor)) return;
+        tab.loading = true;
         const host = visit.screen.querySelector("[data-fy-grid-host]");
         try {
-            const page = await api.profilePosts(visit.identityId, { sourcePostId: visit.sourcePostId, sourceCommentId: visit.sourceCommentId, cursor: first ? null : visit.cursor });
+            const page = await fetchTab(visit, name, first ? null : tab.cursor);
             const keep = await playable(page);
-            const fresh = (page?.posts || []).filter(keep).filter((post) => !visit.posts.some((item) => item.id === post.id));
-            visit.posts.push(...fresh);
-            visit.cursor = page?.next_cursor || null;
-            renderGrid(visit);
-            for (const player of listPlayers) if (player.visit === visit) player.setPosts(visit.posts.slice(), { end: null });
+            if (first) { tab.posts = []; tab.privateIds = new Set(); }
+            for (const id of page?.private_repost_ids || []) tab.privateIds.add(id);
+            const fresh = (page?.posts || []).filter(keep).filter((post) => !tab.posts.some((item) => item.id === post.id));
+            tab.posts.push(...fresh);
+            tab.cursor = page?.next_cursor || null;
+            tab.loadedOnce = true;
+            tab.failed = false;
+            if (visit.tab !== name) return;
+            if (first) redrawGrid(visit); else renderGrid(visit);
+            for (const player of listPlayers) if (player.visit === visit && player.tab === name) player.setPosts(tab.posts.slice(), { end: null });
         } catch (error) {
             const code = error?.detail?.code || error?.detail?.detail?.code;
+            tab.failed = first;
             if (isWebOff(error)) hooks.turnOff();
+            else if (visit.tab !== name) return;
             else if (code === "for_you_profile_private") renderPrivate(visit);
             else if (first) host.innerHTML = `<div class="fy-notice"><p>${COPY.gridFailed}</p><button class="fy-state-button fy-state-button-dark" type="button" data-fy-retry-grid>${COPY.tryAgain}</button></div>`;
         } finally {
-            visit.loadingPosts = false;
+            tab.loading = false;
+        }
+    }
+
+    // ---- your own profile (OwnForYouProfileScreen) -------------------------------
+    /** Posts, and with saves on Reposts and Liked; the counts and views from your own profile. */
+    async function setUpOwn(visit) {
+        const config = forYouConfig();
+        const saves = config.for_you_saves_enabled === true;
+        visit.own = { saves, repostsPublic: config.for_you_reposts_public === true, identity: null, stats: null };
+        if (saves) Object.assign(visit.tabs, { reposts: newTab(), liked: newTab() });
+        const setupAPI = await forYouSetupAPI();
+        const [list, stats] = await Promise.all([
+            setupAPI?.profiles().catch(() => null), setupAPI?.stats(visit.identityId).catch(() => null),
+        ]);
+        visit.own.identity = (Array.isArray(list) ? list : list?.identities || []).find((item) => item.id === visit.identityId) || null;
+        visit.own.stats = stats;
+        if (visit.profile && stats) Object.assign(visit.profile, { posts: stats.posts, followers: stats.followers, following: stats.following, likes: stats.likes ?? visit.profile.likes });
+        renderHeader(visit);
+        renderTabs(visit);
+        renderViews(visit);
+    }
+
+    /**
+     * The eye and the 7-day count at the top right of your own profile
+     * (ForYouProfileViewsButton): only with saves on and once someone looked.
+     * A tap says what it counts ("12 profile views in the last 7 days.").
+     */
+    function renderViews(visit) {
+        const button = visit.screen.querySelector("[data-fy-views]");
+        const count = Number(visit.own?.identity?.profile_views_7d) || 0;
+        const shown = visit.own?.saves && count > 0;
+        button.hidden = !shown;
+        if (!shown) return;
+        const spoken = `${count.toLocaleString("en-US")} ${count === 1 ? "profile view" : "profile views"} in the last 7 days`;
+        button.setAttribute("aria-label", spoken);
+        button.dataset.note = `${spoken}.`;
+        button.innerHTML = `${OWN_ICONS.eye}<span>${formatShort(count)}</span>`;
+    }
+
+    function toggleViewsNote(visit) {
+        const button = visit.screen.querySelector("[data-fy-views]");
+        let note = visit.screen.querySelector("[data-fy-views-note]");
+        if (note) { note.remove(); button.setAttribute("aria-expanded", "false"); return; }
+        note = document.createElement("p");
+        note.className = "fy-views-note";
+        note.dataset.fyViewsNote = "";
+        note.setAttribute("role", "status");
+        note.textContent = button.dataset.note;
+        button.after(note);
+        button.setAttribute("aria-expanded", "true");
+    }
+
+    function renderTabs(visit) {
+        const names = Object.keys(visit.tabs);
+        const body = visit.screen.querySelector("[data-fy-profile-body]");
+        let bar = body.querySelector("[data-fy-own-tabs]");
+        if (names.length < 2) { bar?.remove(); return; }
+        if (!bar) {
+            bar = document.createElement("div");
+            bar.className = "fy-own-tabs";
+            bar.setAttribute("role", "tablist");
+            bar.dataset.fyOwnTabs = "";
+            body.querySelector("[data-fy-grid-host]").before(bar);
+        }
+        bar.innerHTML = names.map((name) => `<button class="fy-own-tab${visit.tab === name ? " is-selected" : ""}" type="button" role="tab" aria-selected="${visit.tab === name}" aria-label="${OWN_TABS[name].title}" data-fy-own-tab="${name}">${OWN_TABS[name].icon}</button>`).join("");
+    }
+
+    function showTab(visit, name) {
+        if (!visit.tabs[name] || visit.tab === name) return;
+        visit.tab = name;
+        renderTabs(visit);
+        const tab = visit.tabs[name];
+        if (!tab.loadedOnce && !tab.loading) {
+            visit.screen.querySelector("[data-fy-grid-host]").innerHTML = `<span class="fy-spinner fy-spinner-dark" role="status" aria-label="${COPY.loadingProfile}"></span>`;
+            void loadPosts(visit, true);
+        } else {
+            redrawGrid(visit);
         }
     }
 
     function renderGrid(visit) {
         const host = visit.screen.querySelector("[data-fy-grid-host]");
         const handle = `@${visit.profile?.username || ""}`;
+        const own = visit.isMine && visit.own;
+        const tab = visit.tabs[visit.tab];
+        // "Only you can see …" over your Liked, and over Reposts holding a locked one.
+        const note = !own ? null : visit.tab === "liked" ? OWN_COPY.onlyYouLiked
+            : visit.tab === "reposts" && tab.posts.some((post) => tab.privateIds.has(post.id)) ? OWN_COPY.onlyYouReposts : null;
         if (!visit.posts.length) {
-            host.innerHTML = `<p class="fy-grid-empty">${COPY.gridEmpty}</p>`;
+            visit.tileObserver?.disconnect();
+            const empty = own ? OWN_COPY.empty[visit.tab] : COPY.gridEmpty;
+            host.innerHTML = `${note ? `<p class="fy-only-you">${ICONS.lock}<span>${esc(note)}</span></p>` : ""}${empty ? `<p class="fy-grid-empty">${esc(empty)}</p>` : ""}`;
             return;
         }
         let grid = host.querySelector("[data-fy-grid]");
         if (!grid) {
-            host.innerHTML = `<div class="fy-grid-tabs" aria-hidden="true">${ICONS.grid}</div><div class="fy-grid" data-fy-grid role="list"></div><div class="fy-grid-sentinel" data-fy-grid-sentinel></div>`;
+            visit.tileObserver?.disconnect();
+            host.innerHTML = `${own && Object.keys(visit.tabs).length > 1 ? "" : `<div class="fy-grid-tabs" aria-hidden="true">${ICONS.grid}</div>`}${note ? `<p class="fy-only-you">${ICONS.lock}<span>${esc(note)}</span></p>` : ""}<div class="fy-grid" data-fy-grid role="list"></div><div class="fy-grid-sentinel" data-fy-grid-sentinel></div>`;
             grid = host.querySelector("[data-fy-grid]");
             visit.tileObserver = new IntersectionObserver((entries) => {
                 for (const entry of entries) {
@@ -263,13 +395,13 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             visit.tileObserver.observe(host.querySelector("[data-fy-grid-sentinel]"));
         }
         const have = grid.childElementCount;
-        grid.insertAdjacentHTML("beforeend", visit.posts.slice(have).map((post, offset) => tileMarkup(post, have + offset, handle)).join(""));
+        grid.insertAdjacentHTML("beforeend", visit.posts.slice(have).map((post, offset) => tileMarkup(post, have + offset, handle, Boolean(own) && visit.tab === "reposts" && tab.privateIds.has(post.id))).join(""));
         [...grid.children].slice(have).forEach((tile) => visit.tileObserver.observe(tile));
     }
 
     function redrawGrid(visit) {
-        const grid = visit.screen.querySelector("[data-fy-grid]");
-        if (grid) grid.replaceChildren();
+        visit.tileObserver?.disconnect();
+        visit.screen.querySelector("[data-fy-grid-host]").innerHTML = "";
         renderGrid(visit);
     }
 
@@ -280,11 +412,15 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (event.target.closest("[data-fy-retry-profile]")) return loadProfile(visit);
             if (event.target.closest("[data-fy-retry-grid]")) return loadPosts(visit, true);
             if (event.target.closest("[data-fy-profile-menu]")) return profileMenu(visit);
+            if (event.target.closest("[data-fy-views]")) return toggleViewsNote(visit);
+            if (!event.target.closest("[data-fy-views-note]")) visit.screen.querySelector("[data-fy-views-note]")?.remove();
             const follow = event.target.closest("[data-fy-follow-action]");
             if (follow) return followAction(visit, follow);
             const list = event.target.closest("[data-fy-follow-list]");
             if (list) return openLists(visit, list.dataset.fyFollowList);
             if (event.target.closest("[data-fy-edit-profile]")) return editProfile(visit);
+            const ownTab = event.target.closest("[data-fy-own-tab]");
+            if (ownTab) return showTab(visit, ownTab.dataset.fyOwnTab);
             if (event.target.closest("[data-fy-switcher]")) {
                 // A switch shows the new profile here (ForYouMyProfileScreen follows the gate).
                 return import("./profile-switcher.js").then(async ({ openSwitcher, switcherStore }) => {
@@ -296,7 +432,10 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                     visit.identityId = active.id;
                     visit.profile = null;
                     visit.actingHandle = null;
-                    for (const key of Object.keys(visit)) if (key === "posts" || key === "cursor") visit[key] = key === "posts" ? [] : null;
+                    visit.tabs = { posts: newTab() };
+                    visit.tab = "posts";
+                    visit.own = null;
+                    visit.screen.querySelector("[data-fy-own-tabs]")?.remove();
                     visit.tileObserver?.disconnect();
                     visit.screen.querySelector("[data-fy-grid-host]").innerHTML = `<span class="fy-spinner fy-spinner-dark" role="status" aria-label="${COPY.loadingProfile}"></span>`;
                     void loadProfile(visit);
@@ -396,6 +535,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             },
         });
         player.visit = visit;
+        player.tab = visit.tab;
         player.screen = screen;
         listPlayers.add(player);
         screen.addEventListener("click", (event) => { if (event.target.closest("[data-fy-close]")) closeScreen(screen); });
@@ -428,7 +568,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                     for (const player of listPlayers) if (player.visit === visit) closeScreen(player.screen);
                     closeScreen(visit.screen);
                 } else {
-                    visit.posts = visit.posts.filter((post) => post.owner?.user_id !== identityId);
+                    for (const tab of Object.values(visit.tabs)) tab.posts = tab.posts.filter((post) => post.owner?.user_id !== identityId);
                     redrawGrid(visit);
                 }
             }
@@ -438,8 +578,9 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         },
         postRemoved(postId) {
             for (const visit of open) {
-                if (!visit.posts.some((post) => post.id === postId)) continue;
-                visit.posts = visit.posts.filter((post) => post.id !== postId);
+                const tabs = Object.values(visit.tabs).filter((tab) => tab.posts.some((post) => post.id === postId));
+                if (!tabs.length) continue;
+                for (const tab of tabs) tab.posts = tab.posts.filter((post) => post.id !== postId);
                 redrawGrid(visit);
             }
         },
