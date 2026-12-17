@@ -162,7 +162,6 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     const stickerRequestById = new Map();
     let stickerLibraryGeneration = 0;
     let stickerSending = false;
-    let mementoDateGeneration = 0;
     let sharedMementoDraft = null;
     let viewedMessageId = null;
     let viewedMementoEntryId = null;
@@ -311,7 +310,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             <div class="camera-mode-bar" role="group" aria-label="Camera mode" hidden><button type="button" data-camera-mode="memento" aria-label="Memento">MEMENTO</button><button type="button" data-camera-mode="snap" aria-label="Camera">CAMERA</button></div>
         </dialog>
         <dialog class="chat-sheet chat-stickers-sheet" data-sticker-library-dialog aria-label="Send a sticker"><section class="chat-stickers-content"><header><button type="button" data-close-stickers>Close</button><strong>Send a Sticker</strong><button type="button" data-edit-stickers aria-pressed="false">Edit</button></header><p>Tap a sticker to send it.</p><p class="chat-sticker-status" role="status"></p><section class="chat-sticker-library"><input class="chat-sticker-file-input visually-hidden" type="file" accept="image/*" capture="environment"><div><small>Loading…</small></div></section></section></dialog>
-        <dialog class="chat-sheet chat-mementos-sheet" data-memento-gallery-dialog aria-label="Mementos"><section class="chat-mementos-content"><header><button type="button" data-close-memento-gallery>Close</button><strong>Mementos</strong><span></span></header><p class="chat-memento-gallery-status" role="status"></p><div class="chat-memento-gallery"></div></section></dialog>
+        <dialog class="memento-days-sheet" data-memento-gallery-dialog aria-label="Mementos"></dialog>
         <dialog class="chat-sticker-maker" data-sticker-maker-dialog aria-label="Make a sticker">
             <form class="chat-sticker-maker-form">
                 <header><button type="button" data-close-sticker-maker>Cancel</button><strong>Make a sticker</strong><span></span></header>
@@ -736,9 +735,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     $(".memento-form").addEventListener("submit", publishMemento);
     $("[data-memento-dialog]").addEventListener("close", resetMementoComposer);
     $('[data-memento-gallery-dialog]').addEventListener('close', () => {
-        mementoDateGeneration++;
         store.state.displayedDailyRow = store.state.dailyRow;
-        $('.chat-memento-gallery').innerHTML = '';
     });
     $("[data-memento-dialog]").addEventListener("cancel", (event) => {
         if (mementoPublishing) event.preventDefault();
@@ -1341,7 +1338,6 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             store.state.displayedDailyRow = null;
             store.state.dailyRowsByDate.clear();
             $('[data-memento-gallery-dialog]').close();
-            $('.chat-memento-gallery').innerHTML = '';
         }
         const generation = ++roomGeneration;
         void loadRoomTools();
@@ -1545,43 +1541,47 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         button.setAttribute('aria-label', parts.filter(Boolean).join('. '));
     }
 
-    function openMementoGallery() {
+    // The Mementos page (OurDaysView) is its own module: memento/days.js.
+    let mementoDays = null;
+    async function openMementoGallery() {
         if (!dailyLedgerEnabled() || !store.state.dailyRow) return;
-        store.state.displayedDailyRow = store.state.dailyRow;
-        $('.chat-memento-gallery-status').textContent = '';
-        renderMementoGallery();
-        $('[data-memento-gallery-dialog]').showModal();
+        const chatId = String(store.state.activeChatId);
+        const generation = roomGeneration;
+        const isCurrent = () => generation === roomGeneration && String(store.state.activeChatId) === chatId;
         softHaptic?.();
+        mementoDays = await import("../memento/days.js");
+        if (!isCurrent()) return;
+        await mementoDays.open($('[data-memento-gallery-dialog]'), {
+            api, userId: userId(), chatId, isCurrent, userMessage,
+            alert: async (options) => (await import("../ui-dialogs.js")).alertSheet(options),
+            chat: () => store.state.chats.find((chat) => String(chat.id) === chatId) || store.state.detail?.chat || null,
+            todayRow: () => store.state.dailyRow,
+            rows: store.state.dailyRowsByDate,
+            remember: rememberDailyRow,
+            localSend: (ledgerDate) => mementoLocalSend(chatId, ledgerDate),
+            sentHere: (ledgerDate) => mementoSentToday.get(chatId) === ledgerDate,
+            displayName: displayMember,
+            mediaURL: (value) => safeMediaURL(value, api),
+            takeMemento: () => openMementoComposer(),
+            // ChatRoomView actions.shareMemento: the Memento rides on the next message.
+            reply: (entry) => {
+                sharedMementoDraft = { entryId: String(entry.entry_id), imageURL: safeMediaURL(entry.image_url, api), owner: displayMember(entry) };
+                renderSharedMementoDraft();
+                $(".chat-composer textarea").focus({ preventScroll: true });
+            },
+        });
+    }
+
+    // MementoPageLocalSend: the viewer's own Memento for that day still on its way.
+    function mementoLocalSend(chatId, ledgerDate) {
+        const own = store.messages(chatId).findLast((message) => message.kind === "memento" && message.viewer_is_sender && !message.reply_to_message_id
+            && (message.memento_ledger_date || localLedgerDate(new Date(message.created_at))) === ledgerDate && ["sending", "failed"].includes(message.delivery_state));
+        if (own) return { phase: own.delivery_state, previewURL: safeMediaURL(own.memento_image_url, api) || null };
+        return mementoSentToday.get(chatId) === ledgerDate ? { phase: "sent", previewURL: null } : null;
     }
 
     function renderMementoGallery() {
-        const container = $(".chat-memento-gallery");
-        const row = store.state.displayedDailyRow || store.state.dailyRow;
-        if (!dailyLedgerEnabled() || !row) {
-            container.innerHTML = "";
-            return;
-        }
-        const today = localLedgerDate();
-        const isToday = row.ledger_date === today;
-        const posted = Number(row.posted_count || 0);
-        const eligible = Number(row.eligible_count || 0);
-        const entries = row.entries || [];
-        const dateLabel = isToday ? "Today" : new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(`${row.ledger_date}T12:00:00`));
-        const dateButtons = Array.from({ length: 7 }, (_, index) => {
-            const date = new Date();
-            date.setHours(12, 0, 0, 0);
-            date.setDate(date.getDate() - (6 - index));
-            const key = localLedgerDate(date);
-            const cached = store.state.dailyRowsByDate.get(key);
-            const selected = key === row.ledger_date;
-            return `<button type="button" data-memento-date="${key}" class="${selected ? "selected" : ""}" aria-label="${escapeChatHTML(new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(date))}" aria-pressed="${selected}"><small>${escapeChatHTML(new Intl.DateTimeFormat(undefined, { weekday: "narrow" }).format(date))}</small><strong>${date.getDate()}</strong>${cached ? `<span>${Number(cached.posted_count || 0)}/${Number(cached.eligible_count || 0)}</span>` : `<i></i>`}</button>`;
-        }).join("");
-        container.innerHTML = `<div class="chat-memento-week" aria-label="Memento dates">${dateButtons}</div><h2>${dateLabel}</h2><p>${posted} of ${eligible} captured</p><div class="chat-memento-strip">${entries.map((entry) => {
-            const src = safeMediaURL(entry.image_url, api);
-            const swapped = safeMediaURL(entry.swapped_image_url, api);
-            const name = escapeChatHTML(entry.first_name || "Student");
-            return src ? `<button type="button" data-view-memento="${escapeChatHTML(src)}" ${swapped ? `data-memento-swapped="${escapeChatHTML(swapped)}"` : ""} data-memento-owner="${escapeChatHTML(displayMember(entry))}" data-memento-entry="${escapeChatHTML(entry.entry_id || "")}"><img src="${escapeChatHTML(src)}" alt="${escapeChatHTML(displayMember(entry))}'s Memento" loading="lazy" decoding="async"><span>${name}</span></button>` : `<span class="chat-memento-missing"><i aria-hidden="true">${uiIcon(entry.has_posted ? "lock" : "clock")}</i><span>${name}</span><small>${entry.has_posted ? "Locked" : "Waiting"}</small></span>`;
-        }).join("")}</div>`;
+        mementoDays?.refresh();
     }
 
     function rememberDailyRow(row) {
@@ -3800,41 +3800,6 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         syncVoiceComposer();
     }
 
-    async function loadMementoDay(offset) {
-        const row = store.state.displayedDailyRow || store.state.dailyRow;
-        if (!row || !store.state.activeChatId) return;
-        const date = new Date(`${row.ledger_date}T12:00:00`);
-        date.setDate(date.getDate() + Number(offset));
-        const target = localLedgerDate(date);
-        return loadMementoDate(target);
-    }
-
-    async function loadMementoDate(target) {
-        const earliest = new Date();
-        earliest.setDate(earliest.getDate() - 6);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(target || '') || target > localLedgerDate() || target < localLedgerDate(earliest) || !store.state.activeChatId || !$('[data-memento-gallery-dialog]').open) return;
-        const generation = ++mementoDateGeneration;
-        const chatId = store.state.activeChatId;
-        $('.chat-memento-gallery-status').textContent = '';
-        const cached = store.state.dailyRowsByDate.get(target);
-        if (cached) {
-            store.state.displayedDailyRow = cached;
-            renderDailyRow();
-            return;
-        }
-        try {
-            $('.chat-memento-gallery-status').textContent = 'Loading Mementos…';
-            const row = await api.getChatDailyRow(userId(), chatId, target);
-            if (generation !== mementoDateGeneration || chatId !== store.state.activeChatId) return;
-            store.state.displayedDailyRow = row;
-            rememberDailyRow(row);
-            $('.chat-memento-gallery-status').textContent = '';
-            renderDailyRow();
-        } catch (error) {
-            if (generation === mementoDateGeneration) $('.chat-memento-gallery-status').textContent = userMessage(error, 'Could not load that Memento day.');
-        }
-    }
-
     const viewerImage = () => $("[data-chat-media-viewer] img:not(.chat-viewer-placeholder)");
 
     function ensureViewerGestures() {
@@ -4776,10 +4741,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if (target.matches("[data-history-direction]")) return advanceHistory(target.dataset.historyDirection, { retry: true });
         if (target.matches("[data-jump-latest]")) return jumpToLatest();
         if (target.dataset.startCall) { if (voiceMode) resetChatMediaComposer(); document.activeElement?.blur(); return calls.start(target.dataset.startCall, store.state.detail?.chat); }
-        if (target.dataset.mementoDay) return loadMementoDay(target.dataset.mementoDay);
-        if (target.dataset.mementoDate) return loadMementoDate(target.dataset.mementoDate);
         if (target.matches('[data-open-memento-gallery]')) return openMementoGallery();
-        if (target.matches('[data-close-memento-gallery]')) return $('[data-memento-gallery-dialog]').close();
         if (target.matches('[data-open-stickers]')) return openStickerLibrary();
         if (target.matches('[data-close-stickers]')) return $('[data-sticker-library-dialog]').close();
         if (target.matches('[data-edit-stickers]')) {
