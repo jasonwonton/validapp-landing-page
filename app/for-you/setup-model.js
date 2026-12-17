@@ -61,6 +61,10 @@ export const SETUP_COPY = {
         ["stack", "You can make up to 5 For You profiles, each with its own name, photo, posts and followers."],
     ],
     gotIt: "Got it",
+    // PostingIdentityCreateSheet (Create another, from Manage profiles).
+    newProfileTitle: "New For You profile",
+    cancel: "Cancel",
+    finishFirst: (username) => `Finish creating @${username} before starting another profile.`,
 };
 
 export const MAX_PROFILES = 5;

@@ -520,9 +520,10 @@ test("the header row: a slot each side of the switch; with all three buttons in 
         const start = document.querySelector(".fy-layer [data-fy-header-start]");
         if (!start.querySelector(".fy-post-plus")) start.append(button("Post to For You"));
         else start.querySelector(".fy-post-plus").hidden = false;
-        // Discover's Search is For You's own (the slot's last child) once Discover is on; a stand-in until then.
+        // Your profile's button (profile-switcher.js) is the real one where it is mounted; Discover's
+        // Search is For You's own (the slot's last child) once Discover is on; stand-ins otherwise.
         const end = document.querySelector(".fy-layer [data-fy-header-end]");
-        end.prepend(button("Your For You profile"));
+        if (!end.querySelector(".fy-header-profile:not([hidden])")) end.prepend(button("Your For You profile"));
         if (!end.querySelector("[data-fy-discover]")) end.append(button("Search"));
     });
     const after = await header.locator(".fy-mode-switch").boundingBox();

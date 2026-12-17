@@ -103,6 +103,17 @@ test("a sign-out leaves no For You settings drawn", async ({ page }) => {
     await expect(settings(page).locator("*")).toHaveCount(0);
 });
 
+test("Privacy's Blocked For You profiles opens Manage profiles' blocked list (profiles-manage.js)", async ({ page }) => {
+    await signIn(page, "foryou=1");
+    await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("#privacyButton").click();
+    const row = page.getByRole("button", { name: /Blocked For You profiles/ });
+    await expect(row).toContainText("See and unblock For You profiles");
+    await row.click();
+    await expect(page.locator(".fy-blocks-screen:not(.hidden)").locator(".fy-blocks-row").filter({ hasText: "@not.nice" })).toBeVisible();
+});
+
 test("Watch history (behind its readiness switch): days, the only-you line, a tile plays, Clear asks first, then empty", async ({ page }) => {
     await signIn(page, "foryou=1&foryouwatch=1");
     await openSettings(page);

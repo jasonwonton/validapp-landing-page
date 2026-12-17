@@ -305,7 +305,13 @@ export async function createForYou(context) {
         },
         getAPI,
         getConfig,
+        screens: {
+            openProfile: async (owner) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null }),
+            openScreen: context.openScreen, closeScreen: context.closeScreen, mediaKeys,
+        },
     });
+    // Your For You profile in the header (the profile slot before Search).
+    void import("./profile-switcher.js").then(({ mountHeaderProfile }) => mountHeaderProfile(layer)).catch(() => null);
     async function ensureSelection() {
         if (selection !== undefined) return selection;
         const owner = getUserId();
@@ -670,7 +676,8 @@ export async function createForYou(context) {
         reset() {
             if (shown) hide();
             profiles?.closeAll();
-            // Setup, Edit profile and their drafts go with the account.
+            // Setup, Edit profile, and every For You sheet still open (Share,
+            // Report, comments, a list's confirmation) close with the account.
             resetProfileGate();
             // Follow lists and requests opened from a push have no profile screen under them.
             for (const screen of document.querySelectorAll(".fy-screen:not(.hidden)")) context.closeScreen(screen);
