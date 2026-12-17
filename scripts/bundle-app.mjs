@@ -56,7 +56,11 @@ async function writeHashed(directory, base, extension, contents) {
 
 const STYLESHEET_LINK = /<link rel="stylesheet" href="([^"]+)">/g;
 
-export async function bundleApp({ repositoryRoot: checkout, outputRoot }) {
+// exposeModules (tests only, VALID_BUILD_EXPOSE_TEST_MODULES=1): extra entry
+// points, so a test that imports a shell module by its source path reaches the
+// app's own instance (scripts/serve-dist-for-tests.mjs). Only chunk boundaries
+// change; never used for a release.
+export async function bundleApp({ repositoryRoot: checkout, outputRoot, exposeModules = [] }) {
     // esbuild reports real paths (macOS: /var -> /private/var).
     const repositoryRoot = await realpath(checkout);
     const appRoot = path.join(repositoryRoot, "app");
@@ -119,7 +123,7 @@ export async function bundleApp({ repositoryRoot: checkout, outputRoot }) {
     };
     const result = await build({
         absWorkingDir: repositoryRoot,
-        entryPoints: [path.join(appRoot, "app.js")],
+        entryPoints: [path.join(appRoot, "app.js"), ...exposeModules.map((source) => path.join(appRoot, source))],
         // A fixed virtual location (nothing is written there): chunk hashes and
         // source-map paths must not depend on where dist/ is. Maps point at
         // ../../<source>, the unbundled copy dist/ keeps under /app/.
@@ -257,6 +261,7 @@ export async function bundleApp({ repositoryRoot: checkout, outputRoot }) {
         release,
         prefix,
         bundled: true,
+        ...(exposeModules.length ? { testBuild: true } : {}),
         entry: prefix + entryChunk,
         stylesheet: prefix + shellCSS,
         startup: startupChunks.map((name) => prefix + name),

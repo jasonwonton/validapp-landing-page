@@ -39,6 +39,8 @@ test("a waiting worker upgrades and rolls back without losing a pending send", a
     const workerPath = path.join(fixtureRoot, "app/service-worker.js");
     const indexTemplate = await readFile(indexPath, "utf8");
     const appTemplate = await readFile(appPath, "utf8");
+    // v67 predates release directories: it runs the unbundled tree under /app/.
+    const legacyAppTemplate = await readFile(path.join(fixtureRoot, "app/app.js"), "utf8");
     const workerTemplate = await readFile(workerPath, "utf8");
     expect(indexTemplate).toContain(`content="web-v${CURRENT_VERSION}"`);
     expect(workerTemplate).toContain(`v${CURRENT_VERSION}-${manifest.release}`);
@@ -50,7 +52,7 @@ test("a waiting worker upgrades and rolls back without losing a pending send", a
             const originalWorker = await readFile(path.join(repositoryRoot, "app/service-worker.js"), "utf8");
             await Promise.all([
                 writeFile(indexPath, originalIndex.replace(`content="web-v${CURRENT_VERSION}"`, 'content="web-v67"')),
-                writeFile(path.join(fixtureRoot, "app/app.js"), `window.__VALID_UPDATE_FIXTURE_VERSION = 67;\n${appTemplate}`),
+                writeFile(path.join(fixtureRoot, "app/app.js"), `window.__VALID_UPDATE_FIXTURE_VERSION = 67;\n${legacyAppTemplate}`),
                 writeFile(workerPath, originalWorker.replace(`v${CURRENT_VERSION}\``, 'v67`')),
             ]);
             return;

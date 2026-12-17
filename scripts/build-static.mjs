@@ -1,4 +1,4 @@
-import { cp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { bundleApp } from "./bundle-app.mjs";
@@ -77,7 +77,21 @@ await writeFile(
 // /app/_static/<release>/ (scripts/bundle-app.mjs). The unbundled copies above
 // stay as the revalidated legacy files; index.html and the service worker
 // reference only the release directory. LiveKit stays its own lazy file.
-const manifest = await bundleApp({ repositoryRoot, outputRoot });
+// VALID_BUILD_EXPOSE_TEST_MODULES=1 (test copies only, never dist/): every app
+// module a Playwright test imports by path becomes its own entry point.
+const exposeModules = [];
+if (process.env.VALID_BUILD_EXPOSE_TEST_MODULES === "1") {
+    if (!process.env.VALID_BUILD_OUTPUT) throw new Error("A test build must go to VALID_BUILD_OUTPUT, never dist/");
+    const tests = path.join(repositoryRoot, "tests");
+    for (const file of await readdir(tests)) {
+        if (!file.endsWith(".js")) continue;
+        const source = await readFile(path.join(tests, file), "utf8");
+        for (const [, module] of source.matchAll(/import\(\s*["'`]\/app\/([\w./-]+\.js)["'`]\s*\)/g)) {
+            if (!exposeModules.includes(module) && !module.startsWith("_static/")) exposeModules.push(module);
+        }
+    }
+}
+const manifest = await bundleApp({ repositoryRoot, outputRoot, exposeModules });
 await rm(path.join(outputRoot, "app", "calls", "livekit-entry.js"), { force: true });
 await cp(path.join(outputRoot, manifest.assets["/app/calls/livekit.bundle.js"]), path.join(outputRoot, "app", "calls", "livekit.bundle.js"));
 

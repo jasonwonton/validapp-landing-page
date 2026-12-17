@@ -27,7 +27,11 @@ Pages load the bundle exactly as production does. A test that imports an app
 module by its source path (`await import("/app/demo-api.js")`) reaches the
 app's own instance when the module is an `import()` target (it has its own
 chunk); any other module path gets the unbundled copy `dist/` keeps, a separate
-instance. Tests that watch or replace module files use
+instance. A test that drives shared state in such a module (the server clock,
+auth reliability) needs a test build in which every module the tests import is
+its own entry point: add `VALID_BUILD_EXPOSE_TEST_MODULES=1` to the build
+command above (only chunk boundaries change; never build `dist/` this way).
+Tests that watch or replace module files use
 `tests/fixtures/app-modules.js`, which maps a source path to its chunk.
 `tests/bundle-update.spec.js` deploys this checkout's bundle over the tracked
 `dist/` (or `PLAYWRIGHT_BUNDLE_FROM`) and checks the installed-app update.

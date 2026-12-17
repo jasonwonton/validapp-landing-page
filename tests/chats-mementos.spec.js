@@ -49,9 +49,9 @@ const CHAT_MODULES = ["routes/chats.js", "chat/index.js", "chat/appearance.js", 
 
 test("Chats lazy-loads its feature bundle and shows unread conversations and invitations", async ({ page }) => {
     await page.goto("/app/?demo=1&signin=1");
-    const chatResources = () => page.evaluate(() => performance.getEntriesByType("resource")
+    const chatResources = () => page.evaluate((modules) => performance.getEntriesByType("resource")
         .map((entry) => new URL(entry.name).pathname)
-        .filter((path) => CHAT_MODULES.includes(path)));
+        .filter((path) => modules.includes(path)), CHAT_MODULES);
     expect(await chatResources()).toEqual([]);
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Chats", exact: true }).click();

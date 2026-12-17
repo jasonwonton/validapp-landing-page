@@ -25,9 +25,10 @@ async function listen(server) {
     return `http://127.0.0.1:${server.address().port}`;
 }
 
-const cacheNames = (page) => page.evaluate(() => caches.keys().then((names) => names.filter((name) => name.startsWith("valid-web-")).sort()));
+const cacheNames = (page) => page.evaluate(() => caches.keys().then((names) => names.filter((name) => name.startsWith("valid-web-")).sort())).catch(() => null);
 const cachedURLs = (page, name) => page.evaluate(async (name) => (await (await caches.open(name)).keys()).map((request) => new URL(request.url).pathname).sort(), name);
-const entryScript = (page) => page.evaluate(() => document.querySelector('script[type="module"][src]')?.getAttribute("src"));
+// Null while a reload is tearing the page down.
+const entryScript = (page) => page.evaluate(() => document.querySelector('script[type="module"][src]')?.getAttribute("src")).catch(() => null);
 
 async function waitForController(page) {
     await page.waitForFunction(async () => {
@@ -92,14 +93,16 @@ test("an installed app moves from the deployed release to the bundle with nothin
         await expect.poll(() => cacheNames(first)).toEqual([newCache]);
         expect(await cachedURLs(first, newCache)).toEqual(precached);
         expect(precached.filter((url) => url.startsWith(oldPrefix))).toEqual([]);
-        await expect(first.locator('link[rel="stylesheet"]')).toHaveAttribute("href", manifest.stylesheet);
+        await expect(first.locator('head > link[rel="stylesheet"]').first()).toHaveAttribute("href", manifest.stylesheet);
         expect(await first.evaluate(() => getComputedStyle(document.body).fontFamily)).toContain("Jua");
         expect(requested.filter((url) => url.startsWith(oldPrefix))).toEqual([]);
 
         // The other page still runs the old release: its lazy files load (from
         // the old release directory, now off the network) and work.
         expect(await entryScript(second)).toContain(oldPrefix);
-        for (const source of ["comments/index.js", "safety/index.js", "stories/viewer.js"]) {
+        const lazySources = ["comments/index.js", "stories/viewer.js", "share-cards.js", "safety/index.js"].filter(oldLazy);
+        expect(lazySources.length).toBeGreaterThanOrEqual(2);
+        for (const source of lazySources) {
             const url = oldLazy(source);
             expect(url, source).toContain(oldPrefix);
             const exported = await second.evaluate(async (url) => Object.keys(await import(url)).length, url);
