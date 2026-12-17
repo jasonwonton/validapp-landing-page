@@ -100,8 +100,12 @@ export async function createForYou(context) {
     stateHost.addEventListener("click", (event) => {
         if (event.target.closest("[data-fy-action=reload]")) void loadFirst("feed");
     });
+    // Posting (post.js): the header's + "Post to For You", its queue and pill.
+    const posting = import("./post.js").then((module) => module.connectPosting({ layer, context, ensureSelection: () => ensureSelection() }));
 
     const hooks = {
+        // Posting (post.js), for the comments' Reply with video.
+        loadPostFlow: () => import("./post.js"),
         removePost,
         blockOwner,
         follow,
@@ -164,6 +168,7 @@ export async function createForYou(context) {
         fitToNav();
         document.body.classList.add("fy-showing");
         outbox ||= outboxFor(getUserId());
+        void posting.then((post) => post.shown()).catch(() => null);
         if (document.hidden) return;
         const fresh = visits.playing(now(), "feed");
         if (!list.loadedOnce || (fresh && !list.posts.length && !loading)) void loadFirst("feed");
@@ -561,6 +566,7 @@ export async function createForYou(context) {
             // A For You sheet still open (Share, Report, comments) closes with its account.
             document.querySelectorAll("dialog.fy-sheet[open]").forEach((dialog) => dialog.close());
             stateHost.innerHTML = "";
+            void posting.then((post) => post.reset()).catch(() => null);
             switchElement.remove();
             document.body.classList.remove("fy-enabled", "fy-showing");
         },

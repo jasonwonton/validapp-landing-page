@@ -26,6 +26,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["memento/share.js", "the Memento share card mints its link (POST /memento-shares) before anything is drawn"],
     ["chat/block-sheet.js", "Block runs only online: the sheet blocks in place and says a failure there"],
     ["friends/model.js", "a friend request's card (warning, first message) is read from the live requests list"],
+    ["settings/school-details.js", "Privacy's School and grade reads the server's choice; until it answers (or offline) the profile shows school and grade, as on the iPhone"],
     ["chat/phone-warning.js", "the phone-number warning's sheet opens only after the server's 409 answer, which needs the network"],
     ["share-cards.js", "share images are drawn only when sharing, which needs the network"],
     ["votes-are-in/index.js", "the year-end recap reads the server's recap before it shows anything"],
