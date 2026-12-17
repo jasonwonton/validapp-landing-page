@@ -3452,6 +3452,7 @@ function showSignInSection(section) {
     $("#signInPhoneSection").classList.toggle("hidden", section !== "phone");
     $("#signInCodeSection").classList.toggle("hidden", section !== "code");
     if (section === "phone") {
+        loadTurnstileScript();
         $("#signInPhoneStatus").textContent = "";
         $("#signInSendCode").disabled = signupPhoneDigits($("#signInPhone").value).length !== 10;
         setTimeout(() => $("#signInPhone").focus({ preventScroll: true }), 400);
@@ -3833,7 +3834,24 @@ async function turnstileSiteKey() {
     return window.VALID_TURNSTILE_SITE_KEY || state.config?.turnstile_site_key || "";
 }
 
+// Turnstile loads only when a text code is about to be sent (sign-in or
+// sign-up), never on a signed-in start. A failed load is forgotten, so the
+// next security check asks for the script again.
+const TURNSTILE_SCRIPT_URL = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+let turnstileScript = null;
+function loadTurnstileScript() {
+    if (demoMode || window.turnstile || turnstileScript) return;
+    const script = Object.assign(document.createElement("script"), { src: TURNSTILE_SCRIPT_URL, async: true });
+    script.addEventListener("error", () => {
+        script.remove();
+        if (turnstileScript === script) turnstileScript = null;
+    }, { once: true });
+    turnstileScript = script;
+    document.head.append(script);
+}
+
 async function waitForTurnstileAPI() {
+    loadTurnstileScript();
     const startedAt = Date.now();
     while (!window.turnstile) {
         if (Date.now() - startedAt > 10_000) throw new Error("Security check could not load. Please try again.");
@@ -4235,6 +4253,7 @@ function setSignupStep(index) {
         [SIGNUP_STEP.username]: "#signupUsername",
     };
     if (state.signupStep === SIGNUP_STEP.username) prefillSignupUsername();
+    if (state.signupStep === SIGNUP_STEP.phone) loadTurnstileScript();
     const autofocusInput = $(autofocusByStep[state.signupStep]);
     if (autofocusInput) {
         autofocusInput.focus({ preventScroll: true });
