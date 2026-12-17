@@ -8,7 +8,7 @@ import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { showToast } from "../toast.js";
 import { setRuntimeStyles } from "../runtime-style.js";
 import { createForYouAPI } from "./api.js";
-import { createMediaKeys, forYouEnabled, isOffAnswer, needsMediaKey, pickVideo } from "./contract.js";
+import { createMediaKeys, forYouEnabled, isOffAnswer, isWebOff, needsMediaKey, pickVideo } from "./contract.js";
 import { ProfileDwell, Visits } from "./measure.js";
 import { COPY, FeedList, isAltOwner, isVideoPost, ownerLine, watchOnlyLine } from "./model.js";
 import { createOutbox } from "./outbox.js";
@@ -131,6 +131,8 @@ export async function createForYou(context) {
 
     /** Call when the Feed tab shows or hides, config changes, or the app returns. */
     function sync() {
+        // Once /config itself says off, a later "on" is the server's word again.
+        if (off && !forYouEnabled(getConfig())) off = false;
         renderSwitch();
         const want = enabled() && mode === "for-you" && context.feedTabActive();
         if (want && !shown) show();
@@ -351,7 +353,7 @@ export async function createForYou(context) {
             profiles?.followChanged(identityId, next);
             return next;
         } catch (error) {
-            if (isOffAnswer(error) && error?.status !== 404) turnOff();
+            if (isWebOff(error)) turnOff();
             await alertSheet({ title: COPY.followErrorTitle, message: COPY.followErrorMessage, confirmLabel: COPY.ok });
             return null;
         }
@@ -435,6 +437,8 @@ export async function createForYou(context) {
             posts: list.posts.map((post) => post.id), owners: list.posts.map((post) => post.owner?.user_id), current: feed.current()?.id || null, soundOn: sound.on,
             pending: outbox?.pending() || [], sent: demo.sentEvents(), requests: demo.requests(),
         }) : null,
+        /** Demo-only: the server's switch goes off with this tab open. */
+        switchOff: demo ? () => demo.switchOff() : null,
         /** Demo-only: send what is queued now. */
         flush: demo ? () => outbox?.flush() : null,
     };

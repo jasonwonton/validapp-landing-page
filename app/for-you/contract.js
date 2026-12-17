@@ -16,7 +16,7 @@ export function clientVersion(doc = globalThis.document) {
 
 /**
  * Shown only when the signed-in /config says so: `enable_web_for_you` and
- * `for_you_enabled` (For You itself on for the account; contract draft 2). On a local development host
+ * `for_you_enabled` (For You itself on for the account; contract §1). On a local development host
  * only, `?foryou=1` (or the saved local flag) turns it on before the server
  * flag exists; production never reads the local flag.
  */
@@ -29,7 +29,19 @@ export function forYouEnabled(config, { location: loc = globalThis.location, sto
     try { return storage?.getItem(LOCAL_FLAG_KEY) === "1"; } catch (_) { return false; }
 }
 
-/** A For You read answered "off" for this account: hide For You (§1). */
+/**
+ * The account's For You is off now, whatever the route (§1): the web switch
+ * (404 `for_you_web_off`, a tab left open after the flag went off) or a
+ * linked parent. A plain 404 from a profile or post read is that profile or
+ * post being gone, not this.
+ */
+export function isWebOff(error) {
+    const code = error?.detail?.code || error?.detail?.detail?.code;
+    return code === "for_you_web_off" || code === "for_you_parent_off"
+        || (code === "post_unavailable" && error?.detail?.reason === "for_you_parent_off");
+}
+
+/** A For You page read answered "off" for this account: hide For You (§1). */
 export function isOffAnswer(error) {
     if (!error) return false;
     const code = error.detail?.code || error.detail?.detail?.code;

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
 
 // For You on the localhost demo (app/for-you/demo.js answers the contract's
 // routes). The demo's signed-in hook, window.__validForYou, exposes what was
@@ -26,14 +27,62 @@ async function swipeTo(page, index) {
     await expect.poll(async () => (await debug(page)).posts.indexOf(await currentId(page))).toBe(index);
 }
 
-test("with the switch off the Feed tab is as before and nothing For You loads", async ({ page }) => {
-    const loaded = [];
-    page.on("request", (request) => { if (request.url().includes("/for-you/")) loaded.push(request.url()); });
-    await signIn(page, "foryou=0");
-    await expect(page.locator("#feedList")).toBeVisible({ timeout: 20_000 });
-    await page.waitForTimeout(500);
-    await expect(page.locator(".fy-switch-host, .fy-layer")).toHaveCount(0);
-    expect(loaded).toEqual([]);
+// /config decides (not the local-host ?foryou flag): patch the demo's /config
+// before signing in. Works on the unbundled sources and on the release bundle.
+async function signInWithConfig(page, config) {
+    await page.goto(`/app/?demo=1&signin=1&recap=off&tab=feed`);
+    await page.evaluate(async ({ demoModule, extra }) => {
+        const { DemoAPI } = await import(demoModule);
+        const getConfig = DemoAPI.prototype.getConfig;
+        DemoAPI.prototype.getConfig = async function (...args) { return Object.assign(await getConfig.apply(this, args), extra); };
+    }, { demoModule: modulePath("demo-api.js"), extra: config });
+    const dialog = page.locator("#signInDialog[open]");
+    await page.waitForTimeout(300);
+    await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
+}
+
+const setHidden = (page, hidden) => page.evaluate((value) => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => value });
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (value ? "hidden" : "visible") });
+    document.dispatchEvent(new Event("visibilitychange"));
+}, hidden);
+
+for (const [label, config] of [
+    ["absent", {}],
+    ["false", { enable_web_for_you: false, for_you_enabled: true }],
+    ["on without For You itself", { enable_web_for_you: true, for_you_enabled: false }],
+]) {
+    test(`off (/config ${label}): the app is as before: no For You code, stylesheet, element or request`, async ({ page }) => {
+        // Everything For You is in its own lazy files (app/for-you/ unbundled; its
+        // chunks and for-you-styles-*.css in the bundle): none may be fetched.
+        const forYouFiles = new Set([modulePath("for-you/index.js"), modulePath("for-you/controller.js"), modulePath("for-you/demo.js")]);
+        const fetched = [];
+        page.on("request", (request) => {
+            const { pathname } = new URL(request.url());
+            if (pathname.includes("/for-you") || forYouFiles.has(pathname)) fetched.push(pathname);
+        });
+        await signInWithConfig(page, config);
+        await expect(page.locator("#feedList")).toBeVisible({ timeout: 20_000 });
+        // Every place that would start it: other tabs, back to Feed, the app hidden and back.
+        await page.getByRole("button", { name: "Play", exact: true }).click();
+        await page.getByRole("button", { name: "Feed", exact: true }).click();
+        await setHidden(page, true);
+        await setHidden(page, false);
+        await page.waitForTimeout(800);
+        expect(fetched).toEqual([]);
+        expect(await page.evaluate(() => ({
+            hook: typeof window.__validForYou,
+            styles: document.querySelectorAll("link[data-for-you-styles]").length,
+            elements: document.querySelectorAll(".fy-switch-host, .fy-layer, [class^=fy-], [class*=' fy-']").length,
+            bodyClasses: [...document.body.classList].filter((name) => name.startsWith("fy-")),
+        }))).toEqual({ hook: "undefined", styles: 0, elements: 0, bodyClasses: [] });
+    });
+}
+
+test("on (/config enable_web_for_you and for_you_enabled, no local flag): For You opens in the Feed tab", async ({ page }) => {
+    await signInWithConfig(page, { enable_web_for_you: true, for_you_enabled: true });
+    await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(".fy-layer [data-fy-mode=for-you]")).toHaveAttribute("aria-pressed", "true");
 });
 
 test("the feed pages in, plays muted, and every call carries the web version", async ({ page }) => {
@@ -222,6 +271,36 @@ test("the server's off answers hide For You and leave the Feed", async ({ page }
         await expect(page.locator(".fy-layer")).toBeHidden();
         await expect(page.locator(".fy-switch-host")).toHaveCount(0);
     }
+});
+
+test("a tab left open when the switch goes off stops cleanly: no error, no retries", async ({ page }) => {
+    const pageReads = async () => (await debug(page)).requests.filter((request) => request.path.includes("/for-you?")).length;
+    // The next page (a swipe near the end) is answered 404 for_you_web_off.
+    await openForYou(page);
+    await page.evaluate(() => window.__validForYou.switchOff());
+    await page.locator("[data-fy-pager]").evaluate((pager) => pager.scrollTo({ top: pager.clientHeight * 3, behavior: "instant" }));
+    await expect(page.locator(".fy-layer")).toBeHidden();
+    await expect(page.locator(".fy-switch-host")).toHaveCount(0);
+    await expect(page.locator("#feedList")).toBeVisible();
+    await expect.poll(async () => page.locator("video.fy-video").first().evaluate((video) => video.paused)).toBe(true);
+    const reads = await pageReads();
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await page.getByRole("button", { name: "Feed", exact: true }).click();
+    await setHidden(page, true);
+    await setHidden(page, false);
+    await page.waitForTimeout(2500);
+    expect(await pageReads()).toBe(reads);
+    await expect(page.locator(".fy-layer")).toBeHidden();
+    await expect(page.locator(".fy-switch-host")).toHaveCount(0);
+    await expect(page.locator(".fy-state-host")).toHaveText("");
+
+    // A profile opened after the switch went off: the profile closes and For You goes.
+    await openForYou(page);
+    await page.evaluate(() => window.__validForYou.switchOff());
+    await pageOf(page, await currentId(page)).locator(".fy-avatar-button").click();
+    await expect(page.locator(".fy-layer")).toBeHidden();
+    await expect(page.locator(".fy-profile-screen:not(.hidden)")).toHaveCount(0);
+    await expect(page.locator(".fy-switch-host")).toHaveCount(0);
 });
 
 test("empty and failed states use the iPhone's words", async ({ page }) => {

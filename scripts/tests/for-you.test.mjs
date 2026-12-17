@@ -6,7 +6,7 @@ import {
 } from "../../app/for-you/model.js";
 import { ProfileDwell, VideoMeasure, Visits, WatchSession, isQuickSkip } from "../../app/for-you/measure.js";
 import { createOutbox } from "../../app/for-you/outbox.js";
-import { createMediaKeys, forYouEnabled, isOffAnswer, linkExpiry, needsMediaKey, pickVideo } from "../../app/for-you/contract.js";
+import { createMediaKeys, forYouEnabled, isOffAnswer, isWebOff, linkExpiry, needsMediaKey, pickVideo } from "../../app/for-you/contract.js";
 
 const post = (id, extra = {}) => ({
     id, kind: "video", owner: { user_id: `owner-${id}`, identity_kind: "alt", username: `u${id}` },
@@ -167,6 +167,16 @@ test("off answers hide For You; other errors don't", () => {
     assert.equal(isOffAnswer({ status: 404, detail: { code: "post_unavailable", reason: "for_you_parent_off" } }), true);
     assert.equal(isOffAnswer({ status: 404, detail: { code: "identity_unavailable" } }), false);
     assert.equal(isOffAnswer({ status: 503, detail: "Retry" }), false);
+});
+
+test("a profile, post or like answer turns For You off only for the switch or a parent, never for a plain 404", () => {
+    assert.equal(isWebOff({ status: 404, detail: { code: "for_you_web_off", message: "Not found" } }), true);
+    assert.equal(isWebOff({ status: 403, detail: { code: "for_you_parent_off" } }), true);
+    assert.equal(isWebOff({ status: 404, detail: { code: "post_unavailable", reason: "for_you_parent_off" } }), true);
+    assert.equal(isWebOff({ status: 404, detail: "Not found" }), false);
+    assert.equal(isWebOff({ status: 404, detail: { code: "identity_unavailable" } }), false);
+    assert.equal(isWebOff({ status: 401, detail: "Authentication required" }), false);
+    assert.equal(isWebOff(null), false);
 });
 
 test("media keys go to the service worker once per value, never in a URL", () => {

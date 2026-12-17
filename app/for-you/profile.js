@@ -4,7 +4,7 @@
 // player as the feed. Loaded the first time a profile opens.
 
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
-import { isOffAnswer } from "./contract.js";
+import { isOffAnswer, isWebOff } from "./contract.js";
 import { COPY, canFollow, formatShort, isVideoPost, profileFollowButton, profileStats } from "./model.js";
 import { createPostPlayer } from "./controller.js";
 import { ICONS, avatarMarkup, esc } from "./view.js";
@@ -92,7 +92,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (profile?.is_private && !profile.can_view_posts && !profile.is_following) renderPrivate(visit);
             else void loadPosts(visit, true);
         } catch (error) {
-            if (isOffAnswer(error) && error?.detail?.code !== "identity_unavailable" && error?.status !== 404) hooks.turnOff();
+            if (isWebOff(error)) return hooks.turnOff();
             screen.querySelector("[data-fy-profile-body]").innerHTML = `<div class="fy-notice">
                 <p>${COPY.profileUnavailable}</p>
                 <button class="fy-state-button fy-state-button-dark" type="button" data-fy-retry-profile>${COPY.tryAgain}</button>
@@ -145,7 +145,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             for (const player of listPlayers) if (player.visit === visit) player.setPosts(visit.posts.slice(), { end: null });
         } catch (error) {
             const code = error?.detail?.code || error?.detail?.detail?.code;
-            if (code === "for_you_profile_private") renderPrivate(visit);
+            if (isWebOff(error)) hooks.turnOff();
+            else if (code === "for_you_profile_private") renderPrivate(visit);
             else if (first) host.innerHTML = `<div class="fy-notice"><p>${COPY.gridFailed}</p><button class="fy-state-button fy-state-button-dark" type="button" data-fy-retry-grid>${COPY.tryAgain}</button></div>`;
         } finally {
             visit.loadingPosts = false;

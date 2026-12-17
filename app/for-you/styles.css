@@ -314,6 +314,27 @@ body:not(.fy-sound-on) .fy-media-video ~ .fy-sound-hint { display: grid; }
     .fy-sheet { margin: auto; border-width: 1px; border-radius: 24px; }
 }
 
+/* The caption block never reaches up under the For You | Feed switch. */
+.fy-info { max-height: calc(100% - var(--fy-bottom) - env(safe-area-inset-top) - 64px); overflow: hidden; align-content: end; }
+/* Narrow layouts (a 320 px phone with text at 150%, laid out about 213 px wide):
+   the sound hint drops below the For You | Feed switch instead of under it,
+   and the profile's four stats wrap to two rows instead of overlapping. */
+@media (max-width: 300px) {
+    .fy-sound-hint { top: calc(env(safe-area-inset-top) + 60px); }
+    .fy-info { max-height: calc(100% - var(--fy-bottom) - env(safe-area-inset-top) - 100px); }
+    .fy-profile-stats { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 10px; }
+}
+/* Short layouts: the caption block and the rail stay below the switch (and
+   the sound hint). The block drops "Liked by" and shows two caption lines
+   before "more"; the rail tightens its gaps. */
+@media (max-height: 520px) {
+    .fy-liked-by { display: none; }
+    .fy-caption-text { -webkit-line-clamp: 2; }
+    .fy-rail { gap: 0; }
+    .fy-rail-button .fy-icon { width: 28px; height: 28px; }
+    .fy-avatar-rail { width: 40px; height: 40px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .fy-burst.is-bursting { animation-duration: .01s; }
     .fy-pager { scroll-behavior: auto; }

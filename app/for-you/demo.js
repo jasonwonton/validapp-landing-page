@@ -108,6 +108,9 @@ export function createDemoBackend({ getUserId }) {
         : state === "noprofile" ? { identity_id: null, for_you_mode: "profile" }
             : { identity_id: "d4000000-0000-4000-8000-000000000001", for_you_mode: "profile" };
     let failedOnce = false;
+    // The switch turned off on the server while this tab is open: the reads
+    // that check it (docs/for-you-web.md §5) answer 404 for_you_web_off.
+    let switchedOff = false;
     const blocked = new Set();
     const visible = () => posts.filter((post) => !blocked.has(post.owner.user_id));
     const delay = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -118,6 +121,9 @@ export function createDemoBackend({ getUserId }) {
         await delay(Number(params.get("foryoudelay") || 60));
         const p = url.pathname;
         let match;
+        if (switchedOff && (p.endsWith("/for-you") || p.endsWith("/for-you-profile-posts/refresh") || (method === "GET" && /\/posting-identities\/|\/posts\/[^/]+$/.test(p)))) {
+            throw error(404, { code: "for_you_web_off", message: "Not found" });
+        }
         if (p.endsWith("/for-you")) {
             if (state === "webOff") throw error(404, { code: "for_you_web_off", message: "Not found" });
             if (state === "off") return { posts: [], next_cursor: null, for_you_off: true };
@@ -198,6 +204,7 @@ export function createDemoBackend({ getUserId }) {
         request,
         sentEvents: () => sent.slice(),
         requests: () => requests.slice(),
+        switchOff: () => { switchedOff = true; },
         userId: getUserId,
     };
 }

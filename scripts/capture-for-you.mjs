@@ -5,6 +5,10 @@
 //   python3 -m http.server 4291 --bind 127.0.0.1   (from the repo root)
 //   node scripts/capture-for-you.mjs <out-dir> [390x844,320x568,...] [screen,...]
 //
+// FOR_YOU_SCHEME=dark renders in dark mode (default light); FOR_YOU_TEXT=150
+// renders at 150% page zoom (Safari's aA text size, Chrome's page zoom): the
+// same phone, laid out 1.5x narrower and drawn 1.5x larger.
+//
 // Uses the installed Google Chrome (no Playwright browser download).
 
 import { chromium } from "@playwright/test";
@@ -14,15 +18,20 @@ const out = process.argv[2] || "for-you-shots";
 const sizes = (process.argv[3] || "390x844").split(",").map((size) => size.split("x").map(Number));
 const only = process.argv[4] ? new Set(process.argv[4].split(",")) : null;
 const base = process.env.FOR_YOU_BASE || "http://127.0.0.1:4291";
+const scheme = process.env.FOR_YOU_SCHEME === "dark" ? "dark" : "light";
+const textScale = Number(process.env.FOR_YOU_TEXT || 100);
+const suffix = `${scheme === "dark" ? "-dark" : "-light"}${textScale !== 100 ? `-text${textScale}` : ""}`;
 await mkdir(out, { recursive: true });
 
 const browser = await chromium.launch({ channel: "chrome", args: ["--autoplay-policy=no-user-gesture-required"] });
 
 async function frameFor(width, height, query) {
-    const page = await browser.newPage({ viewport: { width: width * 2 + 40, height: height * 2 + 40 } });
+    const page = await browser.newPage({ viewport: { width: width * 2 + 40, height: height * 2 + 40 }, colorScheme: scheme });
+    const scale = textScale / 100;
+    const [cssWidth, cssHeight] = [Math.round(width / scale), Math.round(height / scale)];
     // Same origin as the app, so the framed app keeps its first-party storage.
     await page.goto(`${base}/robots.txt`);
-    await page.setContent(`<style>body{margin:0;background:#222}iframe{border:0;width:${width}px;height:${height}px;zoom:2;display:block;margin:20px}</style><iframe allow="autoplay" src="${base}/app/?demo=1&signin=1&recap=off&tab=feed&${query}"></iframe>`);
+    await page.setContent(`<style>body{margin:0;background:#222}iframe{border:0;width:${cssWidth}px;height:${cssHeight}px;zoom:${2 * scale};display:block;margin:20px}</style><iframe allow="autoplay" src="${base}/app/?demo=1&signin=1&recap=off&tab=feed&${query}"></iframe>`);
     const frame = page.frames().find((item) => item !== page.mainFrame());
     await frame.waitForLoadState("load");
     await frame.waitForTimeout(400);
@@ -60,11 +69,11 @@ for (const [width, height] of sizes) {
         const { page, frame } = await frameFor(width, height, screen.query);
         try {
             await screen.run(frame);
-            await page.locator("iframe").screenshot({ path: `${out}/${name}-${width}x${height}.png` });
+            await page.locator("iframe").screenshot({ path: `${out}/${name}-${width}x${height}${suffix}.png` });
             console.log(`${name} ${width}x${height}`);
         } catch (error) {
             console.log(`FAILED ${name} ${width}x${height}: ${error.message.split("\n")[0]}`);
-            await page.locator("iframe").screenshot({ path: `${out}/FAILED-${name}-${width}x${height}.png` }).catch(() => null);
+            await page.locator("iframe").screenshot({ path: `${out}/FAILED-${name}-${width}x${height}${suffix}.png` }).catch(() => null);
         } finally {
             await page.close();
         }

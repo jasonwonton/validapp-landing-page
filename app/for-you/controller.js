@@ -5,7 +5,7 @@
 
 import { confirmSheet, alertSheet } from "../ui-dialogs.js";
 import { setRuntimeStyles } from "../runtime-style.js";
-import { isOffAnswer, linkExpiry, needsMediaKey } from "./contract.js";
+import { isWebOff, linkExpiry, needsMediaKey } from "./contract.js";
 import { VideoMeasure, WatchSession } from "./measure.js";
 import { COPY, canFollow, followBadge, isVideoPost, ownerLine, watchOnlyLine } from "./model.js";
 import { createPager } from "./player.js";
@@ -198,7 +198,9 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 updated.push(id);
             }
             return updated;
-        } catch (_) {
+        } catch (error) {
+            // The switch went off while this tab was open (§1): stop, don't retry.
+            if (isWebOff(error)) hooks.turnOff();
             return [];
         } finally {
             wanted.forEach((id) => refreshing.delete(id));
@@ -333,7 +335,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 entry.agreed = { liked: like, likes: Number(post.counts?.likes) || 0 };
                 if (like) intent(post, "like");
             } catch (error) {
-                if (isOffAnswer(error)) return hooks.turnOff();
+                if (isWebOff(error)) return hooks.turnOff();
                 if (entry.promise === promise) {
                     post.liked_by_me = entry.agreed.liked;
                     post.counts = { ...(post.counts || {}), likes: entry.agreed.likes };
