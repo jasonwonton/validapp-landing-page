@@ -1223,6 +1223,7 @@ function showSignedOut(message = "") {
     if (!$("#classmateProfileDialog").classList.contains("hidden")) closeDetailScreen($("#classmateProfileDialog"), { fromHistory: true });
     $("#classmateProfileCard").innerHTML = "";
     void asksPromise?.then((module) => module.reset()).catch(() => null);
+    void askMePromptPromise?.then((prompt) => prompt.reset()).catch(() => null);
     state.anonymousInbox = null; state.anonymousInboxGeneration += 1;
     state.feedLoadedAt = 0;
     state.playTransition = null;
@@ -1378,6 +1379,7 @@ async function showSignedIn() {
             // Launch: a comment warning or pause, or a read-only account, shows at once (iOS RootModel).
             if (!api.user?.deletion_requested_at && new URL(location.href).searchParams.get("notification") !== "comment_moderation_notice") void showCommentModerationNotice();
             maybePromptForPasskeyEnrollment();
+            offerAskMePrompt();
         });
         // Friends' request count (the Chats header), read now and on each return to the app.
         if (chatsEnabled && friendsMayShow()) void friends().then((people) => people.start()).catch(() => null);
@@ -1524,6 +1526,9 @@ async function handleNotificationRoute() {
         // anonymous_question_received / _answered: the Ask Me inbox, or the
         // question or answer itself when the link names one.
         await openAskInboxFromPush(params);
+        // An ask_me_prompt push (six7 web_push.py adds open=): the one-time
+        // prompt over the Inbox (iOS AppDestination.askMePrompt).
+        if (params.get("open") === "ask_me_prompt") await askMePrompt().then((prompt) => prompt.openPushed()).catch(() => null);
     } else if (notification === "tbh_request") {
         switchPanel("feed");
         await loadTbhContent();
@@ -1579,6 +1584,7 @@ async function handleNotificationRoute() {
     params.delete("target_user_id");
     params.delete("anonymous_question_id");
     params.delete("anonymous_answer_id");
+    params.delete("open");
     params.delete("notice_id");
     history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
 }
@@ -6326,6 +6332,40 @@ function asks() {
     return asksPromise;
 }
 
+// The one-time Ask Me prompt (app/asks/prompt.js): loaded only when the
+// cheap checks (prompt-model.js mayBeDue) pass, or for its push.
+let askMePromptPromise = null;
+function askMePrompt() {
+    askMePromptPromise ||= import("./asks/prompt.js").then(({ createAskMePrompt }) => createAskMePrompt({
+        getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getUser: () => api?.user || null,
+        getUsername: () => state.profile?.username || api?.user?.username || "", getConfig: () => state.config,
+        isBusy: votesAreInWouldCover,
+        openScreen: (screen) => openDetailScreen(screen), closeScreen: (screen) => closeDetailScreen(screen),
+        shareStory: startAskStoryShare,
+        onLinkChange: (link) => {
+            state.askLink = link;
+            if (!$("#askLinkSection").classList.contains("hidden")) renderAskLink();
+        },
+        shareIconMarkup, escapeHTML,
+    })).catch((error) => {
+        askMePromptPromise = null;
+        throw error;
+    });
+    return askMePromptPromise;
+}
+
+function offerAskMePrompt() {
+    if (!api?.user?.id || api.user.deletion_requested_at || !state.config) return;
+    void import("./asks/prompt-model.js").then(({ mayBeDue }) => {
+        let storage = null;
+        try { storage = localStorage; } catch (_) { /* Not remembered: the check below still runs. */ }
+        // The demo account signs up today; ?askprompt= makes it yesterday (asks/prompt-demo.js).
+        const createdAt = demoMode && new URLSearchParams(location.search).has("askprompt") ? new Date(Date.now() - 86_400_000).toISOString() : api.user?.created_at;
+        if (!mayBeDue({ userId: api.user?.id, createdAt, config: state.config, storage })) return;
+        return askMePrompt().then((prompt) => prompt.maybeOffer());
+    }).catch(() => null);
+}
+
 function renderAnonymousInbox() {
     renderFeed();
 }
@@ -8182,6 +8222,30 @@ function openAskStoryApp() {
     if (!platform) return;
     if (state.askStoryShareURL) copyShareLink(state.askStoryShareURL);
     window.location.href = platform === "instagram" ? "instagram://" : "snapchat://";
+}
+
+/**
+ * The Story share without its confirm step (the Ask Me prompt's Story
+ * buttons, AskLinkModel.shareDirectly): a tracked link, the card with
+ * `prompt`, the link copied, the share sheet or a download, then the posting
+ * steps. Throws for the caller's alert.
+ */
+async function startAskStoryShare(platform, { prompt, link } = {}) {
+    if (link) state.askLink = link;
+    state.pendingAskStoryPlatform = platform;
+    state.askStoryFile = null;
+    state.askStoryShareURL = null;
+    const share = await api.trackAskShare(api.user.id, platform);
+    const shareURL = share?.share_url || state.askLink?.share_url;
+    const file = await (await shareCards()).createAskStoryFile(platform, prompt);
+    const copied = await copyShareLink(shareURL);
+    state.askStoryFile = file;
+    state.askStoryShareURL = shareURL;
+    let imageHandled = false;
+    try {
+        imageHandled = await presentAskStoryFile(file, platform);
+    } catch (_) { /* A direct Save image tap preserves Safari's user gesture. */ }
+    openAskStoryInstructions(platform, copied, imageHandled);
 }
 
 async function shareAskLink(forceCopy, platform = "other") {
@@ -11997,7 +12061,10 @@ function startApp() {
     addEventListener("pageshow", scheduleStaleViewportCheck);
     addEventListener("orientationchange", scheduleStaleViewportCheck);
     document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible") scheduleStaleViewportCheck();
+        if (document.visibilityState !== "visible") return;
+        scheduleStaleViewportCheck();
+        // iOS AskMePromptHost offers again each time the app becomes active.
+        if (document.body.classList.contains("authenticated")) offerAskMePrompt();
     });
     bindEvents();
     installNativeSheetGestures();
