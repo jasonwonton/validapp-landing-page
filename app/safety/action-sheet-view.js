@@ -14,6 +14,8 @@ export const ACTION_ICONS = {
     send: svg('<path d="M21 3 10 14"/><path d="m21 3-7 18-4-7-7-4Z"/>'),
     reply: svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
     copy: svg('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>'),
+    // For You's comment menu: Reply with video (CommentAction.systemImage video.badge.plus).
+    video: svg('<rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="m15.5 10.5 5-3v9l-5-3"/><path d="M9 9.5v5M6.5 12h5"/>'),
 };
 
 export function actionSheetMarkup({ title, message, actions, cancelLabel }) {
