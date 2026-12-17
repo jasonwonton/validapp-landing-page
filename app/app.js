@@ -69,6 +69,36 @@ function votesAreIn() {
     });
     return votesAreInPromise;
 }
+// For You (the Feed tab's For You page and For You profiles): loaded on
+// demand, only while /config's enable_web_for_you is on (for-you/contract.js;
+// a local-host ?foryou=1 for development). With it off nothing loads.
+let forYouPromise = null;
+function forYouMayShow() {
+    if (state.config?.enable_web_for_you === true && state.config?.for_you_enabled === true) return true;
+    return ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && /[?&]foryou=(?!0)/.test(location.search);
+}
+function syncForYou() {
+    if (!forYouPromise && !(forYouMayShow() && api?.user?.id)) return;
+    forYouPromise ||= import("./for-you/index.js").then(({ createForYou }) => createForYou({
+        getAPI: () => api,
+        getUserId: () => api?.user?.id || null,
+        getConfig: () => state.config,
+        switchHost: $("#feedPanel"),
+        feedTabActive: () => state.activePanel === "feed" && document.body.classList.contains("authenticated"),
+        openScreen: (screen) => openDetailScreen(screen),
+        closeScreen: (screen) => closeDetailScreen(screen),
+    })).catch((error) => {
+        forYouPromise = null;
+        throw error;
+    });
+    void forYouPromise.then((forYou) => forYou.sync()).catch(() => null);
+}
+// For You's queued watch events are the account's own: none stay on the device after a sign-out.
+function forgetForYouOutboxes() {
+    try {
+        for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.")) localStorage.removeItem(key);
+    } catch (_) { /* storage blocked: nothing was kept */ }
+}
 let presenceLifecycle = null;
 let callListenerStarted = false;
 let weeklyGame = null;
@@ -515,6 +545,7 @@ async function refreshConfig({ force = false } = {}) {
             state.config = { ...before, ...fresh };
             const changed = ["enable_web_comments", "enable_stories", "enable_web_stories", "enable_tbh_requests", "enable_web_media_ingest"]
                 .some((key) => before[key] !== state.config[key]);
+            if (before.enable_web_for_you !== state.config.enable_web_for_you || before.for_you_enabled !== state.config.for_you_enabled) syncForYou();
             if (changed && document.body.classList.contains("authenticated")) {
                 if (state.activePanel === "feed") renderFeed();
                 void feedView?.refreshStories?.();
@@ -742,6 +773,7 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     // The next account signing in on this page waits in the frame until its first render.
     if (state.signedInUserId) state.accountLeftThisPage = true;
     clearCachedAppState(userId);
+    forgetForYouOutboxes();
     state.signedInUserId = null;
     state.firstFeedPage = null;
     commitFeedItems([], { reset: true });
@@ -1223,7 +1255,10 @@ function showSignedOut(message = "") {
     if (!$("#classmateProfileDialog").classList.contains("hidden")) closeDetailScreen($("#classmateProfileDialog"), { fromHistory: true });
     $("#classmateProfileCard").innerHTML = "";
     void asksPromise?.then((module) => module.reset()).catch(() => null);
+    void askMePromptPromise?.then((prompt) => prompt.reset()).catch(() => null);
     state.anonymousInbox = null; state.anonymousInboxGeneration += 1;
+    void forYouPromise?.then((forYou) => forYou.reset()).catch(() => null);
+    forgetForYouOutboxes();
     state.feedLoadedAt = 0;
     state.playTransition = null;
     state.personalFeedItems = [];
@@ -1355,6 +1390,7 @@ async function showSignedIn() {
         renderProfileHeader();
         renderFeedGate();
         initializeAppNavigation();
+        syncForYou();
         void refreshBanner({ force: true });
         refreshWebPushStatus({ sync: true });
         if (!isFeedVoteLocked()) await loadFeed(true);
@@ -1378,6 +1414,7 @@ async function showSignedIn() {
             // Launch: a comment warning or pause, or a read-only account, shows at once (iOS RootModel).
             if (!api.user?.deletion_requested_at && new URL(location.href).searchParams.get("notification") !== "comment_moderation_notice") void showCommentModerationNotice();
             maybePromptForPasskeyEnrollment();
+            offerAskMePrompt();
         });
         // Friends' request count (the Chats header), read now and on each return to the app.
         if (chatsEnabled && friendsMayShow()) void friends().then((people) => people.start()).catch(() => null);
@@ -1524,6 +1561,9 @@ async function handleNotificationRoute() {
         // anonymous_question_received / _answered: the Ask Me inbox, or the
         // question or answer itself when the link names one.
         await openAskInboxFromPush(params);
+        // An ask_me_prompt push (six7 web_push.py adds open=): the one-time
+        // prompt over the Inbox (iOS AppDestination.askMePrompt).
+        if (params.get("open") === "ask_me_prompt") await askMePrompt().then((prompt) => prompt.openPushed()).catch(() => null);
     } else if (notification === "tbh_request") {
         switchPanel("feed");
         await loadTbhContent();
@@ -1579,6 +1619,7 @@ async function handleNotificationRoute() {
     params.delete("target_user_id");
     params.delete("anonymous_question_id");
     params.delete("anonymous_answer_id");
+    params.delete("open");
     params.delete("notice_id");
     history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
 }
@@ -6326,6 +6367,40 @@ function asks() {
     return asksPromise;
 }
 
+// The one-time Ask Me prompt (app/asks/prompt.js): loaded only when the
+// cheap checks (prompt-model.js mayBeDue) pass, or for its push.
+let askMePromptPromise = null;
+function askMePrompt() {
+    askMePromptPromise ||= import("./asks/prompt.js").then(({ createAskMePrompt }) => createAskMePrompt({
+        getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getUser: () => api?.user || null,
+        getUsername: () => state.profile?.username || api?.user?.username || "", getConfig: () => state.config,
+        isBusy: votesAreInWouldCover,
+        openScreen: (screen) => openDetailScreen(screen), closeScreen: (screen) => closeDetailScreen(screen),
+        shareStory: startAskStoryShare,
+        onLinkChange: (link) => {
+            state.askLink = link;
+            if (!$("#askLinkSection").classList.contains("hidden")) renderAskLink();
+        },
+        shareIconMarkup, escapeHTML,
+    })).catch((error) => {
+        askMePromptPromise = null;
+        throw error;
+    });
+    return askMePromptPromise;
+}
+
+function offerAskMePrompt() {
+    if (!api?.user?.id || api.user.deletion_requested_at || !state.config) return;
+    void import("./asks/prompt-model.js").then(({ mayBeDue }) => {
+        let storage = null;
+        try { storage = localStorage; } catch (_) { /* Not remembered: the check below still runs. */ }
+        // The demo account signs up today; ?askprompt= makes it yesterday (asks/prompt-demo.js).
+        const createdAt = demoMode && new URLSearchParams(location.search).has("askprompt") ? new Date(Date.now() - 86_400_000).toISOString() : api.user?.created_at;
+        if (!mayBeDue({ userId: api.user?.id, createdAt, config: state.config, storage })) return;
+        return askMePrompt().then((prompt) => prompt.maybeOffer());
+    }).catch(() => null);
+}
+
 function renderAnonymousInbox() {
     renderFeed();
 }
@@ -8184,6 +8259,30 @@ function openAskStoryApp() {
     window.location.href = platform === "instagram" ? "instagram://" : "snapchat://";
 }
 
+/**
+ * The Story share without its confirm step (the Ask Me prompt's Story
+ * buttons, AskLinkModel.shareDirectly): a tracked link, the card with
+ * `prompt`, the link copied, the share sheet or a download, then the posting
+ * steps. Throws for the caller's alert.
+ */
+async function startAskStoryShare(platform, { prompt, link } = {}) {
+    if (link) state.askLink = link;
+    state.pendingAskStoryPlatform = platform;
+    state.askStoryFile = null;
+    state.askStoryShareURL = null;
+    const share = await api.trackAskShare(api.user.id, platform);
+    const shareURL = share?.share_url || state.askLink?.share_url;
+    const file = await (await shareCards()).createAskStoryFile(platform, prompt);
+    const copied = await copyShareLink(shareURL);
+    state.askStoryFile = file;
+    state.askStoryShareURL = shareURL;
+    let imageHandled = false;
+    try {
+        imageHandled = await presentAskStoryFile(file, platform);
+    } catch (_) { /* A direct Save image tap preserves Safari's user gesture. */ }
+    openAskStoryInstructions(platform, copied, imageHandled);
+}
+
 async function shareAskLink(forceCopy, platform = "other") {
     if (!state.askLink) return;
     if (askAccessRestricted()) {
@@ -8798,10 +8897,16 @@ function renderBioCount() {
     const bio = $("#profileBio");
     if (bio.value.length > 160) bio.value = bio.value.slice(0, 160);
     $("#profileBioCount").textContent = `${bio.value.length}/160`;
+    // BioEditSheet.hasChanged: Save Bio waits for a change.
+    $("#saveBioButton").disabled = bio.value.trim() === (state.profile?.bio || "");
 }
 
 function openBioDialog() {
-    $("#profileBio").value = state.profile?.bio || "";
+    // BioEditSheet: a hidden bio is still yours to see and fix (bio_review).
+    const review = state.profile?.bio_review;
+    $("#profileBio").value = state.profile?.bio || review?.hidden_bio || "";
+    $("#bioReviewNotice").textContent = review?.message || "";
+    $("#bioReviewNotice").hidden = !review?.message;
     renderBioCount();
     $("#bioEditStatus").textContent = "";
     $("#bioDialog").showModal();
@@ -8817,9 +8922,8 @@ async function saveBio(event) {
         renderProfileHeader();
         renderProfilePanel();
         $("#bioDialog").close();
-        showToast("Bio updated");
     } catch (error) {
-        $("#bioEditStatus").textContent = userMessage(error, "Could not update your bio.");
+        $("#bioEditStatus").textContent = userMessage(error, "Failed to update bio. Please try again.");
     } finally { setButtonLoading(button, false); }
 }
 
@@ -9854,6 +9958,8 @@ async function logoutAndReset() {
     // Here, not in clearCachedAppState: a start that finds no session must keep
     // a sign-up in progress (its draft is read when the sign-up opens).
     clearSignupDraft();
+    // For You stops before anything else: no watch event is recorded after this.
+    await forYouPromise?.then((forYou) => forYou.reset()).catch(() => null);
     await presenceLifecycle?.stop();
     await preloadRoute("chats").then((route) => route?.beforeSessionEnd?.()).catch(() => null);
     // While the session still works, so the server's row goes too.
@@ -9864,6 +9970,7 @@ async function logoutAndReset() {
     await import("./chat/outbox.js")
         .then(({ clearChatOutboxes }) => clearChatOutboxes(userId))
         .catch(() => null);
+    forgetForYouOutboxes();
     clearQuestionSubmissionState();
     api.clearSession();
     location.href = "./?signin=1";
@@ -9898,6 +10005,7 @@ function switchPanel(panel, { historyMode = "push", restoreScroll = true } = {})
     const targetScroll = restoreScroll ? state.tabScrollPositions[panel] || 0 : 0;
     restorePanelScroll(panel, targetScroll);
     renderTabBadges();
+    syncForYou();
     // A return to the Inbox starts a new visit; redraw its chip counts.
     if (panel === "feed" && previousPanel !== panel && state.feedItems.length) renderFeed();
     void activatePanelRoute(panel);
@@ -10915,6 +11023,10 @@ function reportSignedInState(signedIn = deviceSignedIn) {
 function releaseDeviceForAccount() {
     const worker = navigator.serviceWorker?.controller;
     worker?.postMessage({ type: "VALID_CLEAR_MEDIA_CACHE" });
+    // A worker that is active but not controlling this page (a hard reload) holds the keys too.
+    void navigator.serviceWorker?.ready.then((registration) => {
+        if (registration?.active && registration.active !== worker) registration.active.postMessage({ type: "VALID_CLEAR_MEDIA_CACHE" });
+    }).catch(() => null);
     worker?.postMessage({ type: "VALID_BADGE_SYNC", count: 0 });
     reportSignedInState(false);
     state.syncedBadgeCount = null;
@@ -11997,7 +12109,10 @@ function startApp() {
     addEventListener("pageshow", scheduleStaleViewportCheck);
     addEventListener("orientationchange", scheduleStaleViewportCheck);
     document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible") scheduleStaleViewportCheck();
+        if (document.visibilityState !== "visible") return;
+        scheduleStaleViewportCheck();
+        // iOS AskMePromptHost offers again each time the app becomes active.
+        if (document.body.classList.contains("authenticated")) offerAskMePrompt();
     });
     bindEvents();
     installNativeSheetGestures();
