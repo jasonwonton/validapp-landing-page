@@ -278,7 +278,9 @@ export class ValidAPI {
         return this.request("/auth/phone/confirm", {
             method: "POST",
             auth: false,
-            body: JSON.stringify({ phone_number: phoneNumber, code }),
+            // Ask for a phone proof: the approval then counts at sign-up
+            // only for this browser (completeWebSignup's phoneProof).
+            body: JSON.stringify({ phone_number: phoneNumber, code, want_signup_proof: true }),
         });
     }
 

@@ -584,7 +584,7 @@ async function installWebPushStub(page, { existing = true, permission = "granted
     }, { hasExistingSubscription: existing, initialPermission: permission });
 }
 
-async function interceptProductionAPI(page, { signup = false, phoneExists = false, profileAura = 500, questionFailureCount = 0, webPushFailureCount = 0, feedLocked = false, wrappedAskTarget = false } = {}) {
+async function interceptProductionAPI(page, { signup = false, phoneProof = null, phoneExists = false, profileAura = 500, questionFailureCount = 0, webPushFailureCount = 0, feedLocked = false, wrappedAskTarget = false } = {}) {
     await useProductionApiOrigin(page);
     const imagePixel = readFileSync(new URL("../assets/pwa/icon-192.png", import.meta.url));
     await page.route("https://cdn.example/**", (route) => {
@@ -733,6 +733,8 @@ async function interceptProductionAPI(page, { signup = false, phoneExists = fals
                 check_count: 1,
                 last_sent_at: new Date().toISOString(),
                 is_approved: true,
+                // A server from before phone proofs answers none (the default).
+                ...(phoneProof ? { signup_proof: typeof phoneProof === "function" ? phoneProof() : phoneProof } : {}),
             });
         }
         if (path === "/api/v1/auth/passkey/signup/complete") {
@@ -1090,7 +1092,10 @@ test("real adapter links signup only after Turnstile-backed SMS verification", a
         turnstile_token: "verified-browser-token",
     });
     const verificationConfirmation = requests.find((request) => request.path === "/api/v1/auth/phone/confirm");
-    expect(verificationConfirmation.body).toEqual({ phone_number: "4155550123", code: "123456" });
+    // It asks for a phone proof; this server (one from before proofs) gives
+    // none, so the completion goes on without one, as before.
+    expect(verificationConfirmation.body).toEqual({ phone_number: "4155550123", code: "123456", want_signup_proof: true });
+    expect("phoneProof" in completion.body).toBe(false);
 });
 
 test('signup detects Android embedded browsers before requesting SMS', async ({ page }) => {
@@ -1369,6 +1374,116 @@ test("signup resumes at the phone step once the number's approval has run out", 
     await expect(dialog.getByLabel("Last name")).toBeVisible();
     await expect(dialog.getByLabel("First name")).toHaveValue("Taylor");
     expect(requests.filter((request) => request.path === "/api/v1/auth/phone/request/web")).toHaveLength(2);
+});
+
+// The phone proof ties the number's approval to this browser: kept with the
+// sign-up from the code confirm, sent at completion, kept for a reload.
+const PHONE_PROOF = "proof_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_xy";
+
+async function finishSignupFromNames(page, dialog) {
+    await dialog.getByLabel("Last name").fill("Jordan");
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await dialog.getByLabel("Username").fill("taylor_j");
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await dialog.getByRole("radio", { name: "Non-binary" }).click();
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+    await dialog.getByRole("button", { name: "Create passkey", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Let's Go!" })).toBeVisible();
+}
+
+test("signup sends the phone proof from the code confirm at completion", async ({ page }) => {
+    await installCredentialStub(page, "create");
+    await installTurnstileStub(page);
+    const requests = await interceptProductionAPI(page, { signup: true, phoneProof: PHONE_PROOF });
+    const dialog = await signupThroughCode(page);
+    await dialog.getByLabel("Verification code").fill("123456");
+    await dialog.getByRole("button", { name: "Verify Code" }).click();
+    await dialog.getByLabel("First name").fill("Taylor");
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await finishSignupFromNames(page, dialog);
+
+    const confirm = requests.find((request) => request.path === "/api/v1/auth/phone/confirm");
+    expect(confirm.body.want_signup_proof).toBe(true);
+    const completion = requests.find((request) => request.path === "/api/v1/auth/passkey/signup/complete");
+    expect(completion.body.phoneProof).toBe(PHONE_PROOF);
+    expect(completion.body.phoneNumber).toBe("4155550123");
+    // Cleared with the draft once the account exists.
+    expect(await page.evaluate((key) => sessionStorage.getItem(key), SIGNUP_DRAFT)).toBeNull();
+    expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain(PHONE_PROOF);
+});
+
+test("a reload after the code confirm still completes with the same phone proof", async ({ page }) => {
+    await installCredentialStub(page, "create");
+    await installTurnstileStub(page);
+    const requests = await interceptProductionAPI(page, { signup: true, phoneProof: PHONE_PROOF });
+    let dialog = await signupThroughCode(page);
+    await dialog.getByLabel("Verification code").fill("123456");
+    await dialog.getByRole("button", { name: "Verify Code" }).click();
+    await dialog.getByLabel("First name").fill("Taylor");
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    expect(JSON.parse(await page.evaluate((key) => sessionStorage.getItem(key), SIGNUP_DRAFT)).phoneProof).toBe(PHONE_PROOF);
+
+    dialog = await reloadSignup(page);
+    await expect(dialog.getByLabel("Last name")).toBeVisible();
+    await finishSignupFromNames(page, dialog);
+
+    expect(requests.filter((request) => request.path === "/api/v1/auth/phone/confirm")).toHaveLength(1);
+    const completion = requests.find((request) => request.path === "/api/v1/auth/passkey/signup/complete");
+    expect(completion.body.phoneProof).toBe(PHONE_PROOF);
+    expect(await page.evaluate((key) => sessionStorage.getItem(key), SIGNUP_DRAFT)).toBeNull();
+});
+
+test("a draft whose approval ran out keeps no phone proof, and the new code's proof is sent", async ({ page }) => {
+    await installCredentialStub(page, "create");
+    await installResettableTurnstile(page);
+    await installMovableClock(page);
+    let confirms = 0;
+    const requests = await interceptProductionAPI(page, { signup: true, phoneProof: () => `${PHONE_PROOF}-${++confirms}` });
+    let dialog = await signupThroughCode(page);
+    await dialog.getByLabel("Verification code").fill("123456");
+    await dialog.getByRole("button", { name: "Verify Code" }).click();
+    await dialog.getByLabel("First name").fill("Taylor");
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await page.evaluate(() => sessionStorage.setItem("valid:test-clock", String(3 * 60 * 1000)));
+    await page.addInitScript(() => { window.__clockOffset = Number(sessionStorage.getItem("valid:test-clock") || 0); });
+
+    dialog = await reloadSignup(page);
+    await expect(dialog.getByLabel("Phone number")).toBeVisible();
+    expect(await page.evaluate((key) => sessionStorage.getItem(key), SIGNUP_DRAFT) || "").not.toContain(PHONE_PROOF);
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await dialog.getByLabel("Verification code").fill("654321");
+    await dialog.getByRole("button", { name: "Verify Code" }).click();
+    await expect(dialog.getByLabel("Last name")).toBeVisible();
+    await finishSignupFromNames(page, dialog);
+
+    const completion = requests.find((request) => request.path === "/api/v1/auth/passkey/signup/complete");
+    expect(completion.body.phoneProof).toBe(`${PHONE_PROOF}-2`);
+});
+
+test("after 'phone verification expired' the new code's phone proof replaces the old one", async ({ page }) => {
+    await installCredentialStub(page, "create");
+    await installResettableTurnstile(page);
+    let confirms = 0;
+    await interceptProductionAPI(page, { signup: true, phoneProof: () => `${PHONE_PROOF}-${++confirms}` });
+    const completions = [];
+    await page.route(`${API_ORIGIN}/api/v1/auth/passkey/signup/complete`, (route) => {
+        completions.push(route.request().postDataJSON());
+        if (completions.length === 1) return route.fulfill({ status: 400, json: { detail: "Phone verification has expired. Request a new code." } });
+        return route.fallback();
+    });
+    const dialog = await startProductionSignup(page);
+    await fillProductionSignup(dialog);
+    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+    await dialog.getByRole("button", { name: "Create passkey", exact: true }).click();
+    await expect(page.locator("#signupStatus")).toContainText("Your phone verification expired.");
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await dialog.getByLabel("Verification code").fill("654321");
+    await dialog.getByRole("button", { name: "Verify Code" }).click();
+    await dialog.getByRole("button", { name: "Create passkey", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Let's Go!" })).toBeVisible();
+
+    expect(completions.map((body) => body.phoneProof)).toEqual([`${PHONE_PROOF}-1`, `${PHONE_PROOF}-2`]);
 });
 
 test("a second person in the same tab never sees an unfinished sign-up", async ({ page }) => {
