@@ -513,6 +513,8 @@ test("the header row: a slot each side of the switch; with all three buttons in 
     await expect(header.locator("[data-fy-header-end]")).toHaveCount(1);
     // The Feed page's copy has no mount points: buttons go only to the For You layer.
     expect(await page.locator(".fy-switch-host [data-fy-header-start], .fy-switch-host [data-fy-header-end]").count()).toBe(0);
+    // The real profile button (profile-switcher.js) mounts once the selection loads: measure after it.
+    await expect(header.locator(".fy-header-profile:not([hidden])")).toBeVisible();
     const before = await header.locator(".fy-mode-switch").boundingBox();
     await page.evaluate(() => {
         const button = (label) => Object.assign(document.createElement("button"), { type: "button", textContent: "", ariaLabel: label });
