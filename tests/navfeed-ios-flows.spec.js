@@ -85,7 +85,12 @@ test.describe("Feed", () => {
         await signIn(page, "&feedpages=1");
         const list = page.locator("#feedList");
         await expect(list.locator(".inbox-section-header").first()).toHaveText("New");
-        await expect(list.getByRole("heading", { name: "Earlier" })).toBeVisible();
+        // On a first visit the first page is all New: "Earlier" starts with the
+        // second page, which loads as the end of the list comes near.
+        await expect.poll(async () => {
+            await page.mouse.wheel(0, 2000);
+            return list.getByRole("heading", { name: "Earlier" }).isVisible();
+        }).toBe(true);
         await expect(page.locator("#loadMoreFeed")).not.toHaveText("Load more");
 
         const card = list.getByRole("button", { name: "Give a TBH. 1 requests waiting." });

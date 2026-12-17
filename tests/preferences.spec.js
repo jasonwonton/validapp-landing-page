@@ -104,7 +104,7 @@ test('iPhone taps use the native switch tick without offering a haptics setting'
         Object.defineProperty(HTMLInputElement.prototype, 'switch', { configurable: true, get() { return this.hasAttribute('switch'); } });
         window.toggles = 0; window.leakedClicks = 0;
         const click = HTMLLabelElement.prototype.click;
-        HTMLLabelElement.prototype.click = function() { if (this.querySelector('input[switch]')) window.toggles += 1; return click.call(this); };
+        HTMLLabelElement.prototype.click = function() { if (this.querySelector('input[switch]')) { window.toggles += 1; window.lastToggleAt = performance.now(); } return click.call(this); };
         document.addEventListener('click', event => { if (event.target.closest?.('label') && event.target.closest('label').querySelector('input[switch]')) window.leakedClicks += 1; });
     });
     await profile(page);
@@ -112,6 +112,8 @@ test('iPhone taps use the native switch tick without offering a haptics setting'
     for (const id of ['hapticsToggle', 'testHaptics', 'hapticsStatus']) await expect(page.locator(`#${id}`)).toBeHidden();
     // Taps still play the native switch tick where iOS allows it, without leaking clicks.
     await page.evaluate(() => { window.toggles = 0; });
+    // One tick per 80 ms at most (preferences.js): let the Profile tap's tick pass first.
+    await page.waitForFunction(() => performance.now() - (window.lastToggleAt || 0) > 100);
     await page.getByRole('button', { name: 'Feed', exact: true }).click();
     await expect.poll(() => page.evaluate(() => window.toggles)).toBe(1);
     expect(await page.evaluate(() => window.leakedClicks)).toBe(0);
