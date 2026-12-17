@@ -1,4 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
+
+// The app's own server clock. Against the release bundle the module lives in a
+// shared chunk (its exports minified), and /app/server-clock.js is a separate
+// unbundled copy the app never uses: find the clock in the app's chunk by shape.
+const SERVER_CLOCK_PATH = modulePath("server-clock.js");
 
 async function installToneProbe(page) {
     await page.evaluate(()=>{
@@ -148,6 +154,10 @@ async function installCallHarness(page, { chatUI = false } = {}) {
             onCallChanged: (call) => log.push(['history', call.chat_id]),
         });
     });
+    await page.evaluate((path) => {
+        window.__appServerClock = async () => Object.values(await import(path))
+            .find((value) => value && typeof value.record === 'function' && typeof value.correction === 'function');
+    }, SERVER_CLOCK_PATH);
 }
 
 test('reconnection pauses waiting tone and cannot restart it after answer',async({page})=>{
@@ -819,7 +829,7 @@ test('a call that never connects sends no summary', async ({ page }) => {
 // together) and feed the estimate the way an API round trip would.
 async function measureClock(page, deviceAheadMs) {
     await page.evaluate(async (ahead) => {
-        const { serverClock } = await import('/app/server-clock.js');
+        const serverClock = await __appServerClock();
         serverClock.reset();
         const receivedAt = performance.now();
         serverClock.record({ serverTime: Date.now() - ahead - 40, sentAt: receivedAt - 80, receivedAt });
@@ -904,7 +914,7 @@ test('on a correct clock the ring check runs at the server deadline as before, a
 
 test('before the clock is measured a ring never ends on the device clock, only at the hard bound', async ({ page }) => {
     await installCallHarness(page); await page.clock.install();
-    await page.evaluate(async () => (await import('/app/server-clock.js')).serverClock.reset());
+    await page.evaluate(async () => (await __appServerClock()).reset());
     // The device is 47 s fast and has no sample: by its own clock the call
     // expired two seconds ago, and every status read hangs (no network).
     await ringIncoming(page, { deviceAheadMs: 47_000, hangRefresh: true });
@@ -1019,7 +1029,7 @@ async function ringUntilServerMisses(page, { ringMs = 45_000 } = {}) {
 
 test('a correct clock with no sample gets the server\'s answer at the deadline, as before', async ({ page }) => {
     await installCallHarness(page); await page.clock.install();
-    await page.evaluate(async () => (await import('/app/server-clock.js')).serverClock.reset());
+    await page.evaluate(async () => (await __appServerClock()).reset());
     await ringUntilServerMisses(page);
     await page.clock.runFor(44_500);
     await expect(page.locator('.call-overlay')).toHaveClass(/is-ringing/);
@@ -1035,7 +1045,7 @@ for (const ahead of [0, 3_000, -4_000]) {
     test(`a measured offset of ${ahead} ms keeps the ring and ringback timing of a correct clock`, async ({ page }) => {
         await installCallHarness(page); await installToneProbe(page); await page.clock.install();
         await measureClock(page, ahead);
-        expect(await page.evaluate(async () => (await import('/app/server-clock.js')).serverClock.correction())).toBe(0);
+        expect(await page.evaluate(async () => (await __appServerClock()).correction())).toBe(0);
         await ringUntilServerMisses(page);
         await page.clock.runFor(44_500);
         await expect(page.locator('.call-overlay')).toHaveClass(/is-ringing/);
@@ -1065,7 +1075,7 @@ for (const ahead of [0, 3_000, -4_000]) {
 for (const failure of ['fails', 'never answers']) {
     test(`a status read that ${failure} at the deadline is retried, then the silent ringer closes`, async ({ page }) => {
         await installCallHarness(page); await page.clock.install();
-        await page.evaluate(async () => (await import('/app/server-clock.js')).serverClock.reset());
+        await page.evaluate(async () => (await __appServerClock()).reset());
         await ringIncoming(page, { deviceAheadMs: 47_000 });
         await page.evaluate((failure) => {
             const read = __callAPI.getCall;
@@ -1175,7 +1185,7 @@ test('a ring starts loading the call SDK before Accept', async ({ page }) => {
 
 test('past the hard bound with no clock sample, a call the server still rings is read at most every 5 s', async ({ page }) => {
     await installCallHarness(page); await page.clock.install();
-    await page.evaluate(async () => (await import('/app/server-clock.js')).serverClock.reset());
+    await page.evaluate(async () => (await __appServerClock()).reset());
     await ringIncoming(page, { deviceAheadMs: 47_000 });
     await page.evaluate(() => {
         const read = __callAPI.getCall;
