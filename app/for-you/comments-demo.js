@@ -79,6 +79,8 @@ export function createCommentsDemo({ posts, selection, error }) {
             if (scenario.media && index === 2) comment.gif = GIFS[0];
             if (scenario.media && index === 3) { comment.body = ""; comment.image_hidden = true; }
             if (scenario.media && index === 4) comment.gif_unavailable = true;
+            if (scenario.insecureMedia && index === 0) comment.image = { url: "http://media.example.net/x.jpg", width: 10, height: 10, kind: "photo" };
+            if (scenario.insecureMedia && index === 1) comment.gif = { ...GIFS[0], small_mp4_url: "javascript:alert(1)", mp4_url: "data:video/mp4;base64,AA", still_url: "http://media.example.net/s.jpg" };
             if (scenario.canVideoReply && index === 0) comment.can_video_reply = true;
             state.comments.push(comment);
             const thread = [];

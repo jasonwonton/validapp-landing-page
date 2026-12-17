@@ -64,6 +64,21 @@ const CREATOR_MARK = `<span class="fy-c-creator-mark" role="img" aria-label="Ver
 /** SchoolEmailBadgeMark (.verified): a book with mint pages and a check, in dark teal. */
 const SCHOOL_MARK = `<span class="fy-c-school-mark" role="img" aria-label="School email verified"><svg class="fy-icon" viewBox="0 0 25 20" aria-hidden="true" focusable="false"><path d="M12.5 4Q7.5 .4 1.5 2V16Q7.5 14.4 12.5 18ZM12.5 4Q17.5 .4 23.5 2V16Q17.5 14.4 12.5 18Z" fill="var(--fy-c-school-pages)" stroke="var(--dark-teal)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/><path d="M15 10 17.25 12 21.25 7.2" fill="none" stroke="var(--dark-teal)" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
 
+/**
+ * A media address that may reach `src`: https, this page's own origin (the
+ * app's and the localhost demo's files), or a photo this sheet made (blob:,
+ * only with `allowBlob`). Anything else (http elsewhere, javascript:, data:) is dropped.
+ */
+function safeSrc(value, { allowBlob = false } = {}) {
+    if (!value) return "";
+    try {
+        const url = new URL(String(value), location.href);
+        if (url.protocol === "https:" || url.origin === location.origin) return url.href;
+        if (allowBlob && url.protocol === "blob:") return url.href;
+    } catch (_) { /* not an address */ }
+    return "";
+}
+
 /** The next history step (app.js's Back handling), or a moment when none comes. */
 function nextHistoryStep(ms = 350) {
     return new Promise((resolve) => {
@@ -302,21 +317,22 @@ export async function openForYouComments({
         };
         if (comment._localImage) {
             const [w, h] = fit(comment._localImage.width, comment._localImage.height);
-            return `<img class="fy-c-image" src="${esc(comment._localImage.url)}" alt="" width="${w}" height="${h}">`;
+            const local = safeSrc(comment._localImage.url, { allowBlob: true });
+            return local ? `<img class="fy-c-image" src="${esc(local)}" alt="" width="${w}" height="${h}">` : "";
         }
-        if (comment.image?.url) {
+        if (safeSrc(comment.image?.thumb_url || comment.image?.url)) {
             const image = comment.image;
             const sticker = image.kind === "sticker";
             const [w, h] = fit(image.width, image.height);
             return `<button class="fy-c-image-button${sticker ? " is-sticker" : ""}" type="button" data-c-image="${esc(comment.id)}" aria-label="${sticker ? "Sticker" : "Photo"}">
-                <img class="fy-c-image" src="${esc(image.thumb_url || image.url)}" alt="" width="${w}" height="${h}" loading="lazy" decoding="async"></button>`;
+                <img class="fy-c-image" src="${esc(safeSrc(image.thumb_url || image.url))}" alt=""" width="${w}" height="${h}" loading="lazy" decoding="async"></button>`;
         }
         if (comment.image_hidden) return `<p class="fy-c-media-gone">${GLYPHS.photo}<span>Image unavailable</span></p>`;
-        if (comment.gif?.small_mp4_url || comment.gif?.mp4_url) {
+        if (safeSrc(comment.gif?.small_mp4_url || comment.gif?.mp4_url)) {
             const gif = comment.gif;
             const [w, h] = fit(gif.small_width || gif.width, gif.small_height || gif.height);
             return `<video class="fy-c-gif" data-c-gif muted playsinline loop preload="none" disablepictureinpicture width="${w}" height="${h}"
-                poster="${esc(gif.still_url || "")}" src="${esc(gif.small_mp4_url || gif.mp4_url)}" aria-label="${esc(gif.title || "GIF")}"></video>`;
+                poster="${esc(safeSrc(gif.still_url))}" src="${esc(safeSrc(gif.small_mp4_url || gif.mp4_url))}" aria-label="${esc(gif.title || "GIF")}"></video>`;
         }
         if (comment.gif_unavailable) return `<p class="fy-c-media-gone">${GLYPHS.photo}<span>GIF unavailable</span></p>`;
         return "";
@@ -551,7 +567,7 @@ export async function openForYouComments({
         let html = "";
         const attachment = images.attachment;
         if (attachment && imagesOn()) {
-            const src = attachment.kind === "photo" ? attachment.url : attachment.sticker.image_url;
+            const src = attachment.kind === "photo" ? safeSrc(attachment.url, { allowBlob: true }) : safeSrc(attachment.sticker.image_url);
             html += `<div class="fy-c-attachment${attachment.kind === "sticker" ? " is-sticker" : ""}"><img src="${esc(src)}" alt="">
                 <button class="fy-c-remove" type="button" data-c-remove-image aria-label="Remove the image">${GLYPHS.xmarkCircle}</button></div>`;
         } else if (images.preparing) {
@@ -561,12 +577,12 @@ export async function openForYouComments({
             if (images.stickersFailed) html += `<p class="fy-c-tray-line">Couldn't load your stickers.</p>`;
             else if (!images.stickersLoaded) html += `<span class="fy-spinner fy-spinner-dark fy-c-tray-spinner" aria-hidden="true"></span>`;
             else if (!images.stickers.length) html += `<p class="fy-c-tray-line">Make stickers in a chat to use them here.</p>`;
-            else html += `<div class="fy-c-stickers">${images.stickers.map((sticker) => `<button type="button" data-c-sticker="${esc(sticker.id)}" aria-label="Sticker"><img src="${esc(sticker.image_url)}" alt="" loading="lazy"></button>`).join("")}</div>`;
+            else html += `<div class="fy-c-stickers">${images.stickers.map((sticker) => `<button type="button" data-c-sticker="${esc(sticker.id)}" aria-label="Sticker"><img src="${esc(safeSrc(sticker.image_url))}" alt="" loading="lazy"></button>`).join("")}</div>`;
         }
         if (images.paused && imagesOn()) html += `<p class="fy-c-tray-line">${GLYPHS.photo}<span>${esc(images.pausedMessage)}</span></p>`;
         if (images.errorMessage) html += `<p class="fy-c-tray-line is-error">${esc(images.errorMessage)}</p>`;
         if (gifs.attachment) {
-            html += `<div class="fy-c-attachment"><img src="${esc(gifs.attachment.still_url)}" alt="">
+            html += `<div class="fy-c-attachment"><img src="${esc(safeSrc(gifs.attachment.still_url))}" alt="">
                 <button class="fy-c-remove" type="button" data-c-remove-gif aria-label="Remove the GIF">${GLYPHS.xmarkCircle}</button></div>`;
         }
         if (gifs.errorMessage) html += `<p class="fy-c-tray-line is-error">${esc(gifs.errorMessage)}</p>`;
@@ -1072,7 +1088,7 @@ export async function openForYouComments({
             results = `<div class="fy-c-gif-state"><strong>No results</strong><span>${terms.length ? "Try one of these" : "Try another search"}</span>${terms.length ? `<div class="fy-c-gif-chips">${terms.map((term) => `<button type="button" data-c-gif-term="${esc(term)}" aria-label="Suggested search: ${esc(term)}">${esc(term)}</button>`).join("")}</div>` : ""}</div>`;
         } else {
             results = `<div class="fy-c-gif-grid">${gifPicker.gifs.map((gif) => `<button class="fy-c-gif-cell" type="button" data-c-gif-pick="${esc(gif.id)}" aria-label="${esc(gif.title || "GIF")}" aria-description="${esc(gif.username ? `By ${gif.username} on GIPHY` : "")}">
-                <img src="${esc(gif.still_url)}" alt="" loading="lazy" decoding="async"></button>`).join("")}</div>${gifPicker.loadingMore ? `<span class="fy-spinner fy-spinner-dark fy-c-gif-more" aria-hidden="true"></span>` : ""}`;
+                <img src="${esc(safeSrc(gif.still_url))}" alt="" loading="lazy" decoding="async"></button>`).join("")}</div>${gifPicker.loadingMore ? `<span class="fy-spinner fy-spinner-dark fy-c-gif-more" aria-hidden="true"></span>` : ""}`;
         }
         const box = host.querySelector("[data-c-gif-results]");
         if (box.dataset.html !== results) { box.innerHTML = results; box.dataset.html = results; }
@@ -1136,23 +1152,26 @@ export async function openForYouComments({
     }
 
     // ---- a comment's image, full screen (ForYouCommentImageViewer) ----
+    let imageViewer = null;
     function openImage(commentId) {
         const image = model.find(commentId)?.image;
-        if (!image?.url) return;
+        const thumb = safeSrc(image?.thumb_url || image?.url), full = safeSrc(image?.url);
+        if (!thumb || closing) return;
         const viewer = document.createElement("dialog");
         viewer.className = "fy-c-viewer";
         viewer.setAttribute("aria-label", image.kind === "sticker" ? "Sticker" : "Photo");
         viewer.innerHTML = `<button class="fy-icon-button fy-c-viewer-close" type="button" data-c-viewer-close aria-label="Close">${ICONS.close}</button>
-            <img src="${esc(image.thumb_url || image.url)}" alt="" data-c-viewer-image>`;
-        const full = viewer.querySelector("[data-c-viewer-image]");
-        if (image.thumb_url && image.url !== image.thumb_url) {
+            <img src="${esc(thumb)}" alt="" data-c-viewer-image>`;
+        const shown = viewer.querySelector("[data-c-viewer-image]");
+        if (full && full !== thumb) {
             const loader = new Image();
-            loader.onload = () => { full.src = image.url; };
-            loader.src = image.url;
+            loader.onload = () => { if (viewer.isConnected) shown.src = full; };
+            loader.src = full;
         }
         viewer.addEventListener("click", (event) => { if (event.target.closest("[data-c-viewer-close]") || event.target === viewer) viewer.close(); });
-        viewer.addEventListener("close", () => viewer.remove(), { once: true });
+        viewer.addEventListener("close", () => { viewer.remove(); if (imageViewer === viewer) imageViewer = null; }, { once: true });
         document.body.append(viewer);
+        imageViewer = viewer;
         viewer.showModal();
     }
 
@@ -1291,6 +1310,13 @@ export async function openForYouComments({
         closing = true;
         clearTimeout(mention.timer);
         clearTimeout(gifPicker.timer);
+        // The full-screen image goes with the sheet (sign-out closes the sheet with every For You sheet).
+        if (imageViewer?.open) imageViewer.close();
+        // An unsent photo's (and a row still posting's) local copy is let go.
+        for (const url of new Set([model.images.attachment?.kind === "photo" ? model.images.attachment.url : null,
+            ...[...model.comments, ...[...model.replies.values()].flat()].map((item) => item._localImage?.url)].filter(Boolean))) {
+            if (String(url).startsWith("blob:")) URL.revokeObjectURL(url);
+        }
         gifWatch.disconnect();
         for (const video of gifRatios.keys()) video.pause?.();
         cancelAnimationFrame(frame);

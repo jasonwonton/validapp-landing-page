@@ -736,3 +736,57 @@ test("at 320 px the GIF picker fits: nothing wider than the screen", async ({ pa
         expect(target.x + target.width, name).toBeLessThanOrEqual(320.5);
     }
 });
+
+/** The session ends in place (as for-you.spec.js switchAccount does), optionally signing in as another account. */
+async function endSession(page, nextUser = null) {
+    await page.evaluate(async ([demoModule, next]) => {
+        if (next) {
+            const { DemoAPI } = await import(demoModule);
+            const login = DemoAPI.prototype.demoLogin;
+            DemoAPI.prototype.demoLogin = async function (...args) {
+                const answer = await login.apply(this, args);
+                return { ...answer, user: { ...answer.user, id: next } };
+            };
+        }
+        window.dispatchEvent(new Event("valid:session-expired"));
+    }, [modulePath("demo-api.js"), nextUser]);
+}
+
+for (const [label, next] of [["session end", null], ["account switch", "demo-user-b"]]) {
+    test(`a full-screen comment photo closes with the comments at ${label}`, async ({ page }) => {
+        await openWithMedia(page, { count: 3, media: true });
+        await sheetOf(page).getByRole("button", { name: "Photo", exact: true }).click();
+        await expect(page.locator("dialog.fy-c-viewer[open]")).toBeVisible();
+        await endSession(page, next);
+        await expect(page.locator("dialog.fy-c-viewer")).toHaveCount(0);
+        await expect(sheetOf(page)).toHaveCount(0);
+        if (next) {
+            const dialog = page.locator("#signInDialog[open]");
+            await page.waitForTimeout(300);
+            await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
+            await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+            await expect(page.locator("dialog.fy-c-viewer")).toHaveCount(0);
+        }
+    });
+}
+
+test("an unsent photo's local copy is let go when the comments close", async ({ page }) => {
+    await openWithMedia(page, { count: 1 });
+    const sheet = sheetOf(page);
+    await sheet.locator("[data-c-photo-input]").setInputFiles(PHOTO);
+    const url = await sheet.locator(".fy-c-attachment img").getAttribute("src");
+    expect(url).toMatch(/^blob:/);
+    expect(await page.evaluate((src) => fetch(src).then(() => true, () => false), url)).toBe(true);
+    await sheet.getByRole("button", { name: "Close comments" }).click();
+    await expect(sheet).toHaveCount(0);
+    expect(await page.evaluate((src) => fetch(src).then(() => true, () => false), url)).toBe(false);
+});
+
+test("media that isn't https (or this app's own) never reaches src", async ({ page }) => {
+    await openWithMedia(page, { count: 3, insecureMedia: true });
+    const sheet = sheetOf(page);
+    await expect(sheet.locator(".fy-c-row")).toHaveCount(3);
+    const sources = await sheet.locator("img, video").evaluateAll((nodes) => nodes.flatMap((node) => [node.getAttribute("src"), node.getAttribute("poster")]).filter(Boolean));
+    expect(sources.some((src) => /^(http:\/\/media\.example|javascript:|data:)/.test(src))).toBe(false);
+    await expect(sheet.locator("video[data-c-gif]")).toHaveCount(0);
+});
