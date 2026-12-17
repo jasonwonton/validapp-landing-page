@@ -544,7 +544,8 @@ export async function createForYou(context) {
         reset() {
             if (shown) hide();
             profiles?.closeAll();
-            // Setup, Edit profile and their drafts go with the account.
+            // Setup, Edit profile, and every For You sheet still open (Share,
+            // Report, comments, a list's confirmation) close with the account.
             resetProfileGate();
             // Follow lists and requests opened from a push have no profile screen under them.
             for (const screen of document.querySelectorAll(".fy-screen:not(.hidden)")) context.closeScreen(screen);
@@ -564,8 +565,6 @@ export async function createForYou(context) {
             Object.assign(visits, new Visits());
             mediaKeys.reset();
             navigator.serviceWorker?.controller?.postMessage({ type: "VALID_CLEAR_MEDIA_KEYS" });
-            // A For You sheet still open (Share, Report, comments) closes with its account.
-            document.querySelectorAll("dialog.fy-sheet[open]").forEach((dialog) => dialog.close());
             stateHost.innerHTML = "";
             switchElement.remove();
             document.body.classList.remove("fy-enabled", "fy-showing");
