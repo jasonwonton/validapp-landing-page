@@ -9985,6 +9985,14 @@ function maybeApplyAppUpdateAtLaunch(registration) {
     return true;
 }
 
+// After the load event, at the next idle moment (Safari has no
+// requestIdleCallback: a short timer stands in).
+function whenStartupIdle(callback, timeout = 3_000) {
+    const idle = () => (typeof requestIdleCallback === "function" ? requestIdleCallback(() => callback(), { timeout }) : setTimeout(callback, 200));
+    if (document.readyState === "complete") idle();
+    else addEventListener("load", idle, { once: true });
+}
+
 function registerAppServiceWorker() {
     // Set before register() resolves: the new worker can take control (and
     // fire controllerchange) while this page is still starting.
@@ -9993,7 +10001,9 @@ function registerAppServiceWorker() {
     if (resumingUpdate) state.appUpdateRequested = true;
     for (const type of ["pointerdown", "keydown"]) addEventListener(type, noteAppUserInteraction, { capture: true, once: true });
     watchModalDialogsForAppUpdate();
-    navigator.serviceWorker.register("./service-worker.js", { updateViaCache: "none" }).then((registration) => {
+    // Register once the first screen has loaded and the page is idle: the
+    // worker's precache would otherwise compete with a first visit's own files.
+    whenStartupIdle(() => navigator.serviceWorker.register("./service-worker.js", { updateViaCache: "none" }).then((registration) => {
         refreshWebPushStatus();
         if (resumingUpdate) {
             resumePendingAppUpdate(registration);
@@ -10007,7 +10017,7 @@ function registerAppServiceWorker() {
             });
         });
         watchForAppUpdates(registration);
-    }).catch(() => null);
+    }).catch(() => null));
     navigator.serviceWorker.addEventListener("controllerchange", () => {
         if (!state.appUpdateRequested) return;
         reloadForAppUpdate();

@@ -122,7 +122,6 @@ img.media-placeholder { background: var(--mint); object-fit: cover; }
     padding: 10px max(18px, env(safe-area-inset-left));
     background: rgba(204, 247, 244, .95);
     border-bottom: 1px solid rgba(5, 9, 20, .1);
-    backdrop-filter: blur(18px);
 }
 .network-banner { position: sticky; top: 66px; z-index: 19; padding: 9px 18px; border-bottom: 2px solid var(--outline); background: #ffe0bb; text-align: center; }
 .app-update-prompt { position: fixed; z-index: 2147483000; left: 50%; bottom: calc(82px + var(--safe-bottom)); width: min(430px, calc(100% - 28px)); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 12px 11px 15px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); box-shadow: 0 8px 22px rgba(5,9,20,.2); transform: translateX(-50%); }
