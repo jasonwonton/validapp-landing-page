@@ -426,6 +426,11 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/reactions/${questionAnswerId}${query}`);
     }
 
+    /** POST keeps search terms out of URLs (APIClient.searchUserContent). */
+    searchContent(userId, body) {
+        return this.request(`/users/${userId}/search`, { method: "POST", body: JSON.stringify(body) });
+    }
+
     getFeedItem(userId, questionAnswerId) {
         return this.request(`/users/${userId}/feed/item/${questionAnswerId}`);
     }

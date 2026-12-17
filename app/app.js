@@ -9,7 +9,7 @@ import { createRealtimeList } from "./realtime-list.js";
 import { activateRoute, preloadRoute } from "./routes/route-loader.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "./runtime-style.js";
 import { configureMediaFallback, imageCandidates, installMediaImageFallback, mediaImageMarkup, setMediaImageSource } from "./media-url.js";
-import { choiceSheet, confirmSheet } from "./ui-dialogs.js";
+import { alertSheet, choiceSheet, confirmSheet } from "./ui-dialogs.js";
 import { forgetPollParticipation, isPollsOffRefusal, pollsOff, privacyRowSubtitle, recordPollParticipation } from "./safety/privacy-model.js";
 import { PERSON_SAFETY_COPY, SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "./safety/person-safety.js";
 import { showToast } from "./toast.js";
@@ -332,6 +332,8 @@ const state = {
     schoolFeedContent: "all",
     feedSearch: "",
     feedClassmateResults: [],
+    // A search of all history (search/), for one account, query and scope.
+    inboxSearch: null,
     feedSearchTimer: null,
     feedSearchGeneration: 0,
     feedAppliedSearch: "",
@@ -487,7 +489,7 @@ const state = {
 // when that account leaves the page (forgetSignedInAccount), so the next
 // account starts from nothing of it. Generation counters are bumped instead,
 // so a late answer for the old account is dropped.
-const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults", "feedOffset", "feedCursor",
+const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults", "inboxSearch", "feedOffset", "feedCursor",
     "selectedFeedItemId", "tbhPendingRequests", "tbhInboxItems", "tbhSentItems", "schoolTbhItems", "selectedTbhRequestId",
     "selectedTbhItem", "tbhTargets", "selectedTbhTargetId", "reactorTarget", "selectedTopPoll", "questions", "classmates",
     "activeClassmatesThisWeek", "classmatesStatus", "questionIndex", "choicesByQuestion", "playContacts", "playPool",
@@ -5595,6 +5597,7 @@ function prepareFeedView() {
         feedViewPromise = preloadRoute("feed").then((route) => {
             feedView = route.createFeedView({
                 $, $$, state, api,
+                searchModel: () => inboxSearchModule?.model || null,
                 personalInboxFilters: PERSONAL_INBOX_FILTERS,
                 reactionByType: REACTION_BY_TYPE,
                 avatarMarkup, displayName, escapeHTML, formatGrade, relativeTime: shortRelativeTime,
@@ -6775,7 +6778,25 @@ async function loadFeed(reset = false) {
     }
 }
 
+// Inbox search over all history (search/): loaded on the first Enter.
+let inboxSearchPromise = null;
+let inboxSearchModule = null;
+function inboxSearch() {
+    inboxSearchPromise ||= import("./search/index.js").then(({ createInboxSearch }) => (inboxSearchModule = createInboxSearch({
+        api, state, render: () => renderFeed(), route: routeToAppURL, alert: alertSheet,
+    }))).catch((error) => {
+        inboxSearchPromise = null;
+        throw error;
+    });
+    return inboxSearchPromise;
+}
+
 function maybeLoadMoreFeed() {
+    // A submitted search's next pages, when its end is in reach.
+    const more = $("#feedList .inbox-search-more");
+    if (more && state.activePanel === "feed" && more.getBoundingClientRect().top <= window.innerHeight + 600) {
+        void inboxSearch().then((search) => more.dataset.searchMore.split(",").forEach((category) => search.loadMore(category))).catch(() => null);
+    }
     const sentinel = $("#loadMoreFeed");
     if (!sentinel || sentinel.classList.contains("hidden") || sentinel.classList.contains("loading")) return;
     if (state.activePanel !== "feed" || isFeedVoteLocked() || $("#feedStatus").textContent) return;
@@ -11541,8 +11562,17 @@ function bindEvents() {
         }
         if (sort || content) loadFeed(true);
     });
+    $("#feedSearch").addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" || event.isComposing) return;
+        event.preventDefault();
+        void inboxSearch().then((search) => search.submit()).catch(() => null);
+    });
     $("#feedSearch").addEventListener("input", (event) => {
         state.feedSearch = event.currentTarget.value;
+        state.inboxSearch = null;
+        // The search module (and the words under the results) loads at the first keystroke.
+        const firstLoad = !inboxSearchModule;
+        void inboxSearch().then((search) => { search.drop(); if (firstLoad) renderFeed(); }).catch(() => null);
         state.feedClassmateResults = [];
         renderFeed();
         scheduleFeedSearch();
@@ -11595,6 +11625,8 @@ function bindEvents() {
         if (tbhDetail) return openTbhDetail(tbhDetail.dataset.tbhDetail);
         const anonymousQuestion = event.target.closest("[data-anonymous-question]");
         if (anonymousQuestion) return openAnonymousQuestionDialog(anonymousQuestion.dataset.anonymousQuestion);
+        const searchResult = event.target.closest("[data-search-result]");
+        if (searchResult) return void inboxSearch().then((search) => search.open(searchResult.dataset.searchResult, searchResult.dataset.searchKey)).catch(() => null);
         const detail = event.target.closest("[data-feed-detail]");
         if (detail) openFeedDetail(detail.dataset.feedDetail);
     });

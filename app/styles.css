@@ -2438,3 +2438,11 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .settings-row small.settings-row-warning { color: var(--danger-text); }
 #profileEditorHub:has(> .profile-delete-account-button:not(.hidden)) { padding-bottom: 4px; }
 #profileEditorHub > .profile-delete-account-button { margin-top: -16px; }
+
+/* Inbox search (UnifiedSearchResultsView): the footer line, the pager, content rows. */
+.inbox-search-footer { margin: 4px 4px 16px; color: var(--muted); font-size: .75rem; }
+.inbox-search-more { min-height: 32px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-size: .875rem; }
+.search-content-icon { width: 48px; height: 48px; display: grid; place-items: center; flex: 0 0 auto; border: 2px solid var(--outline); border-radius: 50%; background: rgba(var(--surface-rgb), .8); }
+.search-content-icon .ui-icon { width: 22px; height: 22px; }
+.search-content-line { overflow: hidden; color: var(--muted); font-size: .875rem; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-search-spinner { width: 32px; height: 32px; border-width: 3px; }

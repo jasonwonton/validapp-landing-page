@@ -742,6 +742,19 @@ export class DemoAPI {
     async setFeedReaction(_userId, answerId, reactionType) { return this.mutateReaction(answerId, reactionType, false); }
     async removeFeedReaction(_userId, answerId) { return this.mutateReaction(answerId, null, false); }
     async getFeedReactors(_userId, answerId) { return structuredClone(this.reactors[String(answerId)] || []); }
+    // Inbox search over all history: polls by question text, plus one result of each other kind for "demo".
+    async searchContent(_userId, body) {
+        const q = String(body.q || "").toLowerCase();
+        const at = new Date(Date.now() - 86_400_000 * 40).toISOString();
+        const section = (items) => ({ items, next_cursor: null });
+        const response = { query: body.q, polls: section([]), chats: section([]), messages: section([]), asks: section([]), tbhs: section([]) };
+        if (body.types.includes("polls")) response.polls = section([...this.personalFeed, ...this.schoolFeed].filter((item) => String(item.question_text).toLowerCase().includes(q)).map((item) => structuredClone(item)));
+        if (q.includes("demo")) {
+            if (body.types.includes("messages")) response.messages = section([{ id: "7a1c2a52-8a0e-4b8e-9d3b-2f6a1c0d9e11", result_type: "message", title: "Maya Chen", subtitle: null, snippet: "the demo is tomorrow", occurred_at: at, chat_id: "chat-maya", room_sequence: 4, source_context: "chat" }]);
+            if (body.types.includes("tbhs")) response.tbhs = section([{ id: "tbh-response-1", result_type: "tbh_received", title: "TBH from Noah", subtitle: "Best quality", snippet: "demo", occurred_at: at, chat_id: null, room_sequence: null, source_context: "tbh" }]);
+        }
+        return response;
+    }
     async getFeedItem(_userId, answerId) {
         const item = [...this.personalFeed, ...this.schoolFeed].find((candidate) => String(candidate.question_answer_id) === String(answerId));
         if (!item) throw new Error("Vote not found");

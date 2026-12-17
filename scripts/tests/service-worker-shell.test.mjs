@@ -31,6 +31,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["asks/index.js", "Ask Me Received / Sent and Hidden askers load with the inbox, which needs the network"],
     ["asks/prompt-model.js", "the one-time Ask Me prompt's due check runs after sign-in reads /config and the profile from the server"],
     ["asks/prompt.js", "the one-time Ask Me prompt reads the link and sender access and turns the link on through the server; offline it waits for the next open"],
+    ["search/index.js", "searching all inbox history is a server search (POST /users/{id}/search); offline the loaded results stay and Enter says the search didn’t finish"],
     ["for-you/index.js", "For You plays network media from the server's feed; it loads only while /config turns it on"],
     ["avatar-crop.js", "the crop step precedes an upload"],
     ["settings/god-mode-benefits.js", "Memify's God Mode line waits for the server's /ai-photo-edits/policy yes; offline the card shows the other four"],
