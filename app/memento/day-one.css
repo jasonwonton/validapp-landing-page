@@ -1,0 +1,55 @@
+/* The day-one Memento step (Day1WalkthroughView, Day1SaySomethingView,
+   Day1ShutterHintOverlay). Theme tokens only, so dark mode follows. */
+.day1-walkthrough, .day1-say { position: fixed; inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; background: var(--aqua); color: var(--ink); }
+.day1-walkthrough[open], .day1-say[open] { display: flex; flex-direction: column; }
+.day1-walkthrough::backdrop, .day1-say::backdrop { background: var(--aqua); }
+.day1-walkthrough > header { display: flex; justify-content: flex-end; padding: max(4px, env(safe-area-inset-top)) 0 0; }
+.day1-not-now { min-height: 44px; padding: 0 20px; border: 0; background: transparent; color: var(--dark-teal); font: inherit; font-size: 17px; cursor: pointer; }
+.day1-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: clamp(10px, 2.6vh, 22px); padding: 4px 28px 0; overflow-y: auto; }
+.day1-body h2 { margin: 0; font-size: 30px; font-weight: 400; line-height: 1.15; text-align: center; }
+.day1-tilt { transform: rotate(-1.5deg); }
+.day1-card { padding: 12px 18px; border-radius: 28px; background: var(--white); box-shadow: 0 8px 18px rgba(0,0,0,.12); }
+.day1-card-label { margin: 0 0 4px; overflow: hidden; color: var(--muted); font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
+.day1-card-note { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+.day1-pick { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.day1-pick + .day1-pick, .day1-more { border-top: 1px solid rgba(0,63,66,.14); }
+.day1-avatar { flex: 0 0 36px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--peach); color: var(--on-peach); font-size: 16px; }
+.day1-avatar.invite { background: var(--aqua); color: var(--dark-teal); }
+.day1-avatar .ui-icon { width: 22px; height: 22px; }
+.day1-pick-name { min-width: 0; flex: 1 1 auto; overflow: hidden; font-size: 17px; white-space: nowrap; text-overflow: ellipsis; }
+.day1-tick { flex: 0 0 28px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: var(--ink); color: var(--white); }
+.day1-tick .ui-icon { width: 15px; height: 15px; stroke-width: 3.4; }
+.day1-more { margin: 0; padding: 10px 0; color: var(--muted); font-size: 15px; }
+.day1-streak { display: inline-flex; align-items: center; gap: 1px; color: var(--streak); font-size: 17px; }
+.day1-streak .ui-icon { width: 17px; height: 17px; fill: currentColor; }
+.day1-streak b { color: var(--ink); font-weight: 400; }
+.day1-how { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.day1-how li { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 15px; }
+.day1-how-icon { flex: 0 0 34px; display: grid; place-items: center; font-size: 18px; }
+.day1-walkthrough > footer, .day1-say > footer { display: grid; gap: 12px; justify-items: center; padding: 8px 24px max(12px, env(safe-area-inset-bottom)); }
+.day1-walkthrough > footer p { margin: 0; color: var(--muted); font-size: 15px; text-align: center; }
+.day1-send { width: 100%; max-width: 480px; min-height: 56px; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 8px 0 24px; border: 2px solid var(--outline); border-radius: 30px; background: var(--peach); color: var(--on-peach); font: inherit; font-size: 20px; box-shadow: 0 4px 0 var(--outline); cursor: pointer; }
+.day1-send > span:first-child { flex: 1 1 auto; text-align: center; }
+.day1-send-disc { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--on-peach); color: var(--peach); }
+.day1-send:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--outline); }
+
+.day1-say-scroll { flex: 1 1 auto; min-height: 0; display: grid; align-content: start; justify-items: center; gap: 8px; padding: 48px 16px 16px; overflow-y: auto; text-align: center; }
+.day1-say-check { width: 84px; height: 84px; display: grid; place-items: center; margin-bottom: 10px; border-radius: 50%; background: var(--dark-teal); color: #fff; }
+.day1-say-check .ui-icon { width: 40px; height: 40px; stroke-width: 3.4; }
+.day1-say h2 { margin: 0; padding: 0 8px; font-size: 32px; font-weight: 400; }
+.day1-say-scroll > p { margin: 0 8px 12px; color: var(--muted); font-size: 16px; }
+.day1-say-card { width: 100%; max-width: 520px; display: grid; gap: 14px; margin-top: 6px; padding: 16px; border: 1px solid rgba(0,63,66,.2); border-radius: 24px; background: var(--white); text-align: left; }
+.day1-say-card header { display: flex; align-items: center; gap: 12px; }
+.day1-say-card header .day1-avatar { flex-basis: 44px; width: 44px; height: 44px; }
+.day1-say-card strong { min-width: 0; flex: 1 1 auto; overflow: hidden; font-size: 17px; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
+.day1-say-card small { color: var(--muted); font-size: 12px; }
+.day1-say-sent { display: inline-flex; align-items: center; gap: 4px; color: var(--dark-teal); font-size: 15px; }
+.day1-say-sent .ui-icon { width: 15px; height: 15px; }
+.day1-chips { display: flex; flex-wrap: wrap; gap: 10px; }
+.day1-chips button { min-height: 44px; padding: 0 16px; border: 1px solid rgba(0,63,66,.25); border-radius: 22px; background: var(--aqua); color: var(--ink); font: inherit; font-size: 16px; cursor: pointer; }
+.day1-chips button.chosen { border: 2px solid #000; background: var(--peach); color: var(--on-peach); }
+.day1-chips button:disabled:not(.chosen) { opacity: .5; cursor: default; }
+
+/* Day1ShutterHintOverlay: over the Memento camera, just above the shutter. */
+.day1-shutter-hint { position: absolute; z-index: 7; left: 50%; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 150px); max-width: calc(100% - 40px); margin: 0; padding: 8px 14px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: 15px; text-align: center; transform: translateX(-50%); pointer-events: none; }
+.day1-next-line { margin: 8px 16px 0; color: rgba(255,255,255,.78); font-size: 14px; text-align: center; }

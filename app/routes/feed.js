@@ -179,16 +179,29 @@ export function createFeedView(context) {
         const personalTbhRows = state.feedType === "personal" && !query && showTbhs ? [...pendingTbhRows(), ...tbhFeedRows(state.tbhInboxItems, "received"), ...tbhFeedRows(state.tbhSentItems, "sent")] : [];
         const schoolTbhRows = state.feedType === "school" && !query && state.schoolFeedContent !== "my_votes" ? tbhFeedRows(state.schoolTbhItems, "school") : [];
         const filteredVotes = (state.feedType === "school" && state.schoolFeedContent === "tbhs") || !showPolls ? [] : visible;
-        if (!filteredVotes.length && !anonymousRows.length && !personalTbhRows.length && !schoolTbhRows.length) {
+        // Inbox search (FeedSearchState): what Enter found in all history, for this query and scope.
+        // search/model.js arrives with the search module, loaded at the first keystroke (not precached).
+        const searchModel = query ? context.searchModel?.() : null;
+        const search = searchModel ? currentInboxSearch(searchModel) : null;
+        const searchRows = search ? searchResultRows(searchModel, search, filteredVotes) : [];
+        if (!filteredVotes.length && !anonymousRows.length && !personalTbhRows.length && !schoolTbhRows.length && !searchRows.length) {
             // A search that matched classmates is not empty: their section above is the result.
             // Nor is one still loading: "No results" waits for the answer to this query.
-            const searchPending = query && state.feedSearch.trim() !== (state.feedAppliedSearch || "");
+            const searchPending = query && !search?.submitted && !search?.error && state.feedSearch.trim() !== (state.feedAppliedSearch || "");
             if (searchPending || (query.length >= 2 && state.feedClassmateResults?.length)) {
+                context.observeSearchPager?.(null);
                 list.replaceChildren();
                 renderTabBadges();
                 return;
             }
-            const emptyState = query ? { title: "No results found", message: "Try searching for a name or question." } : state.schoolFeedContent === "tbhs" ? { title: "No TBHs yet", message: "Public TBHs from your school will show up here." } : state.myVotesOnly ? { title: "You haven't voted yet", message: "Answer some questions in the Play tab to see your votes here." } : state.feedType === "personal" ? { title: state.personalInboxFilter === "all" ? "Nothing in your Inbox yet" : `No ${personalInboxFilters[state.personalInboxFilter].title} yet`, message: (state.personalInboxFilter === "ask_me" && context.askInbox?.()?.emptyMessage()) || personalInboxFilters[state.personalInboxFilter].empty } : { title: "No school activity yet", message: "As students at your school answer questions, activity will appear here." };
+            context.observeSearchPager?.(null);
+            if (query) {
+                if (search) list.innerHTML = searchStateMarkup(searchModel, search);
+                else list.replaceChildren();
+                renderTabBadges();
+                return;
+            }
+            const emptyState = state.schoolFeedContent === "tbhs" ? { title: "No TBHs yet", message: "Public TBHs from your school will show up here." } : state.myVotesOnly ? { title: "You haven't voted yet", message: "Answer some questions in the Play tab to see your votes here." } : state.feedType === "personal" ? { title: state.personalInboxFilter === "all" ? "Nothing in your Inbox yet" : `No ${personalInboxFilters[state.personalInboxFilter].title} yet`, message: (state.personalInboxFilter === "ask_me" && context.askInbox?.()?.emptyMessage()) || personalInboxFilters[state.personalInboxFilter].empty } : { title: "No school activity yet", message: "As students at your school answer questions, activity will appear here." };
             // FeedEmptyStateView draws the winged envelope (message_1); search results show a magnifier.
             const art = query
                 ? `<span class="feed-search-empty-art" aria-hidden="true">${uiIcon("search")}</span>`
@@ -206,10 +219,62 @@ export function createFeedView(context) {
             const detail = context.formatVoterHint(item);
             return { key: `poll:${item.question_answer_id}`, timestamp: item.timestamp, item, html: `<article class="feed-card vote-feed-row" data-answer-id="${item.question_answer_id}" data-feed-detail="${item.question_answer_id}">${cardOpenButton(`Open poll details: ${item.question_text}`)}${feedAvatar(item)}<div class="feed-body"><div class="feed-meta"><span>${title}</span></div><div class="feed-question">${escapeHTML(item.question_text)}</div><div class="feed-detail-row">${detail ? `<span class="feed-answer">${escapeHTML(detail)}</span>` : "<span></span>"}<time>${escapeHTML(relativeTime(item.timestamp))}</time></div></div>${reactionControlMarkup(item, "poll", item.question_answer_id)}</article>` };
         });
-        const rows = [...anonymousRows, ...personalTbhRows, ...schoolTbhRows, ...voteRows];
+        const rows = [...anonymousRows, ...personalTbhRows, ...schoolTbhRows, ...voteRows, ...searchRows];
         const sortedRows = rows.sort((left, right) => state.feedType === "school" && state.schoolFeedSort === "hottest" ? schoolHotScore(right) - schoolHotScore(left) : (Date.parse(right.timestamp) || 0) - (Date.parse(left.timestamp) || 0));
-        reconcileKeyedElements(list, appliesPersonalFilter ? personalInboxSections(sortedRows) : sortedRows);
+        reconcileKeyedElements(list, appliesPersonalFilter ? personalInboxSections(sortedRows) : search ? [...sortedRows, ...searchFooterRows(searchModel, search)] : sortedRows);
+        context.observeSearchPager?.(list.querySelector(".inbox-search-more"));
         renderTabBadges();
+    }
+
+    function currentInboxSearch({ searchScope }) {
+        const search = state.inboxSearch;
+        const { types } = searchScope(state.feedType, state.personalInboxFilter);
+        const normalized = state.feedSearch.trim().split(/\s+/).join(" ");
+        if (!search || search.userId !== api.user?.id || search.query !== normalized || search.types.join() !== types.join()) {
+            return { query: normalized, types, submitted: false, loading: false, error: null, response: null, loadingMore: [] };
+        }
+        return search;
+    }
+
+    // Rows Enter found that the loaded list doesn't already show.
+    function searchResultRows({ resultRows }, search, shownVotes) {
+        if (!search?.response) return [];
+        const shown = new Set(shownVotes.map((item) => String(item.question_answer_id)));
+        return resultRows(search.response, search.types)
+            .filter((row) => row.kind !== "poll" || !shown.has(String(row.item.question_answer_id)))
+            .map((row) => (row.kind === "poll" ? searchPollRow(row.item) : searchContentRow(row.item)));
+    }
+
+    function searchPollRow(item) {
+        normalizeReactionState(item);
+        const detail = context.formatVoterHint(item);
+        const subject = state.feedType === "personal" ? "<strong>You</strong>" : `<strong>${escapeHTML(schoolName(item))}</strong>`;
+        return { key: `poll:${item.question_answer_id}`, timestamp: item.timestamp, item, html: `<article class="feed-card vote-feed-row search-result-row" data-search-result="poll" data-search-key="${escapeHTML(item.question_answer_id)}"><button class="feed-card-open" type="button" aria-label="${escapeHTML(`Open poll details: ${item.question_text}`)}"></button>${feedAvatar(item)}<div class="feed-body"><div class="feed-meta"><span>${item.is_nomination ? crown : ""}${subject} got ${item.is_nomination ? "nominated" : "voted"}</span></div><div class="feed-question">${escapeHTML(item.question_text)}</div><div class="feed-detail-row">${detail ? `<span class="feed-answer">${escapeHTML(detail)}</span>` : "<span></span>"}<time>${escapeHTML(relativeTime(item.timestamp))}</time></div></div></article>` };
+    }
+
+    function searchContentRow(item) {
+        const key = `${item.result_type}:${item.id}`;
+        const lines = [item.subtitle, item.snippet].filter(Boolean);
+        return { key: `content:${key}`, timestamp: item.occurred_at, html: `<article class="feed-card search-result-row search-content-row" data-search-result="content" data-search-key="${escapeHTML(key)}"><button class="feed-card-open" type="button" aria-label="${escapeHTML(`Open ${item.title}`)}"></button><span class="search-content-icon" aria-hidden="true">${uiIcon(item.result_type === "chat" || item.result_type === "message" ? "chat" : "search")}</span><div class="feed-body"><div class="feed-meta"><strong>${escapeHTML(item.title)}</strong></div>${lines.map((line) => `<div class="search-content-line">${escapeHTML(line)}</div>`).join("")}<div class="feed-detail-row"><span></span><time>${escapeHTML(relativeTime(item.occurred_at))}</time></div></div></article>` };
+    }
+
+    // UnifiedSearchResultsView.searchFooter and its pager.
+    function searchFooterRows({ footerText, categoriesWithMore }, search) {
+        const rows = [{ key: "search-footer", html: `<p class="inbox-search-footer" role="status">${escapeHTML(footerText({ query: search.query, types: search.types, loading: search.loading, error: search.error, submitted: search.submitted }))}</p>` }];
+        const more = categoriesWithMore(search.response, search.types, search.failedMore || []);
+        if (search.submitted && more.length) rows.push({ key: "search-more", html: `<div class="inbox-search-more" data-search-more="${escapeHTML(more.join(","))}">${search.loadingMore.length ? `<span class="feed-load-more-spinner" aria-hidden="true"></span>Loading more…` : ""}</div>` });
+        return rows;
+    }
+
+    // UnifiedSearchResultsView's loading, failed and empty states.
+    function searchStateMarkup({ presentation, actionDescription, categoryDescription, emptyMessage }, search) {
+        const shown = presentation({ hasResults: false, loading: search.loading, error: Boolean(search.error), submitted: search.submitted });
+        const state = shown === "loading"
+            ? { art: `<span class="feed-load-more-spinner inbox-search-spinner" aria-hidden="true"></span>`, title: `Searching all ${actionDescription(search.types)}…`, message: `Checking ${categoryDescription(search.types)}.` }
+            : shown === "failed"
+            ? { art: uiIcon("search"), title: "Search didn’t finish", message: "No loaded items matched. Press Enter to retry." }
+            : { art: uiIcon("search"), title: "No results found", message: emptyMessage({ query: search.query, types: search.types, submitted: shown === "remoteEmpty" }) };
+        return `<div class="feed-empty-state search-empty" role="status"><span class="feed-search-empty-art" aria-hidden="true">${state.art}</span><strong>${escapeHTML(state.title)}</strong><p>${escapeHTML(state.message)}</p></div>`;
     }
 
     return { reactionControlMarkup, renderFeed, renderFeedClassmateResults, refreshStories: () => ensureStoriesView()?.refresh(), resetStories: () => storiesView?.resetForAccount() };
