@@ -7,7 +7,7 @@ import { clientVersion } from "./contract.js";
 
 const enc = encodeURIComponent;
 
-export function createForYouAPI({ getAPI, getUserId, demo = null }) {
+export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, demo = null }) {
     const headers = () => {
         const version = clientVersion();
         return version ? { "X-Client-Version": version } : {};
@@ -95,6 +95,27 @@ export function createForYouAPI({ getAPI, getUserId, demo = null }) {
             return sourcePostId
                 ? call(`/users/${u()}/posting-identities/${enc(identityId)}/block`, { method: "PUT", body: { source_post_id: sourcePostId } })
                 : call(`/users/${u()}/posting-identities/${enc(identityId)}/public/block`, { method: "PUT" });
+        },
+        /** The share sheet (share.js): the account's chats, a send, and the finished shares. */
+        async chats(offset = 0) {
+            const owner = getUserId();
+            const answer = await getAPI().getChats(owner, 50, offset);
+            if (getUserId() !== owner) throw Object.assign(new Error("The account changed"), { status: 0, staleAccount: true });
+            return Array.isArray(answer?.items) ? answer.items : Array.isArray(answer) ? answer : [];
+        },
+        sendToChat(chatId, body, requestId) {
+            return getAPI().sendChatMessage(getUserId(), chatId, { body, client_request_id: requestId, reply_to_message_id: null });
+        },
+        reportShares(shares) { return call(`/users/${u()}/post-shares`, { method: "POST", body: { shares } }); },
+        /** The web has chats for this account (the share sheet's chats row). */
+        chatsEnabled() {
+            const config = getConfig() || {};
+            return config.enable_chats === true && config.enable_web_chats === true;
+        },
+        /** /config's link style: short (`for_you_short_post_links_enabled`) and descriptive (`web_links_descriptive`). */
+        linkStyle() {
+            const config = getConfig() || {};
+            return { compact: config.for_you_short_post_links_enabled === true, descriptive: config.web_links_descriptive === true };
         },
         /** A main account's post: the app's person block (`/users/{u}/blocks/{id}`). */
         blockAccount(userId) {
