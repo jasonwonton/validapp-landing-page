@@ -32,6 +32,7 @@ import {
     putChatTextOutbox,
     removeChatMediaOutbox,
     removeChatTextOutbox,
+    holdChatTextOutbox,
 } from "./outbox.js";
 import { callService } from "../calls/service.js";
 import { uiIcon } from "../ui-icons.js";
@@ -51,6 +52,7 @@ import { createNotificationNudge } from "./notification-nudge.js";
 import { createMessageWindow } from "./message-window.js";
 import { createTimelineScroll } from "./timeline-scroll.js";
 import { callHistoryPresentation } from './call-history.js';
+import { askAboutPhoneNumber, isPhoneNumberHeld, isPhoneNumberWarning, PHONE_HELD_REASON, phoneNumberNoticeMarkup } from './phone-warning.js';
 
 const REFRESH_MS = 30_000;
 const MEMENTO_CAMERA_ART = "../assets/app/memento-camera.webp";
@@ -1959,7 +1961,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const receipt = readers.length && message.id === latestOutgoingId ? `<button type="button" class="chat-read-receipt" data-view-readers="${escapeChatHTML(message.id)}">${context.groupReceipts ? `Read by ${readers.length}` : "Read"}</button>` : "";
         const viewReceipt = mine && message.view_once ? `<button type="button" class="chat-read-receipt" data-view-once-receipts="${escapeChatHTML(message.id)}">View receipts</button>` : "";
         const mediaOnly = persistentMedia && !body && !replyMarkup && !message.saved_in_chat && ["photo", "video", "sticker"].includes(message.kind) && message.delivery_state === "sent";
-        return `<article class="chat-message ${mine ? "mine" : "theirs"} ${mediaOnly ? "media-only" : ""} ${startsSequence ? "starts-sequence" : ""} ${endsSequence ? "ends-sequence" : ""} ${message.delivery_state || ""} ${message.view_once ? "ephemeral" : ""}" ${position} data-list-key="${escapeChatHTML(message.id)}" data-message-id="${escapeChatHTML(message.id)}"><div class="chat-message-meta">${!mine && startsSequence ? `<strong>${escapeChatHTML(message.sender_first_name || "Student")}</strong>` : ""}</div><div class="chat-bubble" data-message-bubble="${escapeChatHTML(message.id)}">${replyMarkup}${media}${message.saved_in_chat ? `<small class="chat-saved-label">Saved by ${escapeChatHTML(message.saved_by?.first_name || "a member")}</small>` : ""}${message.kind === "memento" ? `<small class="memento-label">Memento</small>` : message.kind === "story" ? `<small class="memento-label">${message.story_share_context === "reply" ? "Story reply" : "Shared Story"}</small>` : ""}${body}<time>${escapeChatHTML(message.delivery_state === "sending" ? "Sending…" : message.delivery_state === "failed" ? "Not sent" : messageTime(message.created_at))}</time><button class="chat-message-menu-button" type="button" data-message-menu="${escapeChatHTML(message.id)}" aria-label="Message actions" aria-expanded="false">${uiIcon("more")}</button></div>${message.delivery_state === 'sent' ? `<time class="chat-reveal-time" datetime="${escapeChatHTML(message.created_at || '')}">${escapeChatHTML(messageTime(message.created_at))}</time>` : ''}${message.delivery_state === "failed" ? (["text", "memento"].includes(message.kind) && message.client_request_id ? `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-message="${escapeChatHTML(message.client_request_id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button><button class="chat-discard" type="button" data-discard-message="${escapeChatHTML(message.client_request_id)}" aria-label="Delete unsent message">Delete</button></div>` : `<div class="chat-send-failure"><span class="chat-retry" role="status">${escapeChatHTML(message.error_message || "Not sent")}</span><button class="chat-discard" type="button" data-discard-pending="${escapeChatHTML(message.id)}" aria-label="Remove unsent media">Delete</button></div>`) : ""}${messageActionsMarkup(message, { mine, olderReaders: readers.length && message.id !== latestOutgoingId && !message.view_once })}${reactions ? `<button type="button" class="chat-reaction-summary ${message.current_user_reaction ? 'has-own-reaction' : ''}" data-view-reactions="${escapeChatHTML(message.id)}" aria-label="View reactions">${reactions}</button>` : ""}${viewReceipt || receipt}</article>`;
+        return `<article class="chat-message ${mine ? "mine" : "theirs"} ${mediaOnly ? "media-only" : ""} ${startsSequence ? "starts-sequence" : ""} ${endsSequence ? "ends-sequence" : ""} ${message.delivery_state || ""} ${message.view_once ? "ephemeral" : ""}" ${position} data-list-key="${escapeChatHTML(message.id)}" data-message-id="${escapeChatHTML(message.id)}"><div class="chat-message-meta">${!mine && startsSequence ? `<strong>${escapeChatHTML(message.sender_first_name || "Student")}</strong>` : ""}</div><div class="chat-bubble" data-message-bubble="${escapeChatHTML(message.id)}">${replyMarkup}${media}${message.saved_in_chat ? `<small class="chat-saved-label">Saved by ${escapeChatHTML(message.saved_by?.first_name || "a member")}</small>` : ""}${message.kind === "memento" ? `<small class="memento-label">Memento</small>` : message.kind === "story" ? `<small class="memento-label">${message.story_share_context === "reply" ? "Story reply" : "Shared Story"}</small>` : ""}${body}${phoneNumberNoticeMarkup(message, mine)}<time>${escapeChatHTML(message.delivery_state === "sending" ? "Sending…" : message.delivery_state === "failed" ? "Not sent" : messageTime(message.created_at))}</time><button class="chat-message-menu-button" type="button" data-message-menu="${escapeChatHTML(message.id)}" aria-label="Message actions" aria-expanded="false">${uiIcon("more")}</button></div>${message.delivery_state === 'sent' ? `<time class="chat-reveal-time" datetime="${escapeChatHTML(message.created_at || '')}">${escapeChatHTML(messageTime(message.created_at))}</time>` : ''}${message.delivery_state === "failed" ? (message.refused_reason && message.client_request_id ? `<div class="chat-send-failure refused"><span class="chat-retry" role="status">${escapeChatHTML(`Can't send · ${message.refused_reason}`)}</span><button class="chat-discard" type="button" data-discard-message="${escapeChatHTML(message.client_request_id)}" aria-label="Delete unsent message">Delete</button></div>` : ["text", "memento"].includes(message.kind) && message.client_request_id ? `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-message="${escapeChatHTML(message.client_request_id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button><button class="chat-discard" type="button" data-discard-message="${escapeChatHTML(message.client_request_id)}" aria-label="Delete unsent message">Delete</button></div>` : `<div class="chat-send-failure"><span class="chat-retry" role="status">${escapeChatHTML(message.error_message || "Not sent")}</span><button class="chat-discard" type="button" data-discard-pending="${escapeChatHTML(message.id)}" aria-label="Remove unsent media">Delete</button></div>`) : ""}${messageActionsMarkup(message, { mine, olderReaders: readers.length && message.id !== latestOutgoingId && !message.view_once })}${reactions ? `<button type="button" class="chat-reaction-summary ${message.current_user_reaction ? 'has-own-reaction' : ''}" data-view-reactions="${escapeChatHTML(message.id)}" aria-label="View reactions">${reactions}</button>` : ""}${viewReceipt || receipt}</article>`;
     }
 
     function readReceiptMembers(message) {
@@ -2102,11 +2104,11 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         setRuntimeStyles(textarea, { height: `${Math.min(textarea.scrollHeight, limit)}px`, "overflow-y": textarea.scrollHeight > limit ? "auto" : "hidden" });
     }
 
-    async function sendMessage(event, retryRequestId = null, { automatic = false } = {}) {
+    async function sendMessage(event, retryRequestId = null, { automatic = false, sendAnyway = null } = {}) {
         event?.preventDefault?.();
         if (!retryRequestId && !automatic && chatAccessUnavailable()) return;
         const textarea = $(".chat-composer textarea");
-        if (!retryRequestId && !automatic && textarea.value.trim().toLowerCase() === '/play') {
+        if (!retryRequestId && !automatic && !sendAnyway && textarea.value.trim().toLowerCase() === '/play') {
             // Match iOS: a local command never enters the outbox or clears replies/media.
             textarea.value = '';
             textarea.blur();
@@ -2116,8 +2118,24 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             else showToast?.('The weekly game is unavailable. Please reopen Valid.');
             return;
         }
-        let body, dailyEntryId, replyToMessageId, draftImageURL = null, chatId;
-        if (!retryRequestId) {
+        let body, dailyEntryId, replyToMessageId, draftImageURL = null, chatId, phoneNumberConfirmed = null;
+        if (sendAnyway) {
+            // Send anyway (ChatSendController.sendPhoneNumberAnyway): the same
+            // text as a new send the server won't ask about again. The composer
+            // is cleared when it still holds that text.
+            ({ chatId, body, replyToMessageId } = sendAnyway);
+            dailyEntryId = null;
+            phoneNumberConfirmed = true;
+            if (!body || !chatId) return;
+            if (chatId === store.state.activeChatId && textarea.value.trim() === body) {
+                textarea.value = "";
+                resizeComposer();
+                if (store.state.replyToMessageId === replyToMessageId) {
+                    store.state.replyToMessageId = null;
+                    renderReplyDraft();
+                }
+            }
+        } else if (!retryRequestId) {
             // Capture and clear the composer before the first await, so a second
             // tap (or Enter) while the outbox write runs finds nothing to send.
             chatId = store.state.activeChatId;
@@ -2126,6 +2144,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             if ((!body && !dailyEntryId) || !chatId) return;
             replyToMessageId = store.state.replyToMessageId;
             draftImageURL = sharedMementoDraft?.imageURL || null;
+            // Typed here, so the server may warn about a phone number first.
+            phoneNumberConfirmed = dailyEntryId ? null : false;
             textarea.value = "";
             resizeComposer();
             store.state.replyToMessageId = null;
@@ -2142,13 +2162,14 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             body = String(persisted?.body ?? existing?.body ?? "").trim();
             dailyEntryId = persisted?.daily_entry_id || existing?.daily_entry_id || null;
             replyToMessageId = persisted?.reply_to_message_id || existing?.reply_to_message_id || null;
+            phoneNumberConfirmed = typeof persisted?.phone_number_confirmed === "boolean" ? persisted.phone_number_confirmed : null;
             if ((!body && !dailyEntryId) || !chatId) return;
             if (chatId === store.state.activeChatId && chatAccessUnavailable()) return;
         }
         const clientRequestId = retryRequestId || crypto.randomUUID();
         await putChatTextOutbox({
             userId: userId(), chatId, clientRequestId,
-            body, replyToMessageId, dailyEntryId,
+            body, replyToMessageId, dailyEntryId, phoneNumberConfirmed,
         }).catch(() => null);
         const latest = Math.max(0, ...store.messages(chatId).map((message) => message.room_sequence));
         const optimistic = normalizeMessage({
@@ -2171,6 +2192,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 ...(dailyEntryId ? { daily_entry_id: dailyEntryId } : {}),
                 reply_to_message_id: replyToMessageId,
                 client_request_id: clientRequestId,
+                ...(typeof phoneNumberConfirmed === "boolean" ? { confirm_phone_number: phoneNumberConfirmed } : {}),
             });
             await removeChatTextOutbox(userId(), clientRequestId).catch(() => null);
             if (!automatic && historyHasNewer && store.state.activeChatId === chatId) await openChat(chatId, { updateHistory: false, force: true, latest: true });
@@ -2180,6 +2202,18 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             if (!automatic && store.state.activeChatId === chatId) notificationNudge.sendConfirmed();
             scheduleChatRowRefresh(chatId);
         } catch (error) {
+            if (isPhoneNumberWarning(error)) {
+                await askAboutPhoneNumberFor({ chatId, clientRequestId, body, replyToMessageId });
+                return;
+            }
+            if (isPhoneNumberHeld(error)) {
+                // Not delivered and never retried; the bubble says why and can be
+                // deleted like any unsent message.
+                await removeChatTextOutbox(userId(), clientRequestId).catch(() => null);
+                store.updateMessage(chatId, { ...optimistic, delivery_state: "failed", refused_reason: PHONE_HELD_REASON });
+                if (store.state.activeChatId === chatId) renderMessages(false);
+                return;
+            }
             // A background retry for a room that is Memento-locked right now keeps
             // its text for the person to retry or delete, rather than dropping it.
             const keep = chatTextSendIsRetryable(error) || (automatic && error?.status === 403 && chatId !== store.state.activeChatId);
@@ -2192,6 +2226,40 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             if (store.state.activeChatId === chatId) renderMessages(false);
             if (chatTextSendIsRetryable(error)) scheduleOutboxRetry(await listChatTextOutbox(userId()).catch(() => []));
         }
+    }
+
+    // 409 `phone_number_warning` (ChatSendController.askAboutPhoneNumber):
+    // nothing was sent. The bubble and its outbox record go, the text returns
+    // to an empty composer, and the sheet asks Edit or Send anyway.
+    async function askAboutPhoneNumberFor({ chatId, clientRequestId, body, replyToMessageId }) {
+        const dropBubble = () => store.replaceMessages(chatId, store.messages(chatId).filter((message) => message.client_request_id !== clientRequestId || !String(message.id).startsWith('pending:')), store.state.messagePageByChat.get(String(chatId)) || {});
+        if (chatId !== store.state.activeChatId) {
+            // Asked while its room is closed (a background retry): kept as
+            // "Not sent · Tap to retry", which asks once the room is open.
+            await holdChatTextOutbox(userId(), clientRequestId).catch(() => null);
+            const pending = store.messages(chatId).find((message) => message.client_request_id === clientRequestId);
+            if (pending) store.updateMessage(chatId, { ...pending, delivery_state: "failed" });
+            return;
+        }
+        await removeChatTextOutbox(userId(), clientRequestId).catch(() => null);
+        dropBubble();
+        renderMessages(false, { preservePosition: true });
+        const textarea = $(".chat-composer textarea");
+        if (textarea && !textarea.value.trim()) {
+            textarea.value = body;
+            resizeComposer();
+            if (!store.state.replyToMessageId && replyToMessageId && store.messages(chatId).some((message) => String(message.id) === String(replyToMessageId))) {
+                store.state.replyToMessageId = replyToMessageId;
+                renderReplyDraft();
+            }
+        }
+        const choice = await askAboutPhoneNumber();
+        if (choice === "send") {
+            await sendMessage(null, null, { sendAnyway: { chatId, body, replyToMessageId } });
+            return;
+        }
+        // Edit: the text is already back in the composer.
+        if (chatId === store.state.activeChatId) $(".chat-composer textarea")?.focus({ preventScroll: true });
     }
 
     async function discardFailedMessage(clientRequestId) {

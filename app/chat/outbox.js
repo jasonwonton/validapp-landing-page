@@ -203,7 +203,11 @@ async function prune(now = Date.now()) {
     if (ids.size) await withStore("readwrite", (store) => Promise.all([...ids].map((id) => requestResult(store.delete(id)))));
 }
 
-export async function putChatTextOutbox({ userId, chatId, clientRequestId, body, replyToMessageId = null, dailyEntryId = null }) {
+// `phoneNumberConfirmed` (iOS PendingChatTextSend.phoneNumberConfirmed): false
+// for a text typed in the room (the server may warn first, 409
+// `phone_number_warning`), true once the person chose Send anyway, null for
+// every other send (the server never asks). Kept so a retry asks the same.
+export async function putChatTextOutbox({ userId, chatId, clientRequestId, body, replyToMessageId = null, dailyEntryId = null, phoneNumberConfirmed = null }) {
     const normalizedBody = String(body || "").trim().slice(0, 2000);
     const normalizedDailyEntryId = dailyEntryId ? String(dailyEntryId) : null;
     if (!userId || !chatId || !clientRequestId || (!normalizedBody && !normalizedDailyEntryId)) return null;
@@ -220,6 +224,8 @@ export async function putChatTextOutbox({ userId, chatId, clientRequestId, body,
         body: normalizedBody,
         reply_to_message_id: replyToMessageId ? String(replyToMessageId) : null,
         daily_entry_id: normalizedDailyEntryId,
+        phone_number_confirmed: typeof phoneNumberConfirmed === "boolean" ? phoneNumberConfirmed
+            : typeof previous?.phone_number_confirmed === "boolean" ? previous.phone_number_confirmed : null,
         created_at: createdAt,
         attempts: Number(previous?.attempts || 0),
         next_attempt_at: Number(previous?.next_attempt_at || 0),
@@ -250,6 +256,18 @@ export async function markChatTextOutboxAttempt(userId, clientRequestId, now = D
     const attempts = Number(record.attempts || 0) + 1;
     const delay = Math.min(5 * 60_000, 1_000 * (2 ** Math.min(attempts, 8)));
     const updated = { ...record, attempts, next_attempt_at: now + delay };
+    await withStore("readwrite", (store) => requestResult(store.put(updated)));
+    return updated;
+}
+
+// A text the server asked about (phone-number warning) while its room was not
+// open: kept for the person, but never retried automatically, so the question
+// is asked when they retry it in the room.
+export async function holdChatTextOutbox(userId, clientRequestId) {
+    const id = recordId(userId, clientRequestId);
+    const record = await withStore("readonly", (store) => requestResult(store.get(id)));
+    if (!record) return null;
+    const updated = { ...record, attempts: Math.max(MAX_AUTOMATIC_ATTEMPTS, Number(record.attempts || 0)) };
     await withStore("readwrite", (store) => requestResult(store.put(updated)));
     return updated;
 }
