@@ -1687,6 +1687,23 @@ export class DemoAPI {
         return this.votesAreInReveal();
     }
 
+    async getMementoInviteContacts() {
+        return this.contacts.filter((row) => !row.is_six7_user && !row.user_id).map((row, index) => ({ ...row, recommendation_strength: 3 - (index % 3) }));
+    }
+
+    async prepareMementoContactInvites(_userId, payload) {
+        (this.mementoInvites ||= []).push(structuredClone(payload));
+        const prepared = [];
+        for (const phone of payload.recipient_phone_numbers) {
+            const hash = String(phone).replace(/\D/g, "").slice(-10).padStart(64, "0");
+            const contact = this.contacts.find((row) => row.phone_number === hash);
+            const chat = await this.createChat(null, [], null);
+            Object.assign(this.chats.find((item) => item.id === chat.id), { display_name: contact?.name || "Contact", accepted_count: 1, pending_count: 1 });
+            prepared.push({ phone_hash: hash, chat_id: chat.id });
+        }
+        return { prepared, skipped_phone_hashes: [] };
+    }
+
     async getFirstMementoFriends() {
         if (this.demoDay1 !== "1" && this.demoDay1 !== "empty") return { enabled: false, friends: [] };
         const friends = this.demoDay1 === "empty" ? [] : [
