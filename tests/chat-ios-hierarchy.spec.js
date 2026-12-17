@@ -15,7 +15,7 @@ test('posted chats put progress and authoritative streaks in the header, not the
     const toolbar = page.locator('[data-open-memento-gallery]');
     await expect(toolbar).toHaveAccessibleName('Mementos, 2 of 2 captured. 2 day Memento streak');
     await expect(page.getByRole('button', { name: 'Take a Memento' })).toBeHidden();
-    await expect(page.locator('.chat-memento-week')).toHaveCount(0);
+    await expect(page.locator('.memento-days-strip')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Send a sticker', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Open camera' }).click();
     await expect(page.getByRole('dialog', { name: 'Send media', exact: true })).toBeVisible();
@@ -40,6 +40,8 @@ test('historical responses cannot replace today’s access or outlive the select
     await page.getByRole('button', { name: /Noah Williams/ }).click();
     const toolbar = page.locator('[data-open-memento-gallery]');
     await toolbar.click();
+    // The Mementos page loads on demand: read its days once they are drawn.
+    await expect(page.locator('[data-memento-date]')).toHaveCount(7);
     const dates = await page.locator('[data-memento-date]').evaluateAll(nodes => nodes.map(n => n.dataset.mementoDate));
     const select = date => page.locator(`[data-memento-date="${date}"]`).click();
     const resolve = async date => {
@@ -56,7 +58,7 @@ test('historical responses cannot replace today’s access or outlive the select
     await expect(toolbar).toHaveText('2/22');
     await select(dates[2]);
     await page.locator('[data-close-memento-gallery]').click();
-    await expect(page.locator('.chat-memento-gallery img')).toHaveCount(0);
+    await expect(page.locator('[data-memento-gallery-dialog] img')).toHaveCount(0);
     await page.getByRole('button', { name: 'Back to chats' }).click();
     await page.getByRole('button', { name: /Weekend Crew/ }).click();
     await resolve(dates[2]);
@@ -64,7 +66,7 @@ test('historical responses cannot replace today’s access or outlive the select
     await expect(toolbar.locator('.chat-moment-streak')).toHaveText('6');
     await expect(page.getByRole('button', { name: 'Take a Memento' })).toBeVisible();
     await expect(page.locator('.chat-composer')).toBeVisible();
-    await expect(page.locator('.chat-memento-gallery img')).toHaveCount(0);
+    await expect(page.locator('[data-memento-gallery-dialog] img')).toHaveCount(0);
     await expect(page.locator('.chat-message')).toHaveCount(4);
 });
 
@@ -218,7 +220,7 @@ for (const theme of ['light', 'dark']) {
         const gallery = page.getByRole('dialog', { name: 'Mementos', exact: true });
         await expect(gallery).toBeVisible();
         expect(await gallery.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-        expect(await gallery.evaluate(node => getComputedStyle(node.querySelector('.chat-memento-week .selected')).backgroundColor !== getComputedStyle(node.querySelector('.chat-memento-week button:not(.selected)')).backgroundColor)).toBe(true);
+        expect(await gallery.evaluate(node => getComputedStyle(node.querySelector('[data-memento-date].selected')).backgroundColor !== getComputedStyle(node.querySelector('[data-memento-date]:not(.selected)')).backgroundColor)).toBe(true);
         await expect(gallery.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
     });
 }

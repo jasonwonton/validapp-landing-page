@@ -100,3 +100,47 @@ export function createChatStore() {
 
     return { state, replaceChats, upsertChat, messages, replaceMessages, mergeMessages, updateMessage };
 }
+
+// Hide chat (ChatHistoryRetention.hide): kept on this device for the account,
+// through the room's latest sequence. The chat leaves the list until someone
+// else sends something newer (reconcileInbox) or search opens it again.
+const HIDDEN_KEY = (userId) => `valid.chat.hidden.v1.${userId}`;
+export function createHiddenChats(storage = globalThis.localStorage) {
+    const read = (userId) => {
+        try { return JSON.parse(storage?.getItem(HIDDEN_KEY(userId)) || "{}") || {}; } catch (_) { return {}; }
+    };
+    const write = (userId, value) => {
+        try { storage?.setItem(HIDDEN_KEY(userId), JSON.stringify(value)); return true; } catch (_) { return false; }
+    };
+    return {
+        hide(userId, chatId, through) {
+            if (!userId || !chatId) return false;
+            const all = read(userId);
+            all[String(chatId)] = { through: Number(through) || 0, at: Date.now() };
+            return write(userId, all);
+        },
+        unhide(userId, chatId) {
+            const all = read(userId);
+            if (!all[String(chatId)]) return;
+            delete all[String(chatId)];
+            write(userId, all);
+        },
+        isHidden: (userId, chatId) => Boolean(userId && read(userId)[String(chatId)]),
+        /** Someone else sent something after it was hidden: it comes back. */
+        reconcile(userId, chats) {
+            if (!userId) return;
+            const all = read(userId);
+            let changed = false;
+            for (const chat of chats) {
+                const hidden = all[String(chat.id)];
+                if (!hidden || chat.last_message_is_mine) continue;
+                const sentAt = Date.parse(chat.last_message_at || "");
+                if (Number.isFinite(sentAt) && sentAt > hidden.at && Number(chat.last_room_sequence || 0) > hidden.through) {
+                    delete all[String(chat.id)];
+                    changed = true;
+                }
+            }
+            if (changed) write(userId, all);
+        },
+    };
+}
