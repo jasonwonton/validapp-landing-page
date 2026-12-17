@@ -254,3 +254,21 @@ test("Safari still shows (and closes) a suppressed push so it keeps its subscrip
     assert.equal(worker.shown[0].silent, true);
     assert.equal(worker.shown[0].closed, true);
 });
+
+test("a call tap in the running app rings (or answers) at once, then routes without answer", async () => {
+    const data = { type: "incoming_call", url: `${ORIGIN}/app/?signin=1&tab=chats&chat=c1&call=call-7`, callId: "call-7", chatId: "c1" };
+    for (const [action, answer] of [["answer", true], ["", false]]) {
+        const page = client("a", "/app/?tab=feed", { visible: false, focused: false });
+        const worker = harness({ clients: [page] });
+        await worker.click({ data }, action);
+        assert.deepEqual(plain(page.messages[0]), { type: "VALID_INCOMING_CALL", callId: "call-7", chatId: "c1", answer });
+        assert.equal(page.messages[1].type, "VALID_NOTIFICATION_CLICK");
+        const routed = new URL(page.messages[1].url);
+        assert.equal(routed.searchParams.get("call"), "call-7");
+        assert.equal(routed.searchParams.has("answer"), false);
+    }
+    // With no app open the Answer action still opens with answer=1.
+    const cold = harness();
+    await cold.click({ data }, "answer");
+    assert.equal(new URL(cold.opened[0]).searchParams.get("answer"), "1");
+});

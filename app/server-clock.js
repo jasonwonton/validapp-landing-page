@@ -11,10 +11,11 @@
 // delivery is never mistaken for a wrong clock:
 //     offset = server time − (sent + received) / 2
 // wrong by at most half the round trip. The server's time is `X-Server-Now`
-// (epoch seconds) when the API sends it, else the standard `Date` header (whole
-// seconds, so half a second more uncertainty). The sample with the least
-// uncertainty (half its round trip plus a drift allowance for its age) is kept,
-// anchored to performance.now(), which a manual clock change does not move.
+// (epoch seconds) when the API sends it, else the standard `Date` header: whole
+// seconds, and the server (uvicorn) refreshes it about once a second, so it runs
+// 0–2 s behind; it counts as a 2 s window (one more second of uncertainty).
+// The sample with the least uncertainty (half its round trip plus a drift
+// allowance for its age) is kept, anchored to performance.now(), which a manual clock change does not move.
 //
 // Only responses that certainly came from the server just now count: api.js
 // sends every request with `cache: "no-store"`, the service worker never
@@ -37,7 +38,7 @@ export const MAXIMUM_AGE_MS = 86_400_000;
 // which it no longer holds (sleep, or the clock was changed).
 export const CLOCK_JUMP_MS = 2_000;
 const DRIFT_PER_MS = 1e-4;
-const DATE_HEADER_RESOLUTION_MS = 1_000;
+const DATE_HEADER_RESOLUTION_MS = 2_000;
 
 export function createServerClock({ wall = () => Date.now(), monotonic = () => performance.now() } = {}) {
     // { serverMinusMonotonic, wallMinusMonotonic, uncertainty, measuredAt }
