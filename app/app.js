@@ -99,6 +99,16 @@ function forgetForYouOutboxes() {
         // Queued events, and an unfinished For You profile create (handle and bio).
         for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.") || key.startsWith("valid:forYou.pendingProfile:")) localStorage.removeItem(key);
     } catch (_) { /* storage blocked: nothing was kept */ }
+    // Posts to For You still waiting to go (for-you/post-queue.js) are the account's too:
+    // stopped first, so none writes itself back, then deleted.
+    window.dispatchEvent(new Event("valid:for-you-posts-forget"));
+    return new Promise((resolve) => {
+        try {
+            const request = indexedDB.deleteDatabase("valid-for-you-posts");
+            request.onsuccess = request.onerror = request.onblocked = () => resolve();
+        } catch (_) { resolve(); }
+        setTimeout(resolve, 1000);
+    });
 }
 let presenceLifecycle = null;
 let callListenerStarted = false;
@@ -10367,7 +10377,7 @@ async function logoutAndReset() {
     await import("./chat/outbox.js")
         .then(({ clearChatOutboxes }) => clearChatOutboxes(userId))
         .catch(() => null);
-    forgetForYouOutboxes();
+    await forgetForYouOutboxes();
     clearQuestionSubmissionState();
     api.clearSession();
     location.href = "./?signin=1";
