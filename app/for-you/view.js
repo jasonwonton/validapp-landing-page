@@ -57,7 +57,7 @@ export function captionLinks(caption, post) {
     const tags = new Set((post?.hashtags || []).map((tag) => String(tag).replace(/^#/, "").toLowerCase()));
     const mentions = new Map((post?.caption_mentions || []).filter((item) => item?.username && item.identity_id)
         .map((item) => [String(item.username).toLowerCase(), item.identity_id]));
-    return String(caption).split(/(#[\p{L}\p{N}_]+|@[A-Za-z0-9._]{1,30})/u).map((part) => {
+    return String(caption).split(/(#[\p{L}\p{N}_]+|@[A-Za-z0-9._]{0,29}[A-Za-z0-9_])/u).map((part) => {
         if (part.startsWith("#") && tags.has(part.slice(1).toLowerCase())) return `<button class="fy-caption-link is-tag" type="button" data-fy-tag="${esc(part.slice(1).toLowerCase())}">${esc(part)}</button>`;
         const id = part.startsWith("@") ? mentions.get(part.slice(1).toLowerCase()) : null;
         return id ? `<button class="fy-caption-link" type="button" data-fy-caption-mention="${esc(id)}">${esc(part)}</button>` : esc(part);

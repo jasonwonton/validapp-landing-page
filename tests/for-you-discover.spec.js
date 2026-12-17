@@ -22,7 +22,7 @@ test("Discover: Challenges this week, Trending at your school / on Valid, Trendi
     await expect(discover(page).getByRole("heading", { name: /^Trending at / })).toBeVisible();
     await expect(discover(page).getByRole("heading", { name: "Trending on Valid" })).toBeVisible();
     await expect(discover(page).getByText("12 posts this week")).toBeVisible();
-    await expect(discover(page).getByRole("img", { name: "Rising" })).toBeVisible();
+    await expect(discover(page).getByRole("img", { name: "Rising" }).first()).toBeVisible();
     await expect(discover(page).getByRole("heading", { name: "Trending sounds" })).toBeVisible();
     await expect(discover(page).getByText("@leo_on_keys · 12 uses this week")).toBeVisible();
     await expect(discover(page).getByRole("heading", { name: "Popular sounds" })).toBeVisible();
@@ -43,11 +43,11 @@ test("search: Top with See all, the tabs, a tap reported and remembered in Recen
     await page.evaluate(() => void window.__validForYou.openDiscover());
     await discover(page).getByRole("searchbox", { name: "Search" }).fill("leo");
     await expect(discover(page).getByRole("tab", { name: "Top" })).toHaveAttribute("aria-selected", "true");
-    await expect(discover(page).getByRole("button", { name: "@leo_on_keys" })).toBeVisible();
+    await expect(discover(page).locator("[data-fy-open-account]").first()).toContainText("@leo_on_keys");
     await discover(page).getByRole("tab", { name: "Tags" }).click();
     await expect(discover(page).getByText("No tags for “leo”")).toBeVisible();
     await discover(page).getByRole("tab", { name: "Accounts" }).click();
-    await discover(page).getByRole("button", { name: "@leo_on_keys" }).click();
+    await discover(page).locator("[data-fy-open-account]").first().click();
     await expect(page.locator(".fy-profile-screen:not(.hidden) .fy-profile-handle")).toContainText("@leo_on_keys");
     const tap = (await debug(page)).requests.find((item) => item.path.endsWith("/discover/search/tap"));
     expect(tap.body).toMatchObject({ search_id: "s-1", section: "account", rank: 0 });

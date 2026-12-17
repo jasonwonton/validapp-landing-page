@@ -194,15 +194,19 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
     /** A grid read page by page (tag, sound, search videos), its tiles opening the player. */
     function gridController(host, title, fetchPage, emptyText) {
         const state = { posts: [], cursor: null, loading: false, failed: false, loaded: false };
+        // A sort or scope change starts a new list: an answer for the old one is dropped.
+        let generation = 0;
         async function more() {
             if (state.loading || (state.loaded && !state.cursor)) return null;
             state.loading = true;
+            const mine = generation;
             render();
             try {
                 const owner = getUserId();
                 const page = await fetchPage(state.cursor);
-                if (getUserId() !== owner) return null;
+                if (getUserId() !== owner || mine !== generation) return null;
                 const keep = await playable(page);
+                if (mine !== generation) return null;
                 const seen = new Set(state.posts.map((post) => post.id));
                 state.posts.push(...(page?.posts || []).filter(keep).filter((post) => !seen.has(post.id)));
                 state.cursor = page?.next_cursor || null;
@@ -212,8 +216,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                 if (isWebOff(error)) { hooks.turnOff(); return null; }
                 state.failed = true;
             } finally {
-                state.loading = false;
-                render();
+                if (mine === generation) { state.loading = false; render(); }
             }
             return state.posts;
         }
@@ -234,7 +237,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             const tile = event.target.closest("[data-fy-list-tile]");
             if (tile) void openPlayer(title, state.posts, Number(tile.dataset.fyListTile), more);
         });
-        return { more, reset() { Object.assign(state, { posts: [], cursor: null, loading: false, failed: false, loaded: false }); render(); } };
+        return { more, reset() { generation += 1; Object.assign(state, { posts: [], cursor: null, loading: false, failed: false, loaded: false }); render(); } };
     }
 
     // ---- a tag's page ----------------------------------------------------------------

@@ -53,6 +53,10 @@ test("the bell shows only on a followed profile; a tap turns it on and says so",
     await openProfileOf(page, LEO);
     await expect(profileScreen(page).locator("[data-fy-bell]")).toHaveCount(0);
     await profileScreen(page).locator("[data-fy-follow-action=follow]").click();
+    await expect(profileScreen(page).locator("[data-fy-follow-action=unfollow]")).toBeVisible();
+    // The profile read again (as the iPhone loads it after a follow) offers the bell.
+    await profileScreen(page).locator("[data-fy-close]").click();
+    await openProfileOf(page, LEO);
     const bell = profileScreen(page).getByRole("button", { name: "Post notifications for @leo_on_keys" });
     await expect(bell).toHaveAttribute("aria-pressed", "false");
     await bell.click();
@@ -83,7 +87,7 @@ test("the photo opens full screen; an @mention in the bio opens that profile; th
 test("Posts · Reposts (public reposts on): the Reposts tab reads tab=reposts", async ({ page }) => {
     await openForYou(page, { config: { for_you_reposts_public: true } });
     await openProfileOf(page, LEO);
-    await expect(profileScreen(page).getByRole("tab", { name: "Posts" })).toHaveAttribute("aria-selected", "true");
+    await expect(profileScreen(page).getByRole("tab", { name: "Posts", exact: true })).toHaveAttribute("aria-selected", "true");
     await profileScreen(page).getByRole("tab", { name: "Reposts" }).click();
     await expect(profileScreen(page).getByRole("tab", { name: "Reposts" })).toHaveAttribute("aria-selected", "true");
     await expect.poll(async () => (await debug(page)).requests.some((item) => item.path.includes("tab=reposts"))).toBe(true);

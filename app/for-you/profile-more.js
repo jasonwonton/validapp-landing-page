@@ -71,7 +71,7 @@ export function newPostsLabel(count) {
 export function bioMarkup(bio, mentions = []) {
     const byHandle = new Map((mentions || []).filter((item) => item?.username && item.identity_id)
         .map((item) => [String(item.username).toLowerCase(), item.identity_id]));
-    return String(bio || "").split(/(@[A-Za-z0-9._]{1,30})/g).map((part) => {
+    return String(bio || "").split(/(@[A-Za-z0-9._]{0,29}[A-Za-z0-9_])/g).map((part) => {
         const id = part.startsWith("@") ? byHandle.get(part.slice(1).toLowerCase()) : null;
         return id ? `<button class="fy-bio-mention" type="button" data-fy-mention="${esc(id)}">${esc(part)}</button>` : esc(part);
     }).join("");
