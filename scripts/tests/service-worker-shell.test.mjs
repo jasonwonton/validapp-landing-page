@@ -22,6 +22,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["calls/livekit.bundle.js", "built at package time and loaded only when a call starts"],
     ["calls/index.js", "the call controller loads when a call starts or rings; calls need the network"],
     ["vault/index.js", "Memories and Vault read signed media from the API"],
+    ["memento/day-one.js", "the day-one step starts only after GET first-memento-friends answers, right after sign-up"],
     ["chat/block-sheet.js", "Block runs only online: the sheet blocks in place and says a failure there"],
     ["friends/model.js", "a friend request's card (warning, first message) is read from the live requests list"],
     ["chat/phone-warning.js", "the phone-number warning's sheet opens only after the server's 409 answer, which needs the network"],
