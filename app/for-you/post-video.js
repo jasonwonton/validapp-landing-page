@@ -171,7 +171,7 @@ export async function openVideo(file) {
  * "ingest" (the server converts it), or a refusal line. `ingest` is whether
  * the server announces the conversion for posts.
  */
-export async function videoPath(opened, config, { ingest }) {
+export async function videoPath(opened, config, { ingest, userId = null }) {
     const limits = directLimits(config);
     // A QuickTime file is never sent as an MP4, whatever its boxes say: when unsure, the ingest.
     const quickTime = /quicktime/i.test(opened.file.type || "") || /\.mov$/i.test(opened.file.name || "");
@@ -182,7 +182,7 @@ export async function videoPath(opened, config, { ingest }) {
     const tooLong = "This video is too long to post. Trim it and try again.";
     if (ingest) {
         // The server's own caps, as its last create answered them: over them, refused before sending.
-        const caps = ingestCaps();
+        const caps = ingestCaps(userId, config?.for_you_long_video_enabled === true);
         if (caps && opened.file.size > caps.max_size_bytes) return { path: null, refusal: tooLarge };
         if (caps && opened.durationMs && opened.durationMs > caps.max_duration_ms) return { path: null, refusal: tooLong };
         return { path: "ingest" };

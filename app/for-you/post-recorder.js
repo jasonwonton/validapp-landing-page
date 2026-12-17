@@ -11,14 +11,22 @@
 // while the server announces it (`enable_web_media_ingest`, and the route
 // has not answered 404/422). Takes are one recording paused between them.
 //
+// The recording is drawn from the preview onto a canvas and its sound mixed
+// through Web Audio, so one file survives the camera and the microphone
+// being let go between takes (the app hidden: both are released, and asked
+// for again on the next take). A microphone lost mid-take stops the
+// recording unsaved, as the iPhone does.
+//
 // Browser limits, each said in the PR: no Speed (a recording can't be
-// retimed without re-encoding it), no Delete last clip (takes share one
-// file), no clip editor yet (slice 4), and the microphone's "Open Settings"
-// (a page can't open the browser's settings).
+// retimed without re-encoding it), no Delete last clip and a lost microphone
+// drops every take, not only the last (takes share one file), no clip editor
+// yet (slice 4), and the microphone's "Open Settings" (a page can't open the
+// browser's settings).
 
 import { POST_COPY, splitPick } from "./post-model.js";
 import { POST_ICONS } from "./post-icons.js";
 import { actionSheet } from "./post-sheets.js";
+import { MICROPHONE_COPY, clearRecordWithoutSound, microphonePermission, microphonePrompt, recordsWithoutSound, rememberRecordWithoutSound } from "../camera/microphone.js";
 
 const MAX_LIBRARY_BYTES = 512 * 1024 * 1024;
 
@@ -26,19 +34,9 @@ const MAX_LIBRARY_BYTES = 512 * 1024 * 1024;
 const CAMERA_DENIED = "Allow camera access in Settings to take photos and videos.";
 const CAMERA_FAILED = "The camera couldn't start. Tap Try again.";
 const NO_CAMERA = "No camera is available on this device.";
-// CameraMicrophoneCopy.swift.
-const MIC = Object.freeze({
-    primerTitle: "Sound for your videos",
-    primerBody: "Valid uses your microphone so friends can hear your videos.",
-    primerContinue: "Continue",
-    offTitle: "Your microphone is off",
-    offBody: "Videos won't have sound.",
-    busyTitle: "Your microphone is busy",
-    busyBody: "Another app might be using it. Videos won't have sound.",
-    retry: "Retry microphone",
-    withoutSound: "Record without sound",
-    badge: "Microphone off",
-});
+// The microphone's words and sheets are the camera's (camera/microphone.js,
+// CameraMicrophoneCopy.swift), with its "Record without sound" memory.
+const MIC = { badge: MICROPHONE_COPY.badgeLabel };
 // ForYouRecorderModel.Length / Timer.
 const LENGTHS = [{ seconds: 180, title: "3m", long: true }, { seconds: 60, title: "60s" }, { seconds: 15, title: "15s" }];
 const TIMERS = [0, 3, 10];
@@ -78,8 +76,15 @@ export function createRecorder(flow, { entry = null } = {}) {
     let holdStartedAt = 0;
     let holding = false;
     let tick = 0;
-    let micChoice = null; // "on" | "off" (Record without sound, kept for this recorder)
     let micStream = null;
+    // One recording across takes: a canvas fed from the preview, and (unless
+    // it records without sound) a Web Audio mix the microphone joins per take.
+    let canvas = null;
+    let drawing = 0;
+    let audioContext = null;
+    let audioDestination = null;
+    let micSource = null;
+    let silent = false;
     let torch = false;
 
     const canRecordHere = () => Boolean(flow.recordingAvailable?.()) && recorderType() !== null;
@@ -138,6 +143,8 @@ export function createRecorder(flow, { entry = null } = {}) {
     }
 
     function releaseMic() {
+        try { micSource?.disconnect(); } catch (_) { /* gone */ }
+        micSource = null;
         for (const track of micStream?.getTracks() || []) track.stop();
         micStream = null;
     }
@@ -189,7 +196,7 @@ export function createRecorder(flow, { entry = null } = {}) {
         shutter.classList.toggle("is-recording", recording);
         shutter.setAttribute("aria-label", recording ? "Stop recording" : "Record");
         shutter.disabled = !recording && length - seconds < 0.5;
-        root.querySelector("[data-fy-rec-mic-badge]").hidden = micChoice !== "off";
+        root.querySelector("[data-fy-rec-mic-badge]").hidden = !(silent || (recordsWithoutSound() && !micStream));
         root.querySelector("[data-fy-rec-next]").hidden = recording || countdown !== null || seconds < MINIMUM_SECONDS;
         const upload = root.querySelector("[data-fy-rec-upload]");
         upload.hidden = hasTakes() || countdown !== null;
@@ -208,30 +215,70 @@ export function createRecorder(flow, { entry = null } = {}) {
         count.textContent = countdown ?? "";
     }
 
-    /** The microphone, asked on the first record as the iPhone asks: a primer, then the browser's question. */
+    /**
+     * The camera's microphone flow (live-camera.js holdToRecord/askMicrophone):
+     * "Record without sound" chosen before (and the microphone still not on)
+     * records silent; on, it is taken; not asked yet, the primer; off or busy,
+     * the sheet. Resolves a stream, null (record without sound), or undefined
+     * (nothing records this time).
+     */
     async function microphone() {
-        if (micChoice === "off") return null;
         if (micStream?.getAudioTracks().some((track) => track.readyState === "live")) return micStream;
-        let state = "prompt";
-        try { state = (await navigator.permissions?.query({ name: "microphone" }))?.state || "prompt"; } catch (_) { /* unknown: ask */ }
-        if (state === "prompt" && micChoice === null) {
-            const go = await actionSheet({ title: MIC.primerTitle, message: MIC.primerBody, actions: [{ label: MIC.primerContinue, value: "go", role: "primary" }] });
-            if (go !== "go") return undefined;
+        const permission = await microphonePermission();
+        if (recordsWithoutSound() && permission !== "granted") return null;
+        if (permission === "granted" || permission === "unknown") {
+            const answer = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }).catch((error) => error);
+            if (answer instanceof MediaStream) { clearRecordWithoutSound(); return (micStream = answer); }
+            return askMicrophone(answer?.name === "NotAllowedError" || answer?.name === "SecurityError" ? "off" : "busy");
         }
-        try {
-            micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-            micChoice = "on";
-            return micStream;
-        } catch (error) {
-            const busy = error?.name === "NotReadableError" || error?.name === "AbortError";
-            const choice = await actionSheet({
-                title: busy ? MIC.busyTitle : MIC.offTitle, message: busy ? MIC.busyBody : MIC.offBody,
-                actions: [...(busy ? [{ label: MIC.retry, value: "retry", role: "primary" }] : []), { label: MIC.withoutSound, value: "off" }],
-            });
-            if (choice === "retry") return microphone();
-            if (choice === "off") { micChoice = "off"; return null; }
-            return undefined;
+        return askMicrophone(permission === "prompt" ? "primer" : "off");
+    }
+
+    async function askMicrophone(first) {
+        let kind = first;
+        // At most one more sheet: a primer whose question was refused, or a retry that failed differently.
+        for (let round = 0; round < 2 && root; round += 1) {
+            const choice = await microphonePrompt(kind);
+            if (!root) return undefined;
+            if (choice === "recordWithoutSound") { rememberRecordWithoutSound(); render(); return null; }
+            if (choice !== "primary") return undefined;
+            const answer = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }).catch((error) => error);
+            if (answer instanceof MediaStream) { clearRecordWithoutSound(); render(); return (micStream = answer); }
+            const next = answer?.name === "NotAllowedError" || answer?.name === "SecurityError" ? "off" : "busy";
+            if (kind !== "primer" && next === kind) return undefined;
+            kind = next;
         }
+        return undefined;
+    }
+
+    /** A microphone lost mid-take: the recording stops unsaved (CameraMicrophoneGate.lostMidRecording). */
+    function watchMicrophone(track) {
+        track.addEventListener("ended", () => {
+            if (!recorder || micStream?.getAudioTracks()[0] !== track) return;
+            void discardTakes();
+            releaseMic();
+            void microphonePermission().then((state) => askMicrophone(state === "denied" ? "lostOff" : "lost"));
+        }, { once: true });
+    }
+
+    /** The preview, drawn onto the recording's canvas while a take runs (mirrored as shown). */
+    function drawFrame() {
+        const video = root?.querySelector("[data-fy-rec-preview]");
+        if (!canvas || !video?.videoWidth) return;
+        const context = canvas.getContext("2d", { alpha: false });
+        const scale = Math.max(canvas.width / video.videoWidth, canvas.height / video.videoHeight);
+        const width = video.videoWidth * scale;
+        const height = video.videoHeight * scale;
+        context.save();
+        if (facing === "user") { context.translate(canvas.width, 0); context.scale(-1, 1); }
+        context.drawImage(video, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+        context.restore();
+    }
+
+    function startDrawing() {
+        cancelAnimationFrame(drawing);
+        const loop = () => { drawFrame(); drawing = requestAnimationFrame(loop); };
+        loop();
     }
 
     async function pressRecord() {
@@ -252,22 +299,47 @@ export function createRecorder(flow, { entry = null } = {}) {
     }
 
     async function startTake() {
-        if (!recorder) {
-            const audio = await microphone();
+        let audio = null;
+        if (!recorder || !silent) {
+            audio = await microphone();
             if (audio === undefined || !root || !stream) { holding = false; return render(); }
-            const tracks = [...stream.getVideoTracks(), ...(audio?.getAudioTracks() || [])];
+        }
+        if (!recorder) {
+            const video = root.querySelector("[data-fy-rec-preview]");
+            const scale = Math.min(1, 1280 / Math.max(video.videoWidth || 720, video.videoHeight || 1280));
+            canvas = document.createElement("canvas");
+            canvas.width = Math.round(((video.videoWidth || 720) * scale) / 2) * 2;
+            canvas.height = Math.round(((video.videoHeight || 1280) * scale) / 2) * 2;
+            drawFrame();
+            const output = canvas.captureStream(30);
+            silent = !audio;
+            if (!silent) {
+                audioContext = new AudioContext();
+                audioDestination = audioContext.createMediaStreamDestination();
+                output.addTrack(audioDestination.stream.getAudioTracks()[0]);
+            }
             const type = recorderType();
             try {
-                recorder = new MediaRecorder(new MediaStream(tracks), type ? { mimeType: type, videoBitsPerSecond: 4_000_000 } : undefined);
+                recorder = new MediaRecorder(output, type ? { mimeType: type, videoBitsPerSecond: 4_000_000 } : undefined);
             } catch (_) {
+                recorder = null;
                 return showMessage(CAMERA_FAILED, true);
             }
             chunks = [];
             recorder.addEventListener("dataavailable", (event) => { if (event.data?.size) chunks.push(event.data); });
             recorder.start(1000);
-        } else {
-            recorder.resume();
+            recorder.pause();
         }
+        if (!silent && audio) {
+            // This take's microphone joins the recording's sound.
+            try { micSource?.disconnect(); } catch (_) { /* gone */ }
+            await audioContext.resume().catch(() => null);
+            micSource = audioContext.createMediaStreamSource(audio);
+            micSource.connect(audioDestination);
+            watchMicrophone(audio.getAudioTracks()[0]);
+        }
+        startDrawing();
+        recorder.resume();
         takeStartedAt = performance.now();
         clearInterval(tick);
         tick = setInterval(() => {
@@ -281,6 +353,7 @@ export function createRecorder(flow, { entry = null } = {}) {
     function stopTake() {
         if (!isRecording()) return;
         recorder.pause();
+        cancelAnimationFrame(drawing);
         clearInterval(tick);
         takes.push(Math.min(length - takes.reduce((sum, take) => sum + take, 0), (performance.now() - takeStartedAt) / 1000));
         render();
@@ -303,12 +376,25 @@ export function createRecorder(flow, { entry = null } = {}) {
         const type = (recorder.mimeType || chunks[0]?.type || "video/webm").split(";")[0];
         const blob = new Blob(chunks, { type });
         const durationMs = Math.round(takes.reduce((sum, take) => sum + take, 0) * 1000);
-        recorder = null;
-        chunks = [];
+        endRecording();
         const file = new File([blob], type.includes("mp4") ? "recording.mp4" : "recording.webm", { type, lastModified: Date.now() });
         busy.hidden = true;
         // Every browser recording is converted by the server (MediaRecorder never makes a plain MP4).
         await openPostStep(file, { path: "ingest", durationMs });
+    }
+
+    /** The recording's canvas, sound mix and microphone let go. */
+    function endRecording() {
+        cancelAnimationFrame(drawing);
+        recorder = null;
+        chunks = [];
+        if (canvas) canvas.width = canvas.height = 0;
+        canvas = null;
+        releaseMic();
+        void audioContext?.close().catch(() => null);
+        audioContext = null;
+        audioDestination = null;
+        silent = false;
     }
 
     async function discardTakes() {
@@ -316,8 +402,7 @@ export function createRecorder(flow, { entry = null } = {}) {
         clearInterval(tick);
         cancelCountdown();
         if (recorder) { try { recorder.stop(); } catch (_) { /* already stopped */ } }
-        recorder = null;
-        chunks = [];
+        endRecording();
         takes = [];
         render();
     }
@@ -376,7 +461,7 @@ export function createRecorder(flow, { entry = null } = {}) {
         try {
             opened = await openVideo(file);
             if (durationMs && !(opened.durationMs > 0)) opened.durationMs = durationMs;
-            const way = path ? { path } : await videoPath(opened, flow.config(), { ingest: ingestAnnounced(flow.config()) && flow.api.ingestUsable() });
+            const way = path ? { path } : await videoPath(opened, flow.config(), { ingest: ingestAnnounced(flow.config()) && flow.api.ingestUsable(), userId: flow.userId });
             if (!way.path) {
                 opened.release();
                 return showMessage(way.refusal);
@@ -451,7 +536,8 @@ export function createRecorder(flow, { entry = null } = {}) {
     }
 
     function onVisibility() {
-        if (document.hidden) { stopTake(); stopCamera(); } else if (root && !stream && canRecordHere()) void startCamera();
+        // Hidden: the take stops and the camera and the microphone are let go; the next take asks again.
+        if (document.hidden) { stopTake(); stopCamera(); releaseMic(); } else if (root && !stream && canRecordHere()) void startCamera();
     }
 
     return {
@@ -479,9 +565,9 @@ export function createRecorder(flow, { entry = null } = {}) {
             document.removeEventListener("visibilitychange", onVisibility);
             clearInterval(tick);
             clearInterval(countdownTimer);
-            if (recorder) { try { recorder.stop(); } catch (_) { /* stopped */ } recorder = null; }
+            if (recorder) { try { recorder.stop(); } catch (_) { /* stopped */ } }
+            endRecording();
             stopCamera();
-            releaseMic();
             root = null;
         },
     };
