@@ -737,7 +737,8 @@ test("the send sheet's row: toggles, says who it posts as, takes a caption and a
     await expect(row).toContainText("as @skatebird · Change");
     await expect(row).toHaveAttribute("aria-pressed", "false");
     expect(await page.evaluate(() => window.__fySend.ready())).toBe(false);
-    await row.click();
+    // The title, not "· Change" (which opens the picker).
+    await row.locator("strong").click();
     await expect(row).toHaveAttribute("aria-pressed", "true");
     await page.locator("#fy-send-test [data-fy-send-caption]").fill("from the camera #skate");
     await page.locator("#fy-send-test").getByRole("radio", { name: /^Everyone/ }).click();
