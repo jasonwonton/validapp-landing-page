@@ -787,6 +787,7 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     $("#feedList").replaceChildren();
     state.profile = null;
     godModeMemify?.forgetMemifyAvailability();
+    fineNotifications?.forget();
     state.classmates = [];
     state.classmateDirectory = null;
     state.classmatesStatus = null;
@@ -2244,6 +2245,23 @@ const NOTIFICATION_CATEGORIES = [
     { key: "reminders", title: "Reminders", subtitle: "Vote again, streaks and daily nudges", icon: '<path fill="currentColor" fill-rule="evenodd" d="M12 4.5a8.3 8.3 0 1 1 0 16.6 8.3 8.3 0 0 1 0-16.6Zm-.9 3.6v5.6l4 2.4.9-1.5-3.1-1.9V8.1ZM2.6 6.6 6.4 3.4l1.3 1.5-3.8 3.2ZM21.4 6.6l-3.8-3.2-1.3 1.5 3.8 3.2Z"/>' },
 ];
 const NOTIFICATION_CATEGORY_REFRESH_MS = 5 * 60_000;
+// The server's fine controls (settings/notification-controls.js, loaded on
+// the first answer that has `controls`): the whole sheet while it sends them.
+let fineNotifications = null;
+let fineNotificationsLoading = null;
+function loadFineNotifications() {
+    fineNotificationsLoading ||= import("./settings/notification-controls.js").then(({ createFineNotificationControls }) => {
+        fineNotifications = createFineNotificationControls({
+            api: { request: (path, options) => api.request(path, options) },
+            userId: () => api?.user?.id || null,
+            reload: () => void loadNotificationCategories({ force: true }),
+            failed: (message) => showNotificationSaveFailure("controls", message),
+            changed: () => renderNotificationSettings(),
+        });
+        return fineNotifications;
+    });
+    return fineNotificationsLoading;
+}
 const ALL_NOTIFICATION_CATEGORIES_ON = Object.freeze({ votes: true, chats: true, activity: true, reminders: true });
 const notificationCategoryStore = {
     userId: null,
@@ -2310,7 +2328,9 @@ async function loadNotificationCategories({ force = false } = {}) {
     if (!force && (store.loading || Date.now() - store.fetchedAt < NOTIFICATION_CATEGORY_REFRESH_MS)) return store.loading;
     // A flip made while this read runs may reach the server after it read.
     const flipsAtStart = store.pending.size ? null : store.flips;
-    const load = api.getNotificationPreferences().then((response) => {
+    const load = api.getNotificationPreferences().then(async (response) => {
+        const fine = response?.controls || fineNotifications ? await loadFineNotifications().catch(() => null) : null;
+        if (fine && store.userId === userId && api.user?.id === userId && !fine.saving) fine.receive(userId, response);
         if (store.userId !== userId || flipsAtStart === null || store.flips !== flipsAtStart) return;
         store.fetchedAt = Date.now();
         store.confirmed = notificationCategoriesFrom(response);
@@ -2384,9 +2404,9 @@ function notificationPermissionState() {
 
 function renderNotificationSettings() {
     const summary = $("#notificationStatusText");
-    if (summary) summary.textContent = notificationCategoryStore.userId && notificationCategoryStore.userId === api.user?.id
+    if (summary) summary.textContent = fineNotifications?.summary() ?? (notificationCategoryStore.userId && notificationCategoryStore.userId === api.user?.id
         ? notificationCategorySummary()
-        : notificationCategorySummary(ALL_NOTIFICATION_CATEGORIES_ON);
+        : notificationCategorySummary(ALL_NOTIFICATION_CATEGORIES_ON));
     const dialog = $("#notificationSettingsDialog");
     if (!dialog?.open) return;
     const permission = notificationPermissionState();
@@ -2398,6 +2418,7 @@ function renderNotificationSettings() {
     bannerButton.setAttribute("aria-busy", String(Boolean(state.webPushBusy)));
     bannerButton.textContent = state.webPushBusy ? "Turning on…" : "Turn on notifications";
     const card = $("#notificationCategoryCard");
+    card.classList.toggle("hidden", Boolean(fineNotifications?.render(card, { dimmed: off })));
     card.classList.toggle("dimmed", off);
     if (!card.childElementCount) {
         card.innerHTML = NOTIFICATION_CATEGORIES.map(({ key, title, subtitle, icon }) => `<button class="notification-category-row" type="button" role="switch" aria-checked="true" data-notification-category="${key}" aria-label="${title}" aria-describedby="notificationCategory-${key}">
