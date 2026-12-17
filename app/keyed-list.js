@@ -1,10 +1,14 @@
 // `preserveMedia` (a selector for elements carrying a stable data-media-key)
 // moves already-loaded images from a replaced element into its replacement, so
 // a re-render (new neighbours, a re-signed URL) never downloads them again.
+// `keepElements` gives a changed entry's existing element the new markup
+// instead of a new element, so the browser keeps what it knows of the row:
+// content-visibility's remembered size and the scroll anchor.
 export function reconcileKeyedElements(container, entries, {
     keyOf = (entry) => entry.key,
     markupOf = (entry) => entry.html,
     preserveMedia = null,
+    keepElements = false,
 } = {}) {
     const existing = new Map([...container.children]
         .filter((element) => element.dataset.listKey)
@@ -24,6 +28,13 @@ export function reconcileKeyedElements(container, entries, {
             element.dataset.listKey = key;
             element.__validListMarkup = markup;
             if (previous && preserveMedia) carryLoadedMedia(previous, element, preserveMedia);
+            if (keepElements && previous && previous.tagName === element.tagName && !ordered.includes(previous)) {
+                for (const name of previous.getAttributeNames()) if (!element.hasAttribute(name)) previous.removeAttribute(name);
+                for (const name of element.getAttributeNames()) previous.setAttribute(name, element.getAttribute(name));
+                previous.replaceChildren(...element.childNodes);
+                previous.__validListMarkup = markup;
+                element = previous;
+            }
             // A re-rendered entry takes its predecessor's place in the lookup,
             // so a repeated key reuses it rather than building it twice.
             existing.set(key, element);
