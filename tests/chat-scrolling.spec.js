@@ -231,3 +231,56 @@ test('reopening a cached room is at latest on its first frame while refresh wait
     await page.evaluate(async()=>{scrollFixture.release();await scrollFixture.opening;});
     await expect.poll(()=>page.locator('.chat-timeline').evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop)).toBeLessThan(2);
 });
+
+test('message times reuse one formatter per option set', async ({ page }) => {
+    await page.goto('/app/?signin=1');
+    const result = await page.evaluate(async () => {
+        const { messageTime, messageDateTime } = await import('/app/chat/models.js');
+        const Original = Intl.DateTimeFormat;
+        let built = 0;
+        Intl.DateTimeFormat = function (...args) { built++; return new Original(...args); };
+        const at = (minutes) => new Date(2e12 + minutes * 60000).toISOString();
+        const expected = new Original(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(at(5)));
+        const times = Array.from({ length: 120 }, (_, i) => messageTime(at(i)));
+        for (let i = 0; i < 120; i++) messageDateTime(at(i));
+        Intl.DateTimeFormat = Original;
+        return { built, same: times[5] === expected };
+    });
+    // At most one each for time, weekday and date, plus the once-a-minute time zone check.
+    expect(result.built).toBeLessThanOrEqual(4);
+    expect(result.same).toBe(true);
+});
+
+test('an older page changes only the edge while it loads, then builds only its own rows', async ({ page }) => {
+    await mount(page);
+    await page.evaluate(() => { scrollFixture.hold = new Promise(resolve => { scrollFixture.release = resolve; }); });
+    await page.locator('.chat-timeline').evaluate(el => {
+        window.historyProbe = { rows: new Map([...el.querySelectorAll('[data-message-id]')].map(row => [row.dataset.messageId, row])), added: [], removed: [] };
+        new MutationObserver(records => {
+            for (const record of records) {
+                historyProbe.added.push(...[...record.addedNodes].map(node => node.dataset?.listKey));
+                historyProbe.removed.push(...[...record.removedNodes].map(node => node.dataset?.listKey));
+            }
+        }).observe(el, { childList: true });
+    });
+    await top(page);
+    await expect(page.locator('.chat-history-edge [role="status"]').first()).toHaveText('Loading…');
+    await expect(page.locator('[data-history-direction="older"]')).toBeDisabled();
+    // Loading swapped the edge and nothing else: no message row was added, moved or removed.
+    expect(await page.evaluate(() => ({ added: historyProbe.added, removed: historyProbe.removed }))).toEqual({ added: ['window:earlier'], removed: ['window:earlier'] });
+    await page.evaluate(() => { historyProbe.added = []; historyProbe.removed = []; scrollFixture.hold = null; scrollFixture.release(); });
+    await expect(page.locator('[data-message-id]')).toHaveCount(100);
+    const result = await page.evaluate(() => {
+        const now = new Map([...document.querySelectorAll('.chat-timeline [data-message-id]')].map(row => [row.dataset.messageId, row]));
+        const rebuilt = [...historyProbe.rows].filter(([id, row]) => now.get(id) !== row).map(([id]) => id);
+        const built = historyProbe.added.filter(key => key && !/^(window|sep):/.test(key));
+        return { rebuilt, built: built.length, builtOld: built.filter(key => historyProbe.rows.has(key)), moved: historyProbe.removed.filter(key => now.has(key)) };
+    });
+    // The 50 rows of the page are new. Of the rows already there, only the one
+    // next to the page may be redrawn (it gained a neighbour); none is moved.
+    expect(result.built).toBeLessThanOrEqual(51);
+    expect(result.built).toBeGreaterThanOrEqual(50);
+    expect(result.rebuilt.every(id => id === 'm-701')).toBe(true);
+    expect(result.builtOld.every(id => id === 'm-701')).toBe(true);
+    expect(result.moved.filter(id => id !== 'm-701')).toEqual([]);
+});

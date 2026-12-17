@@ -597,7 +597,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         else setEphemeralPaused(false);
     });
     mediaViewer.addEventListener('pointercancel', () => { ephemeralPointer = null; setEphemeralPaused(false); });
-    $('.chat-timeline').addEventListener('scroll', () => requestAnimationFrame(recordVisibleHistory), { passive: true });
+    $('.chat-timeline').addEventListener('scroll', () => scheduleVisibleHistory(), { passive: true });
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) { void historyReceipts?.leave(store.state.activeChatId); closeMediaViewer(); closeMessageActions(); stopTyping(); }
         else if (activation) {
@@ -676,7 +676,11 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         onSettle: () => $(".chat-shell").classList.remove("chat-swipe-reveal"),
     });
     const messageActions = bindMessageActions(root, { onOpen: () => softHaptic?.() });
-    const timelineScroll = createTimelineScroll($('.chat-timeline'), {
+    // Looked up once: these are read on every scroll frame of a room.
+    const timelineElement = $('.chat-timeline');
+    const jumpLatest = $('[data-jump-latest]');
+    const jumpLatestText = $('[data-jump-latest] span');
+    const timelineScroll = createTimelineScroll(timelineElement, {
         onEdge: direction => void advanceHistory(direction),
         onPosition: updateLatestButton,
     });
@@ -831,6 +835,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         chatRefreshTimers.clear();
         refreshedMediaMessages.clear();
         readWatermark = { chatId: null, sequence: 0 };
+        resetChatRows();
         $(".chat-list").innerHTML = "";
         $(".chat-recent-rail").innerHTML = "";
         $(".chat-recent").classList.add("hidden");
@@ -846,6 +851,12 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             return;
         }
         realtime.start();
+        // A new visit at the top of the page starts from the first rows again
+        // (never on the way back from a room, which returns to its place).
+        if (chatListDrawn > CHAT_LIST_FIRST && !store.state.activeChatId && window.scrollY < 1) {
+            chatListDrawn = CHAT_LIST_FIRST;
+            if (store.state.chats.length) drawChatRows();
+        }
         if (!store.state.chats.length || Date.now() - lastListLoad > REFRESH_MS) await loadChats();
         void retryPendingMediaUploads();
         void retryPendingMessages(null);
@@ -908,17 +919,64 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
 
     const callsEnabledForRows = () => getConfig()?.enable_calls === true && getConfig()?.enable_web_calls === true;
 
+    // ---- Chat list rows (ChatListView is a lazy list) ------------------------
+    // Only the leading rows of the inbox are drawn: enough for the first
+    // screens, then more as the last drawn row nears the screen. The rows not
+    // drawn yet keep their room as bottom padding, so the page height, the
+    // scroll position and whatever sits under the list stay put while rows
+    // arrive. Rows are never recycled while the list is being read; everything
+    // else (search, unread totals, deep links, ordering) reads the store.
+    const CHAT_LIST_FIRST = 12;
+    const CHAT_LIST_AHEAD = 1200;
+    let chatListDrawn = CHAT_LIST_FIRST;
+    let chatListPitch = 94;
+    let chatListTail = null;
+    // The top margin counts a tail row that is already above the screen (a jump
+    // far down the page) as near, so that case draws up to the screen as well.
+    const chatListObserver = new IntersectionObserver(entries => {
+        const entry = entries.at(-1);
+        if (entry.target !== chatListTail || !entry.isIntersecting) return;
+        const list = $(".chat-list");
+        const drawn = list.childElementCount;
+        const height = entry.boundingClientRect.bottom - list.getBoundingClientRect().top;
+        if (drawn && height > 0) chatListPitch = height / drawn;
+        const missing = entry.rootBounds ? entry.rootBounds.bottom - entry.boundingClientRect.bottom : 0;
+        chatListDrawn = drawn + Math.max(CHAT_LIST_FIRST, Math.ceil(missing / chatListPitch) + 4);
+        drawChatRows();
+        observePresence();
+    }, { rootMargin: `100000px 0px ${CHAT_LIST_AHEAD}px 0px` });
+
+    function drawChatRows() {
+        const list = $(".chat-list");
+        const chats = store.state.chats;
+        const drawn = Math.min(chats.length, chatListDrawn);
+        reconcileKeyedElements(list, chats.slice(0, drawn).map((chat) => ({ key: chat.id, html: chatRowMarkup(chat) })));
+        setRuntimeStyles(list, { "padding-bottom": drawn < chats.length ? `${Math.round((chats.length - drawn) * chatListPitch)}px` : null });
+        const tail = drawn < chats.length ? list.lastElementChild : null;
+        if (tail === chatListTail) return;
+        chatListObserver.disconnect();
+        chatListTail = tail;
+        if (tail) chatListObserver.observe(tail);
+    }
+
+    function resetChatRows() {
+        chatListObserver.disconnect();
+        chatListTail = null;
+        chatListDrawn = CHAT_LIST_FIRST;
+        setRuntimeStyles($(".chat-list"), { "padding-bottom": null });
+    }
+
     function renderChatList() {
         renderRecentConversations();
         renderSayHi();
         const list = $(".chat-list");
         $(".chat-list-status").textContent = "";
-        const entries = store.state.chats.map((chat) => ({ key: chat.id, html: chatRowMarkup(chat) }));
-        if (!entries.length) {
+        if (!store.state.chats.length) {
+            resetChatRows();
             // Hidden while the Say hi card has someone to wave at (ChatListView).
             list.innerHTML = sayHiVisible().length ? "" : `<article class="chat-empty"><span class="chat-empty-icon" aria-hidden="true">${uiIcon("chat-pair-filled")}</span><h2>No chats yet</h2><button class="primary-button" type="button" data-new-chat>${uiIcon("compose")}<span>Start a chat</span></button></article>`;
         } else {
-            reconcileKeyedElements(list, entries);
+            drawChatRows();
         }
         const unread = store.state.chats.reduce((total, chat) => total + Number(chat.unread_count || 0), 0);
         onUnreadChange?.(unread);
@@ -939,7 +997,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const delay = left == null ? Math.max(1_000, nextMidnightWindowStart(now) - now) : 60_000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 50;
         streakTicker = setTimeout(() => {
             streakTicker = null;
-            if (!$('[data-chat-screen=list]').classList.contains('hidden')) reconcileKeyedElements($(".chat-list"), store.state.chats.map((chat) => ({ key: chat.id, html: chatRowMarkup(chat) })));
+            if (!$('[data-chat-screen=list]').classList.contains('hidden') && store.state.chats.length) drawChatRows();
             if (store.state.activeChatId) renderMementoToolbar();
             scheduleStreakTicker();
         }, Math.min(delay, 2_147_000_000));
@@ -1485,7 +1543,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     }
 
     function renderMessages(scrollToBottom = false, { focusMessageId = null, focusAlignment = "center", preservePosition = false } = {}) {
-        const timeline = $(".chat-timeline");
+        const timeline = timelineElement;
         const position = timelineScroll.capture();
         if (viewedMessageId) {
             const viewed = store.messages().find(message => message.id === viewedMessageId);
@@ -1534,12 +1592,23 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             html: historyEdgeMarkup('newer'),
         });
         reconcileKeyedElements(timeline, entries, { preserveMedia: "img[data-media-key]" });
-        const positions = new Map(visible.items.map((message, offset) => [String(message.id), visible.start + offset + 1]));
+        // A message's position is its room sequence, which never changes, so
+        // trimming or refilling the stored page rewrites no row. The total is
+        // unknown (-1): the list is loaded in pages and has gaps from removed or
+        // cleared messages. Pending and failed messages carry a fractional local
+        // sequence and get no position until the server assigns one.
+        const positionOf = (message) => {
+            const sequence = Number(message.room_sequence);
+            return Number.isInteger(sequence) && sequence > 0 ? String(sequence) : null;
+        };
+        const positions = new Map(visible.items.map((message) => [String(message.id), positionOf(message)]));
         for (const row of timeline.children) {
+            if (!positions.has(row.dataset.listKey)) continue;
             const position = positions.get(row.dataset.listKey);
-            if (!position) continue;
-            if (row.getAttribute("aria-posinset") !== String(position)) row.setAttribute("aria-posinset", String(position));
-            if (row.getAttribute("aria-setsize") !== String(visible.total)) row.setAttribute("aria-setsize", String(visible.total));
+            if (row.getAttribute("aria-setsize") !== "-1") row.setAttribute("aria-setsize", "-1");
+            if (position === null) {
+                if (row.hasAttribute("aria-posinset")) row.removeAttribute("aria-posinset");
+            } else if (row.getAttribute("aria-posinset") !== position) row.setAttribute("aria-posinset", position);
         }
         $$(".chat-media-text[data-overlay-x]").forEach((overlay) => setRuntimeStyles(overlay, {
             left: `${Number(overlay.dataset.overlayX) * 100}%`,
@@ -1554,7 +1623,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         renderReplyDraft();
         timelineScroll.restore(position, { bottom: scrollToBottom || (!preservePosition && !focusMessageId && position.bottom && !visible.hiddenAfter && !historyHasNewer) });
         timelineScroll.observe();
-        requestAnimationFrame(recordVisibleHistory);
+        scheduleVisibleHistory();
         scheduleVideoRefreshes();
         scheduleHistorySweep();
     }
@@ -1710,19 +1779,36 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     }
 
     function updateLatestButton() {
-        requestAnimationFrame(recordVisibleHistory);
+        scheduleVisibleHistory();
         const visible = messageWindow.range(store.state.activeChatId, store.messages());
-        $('[data-jump-latest]').classList.toggle('hidden', !store.state.activeChatId || chatAccessUnavailable()
+        jumpLatest.classList.toggle('hidden', !store.state.activeChatId || chatAccessUnavailable()
             || (!historyHasNewer && !visible.hiddenAfter && timelineScroll.atBottom()));
         // ChatRoomNewMessagesPill: "New message" / "3 new messages", else "Latest".
         const read = Math.max(unreadAnchor.chatId === store.state.activeChatId ? unreadAnchor.boundary : 0, readWatermark.chatId === store.state.activeChatId ? readWatermark.sequence : 0);
         const fresh = store.messages().filter(item => Number(item.room_sequence) > read && !(item.viewer_is_sender || String(item.sender_user_id) === String(userId())) && item.kind !== 'system').length;
         const label = fresh === 1 ? 'New message' : fresh > 1 ? `${fresh} new messages` : 'Latest';
-        const pillText = $('[data-jump-latest] span');
-        if (pillText.textContent !== label) pillText.textContent = label;
+        if (jumpLatestText.textContent !== label) jumpLatestText.textContent = label;
         // Reads wait for the unread anchor's decision (ChatUnreadAnchorState.holdsReadPosition).
         const deciding = unreadAnchor.chatId === store.state.activeChatId && unreadAnchor.active && !unreadAnchor.decided;
         if (!store.state.loadingRoom && !deciding && !historyHasNewer && !visible.hiddenAfter && timelineScroll.atBottom()) void markRoomRead();
+    }
+
+    // A page starting to load changes the edges only (their status line and
+    // disabled buttons): the window, every message row and the scroll position
+    // stay as they are until the page arrives and renderMessages runs.
+    function renderHistoryEdges() {
+        const timeline = timelineElement;
+        for (const [key, direction] of [["window:earlier", "older"], ["window:newer", "newer"]]) {
+            const edge = [timeline.firstElementChild, timeline.lastElementChild].find(row => row?.dataset.listKey === key);
+            const markup = historyEdgeMarkup(direction);
+            if (!edge || edge.__validListMarkup === markup) continue;
+            const template = document.createElement("template");
+            template.innerHTML = markup;
+            const next = template.content.firstElementChild;
+            next.dataset.listKey = key;
+            next.__validListMarkup = markup;
+            edge.replaceWith(next);
+        }
     }
 
     async function advanceHistory(direction, { retry = false } = {}) {
@@ -2073,7 +2159,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if (older ? !cursor : !historyHasNewer) return;
         const token = { direction, generation: roomGeneration, revision: messagesRevision };
         historyLoading = token;
-        renderMessages(false, { preservePosition: true });
+        renderHistoryEdges();
         try {
             const response = await api.getChatMessages(userId(), chatId, { limit: 50, ...(older ? { beforeSequence: cursor } : { afterSequence: cursor }) });
             if (token.generation !== roomGeneration || chatId !== store.state.activeChatId || token.revision !== messagesRevision) return;
@@ -2884,7 +2970,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     function bumpSending(chatId, delta) {
         const next = Math.max(0, (sendingChatCounts.get(chatId) || 0) + delta);
         if (next) sendingChatCounts.set(chatId, next); else sendingChatCounts.delete(chatId);
-        if (store.state.chats.some(chat => chat.id === chatId)) reconcileKeyedElements($(".chat-list"), store.state.chats.map((chat) => ({ key: chat.id, html: chatRowMarkup(chat) })));
+        if (store.state.chats.some(chat => chat.id === chatId)) drawChatRows();
     }
 
     // Save keeps a copy on this device (CameraReviewSaveButton): the share
@@ -2936,7 +3022,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         $(".memento-preview").innerHTML = `${uiIcon('camera')}<p>Capture one real moment from today.</p>`;
         $(".memento-status").textContent = "";
         $(".memento-progress").classList.add("hidden");
-        setRuntimeStyles($(".memento-progress span"), { width: "0" });
+        setRuntimeStyles($(".memento-progress span"), { transform: "scaleX(0)" });
     }
 
     // ①/∞ on the tool column, with its hint card for a moment (ViewOnceHintCard).
@@ -3562,7 +3648,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         $(".chat-media-preview").innerHTML = `<span aria-hidden="true">${uiIcon("plus")}</span><p>Choose a photo or video.</p>`;
         $(".chat-media-status").textContent = "";
         $(".chat-media-progress").classList.add("hidden");
-        setRuntimeStyles($(".chat-media-progress span"), { width: "0" });
+        setRuntimeStyles($(".chat-media-progress span"), { transform: "scaleX(0)" });
         $(".chat-media-publish").disabled = true;
         $(".chat-media-publish .send-pill-title").textContent = "Send";
         $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-send-to-chip]').forEach(control => { control.disabled = false; });
@@ -3968,16 +4054,31 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         }) : null;
     }
 
+    // One pass per frame, however many scroll, resize and render callbacks ask.
+    let visibleHistoryFrame = 0;
+    function scheduleVisibleHistory() {
+        if (visibleHistoryFrame) return;
+        visibleHistoryFrame = requestAnimationFrame(() => {
+            visibleHistoryFrame = 0;
+            recordVisibleHistory();
+        });
+    }
+
     function recordVisibleHistory() {
         if (!store.state.activeChatId || store.state.loadingRoom || document.hidden || root.closest('.hidden') || chatAccessUnavailable()) return;
         ensureHistoryReceipts();
-        const bounds = $('.chat-timeline').getBoundingClientRect();
+        const bounds = timelineElement.getBoundingClientRect();
         if (bounds.height <= 0) return;
         const messages = new Map(store.messages().map(m => [m.id, m]));
-        const sequences = $$('.chat-timeline [data-message-id]').filter(node => {
+        // Rows run top to bottom: stop measuring at the first one under the screen.
+        const limit = Math.min(bounds.bottom, innerHeight);
+        const onScreen = [];
+        for (const node of timelineElement.querySelectorAll('[data-message-id]')) {
             const box = node.getBoundingClientRect();
-            return box.bottom > bounds.top && box.top < bounds.bottom && box.bottom > 0 && box.top < innerHeight;
-        }).map(node => messages.get(node.dataset.messageId)).filter(m => m && m.kind !== 'memento'
+            if (box.top >= limit) break;
+            if (box.bottom > bounds.top && box.bottom > 0) onScreen.push(node);
+        }
+        const sequences = onScreen.map(node => messages.get(node.dataset.messageId)).filter(m => m && m.kind !== 'memento'
             && m.status === 'active' && m.delivery_state === 'sent' && historyVisible(m)).map(m => m.room_sequence);
         if (sequences.length) historyReceipts?.viewed(store.state.activeChatId, sequences);
     }

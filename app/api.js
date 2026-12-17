@@ -5,6 +5,7 @@ import { authStage, authRejectionCode } from './auth-diagnostics.js';
 import { apiErrorMessage, validationMessage } from './user-message.js';
 import { CLIENT_INSTANCE_HEADER, clientInstanceHash, readyClientInstanceHash } from './installation-id.js';
 import { chatReportBody, reportQuery } from './safety/report-model.js';
+import { measuringFetch } from './server-clock.js';
 
 function apiBaseURL() {
     // Browser auth is first-party: production hosting must reverse-proxy this
@@ -110,9 +111,10 @@ export class ValidAPI {
         let response, payload;
         try {
             const recover = permitsAuthRouteRecovery(path, options, this.baseURL, window.location.origin);
-            const fetcher = recover
+            // Each response also measures the server's clock (server-clock.js).
+            const fetcher = measuringFetch(recover
                 ? (url, init) => fetchAuthWithRecovery(url, init, { signal: init.signal, timeoutMs: options.timeoutMs || 10000 })
-                : fetch;
+                : fetch);
             // Only safe first-party reads retry. Consumed assertions, SMS, votes,
             // uploads and other writes are sent once, even if the response is lost.
             const retry = !recover && this.baseURL === `${window.location.origin}/api/v1`

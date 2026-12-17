@@ -244,6 +244,11 @@ export function createSignupParity({ getAPI, demoMode, getSchool, getGrade, setG
             if (hidden) renderGrade();
             return hidden;
         },
+        /** A sign-up resumed after a reload: looks the school's kind up again, drawing nothing. */
+        checkSchoolKind() {
+            const key = schoolKey();
+            if (key !== null && !kinds.has(key)) lookUpKind(key);
+        },
         /** Checked before the account call (OnboardingFlowModel.createAccount). */
         gradeProblem: () => localGradeProblem(currentList(), getGrade()),
         /** The date of birth sign-up sends for the wheel's age, or null ("< 13" only with a parent's approval). */

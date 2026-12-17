@@ -6,7 +6,11 @@ import { reportCallStartBlocked } from './start-blocked.js';
 import { AUDIO_SAMPLE_INTERVAL_MS, CallAudioHealth, readIncomingAudioStats, readOutgoingAudioStats } from './audio-health.js';
 import { sendCallQualitySummary } from './call-diagnostics.js';
 import { callFailureEvent, disconnectReasonLabel, reportCallFailure } from './call-failures.js';
+import { serverClock } from '../server-clock.js';
 const TERMINAL_STATES = new Set(["ended", "declined", "missed", "cancelled", "failed"]);
+// The server's ring window when a call does not show it (CALL_RINGING_SECONDS)
+// and the longest it can be configured to.
+const DEFAULT_RING_MS = 45_000, MAXIMUM_RING_MS = 120_000;
 const callOutcome = state => ({ declined: 'Call declined', missed: 'No answer', cancelled: 'Call cancelled', failed: 'Could not connect' }[state] || 'Call ended');
 
 async function loadLiveKit() {
@@ -61,6 +65,8 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     let leavePromptOpen = false;
     let minimized = false;
     let vibrationTimer = null;
+    // When this page began ringing for an incoming call (performance.now()).
+    let ringStarted = null;
     // In-call audio checks (audio-health.js): sampled while connected.
     let audioHealth = null, audioTimer = null, audioSampling = false, audioCall = null;
     let soundBlocked = false, micSilent = false, audioWarning = null;
@@ -196,22 +202,48 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         showDialog();
     }
 
+    // Deadlines are instants on the server's clock: read them through
+    // serverClock, never Date.now() alone (a clock set fast made every call look
+    // expired). An incoming ring never ends on this device's own clock before the
+    // clock is measured: only the server's answer, or a hard bound (the ring
+    // window from when this page began ringing), stops it. Other calls fall back
+    // to the device clock until measured, as before.
+    function ringBound(call) {
+        if (!ringStarted || String(ringStarted.callId) !== String(call.id)) return null;
+        const window = Date.parse(call.ringing_expires_at || "") - Date.parse(call.created_at || "");
+        return ringStarted.at + (Number.isFinite(window) ? Math.min(MAXIMUM_RING_MS, Math.max(15_000, window)) : DEFAULT_RING_MS);
+    }
+
     function scheduleLifecycleCheck(call) {
         clearTimeout(lifecycleTimer);
         lifecycleTimer = null;
         const deadline = call?.state === "active" ? call.max_ends_at : call?.ringing_expires_at;
         const deadlineTime = Date.parse(deadline || "");
         if (!Number.isFinite(deadlineTime)) return;
+        const ringingHere = call.state !== "active" && call.viewer_invitation_state === "invited";
+        const measured = serverClock.measuredMillisecondsUntil(deadlineTime);
+        const bound = ringingHere ? ringBound(call) : null;
+        // Unmeasured ring: look again soon (each read measures the clock) and end
+        // only at the hard bound.
+        const untilBound = bound === null ? null : bound - performance.now();
+        const wait = measured !== null ? measured
+            : ringingHere ? (untilBound === null ? DEFAULT_RING_MS : Math.min(15_000, untilBound))
+            : deadlineTime - Date.now();
         lifecycleTimer = setTimeout(async () => {
             lifecycleTimer = null;
             if (!currentCall || String(currentCall.id) !== String(call.id)) return;
             const token = generation;
-            if (currentCall.state !== 'active') {
+            const due = measured !== null || !ringingHere || (untilBound !== null && performance.now() >= bound);
+            if (currentCall.state !== 'active' && due) {
                 // Stop local waiting audio at the authoritative deadline even
                 // when the status request hangs or the network disappears.
                 ringbackFinished = true; ringback.stop();
+                if (currentCall.viewer_invitation_state === 'invited') stopIncomingAlert();
                 setStatus('Checking call status…');
             }
+            // Not due yet: keep the next check (and the hard bound) armed even
+            // if this read never answers.
+            if (!due) scheduleLifecycleCheck(currentCall);
             try {
                 const refreshed = await api.getCall(userId(), call.id);
                 if (!isCurrent(token)) return;
@@ -219,9 +251,10 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
                 if (TERMINAL_STATES.has(refreshed.state)) await finish({ notifyBackend: false, outcome: callOutcome(refreshed.state) });
                 else { scheduleLifecycleCheck(refreshed); renderParticipants(); }
             } catch (_) {
-                if (isCurrent(token)) setStatus("Call status unavailable");
+                if (!isCurrent(token)) return;
+                if (due) setStatus("Call status unavailable");
             }
-        }, Math.max(5000, Math.min(12 * 60 * 60_000, deadlineTime - Date.now() + 250)));
+        }, Math.max(5000, Math.min(12 * 60 * 60_000, wait + 250)));
     }
 
     function showDialog() {
@@ -678,6 +711,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         if (!enabled() || currentCall || operationInFlight || TERMINAL_STATES.has(call.state)) return;
         generation++;
         currentCall = call;
+        ringStarted = { callId: call.id, at: performance.now() };
         scheduleLifecycleCheck(call);
         titleNode.textContent = call.caller_name || "Incoming call";
         setStatus(`Incoming ${call.media_type === "video" ? "video" : "voice"} call`);

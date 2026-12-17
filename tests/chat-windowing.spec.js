@@ -110,7 +110,8 @@ test("a long chat keeps the full bounded store but renders no more than 120 mess
     await expect(root.locator('[data-history-direction="older"]')).toHaveCount(1);
     await expect(root.getByText('Load earlier messages', { exact: true })).toHaveCount(0);
     await expect(root.locator('[data-message-id="history-500"]')).toHaveAttribute("aria-posinset", "500");
-    await expect(root.locator('[data-message-id="history-500"]')).toHaveAttribute("aria-setsize", "500");
+    // The total is unknown to a paged list with gaps: ARIA's -1.
+    await expect(root.locator('[data-message-id="history-500"]')).toHaveAttribute("aria-setsize", "-1");
     await expect(root.locator('[data-message-id="history-1"]')).toHaveCount(0);
 });
 
