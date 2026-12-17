@@ -96,6 +96,20 @@ export function createSetupAPI({ forYouAPI, getAPI, getUserId }) {
         removeRequest(identityId, requesterId) {
             return raw(`/users/${u()}/posting-identities/${enc(identityId)}/follow-requests/${enc(requesterId)}`, { method: "DELETE" });
         },
+        /** What deleting it removes, and the Manage cards' counts (`{posts, followers, following, likes}`). */
+        stats(identityId) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/delete-impact`);
+        },
+        deleteProfile(identityId) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}`, { method: "DELETE" });
+        },
+        /** Blocked For You profiles (`{blocks: [{id, shown_username}], next_cursor}`). */
+        blocks({ cursor = null } = {}) {
+            return raw(`/users/${u()}/posting-identity-blocks${query({ cursor })}`);
+        },
+        unblock(blockId) {
+            return raw(`/users/${u()}/posting-identity-blocks/${enc(blockId)}`, { method: "DELETE" });
+        },
         block(identityId) {
             return raw(`/users/${u()}/posting-identities/${enc(identityId)}/public/block`, { method: "PUT" });
         },

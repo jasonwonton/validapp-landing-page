@@ -260,7 +260,13 @@ export async function createForYou(context) {
         },
         getAPI,
         getConfig,
+        screens: {
+            openProfile: async (owner) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null }),
+            openScreen: context.openScreen, closeScreen: context.closeScreen, mediaKeys,
+        },
     });
+    // Your For You profile in the header (the profile slot before Search).
+    void import("./profile-switcher.js").then(({ mountHeaderProfile }) => mountHeaderProfile(layer)).catch(() => null);
     async function ensureSelection() {
         if (selection !== undefined) return selection;
         const owner = getUserId();

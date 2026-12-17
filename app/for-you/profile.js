@@ -60,7 +60,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         // A push names only the profile: its handle shows once it loads.
         const handle = owner.username ? `@${owner.username}` : "";
         const screen = screenElement("fy-profile-screen", handle);
-        const visit = { screen, identityId, profile: null, posts: [], cursor: null, loadingPosts: false, dwell, sourcePostId: sourcePost?.id || null, isMine: Boolean(owner.is_mine), actingHandle: null };
+        const visit = { screen, identityId, profile: null, posts: [], cursor: null, loadingPosts: false, dwell, sourcePostId: sourcePost?.id || null, isMine: Boolean(owner.is_mine), actingHandle: null, fromHeader: Boolean(owner.fromHeader) };
         open.add(visit);
         screen.innerHTML = `<header class="fy-screen-bar">
                 <button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button>
@@ -142,7 +142,13 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const { profile, screen } = visit;
         const handle = `@${profile.username}`;
         screen.setAttribute("aria-label", handle);
-        screen.querySelector("[data-fy-title]").textContent = handle;
+        const title = screen.querySelector("[data-fy-title]");
+        if (visit.fromHeader) {
+            // ForYouMyProfileScreen: its title switches profiles (ProfileAccountTitle).
+            title.innerHTML = `<button class="fy-title-switch" type="button" data-fy-switcher aria-label="${esc(`For You, ${handle}`)}" aria-description="Switches accounts"><span>${esc(handle)}</span><svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></button>`;
+        } else {
+            title.textContent = handle;
+        }
         screen.querySelector("[data-fy-profile-menu]").hidden = visit.isMine;
         const stats = profileStats(profile);
         const watchOnly = watchOnlyLine(selection());
@@ -279,6 +285,17 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             const list = event.target.closest("[data-fy-follow-list]");
             if (list) return openLists(visit, list.dataset.fyFollowList);
             if (event.target.closest("[data-fy-edit-profile]")) return editProfile(visit);
+            if (event.target.closest("[data-fy-switcher]")) {
+                // A switch shows the new profile here (ForYouMyProfileScreen follows the gate).
+                return import("./profile-switcher.js").then(async ({ openSwitcher, openMyProfile, switcherStore }) => {
+                    await openSwitcher();
+                    await switcherStore().load();
+                    const active = switcherStore().active();
+                    if (!active || active.id === visit.identityId || visit.screen.classList.contains("hidden")) return;
+                    closeScreen(visit.screen);
+                    void openMyProfile(active);
+                });
+            }
             const tile = event.target.closest("[data-fy-tile]");
             if (tile) return openList(visit, Number(tile.dataset.fyTile));
         });
