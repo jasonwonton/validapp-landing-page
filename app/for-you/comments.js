@@ -17,14 +17,18 @@ import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
 import { SAFETY_FLOWS_UNAVAILABLE } from "../safety/person-safety.js";
 import { createCommentsAPI } from "./comments-api.js";
 import {
-    CommentsModel, FlaggedModel, MAX_CHARACTERS, NOTICES, NUDGE, commentActions, deleteMessage, graphemeCount,
-    handleOf, isMine, isProfileAuthor, isReply, reviewLine, rowId, threadToggleText,
+    CommentsModel, FlaggedModel, MAX_CHARACTERS, NOTICES, NUDGE, commentActions, commentLinks, deleteMessage, graphemeCount,
+    handleOf, insertMention, isMine, isProfileAuthor, isReply, reviewLine, rowId, threadToggleText, typedHandle,
 } from "./comments-model.js";
 import { compactTime, formatShort } from "./model.js";
 import { requireForYouProfile } from "./profile-gate.js";
 import { showSupportCard } from "./support.js";
 import { ICONS, avatarMarkup, esc } from "./view.js";
 
+/** ForYouMentionSuggestions: the pause before asking, and how many come back. */
+const MENTION_DEBOUNCE_MS = 250;
+const MENTION_LIMIT = 5;
+const MENTION_ROW = 44;
 // The iPhone's quick reactions (ForYouCommentsSheet.quickReactions), as escapes: they go into the draft as text.
 const QUICK_REACTIONS = ["\u2764\uFE0F", "\u{1F602}", "\u{1F525}", "\u{1F60D}", "\u{1F44F}", "\u{1F62E}", "\u{1F622}", "\u{1F64C}"];
 const LONG_PRESS_MS = 500;
@@ -100,12 +104,13 @@ async function safetyFlows(notify) {
  * @param {(delta: number) => void} [options.onCountChange] the rail's count
  * @param {(identityId: string) => void} [options.onBlocked] For You drops the profile's posts
  * @param {(owner: object, commentId: string) => Promise<void>} [options.openProfile]
+ * @param {((tag: string) => void) | null} [options.openTag] a `#tag`'s page; null leaves tags as text (no tag page here)
  * @param {(covered: number|null) => void} [options.stage] the post shrinks into the room above the comments
  * @param {{ commentId?: string, rootCommentId?: string }} [options.focus] a notification's comment (a push: its thread open, scrolled to it)
  */
 export async function openForYouComments({
     post, api, selection, config = () => null, mediaKeys = null, onCountChange = () => {}, onBlocked = () => {},
-    openProfile = null, focus = null, stage = () => {},
+    openProfile = null, focus = null, stage = () => {}, openTag = null,
 }) {
     await ensureStylesheet();
     const userId = String(api.userId());
@@ -132,6 +137,7 @@ export async function openForYouComments({
             </div>
             <div class="fy-c-status" data-c-status></div>
             <div class="fy-c-toast-host" data-c-toast aria-live="polite"></div>
+            <div class="fy-c-mentions" data-c-mentions role="listbox" aria-label="Mention suggestions" hidden></div>
             <div class="fy-c-nudge-host" data-c-nudge></div>
         </div>
         <div class="fy-c-composer" data-c-composer>
@@ -230,12 +236,37 @@ export async function openForYouComments({
                     ${comment._pending ? `<span class="fy-c-time" data-c-posting>Posting…</span>` : `<time class="fy-c-time" datetime="${esc(comment.created_at)}">${esc(compactTime(comment.created_at))}</time>`}
                     ${actions.length ? `<button class="fy-c-more" type="button" data-c-menu="${esc(comment.id)}" aria-label="Comment actions" aria-haspopup="dialog">${GLYPHS.ellipsis}</button>` : ""}
                 </p>
-                ${comment.body ? `<p class="fy-c-text" data-c-text="${esc(comment.id)}"${actions.length ? ` data-c-press` : ""}>${esc(comment.body)}</p>` : ""}
+                ${comment.body ? `<p class="fy-c-text" data-c-text="${esc(comment.id)}"${actions.length ? ` data-c-press` : ""}>${bodyMarkup(comment)}</p>` : ""}
                 ${held}
                 ${canTextReply ? `<button class="fy-c-reply" type="button" data-c-reply="${esc(comment.id)}"${comment._pending ? " disabled" : ""}>Reply</button>` : ""}
             </div>
             <button class="fy-c-like${liked ? " is-liked" : ""}" type="button" data-c-like="${esc(comment.id)}" aria-label="${likeLabel}" aria-description="${likeCount} likes"${comment.held || comment._pending || !canInteract() ? " disabled" : ""}>${liked ? ICONS.heart : GLYPHS.heartLine}${likeCount > 0 ? `<span>${formatShort(likeCount)}</span>` : ""}</button>
         </article>`;
+    }
+
+    /**
+     * ForYouCommentText: resolved `@handles` link to their For You profiles
+     * (bold, in the link colour), and where tags open, each `#tag` the server
+     * would store. A mention opens only with a For You profile (ForYouCommentLink).
+     */
+    function bodyMarkup(comment) {
+        const body = String(comment.body || "");
+        const spans = commentLinks(body, comment.mentions, { tags: Boolean(openTag) });
+        if (!spans.length) return esc(body);
+        let html = "", at = 0;
+        for (const span of spans) {
+            html += esc(body.slice(at, span.start));
+            const words = esc(body.slice(span.start, span.end));
+            if (span.kind === "mention") {
+                html += canInteract() && openProfile
+                    ? `<button class="fy-c-link" type="button" data-c-mention="${esc(span.identityId)}" data-c-handle="${esc(body.slice(span.start + 1, span.end))}">${words}</button>`
+                    : `<strong class="fy-c-link">${words}</strong>`;
+            } else {
+                html += `<button class="fy-c-link" type="button" data-c-tag="${esc(span.tag)}">${words}</button>`;
+            }
+            at = span.end;
+        }
+        return html + esc(body.slice(at));
     }
 
     function groupMarkup(comment) {
@@ -523,6 +554,7 @@ export async function openForYouComments({
             if (requiresProfile() && !(await requireForYouProfile("comment"))) return;
             model.setRequiresProfile(requiresProfile());
             // The keyboard goes down, so the comment shows with the list at full height.
+            clearMentions();
             draftField.blur();
             await model.send();
         })();
@@ -599,7 +631,18 @@ export async function openForYouComments({
     async function openAuthor(commentId) {
         const comment = model.find(commentId);
         if (!comment || !openProfile || !isProfileAuthor(comment)) return;
-        // Full screen over the comments; back to them after.
+        await openOverComments(comment.author, String(comment.id));
+    }
+
+    /** A profile full screen over the comments (the keyboard down first); back to them after. */
+    function openOverComments(owner, commentId) {
+        if (!openProfile) return;
+        return overComments(() => openProfile(owner, commentId));
+    }
+
+    /** A screen over the comments (a profile, a tag's page): they step aside, and come back after. */
+    async function overComments(show) {
+        if (suspended) return;
         draftField.blur();
         suspended = true;
         // The sheet gives up its Back entry first (app.js unwinds it), so the
@@ -608,7 +651,7 @@ export async function openForYouComments({
         dialog.close();
         await unwound;
         try {
-            await openProfile(comment.author, String(comment.id));
+            await show();
         } finally {
             await nextHistoryStep();
             suspended = false;
@@ -671,6 +714,15 @@ export async function openForYouComments({
         }
         const id = (name) => target.closest(`[data-c-${name}]`)?.getAttribute(`data-c-${name}`);
         let value;
+        const mentionLink = target.closest("[data-c-mention]");
+        if (mentionLink) {
+            // A comment's @handle opens its For You profile over the comments.
+            return void openOverComments({ user_id: mentionLink.dataset.cMention, username: mentionLink.dataset.cHandle, identity_kind: "alt" }, null);
+        }
+        const tagLink = target.closest("[data-c-tag]");
+        if (tagLink && openTag) return void overComments(() => openTag(tagLink.dataset.cTag));
+        const suggestion = target.closest("[data-c-suggest]");
+        if (suggestion) return void pickMention(suggestion.dataset.cSuggest);
         if ((value = id("menu"))) return void openMenu(value);
         if ((value = id("reply"))) return void perform("reply", value);
         if ((value = id("like"))) return void like(value);
@@ -744,7 +796,57 @@ export async function openForYouComments({
         model.draft = draftField.value;
         fitField();
         renderComposer();
+        updateMentions();
     });
+    // ---- @ suggestions (ForYouMentionSuggestionList), floated over the comments above the field ----
+    let mention = { typed: null, rows: [], timer: 0, serial: 0 };
+    function mentionsEnabled() {
+        return canInteract() && model.canComment && requiresProfile() && Boolean(model.identity);
+    }
+    function updateMentions() {
+        const typed = mentionsEnabled() ? typedHandle(draftField.value, draftField.selectionEnd) : null;
+        if (!typed) return clearMentions();
+        if (typed.handle === mention.typed && (mention.timer || mention.rows.length)) return;
+        clearTimeout(mention.timer);
+        const serial = ++mention.serial;
+        mention.typed = typed.handle;
+        mention.timer = setTimeout(async () => {
+            mention.timer = 0;
+            let found = [];
+            try { found = await data.searchHandles(typed.handle.toLowerCase(), MENTION_LIMIT); } catch (_) { found = []; }
+            if (serial !== mention.serial || closing) return;
+            mention.rows = found.slice(0, MENTION_LIMIT);
+            renderMentions();
+        }, MENTION_DEBOUNCE_MS);
+    }
+    function clearMentions() {
+        clearTimeout(mention.timer);
+        mention = { typed: null, rows: [], timer: 0, serial: mention.serial + 1 };
+        renderMentions();
+    }
+    function renderMentions() {
+        const host = $("[data-c-mentions]");
+        // As many rows as fit over the comments, three at most.
+        const fits = Math.max(1, Math.min(3, Math.floor(($(".fy-c-body").clientHeight - 12) / MENTION_ROW)));
+        const rows = mention.rows.slice(0, fits);
+        host.hidden = !rows.length;
+        host.innerHTML = rows.map((profile) => `<button class="fy-c-suggestion" type="button" role="option" data-c-suggest="${esc(profile.username)}" aria-label="Mention @${esc(profile.username)}">
+            <span class="fy-c-at" aria-hidden="true">@</span><span class="fy-c-suggestion-name">${esc(profile.username)}</span>${profile.bio ? `<span class="fy-c-suggestion-bio">${esc(profile.bio)}</span>` : ""}
+        </button>`).join("");
+    }
+    function pickMention(username) {
+        const picked = insertMention(draftField.value, draftField.selectionEnd, username);
+        draftField.value = picked.text;
+        model.draft = picked.text;
+        clearMentions();
+        draftField.focus();
+        draftField.setSelectionRange(picked.cursor, picked.cursor);
+        fitField();
+        renderComposer();
+    }
+    draftField.addEventListener("keyup", (event) => { if (event.key.startsWith("Arrow") || event.key === "Home" || event.key === "End") updateMentions(); });
+    draftField.addEventListener("click", updateMentions);
+
     function fitField() {
         setRuntimeStyles(draftField, { height: "auto" });
         const line = parseFloat(getComputedStyle(draftField).lineHeight) || 21;
@@ -828,6 +930,7 @@ export async function openForYouComments({
         if (closing) return;
         removeEventListener(BLOCK_CHANGE_EVENT, onBlockChange);
         closing = true;
+        clearTimeout(mention.timer);
         cancelAnimationFrame(frame);
         clearTimeout(toastTimer);
         pager.disconnect();
