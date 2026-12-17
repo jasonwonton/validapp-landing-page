@@ -11,4 +11,8 @@
 .memento-face-choice-card button.cancel { font-weight: 700; }
 /* In the chat's media viewer (a Memento opened from its bubble). */
 .chat-viewer-memento-share:empty { display: none; }
-.chat-viewer-memento-share { position: absolute; z-index: 3; left: 0; right: 0; bottom: calc(max(18px, env(safe-area-inset-bottom)) + 52px); }
+.chat-viewer-memento-share { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+.chat-viewer-memento-share .votes-share-tray, .memento-days-viewer-share .votes-share-tray { max-width: 360px; }
+/* The viewer's Send / Reply / React sit above the row, never under it. */
+.chat-media-viewer:has(.chat-viewer-memento-share:not(:empty)) .chat-viewer-actions { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 112px); }
+.chat-media-viewer:has(.chat-viewer-memento-share:not(:empty)) > p { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 166px); }

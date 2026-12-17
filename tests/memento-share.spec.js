@@ -76,7 +76,7 @@ test("save: your own Memento downloads with your badge; Cancel on the face choic
     await expect(viewer.getByText("saved", { exact: true })).toBeVisible();
     const calls = await page.evaluate(() => window.shareCalls);
     expect(calls.created.at(-1).destination).toBe("save");
-    expect(calls.created.at(-1).owner_user_id).toBeUndefined();
+    expect(calls.created.at(-1).owner_user_id).toBeNull();
     expect(calls.sent).toEqual(["share-2"]);
 });
 
