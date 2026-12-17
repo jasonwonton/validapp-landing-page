@@ -74,7 +74,9 @@ export function createWave({ send, getUserId, timers = globalThis }) {
     let live = null;
     let dismissal = null;
     let sequence = 0;
-    // The pointer or focus is on the toast: its timer waits.
+    // The pointer, or keyboard focus, is on the toast: its timer waits.
+    let pointerOn = false;
+    let focusOn = false;
     let holding = false;
     let pending = 0;
     // How the last Add was made: "keyboard" puts focus on Wave.
@@ -95,15 +97,34 @@ export function createWave({ send, getUserId, timers = globalThis }) {
             if (event.target.closest("[data-wave-send]")) void wave();
         });
         // While it is pointed at or focused, it stays; it gets its full time again once left.
-        const hold = () => { holding = true; timers.clearTimeout(dismissal); dismissal = null; };
-        const release = () => {
-            holding = false;
-            if (nudge && nudge.phase !== "sending") schedule(pending || SHOW_MS);
+        const update = () => {
+            const was = holding;
+            holding = pointerOn || focusOn;
+            if (holding) { timers.clearTimeout(dismissal); dismissal = null; }
+            else if (was && nudge && nudge.phase !== "sending") schedule(pending || SHOW_MS);
         };
-        element.addEventListener("pointerenter", hold);
-        element.addEventListener("pointerleave", release);
-        element.addEventListener("focusin", hold);
-        element.addEventListener("focusout", (event) => { if (!element.contains(event.relatedTarget)) release(); });
+        // A mouse pointer over it (a touch lifts at once, so it never holds).
+        // Its content is redrawn under the pointer, which can swallow pointerleave: a move anywhere else also ends it.
+        const pointerAway = (event) => {
+            if (element.contains(event.target)) return;
+            document.removeEventListener("pointermove", pointerAway, true);
+            pointerOn = false;
+            update();
+        };
+        element.addEventListener("pointerenter", (event) => {
+            if (event.pointerType !== "mouse") return;
+            pointerOn = true;
+            document.addEventListener("pointermove", pointerAway, true);
+            update();
+        });
+        element.addEventListener("pointerleave", () => {
+            document.removeEventListener("pointermove", pointerAway, true);
+            pointerOn = false;
+            update();
+        });
+        // Keyboard focus only: a click's focus on Wave doesn't keep it up.
+        element.addEventListener("focusin", () => { focusOn = modality === "keyboard"; update(); });
+        element.addEventListener("focusout", (event) => { if (!element.contains(event.relatedTarget)) { focusOn = false; update(); } });
         // A swipe down (or far sideways) sends it away.
         let start = null;
         element.addEventListener("pointerdown", (event) => { start = { x: event.clientX, y: event.clientY }; });
@@ -136,7 +157,7 @@ export function createWave({ send, getUserId, timers = globalThis }) {
         dismiss();
     }
 
-    function render({ announce = false } = {}) {
+    function render({ announce = false, raise = false } = {}) {
         if (!nudge) {
             if (element) {
                 element.classList.remove("visible");
@@ -153,7 +174,11 @@ export function createWave({ send, getUserId, timers = globalThis }) {
         node.classList.toggle("has-wave", Boolean(button));
         const hadFocus = node.contains(document.activeElement);
         node.innerHTML = `<span class="wave-toast-title" data-wave-title>${icon}<span class="wave-toast-text">${escapeText(waveTitle(nudge, true))}</span></span>${button}`;
-        try { if (!node.matches(":popover-open")) node.showPopover(); else { node.hidePopover(); node.showPopover(); } } catch (_) { /* Without popovers it is a fixed layer. */ }
+        // A new toast comes to the top (over a sheet opened since); a redraw of the same one stays put under the pointer.
+        try {
+            if (!node.matches(":popover-open")) node.showPopover();
+            else if (raise) { node.hidePopover(); node.showPopover(); }
+        } catch (_) { /* Without popovers it is a fixed layer. */ }
         node.classList.add("visible");
         // The name goes when the line doesn't fit (ViewThatFits).
         const text = node.querySelector(".wave-toast-text");
@@ -184,11 +209,13 @@ export function createWave({ send, getUserId, timers = globalThis }) {
         if (!request || String(getUserId?.() || "") !== request.viewerId) return;
         nudge = { id: ++sequence, request, messageRequestId: crypto.randomUUID(), phase: "offered", failed: false };
         returnFocus = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-        render({ announce: true });
+        render({ announce: true, raise: true });
         // The tap that made this Add is over; later taps elsewhere dismiss.
         document.removeEventListener("pointerdown", onOutsidePointer, true);
         timers.setTimeout(() => { if (nudge) document.addEventListener("pointerdown", onOutsidePointer, true); }, 0);
         document.addEventListener("keydown", onKeydown, true);
+        pointerOn = false;
+        focusOn = false;
         holding = false;
         schedule(SHOW_MS);
         // Made from the keyboard: focus goes to Wave (or the toast), so Tab never has to find it at the end of the page.
@@ -202,6 +229,8 @@ export function createWave({ send, getUserId, timers = globalThis }) {
     function dismiss() {
         timers.clearTimeout(dismissal);
         dismissal = null;
+        pointerOn = false;
+        focusOn = false;
         holding = false;
         document.removeEventListener("pointerdown", onOutsidePointer, true);
         document.removeEventListener("keydown", onKeydown, true);

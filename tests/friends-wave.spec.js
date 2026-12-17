@@ -154,8 +154,7 @@ test("it stays while the pointer is on it, and goes 4 s after it leaves", async 
 
 test("an Add from the keyboard puts focus on Wave; it stays while focused; Escape dismisses", async ({ page }) => {
     const screen = await openSuggested(page);
-    await screen.locator("[data-friends-row='person-lena'] [data-friends-act=follow]").focus();
-    await page.keyboard.press("Enter");
+    await screen.locator("[data-friends-row='person-lena'] [data-friends-act=follow]").press("Enter");
     const wave = toast(page).locator("[data-wave-send]");
     await expect(wave).toBeFocused();
     await page.waitForTimeout(5_000);
