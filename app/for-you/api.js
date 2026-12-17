@@ -45,6 +45,15 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         /** A call on this API's terms (comments-api.js). */
         request: call,
         userId: getUserId,
+        /** setup-api.js's calls: the same headers, session and demo; a FormData body goes as is. */
+        async raw(path, { method = "GET", body } = {}) {
+            const options = { method, headers: headers() };
+            if (body !== undefined) options.body = body instanceof FormData ? body : JSON.stringify(body);
+            const owner = getUserId();
+            const answer = await (demo ? demo.request(path, { ...options, body }) : getAPI().request(path, options));
+            if (getUserId() !== owner) throw Object.assign(new Error("The account changed"), { status: 0, staleAccount: true });
+            return answer;
+        },
         page({ cursor = null, entry = null } = {}) {
             const query = new URLSearchParams({ ring: "for_you" });
             if (cursor) query.set("cursor", cursor);
