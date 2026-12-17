@@ -468,10 +468,10 @@ test("a story_capture deep link opens the owner's Story viewers list once", asyn
     await expect(viewers).toContainText("Noah Williams");
     // The list opens on its own (ActivityHost), and only once.
     await expect(page).not.toHaveURL(/viewers=1|story=/);
-    await expect(page.getByRole("dialog", { name: "Story viewer" })).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "Story viewer", exact: true })).toBeHidden();
     await viewers.getByRole("button", { name: "Done" }).click();
     await expect(viewers).toBeHidden();
-    await expect(page.getByRole("dialog", { name: "Story viewer" })).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "Story viewer", exact: true })).toBeHidden();
 });
 
 test("a story_capture link for a Story no longer in the feed still opens its viewers, titled by the list", async ({ page }) => {
@@ -494,7 +494,7 @@ test("the viewers title takes the server's total when the opener doesn't know it
 test("a tagged-Story link to a Story that is gone leaves the feed as it is", async ({ page }) => {
     await signInWithStories(page, "&story=story-gone");
     await expect(page).not.toHaveURL(/story=/);
-    await expect(page.getByRole("dialog", { name: "Story viewer" })).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "Story viewer", exact: true })).toBeHidden();
     await expect(page.getByText("That Story is unavailable or has expired.")).toHaveCount(0);
 });
 
@@ -511,7 +511,7 @@ test("a Story viewer row opens a direct chat with that viewer", async ({ page })
     const viewers = page.getByRole("dialog", { name: "Story viewers" });
     await viewers.getByRole("button", { name: "Chat with Noah Williams" }).click();
     await expect(viewers).toBeHidden();
-    await expect(page.getByRole("dialog", { name: "Story viewer" })).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "Story viewer", exact: true })).toBeHidden();
     await expect(page).toHaveURL(/tab=chats/);
     await expect(page).toHaveURL(/chat=chat-/);
 });
