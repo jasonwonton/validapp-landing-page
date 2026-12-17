@@ -190,5 +190,5 @@ export function createFeedView(context) {
         renderTabBadges();
     }
 
-    return { reactionControlMarkup, renderFeed, renderFeedClassmateResults, refreshStories: () => ensureStoriesView()?.refresh() };
+    return { reactionControlMarkup, renderFeed, renderFeedClassmateResults, refreshStories: () => ensureStoriesView()?.refresh(), resetStories: () => storiesView?.resetForAccount() };
 }
