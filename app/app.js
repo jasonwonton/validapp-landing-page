@@ -1521,7 +1521,10 @@ async function handleNotificationRoute() {
         switchPanel("profile");
         await openFeedbackDialog(params.get("feedback_id"));
     } else if (notification === "targeted_by_boost") {
-        await openTargetBack();
+        // A push for another account signed in earlier on this browser opens nothing here (PushTapRoute).
+        const userId = api.user?.id;
+        const { linkIsForSignedInAccount } = await import("./push-recipient.js");
+        if (await linkIsForSignedInAccount(params, userId) && api.user?.id === userId) await openTargetBack();
     } else if (["aura_gifted", "boost_expired", "target_voted"].includes(notification)) {
         await preloadRoute("profile");
         switchPanel("profile");
