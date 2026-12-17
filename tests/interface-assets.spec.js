@@ -5,7 +5,9 @@ import { createHash } from 'node:crypto';
 test('interface source has no decorative emoji; product reactions remain intact', async () => {
     const root = new URL('../app/', import.meta.url);
     const paths = await readdir(root, { recursive: true });
-    for (const path of paths.filter(p => /\.(js|html)$/.test(p) && p !== 'demo-api.js')) {
+    // Demo fixtures (demo-api.js, */demo*.js) hold server payloads, such as the
+    // majors catalog's emoji that the server sends and the app shows as data.
+    for (const path of paths.filter(p => /\.(js|html)$/.test(p) && !/(^|\/)demo[^/]*\.js$/.test(p))) {
         let source = await readFile(new URL(path, root), 'utf8');
         // Explicit native product labels requested in the feed follow-up, not
         // decorative interface emoji. Keep this exception exact and file-scoped.
@@ -14,6 +16,18 @@ test('interface source has no decorative emoji; product reactions remain intact'
         if (path === 'app.js') source = source
             .replace('aria-label="Picked">👆</span>', 'aria-label="Picked"></span>')
             .replace('<span aria-hidden="true">🎉</span></div>', '<span aria-hidden="true"></span></div>');
+        // iOS ParentApprovalView draws these four as the steps' artwork (emoji("📸") etc.).
+        if (path === 'signup/parent-approval/view.js') source = source.replace(/emoji\("(?:📸|📱|⏳|🎉)"\)/gu, 'emoji("")');
+        // Content copied from the iPhone app's models, emoji for emoji: Activity
+        // row symbols (Six7Core ActivityModels.swift), request previews and the
+        // follow-back warning (PeopleRequestCard.swift, PeopleRequestWarning.swift)
+        // and the Pokes list's empty state (EmptyFilteredView.swift).
+        const iosEmoji = {
+            'activity/model.js': /🤝|❤️?|😂|👀|🔥|😮|👎|👍|💘|👉|🚀|🎉|✨|📸|➕|🔒|📣|📅|💬/gu,
+            'friends/model.js': /⚠️?|📷|🎥|🎤|📸/gu,
+            'pokes/view.js': /👉/gu,
+        }[path];
+        if (iosEmoji) source = source.replace(iosEmoji, '');
         // The poll share image (drawn by the lazy share-cards module) paints the same finger.
         if (path === 'share-cards.js') source = source.replace('context.fillText("👆", selectedPointer.x, selectedPointer.y);', '');
         // Allow only the existing reaction enum definitions, never arbitrary UI text.

@@ -226,7 +226,14 @@ test("classmate browsing, targeted boost, and TBH use the same iOS-style rows", 
     await expect(askButton).toHaveAttribute("href", "../a/demo-maya_c");
     await expect(askButton).toHaveCSS("border-top-width", "3px");
     await expect(askButton).toHaveCSS("box-shadow", "rgb(0, 0, 0) 4px 5px 0px 0px");
-    expect(await askButton.evaluate((button) => button.nextElementSibling?.matches(".profile-stats-grid"))).toBe(true);
+    // iOS UserProfileHeaderCard: Ask anonymously, then the stat cards. Poke's
+    // round button sits at the end of Ask's row (ProfilePokeSlot), so the
+    // first thing drawn after that row is the stats grid.
+    expect(await askButton.evaluate((button) => {
+        let next = (button.closest("[data-poke-row]") || button).nextElementSibling;
+        while (next && (next.hidden || getComputedStyle(next).display === "none")) next = next.nextElementSibling;
+        return next?.matches(".profile-stats-grid");
+    })).toBe(true);
     await expect(askButton.locator(".ask-me-symbol > g")).toHaveAttribute("transform", "translate(0 -1.5)");
     await expect(classmateProfile.locator(".tbh-stat-symbol")).toBeVisible();
     await expect(classmateProfile.locator(".tbh-stat-symbol > g")).toHaveAttribute("transform", "translate(0 -1.5)");
