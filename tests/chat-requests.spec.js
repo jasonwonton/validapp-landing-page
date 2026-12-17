@@ -134,5 +134,6 @@ test("one account's answered requests never hide the next account's", async ({ p
         history.pushState({ validApp: true, panel: "chats" }, "", "/app/?demo=1&tab=chats&requests=1");
         window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
     });
+    await expect(screen(page).locator("article.friends-request")).toHaveCount(3, { timeout: 15_000 });
     await expect(screen(page).locator("article.friends-request").filter({ hasText: "Art Club" })).toHaveCount(1);
 });

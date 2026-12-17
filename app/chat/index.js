@@ -1133,6 +1133,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         closeRowMenus();
         // A's answered requests never hide B's (ChatRequestsModel is per account).
         requestsView?.reset();
+        closeDraft();
         friendshipEndedHere.clear();
         requestedAfterEndHere.clear();
         closePhoneNumberWarning();
@@ -3021,6 +3022,13 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     const friendsDraftsOn = () => getConfig()?.friends_enabled === true;
     let draftView = null;
     let draftOpening = false;
+
+    // A draft and its typed text never outlive the account (sign-out, a switch).
+    function closeDraft() {
+        if (!draftView) return;
+        void draftView.then(({ view }) => view.close()).catch(() => null);
+        if (!$('[data-chat-screen="draft"]').classList.contains("hidden")) showScreen("list");
+    }
 
     function loadDraftView() {
         draftView ||= import('./draft.js').then(({ createChatDraft, draftRoute }) => ({
@@ -5781,6 +5789,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
 
     return { activate, refresh, openChat, openDirect, store, openCaptureFlow, beforeSessionEnd: async () => {
         closeRowMenus();
+        closeDraft();
         stopTyping();
         if (store.state.activeChatId) leaveRoom();
         realtime.stop();
