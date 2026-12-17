@@ -284,3 +284,59 @@ test('an older page changes only the edge while it loads, then builds only its o
     expect(result.builtOld.every(id => id === 'm-701')).toBe(true);
     expect(result.moved.filter(id => id !== 'm-701')).toEqual([]);
 });
+
+// The first message at least 120 px into the timeline: what a finger would rest on.
+const fingerRow = page => page.locator('.chat-timeline').evaluate(el => {
+    const top = el.getBoundingClientRect().top;
+    const row = [...el.querySelectorAll('[data-message-id]')].find(item => item.getBoundingClientRect().top - top >= 120);
+    return { id: row.dataset.messageId, offset: row.getBoundingClientRect().top - top };
+});
+const fingerDrift = (page, anchor) => page.locator('.chat-timeline').evaluate((el, anchor) =>
+    Math.abs(el.querySelector(`[data-message-id="${anchor.id}"]`).getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset), anchor);
+const settle = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+
+test('the message under the finger stays put when an older page starts to load, and when it arrives', async ({ page }) => {
+    await mount(page);
+    await page.evaluate(() => { scrollFixture.hold = new Promise(resolve => { scrollFixture.release = resolve; }); });
+    // Near the top, with room above the anchor; recorded before the request is made.
+    await page.locator('.chat-timeline').evaluate(el => { el.scrollTop = 150; });
+    const anchor = await fingerRow(page);
+    await expect(page.locator('.chat-history-edge [role="status"]').first()).toHaveText('Loading…');
+    await settle(page);
+    expect(await fingerDrift(page, anchor)).toBeLessThan(1);
+    await page.evaluate(() => { scrollFixture.hold = null; scrollFixture.release(); });
+    await expect(page.locator('[data-message-id]')).toHaveCount(100);
+    await settle(page);
+    expect(await fingerDrift(page, anchor)).toBeLessThan(1);
+});
+
+test('Retry after a failed older page keeps the reader in place and the keyboard focus on the edge', async ({ page }) => {
+    await mount(page);
+    await page.evaluate(() => { scrollFixture.fail = true; });
+    await page.locator('.chat-timeline').evaluate(el => { el.scrollTop = 150; });
+    const retry = page.getByRole('button', { name: 'Retry', exact: true });
+    await expect(retry).toBeVisible();
+    await page.locator('.chat-timeline').evaluate(el => { el.scrollTop = 40; });
+    // Focusing the button may scroll it into view: the reader's place is taken after that.
+    await retry.focus();
+    await settle(page);
+    const anchor = await fingerRow(page);
+    const failedHeight = await page.locator('.chat-history-edge').first().evaluate(el => el.getBoundingClientRect().height);
+    await page.evaluate(() => { scrollFixture.fail = false; scrollFixture.hold = new Promise(resolve => { scrollFixture.release = resolve; }); });
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.chat-history-edge [role="status"]').first()).toHaveText('Loading…');
+    // The edge above the reader keeps its height while it loads; the reader does not move, at once and after.
+    expect(Math.abs(await page.locator('.chat-history-edge').first().evaluate(el => el.getBoundingClientRect().height) - failedHeight)).toBeLessThan(1);
+    expect(await fingerDrift(page, anchor)).toBeLessThan(1);
+    await settle(page);
+    expect(await fingerDrift(page, anchor)).toBeLessThan(1);
+    // Focus is on the edge row, not dropped to the page.
+    expect(await page.evaluate(() => document.activeElement?.dataset.listKey)).toBe('window:earlier');
+    await page.evaluate(() => { scrollFixture.hold = null; scrollFixture.release(); });
+    await expect(page.locator('[data-message-id]')).toHaveCount(100);
+    await settle(page);
+    expect(await fingerDrift(page, anchor)).toBeLessThan(1);
+    // With the page in, focus is on the edge's button again.
+    expect(await page.evaluate(() => document.activeElement?.dataset.historyDirection)).toBe('older');
+    expect(await page.evaluate(() => scrollFixture.maxActive)).toBe(1);
+});
