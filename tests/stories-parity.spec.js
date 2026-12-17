@@ -260,7 +260,6 @@ test("more viewers load from an unlabelled sentinel, with no web-only button", a
     await expect(viewers).toContainText("Viewer 0");
     await expect(viewers.getByText("Load more viewers")).toHaveCount(0);
     await viewers.locator(".story-viewer-row").last().scrollIntoViewIfNeeded();
-    await viewers.locator("[data-more-story-viewers]").scrollIntoViewIfNeeded();
     await expect(viewers).toContainText("Viewer 99");
 });
 
