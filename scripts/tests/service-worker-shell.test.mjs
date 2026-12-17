@@ -41,6 +41,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["lenses/index.js", "face lenses need the MediaPipe model download"],
     ["safety/index.js", "report sheets and Privacy send to the API; they open only online"],
     ["friends/index.js", "Friends and Add read and write people links on the server; nothing shows offline"],
+    ["add-link/index.js", "Add me links resolve the person a link names, and read the account's own link, on the server; nothing shows offline"],
     ["play-friends/index.js", "Friends in Play reads GET /play/friends; offline, Play goes on without friends"],
     ["pokes/index.js", "Poke on a profile and the Pokes list read the server's pokes before they show anything"],
     ["signup/index.js", "the grade step asks the server for the school's kind and the majors list before it shows anything"],

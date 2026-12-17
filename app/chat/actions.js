@@ -15,6 +15,7 @@ export function messageActionsMarkup(message, { mine, olderReaders }) {
         ${sent ? `<hr>${button('delete', 'Delete for me', 'trash', 'class="danger"')}` : ''}
         ${canSaveMessage(message) ? `<button type="button" class="chat-save-action" data-save-message="${id}" aria-label="${message.saved_in_chat ? 'Unsave' : 'Save in chat'}"><span>${uiIcon(message.saved_in_chat ? 'bookmark-slash' : 'bookmark')} ${message.saved_in_chat ? 'Unsave' : 'Save in chat'}</span><small>${message.saved_in_chat ? 'Use this chat’s clearing setting' : 'Keep for everyone in this chat'}</small></button>` : ''}
         ${mine && sent && message.kind !== 'memento' ? button('unsend', 'Unsend for everyone', 'trash-filled', 'class="danger"') : ''}
+        ${message.delivery_state === 'failed' && message.refused_reason && message.client_request_id ? `<button type="button" class="danger" data-discard-message="${escapeChatHTML(message.client_request_id)}">${uiIcon('trash')} Remove</button>` : ''}
         <footer class="chat-action-footer"><time class="chat-action-time" datetime="${escapeChatHTML(message.created_at || '')}">${escapeChatHTML(messageDateTime(message.created_at))}</time>${olderReaders ? `<button type="button" data-view-readers="${id}">Read receipts</button>` : ''}</footer>
     </dialog>`;
 }

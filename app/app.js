@@ -773,6 +773,8 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     // The next account signing in on this page waits in the frame until its first render.
     if (state.signedInUserId) state.accountLeftThisPage = true;
     clearCachedAppState(userId);
+    forgetForYouOutboxes();
+    if (addLinksPromise || addLinkWaiting()) void addLinks().then((links) => links.forgetAccount()).catch(() => null);
     state.signedInUserId = null;
     state.firstFeedPage = null;
     commitFeedItems([], { reset: true });
@@ -1417,6 +1419,8 @@ async function showSignedIn() {
         });
         // Friends' request count (the Chats header), read now and on each return to the app.
         if (chatsEnabled && friendsMayShow()) void friends().then((people) => people.start()).catch(() => null);
+        // Every sign-in: a waiting add link opens (or, add links off, becomes this account's to drop).
+        if (addLinksPromise || addLinkWaiting()) void addLinks().then((links) => links.openPending()).catch(() => null);
         // Not yet seen on this browser: load the recap after the open settles.
         if (!api.user?.deletion_requested_at && votesAreInMayAutoOpen()) {
             void votesAreIn().then((recap) => recap.maybeAutoOpen({ isBusy: votesAreInWouldCover })).catch(() => null);
@@ -1873,6 +1877,7 @@ function renderProfilePanel() {
             <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart")}</span>${Number(profile.vote_count || 0).toLocaleString()}</strong><span>Votes Received</span></div>
         </div>
     </article>`;
+    if (friendsMayShow() || addLinksPromise) void addLinks().then((links) => links.mountShare($("#profileCard .full-profile-card"), profile)).catch(() => null);
     renderSchoolCard();
     renderGodModeCard();
     renderAuraPurchases();
@@ -3328,6 +3333,23 @@ function friends() {
         throw error;
     });
     return friendsPromise;
+}
+
+// Add me links (add-link/): ?add=<username> kept for a day and opened after sign-in; the profile's Share.
+let addLinksPromise = null;
+function addLinks() {
+    addLinksPromise ||= import("./add-link/index.js").then(({ createAddLinks }) => createAddLinks({
+        getFriends: friends, getUserId: () => api?.user?.id || null, getConfig: () => state.config, demoMode,
+    })).catch((error) => {
+        addLinksPromise = null;
+        throw error;
+    });
+    return addLinksPromise;
+}
+if (new URLSearchParams(location.search).has("add")) void addLinks().catch(() => null);
+/** A link waits (add-link/model.js PENDING_KEY), read without loading the module. */
+function addLinkWaiting() {
+    try { return Boolean(localStorage.getItem("valid:addLink.pending.v1")); } catch (_) { return false; }
 }
 
 function renderClassmateProfile() {
@@ -9957,6 +9979,9 @@ async function logoutAndReset() {
     // Here, not in clearCachedAppState: a start that finds no session must keep
     // a sign-up in progress (its draft is read when the sign-up opens).
     clearSignupDraft();
+    // For You stops before anything else: no watch event is recorded after this.
+    await forYouPromise?.then((forYou) => forYou.reset()).catch(() => null);
+    if (addLinksPromise || addLinkWaiting()) await addLinks().then((links) => links.reset()).catch(() => null);
     await presenceLifecycle?.stop();
     await preloadRoute("chats").then((route) => route?.beforeSessionEnd?.()).catch(() => null);
     // While the session still works, so the server's row goes too.
@@ -11020,6 +11045,10 @@ function reportSignedInState(signedIn = deviceSignedIn) {
 function releaseDeviceForAccount() {
     const worker = navigator.serviceWorker?.controller;
     worker?.postMessage({ type: "VALID_CLEAR_MEDIA_CACHE" });
+    // A worker that is active but not controlling this page (a hard reload) holds the keys too.
+    void navigator.serviceWorker?.ready.then((registration) => {
+        if (registration?.active && registration.active !== worker) registration.active.postMessage({ type: "VALID_CLEAR_MEDIA_CACHE" });
+    }).catch(() => null);
     worker?.postMessage({ type: "VALID_BADGE_SYNC", count: 0 });
     reportSignedInState(false);
     state.syncedBadgeCount = null;
