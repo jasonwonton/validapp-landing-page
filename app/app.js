@@ -790,6 +790,8 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     state.profile = null;
     godModeMemify?.forgetMemifyAvailability();
     fineNotifications?.forget();
+    profileSchoolDetails?.forgetSchoolDetails();
+    profileSchoolDetailsFor = null;
     state.classmates = [];
     state.classmateDirectory = null;
     state.classmatesStatus = null;
@@ -1883,12 +1885,30 @@ function profileInformationIcon(isAvailable) {
         : `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"></rect><path d="M7.5 10V7.5a4.5 4.5 0 0 1 9 0V10"></path></svg>`;
 }
 
+// Privacy → School and grade, read once per account for the own profile.
+let profileSchoolDetails = null;
+let profileSchoolDetailsFor = null;
+function loadProfileSchoolDetails() {
+    const userId = api.user?.id;
+    if (userId && profileSchoolDetailsFor !== userId) {
+        profileSchoolDetailsFor = userId;
+        void import("./settings/school-details.js").then((module) => {
+            if (!profileSchoolDetails) module.onSchoolDetailsChange(() => { if (state.profile) renderProfilePanel(); });
+            profileSchoolDetails = module;
+            return module.loadSchoolDetails(api, userId);
+        }).catch(() => {});
+    }
+    return profileSchoolDetails;
+}
+
 function renderProfilePanel() {
     const profile = state.profile;
     if (!profile) return;
     const imageURL = api.assetURL(profile.profile_picture_url_medium || profile.profile_picture_url);
-    const schoolName = currentProfileSchoolName();
-    const grade = formatGrade(profile.grade || "").replace(/^Grade\s+/i, "");
+    // SchoolDetailsModel.showsOnProfile: "No one" hides them here too (settings/school-details.js).
+    const showsSchool = loadProfileSchoolDetails()?.showsSchoolOnProfile(api.user?.id) ?? true;
+    const schoolName = showsSchool ? currentProfileSchoolName() : "";
+    const grade = showsSchool ? formatGrade(profile.grade || "").replace(/^Grade\s+/i, "") : "";
     const canChangeInformation = profile.can_change_information !== false;
     const streak = Math.max(0, Number(profile.current_streak || 0));
     const pendingPhoto = state.pendingProfilePhoto;
@@ -3515,9 +3535,8 @@ function addLinkWaiting() {
 function renderClassmateProfile() {
     const profile = state.selectedClassmateProfile;
     if (!profile) return;
-    // The viewer's own school only for a classmate; a stranger the server sent no school for shows none.
-    const isClassmate = [...(state.classmateDirectory || []), ...(state.classmates || [])].some((item) => String(item.user_id) === String(profile.user_id));
-    const schoolLine = profile.school_name || (isClassmate ? state.profile?.school_name || "Your school" : null);
+    // Only the school the server sent, as on the iPhone: one withheld (School and grade set to No one) shows none.
+    const schoolLine = profile.school_name || null;
     // A feed row's name and photo until the profile answers: no stand-in handle or counts.
     const loading = profile.rowPreview === true;
     const stat = (value) => loading ? "" : Number(value || 0).toLocaleString();
