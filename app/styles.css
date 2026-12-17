@@ -2438,3 +2438,14 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .settings-row small.settings-row-warning { color: var(--danger-text); }
 #profileEditorHub:has(> .profile-delete-account-button:not(.hidden)) { padding-bottom: 4px; }
 #profileEditorHub > .profile-delete-account-button { margin-top: -16px; }
+
+/* SnapAuraRewardLayer → FloatingAuraView: aura and "+N", popping up from 68% to 40% of the screen, then fading. */
+.snap-aura-float { position: fixed; z-index: 2147482000; left: 50%; top: 68%; display: flex; align-items: center; gap: 6px; pointer-events: none; transform: translate(-50%, -50%); animation: snap-aura-float 1.65s ease-out forwards; }
+.snap-aura-float img { width: 36px; height: auto; filter: drop-shadow(0 0 4px rgba(255,177,94,.6)); }
+.snap-aura-float strong { color: var(--ink); font-size: 1.5rem; text-shadow: 0 1px 2px rgba(255,255,255,.8); }
+@keyframes snap-aura-float {
+    0% { top: 68%; opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    9% { transform: translate(-50%, -50%) scale(1.4); }
+    82% { top: 40%; opacity: 1; transform: translate(-50%, -50%) scale(.8); }
+    100% { top: 40%; opacity: 0; transform: translate(-50%, -50%) scale(.8); }
+}

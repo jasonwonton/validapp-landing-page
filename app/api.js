@@ -209,6 +209,11 @@ export class ValidAPI {
             throw failure;
         }
 
+        // SnapAuraAwards: a chat response that paid snap aura tells the app once (snap-aura.js shows it).
+        if (Number(payload?.aura_awarded) > 0 && typeof dispatchEvent === "function") {
+            const owner = /^\/users\/([^/]+)\/chats\//.exec(String(path))?.[1];
+            if (owner) dispatchEvent(new CustomEvent("valid:snap-aura-awarded", { detail: { userId: decodeURIComponent(owner), amount: Number(payload.aura_awarded), total: Number.isFinite(Number(payload.total_aura_points)) && payload.total_aura_points !== null ? Number(payload.total_aura_points) : null } }));
+        }
         return includeResponseHeaders ? { data: payload, headers: response.headers } : payload;
     }
 
