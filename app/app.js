@@ -1074,6 +1074,11 @@ function showSignedOut(message = "") {
     void playFriendsPromise?.then((friends) => friends.reset()).catch(() => null);
     void activityInboxPromise?.then((inbox) => inbox.reset()).catch(() => null);
     void pokesPromise?.then((module) => module.reset()).catch(() => null);
+    // Someone's profile closes too, and its card empties.
+    state.classmateProfileGeneration += 1;
+    state.selectedClassmateProfile = null;
+    if (!$("#classmateProfileDialog").classList.contains("hidden")) closeDetailScreen($("#classmateProfileDialog"), { fromHistory: true });
+    $("#classmateProfileCard").innerHTML = "";
     void asksPromise?.then((module) => module.reset()).catch(() => null);
     state.anonymousInbox = null; state.anonymousInboxGeneration += 1;
     state.feedLoadedAt = 0;
@@ -1415,7 +1420,9 @@ async function routeToAppURL(href) {
     if (target.origin !== location.origin || !target.pathname.startsWith("/app/")) return;
     target.searchParams.delete("signin");
     const requested = target.searchParams.get("tab");
-    const panel = ["feed", "play", "chats", "profile"].includes(requested) ? requested : "feed";
+    // The Pokes list opens over the tab the person is on, and Back returns to it.
+    const stay = target.searchParams.get("notification") === "pokes" && state.activePanel;
+    const panel = ["feed", "play", "chats", "profile"].includes(requested) ? requested : stay || "feed";
     const url = `${target.pathname}${target.search}`;
     if (!api?.hasSession() || !document.body.classList.contains("authenticated")) {
         // Signed-out or still starting: sign-in picks the route up from the URL.
@@ -1896,8 +1903,19 @@ function pokes() {
         getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getConfig: () => state.config,
         openScreen: (screen) => openDetailScreen(screen),
         closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
-        // Over the list: the profile screen is moved last so it draws on top.
-        openProfile: (person) => { document.body.append($("#classmateProfileDialog")); void openClassmateProfile(person.user_id, person); },
+        // Over the list: the profile screen draws last while it is open, then goes back to its place.
+        openProfile: (person) => {
+            const dialog = $("#classmateProfileDialog");
+            const [parent, next] = [dialog.parentNode, dialog.nextSibling];
+            document.body.append(dialog);
+            const back = new MutationObserver(() => {
+                if (!dialog.classList.contains("hidden")) return;
+                back.disconnect();
+                parent.insertBefore(dialog, next?.parentNode === parent ? next : null);
+            });
+            back.observe(dialog, { attributes: true, attributeFilter: ["class"] });
+            void openClassmateProfile(person.user_id, person);
+        },
     })).catch((error) => {
         pokesPromise = null;
         throw error;
