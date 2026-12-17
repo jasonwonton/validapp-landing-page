@@ -11,6 +11,7 @@ async function openRecap(page, shareBehaviour) {
             window.__shareCalls += 1;
             if (behaviour === "cancel") throw new DOMException("Share canceled", "AbortError");
             if (behaviour === "refuse") throw new DOMException("Not allowed", "NotAllowedError");
+            if (behaviour === "hold") await new Promise((resolve) => { window.__finishShare = resolve; });
         };
     }, shareBehaviour);
     await page.goto("/app/?demo=1&signin=1&recap=on");
@@ -37,6 +38,16 @@ test("a cancelled share sheet counts nothing", async ({ page }) => {
     const share = await openRecap(page, "cancel");
     await share.click();
     await expect.poll(() => page.evaluate(() => window.__shareCalls)).toBe(1);
+    await page.waitForTimeout(300);
+    expect(await shareEvents(page)).toEqual([]);
+});
+
+test("a share that finishes after the account signed out counts nothing", async ({ page }) => {
+    const share = await openRecap(page, "hold");
+    await share.click();
+    await expect.poll(() => page.evaluate(() => typeof window.__finishShare)).toBe("function");
+    await page.evaluate(() => dispatchEvent(new Event("valid:session-expired")));
+    await page.evaluate(() => window.__finishShare());
     await page.waitForTimeout(300);
     expect(await shareEvents(page)).toEqual([]);
 });
