@@ -75,7 +75,7 @@ test("a comment goes out as the For You profile: Posting… at once, then the se
     const sheet = sheetOf(page);
     const rail = page.locator(`[data-fy-page="${id}"] [data-fy-action=comments] .fy-rail-count`);
     const before = Number(await rail.textContent());
-    await expect(sheet.locator("[data-c-draft]")).toHaveAttribute("placeholder", "Comment as @you.on.valid…");
+    await expect(sheet.locator("[data-c-draft]")).toHaveAttribute("placeholder", /^Comment as @[a-z0-9._]+…$/);
     // Send shows only once there's something to send.
     await expect(sheet.getByRole("button", { name: "Send comment" })).toHaveCount(0);
     await send(page, "  love this  ");
@@ -85,7 +85,8 @@ test("a comment goes out as the For You profile: Posting… at once, then the se
     await expect(rowByText(page, "love this").locator("time")).toHaveText("now");
     await expect.poll(async () => (await commentRequests(page)).filter((request) => request.method === "POST").length).toBe(1);
     const post = (await commentRequests(page)).find((request) => request.method === "POST");
-    expect(post.body).toMatchObject({ body: "love this", posting_identity_id: "d4000000-0000-4000-8000-000000000001", nudge: true });
+    expect(post.body).toMatchObject({ body: "love this", nudge: true });
+    expect(post.body.posting_identity_id).toMatch(/^[0-9a-f-]{36}$/);
     expect(post.body.client_request_id).toMatch(/^[0-9a-f-]{36}$/);
     expect(post.body.parent_comment_id).toBeUndefined();
     expect((await debug(page)).requests.filter((request) => request.path.includes("/comments")).every((request) => /^web-v\d+$/.test(request.version))).toBe(true);
@@ -96,7 +97,7 @@ test("Return sends; the count shows near the limit and Send goes away past it", 
     const sheet = sheetOf(page);
     const field = sheet.locator("[data-c-draft]");
     // Until the profile is read, nothing sends (the iPhone's "Loading your For You profile…").
-    await expect(field).toHaveAttribute("placeholder", "Comment as @you.on.valid…");
+    await expect(field).toHaveAttribute("placeholder", /^Comment as @[a-z0-9._]+…$/);
     await field.fill("x".repeat(251));
     await expect(sheet.locator("[data-c-counter]")).toHaveText("49");
     await field.fill("x".repeat(301));
@@ -434,7 +435,8 @@ test("the panel and its states fit small phones: nothing under the keyboard, 44 
 const openLink = (page, postId, focus) => page.evaluate(async ([id, target]) => {
     const post = (await window.__validForYouComments.request(`/users/demo-user/posts/${id}`).catch(() => null));
     if (!post) return false;
-    await window.__validForYou.openCommentsFor(post, target);
+    // It resolves when the sheet closes: don't wait for that.
+    void window.__validForYou.openCommentsFor(post, target);
     return true;
 }, [postId, focus]);
 

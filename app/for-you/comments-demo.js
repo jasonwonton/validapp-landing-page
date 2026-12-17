@@ -17,7 +17,7 @@ const BODIES = [
     "🔥🔥🔥", "fr", "teach me",
 ];
 const PAGE = 20;
-const MY_IDENTITY = { id: "d4000000-0000-4000-8000-000000000001", username: "you.on.valid", has_avatar: false, creator_badge: false };
+const MY_IDENTITY = { id: "d4000000-0000-4000-8000-000000000001", username: "jules.fy", has_avatar: false, creator_badge: false };
 
 let next = 1;
 const id = () => `f6000000-0000-4000-8000-${String(next++).padStart(12, "0")}`;
