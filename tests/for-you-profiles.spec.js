@@ -173,7 +173,10 @@ test("Blocked For You profiles: Unblock asks first, then the row goes", async ({
 });
 
 for (const scheme of ["light", "dark"]) {
-    test(`320 px at 150% text (${scheme}): the switch takes its own line under the 44 px buttons; nothing overlaps, leaves the screen or covers a post`, async ({ page }) => {
+    test(`320 px at 150% text (${scheme}): the switch takes its own line under the 44 px buttons; nothing overlaps, leaves the screen or covers a post`, async ({ page }, testInfo) => {
+        // 150% is CSS zoom here; on an emulated phone (isMobile) zoom widens the
+        // layout viewport instead, so this is measured on the desktop project.
+        test.skip(testInfo.project.name === "android", "CSS zoom widens a mobile layout viewport");
         await page.emulateMedia({ colorScheme: scheme });
         await page.setViewportSize({ width: 320, height: 568 });
         await signIn(page, "foryou=1");
