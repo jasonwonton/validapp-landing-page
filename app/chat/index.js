@@ -244,6 +244,10 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 </div>
                 <div class="chat-create-bar hidden"></div>
             </section>
+            <section class="chat-draft-screen hidden" data-chat-screen="draft">
+                <header class="chat-room-header"><button class="chat-back" type="button" data-draft-back aria-label="Back to chats">${uiIcon("back")}</button><button class="chat-draft-title" type="button" data-draft-title-button><strong data-draft-title></strong></button><span></span></header>
+                <div class="chat-draft-body"></div>
+            </section>
             <section class="chat-requests-screen hidden" data-chat-screen="requests">
                 <header class="chat-room-header"><button class="chat-back" type="button" data-requests-back aria-label="Back to chats">${uiIcon("back")}</button><strong>Requests</strong><span></span></header>
                 <div class="chat-requests-body"></div>
@@ -2981,6 +2985,12 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             creation.step = 'details';
             return renderCreation();
         }
+        // Friends v2: one person in a new 1:1 opens what the server says
+        // (NewChatOpener): their room, or a draft until the first send.
+        if (creation.mode === 'direct' && creation.selected.length === 1 && !creation.groups.length && friendsDraftsOn()) {
+            const person = selectedCreationPeople()[0];
+            if (person && await openDirect({ user_id: person.id, first_name: person.first, display_name: person.name, username: person.username, school_name: person.school, profile_picture_url: person.avatar }, { fromCreation: true })) return;
+        }
         if (!await reviewCreationPeople()) return;
         const current = creation;
         current.working = true;
@@ -2998,6 +3008,71 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             current.working = false;
             if (creation === current) renderCreationBar();
             showToast?.(userMessage(error, "Couldn't create chat. Try again."));
+        }
+    }
+
+    // ---- Draft chat (ChatDraftView) -----------------------------------------
+    const friendsDraftsOn = () => getConfig()?.friends_enabled === true;
+    let draftView = null;
+    let draftOpening = false;
+
+    function loadDraftView() {
+        draftView ||= import('./draft.js').then(({ createChatDraft, draftRoute }) => ({
+            route: draftRoute,
+            view: createChatDraft({
+                screen: $('[data-chat-screen="draft"]'), api, getUserId: userId, feedback,
+                onOpened: async (chat) => {
+                    store.upsertChat(chat);
+                    renderChatList();
+                    await openChat(chat.id, { updateHistory: false, force: true });
+                },
+                onBack: () => showChatList(),
+                onOpenProfile: (person) => openProfile?.(person),
+            }),
+        })).catch((error) => { draftView = null; throw error; });
+        return draftView;
+    }
+
+    /**
+     * NewChatOpener.open for someone who may not be a friend: asks the server
+     * (GET /direct-chats/{id}) and opens their room or a draft. False when
+     * the server has no such route or says they are friends: the caller goes
+     * on as before (their 1:1).
+     */
+    async function openDirect(person, { fromCreation = false } = {}) {
+        if (draftOpening || !person?.user_id) return true;
+        draftOpening = true;
+        if (fromCreation && creation) { creation.working = true; renderCreationBar(); }
+        try {
+            let preview;
+            try {
+                preview = await api.request(`/users/${encodeURIComponent(userId())}/direct-chats/${encodeURIComponent(person.user_id)}`);
+            } catch (error) {
+                if (error?.status === 404 && error?.detail?.code !== 'friends_reach_unavailable') return false;
+                throw error;
+            }
+            const { route, view } = await loadDraftView();
+            const next = route(preview);
+            if (next.kind === 'friendChat') return false;
+            if (next.kind === 'room') {
+                creation = null;
+                await openChat(next.chatId, { updateHistory: true, force: true });
+                return true;
+            }
+            if (next.kind === 'unavailable') {
+                showToast?.(next.message);
+                return true;
+            }
+            creation = null;
+            showScreen('draft');
+            view.open(person, next.mode);
+            return true;
+        } catch (error) {
+            showToast?.(userMessage(error, "Couldn't open the chat. Try again."));
+            return true;
+        } finally {
+            draftOpening = false;
+            if (fromCreation && creation) { creation.working = false; renderCreationBar(); }
         }
     }
 
@@ -5733,7 +5808,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         }
     }
 
-    return { activate, refresh, openChat, store, openCaptureFlow, beforeSessionEnd: async () => {
+    return { activate, refresh, openChat, openDirect, store, openCaptureFlow, beforeSessionEnd: async () => {
         closeRowMenus();
         stopTyping();
         if (store.state.activeChatId) leaveRoom();
