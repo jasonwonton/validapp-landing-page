@@ -265,3 +265,39 @@ test("a comment's links: resolved @handles only, #tags the server would store, n
     assert.equal(normalizeTag("#Homecoming"), "homecoming");
     assert.equal(normalizeTag("viral"), null);
 });
+
+test("a photo is checked before the comment goes out; blocked keeps it out, a failed check reruns on the same upload", async () => {
+    const { CommentImageError } = await import("../../app/for-you/comments-model.js");
+    const calls = [];
+    let next = "failed";
+    const { model } = await loaded({
+        uploadPhoto: async () => { calls.push("upload"); return { id: "img1", state: next }; },
+        retryCheck: async (id) => { calls.push(`check:${id}`); return { id, state: "passed" }; },
+        add: async (postId, payload) => { calls.push(`add:${payload.imageId}`); return comment("withImage", { author: { user_id: "i-me", is_mine: true } }); },
+    });
+    await model.attachPhoto({}, async () => ({ blob: { size: 1 }, url: "blob:one", width: 10, height: 10 }));
+    assert.equal(model.images.attachment.kind, "photo");
+    model.draft = "";
+    await model.send();
+    assert.equal(model.alert.title, "Couldn't check this image");
+    assert.equal(model.images.attachment.url, "blob:one");
+    model.alert = null;
+    await model.send();
+    assert.deepEqual(calls, ["upload", "check:img1", "add:img1"]);
+    assert.ok(CommentImageError);
+});
+
+test("a GIF goes instead of an image; gif_unavailable says pick another; age hides GIFs", async () => {
+    const answers = [];
+    const { model } = await loaded({ add: async (postId, payload) => { answers.push(payload.gifId); throw failure(409, { code: "gif_unavailable" }); } });
+    model.attachGif({ id: "g1", still_url: "x" });
+    await model.send();
+    assert.deepEqual(answers, ["g1"]);
+    assert.equal(model.gifs.errorMessage, "That GIF isn't available anymore. Pick another one.");
+    assert.equal(model.gifs.attachment, null);
+    const aged = await loaded({ add: async () => { throw failure(403, { code: "giphy_gifs_age" }); } });
+    aged.model.attachGif({ id: "g2" });
+    await aged.model.send();
+    assert.equal(aged.model.gifs.blocked, true);
+    assert.equal(aged.model.gifs.errorMessage, "GIFs aren't available on your account.");
+});

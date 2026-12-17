@@ -17,6 +17,14 @@ const BODIES = [
     "\u{1F525}\u{1F525}\u{1F525}", "fr", "teach me", "@maya.makes you have to see this #skate",
 ];
 const PAGE = 20;
+const FIXTURES = "/tests/fixtures/for-you";
+const GIFS = Array.from({ length: 30 }, (_, index) => ({
+    id: `gif${index + 1}`, kind: "gif", title: ["wow", "lol", "yes", "clap", "dance"][index % 5], username: index % 2 ? "giphystudio" : null,
+    mp4_url: `${FIXTURES}/clip${(index % 5) + 1}-480.mp4`, width: 480, height: 854,
+    small_mp4_url: `${FIXTURES}/clip${(index % 5) + 1}-480.mp4`, small_width: 240, small_height: 427,
+    still_url: `${FIXTURES}/clip${(index % 5) + 1}-poster.jpg`, still_width: 240, still_height: 427,
+}));
+const photoImage = (n = 1) => ({ url: `${FIXTURES}/photo${n}.jpg`, width: 720, height: 960, kind: "photo", thumb_url: `${FIXTURES}/photo${n}.jpg` });
 const MY_IDENTITY = { id: "d4000000-0000-4000-8000-000000000001", username: "jules.fy", has_avatar: false, creator_badge: false };
 
 let next = 1;
@@ -29,6 +37,10 @@ export function createCommentsDemo({ posts, selection, error }) {
     const requests = [];
     const answered = new Map();
     const reviewed = new Set();
+    const images = new Map();
+    const imageUploads = [];
+    const imageSetting = { paused: false, next: null };
+    const gifSetting = { reason: null };
     let minute = [];
 
     function scenarioOf(postId) {
@@ -63,6 +75,11 @@ export function createCommentsDemo({ posts, selection, error }) {
                 parent_comment_id: null, reply_count: replies, reply_to_username: null, mentions: [],
             };
             comment.mentions = resolve(comment.body);
+            if (scenario.media && index === 1) comment.image = photoImage(2);
+            if (scenario.media && index === 2) comment.gif = GIFS[0];
+            if (scenario.media && index === 3) { comment.body = ""; comment.image_hidden = true; }
+            if (scenario.media && index === 4) comment.gif_unavailable = true;
+            if (scenario.canVideoReply && index === 0) comment.can_video_reply = true;
             state.comments.push(comment);
             const thread = [];
             for (let r = 0; r < replies; r += 1) {
@@ -130,10 +147,13 @@ export function createCommentsDemo({ posts, selection, error }) {
             if (at < 0) return null;
             return failures.splice(at, 1)[0].error;
         };
-        const known = /\/post-comments\/|\/posts\/[^/]+\/(comments|filtered-comments)|\/posting-identities$|\/from-comment\/|\/for-you-profiles\/search$/.test(path)
+        const known = /\/post-comments\/|\/posts\/[^/]+\/(comments|filtered-comments)|\/posting-identities$|\/from-comment\/|\/for-you-profiles\/search$|\/for-you-gifs\/|\/post-comment-images|^\/stickers$/.test(path)
             || (method === "GET" && /\/users\/[^/]+\/posts\/[^/]+$/.test(path));
         if (!known) return undefined;
-        requests.push({ method, path: `${path}${url.search}`, body: body ?? null });
+        const shown = typeof FormData !== "undefined" && body instanceof FormData
+            ? Object.fromEntries([...body.entries()].map(([key, value]) => [key, typeof value === "string" ? value : `file:${value.type}:${value.size}`]))
+            : body ?? null;
+        requests.push({ method, path: `${path}${url.search}`, body: shown });
         const failure = take();
         if (failure) throw error(failure.status, failure.detail, failure.message || "Request failed");
 
@@ -141,6 +161,36 @@ export function createCommentsDemo({ posts, selection, error }) {
             const post = posts.find((item) => item.id === decodeURIComponent(match[1]));
             if (!post) throw error(404, { code: "post_unavailable", message: "This post isn't available." });
             return structuredClone(post);
+        }
+        if ((match = path.match(/\/for-you-gifs\/(trending|search|terms)$/))) {
+            if (gifSetting.reason && match[1] !== "terms") return { gifs: [], next_offset: null, reason: gifSetting.reason, attribution: "Powered by GIPHY" };
+            if (match[1] === "terms") return { terms: ["happy", "wow", "lol", "dance"].map((term) => ({ term, count: 10 })), prefix: url.searchParams.get("prefix") || "" };
+            const q = (url.searchParams.get("q") || "").toLowerCase();
+            const offset = Number(url.searchParams.get("offset") || 0), limit = Number(url.searchParams.get("limit") || 24);
+            const all = match[1] === "search" ? GIFS.filter((gif) => gif.title.startsWith(q)) : GIFS;
+            const slice = all.slice(offset, offset + limit);
+            return { gifs: structuredClone(slice), next_offset: offset + limit < all.length ? offset + limit : null, attribution: "Powered by GIPHY" };
+        }
+        if (/\/post-comment-images\/status$/.test(path)) return { paused: Boolean(imageSetting.paused), message: imageSetting.paused ? "Photo comments are paused for your account" : null };
+        if ((match = path.match(/\/post-comment-images\/([^/]+)\/check$/))) {
+            const found = images.get(match[1]);
+            if (!found) throw error(404, { code: "comment_image_unavailable", message: "That image isn't available." });
+            found.state = "passed";
+            return structuredClone(found);
+        }
+        if (/\/post-comment-images$/.test(path) && method === "POST") {
+            if (imageSetting.paused) throw error(409, { code: "comment_images_paused", message: "Photo comments are paused for your account" });
+            const sticker = body?.get?.("sticker_id");
+            const state = imageSetting.next || "passed";
+            imageSetting.next = null;
+            const image = sticker ? { url: `${FIXTURES}/photo3.jpg`, width: 512, height: 512, kind: "sticker" } : photoImage(1);
+            const result = { id: id(), state, message: state === "blocked" ? "This image can't be posted." : null, image: state === "passed" ? image : null };
+            images.set(result.id, { ...result, image });
+            imageUploads.push(sticker ? { sticker } : { photo: body?.get?.("image")?.type || null });
+            return structuredClone(result);
+        }
+        if (path === "/stickers" && method === "GET") {
+            return [{ id: "f7000000-0000-4000-8000-000000000001", image_url: `${FIXTURES}/photo3.jpg`, pixel_width: 512, pixel_height: 512, created_at: new Date().toISOString() }];
         }
         if (method === "GET" && /\/for-you-profiles\/search$/.test(path)) {
             const q = (url.searchParams.get("q") || "").toLowerCase();
@@ -170,6 +220,7 @@ export function createCommentsDemo({ posts, selection, error }) {
                 if (!rules.can_comment && !rules.is_post_owner) throw error(403, { code: rules.reason || "comments_off", message: "Comments are off for this post." });
                 if (!body.posting_identity_id) throw error(403, { code: "for_you_profile_required", message: "Choose a For You profile before commenting." });
                 const text = String(body.body || "").trim();
+                const scenario = scenarioOf(postId);
                 if (/\bloser\b/i.test(text) && body.nudge && body.nudge_response !== "posted_anyway") {
                     throw error(409, { code: "comment_nudge", message: "Comments like this can hurt the person who posted. Want to change it before it goes up?" });
                 }
@@ -185,6 +236,15 @@ export function createCommentsDemo({ posts, selection, error }) {
                     review: held ? "available" : undefined,
                 };
                 if (/#support\b/.test(text)) comment.support = { kind: "self_harm" };
+                if (body.image_id) {
+                    const uploaded = images.get(body.image_id);
+                    if (!uploaded || uploaded.state !== "passed") throw error(409, { code: "comment_image_unavailable", message: "That image isn't available." });
+                    comment.image = uploaded.image;
+                }
+                if (body.gif_id) {
+                    if (scenario.gifGone) throw error(409, { code: "gif_unavailable", message: "That GIF isn't available." });
+                    comment.gif = GIFS.find((gif) => gif.id === body.gif_id) || null;
+                }
                 if (root) {
                     const thread = state.replies.get(root) || [];
                     state.replies.set(root, [...thread, comment]);
@@ -269,6 +329,10 @@ export function createCommentsDemo({ posts, selection, error }) {
         /** The next call matching `path` (a RegExp source) and `method` fails with `error`. */
         failNext(path, failure, method = null) { failures.push({ path: new RegExp(path), method, error: failure }); },
         requests: () => requests.slice(),
+        /** The next photo's check: "passed", "blocked" or "failed"; or image comments paused. */
+        images: (options) => Object.assign(imageSetting, options),
+        gifs: (options) => Object.assign(gifSetting, options),
+        imageUploads: () => imageUploads.slice(),
         thread: (postId) => structuredClone(stateOf(postId).comments),
         replies: (postId, rootId) => structuredClone(stateOf(postId).replies.get(rootId) || []),
     };

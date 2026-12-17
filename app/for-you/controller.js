@@ -391,6 +391,9 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             stage: (covered) => stagePost(post, covered),
             // A comment's #tag opens its page where the base has one (hooks.openTag); else tags stay text.
             openTag: hooks.openTag ? (tag) => hooks.openTag(tag) : null,
+            // Reply with video: the posting flow (post.js), where index.js offers it.
+            loadPostFlow: hooks.loadPostFlow || null,
+            postContext: { api, mediaKeys, selection, hooks },
             onCountChange: (delta) => paintCommentCount(post, delta),
             onBlocked: (identityId) => hooks.blockOwner(identityId),
             openProfile: async (owner, commentId) => {
