@@ -32,14 +32,14 @@ function banner(message, attribute) {
 export function roundButtonMarkup({ kind, name, pokedBack = false, busy = false }) {
     if (kind === "waiting") {
         // Disabled, with what the viewer can do next (iOS accessibilityHint).
-        return `<button class="poke-round-button is-waiting" type="button" disabled data-poke-waiting aria-label="${escapeAttribute(pokedBack ? COPY.pokedBack : COPY.poked)}" aria-description="${escapeAttribute(COPY.waitingHint)}">${uiIcon("check")}</button>`;
+        return `<button class="poke-round-button is-waiting" type="button" aria-disabled="true" data-poke-waiting aria-label="${escapeAttribute(pokedBack ? COPY.pokedBack : COPY.poked)}" aria-description="${escapeAttribute(COPY.waitingHint)}">${uiIcon("check")}</button>`;
     }
-    return `<button class="poke-round-button" type="button" data-poke-act="poke" aria-label="${escapeAttribute(COPY.pokeLabel(name))}"${busy ? ' disabled aria-busy="true"' : ""}>${busy ? SPINNER : HAND}</button>`;
+    return `<button class="poke-round-button" type="button" data-poke-act="poke" aria-label="${escapeAttribute(COPY.pokeLabel(name))}"${busy ? ' aria-disabled="true" aria-busy="true"' : ""}>${busy ? SPINNER : HAND}</button>`;
 }
 
 /** The full-width Poke back row, only while they have poked the viewer. */
 export function backRowMarkup({ name, busy = false }) {
-    return `<button class="primary-button poke-back-button" type="button" data-poke-act="back" aria-label="${escapeAttribute(COPY.pokeBackLabel(name))}"${busy ? ' disabled aria-busy="true"' : ""}>${busy ? SPINNER : `${HAND}<span>${escapeHTML(COPY.pokeBack)}</span>`}</button>`;
+    return `<button class="primary-button poke-back-button" type="button" data-poke-act="back" aria-label="${escapeAttribute(COPY.pokeBackLabel(name))}"${busy ? ' aria-disabled="true" aria-busy="true"' : ""}>${busy ? SPINNER : `${HAND}<span>${escapeHTML(COPY.pokeBack)}</span>`}</button>`;
 }
 
 /** Under the profile's buttons: the error banner, then the Poke back row. */

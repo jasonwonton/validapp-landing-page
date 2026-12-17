@@ -159,6 +159,9 @@ export function createPokes({ getAPI, demoMode = false, getUserId, getConfig, op
         if (!slot) return;
         const { round, row } = shownButtons();
         const name = personName(profile.record);
+        // Focus on Poke, Poke back or the banner stays on the profile's poke control across the repaint.
+        const focused = dialog.contains(document.activeElement)
+            && document.activeElement.closest("[data-poke-round], [data-poke-act], [data-poke-dismiss]");
         let wrap = dialog.querySelector("[data-poke-row]");
         if (round) {
             if (!wrap) {
@@ -184,6 +187,9 @@ export function createPokes({ getAPI, demoMode = false, getUserId, getConfig, op
         const shown = round || row;
         slot.innerHTML = shown ? profileSlotMarkup({ error: profile.error, row, name, busy: profile.busy }) : "";
         slot.hidden = !slot.innerHTML.trim();
+        if (focused && !dialog.contains(focused)) {
+            dialog.querySelector("[data-poke-round] button, [data-poke-act=back]")?.focus({ preventScroll: true });
+        }
     }
 
     function unwrap(wrap) {
@@ -239,14 +245,24 @@ export function createPokes({ getAPI, demoMode = false, getUserId, getConfig, op
                 return;
             }
             const button = event.target.closest("[data-poke-act]");
-            if (button && !button.disabled) void poke();
+            if (button && !button.disabled && button.getAttribute("aria-disabled") !== "true") void poke();
         });
         // Closed: the next open reads the button again (iOS reads it each time
         // a profile appears), and a list under it reads its pokes again, so a
         // block or report there takes the row away at once.
+        // Everything still on its way for the closed profile (a state read, a
+        // poke) is dropped: a block made there must not bring back an old answer.
+        let wasHidden = dialog.classList.contains("hidden");
         new MutationObserver(() => {
-            if (!dialog.classList.contains("hidden")) return;
-            if (profile.dialog === dialog && !profile.busy) Object.assign(profile, { loaded: false, state: null, error: null });
+            const hidden = dialog.classList.contains("hidden");
+            if (hidden === wasHidden) return;
+            wasHidden = hidden;
+            if (!hidden) return;
+            if (profile.dialog === dialog) {
+                Object.assign(profile, {
+                    loaded: false, loading: false, state: null, error: null, busy: false, pokedBack: false, generation: profile.generation + 1,
+                });
+            }
             if (isOpen() && list.visiting) void loadList();
         }).observe(dialog, { attributes: true, attributeFilter: ["class"] });
     }
