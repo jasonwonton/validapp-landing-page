@@ -113,12 +113,12 @@ test("a search belongs to its account: another account on this tab starts clean"
     await expect(page.locator(".inbox-search-footer")).toHaveCount(0);
 });
 
-test("a TBH result opens the TBH, a poll result its detail (FeedCoordinator.openSearchResult)", async ({ page }) => {
+test("a TBH result opens the TBH (FeedCoordinator.openSearchResult)", async ({ page }) => {
     await signIn(page);
     await recordSearches(page);
     const field = page.locator("#feedSearch");
     await field.fill("demo");
     await field.press("Enter");
-    await page.locator('[data-search-result="content"]', { hasText: "TBH from Noah" }).locator(".feed-card-open").click();
+    await page.locator('[data-search-result="content"]', { hasText: "TBH from Noah" }).click();
     await expect(page.locator("#tbhDetailDialog")).toBeVisible();
 });
