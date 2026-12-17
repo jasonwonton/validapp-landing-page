@@ -46,8 +46,15 @@ async function openChatsWithRequest(page, { card = null, chat = {}, failBlock = 
     await expect(page.locator(".chat-list .chat-row").first()).toBeVisible();
 }
 
+// Chats → Requests → the request (ChatRequestsView).
+async function openRequestRow(page, name) {
+    const requests = page.locator('[data-chat-screen="requests"]');
+    if (!await requests.isVisible()) await page.locator("[data-open-requests]").click();
+    await requests.locator("article.friends-request").filter({ hasText: name }).first().locator(".friends-request-person").click();
+}
+
 async function openRequest(page) {
-    await page.locator('[data-list-key="chat-request"] .chat-row-main').click();
+    await openRequestRow(page, "Riley");
     const screen = page.locator('[data-chat-screen="invite"]');
     await expect(screen.locator("[data-invite-title]")).toHaveText("Friend request");
     return screen;
@@ -79,7 +86,8 @@ test("Block from the …: confirms, blocks, closes the request and drops its row
     const confirm = page.getByRole("dialog", { name: "Block Riley?" });
     await expect(confirm).toBeVisible();
     await confirm.getByRole("button", { name: "Block" }).click();
-    await expect(page.locator('[data-chat-screen="list"]')).toBeVisible();
+    // Back to Requests, where it came from.
+    await expect(page.locator('[data-chat-screen="requests"]')).toBeVisible();
     await expect(page.locator('[data-list-key="chat-request"]')).toHaveCount(0);
     expect(await page.evaluate(() => window.demoCalls)).toEqual([["blockUser", ["stranger-1"]]]);
     expect(await page.evaluate(() => window.blockEvents)).toEqual([expect.objectContaining({ personId: "stranger-1", blocked: true })]);
@@ -95,7 +103,8 @@ test("Report from the …: the report steps, then the request is gone", async ({
     await sheet.getByRole("button", { name: "Spam or scam" }).click();
     await sheet.getByRole("button", { name: "Report & Block" }).click();
     await expect(sheet).toBeHidden();
-    await expect(page.locator('[data-chat-screen="list"]')).toBeVisible();
+    // Back to Requests, where it came from.
+    await expect(page.locator('[data-chat-screen="requests"]')).toBeVisible();
     await expect(page.locator('[data-list-key="chat-request"]')).toHaveCount(0);
     expect((await page.evaluate(() => window.demoCalls)).map(([name]) => name)).toContain("reportUser");
 });
@@ -110,13 +119,13 @@ test("cancelling the … changes nothing; a group invite and a friend's wave hav
     await expect(screen.locator("[data-invite-title]")).toHaveText("Friend request");
     expect(await page.evaluate(() => window.demoCalls)).toEqual([]);
     await screen.getByRole("button", { name: "Back to chats" }).click();
-    await page.getByRole("button", { name: /Art Club/ }).click();
+    await openRequestRow(page, "Art Club");
     await expect(screen.locator("[data-invite-title]")).toHaveText("Chat invite");
     await expect(screen.getByRole("button", { name: "More" })).toBeHidden();
     await expect(screen.getByRole("button", { name: "Decline" })).toBeVisible();
     await expect(screen.getByRole("button", { name: "Join" })).toBeVisible();
     await screen.getByRole("button", { name: "Back to chats" }).click();
-    await page.locator('[data-list-key="chat-wave"] .chat-row-main').click();
+    await openRequestRow(page, "Ava");
     await expect(screen.locator("[data-invite-title]")).toHaveText("Chat invite");
     await expect(screen.getByRole("button", { name: "More" })).toBeHidden();
 });
@@ -196,7 +205,8 @@ test("a failed block (offline) keeps the confirm sheet open with the iPhone's er
     // Back online: the same sheet blocks, announces it and closes the request.
     await page.evaluate(() => { window.failBlock = false; });
     await confirm.getByRole("button", { name: "Block" }).click();
-    await expect(page.locator('[data-chat-screen="list"]')).toBeVisible();
+    // Back to Requests, where it came from.
+    await expect(page.locator('[data-chat-screen="requests"]')).toBeVisible();
     expect(await page.evaluate(() => window.blockEvents)).toEqual([expect.objectContaining({ personId: "stranger-1", blocked: true })]);
 });
 
@@ -209,4 +219,32 @@ test("a double tap on … opens one sheet, and the buttons wait while it is open
     await expect(screen.getByRole("button", { name: "Remove" })).toBeDisabled();
     await page.getByRole("dialog", { name: "Riley Park" }).getByRole("button", { name: "Cancel" }).click();
     await expect(screen.getByRole("button", { name: "Follow back" })).toBeEnabled();
+});
+
+test("a request card that fails to load is read again when the app is back online", async ({ page }) => {
+    await openChatsWithRequest(page, { card: { ...CARD, requester_is_adult: true } });
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const request = DemoAPI.prototype.request;
+        let failures = 1;
+        DemoAPI.prototype.request = async function (path, options) {
+            if (String(path).endsWith("/people/requests") && failures-- > 0) throw new TypeError("Failed to fetch");
+            return request.call(this, path, options);
+        };
+    });
+    const screen = await openRequest(page);
+    await expect(screen.locator(".chat-invite-warning")).toHaveCount(0);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(screen.locator(".chat-invite-warning")).toContainText("They're 18 or older.");
+});
+
+test("Back while the … sheet is open closes it and blocks nobody", async ({ page }) => {
+    await openChatsWithRequest(page);
+    const screen = await openRequest(page);
+    await screen.getByRole("button", { name: "More" }).click();
+    await expect(page.getByRole("dialog", { name: "Riley Park" })).toBeVisible();
+    await page.goBack();
+    await expect(page.locator("dialog.safety-action-sheet")).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.demoCalls)).toEqual([]);
 });
