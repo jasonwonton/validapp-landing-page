@@ -958,10 +958,10 @@ h3 { font-size: 1.45rem; }
     .god-mode-pitch-hero h2 { font-size: 1.15rem; }
     .god-mode-pitch-brand { font-size: 2.1rem; }
     .god-mode-pitch-brand img { width: 40px; height: 40px; }
-    .god-mode-benefit-card { gap: 6px; padding: 14px 16px; border-radius: 26px; }
+    .god-mode-benefit-card { gap: 6px; padding: 10px 16px; border-radius: 26px; }
     .god-mode-benefit-card h3 { font-size: 1.4rem; }
     .god-mode-benefit-card p { font-size: .95rem; }
-    .god-mode-benefit-image { height: 80px; }
+    .god-mode-benefit-image { height: 56px; }
     .god-mode-reveal-preview { zoom: .45; }
     .god-mode-pitch-actions { gap: 8px; }
 }
