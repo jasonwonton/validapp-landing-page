@@ -12,6 +12,8 @@ import { createPager } from "./player.js";
 import { commentsSheet } from "./sheets.js";
 import { shareSheet } from "./share.js";
 import { endPageMarkup, followBadgeMarkup, railLikeMarkup } from "./view.js";
+import { requireForYouProfile } from "./profile-gate.js";
+import { hasForYouProfile } from "./setup-model.js";
 
 const TICK_MS = 250;
 const DOUBLE_TAP_MS = 350;
@@ -281,7 +283,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             }
             lastTap = null;
             burst(page, event);
-            if (!post.liked_by_me && !watchOnlyLine(selection())) void toggleLike(post, true);
+            if (!post.liked_by_me && !watchOnlyLine(selection())) void likeAsProfile(post);
             return;
         }
         let action = null;
@@ -347,6 +349,12 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         entry.promise = promise;
         likeQueues.set(post.id, entry);
         return promise;
+    }
+
+    /** A like needs a For You profile (ForYouProfileGate.act): setup first when there is none. */
+    async function likeAsProfile(post) {
+        if (!hasForYouProfile(selection()) && !(await requireForYouProfile("like"))) return;
+        await toggleLike(post, true);
     }
 
     function paintLike(post) {
@@ -426,7 +434,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (!post) return;
         const page = pager.page(post.id);
         if (event.target.closest("[data-fy-tap]")) return handleTap(event, page, post);
-        if (action === "like") return void toggleLike(post);
+        if (action === "like") return void (post.liked_by_me ? toggleLike(post, false) : likeAsProfile(post));
         if (action === "follow") return void followFromPost(post);
         if (action === "comments") return void openComments(post);
         if (action === "share") return void openShare(post);

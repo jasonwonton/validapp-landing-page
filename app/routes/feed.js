@@ -189,10 +189,12 @@ export function createFeedView(context) {
             // Nor is one still loading: "No results" waits for the answer to this query.
             const searchPending = query && !search?.submitted && !search?.error && state.feedSearch.trim() !== (state.feedAppliedSearch || "");
             if (searchPending || (query.length >= 2 && state.feedClassmateResults?.length)) {
+                context.observeSearchPager?.(null);
                 list.replaceChildren();
                 renderTabBadges();
                 return;
             }
+            context.observeSearchPager?.(null);
             if (query) {
                 if (search) list.innerHTML = searchStateMarkup(searchModel, search);
                 else list.replaceChildren();

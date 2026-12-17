@@ -96,7 +96,8 @@ function syncForYou() {
 // For You's queued watch events are the account's own: none stay on the device after a sign-out.
 function forgetForYouOutboxes() {
     try {
-        for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.")) localStorage.removeItem(key);
+        // Queued events, and an unfinished For You profile create (handle and bio).
+        for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.") || key.startsWith("valid:forYou.pendingProfile:")) localStorage.removeItem(key);
     } catch (_) { /* storage blocked: nothing was kept */ }
 }
 let presenceLifecycle = null;
@@ -774,7 +775,9 @@ function hidePendingSessionFrame({ signedIn = false } = {}) {
 function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserId()) {
     // The next account signing in on this page waits in the frame until its first render.
     if (state.signedInUserId) state.accountLeftThisPage = true;
+    void creatorProgramPromise?.then((program) => program.reset()).catch(() => null);
     clearCachedAppState(userId);
+    observeSearchPager(null);
     forgetForYouOutboxes();
     if (addLinksPromise || addLinkWaiting()) void addLinks().then((links) => links.forgetAccount()).catch(() => null);
     dismissVoteFailure();
@@ -1404,6 +1407,7 @@ async function showSignedIn() {
         hidePendingSessionFrame({ signedIn: true });
         if (chatsEnabled || storiesOn()) warmChatsRoute();
         await handleNotificationRoute();
+        await handleForYouLinkRoute();
         await handleGodModeManagementRoute();
         if (api.user?.deletion_requested_at) showPendingDeletion();
         // The bell's count (on the Chats header), read now and on each return to the app.
@@ -1478,7 +1482,7 @@ function votesAreInWouldCover() {
     let popoverUp = false;
     try { popoverUp = Boolean(document.querySelector(":popover-open:not(#toast)")); } catch (_) { /* No popovers here. */ }
     return popoverUp || Boolean(document.querySelector("dialog[open], .detail-screen:not(.hidden), .app-banner.visible"))
-        || params.has("notification") || params.has("chat") || params.has("manage")
+        || params.has("notification") || params.has("open") || params.has("chat") || params.has("manage")
         || !document.body.classList.contains("authenticated") || document.hidden;
 }
 
@@ -1689,6 +1693,30 @@ async function routeToAppURL(href) {
     // ?chat=/&message=/&call= itself.
     switchPanel(panel, { historyMode: "none", restoreScroll: false });
     if (panel === "feed" && target.searchParams.has("story")) await (await prepareFeedView()).refreshStories?.();
+    if (target.searchParams.has("open")) await handleForYouLinkRoute();
+}
+
+// For You's push destinations (?open=for_you_profile|for_you_follow_requests|
+// for_you_post&…): the one place `open` is read. Only while For You may show,
+// only for the account the push was for (push-recipient.js: `r` must be
+// there and match), then the link's parameters leave the URL. An older
+// build ignores `open` and lands on the Feed.
+const FOR_YOU_LINK_PARAMS = ["open", "identity_id", "post_id", "comment_id", "root_comment_id", "r"];
+async function handleForYouLinkRoute() {
+    const url = new URL(location.href);
+    const open = url.searchParams.get("open");
+    if (!open) return;
+    const params = new URLSearchParams(url.search);
+    for (const name of FOR_YOU_LINK_PARAMS) url.searchParams.delete(name);
+    history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    const userId = api?.user?.id;
+    if (!["for_you_profile", "for_you_follow_requests", "for_you_post"].includes(open) || !userId || !forYouMayShow()) return;
+    const { linkIsForSignedInAccount } = await import("./push-recipient.js");
+    if (!(await linkIsForSignedInAccount(params, userId, { requireHint: true })) || api?.user?.id !== userId) return;
+    syncForYou();
+    const forYou = await forYouPromise?.catch(() => null);
+    if (api?.user?.id !== userId) return;
+    await forYou?.openFromLink?.(open, params).catch(() => null);
 }
 
 function handleServiceWorkerMessage(event) {
@@ -2802,9 +2830,17 @@ async function openInviteFriendsDialog() {
     } catch (_) { /* Sharing still works when progress is temporarily unavailable. */ }
 }
 
-// The Creator program lives on the website (CreatorProgramView.swift on iOS).
+// CreatorProgramView: in the app, bound to the signed-in account (creator/).
+let creatorProgramPromise = null;
 function openCreatorProgram() {
-    window.open("/creatorprogram.html", "_blank", "noopener");
+    creatorProgramPromise ||= import("./creator/index.js").then(({ createCreatorProgram }) => createCreatorProgram({
+        getAPI: () => api, getUserId: () => api?.user?.id || null,
+        serverMessage: (error, fallback) => (error?.name === "APIError" || error?.status !== undefined ? userMessage(error, fallback) : fallback),
+    })).catch((error) => {
+        creatorProgramPromise = null;
+        throw error;
+    });
+    void creatorProgramPromise.then((program) => program.open()).catch(() => null);
 }
 
 async function shareGodModeInvite(button, channel) {
@@ -6832,10 +6868,14 @@ function inboxSearch() {
 // A submitted search's next pages: its own pager row, one request per category each time it comes into view.
 let searchPagerObserver = null;
 let observedSearchPager = null;
+// UnifiedSearchResultsView's pager task re-runs when the rows change: a new page
+// that leaves the pager in view asks for the next one.
 function observeSearchPager(element) {
-    if (element === observedSearchPager) return;
+    const signature = element ? `${element.dataset.searchMore}|${element.parentElement?.childElementCount}|${element.textContent}` : "";
+    if (element === observedSearchPager?.element && signature === observedSearchPager?.signature) return;
     searchPagerObserver?.disconnect();
-    observedSearchPager = element || null;
+    searchPagerObserver = null;
+    observedSearchPager = element ? { element, signature } : null;
     if (!element || !("IntersectionObserver" in window)) return;
     searchPagerObserver = new IntersectionObserver((entries) => {
         if (!entries.some((entry) => entry.isIntersecting) || state.activePanel !== "feed") return;

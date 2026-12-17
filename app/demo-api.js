@@ -755,6 +755,14 @@ export class DemoAPI {
         }
         return response;
     }
+    async getCreatorSubmissions() { return { submissions: structuredClone(this.creatorSubmissions ||= []) }; }
+    async submitCreatorPost(_userId, submission) {
+        if (!/^(https?:\/\/)?(www\.)?(instagram\.com|tiktok\.com|youtube\.com|youtu\.be)\//i.test(submission.post_url)) {
+            throw Object.assign(new Error("That link doesn't look like a post on that platform."), { name: "APIError", status: 422 });
+        }
+        (this.creatorSubmissions ||= []).unshift({ id: crypto.randomUUID(), platform: submission.platform, post_url: submission.post_url, handle: submission.handle, track: submission.track, status: "pending", verified_views: null, created_at: new Date().toISOString() });
+        return { ok: true };
+    }
     async getFeedItem(_userId, answerId) {
         const item = [...this.personalFeed, ...this.schoolFeed].find((candidate) => String(candidate.question_answer_id) === String(answerId));
         if (!item) throw new Error("Vote not found");
