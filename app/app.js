@@ -4640,6 +4640,8 @@ function scheduleSignupUsernameCheck(delay = 450) {
 function renderSignupUsernameStatus(status) {
     const container = $("#signupUsernameStatus");
     state.signupUsernameState = status;
+    // UsernameEntryView: Continue is off while the name is empty, too short or taken.
+    $("#signupUsernameContinue").disabled = ["short", "taken"].includes(status?.kind) || !$("#signupUsername").value;
     if (!status) {
         container.replaceChildren();
         return;
