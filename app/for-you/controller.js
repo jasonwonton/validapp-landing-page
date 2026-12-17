@@ -9,7 +9,7 @@ import { isWebOff, linkExpiry, needsMediaKey } from "./contract.js";
 import { VideoMeasure, WatchSession } from "./measure.js";
 import { COPY, canFollow, followBadge, formatShort, isVideoPost, ownerLine, spokenCount, watchOnlyLine } from "./model.js";
 import { createPager } from "./player.js";
-import { shareSheet } from "./sheets.js";
+import { shareSheet } from "./share.js";
 import { endPageMarkup, followBadgeMarkup, railLikeMarkup } from "./view.js";
 
 const TICK_MS = 250;
@@ -373,16 +373,13 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }
 
     // The comments (comments.js, its own lazy chunk), as on the iPhone. Sign-out
-    // (`reset`) closes any open one: its draft and lists never outlive the account.
-    const commentSheets = new Set();
+    // closes them with every For You sheet (index.js reset).
     function openComments(post, focus = null) {
         const session = current?.post.id === post.id ? current.session : null;
         session?.commentsOpened(now());
         if (current) current.commentsOpen = true;
-        const opened = new AbortController();
-        commentSheets.add(opened);
         const sheet = import("./comments.js").then(({ openForYouComments }) => openForYouComments({
-            post, api, selection, mediaKeys, focus, signal: opened.signal, config: hooks.config || (() => null),
+            post, api, selection, mediaKeys, focus, config: hooks.config || (() => null),
             stage: (covered) => stagePost(post, covered),
             onCountChange: (delta) => paintCommentCount(post, delta),
             onBlocked: (identityId) => hooks.blockOwner(identityId),
@@ -394,7 +391,6 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             },
         }));
         return withSheet(() => sheet).finally(() => {
-            commentSheets.delete(opened);
             session?.commentsClosed(now());
             if (current) current.commentsOpen = false;
         });
@@ -429,7 +425,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }
 
     async function openShare(post) {
-        const choice = await withSheet(() => shareSheet({ canNotInterested: Boolean(post.recommendation) && !post.owner?.is_mine }));
+        const choice = await withSheet(() => shareSheet({ post, api, chatsEnabled: api.chatsEnabled(), canNotInterested: Boolean(post.recommendation) && !post.owner?.is_mine }));
         if (choice === "not_interested" && post.recommendation && !post.owner?.is_mine) {
             intent(post, "not_interested");
             hooks.removePost(post.id);
@@ -534,8 +530,6 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             pager.setPosts(posts, end === undefined ? {} : { end });
         },
         reset() {
-            for (const sheet of commentSheets) sheet.abort();
-            commentSheets.clear();
             endShowing();
             sessions = new Map();
             measures.clear();

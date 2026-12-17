@@ -321,10 +321,10 @@ test("This might be hurtful: Edit keeps the words; Post anyway posts it, held, a
 test("a self-harm disclosure shows You're not alone, once", async ({ page }) => {
     await openComments(page, { count: 1 });
     await send(page, "i feel like giving up #support");
-    const card = page.locator("dialog.fy-c-support[open]");
+    const card = page.locator("dialog.fy-support-sheet[open]");
     await expect(card.getByRole("heading")).toHaveText("You're not alone");
     await expect(card.getByRole("link", { name: /Call 988/ })).toHaveAttribute("href", "tel:988");
-    await expect(card.getByRole("link", { name: /Text HOME to 741741/ })).toHaveAttribute("href", "sms:741741&body=HOME");
+    await expect(card.getByRole("link", { name: /Text HOME to 741741/ })).toHaveAttribute("href", "sms:741741?&body=HOME");
     await card.getByRole("button", { name: "Close" }).click();
     await expect(card).toHaveCount(0);
     await expect(rowByText(page, "i feel like giving up #support")).toBeVisible();

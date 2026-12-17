@@ -18,6 +18,7 @@ export function sharedStoryAuthor(message, viewerUserId, now = Date.now()) {
     const owner = String(message.story_owner_user_id);
     return {
         user_id: owner,
+        // ChatMessage.sharedStoryAuthor: storyOwnerFirstName ?? storyOwnerUsername ?? "Student" (Six7Core ChatMessage.swift:286).
         first_name: message.story_owner_first_name || message.story_owner_username || "Student",
         last_name: "",
         username: message.story_owner_username || "",
@@ -99,7 +100,7 @@ export function buildStorySequence(request, feedAuthors, { blockedUserIds = new 
  * Opens a Story message from a chat. `loadViewer` resolves the Story viewer
  * (createStoryViewer) that plays it.
  */
-export function createStorySequenceOpener({ root, api, getUser, loadViewer, blockedUserIds = () => new Set() }) {
+export function createStorySequenceOpener({ root, api, getUser, loadViewer, loadBlockedUserIds = async () => new Set() }) {
     root.insertAdjacentHTML("beforeend", `
         <dialog class="story-sequence-placeholder" aria-label="Story">
             <button type="button" class="story-icon-button" data-close-story-sequence aria-label="Close">${uiIcon("close")}</button>
@@ -138,15 +139,17 @@ export function createStorySequenceOpener({ root, api, getUser, loadViewer, bloc
         if (!request.ownerUserId) return;
         let feed = null;
         let serverTime = Date.now();
+        let blocked = new Set();
         try {
-            const response = await api.getStories(userId);
+            const [response, blockedIds] = await Promise.all([api.getStories(userId), loadBlockedUserIds().catch(() => new Set())]);
+            blocked = blockedIds;
             feed = storyFeedAuthors(response);
             serverTime = time(response?.server_time) || Date.now();
         } catch (_) {
             feed = null;
         }
         if (run !== generation || getUser()?.id !== userId) return;
-        const sequence = buildStorySequence(request, feed, { blockedUserIds: blockedUserIds(), serverTime });
+        const sequence = buildStorySequence(request, feed, { blockedUserIds: blocked, serverTime });
         if (alone) {
             // A failed load leaves the tapped Story playing alone.
             if (viewer.isOpen()) viewer.rebase(sequence ? [sequence.author] : [alone.author], { awaitsMore: false });

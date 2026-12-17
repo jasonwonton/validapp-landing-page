@@ -34,7 +34,7 @@ const isOpen = (screen) => Boolean(screen && !screen.classList.contains("hidden"
  * @param {ReturnType<import("./store.js").createFriendsStore>} options.store
  * @param {ReturnType<import("./flows.js").createFlows>} options.flows
  */
-export function createFriendsPages({ store, flows, faceURL, getUserId, getClassmates, openScreen, closeScreen, openProfile, leaveForChat }) {
+export function createFriendsPages({ store, flows, faceURL, getUserId, getClassmates, openScreen, closeScreen, openProfile, leaveForChat, offerWave = (_, result) => result }) {
     let page = null;
     let list = null;
     const view = {
@@ -152,9 +152,11 @@ export function createFriendsPages({ store, flows, faceURL, getUserId, getClassm
             const act = button.dataset.friendsAct;
             view.error = null;
             if (act === "follow") {
-                const result = await flows.follow(person);
+                const suggested = Boolean(button.closest(".friends-suggestion"));
+                // Suggested offers the Wave toast (FriendsView.swift:380); a search row doesn't.
+                const result = suggested ? offerWave(person, await flows.follow(person)) : await flows.follow(person);
                 // Suggested says when nothing went (FriendsModel.add); a search row is silent as iOS.
-                return showResult(button.closest(".friends-suggestion") ? { message: listFailureMessage(result) } : result);
+                return showResult(suggested ? { message: listFailureMessage(result) } : result);
             }
             if (act === "follow-back") return showResult(await flows.followBack(person));
             if (act === "remove-request") return showResult(await flows.removeRequest(person));

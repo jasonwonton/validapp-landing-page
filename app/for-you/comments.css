@@ -180,18 +180,6 @@ span.fy-c-handle { cursor: default; }
 .fy-c-send .fy-icon { width: 32px; height: 32px; }
 @keyframes fy-c-in { from { opacity: 0; transform: scale(.6); } }
 
-/* SupportResourcesCard */
-.fy-c-support { width: min(480px, 100%); margin: auto auto 0; border-radius: 24px 24px 0 0; }
-.fy-c-support-body { display: grid; gap: 12px; padding: 12px 24px calc(20px + var(--safe-bottom)); }
-.fy-c-support-body .fy-grabber { justify-self: center; }
-.fy-c-support-body h2 { margin: 4px 0 0; font-size: 22px; font-weight: 400; }
-.fy-c-support-body > p { margin: 0; color: var(--muted); line-height: 1.4; }
-.fy-c-support-row { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; background: var(--aqua); color: var(--ink); text-decoration: none; }
-.fy-c-support-row .fy-icon { width: 22px; height: 22px; flex: none; color: var(--dark-teal); }
-.fy-c-support-row strong { display: block; }
-.fy-c-support-row span span { display: block; color: var(--muted); font-size: 13px; }
-.fy-c-support-small { font-size: 13px; }
-
 @media (prefers-reduced-motion: reduce) {
     .fy-comments-sheet, .fy-comments-sheet[open], .fy-page .fy-media, .fy-c-toast, .fy-c-nudge, .fy-c-send, .fy-c-like.is-liked .fy-icon { animation: none; transition: none; }
 }

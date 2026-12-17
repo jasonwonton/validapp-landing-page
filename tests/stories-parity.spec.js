@@ -238,3 +238,35 @@ test("a chat's Story that is gone opens the person's other Stories", async ({ pa
     await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah Williams");
     await expect(page.locator("dialog.story-sequence-placeholder")).toBeHidden();
 });
+
+test("a failed block-list read never shows the send list (no blocked person can be offered)", async ({ page }) => {
+    await signIn(page, "", async () => { const { DemoAPI } = await import("/app/demo-api.js"); DemoAPI.prototype.getBlockedUsers = async () => { throw new Error("Blocks unavailable"); }; });
+    await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    await viewer.locator(".story-reply").getByRole("button", { name: "Send Story" }).click();
+    await expect(page.getByRole("dialog", { name: "Couldn't send Story" })).toContainText("Blocks unavailable");
+    await expect(page.getByRole("dialog", { name: "Share Story" }).locator(".story-share-people input")).toHaveCount(0);
+});
+
+test("more viewers load from an unlabelled sentinel, with no web-only button", async ({ page }) => {
+    await signIn(page, "&story=story-jules&viewers=1", async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const row = (n) => ({ user_id: `v-${n}`, first_name: "Viewer", last_name: String(n), username: `v${n}`, profile_picture_url: null, viewed_at: new Date().toISOString(), screenshot_count: 0, screen_capture_count: 0 });
+        DemoAPI.prototype.getStoryViewers = async (_u, storyId, { cursor } = {}) => cursor
+            ? { story_id: storyId, viewers: [row(99)], next_cursor: null }
+            : { story_id: storyId, viewers: Array.from({ length: 20 }, (_, n) => row(n)), next_cursor: "page-2" };
+    });
+    const viewers = page.getByRole("dialog", { name: "Story viewers" });
+    await expect(viewers).toContainText("Viewer 0");
+    await expect(viewers.getByText("Load more viewers")).toHaveCount(0);
+    await viewers.locator(".story-viewer-row").last().scrollIntoViewIfNeeded();
+    await expect(viewers).toContainText("Viewer 99");
+});
+
+test("a chat's Story by someone you blocked plays alone, never their other Stories", async ({ page }) => {
+    await signIn(page, "", async () => { const { DemoAPI } = await import("/app/demo-api.js"); DemoAPI.prototype.getBlockedUsers = async () => [{ user_id: "classmate-2" }]; });
+    await page.evaluate((message) => window.dispatchEvent(new CustomEvent("valid:open-story-message", { cancelable: true, detail: { message } })),
+        MESSAGE({ story_id: "story-old", story_is_available: false }));
+    await expect(page.locator("dialog.story-sequence-placeholder")).toContainText("Story unavailable");
+    await expect(page.getByRole("dialog", { name: "Story viewer", exact: true })).toBeHidden();
+});
