@@ -108,6 +108,7 @@ body:not(.fy-sound-on) .fy-media-video ~ .fy-sound-hint { display: grid; }
 .fy-caption.is-open .fy-caption-text { display: block; max-height: min(26dvh, 220px); overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px; border-radius: 12px; background: rgba(0,0,0,.66); }
 .fy-caption-toggle { min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: #fff; font-size: 15px; text-align: left; text-shadow: inherit; cursor: pointer; }
 .fy-caption.is-clamped { margin-bottom: -4px; }
+.fy-music .fy-icon { width: 15px; height: 15px; margin-right: 4px; vertical-align: -2px; }
 .fy-music { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
 
 .fy-rail { position: absolute; right: var(--fy-right); bottom: var(--fy-bottom); display: grid; width: 48px; gap: 10px; justify-items: center; }
@@ -260,7 +261,8 @@ body:not(.fy-sound-on) .fy-media-video ~ .fy-sound-hint { display: grid; }
 .fy-avatar-profile { width: 96px; height: 96px; border: var(--line); background: var(--white); color: var(--dark-teal); }
 .fy-profile-handle { display: flex; max-width: 100%; gap: 6px; align-items: center; margin: 0; font-size: 22px; line-height: 1.15; font-weight: 400; overflow-wrap: anywhere; }
 .fy-profile-handle > span:first-child { min-width: 0; }
-.fy-creator-star { flex: none; color: var(--dark-teal); font-size: 18px; }
+.fy-creator-star { flex: none; display: inline-grid; color: var(--dark-teal); }
+.fy-creator-star .fy-icon { width: 20px; height: 20px; }
 .fy-pill-label { margin-top: -6px; padding: 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--dark-teal) 12%, transparent); color: var(--dark-teal); font-size: 13px; }
 .fy-profile-stats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: min(100%, 352px); margin: 0; }
 .fy-profile-stats > * { display: grid; justify-items: center; gap: 2px; }

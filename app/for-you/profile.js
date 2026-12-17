@@ -112,7 +112,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const watchOnly = !canFollow(selection());
         const header = `<div class="fy-profile-header">
             ${avatarMarkup(profile, { size: "profile" })}
-            <h2 class="fy-profile-handle"><span>${esc(handle)}</span>${profile.creator_badge ? `<span class="fy-creator-star" aria-label="Verified">★</span>` : ""}</h2>
+            <h2 class="fy-profile-handle"><span>${esc(handle)}</span>${profile.creator_badge ? `<span class="fy-creator-star" role="img" aria-label="Verified">${ICONS.seal}</span>` : ""}</h2>
             ${profile.is_mutual_follow ? `<span class="fy-pill-label">${COPY.mutuals}</span>` : ""}
             ${stats.length ? `<dl class="fy-profile-stats">${stats.map((stat) => `<div><dt>${esc(stat.label)}</dt><dd>${esc(stat.value)}</dd></div>`).join("")}</dl>` : ""}
             ${profile.bio ? `<p class="fy-profile-bio">${esc(profile.bio)}</p>` : ""}
