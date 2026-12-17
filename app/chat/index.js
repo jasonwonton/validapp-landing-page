@@ -831,6 +831,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         chatRefreshTimers.clear();
         refreshedMediaMessages.clear();
         readWatermark = { chatId: null, sequence: 0 };
+        resetChatRows();
         $(".chat-list").innerHTML = "";
         $(".chat-recent-rail").innerHTML = "";
         $(".chat-recent").classList.add("hidden");
@@ -846,6 +847,12 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             return;
         }
         realtime.start();
+        // A new visit at the top of the page starts from the first rows again
+        // (never on the way back from a room, which returns to its place).
+        if (chatListDrawn > CHAT_LIST_FIRST && !store.state.activeChatId && window.scrollY < 1) {
+            chatListDrawn = CHAT_LIST_FIRST;
+            if (store.state.chats.length) drawChatRows();
+        }
         if (!store.state.chats.length || Date.now() - lastListLoad > REFRESH_MS) await loadChats();
         void retryPendingMediaUploads();
         void retryPendingMessages(null);
@@ -908,17 +915,64 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
 
     const callsEnabledForRows = () => getConfig()?.enable_calls === true && getConfig()?.enable_web_calls === true;
 
+    // ---- Chat list rows (ChatListView is a lazy list) ------------------------
+    // Only the leading rows of the inbox are drawn: enough for the first
+    // screens, then more as the last drawn row nears the screen. The rows not
+    // drawn yet keep their room as bottom padding, so the page height, the
+    // scroll position and whatever sits under the list stay put while rows
+    // arrive. Rows are never recycled while the list is being read; everything
+    // else (search, unread totals, deep links, ordering) reads the store.
+    const CHAT_LIST_FIRST = 12;
+    const CHAT_LIST_AHEAD = 1200;
+    let chatListDrawn = CHAT_LIST_FIRST;
+    let chatListPitch = 94;
+    let chatListTail = null;
+    // The top margin counts a tail row that is already above the screen (a jump
+    // far down the page) as near, so that case draws up to the screen as well.
+    const chatListObserver = new IntersectionObserver(entries => {
+        const entry = entries.at(-1);
+        if (entry.target !== chatListTail || !entry.isIntersecting) return;
+        const list = $(".chat-list");
+        const drawn = list.childElementCount;
+        const height = entry.boundingClientRect.bottom - list.getBoundingClientRect().top;
+        if (drawn && height > 0) chatListPitch = height / drawn;
+        const missing = entry.rootBounds ? entry.rootBounds.bottom - entry.boundingClientRect.bottom : 0;
+        chatListDrawn = drawn + Math.max(CHAT_LIST_FIRST, Math.ceil(missing / chatListPitch) + 4);
+        drawChatRows();
+        observePresence();
+    }, { rootMargin: `100000px 0px ${CHAT_LIST_AHEAD}px 0px` });
+
+    function drawChatRows() {
+        const list = $(".chat-list");
+        const chats = store.state.chats;
+        const drawn = Math.min(chats.length, chatListDrawn);
+        reconcileKeyedElements(list, chats.slice(0, drawn).map((chat) => ({ key: chat.id, html: chatRowMarkup(chat) })));
+        setRuntimeStyles(list, { "padding-bottom": drawn < chats.length ? `${Math.round((chats.length - drawn) * chatListPitch)}px` : null });
+        const tail = drawn < chats.length ? list.lastElementChild : null;
+        if (tail === chatListTail) return;
+        chatListObserver.disconnect();
+        chatListTail = tail;
+        if (tail) chatListObserver.observe(tail);
+    }
+
+    function resetChatRows() {
+        chatListObserver.disconnect();
+        chatListTail = null;
+        chatListDrawn = CHAT_LIST_FIRST;
+        setRuntimeStyles($(".chat-list"), { "padding-bottom": null });
+    }
+
     function renderChatList() {
         renderRecentConversations();
         renderSayHi();
         const list = $(".chat-list");
         $(".chat-list-status").textContent = "";
-        const entries = store.state.chats.map((chat) => ({ key: chat.id, html: chatRowMarkup(chat) }));
-        if (!entries.length) {
+        if (!store.state.chats.length) {
+            resetChatRows();
             // Hidden while the Say hi card has someone to wave at (ChatListView).
             list.innerHTML = sayHiVisible().length ? "" : `<article class="chat-empty"><span class="chat-empty-icon" aria-hidden="true">${uiIcon("chat-pair-filled")}</span><h2>No chats yet</h2><button class="primary-button" type="button" data-new-chat>${uiIcon("compose")}<span>Start a chat</span></button></article>`;
         } else {
-            reconcileKeyedElements(list, entries);
+            drawChatRows();
         }
         const unread = store.state.chats.reduce((total, chat) => total + Number(chat.unread_count || 0), 0);
         onUnreadChange?.(unread);
@@ -939,7 +993,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const delay = left == null ? Math.max(1_000, nextMidnightWindowStart(now) - now) : 60_000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 50;
         streakTicker = setTimeout(() => {
             streakTicker = null;
-            if (!$('[data-chat-screen=list]').classList.contains('hidden')) reconcileKeyedElements($(".chat-list"), store.state.chats.map((chat) => ({ key: chat.id, html: chatRowMarkup(chat) })));
+            if (!$('[data-chat-screen=list]').classList.contains('hidden') && store.state.chats.length) drawChatRows();
             if (store.state.activeChatId) renderMementoToolbar();
             scheduleStreakTicker();
         }, Math.min(delay, 2_147_000_000));
@@ -2895,7 +2949,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     function bumpSending(chatId, delta) {
         const next = Math.max(0, (sendingChatCounts.get(chatId) || 0) + delta);
         if (next) sendingChatCounts.set(chatId, next); else sendingChatCounts.delete(chatId);
-        if (store.state.chats.some(chat => chat.id === chatId)) reconcileKeyedElements($(".chat-list"), store.state.chats.map((chat) => ({ key: chat.id, html: chatRowMarkup(chat) })));
+        if (store.state.chats.some(chat => chat.id === chatId)) drawChatRows();
     }
 
     // Save keeps a copy on this device (CameraReviewSaveButton): the share
