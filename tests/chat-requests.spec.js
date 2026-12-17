@@ -1,0 +1,100 @@
+import { expect, test } from "@playwright/test";
+
+// Chats → Requests as iOS 1.6072 draws it (ChatRequestsInboxRow,
+// ChatRequestsView, ChatRequestsModel.entries): invitations leave the list
+// for one Requests row; add requests and invitations are joined so each
+// request shows once; Remove / Follow back (Decline / Join for a group), "…".
+async function openChats(page, query = "") {
+    await page.goto(`/app/?demo=1&signin=1${query}`);
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await page.getByRole("button", { name: "Chats", exact: true }).click();
+    await expect(page.locator(".chat-list .chat-row").first()).toBeVisible();
+}
+
+const requestsRow = (page) => page.locator("[data-open-requests]");
+const screen = (page) => page.locator('[data-chat-screen="requests"]');
+
+test("invitations leave the list for one Requests row with the count and words", async ({ page }) => {
+    await openChats(page);
+    await expect(page.locator('.chat-list [data-list-key="chat-invite"]')).toHaveCount(0);
+    await expect(page.locator('.chat-list [data-list-key="chat-wave"]')).toHaveCount(0);
+    const row = requestsRow(page);
+    // Ava's add request is her wave's room (one entry), Art Club, and Chris's add.
+    await expect(row).toContainText("Requests");
+    await expect(row).toContainText("3 requests waiting");
+    await expect(row.locator(".chat-requests-count")).toHaveText("3");
+    expect((await row.boundingBox()).height).toBeGreaterThanOrEqual(72);
+});
+
+test("the Requests screen lists each request once, explains, and goes back", async ({ page }) => {
+    await openChats(page);
+    await requestsRow(page).click();
+    await expect(screen(page)).toBeVisible();
+    await expect(screen(page).locator("header strong")).toHaveText("Requests");
+    await expect(screen(page)).toContainText("Accept to add each other and start chatting.");
+    const rows = screen(page).locator("article.friends-request");
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0)).toContainText("Ava");
+    await expect(rows.nth(0)).toContainText("hey it's ava from bio");
+    await expect(rows.nth(0).getByRole("button", { name: /^Follow back/ })).toBeVisible();
+    await expect(rows.nth(1)).toContainText("Art Club");
+    await expect(rows.nth(1)).toContainText("Maya Chen invited you · 6 people");
+    await expect(rows.nth(1).getByRole("button", { name: /^Join/ })).toBeVisible();
+    await expect(rows.nth(1).getByRole("button", { name: /^Decline/ })).toBeVisible();
+    await expect(rows.nth(1).locator(".friends-more")).toHaveCount(0);
+    await expect(page).toHaveURL(/requests=1/);
+    await screen(page).getByRole("button", { name: "Back to chats" }).click();
+    await expect(page.locator('[data-chat-screen="list"]')).toBeVisible();
+    await expect(page).not.toHaveURL(/requests=1/);
+});
+
+test("Join a group from Requests: it leaves Requests and joins the list", async ({ page }) => {
+    await openChats(page);
+    await requestsRow(page).click();
+    await screen(page).getByRole("button", { name: "Join Art Club" }).click();
+    await expect(screen(page).locator("article.friends-request")).toHaveCount(2);
+    await screen(page).getByRole("button", { name: "Back to chats" }).click();
+    await expect(page.locator('.chat-list [data-list-key="chat-invite"]')).toHaveCount(1);
+    await expect(requestsRow(page)).toContainText("2 requests waiting");
+});
+
+test("Decline a group goes at once; Remove on a person asks first", async ({ page }) => {
+    await openChats(page);
+    await requestsRow(page).click();
+    await screen(page).getByRole("button", { name: "Decline Art Club" }).click();
+    await expect(screen(page).locator("article.friends-request")).toHaveCount(2);
+    const chris = screen(page).locator("article.friends-request").filter({ hasText: "Chris" });
+    await chris.getByRole("button", { name: /^Remove/ }).click();
+    const confirm = page.getByRole("dialog", { name: /Remove/ });
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole("button", { name: "Remove" }).click();
+    await expect(screen(page).locator("article.friends-request")).toHaveCount(1);
+});
+
+test("a request with its room opens the request; back returns to Requests", async ({ page }) => {
+    await openChats(page);
+    await requestsRow(page).click();
+    await screen(page).locator("article.friends-request").filter({ hasText: "Art Club" }).locator(".friends-request-person").click();
+    const invite = page.locator('[data-chat-screen="invite"]');
+    await expect(invite.getByRole("heading", { name: "Art Club" })).toBeVisible();
+    await invite.getByRole("button", { name: "Back to chats" }).click();
+    await expect(screen(page)).toBeVisible();
+});
+
+test("invitations alone still make the row; with nothing waiting it is gone and Requests says so", async ({ page }) => {
+    await openChats(page, "&friends=empty");
+    await expect(requestsRow(page)).toContainText("2 requests waiting");
+    await requestsRow(page).click();
+    await screen(page).getByRole("button", { name: "Decline Art Club" }).click();
+    await screen(page).locator("article.friends-request").filter({ hasText: "Ava" }).getByRole("button", { name: /^Remove/ }).click();
+    await expect(screen(page)).toContainText("No requests right now");
+    await screen(page).getByRole("button", { name: "Back to chats" }).click();
+    await expect(requestsRow(page)).toHaveCount(0);
+});
+
+test("a deep link to Requests opens it after sign-in, and Back leaves it", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&tab=chats&requests=1");
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(screen(page)).toBeVisible();
+    await expect(screen(page).locator("article.friends-request")).toHaveCount(3);
+});

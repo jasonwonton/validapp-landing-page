@@ -307,11 +307,12 @@ test("Ask Me link can be paused, resumed, and reset from Settings", async ({ pag
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", "false");
-    await expect(askCard.getByText("Ask Me is off.", { exact: false })).toBeVisible();
+    // AskLinkCard.swift's off line.
+    await expect(askCard.getByText("Turn this on when you are ready. You can switch it off again anytime.")).toBeVisible();
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     await askCard.getByRole("button", { name: "Reset ask link" }).click();
-    await page.locator(".ui-sheet").getByRole("button", { name: "Replace link" }).click();
+    await page.locator(".ui-sheet").getByRole("button", { name: "Reset link" }).click();
     await expect(page.locator("#toast")).toContainText("New ask me link created");
 });
 
