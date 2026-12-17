@@ -516,7 +516,10 @@ test("the header row: a slot each side of the switch; with all three buttons in 
     const before = await header.locator(".fy-mode-switch").boundingBox();
     await page.evaluate(() => {
         const button = (label) => Object.assign(document.createElement("button"), { type: "button", textContent: "", ariaLabel: label });
-        document.querySelector(".fy-layer [data-fy-header-start]").append(button("Post to For You"));
+        // Posting mounts the real + here (for-you/post.js); a stand-in only where it isn't.
+        const start = document.querySelector(".fy-layer [data-fy-header-start]");
+        if (!start.querySelector(".fy-post-plus")) start.append(button("Post to For You"));
+        else start.querySelector(".fy-post-plus").hidden = false;
         document.querySelector(".fy-layer [data-fy-header-end]").append(button("Your For You profile"), button("Search"));
     });
     const after = await header.locator(".fy-mode-switch").boundingBox();

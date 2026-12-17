@@ -85,3 +85,17 @@ test("notification targets show the ring around their border", async ({ page }) 
     expect(purchases).toMatchObject({ animation: "question-target", inset: purchases.border });
     expect(purchases.shadow).toMatch(/0px 0px 0px 5px$/);
 });
+
+// PushTapRoute.isForAnotherAccount: a push whose `r` names another account opens nothing.
+test("a secret-admirer push for another account (its r hint) opens nothing; for this one it opens", async ({ page }) => {
+    const hint = async (userId) => page.evaluate(async (id) => (await import("/app/push-recipient.js")).recipientHint(id), userId);
+    await page.goto("/app/?demo=1");
+    const other = await hint("someone-else");
+    const mine = await hint("demo-user");
+    await openNotification(page, `notification=targeted_by_boost&r=${other}`);
+    await expect(page.getByRole("button", { name: "Feed", exact: true })).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(page.locator("#targetedBoostDialog")).toBeHidden();
+    await openNotification(page, `notification=targeted_by_boost&r=${mine}`);
+    await expect(page.locator("#targetedBoostDialog")).toBeVisible();
+});

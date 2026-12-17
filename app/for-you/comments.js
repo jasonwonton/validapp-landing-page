@@ -6,7 +6,7 @@
 // demand when the rail's comment button is tapped; the state is
 // comments-model.js.
 //
-// The panel slides up over the post with the title, ✕, the comments, and
+// The panel slides up over the post with the title, the close button, the comments, and
 // the composer at the bottom; typing raises it with the keyboard
 // (ForYouCommentsLayout: 62% of the window, at least 240 px; typing leaves
 // the post a band of a fifth of the window, 150 to 180 px).
@@ -29,7 +29,8 @@ import { ICONS, avatarMarkup, esc } from "./view.js";
 const MENTION_DEBOUNCE_MS = 250;
 const MENTION_LIMIT = 5;
 const MENTION_ROW = 44;
-const QUICK_REACTIONS = ["❤️", "😂", "🔥", "😍", "👏", "😮", "😢", "🙌"];
+// The iPhone's quick reactions (ForYouCommentsSheet.quickReactions), as escapes: they go into the draft as text.
+const QUICK_REACTIONS = ["\u2764\uFE0F", "\u{1F602}", "\u{1F525}", "\u{1F60D}", "\u{1F44F}", "\u{1F62E}", "\u{1F622}", "\u{1F64C}"];
 const LONG_PRESS_MS = 500;
 /** ForYouProfileBlockModel.confirmMessage (mode .profile). */
 const BLOCK_MESSAGE = "This hides this account's For You profiles from you and yours from them and removes your For You follows. It doesn't block their main account or change main-profile friendships or chats. You can undo this in For You profiles.";
@@ -45,6 +46,8 @@ const GLYPHS = {
     ellipsis: SVG('<circle cx="5.5" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="18.5" cy="12" r="1.7" fill="currentColor"/>'),
     textBubble: SVG('<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5v-8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 8h8M8 11.5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'),
     wifiWarn: SVG('<path d="M2.5 9a14 14 0 0 1 15-2.8M5.5 12.3a9.5 9.5 0 0 1 9.5-2.2M8.7 15.6a5 5 0 0 1 4.3-1.3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="11" cy="19" r="1.4" fill="currentColor"/><path d="M20 10v6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="20" cy="19.2" r="1.3" fill="currentColor"/>'),
+    // arrowtriangle.right.fill: "@a \u25B8 @b" in a reply to a reply.
+    triangle: SVG('<path d="M7 4.5v15L19.5 12 7 4.5Z" fill="currentColor"/>'),
     check: SVG('<circle cx="12" cy="12" r="10" fill="currentColor"/><path d="m7.5 12.3 3 3 6-6.3" fill="none" stroke="var(--fy-c-surface, #fff)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'),
     alert: SVG('<circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 7v6" stroke="var(--fy-c-surface, #fff)" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="16.6" r="1.4" fill="var(--fy-c-surface, #fff)"/>'),
     hand: SVG('<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V4a1.5 1.5 0 0 1 3 0v7m0-6a1.5 1.5 0 0 1 3 0v7m0-4a1.5 1.5 0 0 1 3 0v5c0 4.4-3.1 8-7.5 8-3 0-4.8-1.4-6.3-3.6L3.4 13a1.6 1.6 0 0 1 2.6-1.8L8 14" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>'),
@@ -228,7 +231,7 @@ export async function openForYouComments({
                 <p class="fy-c-meta">
                     ${authorButton(`<span class="fy-c-handle-text">${esc(handle)}</span>`, "fy-c-handle")}
                     ${author.creator_badge ? CREATOR_MARK : ""}${author.school_email_verified ? SCHOOL_MARK : ""}
-                    ${comment.reply_to_username ? `<span class="fy-c-whom"><i aria-hidden="true">▶</i>@${esc(comment.reply_to_username)}</span>` : ""}
+                    ${comment.reply_to_username ? `<span class="fy-c-whom"><i aria-hidden="true">${GLYPHS.triangle}</i>@${esc(comment.reply_to_username)}</span>` : ""}
                     ${comment.by_post_owner ? `<span class="fy-c-creator">Creator</span>` : ""}
                     ${comment._pending ? `<span class="fy-c-time" data-c-posting>Posting…</span>` : `<time class="fy-c-time" datetime="${esc(comment.created_at)}">${esc(compactTime(comment.created_at))}</time>`}
                     ${actions.length ? `<button class="fy-c-more" type="button" data-c-menu="${esc(comment.id)}" aria-label="Comment actions" aria-haspopup="dialog">${GLYPHS.ellipsis}</button>` : ""}

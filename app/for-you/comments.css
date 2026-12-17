@@ -61,7 +61,8 @@ span.fy-c-handle { cursor: default; }
 .fy-c-creator-mark .fy-icon { width: 13px; height: 13px; }
 .fy-c-school-mark .fy-icon { width: 14px; height: 11px; }
 .fy-c-whom { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.fy-c-whom i { color: var(--fy-c-tertiary); font-size: 7px; font-style: normal; }
+.fy-c-whom i { display: inline-grid; color: var(--fy-c-tertiary); font-style: normal; }
+.fy-c-whom i .fy-icon { width: 7px; height: 7px; }
 .fy-c-creator { color: var(--dark-teal); font-size: 12px; }
 .fy-c-time { font-size: 12px; }
 /* The ⋯: a 30 × 22 mark whose target reaches 10 px to each side. */

@@ -45,6 +45,9 @@ function ensureStylesheet() {
 
 await ensureStylesheet();
 
+/** SF Symbol hand.raised.fill (AnonymousAskComposerView.swift:198), drawn for the web. */
+const HAND = '<svg class="ask-composer-hand" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8.5 3.5a1.5 1.5 0 0 1 3 0V11h.5V2.5a1.5 1.5 0 0 1 3 0V11h.5V4a1.5 1.5 0 0 1 3 0v10.2c0 4.3-3 7.3-7 7.3-2.6 0-4.4-1.2-5.8-3.4L3 13.8a1.5 1.5 0 0 1 2.5-1.6l2 2.6c.4.5 1 .2 1-.4V3.5Z"/></svg>';
+
 const user = (userId) => `/users/${encodeURIComponent(userId)}`;
 
 function safeLocalStorage() {
@@ -379,7 +382,7 @@ export function createAskClassmates({
             const photo = context.recipient_profile_picture_url
                 ? `<span class="ask-composer-photo">${avatarMarkup({ first_name: context.recipient_display_name, profile_picture_url: context.recipient_profile_picture_url }, "row-avatar ask-composer-avatar")}</span>` : "";
             const editor = restricted
-                ? `<article class="ask-composer-restricted" data-ask-compose-restricted><span aria-hidden="true">✋</span><strong>${escapeHTML(restricted.title)}</strong><p>${escapeHTML(restricted.message)}</p></article>`
+                ? `<article class="ask-composer-restricted" data-ask-compose-restricted>${HAND}<strong>${escapeHTML(restricted.title)}</strong><p>${escapeHTML(restricted.message)}</p></article>`
                 : `<label class="ask-composer-editor"><span class="visually-hidden">${COPY.placeholder}</span><textarea data-ask-compose-text placeholder="${COPY.placeholder}" rows="6" maxlength="${Number(context.max_length) * 2 || 1000}">${escapeHTML(state.question)}</textarea></label>
                    <div class="ask-composer-meta"><span></span><span data-ask-compose-count>${COPY.counter(characterCount(state.question), context.max_length)}</span></div>
                    <p class="ask-composer-note">${COPY.disclosure}</p>

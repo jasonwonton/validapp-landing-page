@@ -67,6 +67,8 @@ export class DemoAPI {
         this.user = null;
         this.deletionRequestedAt = null;
         this.demoGodMode = demoParams.get("godmode") === "1";
+        // ?day1=1 offers the day-one Memento step (on in production); ?day1=empty with no picks.
+        this.demoDay1 = demoParams.get("day1");
         this.demoGodModeProvider = demoParams.get("godmodeprovider") || "stripe";
         this.demoFreeWeekAvailable = demoParams.get("freeweek") !== "0";
         this.profileAskTargetUnavailable = demoParams.get("asktarget") === "unavailable";
@@ -742,6 +744,22 @@ export class DemoAPI {
     async setFeedReaction(_userId, answerId, reactionType) { return this.mutateReaction(answerId, reactionType, false); }
     async removeFeedReaction(_userId, answerId) { return this.mutateReaction(answerId, null, false); }
     async getFeedReactors(_userId, answerId) { return structuredClone(this.reactors[String(answerId)] || []); }
+    // Shared links (/app/?poll= / ?tbh=): "demo-poll-<id>" and "demo-tbh-<id>" resolve; anything else is not found.
+    async resolveSharedPoll(token) {
+        const match = /^demo-poll-(\d+)$/.exec(String(token));
+        if (!match) throw Object.assign(new Error("Poll link not found"), { name: "APIError", status: 404 });
+        return { question_answer_id: Number(match[1]), view_count: 1 };
+    }
+    async resolveSharedTbh(token) {
+        const match = /^demo-tbh-(.+)$/.exec(String(token));
+        const item = match && [...this.tbhInbox, ...this.tbhSent].find((candidate) => String(candidate.id) === match[1]);
+        if (!item) throw Object.assign(new Error("TBH link not found"), { name: "APIError", status: 404 });
+        return { activity_id: item.activity_id || null, tbh_response_id: item.id, view_count: 1 };
+    }
+    async reportPostShareOpen(shareToken, postId) {
+        (this.postShareOpens ||= []).push({ share_token: shareToken, post_id: postId });
+        return { ok: true };
+    }
     // Inbox search over all history: polls by question text, plus one result of each other kind for "demo".
     async searchContent(_userId, body) {
         const q = String(body.q || "").toLowerCase();
@@ -1051,6 +1069,7 @@ export class DemoAPI {
             enable_web_chats: true,
             enable_chat_daily_ledger: true,
             enable_web_mementos: true,
+            day1_memento_step_enabled: true,
             enable_stories: ["stories", "native-stories"].some((key) => new URLSearchParams(location.search).get(key) === "1"),
             enable_web_stories: new URLSearchParams(location.search).get("stories") === "1",
             // `&mementocap=N`: how many chats one Memento may go to (Send to's cap).
@@ -1668,6 +1687,33 @@ export class DemoAPI {
         return this.votesAreInReveal();
     }
 
+    async getMementoInviteContacts() {
+        return this.contacts.filter((row) => !row.is_six7_user && !row.user_id).map((row, index) => ({ ...row, recommendation_strength: 3 - (index % 3) }));
+    }
+
+    async prepareMementoContactInvites(_userId, payload) {
+        (this.mementoInvites ||= []).push(structuredClone(payload));
+        const prepared = [];
+        for (const phone of payload.recipient_phone_numbers) {
+            const hash = String(phone).replace(/\D/g, "").slice(-10).padStart(64, "0");
+            const contact = this.contacts.find((row) => row.phone_number === hash);
+            const chat = await this.createChat(null, [], null);
+            Object.assign(this.chats.find((item) => item.id === chat.id), { display_name: contact?.name || "Contact", accepted_count: 1, pending_count: 1 });
+            prepared.push({ phone_hash: hash, chat_id: chat.id });
+        }
+        return { prepared, skipped_phone_hashes: [] };
+    }
+
+    async getFirstMementoFriends() {
+        if (this.demoDay1 !== "1" && this.demoDay1 !== "empty") return { enabled: false, friends: [] };
+        const friends = this.demoDay1 === "empty" ? [] : [
+            { user_id: "classmate-1", first_name: "Maya", last_name: "Chen", username: "maya_c", tier: 1, reason: "each_other_posted" },
+            { user_id: "classmate-3", first_name: "Ava", last_name: "Patel", username: "avap", tier: 2, reason: "each_other_active" },
+            { user_id: "classmate-4", first_name: "Eli", last_name: "Brooks", username: "elib", tier: 3, reason: "your_contact_posted" },
+        ];
+        return { enabled: true, friends, has_sent_memento: false };
+    }
+
     async sendOnboardingEvents(body) {
         (this.sentOnboardingEvents ??= []).push(body);
     }
@@ -1800,6 +1846,19 @@ export class DemoAPI {
         const response = { id: `tbh-response-${Date.now()}`, request_id: requestId, body, prompt_key: request.prompt_key, author_user_id: "demo-user", author_first_name: "Jules", author_last_name: "Rivera", author_username: "jules", author_profile_picture_url: this.profile.profile_picture_url, created_at: new Date().toISOString(), opened_at: null, activity_id: `activity-${Date.now()}`, reaction_count: 0, reaction_summary: {}, current_user_reaction: null, can_react: true };
         this.tbhPending = this.tbhPending.filter((item) => item.id !== requestId);
         return structuredClone(response);
+    }
+    async getTbhOverview(userId, sort = "recent") {
+        const [pending, inbox, sent, school] = await Promise.all([this.getPendingTbhRequests(userId), this.getTbhInbox(userId), this.getSentTbhs(userId), this.getTbhSchoolFeed(userId, sort)]);
+        return { pending, inbox, sent, school_feed: school };
+    }
+    async getSharedTbhDetail(_userId, responseId) {
+        const received = this.tbhInbox.find((item) => String(item.id) === String(responseId));
+        if (received) return { viewer_context: "received", received: structuredClone(received) };
+        const sent = this.tbhSent.find((item) => String(item.id) === String(responseId));
+        if (sent) return { viewer_context: "sent", sent: structuredClone(sent) };
+        const school = (this.tbhSchoolFeed || []).find?.((item) => String(item.id) === String(responseId));
+        if (school) return { viewer_context: "school", school: structuredClone(school) };
+        throw Object.assign(new Error("TBH not found"), { name: "APIError", status: 404 });
     }
     async getTbhInbox() { return { items: structuredClone(this.tbhInbox) }; }
     async getSentTbhs() { return { items: structuredClone(this.tbhSent) }; }

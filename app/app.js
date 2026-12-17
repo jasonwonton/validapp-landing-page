@@ -99,6 +99,16 @@ function forgetForYouOutboxes() {
         // Queued events, and an unfinished For You profile create (handle and bio).
         for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.") || key.startsWith("valid:forYou.pendingProfile:")) localStorage.removeItem(key);
     } catch (_) { /* storage blocked: nothing was kept */ }
+    // Posts to For You still waiting to go (for-you/post-queue.js) are the account's too:
+    // stopped first, so none writes itself back, then deleted.
+    window.dispatchEvent(new Event("valid:for-you-posts-forget"));
+    return new Promise((resolve) => {
+        try {
+            const request = indexedDB.deleteDatabase("valid-for-you-posts");
+            request.onsuccess = request.onerror = request.onblocked = () => resolve();
+        } catch (_) { resolve(); }
+        setTimeout(resolve, 1000);
+    });
 }
 let presenceLifecycle = null;
 let callListenerStarted = false;
@@ -709,6 +719,9 @@ function writeAppCache(name, data) {
 }
 
 function clearCachedAppState(userId = api.user?.id) {
+    // Contacts' numbers picked in this tab go with the account.
+    state.mementoInviteNumbers = null;
+    state.signupContactHashes = null;
     // Sign out and Use another account reload instead of running showSignedOut: forget polls-off here too.
     forgetPollParticipation();
     rememberSessionHint(null);
@@ -775,6 +788,8 @@ function hidePendingSessionFrame({ signedIn = false } = {}) {
 function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserId()) {
     // The next account signing in on this page waits in the frame until its first render.
     if (state.signedInUserId) state.accountLeftThisPage = true;
+    // A shared link waiting for the account that left never opens for the next one.
+    if (state.signedInUserId) forgetSharedLink();
     void creatorProgramPromise?.then((program) => program.reset()).catch(() => null);
     clearCachedAppState(userId);
     observeSearchPager(null);
@@ -788,6 +803,8 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     state.profile = null;
     godModeMemify?.forgetMemifyAvailability();
     fineNotifications?.forget();
+    profileSchoolDetails?.forgetSchoolDetails();
+    profileSchoolDetailsFor = null;
     state.classmates = [];
     state.classmateDirectory = null;
     state.classmatesStatus = null;
@@ -1410,6 +1427,7 @@ async function showSignedIn() {
         await handleNotificationRoute();
         await handleForYouLinkRoute();
         await handleGodModeManagementRoute();
+        void openPendingSharedLink();
         if (api.user?.deletion_requested_at) showPendingDeletion();
         // The bell's count (on the Chats header), read now and on each return to the app.
         if (chatsEnabled) void activityInbox().then((inbox) => inbox.start()).catch(() => null);
@@ -1519,7 +1537,10 @@ async function handleNotificationRoute() {
         switchPanel("profile");
         await openFeedbackDialog(params.get("feedback_id"));
     } else if (notification === "targeted_by_boost") {
-        await openTargetBack();
+        // A push for another account signed in earlier on this browser opens nothing here (PushTapRoute).
+        const userId = api.user?.id;
+        const { linkIsForSignedInAccount } = await import("./push-recipient.js");
+        if (await linkIsForSignedInAccount(params, userId) && api.user?.id === userId) await openTargetBack();
     } else if (["aura_gifted", "boost_expired", "target_voted"].includes(notification)) {
         await preloadRoute("profile");
         switchPanel("profile");
@@ -1586,12 +1607,18 @@ async function handleNotificationRoute() {
             : state.tbhSentItems.some((item) => String(item.id) === String(responseId))
             ? "sent"
             : state.schoolTbhItems.some((item) => String(item.id) === String(responseId)) ? "school" : null;
-        if (!kind && responseId) {
-            const response = await api.getTbhResponse(api.user.id, responseId).catch(() => null);
-            if (response) {
-                state.tbhInboxItems.unshift(response);
-                kind = "received";
+        // FeedCoordinator.navigateToTbhResponse: the TBH as this viewer sees it (ids are UUIDs).
+        if (!kind && responseId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(responseId)) {
+            const detail = await api.getSharedTbhDetail(api.user.id, responseId).catch((error) => ({ error }));
+            const list = { received: "tbhInboxItems", sent: "tbhSentItems", school: "schoolTbhItems" }[detail?.viewer_context];
+            const item = list && detail[detail.viewer_context];
+            if (item) {
+                state[list] = [item, ...state[list].filter((existing) => String(existing.id) !== String(item.id))];
+                kind = detail.viewer_context;
+                if (kind === "school" && state.feedType !== "school") $('[data-feed="school"]')?.click();
                 renderFeed();
+            } else if (detail?.error?.status === 404) {
+                void alertSheet({ title: "Error", message: "This TBH is no longer available." });
             }
         }
         if (kind) await openTbhDetail(`${kind}:${responseId}`);
@@ -1874,12 +1901,30 @@ function profileInformationIcon(isAvailable) {
         : `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"></rect><path d="M7.5 10V7.5a4.5 4.5 0 0 1 9 0V10"></path></svg>`;
 }
 
+// Privacy → School and grade, read once per account for the own profile.
+let profileSchoolDetails = null;
+let profileSchoolDetailsFor = null;
+function loadProfileSchoolDetails() {
+    const userId = api.user?.id;
+    if (userId && profileSchoolDetailsFor !== userId) {
+        profileSchoolDetailsFor = userId;
+        void import("./settings/school-details.js").then((module) => {
+            if (!profileSchoolDetails) module.onSchoolDetailsChange(() => { if (state.profile) renderProfilePanel(); });
+            profileSchoolDetails = module;
+            return module.loadSchoolDetails(api, userId);
+        }).catch(() => {});
+    }
+    return profileSchoolDetails;
+}
+
 function renderProfilePanel() {
     const profile = state.profile;
     if (!profile) return;
     const imageURL = api.assetURL(profile.profile_picture_url_medium || profile.profile_picture_url);
-    const schoolName = currentProfileSchoolName();
-    const grade = formatGrade(profile.grade || "").replace(/^Grade\s+/i, "");
+    // SchoolDetailsModel.showsOnProfile: "No one" hides them here too (settings/school-details.js).
+    const showsSchool = loadProfileSchoolDetails()?.showsSchoolOnProfile(api.user?.id) ?? true;
+    const schoolName = showsSchool ? currentProfileSchoolName() : "";
+    const grade = showsSchool ? formatGrade(profile.grade || "").replace(/^Grade\s+/i, "") : "";
     const canChangeInformation = profile.can_change_information !== false;
     const streak = Math.max(0, Number(profile.current_streak || 0));
     const pendingPhoto = state.pendingProfilePhoto;
@@ -2460,9 +2505,14 @@ function godModeConfigPrice() {
 // Memify to this account (settings/god-mode-benefits.js, loaded only when
 // /config names this account).
 let godModeMemify = null;
+// AppConfigValues.maxFullRevealsPerWeek: the server's number (a 0 reads 0), else 2.
+function godModeRevealsPerWeek() {
+    const configured = state.config?.max_full_reveals_per_week;
+    return Number.isInteger(configured) && configured >= 0 ? configured : 2;
+}
+
 function godModeCardLines(userId) {
-    const configured = Number(state.config?.max_full_reveals_per_week);
-    const reveals = Number.isInteger(configured) && configured > 0 ? configured : 2;
+    const reveals = godModeRevealsPerWeek();
     return [
         `Reveal ${reveals} voters or anonymous question authors every week.`,
         "Get the first letter on every personal poll.",
@@ -2669,7 +2719,9 @@ function selectGodModePlan(plan) {
 }
 
 function renderGodModePitch() {
-    const weeklyReveals = Math.max(1, Number(state.config?.max_full_reveals_per_week || 2));
+    const weeklyReveals = godModeRevealsPerWeek();
+    // GodModeBenefit.offered: Memify's card last while the server offers it.
+    const memify = Boolean(godModeMemify?.memifyOffered(api.user?.id));
     // Every open reads the server's plans: the yearly can start or stop
     // being sold between opens.
     void refreshGodModeBilling().then(() => {
@@ -2693,8 +2745,9 @@ function renderGodModePitch() {
             <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image scroll" src="../assets/app/scroll.webp" alt=""><h3>First-Letter Hints</h3><p>Get the first letter on every personal poll.</p></article>
             <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image aura" src="../assets/app/aura.webp" alt=""><h3>2× Aura Boost</h3><p>Earn double aura on every answer you give in Play.</p></article>
             <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image rocket" src="../assets/app/rocket.webp" alt=""><h3>Get boosted</h3><p>Get boosted to the top of your classmates\u2019 polls.</p></article>
+            ${memify ? '<article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image" src="../assets/app/memify_switch.svg" alt=""><h3>Memify as much as you want</h3><p>Memify up to 100 times a day.</p></article>' : ""}
         </div>
-        <div class="god-mode-page-dots" aria-hidden="true"><span class="active"></span><span></span><span></span><span></span></div>
+        <div class="god-mode-page-dots" aria-hidden="true"><span class="active"></span><span></span><span></span><span></span>${memify ? "<span></span>" : ""}</div>
         <div class="god-mode-pitch-actions">${godModePitchActionsHTML()}</div>
         <p class="god-mode-terms">${escapeHTML(godModeTermsText())}</p>`;
     $(".god-mode-benefit-carousel")?.addEventListener("scroll", syncGodModeCarouselDots, { passive: true });
@@ -2718,6 +2771,12 @@ function openGodModePitch() {
         // The invite action works without a progress count.
     });
 }
+
+// Opened in the new tab at the tap (a tab opened after the request would be
+// blocked as a pop-up) and replaced by Stripe's page when the server answers.
+// Under /app/ so it carries the app's Cross-Origin-Opener-Policy: without it
+// the app could not send the tab on (opening-payment.html).
+const STRIPE_WAIT_PAGE = "./opening-payment.html";
 
 function stopStripeCheckoutPolling() {
     clearInterval(state.stripeCheckoutPollTimer);
@@ -2750,7 +2809,9 @@ async function startGodModeCheckout(button) {
         showToast("God Mode is already active");
         return;
     }
-    const checkoutWindow = window.open("about:blank", "_blank");
+    // A page of ours while the server makes the Stripe page, not a blank tab
+    // whose address reads "about:blank".
+    const checkoutWindow = window.open(STRIPE_WAIT_PAGE, "_blank");
     const originalHTML = button.innerHTML;
     button.disabled = true;
     button.innerHTML = `<span><strong>Opening payment…</strong><small>Apple Pay, Google Pay, or card</small></span>`;
@@ -2771,7 +2832,7 @@ async function startGodModeCheckout(button) {
         plan = godModeWebPlans() ? state.godModePlan : null;
         const checkout = await api.createGodModeCheckout(api.user.id, plan);
         state.stripeCheckoutSessionId = checkout.id;
-        if (checkoutWindow) checkoutWindow.location.href = checkout.url;
+        if (checkoutWindow) checkoutWindow.location.replace(checkout.url);
         else window.location.href = checkout.url;
         stopStripeCheckoutPolling();
         // Poll while this tab is visible, for at most 15 minutes; returning to
@@ -3443,6 +3504,63 @@ function addLinks() {
     return addLinksPromise;
 }
 if (new URLSearchParams(location.search).has("add")) void addLinks().catch(() => null);
+
+// Shared links (routes/deep-links.js): ?poll= ?tbh= ?profile= ?post=[&s=] ?filter= are taken
+// out of the URL at once, kept for a day, and opened for the account signed in now or next.
+const SHARED_LINK_PARAMS = ["poll", "tbh", "profile", "post", "filter"];
+let sharedLinksPromise = null;
+const sharedLinks = () => (sharedLinksPromise ||= import("./routes/deep-links.js").catch((error) => {
+    sharedLinksPromise = null;
+    throw error;
+}));
+const arrivingSharedLink = (() => {
+    const params = new URLSearchParams(location.search);
+    if (!SHARED_LINK_PARAMS.some((name) => params.has(name))) return null;
+    const search = location.search;
+    for (const name of SHARED_LINK_PARAMS) params.delete(name);
+    if (new URLSearchParams(search).has("post")) params.delete("s");
+    history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
+    return sharedLinks().then((links) => {
+        const link = links.linkFromSearch(search);
+        if (link) links.savePending(localStorage, link);
+        return link;
+    }).catch(() => null);
+})();
+function sharedLinkWaiting() {
+    try { return Boolean(localStorage.getItem("valid:sharedLink.pending.v1")); } catch (_) { return false; }
+}
+function forgetSharedLink() {
+    try { localStorage.removeItem("valid:sharedLink.pending.v1"); } catch (_) { /* Nothing kept. */ }
+}
+// RootModel.openPendingSharedContent, once the tabs are up.
+async function openPendingSharedLink() {
+    await arrivingSharedLink;
+    if (!sharedLinkWaiting() || !api?.user?.id) return;
+    const links = await sharedLinks().catch(() => null);
+    const link = links?.readPending(localStorage);
+    if (!link || !api?.user?.id) return;
+    const userId = api.user.id;
+    // RootModel keeps a shared link until it resolves: one try per sign-in (or start), kept
+    // through a failed read (no connection, the server busy), dropped once it opened or is gone.
+    const outcome = await links.openLink(link, {
+        api,
+        userId: () => api?.user?.id || null,
+        storage: localStorage,
+        route: routeToAppURL,
+        openForYouPost: (postId) => openForYouFromLink("for_you_post", { post_id: postId }, userId),
+        openForYouProfile: (identityId) => openForYouFromLink("for_you_profile", { identity_id: identityId }, userId),
+    });
+    if (outcome !== "retry" && api?.user?.id === userId) forgetSharedLink();
+}
+// For You's own opener (for-you/index.js openFromLink); nothing when For You is off for this account.
+async function openForYouFromLink(open, values, userId) {
+    if (api?.user?.id !== userId || !forYouMayShow()) return false;
+    syncForYou();
+    const forYou = await forYouPromise?.catch(() => null);
+    if (api?.user?.id !== userId || !forYou) return false;
+    await forYou.openFromLink(open, new URLSearchParams(values)).catch(() => null);
+    return true;
+}
 /** A link waits (add-link/model.js PENDING_KEY), read without loading the module. */
 function addLinkWaiting() {
     try { return Boolean(localStorage.getItem("valid:addLink.pending.v1")); } catch (_) { return false; }
@@ -3451,9 +3569,8 @@ function addLinkWaiting() {
 function renderClassmateProfile() {
     const profile = state.selectedClassmateProfile;
     if (!profile) return;
-    // The viewer's own school only for a classmate; a stranger the server sent no school for shows none.
-    const isClassmate = [...(state.classmateDirectory || []), ...(state.classmates || [])].some((item) => String(item.user_id) === String(profile.user_id));
-    const schoolLine = profile.school_name || (isClassmate ? state.profile?.school_name || "Your school" : null);
+    // Only the school the server sent, as on the iPhone: one withheld (School and grade set to No one) shows none.
+    const schoolLine = profile.school_name || null;
     // A feed row's name and photo until the profile answers: no stand-in handle or counts.
     const loading = profile.rowPreview === true;
     const stat = (value) => loading ? "" : Number(value || 0).toLocaleString();
@@ -3829,6 +3946,7 @@ async function useAnotherAccount() {
         button.disabled = false;
     }
     forgetSignedInAccount();
+    forgetSharedLink();
     // Another account is coming: this browser's subscription is not kept for it.
     const previousRelease = state.deviceRelease;
     state.deviceRelease = Promise.resolve(previousRelease).catch(() => null)
@@ -4695,6 +4813,9 @@ function startSignupContactUpload() {
         state.signupContactHashes = new Map(accepted
             .filter((row) => row?.hashed_phone_number)
             .map((row) => [String(row.phone_number), String(row.hashed_phone_number).toLowerCase()]));
+        // The Memento Send To can text these contacts (a browser has no address
+        // book): in memory for this account and tab only, never stored or logged.
+        state.mementoInviteNumbers = { userId, byHash: new Map([...state.signupContactHashes].map(([phone, hash]) => [hash, phone])) };
         return accepted;
     }).catch(() => null);
 }
@@ -5453,7 +5574,21 @@ async function runPostAuthSheets({ reason }) {
         if (!userId || api.user?.id !== userId) return;
         await waitForNoOpenDialog();
         if (api.user?.id !== userId) return;
+        // Day1MementoEntry: after the invite sheet when contacts were given, else after Friends.
+        const entry = state.signupContactUpload || state.signupPickedContacts?.length ? "after_invite" : "after_friends";
         await openFriendsClassmatesSheet();
+        // Day1MementoFlow: once per account, right after sign-up's sheets.
+        if (reason !== "signup" || !mementosOn() || state.config?.day1_memento_step_enabled !== true) return;
+        await waitForNoOpenDialog();
+        if (api.user?.id !== userId) return;
+        const { offerDayOne } = await import("./memento/day-one.js");
+        await offerDayOne({
+            api, userId, entry, getInstallId: deviceInstallationId,
+            isCurrent: () => api.user?.id === userId,
+            openCamera: (day1) => openCamera({ day1 }),
+        });
+    } catch (error) {
+        if (reason === "signup") console.warn("Day-one Memento step unavailable", error);
     } finally {
         state.postAuthSheetsRunning = false;
         state.signupPickedContacts = [];
@@ -6580,12 +6715,17 @@ async function loadTbhContent() {
         return;
     }
     const generation = ++state.tbhGeneration;
-    const results = await Promise.allSettled([
-        api.getPendingTbhRequests(api.user.id),
-        api.getTbhInbox(api.user.id),
-        api.getSentTbhs(api.user.id),
-        api.getTbhSchoolFeed(api.user.id, state.schoolFeedSort),
-    ]);
+    // FeedCoordinator.loadTbhResponses: one /tbh-overview read; the four surfaces
+    // one by one only when it fails (an older server, a rolling deploy).
+    const overview = await api.getTbhOverview(api.user.id, state.schoolFeedSort).catch(() => null);
+    const results = overview
+        ? [overview.pending, overview.inbox, overview.sent, overview.school_feed].map((value) => (value ? { status: "fulfilled", value } : { status: "rejected" }))
+        : await Promise.allSettled([
+            api.getPendingTbhRequests(api.user.id),
+            api.getTbhInbox(api.user.id),
+            api.getSentTbhs(api.user.id),
+            api.getTbhSchoolFeed(api.user.id, state.schoolFeedSort),
+        ]);
     if (generation !== state.tbhGeneration) return;
     const [pending, inbox, sent, school] = results;
     if (school.status === "fulfilled") state.schoolTbhItems = school.value.items || [];
@@ -6882,10 +7022,17 @@ async function loadFeed(reset = false) {
         }
         if (!fallback) return;
         const hottest = reset && feedType !== "personal" && schoolSort === "hottest";
-        const shown = alertSheet({ title: "Error", message: hottest ? fallback : userMessage(error, fallback) });
+        const shown = showFeedErrorAlert(hottest ? fallback : userMessage(error, fallback));
         // The next page is tried again once the alert is gone, at the next scroll.
         if (!reset) void shown.then(() => { state.feedPageFailed = false; });
     }
+}
+
+// FeedViewModel.errorAlert is one value: one "Error" alert at a time; a failure while one is open adds none.
+let feedErrorAlert = null;
+function showFeedErrorAlert(message) {
+    feedErrorAlert ||= alertSheet({ title: "Error", message }).finally(() => { feedErrorAlert = null; });
+    return feedErrorAlert;
 }
 
 // Inbox search over all history (search/): loaded on the first Enter.
@@ -7883,6 +8030,43 @@ function renderPlayLoadFailure(message) {
 // failed floats a banner over Play; "Try again" resends every retryable one
 // (same client_request_id, so a vote the server did store is not counted twice).
 const VOTE_INVALID_STATUS = 422;
+// VoteSubmitRetryPolicy + RetryDelayPolicy: before the banner, a vote is resent
+// on its own (same client_request_id), at most 3 attempts, only when it cannot
+// have reached the vote handler (no connection, 429, 503 with Retry-After),
+// after Retry-After plus a jittered 0.5 s then 1 s; a Retry-After over 10 s
+// fails now. A 409 means an earlier attempt (or device) stored it.
+const VOTE_MAX_ATTEMPTS = 3;
+const VOTE_RETRY_BASE_S = 0.5;
+const VOTE_RETRY_CAP_S = 2;
+const VOTE_MAX_RETRY_AFTER_S = 10;
+const voteAlreadyRecorded = (error) => Number(error?.status) === 409;
+function voteRejectedBeforeWrite(error) {
+    const status = Number(error?.status);
+    if (Number.isInteger(status) && status > 0) return status === 429 || (status === 503 && Number.isFinite(Number(error?.retryAfterSeconds)) && error?.retryAfterSeconds !== null);
+    return error?.name !== "AbortError";
+}
+function voteRetryDelayMs(attempt, retryAfterSeconds, random = Math.random) {
+    const floor = Number.isFinite(Number(retryAfterSeconds)) && retryAfterSeconds !== null ? Math.max(0, Number(retryAfterSeconds)) : 0;
+    if (floor > VOTE_MAX_RETRY_AFTER_S) return null;
+    const ceiling = Math.min(VOTE_RETRY_BASE_S * 2 ** Math.max(0, attempt - 1), VOTE_RETRY_CAP_S);
+    return Math.round((floor + random() * ceiling) * 1000);
+}
+/** { result } when stored, { alreadyRecorded: true } on a 409; throws the last failure. */
+async function submitVoteWithRetry(userId, payload, { sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+    for (let attempt = 1; ; attempt += 1) {
+        // A resend would carry the next account's session.
+        if (api.user?.id !== userId) throw Object.assign(new Error("The account changed."), { name: "AbortError" });
+        try {
+            return { result: await api.answerQuestion(userId, payload) };
+        } catch (error) {
+            if (voteAlreadyRecorded(error)) return { alreadyRecorded: true };
+            const delay = attempt < VOTE_MAX_ATTEMPTS && voteRejectedBeforeWrite(error) ? voteRetryDelayMs(attempt, error?.retryAfterSeconds) : null;
+            if (delay === null) throw error;
+            await sleep(delay);
+        }
+    }
+}
+
 function voteFailureRetryable(error) {
     const status = Number(error?.status);
     if (!Number.isInteger(status) || status === 0) return error?.name !== "AbortError";
@@ -7930,7 +8114,7 @@ function retryFailedVotes() {
     const votes = (state.failedVotes || []).filter((vote) => vote.userId === userId);
     dismissVoteFailure();
     for (const vote of votes) {
-        void api.answerQuestion(userId, vote.payload).then(() => {
+        void submitVoteWithRetry(userId, vote.payload).then(() => {
             if (api.user?.id !== userId) return;
             refreshProfile();
             refreshFeedGateStatus();
@@ -8116,7 +8300,15 @@ async function answerPlayQuestion(choiceId) {
         ...(playFriendsLoaded ? playFriendsLoaded.voteFields(selected, question.id) : playFriendsVoteFields(state.config, selected, { viewerId: api.user?.id })),
     });
     try {
-        const result = await api.answerQuestion(api.user.id, payload);
+        const submitted = await submitVoteWithRetry(api.user.id, payload);
+        if (submitted.alreadyRecorded) {
+            // PlayViewModel.handleAlreadyRecordedVote: stored already; the server's numbers come with the next read.
+            recordPollParticipation(api.user?.id, true);
+            refreshProfile();
+            refreshFeedGateStatus();
+            return;
+        }
+        const { result } = submitted;
         const auraEarned = Math.max(0, Number(result.aura_points_earned ?? expectedAura));
         const earnedDifference = auraEarned - expectedAura;
         state.playAuraEarned = Math.max(0, state.playAuraEarned + earnedDifference);
@@ -8151,6 +8343,7 @@ async function answerPlayQuestion(choiceId) {
         }
         if (state.playComplete && !state.playTransition) renderPlayCongrats();
         if (isPollsOffRefusal(error)) return void renderPlay();
+        if (error?.name === "AbortError") return;
         reportVoteFailure(payload, error);
     }
 }
@@ -8810,10 +9003,10 @@ async function openGodModeBillingPortal() {
     row.setAttribute("aria-busy", "true");
     status.classList.remove("is-neutral");
     status.textContent = "";
-    const portalWindow = window.open("about:blank", "_blank");
+    const portalWindow = window.open(STRIPE_WAIT_PAGE, "_blank");
     try {
         const { url } = await api.createGodModeBillingPortal(api.user.id);
-        if (portalWindow) portalWindow.location.href = url;
+        if (portalWindow) portalWindow.location.replace(url);
         else window.location.href = url;
     } catch (error) {
         portalWindow?.close();
@@ -10253,6 +10446,7 @@ async function logoutAndReset() {
     const userId = api.user?.id;
     state.webPushSigningOut = true;
     clearCachedAppState();
+    forgetSharedLink();
     // Here, not in clearCachedAppState: a start that finds no session must keep
     // a sign-up in progress (its draft is read when the sign-up opens).
     clearSignupDraft();
@@ -10269,7 +10463,7 @@ async function logoutAndReset() {
     await import("./chat/outbox.js")
         .then(({ clearChatOutboxes }) => clearChatOutboxes(userId))
         .catch(() => null);
-    forgetForYouOutboxes();
+    await forgetForYouOutboxes();
     clearQuestionSubmissionState();
     api.clearSession();
     location.href = "./?signin=1";
@@ -10399,23 +10593,26 @@ function preloadCameraRoute() {
     return preloadRoute("chats").then((route) => (chatsRouteModule = route));
 }
 
-async function openCamera({ startsWithStory = false } = {}) {
-    if (!api.user?.id || !(chatsOn() || storiesOn())) return;
+async function openCamera({ startsWithStory = false, day1 = null } = {}) {
+    if (!api.user?.id || !(chatsOn() || storiesOn())) return false;
     const status = mementosOn() ? mementoDay.status() : null;
-    // CameraTabState.opening: no answer yet counts as due.
-    const mementoAvailable = mementosOn() && !startsWithStory && (status?.isDue ?? true);
+    // CameraTabState.opening: no answer yet counts as due. The day-one step
+    // (memento/day-one.js) always opens the Memento camera.
+    const mementoAvailable = mementosOn() && !startsWithStory && (Boolean(day1) || (status?.isDue ?? true));
     // Synchronous once loaded, so the camera is asked for inside the tap.
     const route = chatsRouteModule || await preloadCameraRoute().catch(() => null);
-    if (!route) return showToast("The camera needs a connection to load. Try again.");
+    if (!route) { showToast("The camera needs a connection to load. Try again."); return false; }
     const view = route.ensureView(chatsRouteContext());
-    view.openCaptureFlow({
+    return view.openCaptureFlow({
         mode: mementoAvailable ? "memento" : "snap",
-        startsWithStory, mementoAvailable,
+        startsWithStory, mementoAvailable, day1,
+        inviteNumbers: () => (state.mementoInviteNumbers?.userId === api.user?.id ? state.mementoInviteNumbers.byHash : null),
         postedChatIds: () => mementoDay.postedChatIds(),
-        onMementoSent: (chatIds) => mementoDay.sendStarted(chatIds),
+        onMementoSent: (chatIds, choice) => { mementoDay.sendStarted(chatIds); day1?.sent(choice); },
         onClose: () => {
             void refreshMementoDay({ force: true });
             void feedView?.refreshStories?.();
+            void day1?.closed();
         },
     });
 }
