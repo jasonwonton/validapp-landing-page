@@ -201,6 +201,9 @@ test("a focused row keeps focus while more rows arrive, and Tab reaches the new 
     await last.focus();
     await expect.poll(() => rowCount(page)).toBeGreaterThan(before);
     expect(await page.evaluate(() => document.activeElement?.dataset.openChat)).toBe(`inbox-chat-${before - 1}`);
+    // The row's keyboard-only "More actions" comes first (ChatInboxListRow's accessibility action).
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement?.dataset.rowMore)).toBe(`inbox-chat-${before - 1}`);
     await page.keyboard.press("Tab");
     expect(await page.evaluate(() => document.activeElement?.dataset.openChat)).toBe(`inbox-chat-${before}`);
 });
