@@ -98,3 +98,24 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
 .hidden-asker-captions small { color: var(--muted); font-size: 13px; }
 /* The named rows' Unblock (blocked-users.js), as is. */
 .hidden-asker-row .hidden-asker-unblock { margin-inline-start: auto; }
+
+/* The Ask Me filter's last line: Received | Sent, then Ask a classmate */
+.ask-inbox-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ask-classmates-pill {
+    position: relative;
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 14px;
+    border: 2px solid var(--outline);
+    border-radius: 999px;
+    background: var(--white);
+    color: var(--ink);
+    font-size: 15px;
+    cursor: pointer;
+}
+.ask-classmates-pill::after { content: ""; position: absolute; inset: -2px 0; }
+.ask-classmates-pill .ui-icon { width: 15px; height: 15px; }
+.ask-classmates-pill:active { opacity: var(--button-pressed-opacity); }
+

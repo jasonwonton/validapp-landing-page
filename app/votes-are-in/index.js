@@ -257,7 +257,8 @@ export function createVotesAreIn({ getAPI, getUserId, getConfig, getInstallId, o
                 : (current.cardFile || (await cardImage(recapCard(current.recap))).file);
             if (!file) throw new Error("Could not render image.");
             const outcome = await shareCardFile(file, { method, save: downloadFile });
-            if (outcome === "saved") record(reveal ? "votes_are_in.reveal_share" : "votes_are_in.card_share", "save");
+            // Counted once the sheet finished (a cancel or a refusal is not a share).
+            if (outcome === "saved" || outcome === "shared") record(reveal ? "votes_are_in.reveal_share" : "votes_are_in.card_share", outcome === "saved" ? "save" : "share");
             if (outcome !== "cancelled") {
                 current.note = outcome === "saved" ? COPY.saved : COPY.sharedNote;
                 if (reveal) current.sharedReveal = true;

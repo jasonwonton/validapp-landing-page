@@ -80,7 +80,9 @@ export function askMeCardShown(config) {
 
 /** ServerConfig.askMePromptPercent: 100 unless the server says otherwise. */
 export function promptPercent(config) {
-    const value = Number(config?.ask_me_prompt_percent);
+    // AppConfigValues.askMePromptPercent: `config?.askMePromptPercent ?? 100` (null too).
+    if (config?.ask_me_prompt_percent == null || config.ask_me_prompt_percent === "") return 100;
+    const value = Number(config.ask_me_prompt_percent);
     return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 100;
 }
 

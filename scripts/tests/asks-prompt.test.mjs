@@ -72,6 +72,9 @@ test("config defaults: the card shows unless a switch is off; the share is 100 u
     assert.equal(askMeCardShown({ enable_ngl_link: true, for_you_enabled: true }), true);
     assert.equal(promptPercent({}), 100);
     assert.equal(promptPercent({ ask_me_prompt_percent: 25 }), 25);
+    // A null value falls back to 100, as AppConfigValues does (`?? 100`).
+    assert.equal(promptPercent({ ask_me_prompt_percent: null }), 100);
+    assert.equal(promptPercent({ ask_me_prompt_percent: 0 }), 0);
 });
 
 test("Story buttons need the link and access loaded, unrestricted, and nothing in flight", () => {
