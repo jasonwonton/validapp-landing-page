@@ -1,0 +1,71 @@
+/* Add me links (add-link/index.js). Loaded with the module, on demand. */
+
+/* AddLinkHeaderButtons: the own profile card's top-right corner, 14 pt in
+   (SettingsView+Sections.swift:33); Six7RoundActionButtonStyle, a 44 pt
+   peach circle with a 2 pt border in a 46 pt tap area. */
+#profileCard .full-profile-card { position: relative; }
+.add-link-share {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    z-index: 1;
+    width: 46px;
+    height: 46px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 2px solid var(--outline);
+    border-radius: 50%;
+    background: var(--peach);
+    color: var(--on-peach);
+    cursor: pointer;
+    box-shadow: none;
+    transition: transform .12s ease-out;
+}
+.add-link-share:active:not(:disabled) { transform: scale(.98); }
+.add-link-share:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.add-link-share-icon { width: 22px; height: 22px; stroke-width: 2.6; transform: translateY(-1px); }
+.add-link-share-spinner { display: none; width: 20px; height: 20px; border: 2.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: add-link-spin .8s linear infinite; }
+.add-link-share.is-working { cursor: progress; }
+.add-link-share.is-working .add-link-share-icon { display: none; }
+.add-link-share.is-working .add-link-share-spinner { display: block; }
+
+/* AddLinkProfileSheet's loading and messages: a half-height sheet from the
+   bottom, 28 pt corners, the aqua background, a grabber. */
+.add-link-sheet {
+    width: 100%;
+    max-width: 560px;
+    min-height: min(50dvh, 420px);
+    max-height: calc(var(--visual-viewport-height, 100dvh) - 24px);
+    margin: auto auto 0;
+    padding: 0 20px calc(20px + env(safe-area-inset-bottom, 0px));
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: var(--line);
+    border-bottom: 0;
+    border-radius: 28px 28px 0 0;
+    background: var(--aqua);
+    color: var(--ink);
+    box-shadow: 0 -8px 30px rgba(0,0,0,.15);
+}
+.add-link-sheet[open] { display: grid; grid-template-rows: auto 1fr; }
+.add-link-sheet::backdrop { background: rgba(0,0,0,.35); }
+.add-link-grabber { justify-self: center; width: 36px; height: 5px; margin-top: 6px; border-radius: 3px; background: var(--muted); opacity: .45; }
+.add-link-message {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 12px;
+    padding: 28px 8px;
+    text-align: center;
+}
+.add-link-icon { width: 44px; height: 44px; margin-bottom: 4px; color: var(--muted); stroke-width: 2.2; }
+.add-link-message h2 { margin: 0; font-size: 22px; font-weight: 400; line-height: 1.2; }
+.add-link-message p { max-width: 420px; margin: 0; color: var(--muted); font-size: 15px; line-height: 1.35; }
+.add-link-action { width: min(100%, 360px); margin-top: 8px; }
+.add-link-spinner { width: 28px; height: 28px; border: 3px solid var(--muted); border-right-color: transparent; border-radius: 50%; animation: add-link-spin .8s linear infinite; }
+@keyframes add-link-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+    .add-link-spinner, .add-link-share-spinner { animation-duration: 2.4s; }
+    .add-link-share { transition: none; }
+}
