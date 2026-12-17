@@ -384,6 +384,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const sheet = import("./comments.js").then(({ openForYouComments }) => openForYouComments({
             post, api, selection, mediaKeys, focus, signal: opened.signal, config: hooks.config || (() => null),
             stage: (covered) => stagePost(post, covered),
+            // A comment's #tag opens its page where the base has one (hooks.openTag); else tags stay text.
+            openTag: hooks.openTag ? (tag) => hooks.openTag(tag) : null,
             onCountChange: (delta) => paintCommentCount(post, delta),
             onBlocked: (identityId) => hooks.blockOwner(identityId),
             openProfile: async (owner, commentId) => {

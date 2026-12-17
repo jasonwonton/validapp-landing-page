@@ -972,3 +972,77 @@ export class FlaggedModel {
         return true;
     }
 }
+
+// ---- @mentions and #tags (MentionCaption.swift, HashtagCaption.swift, ForYouMentionSuggestions.swift) ----
+
+const HANDLE_CHAR = /[A-Za-z0-9._]/;
+const TYPED_HANDLE = /(?:^|\s)@([A-Za-z0-9._]{1,30})$/;
+
+/**
+ * The handle being typed where the caret is (`cursor`, UTF-16; null: the
+ * end): `@` after a space or at the start and 1 to 30 handle characters,
+ * ending at the caret; null inside a word or with none ("maya@x").
+ * @returns {{ handle: string, start: number, end: number } | null}
+ */
+export function typedHandle(text, cursor = null) {
+    const value = String(text ?? "");
+    if (!value.includes("@")) return null;
+    const caret = Math.min(Math.max(0, cursor ?? value.length), value.length);
+    if (caret < value.length && HANDLE_CHAR.test(value[caret])) return null;
+    const match = TYPED_HANDLE.exec(value.slice(0, caret));
+    if (!match) return null;
+    const handle = match[1];
+    return { handle, start: caret - handle.length - 1, end: caret };
+}
+
+/** ForYouTypedToken.replace: the typed handle becomes `@username` and a space; the caret after it. */
+export function insertMention(text, cursor, username) {
+    const value = String(text ?? "");
+    const typed = typedHandle(value, cursor);
+    if (!typed) return { text: value, cursor: cursor ?? value.length };
+    const spaced = value.slice(typed.end).startsWith(" ");
+    const word = `@${username}${spaced ? "" : " "}`;
+    return { text: value.slice(0, typed.start) + word + value.slice(typed.end), cursor: typed.start + word.length + (spaced ? 1 : 0) };
+}
+
+/** The server's tags that mean "show this to everyone": never stored, no page. */
+const TAG_STOPWORDS = new Set(["fyp", "foryou", "foryoupage", "fy", "fypage", "viral", "xyzbca", "trending", "explore"]);
+const LINK = /\b(?:https?:\/\/|www\.)\S+|\b[\w-]+(?:\.[\w-]+)+\/\S*/gi;
+
+/** HashtagCaption.normalize: lowercase, 2 to 30 word characters, not a stopword nor only digits. */
+export function normalizeTag(tag) {
+    const text = String(tag ?? "").trim().replace(/^#+/, "").toLowerCase();
+    if (!/^[\p{L}\p{N}_]{2,30}$/u.test(text) || TAG_STOPWORDS.has(text) || /^\p{N}+$/u.test(text)) return null;
+    return text;
+}
+
+/**
+ * A comment's links, in order: each resolved `@handle` (`mentions`) and,
+ * when tags link, each `#tag` the server would store. Never one inside a web link.
+ * @returns {Array<{ start: number, end: number, kind: "mention" | "tag", identityId?: string, tag?: string }>}
+ */
+export function commentLinks(text, mentions = [], { tags = false } = {}) {
+    const value = String(text ?? "");
+    const spans = [];
+    if (mentions?.length && value.includes("@")) {
+        const byHandle = new Map(mentions.map((mention) => [String(mention.username).toLowerCase(), String(mention.identity_id)]));
+        for (const match of value.matchAll(/(?<![\p{L}\p{N}_@.])@([A-Za-z0-9._]{1,30})/gu)) {
+            let handle = match[1].toLowerCase();
+            let end = match.index + match[0].length;
+            // A handle never ends in a dot ("@maya." at a sentence's end).
+            while (handle.endsWith(".")) { handle = handle.slice(0, -1); end -= 1; }
+            const id = byHandle.get(handle);
+            if (id) spans.push({ start: match.index, end, kind: "mention", identityId: id });
+        }
+    }
+    if (tags && value.includes("#")) {
+        const links = [...value.matchAll(LINK)].map((match) => [match.index, match.index + match[0].length]);
+        for (const match of value.matchAll(/(?<![\p{L}\p{N}_#])#([\p{L}\p{N}_]{2,30})(?![\p{L}\p{N}_])/gu)) {
+            const start = match.index, end = start + match[0].length;
+            if (links.some(([a, b]) => start < b && end > a)) continue;
+            const tag = normalizeTag(match[1]);
+            if (tag) spans.push({ start, end, kind: "tag", tag });
+        }
+    }
+    return spans.sort((a, b) => a.start - b.start).filter((span, index, all) => index === 0 || span.start >= all[index - 1].end);
+}

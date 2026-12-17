@@ -85,6 +85,19 @@ span.fy-c-handle { cursor: default; }
 .fy-c-like:disabled { cursor: default; }
 @keyframes fy-c-pop { 50% { transform: scale(1.18); } }
 
+/* ForYouCommentText: a resolved @handle (and a #tag where tags open), bold in the link colour. */
+.fy-c-link { display: inline; padding: 0; border: 0; background: none; color: var(--dark-teal); font: inherit; font-weight: 700; cursor: pointer; }
+button.fy-c-link { position: relative; }
+button.fy-c-link::before { content: ""; position: absolute; inset: -12px -2px; }
+
+/* ForYouMentionSuggestionList, floated over the comments just above the field. */
+.fy-c-mentions { position: absolute; inset: auto 12px 6px; z-index: 2; display: grid; overflow: hidden; border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 16px; background: var(--fy-c-surface); box-shadow: 0 3px 20px rgba(0, 0, 0, .14); }
+.fy-c-suggestion { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 0; background: none; text-align: left; cursor: pointer; }
+.fy-c-suggestion:hover, .fy-c-suggestion:focus-visible { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.fy-c-at { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--aqua); color: var(--dark-teal); font-family: system-ui, sans-serif; font-size: 14px; font-weight: 800; }
+.fy-c-suggestion-name { flex: none; max-width: 60%; overflow: hidden; color: var(--ink); font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
+.fy-c-suggestion-bio { min-width: 0; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+
 /* ForYouCommentThreadToggle */
 .fy-c-thread-toggle { display: flex; flex-wrap: wrap; gap: 0 16px; padding-left: 46px; margin: -10px 0 -12px; }
 .fy-c-thread-toggle button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }

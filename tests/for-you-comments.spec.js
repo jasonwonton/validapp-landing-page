@@ -497,3 +497,55 @@ test("a person blocked anywhere in the app: their comments leave at once (this a
     await page.evaluate((personId) => window.dispatchEvent(new CustomEvent("valid:block-change", { detail: { viewerId: "demo-user", personId, blocked: true } })), person);
     await expect(rowByText(page, "obsessed")).toHaveCount(0);
 });
+
+// ---- Step 2: @mentions with suggestions, #tags ------------------------------------
+
+test("@ suggestions: after a pause, five at most; a tap puts @handle and a space in place", async ({ page }) => {
+    await openComments(page, { count: 1 });
+    const sheet = sheetOf(page);
+    const field = sheet.locator("[data-c-draft]");
+    await expect(field).toHaveAttribute("placeholder", "Comment as @you.on.valid…");
+    await field.pressSequentially("so good @ma");
+    const suggestion = sheet.getByRole("option", { name: "Mention @maya.makes" });
+    await expect(suggestion).toBeVisible();
+    await expect(suggestion).toContainText("Sketchbook, skate and too much matcha.");
+    const searches = (await commentRequests(page)).filter((request) => request.path.includes("/for-you-profiles/search"));
+    expect(searches.at(-1).path).toContain("q=ma");
+    expect(searches.at(-1).path).toContain("limit=5");
+    await suggestion.click();
+    await expect(field).toHaveValue("so good @maya.makes ");
+    await expect(sheet.locator("[data-c-mentions]")).toBeHidden();
+    // A handle glued to a word asks nothing.
+    await field.fill("me@ma");
+    await page.waitForTimeout(500);
+    await expect(sheet.locator("[data-c-mentions]")).toBeHidden();
+});
+
+test("@ suggestions only as a For You profile", async ({ page }) => {
+    await openComments(page, { count: 1 }, "foryou=noprofile");
+    await sheetOf(page).locator("[data-c-draft]").pressSequentially("hey @ma");
+    await page.waitForTimeout(600);
+    await expect(sheetOf(page).locator("[data-c-mentions]")).toBeHidden();
+    expect((await commentRequests(page)).some((request) => request.path.includes("/for-you-profiles/search"))).toBe(false);
+});
+
+test("a resolved @handle in a comment opens its profile over the comments; #tags stay text without a tag page", async ({ page }) => {
+    await openComments(page, { count: 11 });
+    const row = rowByText(page, "you have to see this");
+    const mention = row.getByRole("button", { name: "@maya.makes" }).last();
+    await expect(row.locator(".fy-c-text button[data-c-tag]")).toHaveCount(0);
+    await expect(row.locator(".fy-c-text")).toContainText("#skate");
+    await mention.click();
+    await expect(page.locator(".fy-profile-screen")).toBeVisible();
+    const read = (await debug(page)).requests.filter((request) => request.path.includes("/posting-identities/a1000000-0000-4000-8000-000000000001/")).at(-1);
+    expect(read.path).toMatch(/\/public$/);
+    await page.locator(".fy-profile-screen").getByRole("button", { name: "Back" }).first().click();
+    await expect(sheetOf(page)).toBeVisible();
+});
+
+test("a sent comment's @handle links once the server resolves it", async ({ page }) => {
+    await openComments(page, { count: 1 });
+    await send(page, "look @leo_on_keys");
+    await expect(rowByText(page, "look @leo_on_keys").locator("time")).toHaveText("now");
+    await expect(rowByText(page, "look @leo_on_keys").getByRole("button", { name: "@leo_on_keys" })).toBeVisible();
+});
