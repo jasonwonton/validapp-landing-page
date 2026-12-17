@@ -5,17 +5,23 @@ import { expect, test } from "@playwright/test";
 // a Friends round deals four friends with the "Friends" pill, and the vote says
 // what the chosen option was weighted as. Demo params: app/play-friends/demo.js.
 
-async function signIn(page, query) {
+async function signIn(page, query, { switchOnInConfig = false } = {}) {
     await page.goto(`/app/?demo=1&signin=1&recap=off${query}`);
-    await page.evaluate(async () => {
+    await page.evaluate(async (switchOn) => {
         const { DemoAPI } = await import("/app/demo-api.js");
         window.__answers = [];
+        if (switchOn) {
+            // /config itself says the switch is on (as production does), so the
+            // app needs no play-friends module to know it.
+            const getConfig = DemoAPI.prototype.getConfig;
+            DemoAPI.prototype.getConfig = async function (...args) { return Object.assign(await getConfig.apply(this, args), { play_friends_weighting_enabled: true }); };
+        }
         const original = DemoAPI.prototype.answerQuestion;
         DemoAPI.prototype.answerQuestion = function (...args) {
             window.__answers.push(structuredClone(args[1]));
             return original.apply(this, args);
         };
-    });
+    }, switchOnInConfig);
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await expect(page.getByRole("button", { name: "Feed", exact: true })).toBeVisible();
 }
@@ -59,7 +65,9 @@ test("friends arm: a friend who is not in the roster is a choice, voted for by a
     expect(answer.friends_round).toBe(false);
     expect(answer.selected_contact_user_id).toBe("friend-jordan");
     expect(answer.selected_contact_phone).toBeUndefined();
-    expect(answer.presented_options.find((option) => option.name === "Jordan Hayes")).toEqual({ phone: "", name: "Jordan Hayes" });
+    expect(answer.presented_options.find((option) => option.name === "Jordan Hayes")).toEqual({ phone: "", name: "Jordan Hayes", user_id: "friend-jordan" });
+    // Every option here is an account on Valid: each carries its user_id, as on iPhone.
+    expect(answer.presented_options.every((option) => typeof option.user_id === "string")).toBe(true);
 });
 
 test("a friend at another school is sent as account_only and cross_school_friend", async ({ page }) => {
@@ -71,7 +79,7 @@ test("a friend at another school is sent as account_only and cross_school_friend
     const answer = await lastAnswer(page);
     expect(answer.selected_source).toBe("cross_school_friend");
     expect(answer.selected_contact_user_id).toBe("friend-riley");
-    expect(answer.presented_options.find((option) => option.name === "Riley Park")).toEqual({ phone: "", name: "Riley Park", account_only: true });
+    expect(answer.presented_options.find((option) => option.name === "Riley Park")).toEqual({ phone: "", name: "Riley Park", account_only: true, user_id: "friend-riley" });
     for (const option of answer.presented_options.filter((item) => !["Riley Park", "Sam Ortiz"].includes(item.name))) expect(option.account_only).toBeUndefined();
 });
 
@@ -141,10 +149,29 @@ test("a failing read still plays, without friends", async ({ page }) => {
     expect(answer.friends_round).toBe(false);
 });
 
-test("a slow read never holds Play past its short wait", async ({ page }) => {
+test("a slow read is waited for, as on iPhone, then the round deals with friends", async ({ page }) => {
     await signIn(page, "&playfriends=slow&playfriendsweight=10000");
-    const started = Date.now();
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    // No card while the 8 s read is out: the round is not dealt without friends.
+    await page.waitForTimeout(3_000);
+    await expect(page.locator(".play-loading-state")).toBeVisible();
+    await expect(card(page).locator("[data-choice]")).toHaveCount(4, { timeout: 15_000 });
+    await shuffleUntil(page, "Jordan Hayes");
+});
+
+test("if the Friends-in-Play module cannot load, Play is the control arm: no friends, the same vote fields", async ({ page }) => {
+    await page.route("**/play-friends/index.js", (route) => route.abort());
+    await signIn(page, "&playfriends=friends&playfriendsweight=10000&playfriendsrate=1", { switchOnInConfig: true });
     await openPlay(page);
-    expect(Date.now() - started).toBeLessThan(7_000);
-    expect((await choiceNames(page)).some((name) => OUTSIDERS.includes(name))).toBe(false);
+    for (let shuffle = 0; shuffle < 8; shuffle += 1) {
+        expect((await choiceNames(page)).some((name) => OUTSIDERS.includes(name))).toBe(false);
+        await expect(card(page).locator("[data-play-friends-tag]")).toHaveCount(0);
+        await card(page).getByRole("button", { name: /Shuffle/ }).click();
+    }
+    await card(page).locator("[data-choice]").first().click();
+    await expect.poll(() => page.evaluate(() => window.__answers.length)).toBe(1);
+    const answer = await lastAnswer(page);
+    expect(answer.selected_source).toBe("classmate");
+    expect(answer.friends_round).toBe(false);
+    expect(answer.presented_options.some((option) => "account_only" in option)).toBe(false);
 });

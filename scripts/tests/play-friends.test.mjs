@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { answerPayload, buildChoicePool, playChoiceWeight, selectPlayCard, selectPlayChoices } from "../../app/play-choices.js";
-import { getPlayFriends } from "../../app/play-friends/api.js";
+import { answerPayload, buildChoicePool, playChoiceWeight, playFriendsVoteFields, playVoteSource, presentedOption, selectPlayCard, selectPlayChoices } from "../../app/play-choices.js";
+import { getPlayFriends, PLAY_FRIENDS_READ_TIMEOUT_MS } from "../../app/play-friends/api.js";
 import {
     COPY, createPlayFriendsCache, friendsRulesFromConfig, mergePlayFriends, normalizeFriendsResponse,
     PLAY_FRIENDS_REFRESH_MS, showsFriendsTag, voteFields, voteSource, weightsFriends,
@@ -309,10 +309,10 @@ test("vote body: a friend voted for by account id, account_only only on friends 
         question_id: 9,
         selected_contact_name: "Riley Friend",
         presented_options: [
-            { phone: "", name: "Ana Student" },
-            { phone: "", name: "Ben Student" },
-            { phone: "", name: "Jo Friend" },
-            { phone: "", name: "Riley Friend", account_only: true },
+            { phone: "", name: "Ana Student", user_id: "m1" },
+            { phone: "", name: "Ben Student", user_id: "m2" },
+            { phone: "", name: "Jo Friend", user_id: "f1" },
+            { phone: "", name: "Riley Friend", account_only: true, user_id: "x1" },
         ],
         is_nomination: false,
         selected_contact_user_id: "x1",
@@ -339,7 +339,9 @@ test("vote body: a friend voted for by account id, account_only only on friends 
 test("the read goes to GET /users/{id}/play/friends", async () => {
     const calls = [];
     await getPlayFriends(async (path, options) => { calls.push([path, options]); return {}; }, SELF);
-    assert.deepEqual(calls, [[`/users/${SELF}/play/friends`, undefined]]);
+    // The iPhone's whole budget for this read, retries included: 15 s x 2.
+    assert.equal(PLAY_FRIENDS_READ_TIMEOUT_MS, 30_000);
+    assert.deepEqual(calls, [[`/users/${SELF}/play/friends`, { timeoutMs: 30_000 }]]);
 });
 
 test("cache: 300 s per account; expiry, account change, switch off and failures as iOS", async () => {
@@ -394,4 +396,17 @@ test("cache: 300 s per account; expiry, account change, switch off and failures 
     const control = createPlayFriendsCache({ read: async () => ({ enabled: true, arm: "control", friends: [] }), currentUserId: () => "u4", now: () => clock });
     await control.refresh("u4", { enabled: true });
     assert.equal(control.weightsFor("u4"), false);
+});
+
+test("one selected_source rule, in the startup shell; the module reuses it", () => {
+    assert.equal(voteSource, playVoteSource);
+    assert.equal(voteFields, playFriendsVoteFields);
+});
+
+test("presented options carry user_id for accounts on Valid only, as iOS decides it", () => {
+    assert.deepEqual(presentedOption({ phone: hash(1), name: "Riley Stone", user_id: null, is_six7_user: false }), { phone: hash(1), name: "Riley Stone" });
+    assert.deepEqual(presentedOption({ phone: hash(2), name: "Ana Brown", user_id: "u1", is_six7_user: true }), { phone: hash(2), name: "Ana Brown", user_id: "u1" });
+    // A user id without is_six7_user is not sent (iOS: isSix7User ? userId : nil).
+    assert.deepEqual(presentedOption({ phone: "", name: "Odd Row", user_id: "u9", is_six7_user: false }), { phone: "", name: "Odd Row" });
+    assert.deepEqual(presentedOption({ phone: "", name: "Riley Friend", user_id: "x1", is_six7_user: true, is_cross_school_friend: true }), { phone: "", name: "Riley Friend", account_only: true, user_id: "x1" });
 });

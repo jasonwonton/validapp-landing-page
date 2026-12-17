@@ -75,7 +75,7 @@ test('a vote for a contact not on Valid sends the phone hash, no user id, and al
     expect(vote).not.toHaveProperty('selected_contact_user_id');
     expect(vote.presented_options).toHaveLength(4);
     expect(vote.presented_options).toContainEqual({ phone: hash(1), name: 'Riley Stone' });
-    expect(vote.presented_options).toContainEqual({ phone: '', name: 'Maya Chen' });
+    expect(vote.presented_options).toContainEqual({ phone: '', name: 'Maya Chen', user_id: 'classmate-1' });
     if (vote.client_request_id) expect(vote.client_request_id).toMatch(/^[0-9a-f-]{36}$/);
 });
 

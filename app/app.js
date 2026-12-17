@@ -14,7 +14,7 @@ import { forgetPollParticipation, isPollsOffRefusal, pollsOff, privacyRowSubtitl
 import { PERSON_SAFETY_COPY, SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "./safety/person-safety.js";
 import { showToast } from "./toast.js";
 import { userMessage } from "./user-message.js";
-import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, selectPlayChoices, summarizeContactSync } from "./play-choices.js";
+import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, playFriendsVoteFields, selectPlayChoices, summarizeContactSync } from "./play-choices.js";
 import { ANONYMOUS_SUBMITTER_NAME, AUTHOR_ANONYMITY_HINT, feedQuestionAttribution, playQuestionAttribution } from "./question-attribution.js";
 import { askForNotifications, configureNotificationSoftPrompt } from "./notification-soft-prompt.js";
 import { cameraTabHint, createMementoDay } from "./camera/memento-day.js";
@@ -6254,8 +6254,10 @@ async function toggleUpvote(button) {
 
 // Friends in Play (play-friends/, iOS PlayViewModel+Friends): loaded when a
 // round loads while /config's switch is on (always on the localhost demo).
-// The read gets PLAY_FRIENDS_WAIT_MS; past it this round plays without friends.
-const PLAY_FRIENDS_WAIT_MS = 3000;
+// The round waits for the list as the iPhone does: the read's own 30 s budget
+// (play-friends/api.js); this bound only backstops a module import that hangs.
+// A failed read or import plays on: same picks as the control arm.
+const PLAY_FRIENDS_WAIT_MS = 30_000;
 let playFriendsPromise = null;
 let playFriendsLoaded = null;
 function playFriends() {
@@ -7086,7 +7088,7 @@ async function answerPlayQuestion(choiceId) {
             selected,
             choices,
             clientRequestId: crypto.randomUUID?.(),
-            ...playFriendsLoaded?.voteFields(selected, question.id),
+            ...(playFriendsLoaded ? playFriendsLoaded.voteFields(selected, question.id) : playFriendsVoteFields(state.config, selected, { viewerId: api.user?.id })),
         }));
         const auraEarned = Math.max(0, Number(result.aura_points_earned ?? expectedAura));
         const earnedDifference = auraEarned - expectedAura;

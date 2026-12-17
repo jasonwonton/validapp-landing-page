@@ -15,8 +15,8 @@
 //   ?playfriends=control  switch on, control arm (the server sends no friends)
 //   ?playfriends=off      switch off (/config false; nothing is read)
 //   ?playfriends=fail     switch on, the read fails (503): Play goes on without friends
-//   ?playfriends=slow     switch on, the read answers after 8 s: past the app's
-//                         deadline, so this round plays without friends
+//   ?playfriends=slow     switch on, friends arm, the read answers after 8 s: the
+//                         round waits for it, as on iPhone (30 s budget), then deals
 //   (no playfriends)      switch off, so every other demo is unchanged
 //   &playfriendsrate=R    play_friends_round_rate (default 0.2; 1 = every card
 //                         a Friends round while enough friends remain)

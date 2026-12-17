@@ -697,7 +697,38 @@ export function presentedOption(choice) {
     const option = { phone: choice?.phone || "", name: choice?.name || "" };
     // A friend at another school, added by account id (PresentedOption.accountOnly).
     if (choice?.is_cross_school_friend === true) option.account_only = true;
+    // The account behind an option on Valid (PlayViewModel+Answering.swift:50,
+    // `choice.isSix7User ? choice.userId : nil`). The server keeps it only for an
+    // account it vouches for and drops anything else; it never refuses a vote over it.
+    if (choice?.is_six7_user && choice.user_id) option.user_id = String(choice.user_id);
     return option;
+}
+
+/**
+ * PlayViewModel.voteSource: what the chosen option was weighted as
+ * (`selected_source`). Here, in the startup shell, so a vote still says it
+ * when the Friends-in-Play module could not load (play-friends/ reuses it).
+ */
+export function playVoteSource(choice, viewerId) {
+    if (choice?.is_cross_school_friend) return "cross_school_friend";
+    if (choice?.is_friend) return "friend";
+    const boosted = (choice?.visibility_boosts || []).some((boost) => Number(boost?.remaining_uses || 0) > 0
+        && (boost.boost_type === "global" || (boost.boost_type === "targeted" && viewerId && String(boost.target_user_id) === String(viewerId))));
+    if (boosted) return "boost";
+    if (!choice?.user_id) return "non_member";
+    if (choice.is_contact_matched_classmate) return "contact_classmate";
+    if (choice.is_classmate) return "classmate";
+    return "contact";
+}
+
+/**
+ * The vote's Friends-in-Play fields for answerPayload: both arms while /config
+ * play_friends_weighting_enabled is on, none with it off
+ * (PlayViewModel+Answering.swift:54-68). Nominations never carry them.
+ */
+export function playFriendsVoteFields(config, choice, { viewerId = null, friendsRound = false } = {}) {
+    if (config?.play_friends_weighting_enabled !== true) return {};
+    return { selectedSource: playVoteSource(choice, viewerId), friendsRound: friendsRound === true };
 }
 
 /**

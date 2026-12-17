@@ -20,6 +20,8 @@
 // accounts left out, school/grade nulled where the viewer may not see them).
 // Nothing here adds a person the server did not send or fills a withheld field.
 
+import { playFriendsVoteFields, playVoteSource } from "../play-choices.js";
+
 /** iOS copy, word for word. */
 export const COPY = Object.freeze({
     // ios/Six7/Six7/Views/Play/PlayGameView.swift:241,254
@@ -35,17 +37,6 @@ export const ARM_CONTROL = "control";
 
 /** PlayFriendsResponse.disabled */
 export const DISABLED_RESPONSE = Object.freeze({ enabled: false, arm: null, friends: Object.freeze([]), truncated: false });
-
-/** PlayVoteSource raw values (server app/services/play_friends.py SOURCE_CODES). */
-export const VOTE_SOURCES = Object.freeze({
-    crossSchoolFriend: "cross_school_friend",
-    friend: "friend",
-    boost: "boost",
-    nonMember: "non_member",
-    contactClassmate: "contact_classmate",
-    classmate: "classmate",
-    contact: "contact",
-});
 
 /** /config play_friends_weighting_enabled (false when absent). */
 export function friendsSwitchOn(config) {
@@ -170,31 +161,11 @@ export function mergePlayFriends(pool, friends, { selfUserId = null, blockedUser
     return result;
 }
 
-function hasActiveBoost(choice, viewerId) {
-    return (choice.visibility_boosts || []).some((boost) => Number(boost?.remaining_uses || 0) > 0
-        && (boost.boost_type === "global" || (boost.boost_type === "targeted" && viewerId && String(boost.target_user_id) === String(viewerId))));
-}
+/** PlayViewModel.voteSource (one rule, kept in the startup shell's play-choices.js). */
+export const voteSource = playVoteSource;
 
-/** PlayViewModel.voteSource: what the chosen option was weighted as. */
-export function voteSource(choice, viewerId) {
-    if (choice?.is_cross_school_friend) return VOTE_SOURCES.crossSchoolFriend;
-    if (choice?.is_friend) return VOTE_SOURCES.friend;
-    if (hasActiveBoost(choice || {}, viewerId)) return VOTE_SOURCES.boost;
-    if (!choice?.user_id) return VOTE_SOURCES.nonMember;
-    if (choice.is_contact_matched_classmate) return VOTE_SOURCES.contactClassmate;
-    if (choice.is_classmate) return VOTE_SOURCES.classmate;
-    return VOTE_SOURCES.contact;
-}
-
-/**
- * The vote's Friends fields for answerPayload: both arms while /config's
- * switch is on (for the A/B readout), nothing with it off
- * (PlayViewModel+Answering.swift:54-68). Nominations never carry them.
- */
-export function voteFields(config, choice, { viewerId = null, friendsRound = false } = {}) {
-    if (!friendsSwitchOn(config)) return {};
-    return { selectedSource: voteSource(choice, viewerId), friendsRound: friendsRound === true };
-}
+/** The vote's Friends fields (play-choices.js playFriendsVoteFields). */
+export const voteFields = playFriendsVoteFields;
 
 /** PlayViewModel.showsFriendsRoundTag: a dealt Friends round, never one a shuffle landed on. */
 export function showsFriendsTag(card, shuffled) {
