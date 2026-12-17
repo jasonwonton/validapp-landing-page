@@ -44,6 +44,25 @@ export function mementoSendTitle({ chats, people }) {
     return `Send to ${chats.length + people.length}`;
 }
 
+// FirstMementoFriend.reasonLine: why a day-one pick is listed.
+export function pickReasonLine(reason) {
+    if (reason === "each_other_posted") return "Mutual contacts \u00B7 posts Mementos";
+    if (reason === "each_other_active") return "Mutual contacts \u00B7 on Valid lately";
+    if (reason === "your_contact_posted") return "In your contacts \u00B7 posts Mementos";
+    return "In your contacts";
+}
+
+// Day1SendCounts.make: who was chosen on the tap that sent, before chats start.
+export function day1SendCounts({ picked, chosenPeople, chosenChats, invites = 0 }) {
+    const kept = picked.filter((id) => chosenPeople.has(id)).length;
+    return {
+        picked: kept,
+        unticked: picked.length - kept,
+        added: [...chosenPeople].filter((id) => !picked.includes(id)).length + chosenChats,
+        invites,
+    };
+}
+
 // Six7SendButton.summary: "A, B, C" or "A, B +3" over the pill.
 export function sendSummary(names) {
     if (names.length < 2) return "";
@@ -66,11 +85,14 @@ let sheetSequence = 0;
  * @param {boolean} options.allowsStory /config allows Stories.
  * @param {boolean} options.allowsChats /config allows chats.
  * @param {Set<string>} options.postedChatIds chats this device already sent today's Memento to.
- * @returns {Promise<{ story: boolean, tags: string[], chatIds: string[], chats: object[] } | null>}
+ * @param {object[]|null} options.picks the day-one step's picks (FirstMementoFriend): listed first, ticked.
+ * @param {() => void} [options.onShown] called once the sheet is up.
+ * @returns {Promise<{ story: boolean, tags: string[], chatIds: string[], chats: object[], started: object[], counts: object | null } | null>}
  */
 export function openSendTo({
     api, userId, config = null, mode = "capture", keptChat = null, chatsViewOnce = true, startsWithStory = false,
     allowsStory = false, allowsChats = true, postedChatIds = new Set(), haptic = null, showsChatsCaption = false,
+    picks = null, onShown = null,
 } = {}) {
     const memento = mode === "memento";
     const id = `send-to-${++sheetSequence}`;
@@ -85,6 +107,8 @@ export function openSendTo({
         order: kept ? [`chat:${kept.id}`] : [],
         // Chats started for people on an earlier attempt, kept for a retry.
         started: new Map(), requestIds: new Map(),
+        // MementoSendToView.picks: the day-one picks with no chat yet, and why each is listed.
+        picked: [], pickReasons: new Map(),
     };
     const dialog = document.createElement("dialog");
     dialog.className = "send-to-sheet";
@@ -118,6 +142,9 @@ export function openSendTo({
     function sections() {
         const query = normalizedQuery(state.query);
         const chats = state.chats;
+        // SendToRecipientList: the picks lead, as "Friends on Valid", while nothing is searched.
+        const pickedPeople = query ? [] : state.picked.map((personId) => personById().get(personId)).filter(Boolean);
+        const picked = new Set(pickedPeople.map((person) => person.id));
         if (query) {
             const chatMatches = chats.filter((chat) => chat.display_name.toLowerCase().includes(query));
             const peopleMatches = state.people.filter((person) => [person.name, person.username, person.school].some((value) => String(value || "").toLowerCase().includes(query)));
@@ -139,10 +166,11 @@ export function openSendTo({
         const listed = new Set([...inStreaks, ...best.map((chat) => chat.id)]);
         const recent = orderRecent(chats.filter((chat) => !listed.has(chat.id)));
         return [
+            { key: "picks", title: "Friends on Valid", note: "Picked for you: friends in your contacts who are on Valid.", people: pickedPeople },
             { key: "streaks", title: "Save your streaks", chats: streaks },
             { key: "best", title: "Best friends", chats: best },
             { key: "recent", title: "Recent chats", chats: recent, selectAll: memento },
-            { key: "people", title: recent.length ? "Start a chat with" : "People", people: state.people },
+            { key: "people", title: recent.length ? "Start a chat with" : "People", people: state.people.filter((person) => !picked.has(person.id)) },
         ];
     }
 
@@ -182,7 +210,7 @@ export function openSendTo({
     function personRow(person) {
         const selected = state.chosenPeople.has(person.id);
         const disabled = !selected && full();
-        return `<button type="button" class="send-to-row ${selected ? "selected" : ""}" data-send-to-person="${escapeHTML(person.id)}" aria-pressed="${selected}" aria-label="${escapeHTML(person.name)}" aria-description="${selected ? "Selected" : "Not selected"}"${disabled ? " disabled" : ""}>${avatar(person.name, person.avatar)}<span class="send-to-row-copy"><strong>${escapeHTML(person.name)}</strong><small>${escapeHTML(chatPersonSubtitle(person, true))}</small></span>${mark(selected)}</button>`;
+        return `<button type="button" class="send-to-row ${selected ? "selected" : ""}" data-send-to-person="${escapeHTML(person.id)}" aria-pressed="${selected}" aria-label="${escapeHTML(person.name)}" aria-description="${selected ? "Selected" : "Not selected"}"${disabled ? " disabled" : ""}>${avatar(person.name, person.avatar)}<span class="send-to-row-copy"><strong>${escapeHTML(person.name)}</strong><small>${escapeHTML(state.pickReasons.get(person.id) || chatPersonSubtitle(person, true))}</small></span>${mark(selected)}</button>`;
     }
 
     function renderStory() {
@@ -209,7 +237,8 @@ export function openSendTo({
             const rows = section.chats ? section.chats.map(chatRow) : section.people.map(personRow);
             const selectAll = section.selectAll && allIds.length > 1
                 ? `<button type="button" class="send-to-select-all" data-send-to-select-all="${allChosen ? "off" : "on"}">${allChosen ? "Deselect all" : "Select all"}</button>` : "";
-            return `<section class="send-to-section" aria-label="${escapeHTML(section.title)}"><header><h3>${escapeHTML(section.title)}</h3>${selectAll}</header>${rows.join("")}</section>`;
+            const note = section.note ? `<p class="send-to-section-note">${escapeHTML(section.note)}</p>` : "";
+            return `<section class="send-to-section" aria-label="${escapeHTML(section.title)}"><header><h3>${escapeHTML(section.title)}</h3>${selectAll}</header>${note}${rows.join("")}</section>`;
         }).join("") + (Number.isFinite(cap) && full() ? `<p class="send-to-cap">You can send to ${cap} at a time.</p>` : "");
     }
 
@@ -327,8 +356,28 @@ export function openSendTo({
                 .sort((a, b) => Number(b.contact) - Number(a.contact) || Number(b.school_mate) - Number(a.school_mate)
                     || b.mutual - a.mutual || a.name.localeCompare(b.name));
         }
+        if (picks?.length) applyPicks(picks);
         if (chats.status === "rejected" && !state.chats.length && !state.people.length) state.error = userMessage(chats.reason, "Couldn't load your chats.");
         render();
+    }
+
+    // DailyHighlightComposerView.applyPicks: each pick with no one-to-one chat
+    // joins the people (first, with why) and is chosen; someone the viewer
+    // already has a chat with is left to that chat's row.
+    function applyPicks(list) {
+        const partners = new Set(state.chats.filter((chat) => !isGroupChatSummary(chat))
+            .map((chat) => String((chat.member_previews || []).find((member) => String(member.user_id) !== String(userId))?.user_id || "")).filter(Boolean));
+        for (const pick of list.slice(0, 5)) {
+            const id = String(pick.user_id);
+            if (partners.has(id) || state.blocked.has(id)) continue;
+            if (!state.people.some((person) => person.id === id)) {
+                const name = [pick.first_name, pick.last_name].filter(Boolean).join(" ").trim() || pick.first_name || "Valid User";
+                state.people.unshift({ id, name, first: pick.first_name || name.split(/\s+/)[0], username: pick.username || null, grade: null, school: null, avatar: null, school_mate: false, contact: true, mutual: 0 });
+            }
+            state.pickReasons.set(id, pickReasonLine(pick.reason));
+            state.picked.push(id);
+            if (!full() && !state.chosenPeople.has(id)) { state.chosenPeople.add(id); state.order.push(`person:${id}`); }
+        }
     }
 
     // CaptureSendSheet.startChats: one chat per person, six at a time. The
@@ -387,6 +436,7 @@ export function openSendTo({
             if (state.working) return;
             const { people } = chosen();
             if (!state.story && !chosenCount()) return;
+            const counts = picks ? day1SendCounts({ picked: state.picked, chosenPeople: state.chosenPeople, chosenChats: state.chosenChats.size }) : null;
             state.working = true;
             renderBar();
             const failed = people.length ? await startChats(people) : [];
@@ -401,7 +451,9 @@ export function openSendTo({
             const order = new Map(list.map((chat, index) => [chat.id, index]));
             const chats = chosen().chats.sort((a, b) => Number(isKept(b)) - Number(isKept(a)) || (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
             haptic?.("success");
-            finish({ story: state.story, tags: state.story ? [...state.tags] : [], chatIds: chats.map((chat) => chat.id), chats });
+            const chosenIds = new Set(chats.map((chat) => chat.id));
+            const started = [...state.started.values()].filter((chat) => chosenIds.has(chat.id));
+            finish({ story: state.story, tags: state.story ? [...state.tags] : [], chatIds: chats.map((chat) => chat.id), chats, started, counts });
         }
 
         dialog.addEventListener("click", (event) => {
@@ -431,6 +483,7 @@ export function openSendTo({
         dialog.showModal();
         render();
         $("[data-send-to-confirm]").focus({ preventScroll: true });
+        onShown?.();
         void load().catch((error) => { state.loading = false; state.error = userMessage(error, "Couldn't load your chats."); render(); });
     });
 }

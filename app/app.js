@@ -99,6 +99,16 @@ function forgetForYouOutboxes() {
         // Queued events, and an unfinished For You profile create (handle and bio).
         for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.") || key.startsWith("valid:forYou.pendingProfile:")) localStorage.removeItem(key);
     } catch (_) { /* storage blocked: nothing was kept */ }
+    // Posts to For You still waiting to go (for-you/post-queue.js) are the account's too:
+    // stopped first, so none writes itself back, then deleted.
+    window.dispatchEvent(new Event("valid:for-you-posts-forget"));
+    return new Promise((resolve) => {
+        try {
+            const request = indexedDB.deleteDatabase("valid-for-you-posts");
+            request.onsuccess = request.onerror = request.onblocked = () => resolve();
+        } catch (_) { resolve(); }
+        setTimeout(resolve, 1000);
+    });
 }
 let presenceLifecycle = null;
 let callListenerStarted = false;
@@ -790,6 +800,8 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     state.profile = null;
     godModeMemify?.forgetMemifyAvailability();
     fineNotifications?.forget();
+    profileSchoolDetails?.forgetSchoolDetails();
+    profileSchoolDetailsFor = null;
     state.classmates = [];
     state.classmateDirectory = null;
     state.classmatesStatus = null;
@@ -1883,12 +1895,30 @@ function profileInformationIcon(isAvailable) {
         : `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"></rect><path d="M7.5 10V7.5a4.5 4.5 0 0 1 9 0V10"></path></svg>`;
 }
 
+// Privacy → School and grade, read once per account for the own profile.
+let profileSchoolDetails = null;
+let profileSchoolDetailsFor = null;
+function loadProfileSchoolDetails() {
+    const userId = api.user?.id;
+    if (userId && profileSchoolDetailsFor !== userId) {
+        profileSchoolDetailsFor = userId;
+        void import("./settings/school-details.js").then((module) => {
+            if (!profileSchoolDetails) module.onSchoolDetailsChange(() => { if (state.profile) renderProfilePanel(); });
+            profileSchoolDetails = module;
+            return module.loadSchoolDetails(api, userId);
+        }).catch(() => {});
+    }
+    return profileSchoolDetails;
+}
+
 function renderProfilePanel() {
     const profile = state.profile;
     if (!profile) return;
     const imageURL = api.assetURL(profile.profile_picture_url_medium || profile.profile_picture_url);
-    const schoolName = currentProfileSchoolName();
-    const grade = formatGrade(profile.grade || "").replace(/^Grade\s+/i, "");
+    // SchoolDetailsModel.showsOnProfile: "No one" hides them here too (settings/school-details.js).
+    const showsSchool = loadProfileSchoolDetails()?.showsSchoolOnProfile(api.user?.id) ?? true;
+    const schoolName = showsSchool ? currentProfileSchoolName() : "";
+    const grade = showsSchool ? formatGrade(profile.grade || "").replace(/^Grade\s+/i, "") : "";
     const canChangeInformation = profile.can_change_information !== false;
     const streak = Math.max(0, Number(profile.current_streak || 0));
     const pendingPhoto = state.pendingProfilePhoto;
@@ -2728,6 +2758,12 @@ function openGodModePitch() {
     });
 }
 
+// Opened in the new tab at the tap (a tab opened after the request would be
+// blocked as a pop-up) and replaced by Stripe's page when the server answers.
+// Under /app/ so it carries the app's Cross-Origin-Opener-Policy: without it
+// the app could not send the tab on (opening-payment.html).
+const STRIPE_WAIT_PAGE = "./opening-payment.html";
+
 function stopStripeCheckoutPolling() {
     clearInterval(state.stripeCheckoutPollTimer);
     state.stripeCheckoutPollTimer = null;
@@ -2759,7 +2795,9 @@ async function startGodModeCheckout(button) {
         showToast("God Mode is already active");
         return;
     }
-    const checkoutWindow = window.open("about:blank", "_blank");
+    // A page of ours while the server makes the Stripe page, not a blank tab
+    // whose address reads "about:blank".
+    const checkoutWindow = window.open(STRIPE_WAIT_PAGE, "_blank");
     const originalHTML = button.innerHTML;
     button.disabled = true;
     button.innerHTML = `<span><strong>Opening payment…</strong><small>Apple Pay, Google Pay, or card</small></span>`;
@@ -2780,7 +2818,7 @@ async function startGodModeCheckout(button) {
         plan = godModeWebPlans() ? state.godModePlan : null;
         const checkout = await api.createGodModeCheckout(api.user.id, plan);
         state.stripeCheckoutSessionId = checkout.id;
-        if (checkoutWindow) checkoutWindow.location.href = checkout.url;
+        if (checkoutWindow) checkoutWindow.location.replace(checkout.url);
         else window.location.href = checkout.url;
         stopStripeCheckoutPolling();
         // Poll while this tab is visible, for at most 15 minutes; returning to
@@ -3515,9 +3553,8 @@ function addLinkWaiting() {
 function renderClassmateProfile() {
     const profile = state.selectedClassmateProfile;
     if (!profile) return;
-    // The viewer's own school only for a classmate; a stranger the server sent no school for shows none.
-    const isClassmate = [...(state.classmateDirectory || []), ...(state.classmates || [])].some((item) => String(item.user_id) === String(profile.user_id));
-    const schoolLine = profile.school_name || (isClassmate ? state.profile?.school_name || "Your school" : null);
+    // Only the school the server sent, as on the iPhone: one withheld (School and grade set to No one) shows none.
+    const schoolLine = profile.school_name || null;
     // A feed row's name and photo until the profile answers: no stand-in handle or counts.
     const loading = profile.rowPreview === true;
     const stat = (value) => loading ? "" : Number(value || 0).toLocaleString();
@@ -5518,7 +5555,21 @@ async function runPostAuthSheets({ reason }) {
         if (!userId || api.user?.id !== userId) return;
         await waitForNoOpenDialog();
         if (api.user?.id !== userId) return;
+        // Day1MementoEntry: after the invite sheet when contacts were given, else after Friends.
+        const entry = state.signupContactUpload || state.signupPickedContacts?.length ? "after_invite" : "after_friends";
         await openFriendsClassmatesSheet();
+        // Day1MementoFlow: once per account, right after sign-up's sheets.
+        if (reason !== "signup" || !mementosOn() || state.config?.day1_memento_step_enabled !== true) return;
+        await waitForNoOpenDialog();
+        if (api.user?.id !== userId) return;
+        const { offerDayOne } = await import("./memento/day-one.js");
+        await offerDayOne({
+            api, userId, entry, getInstallId: deviceInstallationId,
+            isCurrent: () => api.user?.id === userId,
+            openCamera: (day1) => openCamera({ day1 }),
+        });
+    } catch (error) {
+        if (reason === "signup") console.warn("Day-one Memento step unavailable", error);
     } finally {
         state.postAuthSheetsRunning = false;
         state.signupPickedContacts = [];
@@ -8880,10 +8931,10 @@ async function openGodModeBillingPortal() {
     row.setAttribute("aria-busy", "true");
     status.classList.remove("is-neutral");
     status.textContent = "";
-    const portalWindow = window.open("about:blank", "_blank");
+    const portalWindow = window.open(STRIPE_WAIT_PAGE, "_blank");
     try {
         const { url } = await api.createGodModeBillingPortal(api.user.id);
-        if (portalWindow) portalWindow.location.href = url;
+        if (portalWindow) portalWindow.location.replace(url);
         else window.location.href = url;
     } catch (error) {
         portalWindow?.close();
@@ -10340,7 +10391,7 @@ async function logoutAndReset() {
     await import("./chat/outbox.js")
         .then(({ clearChatOutboxes }) => clearChatOutboxes(userId))
         .catch(() => null);
-    forgetForYouOutboxes();
+    await forgetForYouOutboxes();
     clearQuestionSubmissionState();
     api.clearSession();
     location.href = "./?signin=1";
@@ -10470,23 +10521,25 @@ function preloadCameraRoute() {
     return preloadRoute("chats").then((route) => (chatsRouteModule = route));
 }
 
-async function openCamera({ startsWithStory = false } = {}) {
-    if (!api.user?.id || !(chatsOn() || storiesOn())) return;
+async function openCamera({ startsWithStory = false, day1 = null } = {}) {
+    if (!api.user?.id || !(chatsOn() || storiesOn())) return false;
     const status = mementosOn() ? mementoDay.status() : null;
-    // CameraTabState.opening: no answer yet counts as due.
-    const mementoAvailable = mementosOn() && !startsWithStory && (status?.isDue ?? true);
+    // CameraTabState.opening: no answer yet counts as due. The day-one step
+    // (memento/day-one.js) always opens the Memento camera.
+    const mementoAvailable = mementosOn() && !startsWithStory && (Boolean(day1) || (status?.isDue ?? true));
     // Synchronous once loaded, so the camera is asked for inside the tap.
     const route = chatsRouteModule || await preloadCameraRoute().catch(() => null);
-    if (!route) return showToast("The camera needs a connection to load. Try again.");
+    if (!route) { showToast("The camera needs a connection to load. Try again."); return false; }
     const view = route.ensureView(chatsRouteContext());
-    view.openCaptureFlow({
+    return view.openCaptureFlow({
         mode: mementoAvailable ? "memento" : "snap",
-        startsWithStory, mementoAvailable,
+        startsWithStory, mementoAvailable, day1,
         postedChatIds: () => mementoDay.postedChatIds(),
-        onMementoSent: (chatIds) => mementoDay.sendStarted(chatIds),
+        onMementoSent: (chatIds, choice) => { mementoDay.sendStarted(chatIds); day1?.sent(choice); },
         onClose: () => {
             void refreshMementoDay({ force: true });
             void feedView?.refreshStories?.();
+            void day1?.closed();
         },
     });
 }
