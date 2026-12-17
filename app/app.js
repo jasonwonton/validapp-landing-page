@@ -3033,6 +3033,9 @@ function friends() {
         onBlocked: (personId) => {
             state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(personId));
             state.playBlockedUserIds = [...new Set([...(state.playBlockedUserIds || []), String(personId)])];
+            // Out of Play now, not at the next roster read: off the pool, and a card already dealt with them is dealt afresh.
+            state.playPool = (state.playPool || []).filter((choice) => String(choice.user_id) !== String(personId));
+            for (const [questionId, choices] of state.choicesByQuestion) if (choices.some((choice) => String(choice.user_id) === String(personId))) state.choicesByQuestion.delete(questionId);
         },
     })).catch((error) => {
         friendsPromise = null;
