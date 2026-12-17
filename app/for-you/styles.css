@@ -217,7 +217,7 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-share-chat-row { display: flex; gap: 14px; padding: 2px 0; overflow-x: auto; scrollbar-width: none; }
 .fy-share-chat-row::-webkit-scrollbar { display: none; }
 .fy-share-chat { position: relative; display: grid; justify-items: center; gap: 6px; flex: none; width: 70px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 12px; line-height: 1.2; cursor: pointer; }
-.fy-share-chat-photo { display: grid; place-items: center; width: 60px; height: 60px; padding: 3px; border-radius: 50%; box-shadow: inset 0 0 0 0 var(--dark-teal); color: var(--dark-teal); transition: box-shadow .15s; }
+.fy-share-chat-photo { box-sizing: content-box; display: grid; place-items: center; width: 60px; height: 60px; padding: 3px; border-radius: 50%; box-shadow: inset 0 0 0 0 var(--dark-teal); color: var(--dark-teal); transition: box-shadow .15s; }
 .fy-share-chat-photo img, .fy-share-chat-photo .fy-icon { width: 60px; height: 60px; border-radius: 50%; object-fit: cover; background: var(--white); }
 .fy-share-chat-photo .fy-icon { box-sizing: border-box; padding: 17px; }
 .fy-share-chat.is-selected .fy-share-chat-photo, .fy-share-chat.is-failed .fy-share-chat-photo { box-shadow: inset 0 0 0 3px var(--dark-teal); }
