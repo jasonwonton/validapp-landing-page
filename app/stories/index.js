@@ -51,6 +51,42 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
 
     const $ = (selector) => root.querySelector(selector);
     root.addEventListener("click", handleClick);
+    // The viewer opens on a Story's thumbnail while its video loads. The viewer
+    // and the thumbnails of the first few new Stories load when the rail is idle
+    // (not with Data Saver on), and pointerdown starts both for the touched
+    // author, so the thumbnail is usually decoded by the time the viewer opens.
+    // Pointerdown may still become a scroll of the rail, so it fetches only the
+    // small thumbnail; a photo Story's full image starts on the tap itself.
+    const warmedPictures = new Set();
+    function warmFirstPicture(author, { media = false } = {}) {
+        const item = author?.items?.[Math.max(0, author.items.findIndex((candidate) => !candidate.viewer_has_viewed))];
+        if (!item) return;
+        const pictures = [safeURL(item.thumbnail_url, api), media && item.media_type !== "video" ? safeURL(item.media_url, api) : ""];
+        for (const picture of pictures) {
+            if (!picture || warmedPictures.has(picture)) continue;
+            if (warmedPictures.size >= 40) warmedPictures.clear();
+            warmedPictures.add(picture);
+            new Image().src = picture;
+        }
+    }
+    let idleWarm = null;
+    function warmRailWhenIdle(visibleAuthors) {
+        const upcoming = visibleAuthors.filter((author) => !author.is_owner && author.has_unviewed).slice(0, 3);
+        if (!upcoming.length || idleWarm !== null || navigator.connection?.saveData) return;
+        const run = () => {
+            idleWarm = null;
+            void loadViewer().catch(() => {});
+            upcoming.forEach((author) => warmFirstPicture(author));
+        };
+        idleWarm = "requestIdleCallback" in window ? requestIdleCallback(run, { timeout: 3000 }) : setTimeout(run, 1500);
+    }
+    root.addEventListener("pointerdown", (event) => {
+        const target = event.target.closest?.("[data-story-author]");
+        const author = target && authors[Number(target.dataset.storyAuthor)];
+        if (!author?.items?.length) return;
+        void loadViewer().catch(() => {});
+        warmFirstPicture(author);
+    }, { passive: true });
     $(".story-failed-sheet").addEventListener("click", (event) => { if (event.target === event.currentTarget) event.currentTarget.close(); });
     window.addEventListener("online", () => void resumeStories());
     window.addEventListener(STORY_QUEUE_EVENT, () => void refreshPostStatus());
@@ -105,6 +141,7 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
             const label = `${name}'s Story${author.has_unviewed ? ", new" : ""}`;
             return `<button type="button" data-story-author="${authors.indexOf(author)}" class="story-author-button ${author.has_unviewed ? "unviewed" : ""}" aria-label="${escapeHTML(label)}">${avatarMarkup(name, author.profile_picture_url)}<small>${escapeHTML(name)}</small></button>`;
         }).join("");
+        warmRailWhenIdle(visibleAuthors);
     }
     renderRail();
 
@@ -185,7 +222,10 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
         const own = target.closest(".own-story");
         if (own && postStatus === "failed" && !target.matches(".story-add-another")) return $(".story-failed-sheet").showModal();
         if (target.matches("[data-create-story]")) return onCreate?.();
-        if (target.dataset.storyAuthor !== undefined) return void openViewer(Number(target.dataset.storyAuthor));
+        if (target.dataset.storyAuthor !== undefined) {
+            warmFirstPicture(authors[Number(target.dataset.storyAuthor)], { media: true });
+            return void openViewer(Number(target.dataset.storyAuthor));
+        }
     }
 
     return { activate, refresh: () => activate({ force: true }) };

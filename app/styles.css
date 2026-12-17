@@ -752,7 +752,7 @@ h3 { font-size: 1.45rem; }
 .profile-stat-card .heart { color: var(--heart-pink); }
 .profile-stat-card > span { color: var(--muted); font-size: .82rem; text-align: center; }
 .profile-stat-card.profile-notification-target,
-.purchases-section.profile-notification-target { animation: question-target 1.4s ease both; outline: none; }
+.purchases-section.profile-notification-target { position: relative; box-shadow: var(--shadow); outline: none; }
 .profile-polls-section { margin-top: 28px; }
 .profile-polls-section > h3 { margin: 0 0 12px; font-size: 1.35rem; }
 .profile-poll-list { display: grid; gap: 8px; }
@@ -843,7 +843,8 @@ h3 { font-size: 1.45rem; }
 .danger-row small { color: #8a5962; }
 .god-mode-card { display: grid; gap: 12px; padding: 18px; border: 2px solid var(--outline); border-radius: 18px; background: rgba(var(--surface-rgb),.95); }
 .god-mode-card.active { background: rgba(var(--surface-rgb),.9); }
-#godModeCard.attention .god-mode-card { animation: god-mode-attention .8s ease 2; }
+#godModeCard.attention .god-mode-card { position: relative; animation: god-mode-attention .8s ease 2; }
+#godModeCard.attention .god-mode-card::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; box-shadow: 0 0 0 5px rgba(255,177,94,.75); opacity: 0; pointer-events: none; animation: god-mode-attention-ring .8s ease 2; }
 .god-mode-title { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
 /* GodModeCard: SF crown.fill in the highlight yellow; "✨ Active" in green. */
 .god-mode-title > .god-mode-crown { width: 42px; height: 42px; display: grid; place-items: center; color: #ffcc00; }
@@ -1354,7 +1355,12 @@ body.play-active .play-actions { margin: 0; }
 .question-history-empty { display: grid; justify-items: center; gap: 12px; padding: 38px 22px; border: 3px solid var(--outline); border-radius: 18px; background: var(--white); text-align: center; }
 .question-history-empty p { margin: 0; color: var(--muted); line-height: 1.4; }
 .question-history-card { display: grid; gap: 12px; padding: 14px; border: 3px solid var(--outline); border-radius: 16px; background: var(--white); box-shadow: var(--shadow); outline: none; }
-.question-history-card.notification-target { animation: question-target 1.4s ease both; }
+.question-history-card.notification-target { position: relative; }
+/* The target ring is a pseudo-element faded by opacity (compositor only), not
+   an animated box-shadow; it sits on the border box and inherits its corners. */
+.profile-stat-card.profile-notification-target::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; box-shadow: 0 0 0 5px var(--peach); pointer-events: none; animation: question-target 1.4s ease both; }
+.purchases-section.profile-notification-target::after { content: ""; position: absolute; inset: -3px; border-radius: inherit; box-shadow: 0 0 0 5px var(--peach); pointer-events: none; animation: question-target 1.4s ease both; }
+.question-history-card.notification-target::after { content: ""; position: absolute; inset: -3px; border-radius: inherit; box-shadow: 0 0 0 5px var(--peach); pointer-events: none; animation: question-target 1.4s ease both; }
 .question-history-card > header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .question-history-card time { color: var(--muted); font-size: .75rem; white-space: nowrap; }
 .question-history-badge { padding: 5px 9px; border-radius: 999px; background: rgba(5,9,20,.1); font-size: .75rem; }
@@ -1382,7 +1388,7 @@ body.play-active .play-actions { margin: 0; }
 .question-removal-content { display: grid; gap: 14px; padding: 24px; }
 .question-removal-content h2, .question-removal-content p { margin: 0; }
 .question-removal-content > p:not(.status-message) { color: var(--muted); line-height: 1.4; }
-@keyframes question-target { 0%, 45% { box-shadow: 0 0 0 5px var(--peach), var(--shadow); } 100% { box-shadow: var(--shadow); } }
+@keyframes question-target { 0%, 45% { opacity: 1; } 100% { opacity: 0; } }
 .question-permission-card { display: grid !important; grid-template-columns: 24px minmax(0, 1fr); align-items: start; gap: 12px; padding: 14px; border: 1px solid rgba(5,9,20,.2); border-radius: 16px; background: var(--white); cursor: pointer; }
 .question-permission-card:has(input:checked) { border: 2px solid var(--peach); background: rgba(255,177,94,.08); }
 .question-permission-card > input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
@@ -1642,7 +1648,10 @@ body.detail-screen-open { overflow: hidden; }
 .keyboard-open .detail-screen { height: var(--visual-viewport-height, 100dvh); transform: translateY(var(--visual-viewport-top, 0px)); }
 
 @keyframes god-mode-attention {
-    50% { transform: scale(1.015); box-shadow: 0 0 0 5px rgba(255,177,94,.75); }
+    50% { transform: scale(1.015); }
+}
+@keyframes god-mode-attention-ring {
+    50% { opacity: 1; }
 }
 
 .toast { position: fixed; z-index: 80; left: var(--visual-viewport-center, 50%); bottom: calc(98px + var(--visual-viewport-bottom, 0px)); max-width: calc(var(--visual-viewport-width, 100%) - 28px); padding: 11px 18px; border: 2px solid var(--outline); border-radius: 999px; background: var(--ink); color: var(--white); opacity: 0; pointer-events: none; transform: translate(-50%, 12px); transition: .2s ease; }
