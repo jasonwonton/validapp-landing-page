@@ -290,6 +290,14 @@ h3 { font-size: 1.45rem; }
 .inline-status:empty { display: none; }
 .card-list { display: grid; gap: 15px; }
 #feedList > [data-list-key] { content-visibility: auto; contain-intrinsic-size: auto 96px; }
+/* Large text on a narrow phone (150% at 320-390): the avatar and reaction share the top line and
+   the question and attribution use the card's full width instead of a narrow middle column. */
+#feedList { container: feed-list / inline-size; }
+@container feed-list (max-width: 15em) {
+    #feedList > .feed-card { grid-template-columns: minmax(0, 1fr); }
+    #feedList > .feed-card .feed-body, #feedList > .feed-card .tbh-feed-copy { padding-right: 0; }
+    #feedList > .feed-card .feed-detail-row time, #feedList > .feed-card .tbh-feed-meta time { position: static; display: block; max-width: none; margin-top: 4px; transform: none; text-align: start; }
+}
 #loadMoreFeed { margin: 24px 0 30px; }
 .feed-section-heading { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: .8rem; letter-spacing: .09em; }
 .feed-classmate-results { display: grid; gap: 7px; margin: 10px 0 14px; }
@@ -596,7 +604,7 @@ h3 { font-size: 1.45rem; }
 .play-invite-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 2px solid var(--outline); border-radius: 16px; background: var(--white); }
 .play-invite-avatar { flex: 0 0 50px; height: 50px; display: grid; place-items: center; border: 2px solid var(--outline); border-radius: 50%; background: rgba(142,142,147,.2); color: var(--ink); font-size: 18px; }
 .play-invite-copy { flex: 1; min-width: 0; display: grid; gap: 4px; text-align: left; }
-.play-invite-copy strong { overflow: hidden; font-size: 18px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.play-invite-copy strong { display: -webkit-box; overflow: hidden; font-size: 18px; font-weight: 400; line-height: 1.15; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: break-word; }
 .play-invite-copy small { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 14px; }
 .play-invite-copy small > span { display: inline-flex; align-items: center; gap: 4px; }
 .play-invite-copy .ui-icon { width: 11px; height: 11px; }
@@ -747,6 +755,14 @@ h3 { font-size: 1.45rem; }
 .profile-school-meta { display: grid; justify-items: center; gap: 4px; color: var(--muted); text-align: center; }
 .profile-school-meta-item { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .profile-school-meta-item img { width: 17px; height: 17px; opacity: .72; }
+/* Large text on a narrow phone (150% at 320-390): the identity block keeps its order with tighter
+   gaps so Add/Chat start on the first screen, and a wrapped school name keeps its icon beside it. */
+.classmate-profile-page-content { container: classmate-profile / inline-size; }
+@container classmate-profile (max-width: 15em) {
+    .classmate-profile-card { gap: 8px; padding-top: 16px; }
+    .profile-school-meta-item { display: block; }
+    .profile-school-meta-item img { display: inline-block; margin-right: 6px; vertical-align: -2px; }
+}
 .profile-stats-grid { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
 .profile-stat-card {
     display: grid;
@@ -1067,6 +1083,9 @@ h3 { font-size: 1.45rem; }
 .sheet-heading { min-height: 62px; display: grid; grid-template-columns: minmax(72px, 1fr) auto minmax(72px, 1fr); align-items: center; border-bottom: 1px solid rgba(0,0,0,.1); }
 .sheet-heading h2 { margin: 0; font-size: 1.22rem; text-align: center; }
 .sheet-heading-control { justify-self: start; padding: 10px 0; border: 0; background: transparent; cursor: pointer; font-size: 1rem; }
+/* 44px hit area around the 40px Cancel/Done text without moving it. */
+.sheet-heading-control { position: relative; }
+.sheet-heading-control::after { content: ""; position: absolute; inset: -2px min(0px, calc((100% - 44px) / 2)); }
 .classmate-picker-heading { flex: 0 0 auto; min-height: 60px; margin-bottom: 10px; border: 0; grid-template-columns: 60px minmax(0,1fr) 60px; }
 .classmate-picker-heading h2 { font-size: 1.125rem; overflow-wrap: anywhere; }
 .classmate-picker-heading .sheet-heading-control { min-width: 44px; min-height: 44px; }
@@ -2172,7 +2191,7 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .weekly-game-row-art .weekly-game-art-symbol .ui-icon, .weekly-game-tile-icon .weekly-game-art-symbol .ui-icon { width: 26px; height: 26px; color: #00a896; }
 .weekly-game-row-copy { flex: 1; min-width: 0; display: grid; gap: 4px; }
 .weekly-game-row-copy strong { font-size: 18px; font-weight: 400; }
-.weekly-game-row-copy small { overflow: hidden; color: var(--muted); font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.weekly-game-row-copy small { color: var(--muted); font-size: 16px; overflow-wrap: anywhere; }
 .weekly-game-row-main > .ui-icon { width: 14px; height: 14px; margin-right: 4px; }
 .inbox-row-hide { flex: 0 0 38px; width: 38px; height: 38px; display: grid; place-items: center; margin: -6px -2px 0 0; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
 .inbox-row-hide .ui-icon { width: 13px; height: 13px; stroke-width: 2.6; }
@@ -2368,10 +2387,24 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .personal-inbox-filter-rail { padding-block: 0; margin-block: -3px -2px; }
 .personal-inbox-filter-rail button { height: 44px; border: 0 solid transparent; border-block-width: 4px; background-clip: padding-box; box-shadow: inset 0 0 0 2px var(--outline); }
 .personal-inbox-filter-rail button.active { background-clip: padding-box; box-shadow: inset 0 0 0 2px var(--peach); }
+.school-feed-controls { margin-top: -4px; padding-bottom: 8px; }
+.school-feed-controls button { height: 44px; padding-inline: 15px; border: 0 solid transparent; border-block-width: 4px; background-clip: padding-box; box-shadow: inset 0 0 0 2px var(--outline); }
+.school-feed-controls button.active { box-shadow: inset 0 0 0 2px var(--peach); }
 .tbh-row-menu summary { width: 44px; height: 44px; }
 .tbh-row-menu > span { top: 44px; }
 .detail-overflow-button::after { inset: -5px; }
 .detail-back-button { min-height: 44px; min-width: 44px; }
+/* The reaction count's hit area reaches past the card's padding edge; let the paint containment of
+   content-visibility clip a little further out so it is not cut back to 35px. */
+#feedList > [data-list-key] { overflow-clip-margin: 12px; }
+/* FeedItemRow.swift: the name opens the profile from a 44px-tall band (VerticallyExpandedRectangle). */
+#feedList .feed-profile-name { position: relative; }
+#feedList .feed-profile-name::after { content: ""; position: absolute; inset: -14px 0; }
+/* Six7CompactButtonStyle is 44 tall on iPhone; the web pill stays 40 and its target grows. */
+.play-invite-row-button { position: relative; }
+.play-invite-row-button::after { content: ""; position: absolute; inset: -2px 0; }
+.profile-editor-cancel { position: relative; }
+.profile-editor-cancel::after { content: ""; position: absolute; inset: -1px 0; }
 /* The open button sits under the card text, which opens the card through the list handler. */
 .feed-card { isolation: isolate; }
 .feed-card-open { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer; }
