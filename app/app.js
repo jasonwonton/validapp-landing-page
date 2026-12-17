@@ -779,6 +779,7 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     commitFeedItems([], { reset: true });
     $("#feedList").replaceChildren();
     state.profile = null;
+    godModeMemify?.forgetMemifyAvailability();
     state.classmates = [];
     state.classmateDirectory = null;
     state.classmatesStatus = null;
@@ -2391,26 +2392,52 @@ function openNotificationSettings() {
     void refreshWebPushStatus();
 }
 
-// GodModeCard.swift: a yellow crown, "$6.99/week", the four value props and
-// "Start God Mode"; subscribers see "God Mode Active" and "\u2728 Active".
+// GodModeCard.swift: a yellow crown, the server's weekly price, the benefit
+// lines (settings/god-mode-benefits.js) and "Start God Mode"; subscribers see
+// "God Mode Active", "Your benefits are active" and "\u2728 Active". With no
+// server price both apps show $6.99 (ServerConfig.swift:161); a server 0 also
+// shows the fallback here, never a $0 price.
 const GOD_MODE_CROWN_ICON = '<svg class="god-mode-crown-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3.2 7.6a1.3 1.3 0 0 1 2-1.3l3.7 3 2.1-4.6a1.1 1.1 0 0 1 2 0l2.1 4.6 3.7-3a1.3 1.3 0 0 1 2 1.3l-1.7 9.2H4.9ZM5.2 18.3h13.6v1.2a1.2 1.2 0 0 1-1.2 1.2H6.4a1.2 1.2 0 0 1-1.2-1.2Z"/></svg>';
 
 function godModeConfigPrice() {
     return Math.max(0, Number(state.config?.god_mode_price || 6.99));
 }
 
+// GodModeBenefit.offered as the profile card lists it (descriptions only;
+// no Make a Filter line there): Memify's line only while the server offers
+// Memify to this account (settings/god-mode-benefits.js, loaded only when
+// /config names this account).
+let godModeMemify = null;
+function godModeCardLines(userId) {
+    const configured = Number(state.config?.max_full_reveals_per_week);
+    const reveals = Number.isInteger(configured) && configured > 0 ? configured : 2;
+    return [
+        `Reveal ${reveals} voters or anonymous question authors every week.`,
+        "Get the first letter on every personal poll.",
+        "Earn double aura on every answer you give in Play.",
+        "Get boosted to the top of your classmates\u2019 polls.",
+        ...(godModeMemify?.memifyOffered(userId) ? ["Memify up to 100 times a day."] : []),
+    ];
+}
+
+function refreshGodModeMemify(userId) {
+    if (!userId || (!godModeMemify && state.config?.ai_photo_edits_enabled_for !== userId)) return;
+    void import("./settings/god-mode-benefits.js").then((module) => {
+        godModeMemify = module;
+        return module.refreshMemifyAvailability(api, state.config, userId);
+    }).then((changed) => {
+        if (changed && api.user?.id === userId) renderGodModeCard();
+    }).catch(() => {});
+}
+
 function renderGodModeCard() {
     const active = api.user?.subscribed_user === true;
-    const multiplier = Math.max(1, Number(state.profile?.god_mode_aura_multiplier || 2));
-    const weeklyReveals = Math.max(1, Number(state.config?.max_full_reveals_per_week || 2));
-    const valueProps = [
-        `${weeklyReveals} weekly reveals for voters or anonymous question authors.`,
-        "First-letter hints on every poll.",
-        `${multiplier}\u00d7 aura on every answer you give.`,
-        "Get boosted to the top of classmates' polls.",
-    ];
+    const userId = api.user?.id;
+    const valueProps = godModeCardLines(userId);
+    // SettingsView.task: Memify's line waits for the server's yes.
+    refreshGodModeMemify(userId);
     $("#godModeCard").innerHTML = `<article class="god-mode-card ${active ? "active" : ""}">
-        <div class="god-mode-title"><span>${GOD_MODE_CROWN_ICON}</span><div><strong>${active ? "God Mode Active" : "God Mode"}</strong><small>${active ? "Everything unlocked" : `$${godModeConfigPrice().toFixed(2)}/week`}</small></div>${active ? `<span class="god-mode-active">\u2728 Active</span>` : ""}</div>
+        <div class="god-mode-title"><span>${GOD_MODE_CROWN_ICON}</span><div><strong>${active ? "God Mode Active" : "God Mode"}</strong><small>${active ? "Your benefits are active" : `$${godModeConfigPrice().toFixed(2)}/week`}</small></div>${active ? `<span class="god-mode-active">\u2728 Active</span>` : ""}</div>
         <p class="god-mode-benefits-heading">${active ? "You\u2019re enjoying:" : "Go legendary with:"}</p>
         <ul>${valueProps.map((prop) => `<li>${escapeHTML(prop)}</li>`).join("")}</ul>
         ${active ? "" : `<button class="god-mode-start-button" type="button" data-open-god-mode><span><strong>Start God Mode</strong></span></button>`}
@@ -2596,7 +2623,6 @@ function renderGodModePitch() {
     void refreshGodModeBilling().then(() => {
         if ($("#godModePitchDialog").open) renderGodModePitchActions();
     });
-    const multiplier = Math.max(1, Number(state.profile?.god_mode_aura_multiplier || 2));
     const revealNames = ["Sydney Sweeney", "LaMelo Ball", "Jordan Lee", "Taylor Swift"];
     // GodModePitchView: a sheet with a grabber and no close button; drag down or "Maybe later".
     $("#godModePitchBody").innerHTML = `<span class="god-mode-pitch-grabber" aria-hidden="true"></span>
@@ -2612,9 +2638,9 @@ function renderGodModePitch() {
                 </div>
                 <h3>${weeklyReveals} Reveals / Week</h3><p>Reveal ${weeklyReveals} voters or anonymous question authors every week.</p>
             </article>
-            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image scroll" src="../assets/app/scroll.webp" alt=""><h3>First-Letter Hints</h3><p>Get the first letter on every personal poll automatically.</p></article>
-            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image aura" src="../assets/app/aura.webp" alt=""><h3>${multiplier}× Aura Boost</h3><p>Earn ${multiplier === 2 ? "double" : `${multiplier}×`} aura for every answer you give in Play.</p></article>
-            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image rocket" src="../assets/app/rocket.webp" alt=""><h3>Get boosted</h3><p>Get boosted to the top of your classmates' polls to see what they think of you.</p></article>
+            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image scroll" src="../assets/app/scroll.webp" alt=""><h3>First-Letter Hints</h3><p>Get the first letter on every personal poll.</p></article>
+            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image aura" src="../assets/app/aura.webp" alt=""><h3>2× Aura Boost</h3><p>Earn double aura on every answer you give in Play.</p></article>
+            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image rocket" src="../assets/app/rocket.webp" alt=""><h3>Get boosted</h3><p>Get boosted to the top of your classmates\u2019 polls.</p></article>
         </div>
         <div class="god-mode-page-dots" aria-hidden="true"><span class="active"></span><span></span><span></span><span></span></div>
         <div class="god-mode-pitch-actions">${godModePitchActionsHTML()}</div>
@@ -8150,7 +8176,7 @@ function renderAskLink() {
             <span class="settings-switch" aria-hidden="true"><span></span></span>
         </button>
         ${link.is_active && !restricted ? `<button class="ask-url" type="button" data-copy-link aria-label="Copy ask link"><span class="ask-url-icon">${appSymbolMarkup("link")}</span><span>${escapeHTML(link.share_url.replace(/^https:\/\//, ""))}</span><strong>Copy</strong></button>` : ""}
-        ${link.is_active && !restricted ? `<div class="share-platform-row"><span class="share-platform-label">Open on:</span><button class="share-platform-button snapchat" type="button" data-share-link="snapchat" aria-label="Share ask link to Snapchat">${shareIconMarkup("snapchat")}</button><button class="share-platform-button instagram" type="button" data-share-link="instagram" aria-label="Share ask link to Instagram">${shareIconMarkup("instagram")}</button></div>` : ""}
+        ${link.is_active && !restricted ? `<div class="share-platform-row"><span class="share-platform-label">Open On:</span><button class="share-platform-button snapchat" type="button" data-share-link="snapchat" aria-label="Share ask link to Snapchat">${shareIconMarkup("snapchat")}</button><button class="share-platform-button instagram" type="button" data-share-link="instagram" aria-label="Share ask link to Instagram">${shareIconMarkup("instagram")}</button></div>` : ""}
         ${!link.is_active || restricted ? `<p class="ask-link-paused">${escapeHTML(inactiveCopy)}</p>` : ""}
         <div class="ask-link-controls"><button class="text-button icon-text-button" type="button" data-rotate-link>${appSymbolMarkup("reset")}<span>Reset ask link</span></button></div>
         ${state.askSafetyNoticeHistory.length ? `<button class="text-button ask-safety-history-button icon-text-button" type="button" data-ask-safety-history>${appSymbolMarkup("shield")}<span>Ask Me safety notices</span></button>` : ""}
@@ -8897,9 +8923,11 @@ function renderBioCount() {
     const bio = $("#profileBio");
     if (bio.value.length > 160) bio.value = bio.value.slice(0, 160);
     $("#profileBioCount").textContent = `${bio.value.length}/160`;
-    // BioEditSheet.hasChanged: Save Bio waits for a change.
-    $("#saveBioButton").disabled = bio.value.trim() === (state.profile?.bio || "");
+    // BioEditSheet: Save Bio waits for a change and stays off while saving.
+    $("#saveBioButton").disabled = bioSaving || bio.value.trim() === (state.profile?.bio || "");
 }
+
+let bioSaving = false;
 
 function openBioDialog() {
     // BioEditSheet: a hidden bio is still yours to see and fix (bio_review).
@@ -8914,7 +8942,12 @@ function openBioDialog() {
 
 async function saveBio(event) {
     event.preventDefault();
+    if (bioSaving) return;
+    bioSaving = true;
     const button = event.currentTarget.querySelector("button[type=submit]");
+    const cancel = $("#bioDialog .bio-sheet-cancel");
+    // BioEditSheet: Cancel is off while the save runs, too.
+    cancel.disabled = true;
     setButtonLoading(button, true, "Saving...");
     $("#bioEditStatus").textContent = "";
     try {
@@ -8924,7 +8957,12 @@ async function saveBio(event) {
         $("#bioDialog").close();
     } catch (error) {
         $("#bioEditStatus").textContent = userMessage(error, "Failed to update bio. Please try again.");
-    } finally { setButtonLoading(button, false); }
+    } finally {
+        bioSaving = false;
+        cancel.disabled = false;
+        setButtonLoading(button, false);
+        renderBioCount();
+    }
 }
 
 function feedbackHistoryDate(value) {
