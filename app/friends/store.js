@@ -32,6 +32,8 @@ function freshState() {
         // Per person: what this session's own actions made the relation.
         relations: new Map(),
         chatIds: new Map(),
+        // Per person: the add link that opened them ("link" | "qr"), sent as Add's `source` (PersonCard.requestSource).
+        sources: new Map(),
         busy: new Set(),
         // Blocked or reported here: kept out of every list this session shows (search's classmates too).
         forgotten: new Set(),
@@ -337,6 +339,37 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         }
     }
 
+    /**
+     * An add link opened here (AddLinkProfileModel.load): the person's card,
+     * kept like a lookup's, and Add on them labelled with how the link came
+     * (`origin`: "link" | "qr"). Throws the server's error (404
+     * add_link_not_found, 403 people_adding_unavailable, 429).
+     */
+    async function resolveLink(username, origin = "link") {
+        const userId = viewer();
+        if (!userId) return null;
+        const epoch = generation;
+        const found = await API.resolveAddLink(request, userId, username);
+        if (!alive(userId, epoch) || !found?.user_id) return null;
+        const id = String(found.user_id).toLowerCase();
+        state.cards.set(id, found);
+        if (found.chat_id) state.chatIds.set(id, found.chat_id);
+        state.sources.set(id, origin === "qr" ? "qr" : "link");
+        emit({ kind: "card" });
+        return found;
+    }
+
+    /** The account's own add link (GET makes it the first time); `enabled` given: PUT. */
+    async function myLink({ enabled } = {}) {
+        const userId = viewer();
+        if (!userId) return null;
+        const epoch = generation;
+        const info = typeof enabled === "boolean"
+            ? await API.setAddLinkEnabled(request, userId, enabled)
+            : await API.getAddLink(request, userId);
+        return alive(userId, epoch) ? info : null;
+    }
+
     // MARK: - Actions
 
     function begin(personId) {
@@ -384,7 +417,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         state.relations.set(id, "requested");
         emit({ kind: "relation", personId: person.user_id });
         try {
-            const outcome = await API.sendRequest(request, userId, person.user_id);
+            const outcome = await API.sendRequest(request, userId, person.user_id, { source: state.sources.get(id) || null });
             if (!alive(userId, epoch)) return { ok: false };
             if (outcome?.relation === "added") {
                 markFriends(person, outcome.chat_id);
@@ -606,7 +639,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         get state() { return state; },
         relation, isResolved, card, isForgotten: (personId) => state.forgotten.has(String(personId).toLowerCase()), isPublic, chatId, isBusy, canAddPeople, addLimitMessage, asksBefore,
         incoming, outgoing, friendItems,
-        loadRequests, loadFriends, loadMoreFriends, loadAllFriends, loadSuggestions, loadQuickAdd, loadAddQuota, loadPage, lookup,
+        loadRequests, loadFriends, loadMoreFriends, loadAllFriends, loadSuggestions, loadQuickAdd, loadAddQuota, loadPage, lookup, resolveLink, myLink,
         add, accept, ignore, cancel, unfriend, dismiss, forget, reset,
     };
 }

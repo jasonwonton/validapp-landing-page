@@ -471,6 +471,10 @@ export function createFriends({
         start, mountChats, open: openPage, renderProfileAction, reset, enabled,
         /** Someone blocked or reported elsewhere (the safety pack): off every list. */
         forget: (personId) => store.forget(personId),
+        /** Add me links (add-link/): the card an opened link names (Add labelled `origin`), and the account's own link. */
+        resolveAddLink: (username, origin) => store.resolveLink(username, origin),
+        myAddLink: (options) => store.myLink(options),
+        openPerson: async (person) => { await ensureStylesheet(); openProfile(person); },
         get store() { return store; },
     };
 }
