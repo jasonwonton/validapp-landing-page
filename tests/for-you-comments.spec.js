@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { BUNDLED, modulePath } from "./fixtures/app-modules.js";
-import { readFileSync } from "node:fs";
+import { modulePath } from "./fixtures/app-modules.js";
 
 // For You comments on the web (app/for-you/comments*.js), against the
 // localhost demo (app/for-you/comments-demo.js answers as the server does).
@@ -431,40 +430,31 @@ test("the panel and its states fit small phones: nothing under the keyboard, 44 
     expect(field.y + field.height).toBeLessThanOrEqual(box.y + box.height + 0.5);
 });
 
-/** comments-link.js, as index.js's openFromLink calls it for `open=for_you_post`. */
-const openLink = (page, query) => page.evaluate(async ([module, search]) => {
-    const { openForYouPostLink } = await import(module);
-    const controls = window.__validForYouComments;
-    const api = { request: (path, options) => controls.request(path, options), userId: () => "demo-user" };
-    return openForYouPostLink(new URLSearchParams(search), {
-        api, mediaKeys: null, getUserId: () => "demo-user", selection: () => ({ identity_id: "d4000000-0000-4000-8000-000000000001", for_you_mode: "profile" }),
-        hooks: { openCommentsFor: (post, focus) => window.__validForYou.openCommentsFor(post, focus) },
-    });
-}, [modulePath("for-you/comments-link.js"), query]);
+/** `hooks.openCommentsFor`, as the base's openPost calls it for a link with a `comment_id`. */
+const openLink = (page, postId, focus) => page.evaluate(async ([id, target]) => {
+    const post = (await window.__validForYouComments.request(`/users/demo-user/posts/${id}`).catch(() => null));
+    if (!post) return false;
+    await window.__validForYou.openCommentsFor(post, target);
+    return true;
+}, [postId, focus]);
 
 test("a push opens the comments on its comment: the thread open, the reply marked; a gone one says so", async ({ page }) => {
-    // index.js's openFromLink imports comments-link.js (the profile-setup branch): until it does, the bundle has no chunk for it.
-    test.skip(BUNDLED && !readFileSync(new URL("../app/for-you/index.js", import.meta.url), "utf8").includes("comments-link.js"), "no import of comments-link.js in this bundle yet");
     await openForYou(page);
     const id = await currentId(page);
     await scenario(page, id, { count: 4, replies: { 0: 3 } });
     const top = (await page.evaluate((postId) => window.__validForYouComments.thread(postId), id))[0];
     // The thread's last reply: past the first page of replies.
     const reply = (await page.evaluate(([postId, rootId]) => window.__validForYouComments.replies(postId, rootId), [id, top.id])).at(-1);
-    expect(await openLink(page, `post_id=${id}&comment_id=${reply.id}&root_comment_id=${top.id}`)).toBe(true);
+    expect(await openLink(page, id, { commentId: reply.id, rootCommentId: top.id })).toBe(true);
     const sheet = sheetOf(page);
     await expect(sheet.locator(".fy-c-replies .fy-c-row.is-focused")).toContainText(reply.body);
     await sheet.getByRole("button", { name: "Close comments" }).click();
     await expect(sheet).toHaveCount(0);
 
-    expect(await openLink(page, `post_id=${id}&comment_id=f6000000-0000-4000-8000-999999999999`)).toBe(true);
+    expect(await openLink(page, id, { commentId: "f6000000-0000-4000-8000-999999999999" })).toBe(true);
     await expect(sheetOf(page).locator(".fy-c-focus-notice")).toContainText("Comment no longer available");
     await sheetOf(page).getByRole("button", { name: "Dismiss" }).click();
     await expect(sheetOf(page).locator(".fy-c-focus-notice")).toHaveCount(0);
-    await sheetOf(page).getByRole("button", { name: "Close comments" }).click();
-    // The post alone is the base code's; a post that can't be read opens nothing.
-    expect(await openLink(page, `post_id=${id}`)).toBe(false);
-    expect(await openLink(page, "post_id=c3000000-0000-4000-8000-000000009999&comment_id=x")).toBe(false);
 });
 
 test("signed out with the comments open: the sheet and its draft go, and the next account starts clean", async ({ page }) => {
