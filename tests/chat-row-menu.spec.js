@@ -140,9 +140,6 @@ test("an invitation has no menu: it waits in Requests, not as a row", async ({ p
     await page.waitForTimeout(300);
     await expect(page.locator("dialog.chat-row-menu")).toHaveCount(0);
 });
-    await page.waitForTimeout(300);
-    await expect(page.locator("dialog.chat-row-menu")).toHaveCount(0);
-});
 
 // An answer that arrives after the account changed belongs to nobody on
 // screen: no patch, no undo, no alert (review of #124).
