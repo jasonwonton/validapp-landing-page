@@ -28,6 +28,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["chat/row-menu.js", "a Chats row's long-press menu: every action (read, mute, report, block, leave) needs the network"],
     ["memento/day-one.js", "the day-one step starts only after GET first-memento-friends answers, right after sign-up"],
     ["memento/days.js", "the Mementos page reads each day's row and signed photos from the API before it shows anything"],
+    ["memento/share.js", "the Memento share card mints its link (POST /memento-shares) before anything is drawn"],
     ["chat/block-sheet.js", "Block runs only online: the sheet blocks in place and says a failure there"],
     ["friends/model.js", "a friend request's card (warning, first message) is read from the live requests list"],
     ["settings/school-details.js", "Privacy's School and grade reads the server's choice; until it answers (or offline) the profile shows school and grade, as on the iPhone"],

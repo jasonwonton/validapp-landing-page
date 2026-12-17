@@ -94,6 +94,7 @@ export function tileState(entry, { isViewer, isToday, locked, canTake, pending, 
  * @param {() => boolean} room.isCurrent False once the room changed.
  * @param {(error: unknown, fallback: string) => string} room.userMessage
  * @param {(options: object) => Promise<void>} [room.alert]
+ * @param {{ enabled: boolean, username: string | null } | null} [room.share] the Memento share card (memento_share_card_enabled).
  */
 export async function open(dialog, room) {
     await ensureStylesheet();
@@ -360,8 +361,37 @@ function createViewer({ dialog, room, key, userId, entries, chatName, renew, rep
         viewer.innerHTML = `<header>${items.length > 1 ? `<span class="memento-days-viewer-count">${index() + 1} of ${items.length}</span>` : "<span></span>"}<button type="button" data-viewer-close aria-label="Close full-screen Memento">${uiIcon("close")}</button></header><div class="memento-days-pager" tabindex="0" aria-roledescription="carousel">${items.map((entry) => {
             const src = room.mediaURL(entry.image_url);
             return `<figure data-viewer-page="${escapeHTML(entry.user_id)}" aria-label="${escapeHTML(room.displayName(entry))}">${src ? `<img src="${escapeHTML(src)}" alt="${escapeHTML(`${room.displayName(entry)}'s Memento`)}" decoding="async" data-viewer-image="${escapeHTML(entry.user_id)}">` : `<div class="memento-days-viewer-missing">${uiIcon("photo")}<strong>Photo unavailable</strong><p>Close and reopen this Memento to try again.</p></div>`}</figure>`;
-        }).join("")}</div><footer><span class="memento-days-viewer-avatar" aria-hidden="true">${avatar ? `<img src="${escapeHTML(avatar)}" alt="">` : escapeHTML(name.slice(0, 1).toUpperCase())}</span><span class="memento-days-viewer-name"><strong>${escapeHTML(name)}</strong><small>${escapeHTML(`${chatName} · ${dateLabel}`)}</small></span><button type="button" class="memento-days-viewer-send" data-viewer-send aria-label="${escapeHTML(`Send a message about ${name}'s Memento`)}">${uiIcon("paperplane")}<span>Send</span></button></footer>`;
+        }).join("")}</div><footer><span class="memento-days-viewer-avatar" aria-hidden="true">${avatar ? `<img src="${escapeHTML(avatar)}" alt="">` : escapeHTML(name.slice(0, 1).toUpperCase())}</span><span class="memento-days-viewer-name"><strong>${escapeHTML(name)}</strong><small>${escapeHTML(`${chatName} · ${dateLabel}`)}</small></span><button type="button" class="memento-days-viewer-send" data-viewer-send aria-label="${escapeHTML(`Send a message about ${name}'s Memento`)}">${uiIcon("paperplane")}<span>Send</span></button></footer><div class="memento-days-viewer-share" data-viewer-share></div>`;
+        shareRow = null;
+        mountShare();
         scrollToSelected("instant");
+    }
+
+    // ViewerMementoShareBar: scoped to the photo on screen, remade on a page change.
+    let shareRow = null;
+    let shareFor = null;
+    function mountShare() {
+        const host = viewer.querySelector("[data-viewer-share]");
+        const entry = list()[index()];
+        if (!host || !room.share?.enabled || !entry?.has_posted || !room.mediaURL(entry.image_url)) {
+            shareRow?.then((row) => row?.destroy());
+            shareRow = null; shareFor = null;
+            if (host) host.innerHTML = "";
+            return;
+        }
+        if (shareFor === String(entry.user_id) && shareRow) return;
+        shareRow?.then((row) => row?.destroy());
+        shareFor = String(entry.user_id);
+        const mounting = import("./share.js").then(({ mountShareRow }) => (signal.aborted || shareRow !== mounting ? null : mountShareRow({
+            host, api: room.api, userId: room.userId, username: room.share.username,
+            isCurrent: () => !signal.aborted && room.isCurrent(),
+            source: {
+                ownerId: String(entry.user_id), ledgerDate: key,
+                primaryURL: room.mediaURL(entry.image_url), swappedURL: room.mediaURL(entry.swapped_image_url) || null,
+                postedAt: entry.published_at || null, tag: entry.memento_time || null,
+            },
+        }))).catch(() => null);
+        shareRow = mounting;
     }
 
     function scrollToSelected(behavior = "smooth") {
@@ -381,6 +411,7 @@ function createViewer({ dialog, room, key, userId, entries, chatName, renew, rep
         viewer.querySelector(".memento-days-viewer-name strong").textContent = name;
         viewer.querySelector(".memento-days-viewer-avatar").innerHTML = avatar ? `<img src="${escapeHTML(avatar)}" alt="">` : escapeHTML(name.slice(0, 1).toUpperCase());
         viewer.querySelector("[data-viewer-send]").setAttribute("aria-label", `Send a message about ${name}'s Memento`);
+        mountShare();
     }
 
     function step(delta) {
@@ -428,6 +459,8 @@ function createViewer({ dialog, room, key, userId, entries, chatName, renew, rep
     viewer.addEventListener("pointercancel", () => { drag = null; }, { signal });
     viewer.addEventListener("close", () => {
         controller.abort();
+        shareRow?.then((row) => row?.destroy());
+        shareRow = null;
         viewer.remove();
         onClose();
         dialog.querySelector(`[data-memento-open="${CSS.escape(String(userId))}"]`)?.focus({ preventScroll: true });
