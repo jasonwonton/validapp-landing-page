@@ -9,7 +9,8 @@
 // Production 2026-12-09..15: the other person's audio was reported blocked in
 // 21% of desktop installed-app calls and half of iPhone web calls.
 
-const POOL_SIZE = 4;
+// A call has at most 8 people (the server's participant_limit): 7 voices.
+const POOL_SIZE = 7;
 
 // A 0.1 s silent mono WAV (blob: URLs are already allowed for the ringtone).
 function silentURL(win) {
@@ -58,5 +59,14 @@ export function createAudioUnlock({ doc = globalThis.document, win = globalThis 
         return element;
     }
 
-    return { prime, take };
+    // An element whose voice left goes back for the next one.
+    function release(element) {
+        if (element?.dataset?.callAudioUnlock !== 'ready' || pool.includes(element)) return;
+        element.pause?.();
+        element.srcObject = null;
+        element.removeAttribute('src');
+        if (pool.length < POOL_SIZE) pool.push(element);
+    }
+
+    return { prime, take, release };
 }

@@ -306,3 +306,11 @@ test("with no account signed in here, a push for the one that left shows a neutr
     await worker.push({ title: "Maya commented", body: "lol", type: "poll_commented", url: "/app/" });
     assert.equal(worker.shown.at(-1).title, "Maya commented");
 });
+
+test("the page closes a call's system notification once it handled the call", async () => {
+    const worker = harness();
+    await worker.push({ title: "Maya is calling", type: "incoming_call", url: "/app/?signin=1&tab=chats&chat=c1&call=call-7", tag: "valid-call-call-7", data: { type: "incoming_call", call_id: "call-7", chat_id: "c1" } });
+    assert.equal(worker.shown.length, 1);
+    await worker.message({ type: "VALID_CLOSE_CALL_NOTIFICATION", callId: "call-7" }, "page-1");
+    assert.equal(worker.shown[0].closed, true);
+});
