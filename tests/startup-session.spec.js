@@ -11,6 +11,15 @@ const ACCOUNTS = {
     "user-bravo": { first: "Brigitte", question: "Bravo question about the gym", play: "Bravo play question", chat: "Bravo chat preview", classmate: "Bravoclass" },
 };
 
+function storyAuthors(userId) {
+    const item = (id) => ({ id, media_type: "photo", media_url: "/assets/app/lock.webp", thumbnail_url: null, caption: null, text_overlay: null,
+        published_at: new Date(Date.now() - 60_000).toISOString(), expires_at: new Date(Date.now() + 3_600_000).toISOString(), viewer_has_viewed: false, view_count: 0 });
+    return [
+        { user_id: userId, first_name: ACCOUNTS[userId].first, last_name: "Test", username: userId, profile_picture_url: null, is_owner: true, has_unviewed: false, items: [item(`story-${userId}`)] },
+        { user_id: `${userId}-friend`, first_name: ACCOUNTS[userId].classmate, last_name: "Friend", username: `${userId}-friend`, profile_picture_url: null, is_owner: false, has_unviewed: true, items: [item(`story-${userId}-friend`)] },
+    ];
+}
+
 function chatItem(userId) {
     const now = new Date().toISOString();
     return { id: `chat-${userId}`, display_name: `${ACCOUNTS[userId].classmate} Chat`, name: null, status: "active", owner_user_id: userId,
@@ -58,6 +67,12 @@ async function mockServer(page, server) {
         if (owner && owner !== server.account) return json({ detail: "Authentication required" }, 401);
         if (owner && path === `/users/${owner}`) return json({ id: owner, first_name: ACCOUNTS[owner].first });
         if (owner && path === `/users/${owner}/profile` && server.profileDelay) await new Promise((resolve) => setTimeout(resolve, server.profileDelay));
+        if (owner && path === `/users/${owner}/profile` && server.profileStatus) return json({ detail: "Temporary failure" }, server.profileStatus);
+        if (owner && path === `/users/${owner}/stories`) {
+            const delay = server.storiesDelay?.[owner];
+            if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+            return json({ authors: storyAuthors(owner), server_time: new Date().toISOString() });
+        }
         if (owner && path === `/users/${owner}/profile`) return json({ user_id: owner, first_name: ACCOUNTS[owner].first, last_name: "Test", username: owner, aura_points: 10 });
         if (owner && path === `/users/${owner}/classmates/status`) return json({ is_unlocked: true, lock_reasons: [], votes_cast: 0, required_votes: 0 });
         if (owner && path === `/users/${owner}/chats`) return json({ items: [chatItem(owner)] });
@@ -171,8 +186,14 @@ test("another account's session on this device never shows the previous account"
     await watchForAccountContent(page);
     server.account = "user-bravo";
     server.sessionDelay = 800;
+    server.profileDelay = 1_200;
     await page.reload();
+    // After the session answers (Bravo) and before Bravo's first render: the frame, never a blank screen.
+    await expect.poll(() => server.requests.some((request) => request.path === "/users/user-bravo/profile")).toBe(true);
+    await expect(page.locator("#sessionPendingFrame .feed-skeleton").first()).toBeVisible();
+    await expect(page.locator("#appView")).toHaveJSProperty("inert", true);
     await expect(page.getByText(`${ACCOUNTS["user-bravo"].question} 0`)).toBeVisible();
+    await expect(page.locator("#sessionPendingFrame .feed-skeleton")).toHaveCount(0);
     await page.waitForTimeout(300);
     expect(await seen(page)).not.toContain(ACCOUNTS["user-alpha"].question);
     expect(await seen(page)).not.toContain(ACCOUNTS["user-alpha"].first);
@@ -296,4 +317,89 @@ test("a session change between the early Feed read and its use never draws the o
     expect(await page.locator("#feedList").textContent()).not.toContain(ALPHA.question);
     expect(await alphaSeen(page)).toEqual([]);
     expect(server.requests.filter((request) => request.path === "/users/user-bravo/feed")).toHaveLength(1);
+});
+
+
+test("after an account change, a failed profile load still shows a tab, not a blank screen", async ({ page }) => {
+    await page.addInitScript(CREDENTIAL_STUB);
+    const server = {};
+    await mockServer(page, server);
+    await previousVisit(page, server, "user-alpha");
+    server.account = null;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:session-expired")));
+    await expect(page.getByRole("dialog", { name: "Welcome Back" })).toBeVisible();
+    server.profileStatus = 503;
+    server.nextAccount = "user-bravo";
+    await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: /^sign in$/i }).click();
+    // A sign-in from the sign-in sheet lands on Play, as before; the Feed holds the error.
+    await expect(page.locator("#feedStatus")).not.toBeEmpty();
+    await expect(page.locator("#sessionPendingFrame .feed-skeleton")).toHaveCount(0);
+    await expect(page.locator("#appView")).toHaveJSProperty("inert", false);
+    await expect(page.locator("#appView > .panel:not(.hidden)")).toHaveCount(1);
+    await page.getByRole("button", { name: "Feed", exact: true }).click();
+    await expect(page.locator("#feedStatus")).toBeVisible();
+});
+
+test("on a device whose last account was another one, a failed profile load shows the Feed, not a blank screen", async ({ page }) => {
+    const server = {};
+    await mockServer(page, server);
+    await previousVisit(page, server, "user-alpha");
+    server.account = "user-bravo";
+    server.profileStatus = 503;
+    await page.reload();
+    await expect(page.locator("#feedPanel")).toBeVisible();
+    // The error, or (once the Feed route has read the Feed on its own) Bravo's rows.
+    await expect(page.locator("#feedStatus:not(:empty), #feedList > [data-list-key]").first()).toBeVisible();
+    await expect(page.locator("#sessionPendingFrame .feed-skeleton")).toHaveCount(0);
+    await expect(page.locator("#appView")).toHaveJSProperty("inert", false);
+});
+
+const STORIES_ON = { enable_stories: true, enable_web_stories: true };
+
+test("with Stories on, a sign-out in place then another account with a slow Stories read never shows the first one's rail", async ({ page }) => {
+    await page.addInitScript(CREDENTIAL_STUB);
+    const server = { config: STORIES_ON };
+    await mockServer(page, server);
+    await watchForAccountContent(page);
+    await previousVisit(page, server, "user-alpha");
+    await expect(page.locator("#storiesRoot").getByText(ALPHA.classmate).first()).toBeVisible();
+    server.account = null;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:session-expired")));
+    await expect(page.getByRole("dialog", { name: "Welcome Back" })).toBeVisible();
+    await page.evaluate(() => { window.__seen = new Set(); });
+    server.storiesDelay = { "user-bravo": 2_500 };
+    server.nextAccount = "user-bravo";
+    await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.getByText(`${ACCOUNTS["user-bravo"].question} 0`)).toBeAttached();
+    await page.locator("dialog[open]").evaluateAll((dialogs) => dialogs.forEach((dialog) => dialog.close()));
+    await page.getByRole("button", { name: "Feed", exact: true }).click();
+    await expect(page.locator("#storiesRoot").getByText(ACCOUNTS["user-bravo"].classmate).first()).toBeVisible({ timeout: 8_000 });
+    expect(await alphaSeen(page)).toEqual([]);
+    expect(await page.locator("#storiesRoot").textContent()).not.toContain(ALPHA.classmate);
+});
+
+test("with Stories on, the first account's Stories read still in flight at sign-out is never drawn for the next one", async ({ page }) => {
+    await page.addInitScript(CREDENTIAL_STUB);
+    const server = { config: STORIES_ON, storiesDelay: { "user-alpha": 3_000 } };
+    await mockServer(page, server);
+    await watchForAccountContent(page);
+    server.account = "user-alpha";
+    await page.goto("/app/");
+    await expect(page.getByText(`${ALPHA.question} 0`)).toBeVisible();
+    await expect.poll(() => server.requests.some((request) => request.path === "/users/user-alpha/stories")).toBe(true);
+    // Alpha's Stories read is on the way when the session ends.
+    server.account = null;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:session-expired")));
+    await page.evaluate(() => { window.__seen = new Set(); });
+    server.nextAccount = "user-bravo";
+    await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.getByText(`${ACCOUNTS["user-bravo"].question} 0`)).toBeAttached();
+    await page.locator("dialog[open]").evaluateAll((dialogs) => dialogs.forEach((dialog) => dialog.close()));
+    await page.getByRole("button", { name: "Feed", exact: true }).click();
+    // Bravo's own read was not skipped, and Alpha's late answer is dropped.
+    await expect(page.locator("#storiesRoot").getByText(ACCOUNTS["user-bravo"].classmate).first()).toBeVisible({ timeout: 8_000 });
+    await page.waitForTimeout(3_500);
+    expect(await page.locator("#storiesRoot").textContent()).not.toContain(ALPHA.classmate);
+    expect(await alphaSeen(page)).toEqual([]);
+    expect(server.requests.filter((request) => request.path === "/users/user-bravo/stories").length).toBeGreaterThan(0);
 });

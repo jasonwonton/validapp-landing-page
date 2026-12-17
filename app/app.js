@@ -460,7 +460,10 @@ const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults"
     "selectedClassmateTopQuestionsAllTime", "passkeyStatus", "targetedBoostClassmates", "godModeCancellation",
     "godModeBilling", "contactClassmateIds", "optimisticEarnedProfile", "pendingProfileInformation", "profileDraft",
     "profilePanelLoadedAt", "feedbackHistory", "feedLoadedAt", "personalFeedItems", "personalFeedHasMore",
-    "personalFeedLoaded", "tabScrollPositions"];
+    "personalFeedLoaded", "tabScrollPositions", "feedSearch", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
+    "pendingQuestionDraft", "questionArtworkFile", "questionArtworkSourceFile", "questionArtworkPreviewURL", "questionArtworkProcessing",
+    "pendingProfilePhoto", "askStoryFile", "askStoryShareURL", "pendingAuraPurchase", "selectedAnonymousQuestionId", "anonymousInbox",
+    "blockedPeopleLoadedFor"];
 const ACCOUNT_STATE_DEFAULTS = structuredClone(Object.fromEntries(ACCOUNT_STATE_KEYS.map((key) => [key, state[key]])));
 const ACCOUNT_STATE_GENERATIONS = ["feedGeneration", "tbhGeneration", "questionSubmissionsGeneration", "classmateProfileGeneration",
     "feedbackHistoryGeneration", "anonymousInboxGeneration"];
@@ -737,6 +740,13 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     for (const key of ACCOUNT_STATE_GENERATIONS) state[key] = Number(state[key] || 0) + 1;
     state.playLoading = null;
     state.profilePanelLoading = null;
+    feedView?.resetStories?.();
+    lockedUnreadRefreshedAt = 0;
+    // The Feed's search and segment go back to the Inbox (a search can name a classmate).
+    $("#feedSearch").value = "";
+    $$(".segment").forEach((segment) => segment.classList.toggle("active", segment.dataset.feed === "personal"));
+    $("#schoolFeedControls").classList.add("hidden");
+    $("#personalInboxControls").classList.toggle("hidden", false);
     // No tab of that account stays up, and no count of it on the tabs or the icon.
     $$("#appView > .panel").forEach((panel) => panel.classList.add("hidden"));
     state.activePanel = "feed";
@@ -1221,13 +1231,15 @@ function showAuthView() {
 async function showSignedIn() {
     sessionRestorePending = false;
     hidePendingSessionFrame({ signedIn: true });
-    // An account left this page in place: this one waits in the frame, so
-    // nothing still drawn for the last one shows before this one's first render.
-    const waitForFirstRender = state.accountLeftThisPage === true;
-    state.accountLeftThisPage = false;
     // A different account than the one drawn or cached last: nothing of it stays.
     const previousUserId = state.signedInUserId || sessionHintUserId();
-    if (previousUserId && String(previousUserId) !== String(api.user.id)) forgetSignedInAccount(previousUserId);
+    const accountChanged = Boolean(previousUserId) && String(previousUserId) !== String(api.user.id);
+    if (accountChanged) forgetSignedInAccount(previousUserId);
+    // An account left this page in place, or this device's last account was
+    // another one: this one waits in the frame (every panel is hidden) until
+    // its first render, so nothing of the last one shows and nothing is blank.
+    const waitForFirstRender = state.accountLeftThisPage === true || accountChanged;
+    state.accountLeftThisPage = false;
     state.signedInUserId = api.user.id;
     rememberSessionHint(api.user.id);
     hideSessionRecovery();
@@ -1260,6 +1272,7 @@ async function showSignedIn() {
         api.getAnonymousAskSafetyNotices(api.user.id, true).catch(() => []),
         api.getPasskeyStatus().catch(() => null),
     ]);
+    const current = accountScope();
     try {
         const [profile, currentUser, classmatesStatus, config] = await Promise.all([
             api.getProfile(api.user.id),
@@ -1277,6 +1290,8 @@ async function showSignedIn() {
                 enable_web_comments: false,
             })),
         ]);
+        // Another account (or none) since this start: its answers are dropped.
+        if (!current()) return;
         api.user = { ...api.user, ...currentUser };
         state.profile = profile;
         state.classmatesStatus = classmatesStatus;
@@ -1320,6 +1335,7 @@ async function showSignedIn() {
         // The bell's count (on the Chats header), read now and on each return to the app.
         if (chatsEnabled) void activityInbox().then((inbox) => inbox.start()).catch(() => null);
         void deferredAccountState.then(([askAccess, askSafetyNotices, askSafetyNoticeHistory, passkeyStatus]) => {
+            if (!current()) return;
             state.askAccess = askAccess;
             state.askSafetyNotices = askSafetyNotices;
             state.askSafetyNoticeHistory = askSafetyNoticeHistory;
@@ -1338,8 +1354,13 @@ async function showSignedIn() {
             void votesAreIn().then((recap) => recap.maybeAutoOpen({ isBusy: votesAreInWouldCover })).catch(() => null);
         }
     } catch (error) {
+        if (!current()) return;
         state.firstFeedPage = null;
-        if (api.hasSession()) hidePendingSessionFrame({ signedIn: true });
+        if (api.hasSession()) {
+            // A tab must come back (panels are hidden after an account change) so the error shows.
+            initializeAppNavigation();
+            hidePendingSessionFrame({ signedIn: true });
+        }
         if (!error.confirmedSessionInvalid) $("#feedStatus").textContent = userMessage(error, "Could not load your profile.");
     }
 }
@@ -3196,8 +3217,11 @@ async function openClassmateDirectory() {
         if (document.activeElement?.closest?.("#classmateDirectoryDialog")) document.activeElement.blur();
     });
     if (state.classmateDirectory) return;
+    const current = accountScope();
     try {
-        state.classmateDirectory = await api.getClassmates(api.user.id, "", 500);
+        const directory = await api.getClassmates(api.user.id, "", 500);
+        if (!current()) return;
+        state.classmateDirectory = directory;
         writeAppCache("classmates", state.classmateDirectory);
         updateClassmateDirectoryHeading(state.classmateDirectory.length);
         $("#classmateDirectoryStatus").textContent = "";
@@ -3392,6 +3416,7 @@ async function loadProfilePanel({ force = false } = {}) {
 }
 
 async function refreshProfilePanelData() {
+    const current = accountScope();
     $("#profileStatus").textContent = "Loading your profile...";
     const requests = [
         { key: "profile", promise: api.getProfile(api.user.id) },
@@ -3403,6 +3428,8 @@ async function refreshProfilePanelData() {
     if (!state.inviteStatus) requests.push({ key: "inviteStatus", promise: api.getInviteStatus(api.user.id) });
     if (!state.classmateDirectory || state.activeClassmatesThisWeek === null) requests.push({ key: "classmates", promise: api.getClassmatesWithMetadata(api.user.id, "", 500) });
     const results = await Promise.allSettled(requests.map((request) => request.promise));
+    // Another account (or none) since: nothing of these answers is kept or drawn.
+    if (!current()) return;
     let profileError = "";
     requests.forEach((request, index) => {
         const result = results[index];
@@ -6162,8 +6189,11 @@ function renderIOSInstallRow() {
 }
 
 async function refreshFeedGateStatus() {
+    const current = accountScope();
     try {
-        state.classmatesStatus = await api.getClassmatesStatus(api.user.id);
+        const status = await api.getClassmatesStatus(api.user.id);
+        if (!current()) return;
+        state.classmatesStatus = status;
         renderFeedGate();
     } catch (_) { /* Keep the last authoritative gate state. */ }
 }
@@ -6526,7 +6556,12 @@ function openGiveTbhSheet() {
 async function openFeedRowProfile(userId) {
     const known = () => [...(state.classmateDirectory || []), ...(state.classmates || [])].some((classmate) => String(classmate.user_id) === String(userId));
     if (!known() && !state.classmateDirectory) {
-        try { state.classmateDirectory = await api.getClassmates(api.user.id, "", 500); } catch (_) { /* Answered below. */ }
+        const current = accountScope();
+        try {
+            const directory = await api.getClassmates(api.user.id, "", 500);
+            if (!current()) return;
+            state.classmateDirectory = directory;
+        } catch (_) { /* Answered below. */ }
     }
     if (!known()) return showToast("This person doesn’t have an available profile yet.");
     await openClassmateProfile(userId);
@@ -6729,6 +6764,7 @@ function rebuildPlayPool() {
 // A user without a school still plays with contacts, like iOS.
 async function loadPlayRoster() {
     const userId = api.user.id;
+    const current = accountScope();
     const friendsReady = refreshPlayFriends(userId);
     const [contacts, classmates, blocked] = await Promise.all([
         api.getAllContacts(userId).catch(() => state.playContacts || []),
@@ -6739,7 +6775,7 @@ async function loadPlayRoster() {
         api.getBlockedUsers(userId).catch(() => null),
     ]);
     await friendsReady;
-    if (api.user?.id !== userId) return state.playPool;
+    if (!current()) return state.playPool;
     state.playContacts = Array.isArray(contacts) ? contacts : [];
     state.classmates = Array.isArray(classmates) ? classmates : [];
     if (Array.isArray(blocked)) state.playBlockedUserIds = blocked.map((profile) => String(profile.user_id));
@@ -7286,18 +7322,29 @@ async function loadPlay() {
     return state.playLoading;
 }
 
+// The account and session a read started under: its answer is dropped when
+// either has changed since (a sign-out in place, another account signing in).
+function accountScope() {
+    const userId = api.user?.id;
+    const revision = api.sessionRevision;
+    return () => Boolean(userId) && api.user?.id === userId && api.sessionRevision === revision;
+}
+
 async function loadPlaySet() {
+    const current = accountScope();
     renderPlayLoading();
     try {
         const [config, inviteStatus] = await Promise.all([
             state.config ? Promise.resolve(state.config) : api.getConfig().catch(() => ({ ...PLAY_CONFIG_FALLBACK })),
             api.getInviteStatus(api.user.id).catch(() => null),
         ]);
+        if (!current()) return;
         state.config = config;
         state.inviteStatus = inviteStatus;
         state.playInviteStatusAt = Date.now();
         state.playInviteStatusLoaded = true;
         await loadPlayRoster();
+        if (!current()) return;
         state.choicesByQuestion.clear();
         if (!canStartPlay(state.playPool)) {
             state.playNeedsFriends = true;
@@ -7307,14 +7354,18 @@ async function loadPlaySet() {
         }
         state.playNeedsFriends = false;
         const questionBatch = await api.getPlayQuestions(api.user.id);
+        if (!current()) return;
         state.questions = questionBatch.questions || [];
         state.playChoiceHistory = [];
         $("#playStatus").textContent = "";
         renderPlay();
     } catch (error) {
+        if (!current()) return;
         if (error.status === 423) {
             state.playLocked = error.detail || {};
-            state.inviteStatus = await api.getInviteStatus(api.user.id).catch(() => null);
+            const inviteStatus = await api.getInviteStatus(api.user.id).catch(() => null);
+            if (!current()) return;
+            state.inviteStatus = inviteStatus;
             state.playInviteStatusAt = Date.now();
             state.playInviteStatusLoaded = true;
             $("#playStatus").textContent = "";
@@ -9706,8 +9757,10 @@ async function refreshMementoDay({ force = false } = {}) {
     if (!api.user?.id || !mementosOn()) return renderCameraTab();
     if (!force && Date.now() - mementoDayLoadedAt < 5 * 60_000) return;
     mementoDayLoadedAt = Date.now();
+    const current = accountScope();
     try {
         const response = await api.getChats(api.user.id, 50, 0);
+        if (!current()) return;
         mementoDay.setChats(response?.items || response || []);
     } catch (_) {
         mementoDayLoadedAt = 0;
