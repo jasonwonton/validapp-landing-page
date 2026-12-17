@@ -393,6 +393,9 @@ const state = {
     signupSchoolFallback: false,
     signupSchoolLookupGeneration: 0,
     signupPhoneVerified: false,
+    signupPhoneProof: null,
+    signupRetryAt: 0,
+    signupRetryMessage: "",
     signupVerifiedPhone: null,
     signupCompletionUncertain: false,
     turnstileWidgetId: null,
@@ -4027,6 +4030,7 @@ function openSignupDialog() {
     state.signupResumeStep = null;
     state.signupVerifiedUntil = 0;
     state.signupHeldCredential = null;
+    state.signupRetryAt = 0;
     readInviteToken();
     void loadSignedOutConfig().then(renderSignupConfigOptions);
     $('#signupForm').querySelectorAll('button[type="submit"]').forEach(button => { button.disabled = false; });
@@ -4037,6 +4041,7 @@ function openSignupDialog() {
     resetSignupPhotoPreview();
     resetSignupSchoolPicker();
     state.signupPhoneVerified = false;
+    state.signupPhoneProof = null;
     state.signupVerifiedPhone = null;
     resetSignupTurnstile({ remove: true });
     $("#signupPhoneCode").value = "";
@@ -4699,6 +4704,7 @@ async function advanceSignup(button) {
         }
         $("#signupPhone").value = formatSignupPhone(phoneNumber);
         state.signupPhoneVerified = false;
+        state.signupPhoneProof = null;
         state.signupVerifiedPhone = null;
         $("#signupPhoneCode").value = "";
         // Keep this transition inside the tap gesture so mobile Safari and
@@ -4756,6 +4762,9 @@ async function advanceSignup(button) {
             state.signupPhoneVerified = true;
             state.signupVerifiedPhone = phoneNumber;
             state.signupVerifiedUntil = signupApprovedUntil(verification);
+            // Ties this approval to this browser (sent back at completion).
+            // A server without it answers none: sign-up goes on as before.
+            state.signupPhoneProof = signupPhoneProofFrom(verification);
             clearInterval(state.signupResendTimer);
             // A new code after the approval ran out: back to where the person
             // was (the passkey, or the photo after a reload); the rest is here.
@@ -4827,8 +4836,11 @@ async function resendSignupPhoneCode(button) {
 // start again at the age screen. Kept in this tab's sessionStorage (Chrome can
 // bring it back with a reopened tab) from the phone step on: the step's name,
 // the typed fields, the school's id and name, and until when the number stays
-// approved. Never the code, the photo, contacts or a passkey. Under 13 (a
-// parent's approval) and a chosen college major start over, as before. Every
+// approved, with its phone proof (only usable for that number, inside that
+// approval, and already as sensitive as the "verified" mark; without it a
+// reload would need a new text). Never the code, the photo, contacts or a
+// passkey. Under 13 (a parent's approval) and a chosen college major start
+// over, as before. Every
 // sign-in and sign-out clears it, so the next person in this tab starts empty.
 const SIGNUP_DRAFT_KEY = "valid:signup-draft:v2";
 const SIGNUP_DRAFT_MAX_AGE_MS = 30 * 60 * 1000;
@@ -4858,6 +4870,14 @@ function signupApprovedUntil(verification) {
     return Date.now() + (known.length ? Math.min(...known) : SIGNUP_APPROVAL_FALLBACK_MS);
 }
 
+// The phone proof the code confirm answered (signup_proof), or null when the
+// server gave none (one from before phone proofs): then sign-up completes
+// without it, as before.
+function signupPhoneProofFrom(verification) {
+    const proof = verification?.signup_proof;
+    return typeof proof === "string" && /^[A-Za-z0-9_-]{16,128}$/.test(proof) ? proof : null;
+}
+
 function clearSignupDraft() {
     try { sessionStorage.removeItem(SIGNUP_DRAFT_KEY); } catch (_) { /* Nothing stored. */ }
 }
@@ -4882,6 +4902,7 @@ function saveSignupDraft() {
         school: { id: state.signupSelectedSchool.id, name: String(state.signupSelectedSchool.name || "") },
         verifiedPhone: verified ? phone : null,
         verifiedUntil: verified ? state.signupVerifiedUntil || 0 : 0,
+        phoneProof: verified ? state.signupPhoneProof || null : null,
         resendAvailableAt: state.signupResendAvailableAt || null,
         resumeStep: signupStepName(state.signupResumeStep),
     };
@@ -4923,6 +4944,7 @@ function resumeSignupDraft(draft) {
         state.signupPhoneVerified = true;
         state.signupVerifiedPhone = phone;
         state.signupVerifiedUntil = Number(draft.verifiedUntil);
+        state.signupPhoneProof = signupPhoneProofFrom({ signup_proof: draft.phoneProof });
     }
     // The photo is never kept: a passkey step comes back at the photo step,
     // so the person picks it again or skips it knowingly.
@@ -4977,6 +4999,11 @@ async function createAccount(event) {
         return;
     }
     if (state.signupCompletionUncertain || state.signupAccountCreated) return;
+    // Too many tries (429 with Retry-After): wait it out without sending.
+    if (state.signupRetryAt > Date.now()) {
+        $("#signupStatus").textContent = state.signupRetryMessage;
+        return;
+    }
     const form = event.currentTarget;
     const button = $("#signupCreatePasskey");
     // Resumed after a reload: the module the draft started loading.
@@ -5035,6 +5062,7 @@ async function createAccount(event) {
             const complete = (made) => completeSignupSafely(api, {
                 ...made,
                 phoneNumber: signupPhone,
+                ...(state.signupPhoneProof ? { phoneProof: state.signupPhoneProof } : {}),
                 deviceInstallationId: deviceInstallationId(),
                 idempotencyKey: crypto.randomUUID(),
                 profile,
@@ -5075,9 +5103,14 @@ async function createAccount(event) {
         reportAuthFailure(error);
         if (needsPhoneReverification(error)) {
             state.signupPhoneVerified = false;
+            state.signupPhoneProof = null;
             state.signupVerifiedPhone = null;
             state.signupResumeStep = SIGNUP_STEP.passkey;
-            if (credential) state.signupHeldCredential = { credential, username, madeAt: credentialMadeAt };
+            // Only "expired" gives the passkey's challenge back; after "not
+            // verified" it is spent, so the next tap makes a new passkey.
+            if (credential && error.code === "phone_verification_expired") {
+                state.signupHeldCredential = { credential, username, madeAt: credentialMadeAt };
+            }
             $("#signupPhoneCode").value = "";
             setSignupStep(SIGNUP_STEP.phone);
             $("#signupStatus").textContent = "Your phone verification expired. Request a new code to finish signup. Your other details are still here.";
@@ -5093,6 +5126,13 @@ async function createAccount(event) {
             setSignupStep(SIGNUP_STEP.grade);
             $("#signupStatus").textContent = gradeRefusal;
             return;
+        }
+        if (error.status === 429 && error.retryAfterSeconds) {
+            // The completion limits refuse before the challenge is spent: the
+            // same passkey is sent again once the wait is over.
+            if (credential) state.signupHeldCredential = { credential, username, madeAt: credentialMadeAt };
+            state.signupRetryAt = Date.now() + error.retryAfterSeconds * 1000;
+            state.signupRetryMessage = userMessage(error, "Could not create your account.");
         }
         showAuthBrowserHelp(error, true);
         state.signupCompletionUncertain = error.code === 'signup_result_unknown';
@@ -5130,6 +5170,7 @@ async function finishSignupOnboarding(button) {
 function resetSignupForm() {
     clearSignupDraft();
     state.signupHeldCredential = null;
+    state.signupRetryAt = 0;
     state.signupResumeStep = null;
     state.signupVerifiedUntil = 0;
     state.signupCodeSentTo = null;
@@ -5141,6 +5182,7 @@ function resetSignupForm() {
     selectSignupGrade("");
     selectSignupGender("");
     state.signupPhoneVerified = false;
+    state.signupPhoneProof = null;
     state.signupVerifiedPhone = null;
     state.signupAccountCreated = false;
     state.signupUsernameChecked = null;
@@ -11000,6 +11042,7 @@ function bindEvents() {
         const digits = signupPhoneDigits(event.currentTarget.value);
         if (state.signupVerifiedPhone !== digits) {
             state.signupPhoneVerified = false;
+            state.signupPhoneProof = null;
             state.signupVerifiedPhone = null;
             $("#signupPhoneCode").value = "";
         }
