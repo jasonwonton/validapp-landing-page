@@ -104,9 +104,9 @@ export function alertSheet({ title, message = "", confirmLabel = "OK" } = {}) {
  * Two real choices plus dismissal, e.g. an offer with a way past it.
  * @returns {Promise<"confirm" | "secondary" | null>} null on Escape or a backdrop tap.
  */
-export function choiceSheet({ title, message = "", finePrint = "", confirmLabel = "OK", secondaryLabel = "Cancel" } = {}) {
+export function choiceSheet({ title, message = "", finePrint = "", confirmLabel = "OK", secondaryLabel = "Cancel", className = "" } = {}) {
     return presentSheet({
-        title, message, confirmLabel, cancelLabel: secondaryLabel, destructive: false,
+        title, message, className, confirmLabel, cancelLabel: secondaryLabel, destructive: false,
         footer: finePrint ? [element("p", { className: "ui-sheet-fineprint", text: finePrint })] : [],
         result: () => "confirm", secondary: "secondary", cancelled: null,
     });

@@ -5,7 +5,7 @@
 import { COPY, REPORT_DETAILS_MAX, REPORT_REASONS, commentsTitle, compactTime, formatShort, refusalText, repliesToggle } from "./model.js";
 import { ICONS, avatarMarkup, esc } from "./view.js";
 
-function openSheet({ className = "", label, html, onReady = () => {} }) {
+export function openSheet({ className = "", label, html, onReady = () => {} }) {
     const dialog = document.createElement("dialog");
     dialog.className = `ui-sheet fy-sheet ${className}`.trim();
     dialog.setAttribute("aria-label", label);
@@ -31,36 +31,6 @@ function openSheet({ className = "", label, html, onReady = () => {} }) {
         dialog.tabIndex = -1;
         dialog.focus({ preventScroll: true });
         onReady({ dialog, done });
-    });
-}
-
-/**
- * Share on someone else's post (ForYouShareSheet.swift): the "Share" header
- * with its close button, then the row of round actions. Stage 1 has the
- * row's last two, Not interested and Report (ForYouPostMenu.shareItems); the
- * chats row, Copy link, Messages, Save and More are not on the web yet.
- */
-export function shareSheet({ canNotInterested }) {
-    const action = (choice, icon, label, destructive = false) => `<button class="fy-share-action${destructive ? " is-destructive" : ""}" type="button" data-fy-choice="${choice}"><span class="fy-share-circle">${icon}</span><span>${label}</span></button>`;
-    return openSheet({
-        className: "fy-share-sheet",
-        label: COPY.share,
-        html: `<div class="fy-sheet-body">
-            <header class="fy-share-header">
-                <h2>${COPY.share}</h2>
-                <button class="fy-share-close" type="button" data-fy-choice="" aria-label="${COPY.close}">${ICONS.close}</button>
-            </header>
-            <div class="fy-share-row">
-                ${canNotInterested ? action("not_interested", ICONS.heartSlash, COPY.notInterested) : ""}
-                ${action("report", ICONS.flag, COPY.report, true)}
-            </div>
-        </div>`,
-        onReady: ({ dialog, done }) => {
-            dialog.addEventListener("click", (event) => {
-                const choice = event.target.closest("[data-fy-choice]");
-                if (choice) done(choice.dataset.fyChoice || null);
-            });
-        },
     });
 }
 

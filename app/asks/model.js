@@ -9,6 +9,9 @@ export const COPY = Object.freeze({
     received: "Received",
     sent: "Sent",
     segmentLabel: "Ask Me messages",
+    // Views/Ask/AskClassmatesEntry.swift:63-66 (the Ask Me card's last line)
+    askClassmate: "Ask a classmate",
+    askClassmatesLabel: "Ask classmates",
     // Views/Feed/FeedView/FeedView+PersonalInbox.swift:64 ("No \(title) yet")
     emptyTitle: "No Ask Me yet",
     // Views/Feed/FeedView/PersonalInboxFilter+EmptyMessage.swift:16-17

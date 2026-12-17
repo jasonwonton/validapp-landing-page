@@ -1,9 +1,9 @@
 // The Wave toast after Add (iOS People/WaveToast.swift and
-// ViewModels/People/WaveNudgeModel.swift): "Requested Liam · 👋 Wave", one
-// tap to send a 👋 into the request's room (they read it when they accept).
+// ViewModels/People/WaveNudgeModel.swift): "Requested Liam · (wave) Wave", one
+// tap to send a wave emoji into the request's room (they read it when they accept).
 // Optional: it never opens a chat or a keyboard, and it goes on its own.
 //
-// One toast at a time: a new Add replaces it. It shows for 4 s, "Waved 👋"
+// One toast at a time: a new Add replaces it. It shows for 4 s, "Waved (wave)"
 // for 1.6 s, and a Wave that failed says so with the button back (the same
 // client request id, so a send whose answer was lost is never doubled). It
 // floats in the top layer near the bottom, so nothing under it moves; a
@@ -62,7 +62,7 @@ function escapeText(value) {
 
 /**
  * @param {object} options
- * @param {(message: object) => Promise<unknown>} options.send posts the 👋 ({ userId, chatId, clientRequestId, body })
+ * @param {(message: object) => Promise<unknown>} options.send posts the wave ({ userId, chatId, clientRequestId, body })
  * @param {() => string|null} options.getUserId
  */
 export function createWave({ send, getUserId, timers = globalThis }) {
@@ -161,7 +161,7 @@ export function createWave({ send, getUserId, timers = globalThis }) {
         if (nudge) { nudge = null; render(); }
     }
 
-    /** Wave: one 👋 into the request's room. Nothing while one sends or after it went. */
+    /** Wave: one wave into the request's room. Nothing while one sends or after it went. */
     async function wave() {
         const current = nudge;
         if (!current || !showsWave(current) || current.phase !== "offered") return;
