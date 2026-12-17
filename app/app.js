@@ -2728,6 +2728,12 @@ function openGodModePitch() {
     });
 }
 
+// Opened in the new tab at the tap (a tab opened after the request would be
+// blocked as a pop-up) and replaced by Stripe's page when the server answers.
+// Under /app/ so it carries the app's Cross-Origin-Opener-Policy: without it
+// the app could not send the tab on (opening-payment.html).
+const STRIPE_WAIT_PAGE = "./opening-payment.html";
+
 function stopStripeCheckoutPolling() {
     clearInterval(state.stripeCheckoutPollTimer);
     state.stripeCheckoutPollTimer = null;
@@ -2759,7 +2765,9 @@ async function startGodModeCheckout(button) {
         showToast("God Mode is already active");
         return;
     }
-    const checkoutWindow = window.open("about:blank", "_blank");
+    // A page of ours while the server makes the Stripe page, not a blank tab
+    // whose address reads "about:blank".
+    const checkoutWindow = window.open(STRIPE_WAIT_PAGE, "_blank");
     const originalHTML = button.innerHTML;
     button.disabled = true;
     button.innerHTML = `<span><strong>Opening payment…</strong><small>Apple Pay, Google Pay, or card</small></span>`;
@@ -2780,7 +2788,7 @@ async function startGodModeCheckout(button) {
         plan = godModeWebPlans() ? state.godModePlan : null;
         const checkout = await api.createGodModeCheckout(api.user.id, plan);
         state.stripeCheckoutSessionId = checkout.id;
-        if (checkoutWindow) checkoutWindow.location.href = checkout.url;
+        if (checkoutWindow) checkoutWindow.location.replace(checkout.url);
         else window.location.href = checkout.url;
         stopStripeCheckoutPolling();
         // Poll while this tab is visible, for at most 15 minutes; returning to
@@ -8880,10 +8888,10 @@ async function openGodModeBillingPortal() {
     row.setAttribute("aria-busy", "true");
     status.classList.remove("is-neutral");
     status.textContent = "";
-    const portalWindow = window.open("about:blank", "_blank");
+    const portalWindow = window.open(STRIPE_WAIT_PAGE, "_blank");
     try {
         const { url } = await api.createGodModeBillingPortal(api.user.id);
-        if (portalWindow) portalWindow.location.href = url;
+        if (portalWindow) portalWindow.location.replace(url);
         else window.location.href = url;
     } catch (error) {
         portalWindow?.close();
