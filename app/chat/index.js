@@ -1531,20 +1531,23 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             html: historyEdgeMarkup('newer'),
         });
         reconcileKeyedElements(timeline, entries, { preserveMedia: "img[data-media-key]" });
-        // Positions are the room's own sequence numbers, which never change for a
-        // message, so trimming or refilling the stored page rewrites no row; the
-        // size is the latest sequence (unsent messages count on after it). An
-        // incoming message then changes only the size, once.
-        const sequenceOf = (message) => Number(message.room_sequence) > 0 ? Number(message.room_sequence) : 0;
-        const latestSequence = items.reduce((latest, message) => Math.max(latest, sequenceOf(message)), 0);
-        let unsequenced = 0;
-        const positions = new Map(visible.items.map((message) => [String(message.id), sequenceOf(message) || latestSequence + ++unsequenced]));
-        const setSize = String(latestSequence + items.filter((message) => !sequenceOf(message)).length);
+        // A message's position is its room sequence, which never changes, so
+        // trimming or refilling the stored page rewrites no row. The total is
+        // unknown (-1): the list is loaded in pages and has gaps from removed or
+        // cleared messages. Pending and failed messages carry a fractional local
+        // sequence and get no position until the server assigns one.
+        const positionOf = (message) => {
+            const sequence = Number(message.room_sequence);
+            return Number.isInteger(sequence) && sequence > 0 ? String(sequence) : null;
+        };
+        const positions = new Map(visible.items.map((message) => [String(message.id), positionOf(message)]));
         for (const row of timeline.children) {
+            if (!positions.has(row.dataset.listKey)) continue;
             const position = positions.get(row.dataset.listKey);
-            if (!position) continue;
-            if (row.getAttribute("aria-posinset") !== String(position)) row.setAttribute("aria-posinset", String(position));
-            if (row.getAttribute("aria-setsize") !== setSize) row.setAttribute("aria-setsize", setSize);
+            if (row.getAttribute("aria-setsize") !== "-1") row.setAttribute("aria-setsize", "-1");
+            if (position === null) {
+                if (row.hasAttribute("aria-posinset")) row.removeAttribute("aria-posinset");
+            } else if (row.getAttribute("aria-posinset") !== position) row.setAttribute("aria-posinset", position);
         }
         $$(".chat-media-text[data-overlay-x]").forEach((overlay) => setRuntimeStyles(overlay, {
             left: `${Number(overlay.dataset.overlayX) * 100}%`,
