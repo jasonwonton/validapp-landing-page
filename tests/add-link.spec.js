@@ -195,3 +195,89 @@ test("no My code, QR or Scan anywhere (hidden on the iPhone)", async ({ page }) 
     await expect(page.getByText("My code")).toHaveCount(0);
     await expect(page.getByText("Scan", { exact: true })).toHaveCount(0);
 });
+
+test("only the profile the link opened sends Add labelled; a later Add elsewhere does not", async ({ page }) => {
+    await signIn(page, "&add=lena.o");
+    await expect(profile(page).locator("#classmateProfileCard h3")).toHaveText("Lena Ortiz", { timeout: 10_000 });
+    await page.locator("#backToClassmatesButton").click();
+    await page.getByRole("button", { name: "Chats", exact: true }).click();
+    await page.locator("[data-open-friends]").click();
+    const screen = page.locator("#friendsScreen");
+    await screen.locator("[data-friends-segment=suggested]").click();
+    await screen.locator("[data-friends-row='person-priya'] [data-friends-act=follow]").click();
+    await expect.poll(() => sentAdd(page)).toMatchObject({ user_id: "person-priya" });
+    expect((await sentAdd(page)).source).toBeUndefined();
+    // Lena's own profile, reached again from Suggested, is no longer the link's.
+    await screen.locator("[data-friends-row='person-lena'] [data-friends-person]").click();
+    await profile(page).locator("[data-friend-profile-act=add]").click();
+    await expect.poll(() => sentAdd(page)).toMatchObject({ user_id: "person-lena" });
+    expect((await sentAdd(page)).source).toBeUndefined();
+});
+
+test("a link waits under another sheet for as long as it stays open, then opens", async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.goto("/app/?demo=1&signin=1&recap=off&add=lena.o");
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await page.evaluate(() => {
+        const cover = Object.assign(document.createElement("dialog"), { id: "testCover", textContent: "cover" });
+        document.body.append(cover);
+        cover.showModal();
+    });
+    await page.waitForTimeout(16_000);
+    await expect(profile(page)).toBeHidden();
+    expect(JSON.parse(await page.evaluate((key) => localStorage.getItem(key), PENDING_KEY)).username).toBe("lena.o");
+    await page.evaluate(() => document.getElementById("testCover").close());
+    await expect(profile(page).locator("#classmateProfileCard h3")).toHaveText("Lena Ortiz", { timeout: 5_000 });
+});
+
+test("a newer link replaces the waiting one while a sheet is open", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&recap=off&add=lena.o");
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await page.evaluate(() => {
+        const cover = Object.assign(document.createElement("dialog"), { id: "testCover", textContent: "cover" });
+        document.body.append(cover);
+        cover.showModal();
+    });
+    await page.waitForTimeout(1_500);
+    // Another tab opened a newer link.
+    await page.evaluate((key) => localStorage.setItem(key, JSON.stringify({ username: "priya_n", origin: "qr", savedAt: Date.now() })), PENDING_KEY);
+    await page.evaluate(() => document.getElementById("testCover").close());
+    await expect(profile(page).locator("#classmateProfileCard h3")).toHaveText("Priya Nair", { timeout: 5_000 });
+    await profile(page).locator("[data-friend-profile-act=add]").click();
+    await expect.poll(() => sentAdd(page)).toMatchObject({ user_id: "person-priya", source: "qr" });
+});
+
+test("Share: the first tap reads the link; after that the share runs straight from the tap", async ({ page }) => {
+    await page.addInitScript(() => {
+        window.__shared = [];
+        navigator.share = async (data) => { window.__shared.push(data); };
+    });
+    await signIn(page);
+    await openOwnProfile(page);
+    const linkReads = async () => (await requests(page)).filter((item) => item.method === "GET" && item.path.endsWith("/add-link")).length;
+    expect(await linkReads()).toBe(0);
+    await page.locator("#profileCard [data-add-link-share]").click();
+    await expect.poll(() => page.evaluate(() => window.__shared.length)).toBe(1);
+    expect(await linkReads()).toBe(1);
+    await page.locator("#profileCard [data-add-link-share]").click();
+    await expect.poll(() => page.evaluate(() => window.__shared.length)).toBe(2);
+    expect(await linkReads()).toBe(1);
+    // A later page: read ahead when the card shows (this account opened its link here before).
+    await page.reload();
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await openOwnProfile(page);
+    await expect.poll(linkReads).toBe(1);
+});
+
+test("Share refused by both the share sheet and the clipboard: the alert with the link", async ({ page }) => {
+    await page.addInitScript(() => {
+        navigator.share = async () => { throw new DOMException("Must be handling a user gesture", "NotAllowedError"); };
+        Object.defineProperty(Navigator.prototype, "clipboard", { configurable: true, get: () => ({ writeText: async () => { throw new DOMException("Denied", "NotAllowedError"); } }) });
+    });
+    await signIn(page);
+    await openOwnProfile(page);
+    await page.locator("#profileCard [data-add-link-share]").click();
+    const alert = page.locator("dialog.ui-sheet[open]");
+    await expect(alert.locator("h2")).toHaveText("Add me link");
+    await expect(alert).toContainText("https://validapp.lol/add/jules");
+});

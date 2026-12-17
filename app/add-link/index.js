@@ -18,7 +18,7 @@ import { alertSheet } from "../ui-dialogs.js";
 import { showToast } from "../toast.js";
 import { userMessage } from "../user-message.js";
 import {
-    COPY, clearPending, readPending, sameTarget, savePending, searchWithoutLink, shareURL, showsShare, stateForError,
+    COPY, clearPending, readPending, savePending, searchWithoutLink, shareURL, showsShare, stateForError,
     targetFromSearch,
 } from "./model.js";
 
@@ -46,7 +46,6 @@ const ICONS = {
 };
 const icon = (name, className = "add-link-icon") => `<svg class="${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 
-const PRESENT_ATTEMPTS = 6;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -100,21 +99,24 @@ export function createAddLinks({
     }
 
     /**
-     * Opens the waiting link once someone is signed in, add links are on and
-     * nothing else is on screen. Retries a few times (another sheet was up)
-     * and drops the link once its sheet shows. Called after each sign-in.
+     * Called at every sign-in on this page. The waiting link opens once add
+     * links are on and nothing else is on screen: it stays waiting while
+     * another sheet covers the app (checked each second) and is dropped
+     * once its own sheet shows. A newer link replaces it meanwhile.
      */
     async function openPending() {
         const run = ++presenterRun;
         const userId = getUserId();
+        // An account signed in here: a link this page came with is now that account's.
         if (userId) offeredToAccount = true;
-        const target = readPending(storage);
-        if (!target || !userId || !enabled()) return;
-        for (let attempt = 0; attempt < PRESENT_ATTEMPTS; attempt++) {
-            // Let the first render, onboarding's last screen or another sheet settle.
-            await wait(attempt === 0 ? 700 : 2_500);
-            if (run !== presenterRun || getUserId() !== userId || !sameTarget(readPending(storage), target)) return;
+        if (!userId || !enabled() || !readPending(storage)) return;
+        // Let the first render, onboarding's last screen or another sheet settle.
+        await wait(700);
+        while (run === presenterRun && getUserId() === userId) {
+            const target = readPending(storage);
+            if (!target) return;
             if (!busy()) return present(target);
+            await wait(1_000);
         }
     }
 
@@ -130,7 +132,7 @@ export function createAddLinks({
         let card = null;
         try {
             friends = await getFriends();
-            card = await friends.resolveAddLink(target.username, target.origin);
+            card = await friends.resolveAddLink(target.username);
         } catch (error) {
             if (presenting !== target || getUserId() !== userId) return;
             return showState(target, stateForError(error));
@@ -139,7 +141,7 @@ export function createAddLinks({
         if (!card?.user_id) return showState(target, { kind: "inactive" });
         closeSheet();
         presenting = null;
-        await friends.openPerson(card);
+        await friends.openPerson(card, target.origin);
     }
 
     function showState(target, state) {
@@ -209,6 +211,7 @@ export function createAddLinks({
             button.addEventListener("click", () => void share(button));
         }
         setShareBusy(button, shareBusy);
+        prefetch();
     }
 
     function setShareBusy(button, value) {
@@ -218,61 +221,99 @@ export function createAddLinks({
         else button.removeAttribute("aria-busy");
     }
 
+    // The account's link as last read on this page. Read ahead (on the card's
+    // mount) only for an account that already opened its link on this device
+    // (iOS AddLinkOpenedFlag): reading makes the link and switches it on, so it
+    // is never read for an account that never shared.
+    let linkCache = null;
+    const openedKey = (userId) => `valid:addLink.opened.${String(userId).toLowerCase()}`;
+    function markOpened(userId) {
+        try { storage?.setItem(openedKey(userId), "1"); } catch (_) { /* Read at the tap next time. */ }
+    }
+    function wasOpened(userId) {
+        try { return storage?.getItem(openedKey(userId)) === "1"; } catch (_) { return false; }
+    }
+
+    /** GET /add-link for this account, kept for the next tap. */
+    async function readLink(userId) {
+        const friends = await getFriends();
+        const info = await friends.myAddLink();
+        if (!info || getUserId() !== userId) return null;
+        linkCache = { userId, info };
+        if (info.available) markOpened(userId);
+        return info;
+    }
+
+    function prefetch() {
+        const userId = getUserId();
+        if (!userId || linkCache?.userId === userId || !wasOpened(userId)) return;
+        linkCache = { userId, info: null };
+        void readLink(userId).catch(() => { if (linkCache?.userId === userId && !linkCache.info) linkCache = null; });
+    }
+
     /**
-     * The link read fresh (made the first time), then the share sheet with
-     * the link alone. Nothing is switched before: a share can be cancelled,
-     * so only a completed one turns an off link on.
+     * Share: the link alone. With the link already read, the share sheet
+     * opens straight from the tap; otherwise it is read first (made, the
+     * first time). Nothing is switched before: a share can be cancelled, so
+     * only a completed one turns an off link on.
      */
     async function share(button) {
         if (shareBusy) return;
         const userId = getUserId();
         if (!userId) return;
-        shareBusy = true;
-        setShareBusy(button, true);
-        let info = null;
-        let failure = null;
-        try {
-            const friends = await getFriends();
-            info = await friends.myAddLink();
+        let info = linkCache?.userId === userId ? linkCache.info : null;
+        if (!info) {
+            shareBusy = true;
+            setShareBusy(button, true);
+            let failure = null;
+            try {
+                info = await readLink(userId);
+            } catch (error) {
+                failure = userMessage(error, COPY.loadFailed);
+            } finally {
+                shareBusy = false;
+                if (button.isConnected) setShareBusy(button, false);
+            }
             if (getUserId() !== userId) return;
-            if (!info?.available || !shareURL(info.username)) failure = COPY.shareUnavailable;
-        } catch (error) {
-            failure = userMessage(error, COPY.loadFailed);
-        } finally {
-            shareBusy = false;
-            if (button.isConnected) setShareBusy(button, false);
+            if (failure) return void alertSheet({ title: COPY.alertTitle, message: failure });
         }
-        if (getUserId() !== userId) return;
-        if (failure) return void alertSheet({ title: COPY.alertTitle, message: failure });
+        if (!info?.available || !shareURL(info.username)) return void alertSheet({ title: COPY.alertTitle, message: COPY.shareUnavailable });
         const url = shareURL(info.username);
-        const completed = await sendLink(url);
-        if (!completed || info.enabled || getUserId() !== userId) return;
+        const outcome = await sendLink(url);
+        if (getUserId() !== userId) return;
+        // Neither the share sheet nor the clipboard took it (the tap's moment had passed): the link, to copy by hand.
+        if (outcome === "refused") return void alertSheet({ title: COPY.alertTitle, message: url });
+        if (outcome !== "sent" || info.enabled) return;
         // Sharing the link is choosing to be added by it: an off link goes on.
         try {
             const friends = await getFriends();
-            await friends.myAddLink({ enabled: true });
+            const updated = await friends.myAddLink({ enabled: true });
+            if (updated && getUserId() === userId) linkCache = { userId, info: updated };
         } catch (error) {
             if (getUserId() === userId) void alertSheet({ title: COPY.alertTitle, message: userMessage(error, COPY.changeFailed) });
         }
     }
 
-    /** The system share sheet with the link alone; without one, the link is copied. True when it went somewhere. */
+    /**
+     * The system share sheet with the link alone; without one, the link is
+     * copied. "sent", "cancelled", or "refused" (neither would take it).
+     */
     async function sendLink(url) {
         if (typeof navigator.share === "function") {
             try {
                 await navigator.share({ url });
-                return true;
+                return "sent";
             } catch (error) {
-                if (error?.name === "AbortError") return false;
-                // A refused share (no user gesture left, a policy): copy instead.
+                if (error?.name === "AbortError") return "cancelled";
+                // Refused (no user gesture left, a policy): copy instead.
             }
         }
         try {
             await navigator.clipboard.writeText(url);
             showToast(COPY.copied);
-            return true;
+            return "sent";
         } catch (_) {
-            return false;
+            return "refused";
         }
     }
 
@@ -293,6 +334,7 @@ export function createAddLinks({
     function reset({ keepFreshLink = false } = {}) {
         presenterRun++;
         presenting = null;
+        linkCache = null;
         if (!(keepFreshLink && capturedNow && !offeredToAccount)) {
             clearPending(storage);
             capturedNow = false;

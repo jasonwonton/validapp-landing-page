@@ -1382,7 +1382,8 @@ async function showSignedIn() {
         });
         // Friends' request count (the Chats header), read now and on each return to the app.
         if (chatsEnabled && friendsMayShow()) void friends().then((people) => people.start()).catch(() => null);
-        if (friendsMayShow()) void addLinks().then((links) => links.openPending()).catch(() => null);
+        // Every sign-in: a waiting add link opens (or, add links off, becomes this account's to drop).
+        if (addLinksPromise || addLinkWaiting()) void addLinks().then((links) => links.openPending()).catch(() => null);
         // Not yet seen on this browser: load the recap after the open settles.
         if (!api.user?.deletion_requested_at && votesAreInMayAutoOpen()) {
             void votesAreIn().then((recap) => recap.maybeAutoOpen({ isBusy: votesAreInWouldCover })).catch(() => null);
