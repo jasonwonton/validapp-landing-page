@@ -20,14 +20,17 @@ import {
  * @param {(error: unknown, fallback: string) => string} options.userMessage
  */
 export function createFlows({ store, getAPI, getUserId, safety, getConfig, userMessage, onBlocked = null }) {
-    /** Follow / Add, asking "Do you know {name}?" first when the card says so. */
-    async function follow(person, { confirmLabel = COPY.follow } = {}) {
+    /**
+     * Follow / Add, asking "Do you know {name}?" first when the card says so.
+     * `source`: "link" | "qr" only on the profile an add link opened.
+     */
+    async function follow(person, { confirmLabel = COPY.follow, source = null } = {}) {
         if (store.asksBefore(person)) {
             const first = firstName(person);
             const yes = await confirmSheet({ title: checkTitle(first), message: addCheckMessage(first), confirmLabel, cancelLabel: COPY.cancel });
             if (!yes) return { ok: false, cancelled: true };
         }
-        return store.add(person);
+        return store.add(person, { source });
     }
 
     /** Follow back / Add back, asking first when their request carries a warning. */

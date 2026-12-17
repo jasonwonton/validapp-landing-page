@@ -36,7 +36,7 @@ export function lookupUsername(request, userId, username) {
     return request(`/users/${id(userId)}/people/lookup?${params}`);
 }
 
-/** POST /people/requests {user_id, timezone, source?} → { relation, relationship, chat_id, request_messages } */
+/** POST /people/requests {user_id, timezone, source?} → { relation, relationship, chat_id, request_messages } (source: "link" | "qr" from an add link) */
 export function sendRequest(request, userId, targetUserId, { source = null } = {}) {
     const body = { user_id: String(targetUserId), timezone: timeZone() };
     if (source) body.source = source;
@@ -72,4 +72,41 @@ export function removeLink(request, userId, otherUserId) {
 /** POST /friends/suggestions/{other}/dismiss → 204 (hidden for 30 days) */
 export function dismissSuggestion(request, userId, otherUserId) {
     return request(`/users/${id(userId)}/friends/suggestions/${id(otherUserId)}/dismiss`, { method: "POST" });
+}
+
+// Add me links (app/api/add_links.py, docs/add-links-api.md).
+
+/** GET /add-link → { available, enabled, url, username } (made, switched on, the first time) */
+export function getAddLink(request, userId) {
+    return request(`/users/${id(userId)}/add-link`);
+}
+
+/** PUT /add-link {enabled} → { available, enabled, url, username } */
+export function setAddLinkEnabled(request, userId, enabled) {
+    return request(`/users/${id(userId)}/add-link`, { method: "PUT", body: json({ enabled: Boolean(enabled) }) });
+}
+
+/** GET /add-link/resolve?username= → PeopleLookupResponse (404 add_link_not_found for every miss) */
+export function resolveAddLink(request, userId, username) {
+    const params = new URLSearchParams({ username: String(username) });
+    return request(`/users/${id(userId)}/add-link/resolve?${params}`);
+}
+
+// Followers | Following | Friends (PeopleFollowsAPI.swift; app/api/people.py).
+
+const page = (before) => (before ? `?${new URLSearchParams({ before: String(before) })}` : "");
+
+/** GET /people/followers?before= → { followers[], total, public, next_before } (own list only) */
+export function getFollowers(request, userId, { before = null } = {}) {
+    return request(`/users/${id(userId)}/people/followers${page(before)}`);
+}
+
+/** GET /people/following?before= → { following[], total, next_before }: public accounts you follow */
+export function getFollowing(request, userId, { before = null } = {}) {
+    return request(`/users/${id(userId)}/people/following${page(before)}`);
+}
+
+/** GET /people/fans?before= → { fans[], total, while_public, next_before }: a public account's fan adds */
+export function getFans(request, userId, { before = null } = {}) {
+    return request(`/users/${id(userId)}/people/fans${page(before)}`);
 }
