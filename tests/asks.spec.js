@@ -207,3 +207,95 @@ test("no section when the list is empty or switched off", async ({ page }) => {
     await expect(dialog.getByText("No one blocked")).toBeVisible();
     await expect(dialog.locator("[data-hidden-askers]")).toBeHidden();
 });
+
+// Review of PR #64, finding 3: an in-place sign-out must not leave the last
+// account's Ask Me inbox for the next account to see while its own loads.
+const FIRST_ACCOUNT_WORDS = [
+    "What is something you are genuinely proud", "Who has been making school better lately",
+    "Maya replied to you", "Your impressions of our history teacher", "You asked Noah",
+    "What song do you have on repeat", "Eli replied to you", "Ava",
+];
+
+async function expectNoFirstAccountAsks(page) {
+    await expect(page.locator("[data-anonymous-question], [data-ask-sent-row]")).toHaveCount(0);
+    await expect(page.locator("#askSentDetailScreen")).toBeHidden();
+    const feed = page.locator("#feedPanel");
+    for (const words of FIRST_ACCOUNT_WORDS) await expect(feed).not.toContainText(words);
+}
+
+async function signOutThenHoldNextInbox(page, signOut) {
+    const control = await openAskMe(page);
+    await control.getByRole("button", { name: "Sent" }).click();
+    await page.locator('[data-ask-sent-row="ask-sent-maya"] .ask-sent-open').click();
+    await expect(page.getByRole("dialog", { name: "Reply", exact: true })).toBeVisible();
+    await page.evaluate(() => { window.__asksDemoNextAccount = { hold: new Promise((resolve) => { window.__asksDemoRelease = resolve; }) }; });
+    await signOut();
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.locator("#feedPanel")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => (window.__asksDemoRequests || []).filter((line) => line.includes("/anonymous-inbox?")).length)).toBe(2);
+    await expectNoFirstAccountAsks(page);
+    await page.evaluate(() => window.__asksDemoRelease());
+    await expectNoFirstAccountAsks(page);
+}
+
+test("after a session expires in place, the next account never sees the last one's Ask Me", async ({ page }) => {
+    await signOutThenHoldNextInbox(page, () => page.evaluate(() => window.dispatchEvent(new Event("valid:session-expired"))));
+});
+
+test("after Sign out, the next account never sees the last one's Ask Me", async ({ page }) => {
+    const control = await openAskMe(page);
+    await control.getByRole("button", { name: "Sent" }).click();
+    await expect(page.locator("[data-ask-sent-row]").first()).toBeVisible();
+    // The next document's inbox answers as another account, slowly.
+    await page.addInitScript(() => { window.__asksDemoNextAccount = { hold: new Promise((resolve) => { window.__asksDemoRelease = resolve; }) }; });
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("#profileSignOutButton").click();
+    // Sign out leaves for a fresh document (?signin=1, outside the demo), so nothing
+    // in memory survives; the next account signs in on the demo again.
+    await page.waitForURL(/signin=1/);
+    await signIn(page, "&asks=mixed");
+    await expect(page.locator("#feedPanel")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => (window.__asksDemoRequests || []).filter((line) => line.includes("/anonymous-inbox?")).length)).toBe(1);
+    await expectNoFirstAccountAsks(page);
+    await page.evaluate(() => window.__asksDemoRelease());
+    await expectNoFirstAccountAsks(page);
+});
+
+// Finding 2: a reply push for an ask the loaded page still shows unanswered.
+test("a reply push for a stale unanswered row fetches and opens the reply, and the row then agrees", async ({ page }) => {
+    const control = await openAskMe(page, "&asks=stale");
+    await control.getByRole("button", { name: "Sent" }).click();
+    const row = page.locator('[data-ask-sent-row="ask-sent-late"]');
+    await expect(row.locator(".ask-sent-title")).toHaveText("You asked Ava");
+    await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", {
+        data: { type: "VALID_NOTIFICATION_CLICK", url: "/app/?notification=inbox&anonymous_question_id=ask-sent-late&anonymous_answer_id=ask-sent-late" },
+    })));
+    const reply = page.getByRole("dialog", { name: "Reply", exact: true });
+    await expect(reply.locator(".anonymous-response-card small")).toHaveText(["Your message", "Their reply"]);
+    await expect(reply.locator(".anonymous-response-card.reply p")).toHaveText("Finally finishing my art project!");
+    expect(await requests(page)).toContain("GET /users/demo-user/anonymous-question-answers/ask-sent-late");
+    await reply.getByRole("button", { name: "Done" }).click();
+    await expect(row.locator(".ask-sent-title")).toHaveText("Ava replied to you");
+    await expect(row).toContainText("Finally finishing my art project!");
+});
+
+test("names, questions and replies made of markup render as text in rows and both details", async ({ page }) => {
+    const control = await openAskMe(page, "&asks=markup");
+    await control.getByRole("button", { name: "Sent" }).click();
+    const img = '<img src="x" onerror="window.__asksMarkupRan = true">';
+    const replied = page.locator('[data-ask-sent-row="ask-sent-markup-reply"]');
+    await expect(replied.locator(".ask-sent-title")).toHaveText(`${img}<b>Maya</b> replied to you`);
+    await expect(replied.locator(".anonymous-row-message")).toHaveText(`${img}<b>reply</b>`);
+    await expect(page.locator('[data-ask-sent-row="ask-sent-markup-asked"] .ask-sent-title')).toHaveText(`You asked <b>Noah</b>${img}`);
+    await replied.locator(".ask-sent-open").click();
+    const reply = page.getByRole("dialog", { name: "Reply", exact: true });
+    await expect(reply.getByText("@<b>maya_c</b>")).toBeVisible();
+    await expect(reply.locator(".anonymous-response-card p")).toHaveText([`<b>bold?</b>${img}`, `${img}<b>reply</b>`]);
+    await reply.getByRole("button", { name: "Done" }).click();
+    await page.locator('[data-ask-sent-row="ask-sent-markup-asked"] .ask-sent-open').click();
+    const asked = page.locator("#askSentDetailScreen");
+    await expect(asked.locator(".ask-sent-asked-title")).toHaveText(`You asked <b>Noah</b>${img}`);
+    await expect(asked.locator(".ask-sent-asked-question")).toHaveText(`<i>question</i>${img}`);
+    await expect(page.locator('#feedList img[src="x"], #askSentDetailScreen img[src="x"], #feedList b, #askSentDetailScreen b, #askSentDetailScreen i')).toHaveCount(0);
+    expect(await page.evaluate(() => window.__asksMarkupRan === true)).toBe(false);
+});

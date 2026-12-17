@@ -211,6 +211,15 @@ export function appendPage(inbox, page) {
     return inbox;
 }
 
+/** A reply fetched on its own (a push) replaces any older copy in `answers`. */
+export function upsertAnswer(inbox, reply) {
+    if (!Array.isArray(inbox.answers)) inbox.answers = [];
+    const index = inbox.answers.findIndex((item) => text(item.id) === text(reply.id));
+    if (index >= 0) inbox.answers[index] = reply;
+    else inbox.answers.unshift(reply);
+    return inbox;
+}
+
 /** A response with every list present (older servers omit `sent`). */
 export function normalizeInbox(response) {
     return {

@@ -15,7 +15,7 @@ import { userMessage } from "../user-message.js";
 import { loadHiddenAskers, loadInbox, loadInboxPage, loadReply, unblockHiddenAsker } from "./api.js";
 import {
     COPY, PAGE_SIZE, appendPage, emptyMessage, hiddenAskerBlocks, hiddenAskerRow,
-    normalizeInbox, pageHasMore, sentItems, sentTimestamp, sortSent,
+    normalizeInbox, pageHasMore, sentItems, sentTimestamp, sortSent, upsertAnswer,
 } from "./model.js";
 import { hiddenAskersMarkup, loadMoreMarkup, segmentMarkup, sentDetailMarkup, sentRowMarkup } from "./view.js";
 
@@ -69,6 +69,8 @@ export function createAsks({
     let screen = null;
     let selectedId = null;
     let listBound = false;
+    /** Bumped by reset() (sign-out): any answer that arrives later is dropped. */
+    let session = 0;
 
     // MARK: - Loading
 
@@ -76,7 +78,10 @@ export function createAsks({
     async function load() {
         const userId = getUserId();
         if (!userId) return null;
+        const started = session;
         const inbox = normalizeInbox(await loadInbox(request, userId));
+        // Signed out (or another account signed in) while it loaded: never show it.
+        if (started !== session || getUserId() !== userId) return null;
         pages.set(inbox, { userId, offset: PAGE_SIZE, hasMore: pageHasMore(inbox), loading: false });
         bindList();
         return inbox;
@@ -237,20 +242,32 @@ export function createAsks({
     }
 
     /** A reply push: the Sent list, then that reply (fetched when the page lacks it). */
+    /**
+     * A reply push (FeedCoordinator+Routes.swift:202-224): the Sent list, then
+     * that reply. A loaded row already holding the reply opens at once; else
+     * the reply is fetched (the row may predate it), merged into the list so
+     * the row agrees, and opened.
+     */
     async function openReplyFromPush(questionId) {
         segment = "sent";
         renderFeed();
-        if (!questionId || openSent(questionId)) return;
+        if (!questionId) return;
+        const id = String(questionId);
+        if (items().find((entry) => entry.id === id)?.answer != null) return void openSent(id);
         const inbox = getInbox();
         const userId = getUserId();
+        const started = session;
         if (!inbox || !userId) return;
         try {
-            const reply = await loadReply(request, userId, questionId);
-            if (getInbox() !== inbox || !reply?.id) return;
-            appendPage(inbox, { answers: [reply] });
+            const reply = await loadReply(request, userId, id);
+            if (started !== session || getInbox() !== inbox || getUserId() !== userId || !reply?.id) return;
+            upsertAnswer(inbox, reply);
             renderFeed();
             openSent(reply.id);
-        } catch (_) { /* The Sent list is open; the reply is gone or not ours. */ }
+        } catch (_) {
+            // The reply is gone (removed, or the recipient is unavailable): show the ask as it is.
+            if (started === session && getInbox() === inbox) openSent(id);
+        }
     }
 
     // MARK: - Hidden askers (Settings > Blocked)
@@ -314,6 +331,7 @@ export function createAsks({
     // MARK: - Lifecycle
 
     function reset() {
+        session += 1;
         segment = "received";
         selectedId = null;
         if (segmentHost) {
@@ -321,7 +339,10 @@ export function createAsks({
             delete segmentHost.dataset.segment;
         }
         if (sentinel) sentinel.hidden = true;
-        if (screen && !screen.classList.contains("hidden")) screen.classList.add("hidden");
+        if (screen && !screen.classList.contains("hidden")) {
+            screen.classList.add("hidden");
+            if (!document.querySelector(".detail-screen:not(.hidden)")) document.body.classList.remove("detail-screen-open");
+        }
         if (screen) screen.innerHTML = "";
     }
 

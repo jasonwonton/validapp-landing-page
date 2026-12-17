@@ -1072,6 +1072,7 @@ function showSignedOut(message = "") {
     void playFriendsPromise?.then((friends) => friends.reset()).catch(() => null);
     void activityInboxPromise?.then((inbox) => inbox.reset()).catch(() => null);
     void asksPromise?.then((module) => module.reset()).catch(() => null);
+    state.anonymousInbox = null; state.anonymousInboxGeneration += 1;
     state.feedLoadedAt = 0;
     state.playTransition = null;
     state.personalFeedItems = [];

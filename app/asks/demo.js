@@ -22,6 +22,15 @@
 //                     list re-fetched without that row (it became a safety case)
 //   ?unblock=429      every unblock answers 429 people_rate_limited
 //   ?unblock=403      every unblock answers a read-only account's 403
+//   ?asks=stale       as mixed, plus Ava's ask "ask-sent-late" still unanswered in
+//                     the page while its reply exists (it arrived after the load):
+//                     the reply push must fetch it
+//   ?asks=markup      names, usernames, questions and a reply made of HTML
+//                     markup (must render as text)
+// Test hooks (tests/asks.spec.js), read on every inbox call:
+//   window.__asksDemoNextAccount = { hold: Promise }  answer as a different
+//                     account with nothing in Ask Me, after `hold` settles (a
+//                     slow load for the account that signs in next)
 // The reply push (?notification=inbox&anonymous_question_id=X&anonymous_answer_id=X)
 // finds X = "ask-sent-maya" (mixed) or "answer-demo-1" (default) in the page;
 // "ask-sent-late" is answered only through GET anonymous-question-answers/{id}.
@@ -129,7 +138,7 @@ export function createDemo(api) {
     const inbox = api.anonymousInbox || (api.anonymousInbox = { questions: [], answers: [] });
     let sent;
     let extraAnswers = [];
-    if (mode === "mixed" || mode === "empty-received") {
+    if (mode === "mixed" || mode === "empty-received" || mode === "stale") {
         sent = mixedSent();
         // Eli's reply reaches the legacy list only (an older sent page).
         extraAnswers = [asAnswer(sentAsk("ask-sent-eli", "classmate-4", "Eli", "elib", "Who taught you to skate?", 4_000, "My older cousin, two summers ago.", 3_500))];
@@ -156,6 +165,15 @@ export function createDemo(api) {
         }));
     }
     if (mode === "empty-received") inbox.questions = [];
+    if (mode === "stale") sent.push(sentAsk("ask-sent-late", "classmate-3", "Ava", "avap", "What are you doing this weekend?", 6_000));
+    if (mode === "markup") {
+        const img = '<img src="x" onerror="window.__asksMarkupRan = true">';
+        sent = [
+            { ...sentAsk("ask-sent-markup-reply", "classmate-1", `${img}<b>Maya</b>`, "<b>maya_c</b>", `<b>bold?</b>${img}`, 90, `${img}<b>reply</b>`, 5) },
+            { ...sentAsk("ask-sent-markup-asked", "classmate-2", `<b>Noah</b>${img}`, "noahw", `<i>question</i>${img}`, 60) },
+        ];
+        inbox.answers = [];
+    }
     // Answered only through the reply route (a push for a reply the page lacks).
     const lateReply = asAnswer(sentAsk("ask-sent-late", "classmate-3", "Ava", "avap", "What are you doing this weekend?", 6_000, "Finally finishing my art project!", 1));
     let askers = askersMode === "1" ? hiddenAskers() : [];
@@ -185,7 +203,14 @@ export function createDemo(api) {
             // /users/{id}/…
             if (parts[0] !== "users" || parts[1] !== String(api.user?.id ?? parts[1])) throw demoError(403, "Cannot access resources for another user.");
             const route = parts.slice(2);
-            if (method === "GET" && route[0] === "anonymous-inbox" && route.length === 1) return inboxPage(url.searchParams);
+            if (method === "GET" && route[0] === "anonymous-inbox" && route.length === 1) {
+                const next = globalThis.__asksDemoNextAccount;
+                if (next) {
+                    await next.hold;
+                    return { questions: [], answers: [], sent: [] };
+                }
+                return inboxPage(url.searchParams);
+            }
             if (method === "GET" && route[0] === "anonymous-question-answers" && route.length === 2) {
                 const known = [...(inbox.answers || []), lateReply].find((answer) => String(answer.id) === route[1]);
                 if (!known) throw demoError(404, "Reply not found");

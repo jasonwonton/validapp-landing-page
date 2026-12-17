@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
     COPY, PAGE_SIZE, appendPage, blockedLabel, emptyMessage, firstPageQuery, hiddenAskerBlocks, hiddenAskerRow,
-    nextPageQuery, normalizeInbox, pageHasMore, sentDetail, sentItems, sentRow, sortSent,
+    nextPageQuery, normalizeInbox, pageHasMore, sentDetail, sentItems, sentRow, sortSent, upsertAnswer,
 } from "../../app/asks/model.js";
 import { loadHiddenAskers, loadInbox, loadInboxPage, loadReply, unblockHiddenAsker } from "../../app/asks/api.js";
 
@@ -177,4 +177,15 @@ test("request paths and methods match the server routes", async () => {
         ["/users/u-1/anonymous-asks/blocked-senders", "GET", undefined],
         ["/users/u-1/anonymous-asks/blocked-senders/x0f3%2Fa", "DELETE", undefined],
     ]);
+});
+
+test("a pushed reply merges into a stale unanswered sent row, which then reads as replied", () => {
+    const inbox = { sent: [sent()], answers: [answer({ answer_text: "older", answered_at: "2026-12-11T00:00:00Z" })] };
+    upsertAnswer(inbox, answer({ answer_text: "newest", answered_at: "2026-12-14T00:00:00Z" }));
+    assert.equal(inbox.answers.length, 1);
+    const [row] = sentItems(inbox);
+    assert.equal(sentRow(row).title, "Maya replied to you");
+    assert.equal(row.answer, "newest");
+    upsertAnswer(inbox, answer({ id: "new-id" }));
+    assert.deepEqual(inbox.answers.map((item) => item.id), ["new-id", "s1"]);
 });
