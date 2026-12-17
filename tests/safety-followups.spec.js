@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { moduleRoute } from "./fixtures/app-modules.js";
 
 // Review follow-ups to the safety pack: offline entry points, sign-out
 // closing account-bound overlays, failure paths, and lost save responses.
@@ -14,7 +15,7 @@ const failNext = (page, failures) => page.evaluate((value) => { window.__demoSaf
 const OFFLINE = "Reporting is unavailable offline. Try again.";
 
 test("offline, Report says so instead of doing nothing", async ({ page }) => {
-    await page.route("**/app/safety/index.js", (route) => route.abort());
+    await page.route(moduleRoute("safety/index.js"), (route) => route.abort());
     await signIn(page, "&nominations=1");
     await page.getByRole("button", { name: "School", exact: true }).click();
     await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
@@ -26,7 +27,7 @@ test("offline, Report says so instead of doing nothing", async ({ page }) => {
 });
 
 test("offline, a comment's actions say so too", async ({ page }) => {
-    await page.route("**/app/safety/index.js", (route) => route.abort());
+    await page.route(moduleRoute("safety/index.js"), (route) => route.abort());
     await signIn(page);
     await page.getByRole("button", { name: "School", exact: true }).click();
     await page.locator("[data-feed-detail='9003']").click();
@@ -36,7 +37,7 @@ test("offline, a comment's actions say so too", async ({ page }) => {
 });
 
 test("with polls off, Play shows Polls are off even when the report flows can't load", async ({ page }) => {
-    await page.route("**/app/safety/index.js", (route) => route.abort());
+    await page.route(moduleRoute("safety/index.js"), (route) => route.abort());
     await signIn(page, "&pollsoff=1");
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await page.locator("#playCard [data-choice]").first().click();

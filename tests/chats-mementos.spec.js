@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
 import { captureMemento, syntheticCamera } from "./fixtures/synthetic-camera.js";
 const TINY_VP9_MP4 = "AAAAHGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAAyZtb292AAAAbG12aGQAAAAAAAAAAAAAAAAAAAPoAAAAyAABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAACUXRyYWsAAABcdGtoZAAAAAMAAAAAAAAAAAAAAAEAAAAAAAAAyAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAEAAAABAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAAAQAAAMgAAAAAAAEAAAAAAcltZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAADIAAAAKAFXEAAAAAAAtaGRscgAAAAAAAAAAdmlkZQAAAAAAAAAAAAAAAFZpZGVvSGFuZGxlcgAAAAF0bWluZgAAABR2bWhkAAAAAQAAAAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAABNHN0YmwAAACoc3RzZAAAAAAAAAABAAAAmHZwMDkAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAEAAQAEgAAABIAAAAAAAAAAEYTGF2YzYyLjExLjEwMCBsaWJ2cHgtdnA5AAAAAAAAAAAY//8AAAAUdnBjQwEAAAAACoICAgIAAAAAAApmaWVsAQAAAAAQcGFzcAAAAAEAAAABAAAAFGJ0cnQAAAAAAAAPeAAAAAAAAAAYc3R0cwAAAAAAAAABAAAABQAAAgAAAAAUc3RzcwAAAAAAAAABAAAAAQAAABxzdHNjAAAAAAAAAAEAAAABAAAABQAAAAEAAAAoc3RzegAAAAAAAAAAAAAABQAAACcAAAAPAAAADwAAAA8AAAAPAAAAFHN0Y28AAAAAAAAAAQAAA1IAAABhdWR0YQAAAFltZXRhAAAAAAAAACFoZGxyAAAAAAAAAABtZGlyYXBwbAAAAAAAAAAAAAAAACxpbHN0AAAAJKl0b28AAAAcZGF0YQAAAAEAAAAATGF2ZjYyLjMuMTAwAAAACGZyZWUAAABrbWRhdIJJg0IAAPAA9gA4JBwYSgAAMGAAABC///cdr////1/f////8irAAIYAQJKcAFAAAAMgAABCQIYAQJKcAE7gAAMgAABCQIYAQJKcAFAAAAMgAABCQIYAQJKcAE1AAAMgAABCQIYAQJKcAFAAAAMgAABCQIYAQJKcAE=";
 
@@ -42,11 +43,15 @@ test.describe("Memento calendar boundaries", () => {
     });
 });
 
+// In the release bundle these modules live in the Chats chunks (tests/fixtures/app-modules.js).
+const CHAT_MODULES = ["routes/chats.js", "chat/index.js", "chat/appearance.js", "chat/sticker-maker.js", "chat/message-window.js",
+    "chat/history.js", "chat/store.js", "chat/models.js", "chat/media.js"].map(modulePath);
+
 test("Chats lazy-loads its feature bundle and shows unread conversations and invitations", async ({ page }) => {
     await page.goto("/app/?demo=1&signin=1");
-    const chatResources = () => page.evaluate(() => performance.getEntriesByType("resource")
+    const chatResources = () => page.evaluate((modules) => performance.getEntriesByType("resource")
         .map((entry) => new URL(entry.name).pathname)
-        .filter((path) => path.endsWith(".js") && (path.includes("/app/chat/") || path.endsWith("/app/routes/chats.js"))));
+        .filter((path) => modules.includes(path)), CHAT_MODULES);
     expect(await chatResources()).toEqual([]);
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Chats", exact: true }).click();
@@ -55,11 +60,9 @@ test("Chats lazy-loads its feature bundle and shows unread conversations and inv
     await expect(page.locator(".chat-list").getByText("Maya Chen invited you · 6 people")).toBeVisible();
     await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
     await expect(page.locator("#chatsTabBadge")).toHaveText("2");
-    await expect.poll(chatResources).toContain("/app/routes/chats.js");
-    await expect.poll(chatResources).toContain("/app/chat/index.js");
-    await expect.poll(chatResources).toContain("/app/chat/appearance.js");
-    await expect.poll(chatResources).toContain("/app/chat/sticker-maker.js");
-    await expect.poll(chatResources).toContain("/app/chat/message-window.js");
+    for (const source of ["routes/chats.js", "chat/index.js", "chat/appearance.js", "chat/sticker-maker.js", "chat/message-window.js"]) {
+        await expect.poll(chatResources).toContain(modulePath(source));
+    }
 });
 
 test("declining an invitation removes it from the authoritative chat list", async ({ page }) => {

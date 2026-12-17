@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
 
 async function signInToDemo(page, query = "") {
     await page.goto(`/app/?demo=1&signin=1${query}`);
@@ -10,7 +11,8 @@ test("initial shell parks inactive dialogs until first use", async ({ page }) =>
     await page.goto("/app/?demo=1&signin=1");
     // The signed-out root (age screen and sign-in sheet) is open, not parked.
     const shell = await page.evaluate(() => ({
-        elements: [...document.querySelectorAll("*")].filter((element) => !element.closest("#signupDialog, #signInDialog")).length,
+        // The release bundle's <link rel="modulepreload"> tags are not shell UI.
+        elements: [...document.querySelectorAll("*")].filter((element) => !element.closest("#signupDialog, #signInDialog") && !element.matches('link[rel="modulepreload"]')).length,
         parked: document.querySelectorAll("dialog[data-ui-parked='true']").length,
     }));
     // v93 adds one reconnect button to the 450-node shell; the onboarding
@@ -27,17 +29,18 @@ test("initial shell parks inactive dialogs until first use", async ({ page }) =>
 
 test("route modules load only when their tab is activated", async ({ page }) => {
     await page.goto("/app/?demo=1&signin=1");
-    const loadedRoutes = () => page.evaluate(() => performance.getEntriesByType("resource")
+    const ROUTES = ["routes/feed.js", "routes/play.js", "routes/profile.js"].map(modulePath);
+    const loadedRoutes = () => page.evaluate((ROUTES) => performance.getEntriesByType("resource")
         .map((entry) => new URL(entry.name).pathname)
-        .filter((path) => /\/app\/routes\/(?:feed|play|profile)\.js$/.test(path)));
+        .filter((path) => ROUTES.includes(path)), ROUTES);
     expect(await loadedRoutes()).toEqual([]);
 
     await page.getByRole("button", { name: /^sign in$/i }).click();
-    await expect.poll(loadedRoutes).toContain("/app/routes/feed.js");
-    expect(await loadedRoutes()).not.toContain("/app/routes/profile.js");
+    await expect.poll(loadedRoutes).toContain(modulePath("routes/feed.js"));
+    expect(await loadedRoutes()).not.toContain(modulePath("routes/profile.js"));
 
     await page.getByRole("button", { name: "Profile", exact: true }).click();
-    await expect.poll(loadedRoutes).toContain("/app/routes/profile.js");
+    await expect.poll(loadedRoutes).toContain(modulePath("routes/profile.js"));
 });
 
 test("shared action buttons use the iOS button tokens", async ({ page }) => {

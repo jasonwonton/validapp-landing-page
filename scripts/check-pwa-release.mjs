@@ -47,8 +47,12 @@ console.log(`PASS release ${expected}: manifest, entry points, worker, headers, 
 // A page opened before rollout must still be able to load its lazy chunks.
 if (process.env.PWA_PREVIOUS_RELEASE) {
     assert.match(process.env.PWA_PREVIOUS_RELEASE, /^[a-f0-9]{20}$/);
-    for (const file of ['app.js','routes/feed.js','chat/index.js','calls/index.js']) {
-        const path = `/app/_static/${process.env.PWA_PREVIOUS_RELEASE}/${file}`;
+    // A bundled release keeps its own manifest in its directory; an unbundled one used source names.
+    const previousManifest = JSON.parse(await readFile(new URL(`../dist/app/_static/${process.env.PWA_PREVIOUS_RELEASE}/build-manifest.json`, import.meta.url), 'utf8').catch(() => 'null'));
+    const previousFiles = ['app.js','routes/feed.js','chat/index.js','calls/index.js'].map((file) => previousManifest
+        ? (previousManifest.exports[`/app/${file}`] || previousManifest.assets[`/app/${file}`])
+        : `/app/_static/${process.env.PWA_PREVIOUS_RELEASE}/${file}`);
+    for (const path of previousFiles) {
         assert.equal(sha(Buffer.from(await (await get(path)).arrayBuffer())), sha(await readFile(new URL(`../dist${path}`, import.meta.url))));
     }
     console.log('PASS previous-release lazy modules remain available');

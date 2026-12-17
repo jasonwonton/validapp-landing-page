@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { BUNDLED, modulePath, moduleRoute } from "./fixtures/app-modules.js";
 
 async function signInToDemo(page, query = "") {
     await page.goto(`/app/?demo=1&signin=1${query}`);
@@ -362,9 +363,10 @@ test("PWA ships install icons and Web Push worker handlers", async ({ request })
     expect(worker).toContain('url.pathname.includes("/chat-ephemeral/")) return null');
     expect(worker).not.toContain("Jua-Regular.ttf");
     expect(worker).toContain("Jua-Latin.woff2");
-    expect(worker).toContain("./routes/route-loader.js");
-    expect(worker).toContain("./realtime-list.js");
-    expect(worker).toContain("./runtime-style.js");
+    // Unbundled, the precache lists the modules; bundled, the chunks that hold them.
+    for (const source of ["routes/route-loader.js", "realtime-list.js", "runtime-style.js"]) {
+        expect(worker).toContain(BUNDLED ? modulePath(source) : `./${source}`);
+    }
 });
 
 test("Android back and forward follow the in-app detail stack", async ({ page }) => {
@@ -1052,7 +1054,7 @@ test("settings hides account deletion and policy shortcuts", async ({ page }) =>
 
 test("a Chats route that fails to load shows a retry state and recovers on reconnect", async ({ page, context }) => {
     let blocked = true;
-    await context.route("**/app/routes/chats.js*", (route) => (blocked ? route.abort("internetdisconnected") : route.continue()));
+    await context.route(moduleRoute("routes/chats.js"), (route) => (blocked ? route.abort("internetdisconnected") : route.continue()));
     await signInToDemo(page);
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     const retry = page.locator("#chatsRoot [data-route-retry-card]");
@@ -1072,7 +1074,7 @@ test("a Chats route that fails to load shows a retry state and recovers on recon
 
 test("a Feed route that fails to load draws the feed once it reconnects", async ({ page, context }) => {
     let blocked = true;
-    await context.route("**/app/routes/feed.js*", (route) => (blocked ? route.abort("internetdisconnected") : route.continue()));
+    await context.route(moduleRoute("routes/feed.js"), (route) => (blocked ? route.abort("internetdisconnected") : route.continue()));
     await signInToDemo(page);
     await expect(page.locator("#feedList [data-feed-detail]")).toHaveCount(0);
 

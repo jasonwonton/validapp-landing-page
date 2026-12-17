@@ -1,26 +1,20 @@
-import { cp, mkdtemp, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-
-import { versionStaticAssets } from "../../scripts/version-static-assets.mjs";
+import { promisify } from "node:util";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 
-// The static package (what `npm run build` puts in dist/) made from this
-// checkout's sources, so update tests exercise the code under test rather
-// than whatever dist/ was last committed. Only the steps those tests need:
-// the copied app, assets and headers, and the hashed release directory.
+// The static package `npm run build` makes from this checkout's sources (the
+// release bundle), written to a new temporary directory the caller owns and
+// removes. Update tests exercise the code under test rather than whatever dist/
+// was last committed. The tracked dist/ is never read or written.
 export async function freshStaticRoot() {
     const root = await mkdtemp(path.join(tmpdir(), "valid-fresh-static-"));
-    for (const directory of [".well-known", "app", "assets"]) {
-        await cp(path.join(repositoryRoot, directory), path.join(root, directory), {
-            recursive: true,
-            filter: (source) => path.basename(source) !== "local-config.js",
-        });
-    }
-    await cp(path.join(repositoryRoot, "_headers"), path.join(root, "_headers"));
-    await writeFile(path.join(root, "app", "local-config.js"), "// Production uses the same-origin /api/v1 proxy.\n");
-    await versionStaticAssets(root);
+    const env = { ...process.env, VALID_BUILD_OUTPUT: root, VALID_BUILD_SKIP_GENERATORS: "1" };
+    delete env.VALID_BUILD_EXPOSE_TEST_MODULES;
+    await promisify(execFile)(process.execPath, [path.join(repositoryRoot, "scripts/build-static.mjs")], { cwd: repositoryRoot, env, maxBuffer: 16 * 1024 * 1024 });
     return root;
 }

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { moduleRoute } from "./fixtures/app-modules.js";
 
 // Friends in Play, as the iOS app plays it (PlayViewModel+Friends.swift,
 // docs/play-friends-weighting.md): the friends arm adds friends to the choices,
@@ -160,7 +161,7 @@ test("a slow read is waited for, as on iPhone, then the round deals with friends
 });
 
 test("if the Friends-in-Play module cannot load, Play is the control arm: no friends, the same vote fields", async ({ page }) => {
-    await page.route("**/play-friends/index.js", (route) => route.abort());
+    await page.route(moduleRoute("play-friends/index.js"), (route) => route.abort());
     await signIn(page, "&playfriends=friends&playfriendsweight=10000&playfriendsrate=1", { switchOnInConfig: true });
     await openPlay(page);
     for (let shuffle = 0; shuffle < 8; shuffle += 1) {

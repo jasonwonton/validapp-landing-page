@@ -29,8 +29,10 @@ async function listen(server) {
 
 async function updateFixture() {
     const fixtureRoot = await mkdtemp(path.join(tmpdir(), "valid-update-prompt-"));
-    // Built from this checkout (dist/ is committed only at release time).
-    const sourceRoot = await freshStaticRoot();
+    // PLAYWRIGHT_DIST: the built copy under test (see WEBAPP_TESTING.md);
+    // otherwise a fresh build of this checkout in a directory this test owns.
+    const ownsSource = !process.env.PLAYWRIGHT_DIST;
+    const sourceRoot = ownsSource ? await freshStaticRoot() : path.resolve(process.env.PLAYWRIGHT_DIST);
     await cp(sourceRoot, fixtureRoot, { recursive: true });
     const indexPath = path.join(fixtureRoot, "app/index.html");
     const workerPath = path.join(fixtureRoot, "app/service-worker.js");
@@ -49,7 +51,7 @@ async function updateFixture() {
         if (ignoreSkipWaiting) worker = worker.replace("self.skipWaiting();", "void 0;");
         await Promise.all([
             writeFile(indexPath, indexTemplate.replaceAll(manifest.release, release).replace(`content="web-v${CURRENT_VERSION}"`, `content="web-v${version}"`)),
-            writeFile(path.join(releaseRoot, "app.js"), `window.__VALID_UPDATE_FIXTURE_VERSION = ${version};\n${appTemplate}`),
+            writeFile(path.join(releaseRoot, path.basename(manifest.assets["/app/app.js"])), `window.__VALID_UPDATE_FIXTURE_VERSION = ${version};\n${appTemplate}`),
             writeFile(workerPath, worker),
         ]);
     };
@@ -62,7 +64,7 @@ async function updateFixture() {
         async close() {
             if (server.listening) await new Promise((resolve) => server.close(resolve));
             await rm(fixtureRoot, { recursive: true, force: true });
-            await rm(sourceRoot, { recursive: true, force: true });
+            if (ownsSource) await rm(sourceRoot, { recursive: true, force: true });
         },
     };
 }
