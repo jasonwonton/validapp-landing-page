@@ -772,6 +772,7 @@ function hidePendingSessionFrame({ signedIn = false } = {}) {
 function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserId()) {
     // The next account signing in on this page waits in the frame until its first render.
     if (state.signedInUserId) state.accountLeftThisPage = true;
+    void creatorProgramPromise?.then((program) => program.reset()).catch(() => null);
     clearCachedAppState(userId);
     forgetForYouOutboxes();
     if (addLinksPromise || addLinkWaiting()) void addLinks().then((links) => links.forgetAccount()).catch(() => null);
@@ -2800,9 +2801,17 @@ async function openInviteFriendsDialog() {
     } catch (_) { /* Sharing still works when progress is temporarily unavailable. */ }
 }
 
-// The Creator program lives on the website (CreatorProgramView.swift on iOS).
+// CreatorProgramView: in the app, bound to the signed-in account (creator/).
+let creatorProgramPromise = null;
 function openCreatorProgram() {
-    window.open("/creatorprogram.html", "_blank", "noopener");
+    creatorProgramPromise ||= import("./creator/index.js").then(({ createCreatorProgram }) => createCreatorProgram({
+        getAPI: () => api, getUserId: () => api?.user?.id || null,
+        serverMessage: (error, fallback) => (error?.name === "APIError" || error?.status !== undefined ? userMessage(error, fallback) : fallback),
+    })).catch((error) => {
+        creatorProgramPromise = null;
+        throw error;
+    });
+    void creatorProgramPromise.then((program) => program.open()).catch(() => null);
 }
 
 async function shareGodModeInvite(button, channel) {
