@@ -914,6 +914,13 @@
 .chat-empty-icon .ui-icon { width: 34px; height: 34px; }
 .chat-empty .primary-button { display: inline-flex; align-items: center; gap: 8px; width: auto; padding: 0 22px; }
 .chat-empty .primary-button .ui-icon { width: 18px; height: 18px; }
+/* Short phones (320x568): the empty state's Start a chat stays above the tab bar under Quick Add. */
+@media (max-height: 640px) {
+    .chat-list .chat-empty { gap: 8px; padding: 12px 24px; }
+    .chat-empty-icon { width: 56px; height: 56px; }
+    #chatsPanel .chat-list-status:empty { min-height: 0; height: 0; overflow: hidden; }
+    #chatsPanel .quick-add { margin-block: 8px; }
+}
 
 /* Say hi card (SayHiInboxCard). */
 .chat-say-hi { display: grid; gap: 12px; margin: 4px 0 14px; padding: 4px 2px; }
