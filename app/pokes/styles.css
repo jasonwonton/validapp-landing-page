@@ -6,7 +6,13 @@
 /* The round button ends the row at every width, as iOS's HStack does
    (ProfileActionButtons). Where the row's own button can't keep its words
    on one line at full size, they shrink to 85% and then take two lines, as
-   iOS's label (minimumScaleFactor 0.85, lineLimit 2). */
+   iOS's label (minimumScaleFactor 0.85, lineLimit 2). With larger browser
+   text, Ask's label also never grows past what its longest word
+   ("anonymously", about 5.5 em wide) fits beside the round button: the
+   label space is the row less the round button, gap, icon and padding,
+   about 132px. A whole, slightly smaller word reads better than one cut or
+   broken mid-word; overflow-wrap is only the last guard (another font's
+   metrics). */
 .poke-profile-row {
     justify-self: stretch;
     width: 100%;
@@ -25,11 +31,13 @@
     line-height: 1.1;
     text-align: center;
     text-wrap: balance;
+    font-size: min(1.375rem, calc(17.8cqi - 24px));
+    overflow-wrap: anywhere;
 }
 .poke-profile-row > .classmate-ask-button > span { min-width: 0; }
-.poke-profile-row .friend-profile-button { white-space: normal; line-height: 1.1; text-align: center; text-wrap: balance; }
+.poke-profile-row .friend-profile-button { white-space: normal; line-height: 1.1; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
 @container (max-width: 299px) {
-    .poke-profile-row > .classmate-ask-button { font-size: calc(1.375rem * .85); }
+    .poke-profile-row > .classmate-ask-button { font-size: min(calc(1.375rem * .85), calc(17.8cqi - 24px)); }
     .poke-profile-row .friend-profile-button { font-size: calc(17px * .85); }
 }
 /* Ask keeps its colour beside a friend button (friends/styles.css adjacency). */

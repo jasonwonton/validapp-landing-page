@@ -386,6 +386,27 @@ test("the profile opened over Pokes goes back to its place when it closes", asyn
 
 test.describe("on a 320-wide phone", () => {
     test.use({ viewport: { width: 320, height: 568 } });
+    for (const textSize of [100, 125, 150]) {
+        test(`Ask's label is never cut beside Poke with browser text at ${textSize}%`, async ({ page }) => {
+            await page.goto("/app/?demo=1&signin=1&recap=off");
+            // The browser's text size setting is the root font size.
+            await page.evaluate((size) => { document.documentElement.style.fontSize = `${size}%`; }, textSize);
+            await page.getByRole("button", { name: /^sign in$/i }).click();
+            await openProfile(page, "Maya Chen");
+            await expect(profile(page).locator("[data-poke-round] button")).toBeVisible();
+            const fits = await profile(page).locator("[data-poke-row] .classmate-ask-button").evaluate((link) => {
+                const label = link.querySelector("span");
+                const round = link.parentElement.querySelector("[data-poke-round]").getBoundingClientRect();
+                return {
+                    label: label.scrollWidth <= label.clientWidth,
+                    link: link.scrollWidth <= link.clientWidth,
+                    clear: link.getBoundingClientRect().right <= round.left,
+                    whole: label.getClientRects().length > 0 && !/anonymou$/.test(label.innerText.split("\n").at(-1)),
+                };
+            });
+            expect(fits).toEqual({ label: true, link: true, clear: true, whole: true });
+        });
+    }
     test("Poke stays in the row beside Ask and beside the friend button", async ({ page }) => {
         await signIn(page);
         await openProfile(page, "Maya Chen");

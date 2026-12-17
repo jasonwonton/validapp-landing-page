@@ -807,6 +807,15 @@ function handleAppPopState(event) {
     const deferredSheets = [...(state.deferredSheets || [])];
     state.deferredSheets = null;
     if (!document.body.classList.contains("authenticated")) return;
+    // An entry for a sheet that is no longer open (e.g. Classmates, closed when a profile opened over it,
+    // then that profile left for a chat) is stale: step past it, so Back and the tabs see the screen as it is.
+    const sheetId = event.state?.sheet;
+    if (sheetId && !state.ignoreSheetPopState && !document.getElementById(sheetId)?.open
+        && !deferredSheets.some((dialog) => dialog.id === sheetId)) {
+        state.deferredSheets = deferredSheets.length ? new Set(deferredSheets) : null;
+        historyBack();
+        return;
+    }
     if (state.ignoreSheetPopState) {
         state.ignoreSheetPopState = false;
     } else if (!closeTopSheetFromHistory(event.state)) {
@@ -1593,7 +1602,7 @@ function handleServiceWorkerMessage(event) {
     } else if (message.type === "VALID_INCOMING_CALL" && message.callId && callListenerStarted) {
         // The worker skipped the system ringer because this page is visible;
         // ring here even if the realtime stream has not delivered it yet.
-        void import("./calls/service.js").then(({ callService }) => callService({ api, getUser: () => api.user, getConfig: () => state.config, showToast }).calls.open(String(message.callId))).catch(() => null);
+        void import("./calls/service.js").then(({ callService }) => callService({ api, getUser: () => api.user, getConfig: () => state.config, showToast }).calls.open(String(message.callId), { answer: message.answer === true })).catch(() => null);
     } else if (message.type === "VALID_CALL_ENDED" && message.callId && callListenerStarted) {
         void import("./calls/service.js").then(({ callService }) => callService({ api, getUser: () => api.user, getConfig: () => state.config, showToast }).calls.handleRealtimeEvent({ type: "call_ended", call_id: String(message.callId) })).catch(() => null);
     } else if (message.type === "VALID_PUSH_IN_ACTIVE_CHAT") {
@@ -3346,7 +3355,9 @@ async function moderateSelectedClassmate(action) {
         if (!sent) return;
         void friendsPromise?.then((people) => people.forget(profile.user_id)).catch(() => null);
         state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(profile.user_id));
-        closeDetailScreen($("#classmateProfileDialog"));
+        // Back where the profile was opened from, as iOS (ClassmatesListView stays under the profile):
+        // a profile opened from Classmates puts the sheet back, so its history entry is real again.
+        backToClassmates();
         // The web's own line from before the categories: a visible sign it went (iOS gives a haptic).
         showToast("Report sent. Thank you for helping keep Valid safe.");
         return;
@@ -3358,7 +3369,7 @@ async function moderateSelectedClassmate(action) {
         await api.blockUser(api.user.id, profile.user_id);
         void friendsPromise?.then((people) => people.forget(profile.user_id)).catch(() => null);
         state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(profile.user_id));
-        closeDetailScreen($("#classmateProfileDialog"));
+        backToClassmates();
         showToast("Profile blocked");
     } catch (error) {
         $("#classmateProfileStatus").textContent = friendlyErrorMessage(error, "Could not block this profile.");
