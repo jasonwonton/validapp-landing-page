@@ -68,7 +68,15 @@ async function mockServer(page, server) {
         const owner = path.match(/^\/users\/([^/]+)/)?.[1];
         if (owner && owner !== server.account) return json({ detail: "Authentication required" }, 401);
         if (owner && path === `/users/${owner}`) return json({ id: owner, first_name: ACCOUNTS[owner].first });
-        if (owner && path === `/users/${owner}/web-push-subscriptions`) return json({ registered: true });
+        if (owner && path === `/users/${owner}/web-push-subscriptions`) {
+            if (request.method() !== "POST") return json({ registered: true });
+            const endpoint = request.postDataJSON()?.endpoint;
+            server.pushRows ||= new Map();
+            const created = !server.pushRows.has(endpoint);
+            server.pushRows.set(endpoint, owner);
+            (server.registered ||= []).push({ owner, endpoint, created });
+            return json(server.sendsCreated ? { registered: true, created } : { registered: true });
+        }
         if (owner && path.startsWith(`/users/${owner}/calls/`)) {
             const now = Date.now();
             return json({ id: path.split("/").pop(), chat_id: `chat-${owner}`, initiated_by_user_id: `${owner}-c1`, media_type: "audio", state: "ringing",
@@ -87,7 +95,9 @@ async function mockServer(page, server) {
             return json({ authors: storyAuthors(owner), server_time: new Date().toISOString() });
         }
         if (owner && path === `/users/${owner}/profile`) return json({ user_id: owner, first_name: ACCOUNTS[owner].first, last_name: "Test", username: owner, aura_points: 10 });
-        if (owner && path === `/users/${owner}/classmates/status`) return json({ is_unlocked: true, lock_reasons: [], votes_cast: 0, required_votes: 0 });
+        if (owner && path === `/users/${owner}/classmates/status`) return json(server.feedLocked
+            ? { is_unlocked: false, lock_reasons: ["votes"], votes_cast: 0, required_votes: 3 }
+            : { is_unlocked: true, lock_reasons: [], votes_cast: 0, required_votes: 0 });
         if (owner && path === `/users/${owner}/chats`) return json({ items: [chatItem(owner)] });
         if (owner && path === `/users/${owner}/chats-unread-count`) return json({ unread_count: owner === "user-alpha" ? 3 : 0 });
         if (owner && path === `/users/${owner}/questions/unanswered` && server.questionsDelayFor?.[owner]) await new Promise((resolve) => setTimeout(resolve, server.questionsDelayFor[owner]));
@@ -350,8 +360,10 @@ test("after an account change, a failed profile load still shows a tab, not a bl
     await expect(page.locator("#sessionPendingFrame .feed-skeleton")).toHaveCount(0);
     await expect(page.locator("#appView")).toHaveJSProperty("inert", false);
     await expect(page.locator("#appView > .panel:not(.hidden)")).toHaveCount(1);
+    await page.locator("dialog[open]").evaluateAll((dialogs) => dialogs.forEach((dialog) => dialog.close()));
     await page.getByRole("button", { name: "Feed", exact: true }).click();
-    await expect(page.locator("#feedStatus")).toBeVisible();
+    // The error, or (once the Feed route has read the Feed on its own) Bravo's rows.
+    await expect(page.locator("#feedStatus:not(:empty), #feedList > [data-list-key]").first()).toBeVisible();
 });
 
 test("on a device whose last account was another one, a failed profile load shows the Feed, not a blank screen", async ({ page }) => {
@@ -486,7 +498,9 @@ const PUSH_STUB = () => {
     let serial = 0;
     const pushManager = {
         getSubscription: async () => current,
-        subscribe: async () => { serial = Date.now(); note(`subscribe:${serial}`); current = make(serial); try { localStorage.setItem("__sub", String(serial)); } catch {} return current; },
+        subscribe: async () => {
+            if (new URLSearchParams(location.search).get("subscribefails") === "1") { note("subscribe:refused"); throw new DOMException("Not allowed without a gesture", "NotAllowedError"); }
+            serial = Date.now(); note(`subscribe:${serial}`); current = make(serial); try { localStorage.setItem("__sub", String(serial)); } catch {} return current; },
     };
     const describe = (message) => `${message.type}${message.type === "VALID_BADGE_SYNC" ? `:${message.count}` : ""}`;
     const controller = { postMessage: (message) => note(`worker:${describe(message)}`) };
@@ -506,7 +520,9 @@ const PUSH_STUB = () => {
     window.__workerMessage = (data) => { for (const listener of window.__push.listeners) listener({ data }); };
     window.__hasSubscription = async () => Boolean(await pushManager.getSubscription());
     Object.defineProperty(window, "PushManager", { configurable: true, value: function PushManager() {} });
-    Object.defineProperty(window, "Notification", { configurable: true, value: { permission: "granted", requestPermission: async () => "granted" } });
+    // ?perm=denied|default: the browser's notification permission; ?subscribefails=1: a subscribe without a tap is refused.
+    const params = new URLSearchParams(location.search);
+    Object.defineProperty(window, "Notification", { configurable: true, value: { permission: params.get("perm") || "granted", requestPermission: async () => { note("requestPermission"); return "granted"; } } });
     Object.defineProperty(Navigator.prototype, "serviceWorker", { configurable: true, get: () => serviceWorker });
     Object.defineProperty(Navigator.prototype, "clearAppBadge", { configurable: true, value: async () => note("clearAppBadge") });
     Object.defineProperty(Navigator.prototype, "setAppBadge", { configurable: true, value: async (count) => note(`setAppBadge:${count}`) });
@@ -690,6 +706,90 @@ test.describe("with the real service worker", () => {
         server.account = null;
         await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:session-expired")));
         await expect.poll(() => storedSignedOut(page)).toBe(true);
+    });
+});
+
+test.describe("healing a subscription the server dropped", () => {
+    async function healSetup(page, { query = "" } = {}) {
+        const notes = [];
+        await page.exposeFunction("__note", (entry) => { notes.push(entry); });
+        await page.addInitScript(CREDENTIAL_STUB);
+        await page.addInitScript(PUSH_STUB);
+        const server = { config: CALLS_ON, account: "user-alpha", sendsCreated: true };
+        await mockServer(page, server);
+        await page.goto(`/app/${query}`);
+        await expect(page.getByText(`${ALPHA.question} 0`)).toBeAttached();
+        await expect.poll(() => (server.registered || []).length).toBeGreaterThan(0);
+        return { server, notes };
+    }
+    const subscribes = (notes) => notes.filter((entry) => /^(un)?subscribe/.test(entry));
+
+    test("a subscription the server dropped is replaced on the next start and registered for the signed-in account", async ({ page }) => {
+        const { server, notes } = await healSetup(page);
+        const first = server.registered.at(-1).endpoint;
+        expect(subscribes(notes)).toEqual([]);
+        // The push service rejected it; the server deleted the row.
+        server.pushRows.delete(first);
+        await page.reload();
+        await expect.poll(() => subscribes(notes).length).toBe(2);
+        expect(subscribes(notes)[0]).toBe("unsubscribe:0");
+        expect(subscribes(notes)[1]).toMatch(/^subscribe:\d+$/);
+        await expect.poll(() => server.registered.some((entry) => entry.endpoint !== first && entry.owner === "user-alpha")).toBe(true);
+        expect(await page.evaluate(() => localStorage.getItem("valid:pwa:v1:push-owner"))).toBe("user-alpha");
+    });
+
+    test("no heal while the server still has the subscription", async ({ page }) => {
+        const { server, notes } = await healSetup(page);
+        const before = server.registered.length;
+        await page.reload();
+        await expect.poll(() => server.registered.length).toBeGreaterThan(before);
+        await page.waitForTimeout(800);
+        expect(subscribes(notes)).toEqual([]);
+        expect(server.registered.at(-1).created).toBe(false);
+    });
+
+    test("no loop: a server that keeps dropping it gets one heal per start and one per hour", async ({ page }) => {
+        const { server, notes } = await healSetup(page);
+        // Every registration is answered as new from now on.
+        server.pushRows.clear();
+        const forget = setInterval(() => server.pushRows.clear(), 50);
+        try {
+            await page.reload();
+            await expect.poll(() => subscribes(notes).length).toBe(2);
+            // Focus and further status reads in the same start: no second heal.
+            await page.evaluate(() => { dispatchEvent(new Event("focus")); dispatchEvent(new Event("focus")); });
+            await page.waitForTimeout(800);
+            // A new start within the hour: re-registered, not healed again.
+            await page.reload();
+            await expect(page.getByText(`${ALPHA.question} 0`)).toBeAttached();
+            await page.waitForTimeout(1_200);
+            expect(subscribes(notes).length).toBe(2);
+        } finally {
+            clearInterval(forget);
+        }
+    });
+
+    test("a refused quiet subscribe leaves the existing Turn on card", async ({ page }) => {
+        const { server, notes } = await healSetup(page);
+        server.feedLocked = true;
+        server.pushRows.clear();
+        await page.goto("/app/?subscribefails=1");
+        await expect.poll(() => notes.includes("subscribe:refused")).toBe(true);
+        const card = page.locator(".feed-gate-notification");
+        await expect(card).toBeVisible();
+        await expect(card).toContainText("Turn on vote alerts");
+        expect(notes).not.toContain("requestPermission");
+    });
+
+    test("with notifications blocked, the blocked card shows and nothing asks or subscribes", async ({ page }) => {
+        const { server, notes } = await healSetup(page);
+        server.feedLocked = true;
+        server.pushRows.clear();
+        await page.goto("/app/?perm=denied");
+        const card = page.locator(".feed-gate-notification");
+        await expect(card).toContainText("Notifications are blocked");
+        await page.waitForTimeout(800);
+        expect(notes.filter((entry) => entry === "requestPermission" || /^(un)?subscribe/.test(entry))).toEqual([]);
     });
 });
 

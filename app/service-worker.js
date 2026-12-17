@@ -256,6 +256,8 @@ self.addEventListener("message", (event) => {
         event.waitUntil(writeBadgeCount(Math.max(0, Number(event.data.count) || 0)));
     } else if (event.data?.type === "VALID_SIGNED_OUT" || event.data?.type === "VALID_SIGNED_IN") {
         event.waitUntil(writeSignedOut(event.data.type === "VALID_SIGNED_OUT"));
+    } else if (event.data?.type === "VALID_PUSH_OWNER") {
+        event.waitUntil(badgeStore("readwrite", (store) => store.put(event.data.userId ? String(event.data.userId) : null, "pushOwner")).catch(() => null));
     }
 });
 
@@ -469,6 +471,33 @@ async function presentPush(payload) {
         await realertRing(title, options, options.data.callId, ringWindowMs(payload));
     }
 }
+
+// The browser replaced this subscription (or dropped it: then a new one is
+// made with the same key). The new one is registered for the account that
+// held the old one, with the session cookie; if that fails, the page
+// registers it at its next start (it reads the browser's current one).
+async function renewPushSubscription(event) {
+    try {
+        let subscription = event.newSubscription || null;
+        const key = event.oldSubscription?.options?.applicationServerKey;
+        if (!subscription && key) subscription = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+        if (!subscription) return;
+        const owner = await badgeStore("readonly", (store) => store.get("pushOwner")).catch(() => null);
+        if (!owner) return;
+        await fetch(new URL(`/api/v1/users/${encodeURIComponent(owner)}/web-push-subscriptions`, self.location.origin).href, {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify(subscription.toJSON()),
+        });
+    } catch (_) {
+        // Registered by the page at its next start.
+    }
+}
+
+self.addEventListener("pushsubscriptionchange", (event) => {
+    event.waitUntil(renewPushSubscription(event));
+});
 
 self.addEventListener("push", (event) => {
     let payload = {};
