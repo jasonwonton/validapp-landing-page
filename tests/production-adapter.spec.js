@@ -2059,3 +2059,22 @@ test('expired verification returns to phone step without losing profile or resen
     expect(completions).toBe(1);
     expect(requests.filter(r => r.path === '/api/v1/auth/phone/request/web').length).toBe(sendsBefore);
 });
+
+// The one-time Ask Me prompt (app/asks/prompt.js) reads the sign-up time from
+// api.user: a session restored from the cookie carries only { id }, and the
+// launch's GET /users/{id} (UserResponse.created_at) supplies it.
+test("a session restored from the cookie carries the sign-up time, so the Ask Me prompt comes due", async ({ page }) => {
+    await interceptProductionAPI(page);
+    const signedUp = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    await page.route(`${API_ORIGIN}/api/v1/auth/session`, (route) => route.fulfill({
+        status: 200, contentType: "application/json",
+        body: JSON.stringify({ access_token: "session-token", user: { id: USER_ID, subscribed_user: false } }),
+    }));
+    await page.route(`${API_ORIGIN}/api/v1/users/${USER_ID}`, (route) => route.fulfill({
+        status: 200, contentType: "application/json",
+        body: JSON.stringify({ id: USER_ID, subscribed_user: false, created_at: signedUp }),
+    }));
+    await page.goto("/app/");
+    await expect(page.locator("#feedPanel")).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "What would people ask you?" })).toBeVisible({ timeout: 10_000 });
+});

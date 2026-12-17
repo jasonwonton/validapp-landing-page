@@ -17,6 +17,11 @@ export function segmentMarkup(selected) {
     return `<div class="segmented-control ask-segment-control" role="group" aria-label="${COPY.segmentLabel}">${buttons}</div>`;
 }
 
+/** AskClassmatesEntry's pill (paperplane, "Ask a classmate"), opening the directory. */
+export function askClassmateMarkup() {
+    return `<button class="ask-classmates-pill" type="button" data-ask-classmates-open aria-label="${COPY.askClassmatesLabel}">${uiIcon("paperplane")}<span>${COPY.askClassmate}</span></button>`;
+}
+
 /** AskSentFeedRow: photo and title open the profile; the words and chevron open the message. */
 export function sentRowMarkup(item, { escapeHTML, avatarMarkup, relativeTime }) {
     const row = sentRow(item);

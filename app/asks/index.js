@@ -17,7 +17,7 @@ import {
     COPY, PAGE_SIZE, appendPage, emptyMessage, hiddenAskerBlocks, hiddenAskerRow,
     normalizeInbox, pageHasMore, sentItems, sentTimestamp, sortSent, upsertAnswer,
 } from "./model.js";
-import { hiddenAskersMarkup, loadMoreMarkup, segmentMarkup, sentDetailMarkup, sentRowMarkup } from "./view.js";
+import { askClassmateMarkup, hiddenAskersMarkup, loadMoreMarkup, segmentMarkup, sentDetailMarkup, sentRowMarkup } from "./view.js";
 
 /** Loaded with this module, on demand, so neither joins the startup shell. */
 function ensureStylesheet() {
@@ -53,10 +53,15 @@ const SCREEN_ID = "askSentDetailScreen";
  * @param {(screen: HTMLElement) => void} options.openScreen
  * @param {(screen: HTMLElement) => void} options.closeScreen
  * @param {(userId: string, preview?: object) => void} options.openProfile the Feed rows' classmate profile opener
+ * @param {() => object|null} [options.getProfile] the signed-in profile (the composer's own grade-and-gender badge)
+ * @param {() => void} [options.openPlay] the classmates unlock card's Vote now
+ * @param {(amount: number, source: HTMLElement) => void} [options.onAuraEarned] a sent ask's aura
+ * @param {() => void} [options.onAskSent] a sent ask: the Sent list reloads
  */
 export function createAsks({
     getAPI, demoMode, getUserId, getInbox, getInboxView, renderFeed,
     escapeHTML, avatarMarkup, relativeTime, openScreen, closeScreen, openProfile,
+    getProfile = () => null, openPlay = () => {}, onAuraEarned = () => {}, onAskSent = () => {},
 }) {
     const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
     /** Paging per loaded inbox object, so a stale page never lands in a newer inbox. */
@@ -71,6 +76,21 @@ export function createAsks({
     let listBound = false;
     /** Bumped by reset() (sign-out): any answer that arrives later is dropped. */
     let session = 0;
+    let previewHost = null;
+
+    // Ask a classmate (classmates.js): loaded on the first tap or School row.
+    let classmatesPromise = null;
+    let classmatesView = null;
+    function classmates() {
+        classmatesPromise ||= import("./classmates.js").then(({ createAskClassmates }) => (classmatesView = createAskClassmates({
+            getAPI, demoMode, getUserId, getProfile, escapeHTML, avatarMarkup, openScreen, closeScreen, openProfile,
+            openPlay, onAuraEarned, onSent: onAskSent,
+        }))).catch((error) => {
+            classmatesPromise = null;
+            throw error;
+        });
+        return classmatesPromise;
+    }
 
     // MARK: - Loading
 
@@ -147,11 +167,56 @@ export function createAsks({
         if (segmentHost) {
             segmentHost.hidden = !shown;
             if (shown && segmentHost.dataset.segment !== segment) {
-                segmentHost.innerHTML = segmentMarkup(segment);
+                // AskInboxControls: Received | Sent, then Ask a classmate.
+                segmentHost.innerHTML = `<div class="ask-inbox-controls">${segmentMarkup(segment)}${askClassmateMarkup()}</div>`;
                 segmentHost.dataset.segment = segment;
             }
         }
         renderSentinel();
+        renderPreview();
+    }
+
+    /**
+     * FeedView+SchoolFeed: the School list's first row (Ask Me on, School on
+     * All, a profile with a school): classmates with Ask Me on, if any.
+     */
+    function renderPreview() {
+        const view = getInboxView();
+        const shown = Boolean(view.schoolAll && view.askMeOn && view.hasSchool && getUserId());
+        const list = document.getElementById("feedList");
+        if (!previewHost && list && shown) {
+            previewHost = document.createElement("div");
+            previewHost.className = "ask-preview-host";
+            previewHost.hidden = true;
+            previewHost.addEventListener("click", (event) => {
+                void classmates().then((module) => module.onPreviewClick(event, drawPreview)).catch(() => null);
+            });
+            list.before(previewHost);
+        }
+        if (!previewHost) return;
+        previewHost.dataset.shown = shown ? "1" : "";
+        if (!shown) {
+            previewHost.hidden = true;
+            return;
+        }
+        drawPreview();
+        void classmates().then((module) => module.loadPreview()).then((changed) => { if (changed) drawPreview(); }).catch(() => null);
+    }
+
+    function drawPreview() {
+        if (!previewHost) return;
+        const html = previewHost.dataset.shown && classmatesView ? classmatesView.previewMarkup() : "";
+        if (previewHost.innerHTML !== html) previewHost.innerHTML = html;
+        previewHost.hidden = !html;
+    }
+
+    /** The profile's "Ask anonymously", or a link, straight into the composer. */
+    function openComposer(target) {
+        return classmates().then((module) => module.openComposer(target));
+    }
+
+    function openDirectory() {
+        return classmates().then((module) => module.openDirectory());
     }
 
     function renderSentinel() {
@@ -183,6 +248,7 @@ export function createAsks({
     }
 
     function onSegmentClick(event) {
+        if (event.target.closest("[data-ask-classmates-open]")) return void openDirectory().catch(() => null);
         const button = event.target.closest("[data-ask-segment]");
         if (!button || button.dataset.askSegment === segment) return;
         setSegment(button.dataset.askSegment);
@@ -345,6 +411,11 @@ export function createAsks({
             delete segmentHost.dataset.segment;
         }
         if (sentinel) sentinel.hidden = true;
+        if (previewHost) {
+            previewHost.hidden = true;
+            previewHost.innerHTML = "";
+        }
+        classmatesView?.reset();
         if (screen && !screen.classList.contains("hidden")) {
             screen.classList.add("hidden");
             if (!document.querySelector(".detail-screen:not(.hidden)")) document.body.classList.remove("detail-screen-open");
@@ -362,6 +433,8 @@ export function createAsks({
         emptyMessage: () => emptyMessage(segment),
         openSent,
         openReplyFromPush,
+        openComposer,
+        openDirectory,
         mountHiddenAskers,
         reset,
         selectedSent: () => selectedId,
