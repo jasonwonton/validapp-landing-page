@@ -13,6 +13,7 @@ import { ProfileDwell, Visits } from "./measure.js";
 import { COPY, FeedList, isAltOwner, isVideoPost, ownerLine, watchOnlyLine } from "./model.js";
 import { createOutbox } from "./outbox.js";
 import { createPostPlayer } from "./controller.js";
+import { connectProfileGate } from "./profile-gate.js";
 import { reportSheet, reportThanksSheet } from "./sheets.js";
 import { modeSwitchMarkup, stateMarkup } from "./view.js";
 
@@ -100,6 +101,9 @@ export async function createForYou(context) {
         report,
         turnOff,
         openProfile: (post) => openProfile(post, feed),
+        // A comment's author (comments.js): their profile, reached through the comment.
+        openCommenter: (owner, commentId) => ensureProfiles().then((screens) => screens.open({ owner, sourceCommentId: commentId })),
+        config: () => getConfig(),
         nearEnd: (index, total) => { if (index >= total - NEAR_END) void loadMore(); },
         retryEnd: (action) => {
             if (action === "reload") return void loadFirst("feed");
@@ -216,6 +220,7 @@ export async function createForYou(context) {
     });
 
     // ---- loading -----------------------------------------------------------------
+    connectProfileGate({ ensureSelection: () => ensureSelection() });
     async function ensureSelection() {
         if (selection !== undefined) return selection;
         try { selection = await api.profileSelection(); } catch (_) { selection = null; }
@@ -388,14 +393,19 @@ export async function createForYou(context) {
         }
     }
 
-    async function openProfile(post, from) {
-        if (!isAltOwner(post) || post.owner?.is_mine) return;
-        from.intent(post, "profile_open");
-        const dwell = post.recommendation?.token ? new ProfileDwell(now()) : null;
+    async function ensureProfiles() {
         profiles ||= await import("./profile.js").then(({ createProfileScreens }) => createProfileScreens({
             api, mediaKeys, sound, hooks, selection: () => selection, outbox: () => outbox,
             openScreen: context.openScreen, closeScreen: context.closeScreen, playable,
         }));
+        return profiles;
+    }
+
+    async function openProfile(post, from) {
+        if (!isAltOwner(post) || post.owner?.is_mine) return;
+        from.intent(post, "profile_open");
+        const dwell = post.recommendation?.token ? new ProfileDwell(now()) : null;
+        await ensureProfiles();
         const wasShown = from.isShown();
         if (wasShown) from.hide();
         try {

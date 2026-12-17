@@ -7,9 +7,9 @@ import { confirmSheet, alertSheet } from "../ui-dialogs.js";
 import { setRuntimeStyles } from "../runtime-style.js";
 import { isWebOff, linkExpiry, needsMediaKey } from "./contract.js";
 import { VideoMeasure, WatchSession } from "./measure.js";
-import { COPY, canFollow, followBadge, isVideoPost, ownerLine, watchOnlyLine } from "./model.js";
+import { COPY, canFollow, followBadge, formatShort, isVideoPost, ownerLine, spokenCount, watchOnlyLine } from "./model.js";
 import { createPager } from "./player.js";
-import { commentsSheet, optionsSheet } from "./sheets.js";
+import { optionsSheet } from "./sheets.js";
 import { endPageMarkup, followBadgeMarkup, railLikeMarkup } from "./view.js";
 
 const TICK_MS = 250;
@@ -372,14 +372,34 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         try { return await open(); } finally { sheetsOpen--; }
     }
 
+    // The comments (comments.js, its own lazy chunk), as on the iPhone.
     function openComments(post) {
         const session = current?.post.id === post.id ? current.session : null;
         session?.commentsOpened(now());
         if (current) current.commentsOpen = true;
-        return withSheet(() => commentsSheet({ post, api })).finally(() => {
+        const sheet = import("./comments.js").then(({ openForYouComments }) => openForYouComments({
+            post, api, selection, mediaKeys, config: hooks.config || (() => null),
+            onCountChange: (delta) => paintCommentCount(post, delta),
+            onBlocked: (identityId) => hooks.blockOwner(identityId),
+            openProfile: async (owner, commentId) => {
+                if (!hooks.openCommenter) return;
+                const wasShown = shown;
+                if (wasShown) instance.hide();
+                try { await hooks.openCommenter(owner, commentId); } finally { if (wasShown && !document.hidden) instance.show(); }
+            },
+        }));
+        return withSheet(() => sheet).finally(() => {
             session?.commentsClosed(now());
             if (current) current.commentsOpen = false;
         });
+    }
+
+    function paintCommentCount(post, delta) {
+        post.counts = { ...(post.counts || {}), comments: Math.max(0, (Number(post.counts?.comments) || 0) + delta) };
+        const button = pager.page(post.id)?.querySelector("[data-fy-action=comments]");
+        if (!button) return;
+        button.querySelector(".fy-rail-count").textContent = formatShort(post.counts.comments);
+        button.setAttribute("aria-description", spokenCount(post.counts.comments, "comment"));
     }
 
     async function openMore(post) {
@@ -439,7 +459,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         else if (["ArrowUp", "PageUp", "k"].includes(event.key)) { event.preventDefault(); pager.previous(); }
     });
 
-    return {
+    const instance = {
         pager,
         get posts() { return posts; },
         setPosts(next, { end = null } = {}) {
@@ -498,4 +518,5 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         },
         endMarkup: endPageMarkup,
     };
+    return instance;
 }

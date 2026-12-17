@@ -1,9 +1,9 @@
 // For You's sheets: the post's options (Not interested, Report), the report
-// sheet with the iPhone's reasons, its thank-you, and the read-only comments.
+// sheet with the iPhone's reasons and its thank-you (the comments: comments.js).
 // Each is a <dialog class="ui-sheet"> so the app's Back handling closes it.
 
-import { COPY, REPORT_DETAILS_MAX, REPORT_REASONS, commentsTitle, compactTime, formatShort, refusalText, repliesToggle } from "./model.js";
-import { ICONS, avatarMarkup, esc } from "./view.js";
+import { COPY, REPORT_DETAILS_MAX, REPORT_REASONS } from "./model.js";
+import { ICONS, esc } from "./view.js";
 
 function openSheet({ className = "", label, html, onReady = () => {} }) {
     const dialog = document.createElement("dialog");
@@ -153,111 +153,6 @@ export function reportThanksSheet({ reason, blockLabel = null }) {
                 const choice = event.target.closest("[data-fy-choice]");
                 if (choice) done(choice.dataset.fyChoice || null);
             });
-        },
-    });
-}
-
-function commentRow(comment, { now = Date.now() } = {}) {
-    const author = comment.author || {};
-    const handle = author.username ? `@${author.username}` : author.is_mine ? "You" : "Someone";
-    const replies = Number(comment.reply_count) || 0;
-    return `<li class="fy-comment" data-fy-comment="${esc(comment.id)}">
-        ${avatarMarkup(author, { size: "comment" })}
-        <div class="fy-comment-main">
-            <p class="fy-comment-meta"><span class="fy-comment-handle">${esc(handle)}</span>${comment.reply_to_username ? `<span>▸ @${esc(comment.reply_to_username)}</span>` : ""}${comment.by_post_owner ? `<span class="fy-comment-creator">${COPY.creator}</span>` : ""}<time datetime="${esc(comment.created_at)}">${esc(compactTime(comment.created_at, now))}</time></p>
-            ${comment.body ? `<p class="fy-comment-body">${esc(comment.body)}</p>` : ""}
-            ${replies ? `<button class="fy-replies-toggle" type="button" data-fy-replies="${esc(comment.id)}" data-count="${replies}">${esc(repliesToggle(replies))}</button><ul class="fy-replies" data-fy-replies-list hidden></ul>` : ""}
-        </div>
-        <span class="fy-comment-like${comment.liked ? " is-liked" : ""}" aria-label="${esc(`${Number(comment.like_count) || 0} likes`)}">${ICONS.heart}${Number(comment.like_count) > 0 ? `<span>${formatShort(comment.like_count)}</span>` : ""}</span>
-    </li>`;
-}
-
-/**
- * The read-only comments (ForYouCommentsSheet without its composer: the web
- * can read comments, not write them, in v1). `onClose` gets nothing.
- */
-export function commentsSheet({ post, api, onClose = () => {} }) {
-    const count = Number(post.counts?.comments) || 0;
-    return openSheet({
-        className: "fy-comments-sheet",
-        label: COPY.comments,
-        html: `<div class="fy-comments-panel">
-            <header class="fy-comments-header">
-                <span class="fy-grabber" aria-hidden="true"></span>
-                <h2 data-fy-comments-title>${esc(commentsTitle(count))}</h2>
-                <button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.closeComments}">${ICONS.close}</button>
-            </header>
-            <div class="fy-comments-scroll" data-fy-comments-scroll>
-                <ul class="fy-comments-list" data-fy-comments-list></ul>
-                <div class="fy-comments-status" data-fy-comments-status></div>
-            </div>
-            <p class="fy-comments-footer" data-fy-comments-footer hidden></p>
-        </div>`,
-        onReady: ({ dialog, done }) => {
-            const list = dialog.querySelector("[data-fy-comments-list]");
-            const status = dialog.querySelector("[data-fy-comments-status]");
-            const footer = dialog.querySelector("[data-fy-comments-footer]");
-            const scroller = dialog.querySelector("[data-fy-comments-scroll]");
-            let cursor = null, hasMore = false, loading = false, loaded = 0, hidden = 0;
-            const spinner = `<span class="fy-spinner fy-spinner-dark" role="status" aria-label="${COPY.loadingComments}"></span>`;
-
-            async function load(first = false) {
-                if (loading) return;
-                loading = true;
-                if (first) status.innerHTML = spinner;
-                try {
-                    const page = await api.comments(post, { cursor });
-                    const comments = (page?.comments || []).filter((comment) => !comment.held);
-                    list.insertAdjacentHTML("beforeend", comments.map((comment) => commentRow(comment)).join(""));
-                    loaded += comments.length;
-                    hidden = Number(page?.viewer_hidden_count) || 0;
-                    cursor = page?.next_cursor || null;
-                    hasMore = Boolean(cursor);
-                    const total = Math.max(count - hidden, loaded);
-                    dialog.querySelector("[data-fy-comments-title]").textContent = commentsTitle(total);
-                    // Read-only on the web: say why only when the server gives a reason.
-                    const refusal = page?.can_comment === false && (page.reason || page.comments_off) ? refusalText(page.reason || "comments_off") : null;
-                    if (!loaded) {
-                        status.innerHTML = `<div class="fy-comments-empty">${ICONS.comment}<strong>${COPY.noComments}</strong>${refusal ? `<span>${esc(refusal)}</span>` : ""}</div>`;
-                    } else status.innerHTML = "";
-                    if (refusal && loaded) { footer.textContent = refusal; footer.hidden = false; }
-                } catch (_) {
-                    if (first) status.innerHTML = `<div class="fy-comments-empty"><strong>${COPY.commentsFailed}</strong><button class="fy-state-button fy-state-button-dark" type="button" data-fy-retry>${COPY.tryAgain}</button></div>`;
-                } finally {
-                    loading = false;
-                }
-            }
-
-            scroller.addEventListener("scroll", () => {
-                if (hasMore && !loading && scroller.scrollTop + scroller.clientHeight > scroller.scrollHeight - 400) void load();
-            }, { passive: true });
-            dialog.addEventListener("click", async (event) => {
-                if (event.target.closest("[data-fy-close]")) return done(null);
-                if (event.target.closest("[data-fy-retry]")) return load(true);
-                const toggle = event.target.closest("[data-fy-replies]");
-                if (!toggle || toggle.disabled) return;
-                const replyList = toggle.nextElementSibling;
-                if (!replyList.hidden) {
-                    replyList.hidden = true;
-                    toggle.textContent = repliesToggle(Number(toggle.dataset.count));
-                    return;
-                }
-                if (!replyList.childElementCount) {
-                    toggle.disabled = true;
-                    try {
-                        const page = await api.replies(toggle.dataset.fyReplies);
-                        replyList.innerHTML = (page?.replies || []).filter((reply) => !reply.held).map((reply) => commentRow(reply)).join("");
-                    } catch (_) {
-                        toggle.disabled = false;
-                        return;
-                    }
-                    toggle.disabled = false;
-                }
-                replyList.hidden = false;
-                toggle.textContent = "Hide replies";
-            });
-            dialog.addEventListener("close", onClose, { once: true });
-            void load(true);
         },
     });
 }
