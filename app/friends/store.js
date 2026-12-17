@@ -432,7 +432,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
                 return { ok: false, message: COPY.requestNotSent };
             }
             emit({ kind: "relation", personId: person.user_id, changed: true });
-            return { ok: true, relation: outcome.relation };
+            return { ok: true, relation: outcome.relation, outcome };
         } catch (error) {
             if (!alive(userId, epoch)) return { ok: false };
             state.relations.set(id, "none");
