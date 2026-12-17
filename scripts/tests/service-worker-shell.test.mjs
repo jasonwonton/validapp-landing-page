@@ -39,6 +39,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["chat/room-tools.js", "reporting and voice playback in an open chat need the network"],
     ["chat/viewer-gestures.js", "the media viewer shows network media"],
     ["stories/viewer.js", "Stories are network media"],
+    ["stories/sequence.js", "a chat's Story opens in its person's run from the live Stories feed"],
     ["lenses/index.js", "face lenses need the MediaPipe model download"],
     ["safety/index.js", "report sheets and Privacy send to the API; they open only online"],
     ["friends/index.js", "Friends and Add read and write people links on the server; nothing shows offline"],
