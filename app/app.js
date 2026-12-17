@@ -709,6 +709,9 @@ function writeAppCache(name, data) {
 }
 
 function clearCachedAppState(userId = api.user?.id) {
+    // Contacts' numbers picked in this tab go with the account.
+    state.mementoInviteNumbers = null;
+    state.signupContactHashes = null;
     // Sign out and Use another account reload instead of running showSignedOut: forget polls-off here too.
     forgetPollParticipation();
     rememberSessionHint(null);
@@ -4779,6 +4782,9 @@ function startSignupContactUpload() {
         state.signupContactHashes = new Map(accepted
             .filter((row) => row?.hashed_phone_number)
             .map((row) => [String(row.phone_number), String(row.hashed_phone_number).toLowerCase()]));
+        // The Memento Send To can text these contacts (a browser has no address
+        // book): in memory for this account and tab only, never stored or logged.
+        state.mementoInviteNumbers = { userId, byHash: new Map([...state.signupContactHashes].map(([phone, hash]) => [hash, phone])) };
         return accepted;
     }).catch(() => null);
 }
@@ -10516,6 +10522,7 @@ async function openCamera({ startsWithStory = false, day1 = null } = {}) {
     return view.openCaptureFlow({
         mode: mementoAvailable ? "memento" : "snap",
         startsWithStory, mementoAvailable, day1,
+        inviteNumbers: () => (state.mementoInviteNumbers?.userId === api.user?.id ? state.mementoInviteNumbers.byHash : null),
         postedChatIds: () => mementoDay.postedChatIds(),
         onMementoSent: (chatIds, choice) => { mementoDay.sendStarted(chatIds); day1?.sent(choice); },
         onClose: () => {

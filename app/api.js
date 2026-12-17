@@ -1011,6 +1011,19 @@ export class ValidAPI {
         return this.request(`/users/${userId}/votes-are-in/reveal`, { method: "POST" });
     }
 
+    // Contacts not on Valid for a Memento's Send To (hashed numbers; MementoContactInvitesLive).
+    getMementoInviteContacts(userId) {
+        return this.request(`/users/${userId}/memento-invite-contacts`);
+    }
+
+    // Waiting chats for up to five contacts; Valid texts each once the Memento is in it.
+    prepareMementoContactInvites(userId, { recipient_phone_numbers, client_request_id, timezone }) {
+        return this.request(`/users/${userId}/memento-contact-invites`, {
+            method: "POST",
+            body: JSON.stringify({ recipient_phone_numbers, client_request_id, timezone, delivery: "sms" }),
+        });
+    }
+
     // The day-one Memento step's picks (Day1MementoStep.swift).
     getFirstMementoFriends(userId) {
         return this.request(`/users/${userId}/first-memento-friends`);
