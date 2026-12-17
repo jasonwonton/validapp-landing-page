@@ -187,7 +187,7 @@ button.fy-c-link::before { content: ""; position: absolute; inset: -12px -2px; }
 .fy-c-field { position: relative; flex: 1; min-width: 0; display: flex; padding: 11px 16px; border-radius: 22px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .fy-c-field textarea { flex: 1; min-width: 0; max-height: calc(1.35em * 4); margin: 0; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; line-height: 1.35; resize: none; overflow-y: auto; }
 .fy-c-field:focus-within { box-shadow: 0 0 0 2px color-mix(in srgb, var(--dark-teal) 45%, transparent); }
-.fy-c-field textarea::placeholder { color: var(--muted); opacity: 1; }
+.fy-c-field textarea::placeholder { color: var(--muted); opacity: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fy-c-counter { position: absolute; top: -16px; right: 0; color: var(--muted); font-size: 12px; }
 .fy-c-counter.is-over { color: var(--danger-text); }
 .fy-c-send { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin: 0 -6px 0 -4px; padding: 0; border: 0; background: none; cursor: pointer; animation: fy-c-in .15s ease-out; }
