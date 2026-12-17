@@ -2,6 +2,7 @@ import { uiIcon } from '../ui-icons.js';
 import { userMessage } from '../user-message.js';
 import { confirmSheet } from '../ui-dialogs.js';
 import { createRingback, createRingtone } from './ringback.js';
+import { createAudioUnlock } from './audio-unlock.js';
 import { reportCallStartBlocked } from './start-blocked.js';
 import { AUDIO_SAMPLE_INTERVAL_MS, CallAudioHealth, readIncomingAudioStats, readOutgoingAudioStats } from './audio-health.js';
 import { sendCallQualitySummary } from './call-diagnostics.js';
@@ -103,7 +104,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     }
     // In-call audio checks (audio-health.js): sampled while connected.
     let audioHealth = null, audioTimer = null, audioSampling = false, audioCall = null;
-    let soundBlocked = false, micSilent = false, audioWarning = null;
+    let soundBlocked = false, micSilent = false, audioWarning = null, autoMicRestarts = { ended: 0, silent: 0 };
     const isCurrent = token => token === generation && !ending;
     const startRequestIds = new Map();
     const attachedMedia = new Map();
@@ -161,12 +162,36 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     const audioWarningNode = dialog.querySelector('[data-call-audio-warning]');
     const audioWarningText = dialog.querySelector('[data-call-audio-warning-text]');
     const restartMicButton = dialog.querySelector('[data-call-restart-mic]');
-    const ringback = createRingback({ onBlocked: () => setSoundBlocked(true) });
+    // The caller's waiting tone refused to start: also "sound blocked".
+    let toneBlocked = false;
+    const ringback = createRingback({ onBlocked: () => { toneBlocked = true; refreshSoundBlocked(); } });
     const microphoneButton = dialog.querySelector("[data-call-audio]");
     const cameraButton = dialog.querySelector("[data-call-video]");
     const flipButton = dialog.querySelector("[data-call-flip]");
     const minimizeButton = dialog.querySelector("[data-call-minimize]");
     const ringtone = createRingtone();
+    // Elements for the remote voice, played inside the Accept or Call tap.
+    const audioUnlock = createAudioUnlock();
+    // Remote audio elements the browser refused to play (autoplay). This,
+    // not LiveKit's AudioContext state, is "call sound blocked": with
+    // webAudioMix off the voice plays through these elements, and LiveKit
+    // reports a suspended AudioContext (always the case at first on iPhone)
+    // as blocked even while they play.
+    const refusedAudio = new Set();
+    function refreshSoundBlocked() { setSoundBlocked(toneBlocked || refusedAudio.size > 0); }
+    function playRemoteAudio(element) {
+        const playing = element.play?.();
+        if (!playing?.then) return;
+        playing.then(() => { if (refusedAudio.delete(element)) refreshSoundBlocked(); }, (error) => {
+            if (error?.name !== 'NotAllowedError' || !attachedMedia.has(element)) return;
+            refusedAudio.add(element);
+            refreshSoundBlocked();
+        });
+    }
+    // While sound is blocked, the person's next tap anywhere in the page
+    // (a call answered from a notification has had none) starts it.
+    function soundTap() { if (soundBlocked && room) void enableAudioPlayback(); }
+    for (const type of ['click', 'keydown', 'touchend']) document.addEventListener(type, soundTap, true);
 
     const enabled = () => getConfig()?.enable_calls === true && getConfig()?.enable_web_calls === true;
     const userId = () => getUser()?.id;
@@ -382,6 +407,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     }
 
     function detachElement(element) {
+        if (refusedAudio.delete(element)) refreshSoundBlocked();
         const track = attachedMedia.get(element);
         try { track?.detach?.(element); } catch (_) { /* The room is already closing. */ }
         element.remove();
@@ -405,7 +431,8 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     }
 
     function attachTrack(track, card, mutedElement = false) {
-        const element = track.attach();
+        const unlocked = track.kind === 'audio' && !mutedElement ? audioUnlock.take() : null;
+        const element = unlocked ? track.attach(unlocked) || unlocked : track.attach();
         element.autoplay = true;
         element.playsInline = true;
         if (mutedElement) element.muted = true;
@@ -414,7 +441,8 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         card.append(element);
         attachedMedia.set(element, track);
         if (outputDeviceId && element.setSinkId) void element.setSinkId(outputDeviceId).catch(() => { outputDeviceId = ''; });
-        element.play?.().catch(() => setSoundBlocked(true));
+        if (track.kind === 'audio' && !mutedElement) playRemoteAudio(element);
+        else void element.play?.()?.catch?.(() => {});
         return element;
     }
 
@@ -488,18 +516,26 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         setStatus(connectionStatus);
     }
 
+    // Call inside a tap: everything that plays starts before the first await
+    // (Safari allows sound only inside the tap itself).
     async function enableAudioPlayback() {
         const token = generation;
+        const toneReady = ringback.resume();
+        // LiveKit resumes its AudioContext and plays its elements.
+        const roomReady = Promise.resolve(room?.startAudio?.()).catch(() => {});
+        const elements = [...attachedMedia.entries()].filter(([element, track]) => track?.kind === 'audio' && !element.muted).map(([element]) => element);
+        const plays = elements.map(element => Promise.resolve(element.play?.()).then(() => { refusedAudio.delete(element); }, (error) => {
+            if (error?.name === 'NotAllowedError' && attachedMedia.has(element)) refusedAudio.add(element);
+        }));
         try {
-            const toneReady = ringback.resume();
-            // Handle rejection immediately even if the SDK takes time to resume.
-            const playbackReady = Promise.all([toneReady, room?.startAudio?.()]);
-            await playbackReady;
-            for (const element of attachedMedia.keys()) await element.play?.();
-            if (isCurrent(token)) setSoundBlocked(false);
+            await toneReady;
+            toneBlocked = false;
         } catch (_) {
-            if (isCurrent(token) && currentCall) setSoundBlocked(true);
+            if (isCurrent(token) && currentCall) { toneBlocked = true; refreshSoundBlocked(); }
+            return;
         }
+        await Promise.all([roomReady, ...plays]);
+        if (isCurrent(token)) refreshSoundBlocked();
     }
 
     // One warning at a time; blocked sound first, since one tap fixes it.
@@ -535,6 +571,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     }
 
     function startAudioChecks(token) {
+        autoMicRestarts = { ended: 0, silent: 0 };
         audioHealth = new CallAudioHealth(Date.now());
         audioCall = { id: currentCall?.id, direction: outgoing ? 'outgoing' : 'incoming', mediaType: currentCall?.media_type };
         audioTimer = setInterval(() => { void sampleAudio(token); }, AUDIO_SAMPLE_INTERVAL_MS);
@@ -548,6 +585,8 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         if (audioHealth && audioCall) sendCallQualitySummary({ callId: audioCall.id, direction: audioCall.direction, mediaType: audioCall.mediaType, summary: audioHealth.summary(Date.now()) });
         audioHealth = null;
         audioCall = null;
+        refusedAudio.clear();
+        toneBlocked = false;
         soundBlocked = false;
         micSilent = false;
         renderAudioWarning();
@@ -588,6 +627,20 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
                 participants: remotes.length + 1,
                 rttMs: path?.rttMs, candidate: path?.candidate, transport: path?.transport,
             });
+            // Recover by itself before asking the person: a capture that ended
+            // (a Bluetooth headset went away, Android took the mic back), or
+            // the first time the mic goes silent long enough to warn, gets one
+            // fresh microphone; the warning shows only if that did not help.
+            // Only on screen (LiveKit already re-acquires an ended mic when a
+            // phone brings the page back); an ended mic twice a call at most,
+            // a silent one once.
+            const ended = micOn && capture?.readyState === 'ended';
+            const retry = ended ? autoMicRestarts.ended < 2 : result.micSilent && autoMicRestarts.silent < 1;
+            if (retry && !document.hidden && !operationInFlight) {
+                autoMicRestarts[ended ? 'ended' : 'silent'] += 1;
+                void restartMicrophone({ quiet: true });
+                return;
+            }
             setMicSilent(result.micSilent);
         } finally {
             audioSampling = false;
@@ -595,7 +648,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     }
 
     // Another app may have let go of the mic: ask the browser for it again.
-    async function restartMicrophone() {
+    async function restartMicrophone({ quiet = false } = {}) {
         if (!room || operationInFlight) return;
         const token = generation;
         operationInFlight = true;
@@ -611,7 +664,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             audioHealth?.micRestarted();
             setMicSilent(false);
         } catch (error) {
-            if (isCurrent(token)) showToast?.(permissionMessage(error, 'audio'));
+            if (isCurrent(token) && !quiet) showToast?.(permissionMessage(error, 'audio'));
         } finally {
             if (isCurrent(token)) { operationInFlight = false; updateControls(); }
         }
@@ -659,8 +712,11 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         room.on(liveKit.RoomEvent.Reconnected, () => { if (isCurrent(token)) { reconnecting = false; audioHealth?.reconnectFinished(Date.now()); renderParticipants(); } });
         // LiveKit could not start remote audio without a tap.
         const playbackRoom = room;
+        // LiveKit also reports its AudioContext being suspended, which does not
+        // silence the voice here: check the elements themselves.
         if (liveKit.RoomEvent.AudioPlaybackStatusChanged) room.on(liveKit.RoomEvent.AudioPlaybackStatusChanged, () => {
-            if (isCurrent(token) && playbackRoom.canPlaybackAudio === false) setSoundBlocked(true);
+            if (!isCurrent(token) || playbackRoom.canPlaybackAudio !== false) return;
+            for (const [element, track] of attachedMedia) if (track?.kind === 'audio' && !element.muted) playRemoteAudio(element);
         });
         room.on(liveKit.RoomEvent.Disconnected, (reason) => {
             if (!isCurrent(token) || !currentCall || TERMINAL_STATES.has(currentCall.state)) return;
@@ -722,6 +778,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         }
         operationInFlight = true;
         outgoing = true; ringbackFinished = false; mediaReady = false; reconnecting = false; ringback.prepare();
+        audioUnlock.prime();
         const token = ++generation, callerId = userId();
         titleNode.textContent = chat.display_name || 'Call';
         setStatus('Connecting…'); setIncomingMode(false); renderParticipants(); showDialog(); updateControls();
@@ -1127,6 +1184,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         if (button.matches('[data-call-dismiss]')) { dialog.close(); return; }
         if (button.matches('[data-call-minimize]')) { showCompactBar(); return; }
         if (button.matches('[data-call-flip]')) { void flipCamera(); return; }
+        if (button.matches("[data-call-accept]")) audioUnlock.prime();
         void enableAudioPlayback();
         if (button.matches("[data-call-accept]")) void accept();
         if (button.matches("[data-call-decline]")) void decline();
