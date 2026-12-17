@@ -5,7 +5,8 @@
 // `?fysetup=` picks a case: taken (the handle is taken), lost (the first
 // create's answer is lost, then Retry finds it), photofail (every photo
 // upload fails), many (two profiles, none chosen: the chooser), nolists
-// (their lists are private), age (under 13: 403 for_you_profile_age).
+// (their lists are private), age (under 13: 403 for_you_profile_age),
+// private (your profile is private: it has follow requests).
 
 const FIXTURES = "/tests/fixtures/for-you";
 export const NOT_MINE = Symbol("not a setup route");
@@ -47,6 +48,8 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
     const uploads = [];
     let lostOnce = mode === "lost";
     let consent = true;
+    const requestsList = people("q", 3, { offset: 6 }).map((row) => ({ ...row, requested_at: new Date().toISOString() }));
+    if (mode === "private") for (const item of identities) item.is_private = true;
     const followers = people("f", 45);
     const following = people("g", 8, { offset: 4 });
 
@@ -101,6 +104,16 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
             }
             if (!identity?.has_avatar) throw error(404, "Not found");
             return { url: identity.photo || `${FIXTURES}/photo2.jpg` };
+        }
+        if ((match = p.match(/\/posting-identities\/([^/]+)\/follow-requests$/)) && owns(match[1], identities)) {
+            return { requests: requestsList.map((row) => ({ ...row })), next_cursor: null };
+        }
+        if ((match = p.match(/\/posting-identities\/([^/]+)\/follow-requests\/([^/]+)(\/approve)?$/)) && owns(match[1], identities)) {
+            const index = requestsList.findIndex((row) => row.id === match[2]);
+            if (index < 0) throw error(404, "Not found");
+            const [row] = requestsList.splice(index, 1);
+            if (match[3]) followers.unshift({ ...row, is_mutual: false });
+            return null;
         }
         // Your own profile, opened from your post (?fysetup=mine).
         if ((match = p.match(/\/posting-identities\/([^/]+)\/(?:from-post\/[^/]+|public)(\/posts)?$/)) && owns(match[1], identities)) {

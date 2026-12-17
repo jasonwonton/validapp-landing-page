@@ -455,7 +455,8 @@ export async function openSetup({ setupAPI, user, getAPI, pause } = {}) {
     const spinner = () => '<div class="fy-setup-loading" aria-busy="true"><span class="fy-setup-spinner" aria-hidden="true"></span></div>';
 
     function activeCard() {
-        return state.phase === "create" ? state.card : state.another;
+        // The first card unless the chooser is up (then "Create another"'s).
+        return state.phase === "choose" ? state.another : state.card;
     }
 
     function render() {
@@ -533,10 +534,10 @@ export async function openSetup({ setupAPI, user, getAPI, pause } = {}) {
     fileInput.addEventListener("change", async () => {
         const file = fileInput.files?.[0];
         if (!file) return;
-        const card = activeCard();
         const { photo, error } = await pickPhoto(file, {
             onPreparing: (on) => { state.preparingPhoto = on; render(); },
         });
+        const card = activeCard();
         if (error) state.creator.error = error;
         else if (photo) {
             card.chosen = photo;

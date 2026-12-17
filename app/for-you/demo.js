@@ -114,7 +114,7 @@ export function createDemoBackend({ getUserId }) {
         params, getSelection: () => selection, setSelection: (next) => { selection = next; },
         owns: (id, identities) => identities.some((item) => item.id === id),
     });
-    if (params.get("fysetup") === "mine" && selection.identity_id) {
+    if (["mine", "private"].includes(params.get("fysetup")) && selection.identity_id) {
         posts[0].owner = { user_id: selection.identity_id, identity_kind: "alt", username: "jules.fy", has_avatar: true, avatar_url: `${FIXTURES}/photo2.jpg`, avatar_request_headers: {}, is_mine: true, creator_badge: false, follow: null };
     }
     let failedOnce = false;

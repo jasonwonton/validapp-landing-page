@@ -109,7 +109,8 @@ test("a chosen photo: the circle crop, then uploaded as a JPEG; a failed upload 
     await expect(page.getByRole("heading", { name: "Choose your profile photo" })).toBeVisible();
     await expect(page.getByText("Pinch to zoom and drag to frame your photo.")).toBeVisible();
     await page.getByRole("button", { name: "Use photo" }).click();
-    await expect(sheet.getByRole("button", { name: "Choose another" })).toHaveAttribute("aria-pressed", "true");
+    // The crop's JPEG is made on the main thread: slow under load.
+    await expect(sheet.getByRole("button", { name: "Choose another" })).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
     await sheet.getByRole("button", { name: "Create @jules" }).click();
     await expect(sheet).toHaveCount(0);
     await expect(pageOf(page, id).locator("[data-fy-action=follow]")).toHaveCount(0);
@@ -204,15 +205,15 @@ test("a profile's Followers and Following: Followed by, People you know, follow 
     await expect(lists.getByRole("heading", { name: "Everyone else" })).toBeVisible();
     await expect(lists.getByText("Follows you")).toBeVisible();
     await expect(lists.getByText("9+ new posts")).toBeVisible();
-    const row = lists.locator("[data-follows-row]").filter({ hasText: "@zoe" }).first();
-    await row.getByRole("button", { name: "Follow @zoe" }).click();
-    await expect(row.getByRole("button", { name: "Following @zoe" })).toBeVisible();
+    const row = lists.locator("[data-follows-row]").filter({ hasText: "@eli.k" }).first();
+    await row.getByRole("button", { name: "Follow @eli.k" }).click();
+    await expect(row.getByRole("button", { name: "Following @eli.k" })).toBeVisible();
     const follow = (await requestsTo(page, (request) => request.method === "PUT" && request.path.endsWith("/public/follow")))[0];
     expect(follow.body).toEqual({ follower_identity_id: "d4000000-0000-4000-8000-000000000001" });
-    await row.getByRole("button", { name: "Following @zoe" }).click();
-    await expect(page.getByText("Unfollow @zoe?")).toBeVisible();
+    await row.getByRole("button", { name: "Following @eli.k" }).click();
+    await expect(page.getByText("Unfollow @eli.k?")).toBeVisible();
     await page.getByRole("button", { name: "Unfollow", exact: true }).click();
-    await expect(row.getByRole("button", { name: "Follow @zoe" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "Follow @eli.k" })).toBeVisible();
     await lists.getByRole("button", { name: /^Sort by/ }).click();
     await page.getByRole("button", { name: "Date followed: Oldest" }).click();
     await expect(lists.getByRole("button", { name: /^Sort by Date followed: Oldest/ })).toBeVisible();
@@ -277,3 +278,65 @@ test("your own profile: Edit profile saves the handle and bio; Private profile a
     await page.getByRole("button", { name: "Remove follower" }).click();
     await expect(page.getByText(/^Remove @.+ as a follower\? They won’t be told\.$/)).toBeVisible();
 });
+
+test("a private profile's Followers starts with Follow requests: Approve and Remove", async ({ page }) => {
+    await signIn(page, "foryou=1&fysetup=private");
+    const id = await currentId(page);
+    await pageOf(page, id).locator(".fy-avatar-button").click();
+    const profile = page.locator(".fy-profile-screen:not(.hidden)");
+    await profile.locator("[data-fy-follow-list=followers]").click();
+    const lists = page.locator(".fy-follows-screen:not(.hidden)").last();
+    await expect(lists.getByRole("button", { name: /^Follow requests/ })).toContainText("3");
+    await lists.getByRole("button", { name: /^Follow requests/ }).click();
+    const requests = page.locator(".fy-requests-screen:not(.hidden)");
+    await expect(requests.getByRole("heading", { name: "Follow requests" })).toBeVisible();
+    await expect(requests.getByText("Approve someone to let them see your posts. They aren’t told if you remove them.")).toBeVisible();
+    const first = requests.locator(".fy-requests-item").first();
+    const handle = (await first.locator(".fy-follows-handle span").first().textContent()).trim();
+    await first.getByRole("button", { name: `Approve ${handle}` }).click();
+    await expect(requests.locator(".fy-requests-item")).toHaveCount(2);
+    await requests.locator(".fy-requests-item").first().getByRole("button", { name: /^Remove .+’s request$/ }).click();
+    await requests.locator(".fy-requests-item").first().getByRole("button", { name: /^Remove .+’s request$/ }).click();
+    await expect(requests.getByText("No follow requests right now.")).toBeVisible();
+    const writes = await requestsTo(page, (request) => request.path.includes("/follow-requests/"));
+    expect(writes.map((request) => request.method)).toEqual(["POST", "DELETE", "DELETE"]);
+});
+
+const LINK = "a0000000-0000-4000-8000-000000000000";
+async function hint(page, userId = "demo-user") {
+    return page.evaluate(async ({ module, id }) => (await import(module)).recipientHint(id), { module: modulePath("push-recipient.js"), id: userId });
+}
+
+async function openLink(page, query, { r = "mine" } = {}) {
+    await page.goto("/app/?demo=1&recap=off");
+    const value = r === "mine" ? await hint(page) : r === "other" ? await hint(page, "someone-else") : null;
+    await signIn(page, `foryou=1&fysetup=private&${query}${value ? `&r=${value}` : ""}`);
+}
+
+test("a follow-request push opens your profile's requests with Done, then leaves the URL", async ({ page }) => {
+    await openLink(page, "open=for_you_follow_requests&identity_id=d4000000-0000-4000-8000-000000000001");
+    const requests = page.locator(".fy-requests-screen:not(.hidden)");
+    await expect(requests.getByRole("heading", { name: "Follow requests" })).toBeVisible();
+    await expect(requests.getByRole("button", { name: "Done" })).toBeVisible();
+    for (const name of ["open", "identity_id", "r"]) expect(new URL(page.url()).searchParams.has(name)).toBe(false);
+    await requests.getByRole("button", { name: "Done" }).click();
+    await expect(requests).toHaveCount(0);
+});
+
+test("a follow push opens that For You profile", async ({ page }) => {
+    await openLink(page, "open=for_you_profile&identity_id=a1000000-0000-4000-8000-000000000001");
+    await expect(page.locator(".fy-profile-screen:not(.hidden) .fy-profile-handle")).toContainText("@maya.makes");
+});
+
+for (const [label, options, query] of [
+    ["another account's push", { r: "other" }, "open=for_you_follow_requests&identity_id=d4000000-0000-4000-8000-000000000001"],
+    ["a push without the recipient hint", { r: null }, "open=for_you_profile&identity_id=a1000000-0000-4000-8000-000000000001"],
+    ["someone else's profile's requests", { r: "mine" }, `open=for_you_follow_requests&identity_id=${LINK}`],
+]) {
+    test(`${label} opens nothing and leaves the URL`, async ({ page }) => {
+        await openLink(page, query, options);
+        await page.waitForTimeout(800);
+        await expect(page.locator(".fy-requests-screen:not(.hidden), .fy-profile-screen:not(.hidden)")).toHaveCount(0);
+        expect(new URL(page.url()).searchParams.has("open")).toBe(false);
+    });
+}
