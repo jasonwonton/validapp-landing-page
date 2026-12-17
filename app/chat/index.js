@@ -256,6 +256,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 <div class="chat-notification-nudge-slot" data-nudge-slot="conversation" hidden></div>
                 <div class="chat-memento-capture hidden"><button type="button" class="chat-memento-capture-button" data-open-memento aria-describedby="chatMementoCaptureHint"><img src="${MEMENTO_CAMERA_ART}" alt="" width="28" height="28" decoding="async"><span>Take a Memento</span></button><span class="visually-hidden" id="chatMementoCaptureHint">Opens the camera to share a photo with this chat</span></div>
                 <div class="chat-reply-draft hidden"><span></span><button type="button" data-cancel-reply aria-label="Cancel reply">${uiIcon('close')}</button></div>
+                <div class="chat-friendship-line hidden" role="note"></div>
+                <div class="chat-room-alt-composer hidden"></div>
                 <form class="chat-composer">
                     <div class="chat-memento-draft hidden">
                         <img alt="" decoding="async">
@@ -558,6 +560,91 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     // today wait for the viewer's own. The server's view_gate_locked is ignored
     // in rooms, as iOS ignores it.
     const chatAccessUnavailable = () => false;
+
+    // ---- Friends v2 room states (ChatRoomComposerMode.resolve) -------------
+    // An unfriended 1:1 keeps its composer with a line above it, or shows
+    // Follow back when they asked again; a request whose messages the server
+    // holds shows the held line in place of the composer; a request to
+    // someone who doesn't know the viewer counts its messages left.
+    const friendshipEndedHere = new Set();
+    const requestedAfterEndHere = new Set();
+    const firstWord = (name) => String(name || "").trim().split(/\s+/)[0] || String(name || "");
+
+    function pairFirstName(chat) {
+        return firstWord(chat?.pair_display_name || chat?.display_name) || "them";
+    }
+
+    function friendshipMode(chat) {
+        if (!chat || isGroupChat(chat) || chat.membership_status !== "accepted") return { kind: "normal" };
+        const name = pairFirstName(chat);
+        const awaiting = Number(chat.accepted_count || 0) < 2 && (Number(chat.pending_count || 0) > 0 || chat.people_request === "requested") ? name : null;
+        const held = chat.people_request_messages_held === true && awaiting ? awaiting : null;
+        const friendsOn = getConfig()?.friends_enabled === true;
+        const ended = friendsOn && chat.friendship !== "friends" && (chat.friendship === "ended" || chat.read_only === true || friendshipEndedHere.has(chat.id));
+        if (ended) {
+            if (chat.friend_request === "incoming" || (!chat.friend_request && chat.friendship === "incoming")) return { kind: "endedIncoming", name };
+            if (held) return { kind: "held", name: held };
+            if (chat.friend_request === "outgoing" || (!chat.friend_request && chat.friendship === "requested") || requestedAfterEndHere.has(chat.id)) return { kind: "endedRequested", name };
+            return { kind: "ended", name };
+        }
+        if (held) return { kind: "held", name: held };
+        const left = chat.people_request_messages_left;
+        return { kind: "normal", name, messagesLeft: awaiting && left != null ? Number(left) : null };
+    }
+
+    // FriendsCopy.requestMessagesLeft
+    function messagesLeftLine(left, name) {
+        if (!(left >= 1)) return null;
+        if (left === 1) return `1 more message until ${name} accepts`;
+        if (left >= 3) return `You can send 3 messages until ${name} accepts`;
+        return `${left} more messages until ${name} accepts`;
+    }
+
+    function renderFriendshipState() {
+        const chat = store.state.detail?.chat || store.state.chats.find((item) => item.id === store.state.activeChatId);
+        const mode = friendshipMode(chat);
+        const line = mode.kind === "ended" ? `You're no longer friends. A message asks ${mode.name} to follow you back.`
+            : mode.kind === "endedRequested" ? `Waiting for ${mode.name} to follow you back`
+            : mode.kind === "normal" ? messagesLeftLine(mode.messagesLeft, mode.name) : null;
+        const lineNode = $(".chat-friendship-line");
+        const lineMarkup = line ? `${uiIcon("person-badge-plus")}<span>${escapeChatHTML(line)}</span>` : "";
+        if (lineNode.innerHTML !== lineMarkup) lineNode.innerHTML = lineMarkup;
+        lineNode.classList.toggle("hidden", !line);
+        const alt = $(".chat-room-alt-composer");
+        const altMarkup = mode.kind === "held"
+            ? `<p class="chat-held-composer">${uiIcon("lock-filled")}<span>${escapeChatHTML(`You can message ${mode.name} once they accept.`)}</span></p>`
+            : mode.kind === "endedIncoming"
+            ? `<div class="chat-ended-composer"><strong>You're no longer friends</strong><p>${escapeChatHTML(`${mode.name} wants to be friends again. Follow back to message each other.`)}</p><button type="button" class="chat-invite-accept" data-follow-back-after-end ${followingBack ? 'disabled aria-busy="true"' : ""}>${followingBack ? "<span>…</span>" : `${uiIcon("check")}<span>Follow back</span>`}</button></div>`
+            : "";
+        if (alt.innerHTML !== altMarkup) alt.innerHTML = altMarkup;
+        alt.classList.toggle("hidden", !altMarkup);
+        $(".chat-composer").classList.toggle("hidden", Boolean(altMarkup));
+    }
+
+    let followingBack = false;
+    // "Follow back" in an unfriended 1:1 they asked again in: friends again.
+    async function followBackAfterEnd() {
+        const chat = store.state.detail?.chat;
+        if (!chat || followingBack) return;
+        const other = String(chat.owner_user_id) !== String(userId()) ? chat.owner_user_id
+            : (chat.member_previews || []).find((member) => String(member.user_id) !== String(userId()))?.user_id
+            || (store.state.detail?.members || []).find((member) => String(member.user_id) !== String(userId()))?.user_id;
+        if (!other) return;
+        followingBack = true; renderFriendshipState();
+        try {
+            const tz = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+            await api.request(`/users/${encodeURIComponent(userId())}/people/requests/${encodeURIComponent(other)}/accept?timezone=${tz}`, { method: "POST" });
+            friendshipEndedHere.delete(chat.id);
+            requestedAfterEndHere.delete(chat.id);
+            Object.assign(chat, { friendship: "friends", friend_request: null, read_only: false });
+            successHaptic?.();
+        } catch (error) {
+            showToast?.(userMessage(error, "Couldn't update chat. Try again."));
+        } finally {
+            followingBack = false;
+            renderFriendshipState();
+        }
+    }
     const chatsEnabled = () => getConfig()?.enable_chats === true && getConfig()?.enable_web_chats === true;
     const storiesEnabled = () => getConfig()?.enable_stories === true && getConfig()?.enable_web_stories === true;
 
@@ -1470,6 +1557,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     }
 
     function renderRoomHeader(chat) {
+        renderFriendshipState();
         renderRoomTyping();
         $(".chat-room-title strong").textContent = chat?.display_name || "Chat";
         const acceptedCount = Number(chat?.accepted_count || 0);
@@ -2238,6 +2326,11 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 ...(typeof phoneNumberConfirmed === "boolean" ? { confirm_phone_number: phoneNumberConfirmed } : {}),
             });
             await removeChatTextOutbox(userId(), clientRequestId).catch(() => null);
+            // A message in an unfriended 1:1 asks them to follow back (FriendsCopy.requestedAfterEnd).
+            if (["ended"].includes(friendshipMode(store.state.chats.find((item) => item.id === chatId) || (chatId === store.state.activeChatId ? store.state.detail?.chat : null)).kind)) {
+                requestedAfterEndHere.add(String(chatId));
+                if (chatId === store.state.activeChatId) renderFriendshipState();
+            }
             if (!automatic && historyHasNewer && store.state.activeChatId === chatId) await openChat(chatId, { updateHistory: false, force: true, latest: true });
             store.updateMessage(chatId, { ...message, delivery_state: "sent" });
             if (store.state.activeChatId === chatId) renderMessages(!automatic);
@@ -2251,6 +2344,11 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 const asking = askAboutPhoneNumberFor({ chatId, clientRequestId, body, replyToMessageId });
                 if (automatic) void asking; else await asking;
                 return;
+            }
+            if (error?.status === 409 && error?.detail?.code === "friendship_ended") {
+                // An unfriended pair that can't be asked again (a block): the room says so.
+                friendshipEndedHere.add(String(chatId));
+                if (chatId === store.state.activeChatId) renderFriendshipState();
             }
             if (isPhoneNumberHeld(error)) {
                 if (chatId !== store.state.activeChatId) {
@@ -5097,6 +5195,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if (target.dataset.discardPending) return dropPendingMessage(store.state.activeChatId, target.dataset.discardPending);
         if (target.dataset.scrollMessage) return revealMessageWithinTimeline(target.dataset.scrollMessage, "smooth");
         if (target.matches("[data-report-current-chat]")) return reportCurrentChat();
+        if (target.matches("[data-follow-back-after-end]")) return followBackAfterEnd();
         if (target.matches("[data-leave-current-chat]")) {
             const group = isGroupChat(store.state.detail?.chat);
             if (!await confirmSheet(group ? {

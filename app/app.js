@@ -775,6 +775,8 @@ function hidePendingSessionFrame({ signedIn = false } = {}) {
 function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserId()) {
     // The next account signing in on this page waits in the frame until its first render.
     if (state.signedInUserId) state.accountLeftThisPage = true;
+    // A shared link waiting for the account that left never opens for the next one.
+    if (state.signedInUserId) forgetSharedLink();
     void creatorProgramPromise?.then((program) => program.reset()).catch(() => null);
     clearCachedAppState(userId);
     observeSearchPager(null);
@@ -788,6 +790,8 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     state.profile = null;
     godModeMemify?.forgetMemifyAvailability();
     fineNotifications?.forget();
+    profileSchoolDetails?.forgetSchoolDetails();
+    profileSchoolDetailsFor = null;
     state.classmates = [];
     state.classmateDirectory = null;
     state.classmatesStatus = null;
@@ -1410,6 +1414,7 @@ async function showSignedIn() {
         await handleNotificationRoute();
         await handleForYouLinkRoute();
         await handleGodModeManagementRoute();
+        void openPendingSharedLink();
         if (api.user?.deletion_requested_at) showPendingDeletion();
         // The bell's count (on the Chats header), read now and on each return to the app.
         if (chatsEnabled) void activityInbox().then((inbox) => inbox.start()).catch(() => null);
@@ -1586,12 +1591,18 @@ async function handleNotificationRoute() {
             : state.tbhSentItems.some((item) => String(item.id) === String(responseId))
             ? "sent"
             : state.schoolTbhItems.some((item) => String(item.id) === String(responseId)) ? "school" : null;
+        // FeedCoordinator.navigateToTbhResponse: the TBH as this viewer sees it.
         if (!kind && responseId) {
-            const response = await api.getTbhResponse(api.user.id, responseId).catch(() => null);
-            if (response) {
-                state.tbhInboxItems.unshift(response);
-                kind = "received";
+            const detail = await api.getSharedTbhDetail(api.user.id, responseId).catch((error) => ({ error }));
+            const list = { received: "tbhInboxItems", sent: "tbhSentItems", school: "schoolTbhItems" }[detail?.viewer_context];
+            const item = list && detail[detail.viewer_context];
+            if (item) {
+                state[list] = [item, ...state[list].filter((existing) => String(existing.id) !== String(item.id))];
+                kind = detail.viewer_context;
+                if (kind === "school" && state.feedType !== "school") $('[data-feed="school"]')?.click();
                 renderFeed();
+            } else if (detail?.error?.status === 404) {
+                void alertSheet({ title: "Error", message: "This TBH is no longer available." });
             }
         }
         if (kind) await openTbhDetail(`${kind}:${responseId}`);
@@ -1874,12 +1885,30 @@ function profileInformationIcon(isAvailable) {
         : `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"></rect><path d="M7.5 10V7.5a4.5 4.5 0 0 1 9 0V10"></path></svg>`;
 }
 
+// Privacy → School and grade, read once per account for the own profile.
+let profileSchoolDetails = null;
+let profileSchoolDetailsFor = null;
+function loadProfileSchoolDetails() {
+    const userId = api.user?.id;
+    if (userId && profileSchoolDetailsFor !== userId) {
+        profileSchoolDetailsFor = userId;
+        void import("./settings/school-details.js").then((module) => {
+            if (!profileSchoolDetails) module.onSchoolDetailsChange(() => { if (state.profile) renderProfilePanel(); });
+            profileSchoolDetails = module;
+            return module.loadSchoolDetails(api, userId);
+        }).catch(() => {});
+    }
+    return profileSchoolDetails;
+}
+
 function renderProfilePanel() {
     const profile = state.profile;
     if (!profile) return;
     const imageURL = api.assetURL(profile.profile_picture_url_medium || profile.profile_picture_url);
-    const schoolName = currentProfileSchoolName();
-    const grade = formatGrade(profile.grade || "").replace(/^Grade\s+/i, "");
+    // SchoolDetailsModel.showsOnProfile: "No one" hides them here too (settings/school-details.js).
+    const showsSchool = loadProfileSchoolDetails()?.showsSchoolOnProfile(api.user?.id) ?? true;
+    const schoolName = showsSchool ? currentProfileSchoolName() : "";
+    const grade = showsSchool ? formatGrade(profile.grade || "").replace(/^Grade\s+/i, "") : "";
     const canChangeInformation = profile.can_change_information !== false;
     const streak = Math.max(0, Number(profile.current_streak || 0));
     const pendingPhoto = state.pendingProfilePhoto;
@@ -3443,6 +3472,61 @@ function addLinks() {
     return addLinksPromise;
 }
 if (new URLSearchParams(location.search).has("add")) void addLinks().catch(() => null);
+
+// Shared links (routes/deep-links.js): ?poll= ?tbh= ?profile= ?post=[&s=] ?filter= are taken
+// out of the URL at once, kept for a day, and opened for the account signed in now or next.
+const SHARED_LINK_PARAMS = ["poll", "tbh", "profile", "post", "filter"];
+let sharedLinksPromise = null;
+const sharedLinks = () => (sharedLinksPromise ||= import("./routes/deep-links.js").catch((error) => {
+    sharedLinksPromise = null;
+    throw error;
+}));
+const arrivingSharedLink = (() => {
+    const params = new URLSearchParams(location.search);
+    if (!SHARED_LINK_PARAMS.some((name) => params.has(name))) return null;
+    const search = location.search;
+    for (const name of SHARED_LINK_PARAMS) params.delete(name);
+    if (new URLSearchParams(search).has("post")) params.delete("s");
+    history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
+    return sharedLinks().then((links) => {
+        const link = links.linkFromSearch(search);
+        if (link) links.savePending(localStorage, link);
+        return link;
+    }).catch(() => null);
+})();
+function sharedLinkWaiting() {
+    try { return Boolean(localStorage.getItem("valid:sharedLink.pending.v1")); } catch (_) { return false; }
+}
+function forgetSharedLink() {
+    try { localStorage.removeItem("valid:sharedLink.pending.v1"); } catch (_) { /* Nothing kept. */ }
+}
+// RootModel.openPendingSharedContent, once the tabs are up.
+async function openPendingSharedLink() {
+    await arrivingSharedLink;
+    if (!sharedLinkWaiting() || !api?.user?.id) return;
+    const links = await sharedLinks().catch(() => null);
+    const link = links?.readPending(localStorage);
+    forgetSharedLink();
+    if (!link || !api?.user?.id) return;
+    const userId = api.user.id;
+    await links.openLink(link, {
+        api,
+        userId: () => api?.user?.id || null,
+        storage: localStorage,
+        route: routeToAppURL,
+        openForYouPost: (postId) => openForYouFromLink("for_you_post", { post_id: postId }, userId),
+        openForYouProfile: (identityId) => openForYouFromLink("for_you_profile", { identity_id: identityId }, userId),
+    });
+}
+// For You's own opener (for-you/index.js openFromLink); nothing when For You is off for this account.
+async function openForYouFromLink(open, values, userId) {
+    if (api?.user?.id !== userId || !forYouMayShow()) return false;
+    syncForYou();
+    const forYou = await forYouPromise?.catch(() => null);
+    if (api?.user?.id !== userId || !forYou) return false;
+    await forYou.openFromLink(open, new URLSearchParams(values)).catch(() => null);
+    return true;
+}
 /** A link waits (add-link/model.js PENDING_KEY), read without loading the module. */
 function addLinkWaiting() {
     try { return Boolean(localStorage.getItem("valid:addLink.pending.v1")); } catch (_) { return false; }
@@ -3451,9 +3535,8 @@ function addLinkWaiting() {
 function renderClassmateProfile() {
     const profile = state.selectedClassmateProfile;
     if (!profile) return;
-    // The viewer's own school only for a classmate; a stranger the server sent no school for shows none.
-    const isClassmate = [...(state.classmateDirectory || []), ...(state.classmates || [])].some((item) => String(item.user_id) === String(profile.user_id));
-    const schoolLine = profile.school_name || (isClassmate ? state.profile?.school_name || "Your school" : null);
+    // Only the school the server sent, as on the iPhone: one withheld (School and grade set to No one) shows none.
+    const schoolLine = profile.school_name || null;
     // A feed row's name and photo until the profile answers: no stand-in handle or counts.
     const loading = profile.rowPreview === true;
     const stat = (value) => loading ? "" : Number(value || 0).toLocaleString();
@@ -3829,6 +3912,7 @@ async function useAnotherAccount() {
         button.disabled = false;
     }
     forgetSignedInAccount();
+    forgetSharedLink();
     // Another account is coming: this browser's subscription is not kept for it.
     const previousRelease = state.deviceRelease;
     state.deviceRelease = Promise.resolve(previousRelease).catch(() => null)
@@ -6594,12 +6678,17 @@ async function loadTbhContent() {
         return;
     }
     const generation = ++state.tbhGeneration;
-    const results = await Promise.allSettled([
-        api.getPendingTbhRequests(api.user.id),
-        api.getTbhInbox(api.user.id),
-        api.getSentTbhs(api.user.id),
-        api.getTbhSchoolFeed(api.user.id, state.schoolFeedSort),
-    ]);
+    // FeedCoordinator.loadTbhResponses: one /tbh-overview read; the four surfaces
+    // one by one only when it fails (an older server, a rolling deploy).
+    const overview = await api.getTbhOverview(api.user.id, state.schoolFeedSort).catch(() => null);
+    const results = overview
+        ? [overview.pending, overview.inbox, overview.sent, overview.school_feed].map((value) => (value ? { status: "fulfilled", value } : { status: "rejected" }))
+        : await Promise.allSettled([
+            api.getPendingTbhRequests(api.user.id),
+            api.getTbhInbox(api.user.id),
+            api.getSentTbhs(api.user.id),
+            api.getTbhSchoolFeed(api.user.id, state.schoolFeedSort),
+        ]);
     if (generation !== state.tbhGeneration) return;
     const [pending, inbox, sent, school] = results;
     if (school.status === "fulfilled") state.schoolTbhItems = school.value.items || [];
@@ -10267,6 +10356,7 @@ async function logoutAndReset() {
     const userId = api.user?.id;
     state.webPushSigningOut = true;
     clearCachedAppState();
+    forgetSharedLink();
     // Here, not in clearCachedAppState: a start that finds no session must keep
     // a sign-up in progress (its draft is read when the sign-up opens).
     clearSignupDraft();
