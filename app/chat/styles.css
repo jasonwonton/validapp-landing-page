@@ -1264,6 +1264,8 @@
 .chat-requests-empty-icon svg { width: 30px; height: 30px; fill: none; stroke: var(--dark-teal); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 :root[data-theme="dark"] .chat-requests-empty-icon svg { stroke: var(--ink); }
 .chat-request-row .friends-more svg { width: 18px; height: 18px; fill: currentColor; }
+/* A row's long press opens its menu (ChatInboxRowMenu), never the browser's. */
+.chat-list .chat-row { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 /* PeopleRequestWarningBox, and a request's first message. */
 .chat-invite-warning { width: 100%; display: grid; gap: 6px; padding: 14px; border: 1px solid rgba(255,149,0,.6); border-radius: 16px; background: #fff4e0; text-align: left; }
 .chat-invite-warning p { margin: 0; color: var(--ink); font-size: 14px; line-height: 1.3; }
@@ -1285,3 +1287,8 @@
 .chat-typing { display: inline-flex; align-items: center; gap: 7px; }
 .chat-typing.hidden { display: none; }
 :root[data-theme="dark"] .chat-typing-capsule { border-color: rgba(204,247,244,.25); background: rgba(204,247,244,.1); color: var(--ink); }
+/* "More actions" (ChatInboxListRow's accessibility action): out of sight for
+   touch and mouse, shown only while keyboard-focused, over the row's end. */
+.chat-list .chat-row { position: relative; }
+.chat-row-more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; padding: 0; }
+.chat-row-more:focus-visible { top: 50%; right: 10px; width: auto; height: auto; min-height: 44px; max-width: calc(100% - 20px); clip: auto; clip-path: none; padding: 8px 16px; transform: translateY(-50%); border: 2px solid var(--outline); border-radius: 999px; background: var(--white); color: var(--ink); font: 700 15px/1.2 var(--app-font); white-space: normal; z-index: 2; box-shadow: 0 2px 8px rgba(0,0,0,.18); }

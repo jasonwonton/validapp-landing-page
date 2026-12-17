@@ -24,6 +24,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["vault/index.js", "Memories and Vault read signed media from the API"],
     ["chat/requests.js", "the Requests screen reads and answers the live requests list"],
     ["memento/days.js", "the Mementos page reads each day's row and signed photos from the API before it shows anything"],
+    ["chat/row-menu.js", "a Chats row's long-press menu: every action (read, mute, report, block, leave) needs the network"],
     ["chat/block-sheet.js", "Block runs only online: the sheet blocks in place and says a failure there"],
     ["friends/model.js", "a friend request's card (warning, first message) is read from the live requests list"],
     ["chat/phone-warning.js", "the phone-number warning's sheet opens only after the server's 409 answer, which needs the network"],
