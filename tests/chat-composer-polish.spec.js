@@ -69,6 +69,10 @@ test('keyboard resize and Safari viewport pan keep composer against the keyboard
 
 test('photo review has native control hierarchy and saved stickers are sent in one photo, not a separate sticker message', async ({ page }) => {
     await room(page);
+    // The demo room already holds one of the viewer's own view-once photos:
+    // count them once the room has drawn, not while the timeline is still empty.
+    await expect(page.locator('.chat-timeline [data-message-id]').first()).toBeVisible();
+    await expect(page.locator('.chat-timeline .chat-room-empty')).toHaveCount(0);
     const initialViews = await page.locator('.chat-message.mine .chat-view-once-card').count();
     await page.evaluate(async () => {
         const { DemoAPI } = await import('/app/demo-api.js');
