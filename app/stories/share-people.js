@@ -65,7 +65,9 @@ export async function storyShareCandidates({ classmates, contacts, blocked, save
     const [classmateResult, contactRows, blockedRows, savedYouIds] = await Promise.all([
         classmates,
         Promise.resolve(contacts).catch(() => []),
-        Promise.resolve(blocked).catch(() => []),
+        // Blocked people must never be offered: no block list, no list (StorySharePerson.candidates
+        // falls back to the phone's saved list; the web has no saved list to fall back on).
+        Promise.resolve(blocked),
         Promise.resolve(savedYou).catch(() => []),
     ]);
     const classmateRows = Array.isArray(classmateResult) ? classmateResult : classmateResult?.items || classmateResult?.classmates || [];

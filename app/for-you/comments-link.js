@@ -1,35 +1,12 @@
-// A link to a For You comment (`open=for_you_post&post_id&comment_id&root_comment_id`):
-// glue for index.js's openFromLink. The post itself is the base code's
-// (`openPost`); with a comment id, its comments open on that comment, its
-// thread open, as the iPhone's ForYouCommentFocus does (`hooks.openCommentsFor`).
+// A For You post from a push (`open=for_you_post&post_id=…[&comment_id&root_comment_id]`):
+// owned by the comments helper, who replaces this stub. index.js openFromLink
+// calls it after app.js handleForYouLinkRoute checked the link is this account's.
 
 /**
- * @param {URLSearchParams} params
- * @param {{ hooks: { openCommentsFor?: Function } }} context
- * @param {object} post the post `openPost` showed
- * @returns {boolean} true when the comments opened
+ * @param {URLSearchParams} params the link's parameters
+ * @param {object} context { api, mediaKeys, getUserId, selection, hooks, openScreen, closeScreen, openProfile(owner) }
  */
-export function openLinkedComments(params, context, post) {
-    const commentId = params.get("comment_id") || null;
-    const rootCommentId = params.get("root_comment_id") || null;
-    if (!post?.id || (!commentId && !rootCommentId) || !context?.hooks?.openCommentsFor) return false;
-    void context.hooks.openCommentsFor(post, { commentId, rootCommentId });
-    return true;
-}
-
-/**
- * The earlier contract (openFromLink before `openPost`): reads the post by id
- * and opens its comments on the link's comment. False with no comment id
- * (the post alone is `openPost`'s) or when the post can't be read.
- */
+// eslint-disable-next-line no-unused-vars
 export async function openForYouPostLink(params, context) {
-    const postId = params.get("post_id");
-    if (!postId || (!params.get("comment_id") && !params.get("root_comment_id"))) return false;
-    let post;
-    try {
-        post = await context.api.request(`/users/${encodeURIComponent(context.getUserId())}/posts/${encodeURIComponent(postId)}`);
-    } catch (_) {
-        return false;
-    }
-    return openLinkedComments(params, context, post);
+    return undefined;
 }

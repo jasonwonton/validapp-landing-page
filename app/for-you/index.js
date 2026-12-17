@@ -14,8 +14,9 @@ import { ProfileDwell, Visits } from "./measure.js";
 import { COPY, FeedList, isAltOwner, isVideoPost, ownerLine, watchOnlyLine } from "./model.js";
 import { createOutbox } from "./outbox.js";
 import { createPostPlayer } from "./controller.js";
-import { connectProfileGate } from "./profile-gate.js";
+import { connectProfileGate, profileRequired, requireForYouProfile, resetProfileGate } from "./profile-gate.js";
 import { reportSheet, reportThanksSheet } from "./sheets.js";
+import { listenForSupportPrompts } from "./support.js";
 import { headerRowMarkup, stateMarkup } from "./view.js";
 
 const MODE_KEY = "valid:forYou.mode";
@@ -53,7 +54,8 @@ export async function createForYou(context) {
     const demo = typeof getAPI()?.demoLogin === "function"
         ? await import("./demo.js").then(({ createDemoBackend }) => createDemoBackend({ getUserId }))
         : null;
-    const api = createForYouAPI({ getAPI, getUserId, demo });
+    const api = createForYouAPI({ getAPI, getUserId, getConfig, demo });
+    listenForSupportPrompts();
     const mediaKeys = createMediaKeys();
     const now = () => performance.now();
 
@@ -257,7 +259,21 @@ export async function createForYou(context) {
     };
 
     // ---- loading -----------------------------------------------------------------
-    connectProfileGate({ ensureSelection: () => ensureSelection() });
+    // The For You profile gate (profile-gate.js): setup before a like, a
+    // follow or a comment when the viewer has no For You profile.
+    let setupAPI = null;
+    connectProfileGate({
+        ensureSelection: () => ensureSelection(),
+        setSelection: (next) => { selection = next; },
+        setupAPI: async () => (setupAPI ||= await import("./setup-api.js").then(({ createSetupAPI }) => createSetupAPI({ forYouAPI: api, getAPI, getUserId }))),
+        // The main profile (username, bio, photo), as the iPhone's userProfile.
+        getUser: async () => {
+            const account = getAPI();
+            try { return { ...account?.user, ...(await account.getProfile(getUserId())) }; } catch (_) { return account?.user || null; }
+        },
+        getAPI,
+        getConfig,
+    });
     async function ensureSelection() {
         if (selection !== undefined) return selection;
         const owner = getUserId();
@@ -394,15 +410,15 @@ export async function createForYou(context) {
     }
 
     /**
-     * §5: following needs a selected For You profile. The web never makes one:
-     * iOS asks first with its full setup screen (handle, bio, photo), which the
-     * web doesn't have yet, so Follow is hidden for viewers with no profile
-     * (model.js canFollow) and a stale "profile required" answer only refreshes
-     * the selection.
+     * §5: following needs a selected For You profile. As on the iPhone
+     * (ForYouProfileGate), Follow with none opens setup first and follows
+     * once a profile exists; a 403 "profile required" asks the same way and
+     * tries again. The web never makes a profile by itself.
      */
     async function follow(identityId, { sourcePostId = null, followerIdentityId = null, unfollow = false } = {}) {
+        if (!unfollow && !(await requireForYouProfile("follow"))) return null;
         try {
-            const mine = followerIdentityId || (await ensureSelection())?.identity_id || null;
+            let mine = followerIdentityId || (await ensureSelection())?.identity_id || null;
             let state;
             if (unfollow) state = await api.unfollow(identityId, { followerIdentityId: mine });
             else {
@@ -410,8 +426,10 @@ export async function createForYou(context) {
                     state = await api.follow(identityId, { sourcePostId, followerIdentityId: mine });
                 } catch (error) {
                     const code = error?.detail?.code || error?.detail?.detail?.code;
-                    if (code === "for_you_profile_required") selection = undefined;
-                    throw error;
+                    if (code !== "for_you_profile_required") throw error;
+                    if (!(await profileRequired("follow"))) return null;
+                    mine = (await ensureSelection())?.identity_id || null;
+                    state = await api.follow(identityId, { sourcePostId, followerIdentityId: mine });
                 }
             }
             const next = { following: Boolean(state?.following), requested: Boolean(state?.requested) };
@@ -462,10 +480,50 @@ export async function createForYou(context) {
         return profiles;
     }
 
+    /**
+     * A push's destination (app.js handleForYouLinkRoute, after it checked
+     * the link is this account's): `for_you_profile` opens that profile,
+     * `for_you_follow_requests` your private profile's requests (the
+     * iPhone's ForYouFollowRequestsSheet, with Done), and `for_you_post`
+     * goes to comments-link.js (the comments helper's).
+     */
+    async function openFromLink(open, params) {
+        const identityId = params.get("identity_id");
+        if (open === "for_you_post") {
+            const { openForYouPostLink } = await import("./comments-link.js");
+            return openForYouPostLink(params, {
+                api, mediaKeys, getUserId, selection: () => selection, hooks,
+                openScreen: context.openScreen, closeScreen: context.closeScreen,
+                openProfile: async (owner) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null }),
+            });
+        }
+        if (!identityId || !/^[0-9a-f-]{36}$/i.test(identityId)) return undefined;
+        const { createSetupAPI } = await import("./setup-api.js");
+        setupAPI ||= createSetupAPI({ forYouAPI: api, getAPI, getUserId });
+        const list = await setupAPI.profiles().catch(() => null);
+        const mine = (Array.isArray(list) ? list : list?.identities || []).find((item) => item.id === identityId) || null;
+        if (open === "for_you_profile") {
+            const owner = { user_id: identityId, identity_kind: "alt", username: mine?.username || "", is_mine: Boolean(mine) };
+            return (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null });
+        }
+        if (open === "for_you_follow_requests") {
+            // Only one of this account's own profiles has requests to answer.
+            if (!mine) return undefined;
+            const { openFollowRequests } = await import("./follow-requests.js");
+            return openFollowRequests({
+                identityId, setupAPI, mediaKeys, openScreen: context.openScreen, closeScreen: context.closeScreen, fromPush: true,
+                openProfile: async (owner) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null }),
+            });
+        }
+        return undefined;
+    }
+
     async function openProfile(post, from) {
-        if (!isAltOwner(post) || post.owner?.is_mine) return;
-        from.intent(post, "profile_open");
-        const dwell = post.recommendation?.token ? new ProfileDwell(now()) : null;
+        if (!isAltOwner(post)) return;
+        // Yours opens as yours (Edit profile, your lists); it isn't a profile visit.
+        const mine = Boolean(post.owner?.is_mine);
+        if (!mine) from.intent(post, "profile_open");
+        const dwell = !mine && post.recommendation?.token ? new ProfileDwell(now()) : null;
         await ensureProfiles();
         const wasShown = from.isShown();
         if (wasShown) from.hide();
@@ -484,12 +542,17 @@ export async function createForYou(context) {
         sync,
         enabled,
         isShown: () => shown,
+        openFromLink,
         /** A main account blocked elsewhere in the app: its posts go at once. */
         accountBlocked(userId) { blockOwner(userId, { alt: false }); },
         /** Sign-out: stop, send what is queued, forget everything. */
         reset() {
             if (shown) hide();
             profiles?.closeAll();
+            // Setup, Edit profile and their drafts go with the account.
+            resetProfileGate();
+            // Follow lists and requests opened from a push have no profile screen under them.
+            for (const screen of document.querySelectorAll(".fy-screen:not(.hidden)")) context.closeScreen(screen);
             // A load still out for the account that left is dropped when it lands.
             loading = null;
             loadFailed = false;
@@ -506,6 +569,8 @@ export async function createForYou(context) {
             Object.assign(visits, new Visits());
             mediaKeys.reset();
             navigator.serviceWorker?.controller?.postMessage({ type: "VALID_CLEAR_MEDIA_KEYS" });
+            // A For You sheet still open (Share, Report, comments) closes with its account.
+            document.querySelectorAll("dialog.fy-sheet[open]").forEach((dialog) => dialog.close());
             stateHost.innerHTML = "";
             switchElement.remove();
             document.body.classList.remove("fy-enabled", "fy-showing");
@@ -515,7 +580,8 @@ export async function createForYou(context) {
         /** Demo-only test hook. */
         debug: demo ? () => ({
             posts: list.posts.map((post) => post.id), owners: list.posts.map((post) => post.owner?.user_id), current: feed.current()?.id || null, soundOn: sound.on,
-            pending: outbox?.pending() || [], sent: demo.sentEvents(), requests: demo.requests(),
+            pending: outbox?.pending() || [], sent: demo.sentEvents(), shares: demo.shares(), requests: demo.requests().map((request) => (request.body instanceof FormData ? { ...request, body: "form" } : request)),
+            uploads: demo.setup.uploads(), identities: demo.setup.identities(), selection,
         }) : null,
         /** Demo-only: the server's switch goes off with this tab open. */
         switchOff: demo ? () => demo.switchOff() : null,

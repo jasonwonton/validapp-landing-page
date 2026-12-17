@@ -22,6 +22,7 @@ import {
 } from "./comments-model.js";
 import { compactTime, formatShort } from "./model.js";
 import { requireForYouProfile } from "./profile-gate.js";
+import { showSupportCard } from "./support.js";
 import { ICONS, avatarMarkup, esc } from "./view.js";
 
 /** ForYouMentionSuggestions: the pause before asking, and how many come back. */
@@ -48,8 +49,6 @@ const GLYPHS = {
     alert: SVG('<circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 7v6" stroke="var(--fy-c-surface, #fff)" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="16.6" r="1.4" fill="var(--fy-c-surface, #fff)"/>'),
     hand: SVG('<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V4a1.5 1.5 0 0 1 3 0v7m0-6a1.5 1.5 0 0 1 3 0v7m0-4a1.5 1.5 0 0 1 3 0v5c0 4.4-3.1 8-7.5 8-3 0-4.8-1.4-6.3-3.6L3.4 13a1.6 1.6 0 0 1 2.6-1.8L8 14" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>'),
     trash: SVG('<path d="M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'),
-    phone: SVG('<path d="M6.6 3.5 9 3l1.6 4.2-2 1.4a12 12 0 0 0 6.8 6.8l1.4-2L21 15l-.5 2.4A2.5 2.5 0 0 1 18 19.5C10.3 19.2 4.8 13.7 4.5 6a2.5 2.5 0 0 1 2.1-2.5Z" fill="currentColor"/>'),
-    message: SVG('<path d="M12 3.5c5 0 9 3.3 9 7.5s-4 7.5-9 7.5c-1 0-2-.1-2.9-.4L4 20.5l1.3-3.9C3.8 15.2 3 13.2 3 11c0-4.2 4-7.5 9-7.5Z" fill="currentColor"/>'),
 };
 /** CreatorBadgeMark: checkmark.seal.fill, white on the fixed verified blue. */
 const CREATOR_MARK = `<span class="fy-c-creator-mark" role="img" aria-label="Verified">${SVG('<path d="M12 2.2l2.3 1.7 2.8-.3 1.1 2.6 2.6 1.1-.3 2.8 1.7 2.3-1.7 2.3.3 2.8-2.6 1.1-1.1 2.6-2.8-.3L12 21.8l-2.3-1.7-2.8.3-1.1-2.6-2.6-1.1.3-2.8L1.8 12l1.7-2.3-.3-2.8 2.6-1.1 1.1-2.6 2.8.3L12 2.2Z" fill="#0095f6"/><path d="m8 12.2 2.7 2.7L16.2 9.4" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>')}</span>`;
@@ -104,14 +103,12 @@ async function safetyFlows(notify) {
  * @param {(owner: object, commentId: string) => Promise<void>} [options.openProfile]
  * @param {((tag: string) => void) | null} [options.openTag] a `#tag`'s page; null leaves tags as text (no tag page here)
  * @param {(covered: number|null) => void} [options.stage] the post shrinks into the room above the comments
- * @param {AbortSignal} [options.signal] aborted on sign-out (`reset()`): the sheet, its draft and its lists go
  * @param {{ commentId?: string, rootCommentId?: string }} [options.focus] a notification's comment (a push: its thread open, scrolled to it)
  */
 export async function openForYouComments({
     post, api, selection, config = () => null, mediaKeys = null, onCountChange = () => {}, onBlocked = () => {},
-    openProfile = null, focus = null, signal = null, stage = () => {}, openTag = null,
+    openProfile = null, focus = null, stage = () => {}, openTag = null,
 }) {
-    if (signal?.aborted) return;
     await ensureStylesheet();
     const userId = String(api.userId());
     const data = createCommentsAPI({ request: api.request, getUserId: api.userId });
@@ -479,7 +476,8 @@ export async function openForYouComments({
             const support = model.support;
             model.support = null;
             asking = true;
-            await supportCard();
+            // SupportResourcesCard: For You's one card (support.js), shown once.
+            await showSupportCard();
             asking = false;
         } else if (model.alert) {
             const alert = model.alert;
@@ -661,33 +659,6 @@ export async function openForYouComments({
                 schedule();
             }
         }
-    }
-
-    // ---- "You're not alone" (SupportResourcesCard) -------------------------------
-    function supportCard() {
-        const card = document.createElement("dialog");
-        card.className = "ui-sheet fy-sheet fy-c-support";
-        card.setAttribute("aria-labelledby", "fySupportTitle");
-        const resource = (title, detail, icon, href) => `<a class="fy-c-support-row" href="${href}">${icon}<span><strong>${title}</strong><span>${detail}</span></span></a>`;
-        card.innerHTML = `<div class="fy-c-support-body">
-            <span class="fy-grabber" aria-hidden="true"></span>
-            <h2 id="fySupportTitle">You're not alone</h2>
-            <p>It sounds like things might be really hard right now. Talking to someone can help, any time, for free.</p>
-            ${resource("Call 988", "988 Suicide &amp; Crisis Lifeline", GLYPHS.phone, "tel:988")}
-            ${resource("Text 988", "988 Suicide &amp; Crisis Lifeline", GLYPHS.message, "sms:988")}
-            ${resource("Text HOME to 741741", "Crisis Text Line", GLYPHS.bubbles, "sms:741741&amp;body=HOME")}
-            <p class="fy-c-support-small">If you're in danger right now, call 911.</p>
-            <button class="secondary-button" type="button" data-c-support-close>Close</button>
-        </div>`;
-        return new Promise((resolve) => {
-            card.addEventListener("click", (event) => {
-                if (event.target.closest("[data-c-support-close]") || event.target === card) card.close();
-            });
-            card.addEventListener("close", () => { card.remove(); resolve(); }, { once: true });
-            document.body.append(card);
-            card.showModal();
-            card.querySelector("h2").focus?.({ preventScroll: true });
-        });
     }
 
     // ---- the next page, as rows near the end show (loadMoreIfNeeded) -------------
@@ -949,26 +920,12 @@ export async function openForYouComments({
         if (blocked && personId && String(viewerId) === userId) model.removeByAuthor(String(personId));
     };
     addEventListener(BLOCK_CHANGE_EVENT, onBlockChange);
-    // Sign-out (or another account): everything here goes, the draft included.
-    const onAbort = () => {
-        suspended = false;
-        model.draft = "";
-        draftField.value = "";
-        if (dialog.open) dialog.close();
-        else dialog.dispatchEvent(new Event("close"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    // However it was opened (the rail, a push): signed out, or now another account, it goes.
-    const accountWatch = new MutationObserver(() => {
-        if (!document.body.classList.contains("authenticated") || String(api.userId() || "") !== userId) onAbort();
-    });
-    accountWatch.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    // Sign-out: index.js's reset closes every open For You sheet, this one too;
+    // its draft and lists go with it (nothing here outlives the sheet).
     dialog.addEventListener("close", () => {
         if (suspended) return;
         if (closing) return;
         removeEventListener(BLOCK_CHANGE_EVENT, onBlockChange);
-        signal?.removeEventListener("abort", onAbort);
-        accountWatch.disconnect();
         closing = true;
         clearTimeout(mention.timer);
         cancelAnimationFrame(frame);
