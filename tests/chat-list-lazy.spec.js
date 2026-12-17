@@ -4,6 +4,8 @@ import { expect, test } from "@playwright/test";
 // the list scrolls. Everything that reads the list must keep working for the
 // chats that are not drawn yet.
 const TOTAL = 300;
+// A row that was never on screen has a placeholder height (content-visibility), a few pixels off the real one.
+const PLACEHOLDER_SLACK = 4;
 
 async function mountLongInbox(page, { search = "" } = {}) {
     await page.goto(`/app/?signin=1${search}`);
@@ -18,7 +20,7 @@ async function mountLongInbox(page, { search = "" } = {}) {
         }
         window.EventSource = FakeEventSource;
         const { createChatsView } = await import("/app/chat/index.js");
-        const user = { id: "inbox-user", first_name: "Jules" };
+        const users = { first: { id: "inbox-user", first_name: "Jules" }, second: { id: "other-user", first_name: "Robin" } };
         const base = Date.parse("2026-12-01T12:00:00Z");
         const chats = Array.from({ length: total }, (_, index) => ({
             id: `inbox-chat-${index}`,
@@ -41,7 +43,9 @@ async function mountLongInbox(page, { search = "" } = {}) {
         const api = {
             assetURL: (value) => value,
             chatEventsURL: () => "/chat-events",
-            getChats: async () => ({ items: structuredClone(chats) }),
+            // The second account has its own, shorter inbox.
+            getChats: async (userId) => ({ items: structuredClone(userId === users.second.id
+                ? chats.slice(0, 40).map((chat, index) => ({ ...chat, id: `other-chat-${index}`, display_name: `Other friend ${index}` })) : chats) }),
             getChat: async (_userId, chatId) => ({ chat: structuredClone(chats.find((chat) => chat.id === chatId)), members: [] }),
             getChatMessages: async (_userId, chatId) => ({ items: [message(chatId)], next_before_sequence: null, latest_sequence: 1 }),
             markChatRead: async () => ({}),
@@ -50,18 +54,24 @@ async function mountLongInbox(page, { search = "" } = {}) {
         root.id = "inbox-test-root";
         document.body.replaceChildren(root);
         const unread = [];
+        // Presence as app.js provides it, with the active chats chosen by the test.
+        const presence = { watched: [], active: new Set(), listener: null,
+            setWatched(ids) { this.watched = [...ids]; }, subscribe(listener) { this.listener = listener; },
+            status(chatId) { const active = this.active.has(chatId); return { active, label: active ? "Active now" : "" }; },
+            members: () => [], serverNow: () => Date.now() / 1000, invalidate() {} };
         const view = createChatsView({
-            root, api, getUser: () => user,
+            root, api, presence, getUser: () => window.__inbox.user,
             getConfig: () => ({ enable_chats: true, enable_web_chats: true, enable_chat_daily_ledger: false, enable_web_mementos: false, enable_web_calls: false }),
             showToast: () => {},
             onUnreadChange: (count) => unread.push(count),
         });
-        window.__inbox = { view, chats, unread, events: FakeEventSource };
+        window.__inbox = { view, chats, unread, users, user: users.first, presence, events: FakeEventSource };
         await view.activate({ isCurrent: () => true });
     }, TOTAL);
     if (!search) await expect(page.locator(".chat-list > .chat-row").first()).toBeVisible();
 }
 
+const keptRoom = (page) => page.evaluate(() => parseFloat(getComputedStyle(document.querySelector(".chat-list")).paddingBottom));
 const rowCount = (page) => page.locator(".chat-list > .chat-row").count();
 const rowTop = (page, id) => page.evaluate((key) => Math.round(document.querySelector(`.chat-list > [data-list-key="${key}"]`).getBoundingClientRect().top), id);
 // The page scrolls, as the app's Chats tab does.
@@ -72,29 +82,41 @@ const scrollPage = (page, top) => page.evaluate(async (value) => {
 
 test("a long inbox draws its first rows only, and totals still count every chat", async ({ page }) => {
     await mountLongInbox(page);
+    // Settled: the drawn rows reach past the 1,200 px kept ready under the screen.
+    await expect.poll(() => page.evaluate(() => document.querySelector(".chat-list > .chat-row:last-child").getBoundingClientRect().bottom - innerHeight)).toBeGreaterThan(1_200);
     const drawn = await rowCount(page);
-    expect(drawn).toBeGreaterThanOrEqual(8);
-    expect(drawn).toBeLessThan(60);
+    const first = await page.evaluate(() => {
+        const rows = document.querySelectorAll(".chat-list > .chat-row");
+        return { pitch: rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top, lastBottom: rows[rows.length - 1].getBoundingClientRect().bottom, screen: innerHeight };
+    });
+    // Enough rows for the screen and the 1,200 px ahead, and at most one batch (16 rows) more.
+    expect(drawn).toBeGreaterThanOrEqual(12);
+    expect(first.lastBottom).toBeLessThanOrEqual(first.screen + 1_200 + 17 * first.pitch);
+    expect(drawn).toBeLessThanOrEqual(Math.ceil((first.screen + 1_200) / first.pitch) + 17);
     // The tab badge counts all 300 chats, not the drawn ones.
     const expected = Array.from({ length: TOTAL }, (_, index) => index % 4).reduce((sum, value) => sum + value, 0);
     expect(await page.evaluate(() => window.__inbox.unread.at(-1))).toBe(expected);
     // The rows not drawn yet keep their room, so the page is as long as the full list.
-    const metrics = await page.evaluate(() => ({ height: document.querySelector(".chat-list").getBoundingClientRect().height, row: document.querySelector(".chat-list > .chat-row").getBoundingClientRect().height }));
-    expect(metrics.height).toBeGreaterThan(TOTAL * metrics.row);
+    // The rows not drawn yet keep exactly their room under the drawn ones.
+    expect(Math.abs(await keptRoom(page) - (TOTAL - drawn) * first.pitch)).toBeLessThanOrEqual(1);
 });
 
 test("scrolling adds rows without moving the ones on screen", async ({ page }) => {
     await mountLongInbox(page);
     const before = await rowCount(page);
     const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    const pitch = await page.evaluate(() => { const rows = document.querySelectorAll(".chat-list > .chat-row"); return rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top; });
     // Stop where the last drawn rows are on screen, then let more arrive.
     const anchor = `inbox-chat-${before - 3}`;
     await page.evaluate((key) => document.querySelector(`[data-list-key="${key}"]`).scrollIntoView({ block: "start" }), anchor);
     const top = await rowTop(page, anchor);
     await expect.poll(() => rowCount(page)).toBeGreaterThan(before);
     expect(Math.abs(await rowTop(page, anchor) - top)).toBeLessThanOrEqual(1);
-    // The room kept for undrawn rows is an estimate; it is corrected by a few pixels a row at most.
-    expect(Math.abs(await page.evaluate(() => document.documentElement.scrollHeight) - height)).toBeLessThanOrEqual(TOTAL * 3);
+    // The room kept under the list shrinks by exactly the rows that arrived, so the
+    // page keeps its height (but for rows that had only a placeholder height so far).
+    const after = await rowCount(page);
+    expect(Math.abs(await keptRoom(page) - (TOTAL - after) * pitch)).toBeLessThanOrEqual(1);
+    expect(Math.abs(await page.evaluate(() => document.documentElement.scrollHeight) - height)).toBeLessThanOrEqual(after * PLACEHOLDER_SLACK);
     // Rows are in inbox order with no gap, and every drawn row is a real one.
     const keys = await page.locator(".chat-list > .chat-row").evaluateAll((rows) => rows.map((row) => row.dataset.listKey));
     expect(keys).toEqual(keys.map((_, index) => `inbox-chat-${index}`));
@@ -180,4 +202,108 @@ test("a focused row keeps focus while more rows arrive, and Tab reaches the new 
     expect(await page.evaluate(() => document.activeElement?.dataset.openChat)).toBe(`inbox-chat-${before - 1}`);
     await page.keyboard.press("Tab");
     expect(await page.evaluate(() => document.activeElement?.dataset.openChat)).toBe(`inbox-chat-${before}`);
+});
+
+// What is on screen in the first frame after a scroll: the rows, top to bottom, with no empty stretch.
+const emptyStretch = () => {
+    const list = document.querySelector(".chat-list").getBoundingClientRect();
+    const rows = [...document.querySelectorAll(".chat-list > .chat-row")].map((row) => row.getBoundingClientRect()).filter((box) => box.bottom > 0 && box.top < innerHeight);
+    let cursor = Math.max(0, list.top), worst = 0;
+    for (const box of rows) { worst = Math.max(worst, box.top - cursor); cursor = Math.max(cursor, box.bottom); }
+    return Math.round(Math.max(worst, Math.min(innerHeight, list.bottom) - cursor));
+};
+
+test("a far jump is drawn in the frame it lands in", async ({ page }) => {
+    await mountLongInbox(page);
+    for (const top of [15_000, 26_000, 4_000]) {
+        // Read in the first animation frame after the jump, before anything is painted.
+        await page.evaluate((top) => new Promise((resolve) => {
+            window.scrollTo(0, top);
+            requestAnimationFrame(() => { window.__firstFrame = document.querySelectorAll(".chat-list > .chat-row").length; resolve(); });
+        }), top);
+        // The rows were there in that first frame (none arrived after it), and they cover the screen.
+        expect(await rowCount(page)).toBe(await page.evaluate(() => window.__firstFrame));
+        const stretch = await page.evaluate(emptyStretch);
+        expect(stretch).toBeLessThanOrEqual(16);
+    }
+});
+
+test("the place in the list survives a browser that puts the page back at the top", async ({ page }) => {
+    await mountLongInbox(page);
+    // As iPhone Safari can: nothing restores the scroll position for us.
+    await page.evaluate(() => { history.scrollRestoration = "manual"; });
+    await scrollPage(page, 9_000);
+    const target = page.locator('.chat-list > [data-list-key="inbox-chat-100"]');
+    await target.scrollIntoViewIfNeeded();
+    await scrollPage(page, await page.evaluate(() => Math.round(window.scrollY)));
+    const place = { top: await rowTop(page, "inbox-chat-100"), scroll: await page.evaluate(() => Math.round(window.scrollY)), rows: await rowCount(page) };
+    await target.locator(".chat-row-main").click();
+    await expect(page.locator(".chat-room-title strong")).toHaveText("Friend number 100");
+    // The page is at the top while the room is open, and again right after going back.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator('[data-chat-screen="room"] [data-chat-list]').click();
+    await expect(target).toBeVisible();
+    await page.evaluate(async () => {
+        window.scrollTo(0, 0);
+        await window.__inbox.view.activate({ isCurrent: () => true }); // app.js re-enters the route on the way back
+    });
+    await expect.poll(() => rowTop(page, "inbox-chat-100")).toBe(place.top);
+    expect(Math.abs(await page.evaluate(() => Math.round(window.scrollY)) - place.scroll)).toBeLessThanOrEqual(1);
+    expect(await rowCount(page)).toBeGreaterThanOrEqual(place.rows);
+    // A later visit that starts at the top draws the first rows only again.
+    await page.evaluate(async () => {
+        window.scrollTo(0, 0);
+        await new Promise((resolve) => setTimeout(resolve, 2_100));
+        await window.__inbox.view.activate({ isCurrent: () => true });
+    });
+    expect(await rowCount(page)).toBeLessThan(place.rows);
+});
+
+test("a list that gets shorter gives its room back", async ({ page }) => {
+    await mountLongInbox(page);
+    await scrollPage(page, 6_000);
+    await expect.poll(() => rowCount(page)).toBeGreaterThan(60);
+    await page.evaluate(async () => { window.__inbox.chats.length = 5; await window.__inbox.view.refresh(); });
+    await expect(page.locator(".chat-list > .chat-row")).toHaveCount(5);
+    const short = await page.evaluate(() => ({ padding: getComputedStyle(document.querySelector(".chat-list")).paddingBottom, last: document.querySelector(".chat-list > .chat-row:last-child").dataset.listKey }));
+    expect(short).toEqual({ padding: "0px", last: "inbox-chat-4" });
+    await page.evaluate(async () => { window.__inbox.chats.length = 0; await window.__inbox.view.refresh(); });
+    await expect(page.locator(".chat-list > .chat-row")).toHaveCount(0);
+    await expect(page.locator(".chat-list .chat-empty")).toBeVisible();
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector(".chat-list")).paddingBottom)).toBe("0px");
+});
+
+test("another account starts from its own first rows", async ({ page }) => {
+    await mountLongInbox(page);
+    await scrollPage(page, 12_000);
+    await expect.poll(() => rowCount(page)).toBeGreaterThan(100);
+    await page.evaluate(async () => {
+        window.scrollTo(0, 0);
+        window.__inbox.user = window.__inbox.users.second;
+        await window.__inbox.view.activate({ isCurrent: () => true });
+    });
+    await expect(page.locator(".chat-list > .chat-row").first()).toHaveAttribute("data-list-key", "other-chat-0");
+    // None of the first account's rows, and not the 100-odd rows it had drawn.
+    expect(await page.locator('.chat-list > [data-list-key^="inbox-chat-"]').count()).toBe(0);
+    expect(await rowCount(page)).toBeLessThanOrEqual(40);
+    // Its 40 chats are all reachable, and then nothing is kept under the list.
+    await scrollPage(page, 99_999);
+    await expect(page.locator(".chat-list > .chat-row")).toHaveCount(40);
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector(".chat-list")).paddingBottom)).toBe("0px");
+});
+
+test("rows drawn later are watched for presence and show their dot", async ({ page }) => {
+    await mountLongInbox(page);
+    const later = "inbox-chat-90";
+    expect(await page.locator(`.chat-list > [data-list-key="${later}"]`).count()).toBe(0);
+    await scrollPage(page, 7_000);
+    const row = page.locator(`.chat-list > [data-list-key="${later}"]`);
+    await expect(row).toHaveCount(1);
+    await row.scrollIntoViewIfNeeded();
+    await expect.poll(() => page.evaluate(() => window.__inbox.presence.watched)).toContain(later);
+    // Rows far off screen are not watched.
+    expect(await page.evaluate(() => window.__inbox.presence.watched)).not.toContain("inbox-chat-0");
+    await expect(row.locator("[data-presence-dot]")).toBeHidden();
+    await page.evaluate((id) => { window.__inbox.presence.active.add(id); window.__inbox.presence.listener(); }, later);
+    await expect(row.locator("[data-presence-dot]")).toBeVisible();
 });
