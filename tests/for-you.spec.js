@@ -521,7 +521,10 @@ test("the header row: a slot each side of the switch; with all three buttons in 
         const start = document.querySelector(".fy-layer [data-fy-header-start]");
         if (!start.querySelector(".fy-post-plus")) start.append(button("Post to For You"));
         else start.querySelector(".fy-post-plus").hidden = false;
-        document.querySelector(".fy-layer [data-fy-header-end]").append(button("Your For You profile"), button("Search"));
+        // Your profile's button (profile-switcher.js) is the real one where it is mounted.
+        const end = document.querySelector(".fy-layer [data-fy-header-end]");
+        if (!end.querySelector(".fy-header-profile:not([hidden])")) end.append(button("Your For You profile"));
+        end.append(button("Search"));
     });
     const after = await header.locator(".fy-mode-switch").boundingBox();
     expect(Math.abs(after.x + after.width / 2 - 160)).toBeLessThan(1.5);

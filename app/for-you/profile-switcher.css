@@ -121,3 +121,9 @@ button.fy-manage-stat::before { content: ""; position: absolute; inset: -6px -4p
     .fy-header .fy-header-end { grid-area: end; }
     .fy-header .fy-header-row > .fy-mode-switch { grid-area: switch; justify-self: center; }
 }
+/* What sits under the header moves down by what the wrapped header grew
+   (--fy-header-extra, set only while wrapped; 0 otherwise, so the usual
+   layout is untouched). */
+.fy-layer .fy-info { max-height: calc(100% - var(--fy-bottom) - env(safe-area-inset-top) - 64px - var(--fy-header-extra, 0px)); }
+.fy-layer .fy-counter { top: calc(env(safe-area-inset-top) + 16px + var(--fy-header-extra, 0px)); }
+.fy-layer .fy-state-card { padding-top: calc(env(safe-area-inset-top) + clamp(76px, 16dvh, 136px) + var(--fy-header-extra, 0px)); }

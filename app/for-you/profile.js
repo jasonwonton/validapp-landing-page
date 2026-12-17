@@ -287,13 +287,19 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (event.target.closest("[data-fy-edit-profile]")) return editProfile(visit);
             if (event.target.closest("[data-fy-switcher]")) {
                 // A switch shows the new profile here (ForYouMyProfileScreen follows the gate).
-                return import("./profile-switcher.js").then(async ({ openSwitcher, openMyProfile, switcherStore }) => {
+                return import("./profile-switcher.js").then(async ({ openSwitcher, switcherStore }) => {
                     await openSwitcher();
                     await switcherStore().load();
                     const active = switcherStore().active();
                     if (!active || active.id === visit.identityId || visit.screen.classList.contains("hidden")) return;
-                    closeScreen(visit.screen);
-                    void openMyProfile(active);
+                    // The same page, now the new profile (iOS redraws it in place: .id(active.id)).
+                    visit.identityId = active.id;
+                    visit.profile = null;
+                    visit.actingHandle = null;
+                    for (const key of Object.keys(visit)) if (key === "posts" || key === "cursor") visit[key] = key === "posts" ? [] : null;
+                    visit.tileObserver?.disconnect();
+                    visit.screen.querySelector("[data-fy-grid-host]").innerHTML = `<span class="fy-spinner fy-spinner-dark" role="status" aria-label="${COPY.loadingProfile}"></span>`;
+                    void loadProfile(visit);
                 });
             }
             const tile = event.target.closest("[data-fy-tile]");

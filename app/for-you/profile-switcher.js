@@ -73,7 +73,13 @@ const store = {
             store.profiles = profiles;
         })();
         store.loading = run;
-        await run.catch(() => null);
+        // A newer read started meanwhile: wait for that one, never an older answer.
+        let current = run;
+        await current.catch(() => null);
+        while (store.loading !== current) {
+            current = store.loading;
+            await current.catch(() => null);
+        }
     },
     active() {
         return hasForYouProfile(store.selection) ? store.profiles.find((item) => item.id === store.selection.identity_id) || null : null;
@@ -105,6 +111,16 @@ export async function mountHeaderProfile(layer) {
     await ensureStyles();
     const slot = layer.querySelector("[data-fy-header-end]");
     if (!slot) return;
+    // A header too narrow for its buttons puts the switch on its own line
+    // (profile-switcher.css): the posts under it move down by what it grew.
+    const row = layer.querySelector(".fy-header-row");
+    if (row && typeof ResizeObserver === "function") {
+        new ResizeObserver(() => {
+            const extra = Math.max(0, Math.round(row.getBoundingClientRect().height - 44));
+            if (extra > 1) layer.style.setProperty("--fy-header-extra", `${extra}px`);
+            else layer.style.removeProperty("--fy-header-extra");
+        }).observe(row);
+    }
     const button = document.createElement("button");
     button.type = "button";
     button.className = "fy-header-profile";
