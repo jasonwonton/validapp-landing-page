@@ -27,6 +27,8 @@
 //                     the reply push must fetch it
 //   ?asks=markup      names, usernames, questions and a reply made of HTML
 //                     markup (must render as text)
+//   ?askcard=fail     the Ask Me card's switch fails (500)
+//   ?askcard=nolink   the Ask Me card's link read fails (no switch)
 // Test hooks (tests/asks.spec.js), read on every inbox call:
 //   window.__asksDemoNextAccount = { hold: Promise }  answer as a different
 //                     account with nothing in Ask Me, after `hold` settles (a
@@ -216,6 +218,16 @@ export function createDemo(api) {
                 if (!known) throw demoError(404, "Reply not found");
                 return structuredClone(known);
             }
+            // The Inbox's Ask Me card: DemoAPI's own link and access, so Settings agrees.
+            if (route[0] === "ask-link" && route.length === 1) {
+                if (method === "PATCH") {
+                    if (new URLSearchParams(location.search).get("askcard") === "fail") throw demoError(500, "Something went wrong. Please try again.");
+                    return api.setAskLinkActive(api.user.id, JSON.parse(options.body || "{}").is_active === true);
+                }
+                if (new URLSearchParams(location.search).get("askcard") === "nolink") throw demoError(404, "Not found");
+                return api.getAskLink(api.user.id);
+            }
+            if (route[0] === "ask-sender-access" && route.length === 1) return api.getAnonymousAskAccess(api.user.id);
             if (route[0] === "anonymous-asks" && route[1] === "blocked-senders") {
                 if (askersMode === "off") throw demoError(404, "Not found");
                 if (method === "GET" && route.length === 2) return { blocked_senders: structuredClone(askers) };
