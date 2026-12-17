@@ -442,3 +442,88 @@ test("log out while Posting…: the post stops, the database is gone and stays g
     await expect(page.locator(".fy-post-status")).toHaveCount(0);
     expect(await page.evaluate(() => window.__validForYouPost.debug().jobs)).toEqual([]);
 });
+
+// ---- Slice 2: a video from the library, on the direct path ------------------------------
+const POST_FIXTURES = path.join(FIXTURES, "post");
+
+async function pickVideo(page, file, query = "") {
+    await openForYou(page, query);
+    await plus(page).click();
+    await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, file));
+}
+
+test("a plain MP4 from the library: the post step plays it, Cover picks the frame, Post sends the video and its poster", async ({ page }) => {
+    await pickVideo(page, "portrait.mp4");
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: "Cover", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Cover", exact: true }).click();
+    await expect(page.getByText("Drag to pick the frame for your profile grid, tag pages and shares.")).toBeVisible();
+    const strip = page.getByRole("slider", { name: "Cover frame" });
+    await strip.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(async () => Number(await strip.getAttribute("aria-valuenow"))).toBeGreaterThan(1);
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await writeCaption(page, "clip");
+    await page.getByRole("button", { name: "Post to followers" }).click();
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 20_000 });
+    const state = await demo(page);
+    const reserve = state.requests.find((request) => request.path.endsWith("/media-uploads"));
+    expect(reserve.body).toMatchObject({ content_type: "video/mp4", duration_ms: expect.any(Number) });
+    expect(reserve.body.duration_ms).toBeGreaterThan(2500);
+    expect(reserve.body.thumbnail_size_bytes).toBeGreaterThan(0);
+    expect(state.uploads.map((upload) => [upload.thumbnail, upload.contentType])).toEqual([[false, "video/mp4"], [true, "image/jpeg"]]);
+    expect(state.uploads[1].jpeg).toBe(true);
+    expect(state.posts).toEqual([expect.objectContaining({ kind: "video", media: 1, caption: "clip" })]);
+});
+
+test("with the server's conversion off, a fragmented MP4 or a WebM is refused before anything is sent", async ({ page }) => {
+    for (const file of ["fragmented.mp4", "clip.webm"]) {
+        await pickVideo(page, file);
+        await expect(page.locator("[data-fy-rec-message]")).toHaveText("This upload couldn't be processed. Choose the media again.", { timeout: 15_000 });
+        const state = await demo(page);
+        expect((state?.requests || []).some((request) => request.path.includes("/media-uploads"))).toBe(false);
+    }
+});
+
+test("a plain MP4 over the post length is refused with the iPhone's line", async ({ page }) => {
+    await pickVideo(page, "long.mp4");
+    await expect(page.locator("[data-fy-rec-message]")).toHaveText("This video is too long to post. Trim it and try again.", { timeout: 15_000 });
+});
+
+test("photos and a video picked together: the iPhone's question, and a video post", async ({ page }) => {
+    await openForYou(page);
+    await plus(page).click();
+    await page.locator("[data-fy-rec-file]").setInputFiles([...photos(2), path.join(POST_FIXTURES, "portrait.mp4")]);
+    const sheet = page.getByRole("dialog", { name: "Post photos or a video?" });
+    await expect(sheet).toContainText("A post is one or the other. The carousel uses only your photos; the video, only your videos.");
+    await sheet.getByRole("button", { name: "Post as a video" }).click();
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.locator("[data-fy-rec-file]").setInputFiles([...photos(2), path.join(POST_FIXTURES, "portrait.mp4")]);
+    await page.getByRole("dialog", { name: "Post photos or a video?" }).getByRole("button", { name: "Post as a photo carousel" }).click();
+    await expect(page.locator("[data-fy-car-tile]")).toHaveCount(2, { timeout: 15_000 });
+});
+
+test("a video's Everyone adds the iPhone's reshare line", async ({ page }) => {
+    await pickVideo(page, "portrait.mp4");
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Who can see this, Followers" }).click();
+    await page.getByRole("dialog", { name: "Who can see this" }).getByRole("radio", { name: /^Everyone/ }).click();
+    await expect(page.getByRole("dialog", { name: "Post to Everyone?" })).toContainText("People can save and reshare this video, even after you delete it.");
+});
+
+test("a post that can't be kept on the device (storage full) isn't started, with the iPhone's line", async ({ page }) => {
+    await openForYou(page);
+    await toPostStep(page, 1);
+    await writeCaption(page, "x");
+    await page.evaluate(() => {
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function () { throw new DOMException("full", "QuotaExceededError"); };
+        window.__restorePut = () => { IDBObjectStore.prototype.put = put; };
+    });
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator("[data-fy-step-message]")).toHaveText("Your post couldn't be saved on this phone. Free up some space and try again.");
+    await expect(page.locator(".fy-post-status")).toHaveCount(0);
+    expect((await page.evaluate(() => window.__validForYouPost.debug())).jobs).toEqual([]);
+});

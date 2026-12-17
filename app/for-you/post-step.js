@@ -10,6 +10,7 @@
 
 import { confirmSheet } from "../ui-dialogs.js";
 import { drawPreview, renderPosted } from "./post-render.js";
+import { frameAt } from "./post-video.js";
 import {
     COMMENTS_FROM, COMMENTS_FROM_DETAILS, COMMENTS_FROM_TITLES, POST_COPY, asksForCaption, audienceTitle, beginToken,
     captionCountLine, captionCutLine, captionHighlights, captionTags, clampCaption, composerState, fitCaption, goPublicMessage,
@@ -21,6 +22,8 @@ import { openPostSheet } from "./post-sheets.js";
 import { esc } from "./view.js";
 
 const RECENT_KEEP = 12;
+// ForYouPostOptions.reshareLine: a public video can be saved outside Valid.
+const RESHARE_LINE = "People can save and reshare this video, even after you delete it.";
 const EVERYONE_KEY = (userId) => `valid:forYou.everyoneConfirmed.${userId}`;
 const RECENT_KEY = (userId) => `valid:forYou.recentTags.${userId}`;
 
@@ -51,7 +54,13 @@ function captionMarkup(text) {
     return html + esc(value.slice(at));
 }
 
+// The cover picker's words (ForYouPostStepMedia.swift ForYouVideoCoverPicker).
+const COVER_LINE = "Drag to pick the frame for your profile grid, tag pages and shares.";
+const COVER_FRAMES = 8;
+
 export function createPostStep(flow, { model, back }) {
+    const video = model.video || null;
+    model.photos ||= [];
     const api = flow.api;
     const userId = flow.userId;
     let root = null;
@@ -169,13 +178,15 @@ export function createPostStep(flow, { model, back }) {
 
     function markup() {
         return `<div class="fy-step" data-fy-step>
-            <div class="fy-step-media" data-fy-step-media>${model.photos.map((photo, index) => `<div class="fy-step-page" data-fy-step-page="${photo.id}" role="img" aria-label="Photo ${index + 1} of ${model.photos.length}"><canvas></canvas></div>`).join("")}</div>
+            <div class="fy-step-media" data-fy-step-media>${video
+        ? `<div class="fy-step-page is-video" data-fy-step-video-host></div>`
+        : model.photos.map((photo, index) => `<div class="fy-step-page" data-fy-step-page="${photo.id}" role="img" aria-label="Photo ${index + 1} of ${model.photos.length}"><canvas></canvas></div>`).join("")}</div>
             <div class="fy-step-scrim" aria-hidden="true"></div>
             <div class="fy-step-chrome" data-fy-step-chrome>
                 <div class="fy-step-top">
                     <button type="button" class="fy-round is-over-media" data-fy-step-back aria-label="${POST_COPY.back}">${POST_ICONS.back}</button>
                     <div class="fy-step-identity" data-fy-step-identity-host></div>
-                    <span class="fy-step-top-gap"></span>
+                    ${video ? `<button type="button" class="fy-step-capsule" data-fy-step-cover aria-label="${POST_COPY.cover}">${POST_ICONS.photo}<span>${POST_COPY.cover}</span></button>` : `<span class="fy-step-top-gap"></span>`}
                 </div>
                 <div class="fy-step-dots" data-fy-step-dots aria-hidden="true"></div>
                 <div class="fy-step-body">
@@ -483,7 +494,7 @@ export function createPostStep(flow, { model, back }) {
                     if (!choice || !profile || goingPublic || choice === audience()) return;
                     if (choice === "everyone" && profile.isPrivate && !profile.privateLocked) {
                         const name = `@${profile.username}`;
-                        if (!(await confirmSheet({ title: `Make ${name} public?`, message: goPublicMessage(name), confirmLabel: POST_COPY.makePublic, cancelLabel: POST_COPY.cancel }))) return;
+                        if (!(await confirmSheet({ title: `Make ${name} public?`, message: goPublicMessage(name, Boolean(video)), confirmLabel: POST_COPY.makePublic, cancelLabel: POST_COPY.cancel }))) return;
                         goPublicFailed = false;
                         goingPublic = true;
                         draw();
@@ -500,7 +511,7 @@ export function createPostStep(flow, { model, back }) {
                         }
                     }
                     if (choice === "everyone" && !readList(EVERYONE_KEY(userId)).includes(profile.id)) {
-                        if (!(await confirmSheet({ title: POST_COPY.everyoneTitle, message: POST_COPY.everyoneMessage, confirmLabel: POST_COPY.everyoneConfirm, cancelLabel: POST_COPY.cancel }))) return;
+                        if (!(await confirmSheet({ title: POST_COPY.everyoneTitle, message: video ? `${POST_COPY.everyoneMessage} ${RESHARE_LINE}` : POST_COPY.everyoneMessage, confirmLabel: POST_COPY.everyoneConfirm, cancelLabel: POST_COPY.cancel }))) return;
                         markEveryoneConfirmed(profile.id);
                     }
                     choose(choice);
@@ -587,6 +598,11 @@ export function createPostStep(flow, { model, back }) {
         render();
         try {
             const media = [];
+            if (video) {
+                // The cover picked, else the first poster drawn.
+                const poster = video.coverSeconds === null ? video.poster : await frameAt(video.video, video.coverSeconds).catch(() => video.poster);
+                media.push({ blob: video.file, contentType: "video/mp4", requestId: crypto.randomUUID(), durationMs: video.durationMs, poster, path: model.videoPath || "direct" });
+            }
             for (const photo of model.photos) {
                 const blob = await renderPosted(photo, flow.config());
                 media.push({ blob, contentType: "image/jpeg", requestId: crypto.randomUUID() });
@@ -595,12 +611,12 @@ export function createPostStep(flow, { model, back }) {
             const body = { caption: model.caption, audience: picked, text_overlays: [] };
             const comments = model.commentsByProfile[current.id];
             if (comments) body.comments_from = comments;
-            await flow.post({ identityId: current.id, kind: "carousel", media, body, pickedAudience: picked, setting });
+            await flow.post({ identityId: current.id, kind: video ? "video" : "carousel", media, body, pickedAudience: picked, setting });
             recordRecentTags(userId, model.caption);
-        } catch (_) {
+        } catch (error) {
             posting = false;
-            // ForYouCarouselRender's refusal.
-            message = "A photo couldn't be opened.";
+            // The queue's own line, else ForYouCarouselRender's refusal; a video's own file couldn't be read.
+            message = error?.userMessage || (video ? "This video couldn't be opened. Try again." : "A photo couldn't be opened.");
             render();
         }
     }
@@ -622,15 +638,17 @@ export function createPostStep(flow, { model, back }) {
             return render();
         }
         if (target.closest("[data-fy-step-comments-done]")) return closeComments();
+        if (target.closest("[data-fy-cover-done]")) return closeCover();
         const choice = target.closest("[data-fy-step-comments-choice]")?.dataset.fyStepCommentsChoice;
         if (choice) {
             const current = identity();
             if (current) model.commentsByProfile[current.id] = choice;
             return openComments();
         }
-        if (editing || commentsOpen) return;
+        if (editing || commentsOpen || root.classList.contains("is-covering")) return;
         if (target.closest("[data-fy-step-back]")) return busy() ? null : back();
         if (target.closest("[data-fy-step-caption]")) return openEditor();
+        if (target.closest("[data-fy-step-cover]")) return void openCover();
         if (target.closest("[data-fy-step-identity]")) return void openPicker();
         if (target.closest("[data-fy-step-audience]")) return void openAudience();
         if (target.closest("[data-fy-step-comments]")) return openComments();
@@ -652,9 +670,99 @@ export function createPostStep(flow, { model, back }) {
         if (event.key !== "Escape") return;
         if (editing) { event.preventDefault(); closeEditor(); }
         else if (commentsOpen) { event.preventDefault(); closeComments(); }
+        else if (root.classList.contains("is-covering")) { event.preventDefault(); closeCover(); }
     }
 
     const onResize = () => drawPages();
+
+    // ---- the video, playing as it will post, and its cover (ForYouPostStepVideo, ForYouVideoCoverPicker) ----
+    function mountVideo() {
+        const host = root?.querySelector("[data-fy-step-video-host]");
+        if (!host || !video) return;
+        const element = video.video;
+        // ForYouLayout.fills: a portrait clip fills the screen; anything wider fits.
+        element.className = `fy-step-video${video.height / Math.max(1, video.width) >= 1.6 ? " is-fill" : ""}`;
+        element.loop = true;
+        element.setAttribute("aria-label", "Video");
+        host.replaceChildren(element);
+        element.muted = false;
+        // As on the iPhone the post step plays with sound; a browser that refuses plays it muted.
+        element.play().catch(() => { element.muted = true; return element.play().catch(() => null); });
+    }
+
+    async function openCover() {
+        if (!video || busy()) return;
+        const element = video.video;
+        element.pause();
+        const duration = element.duration || 0;
+        const overlay = root.querySelector("[data-fy-step-overlay]");
+        overlay.innerHTML = `<div class="fy-cover" data-fy-cover role="dialog" aria-modal="true" aria-labelledby="fy-cover-title">
+            <div class="fy-cover-bar"><span></span><strong id="fy-cover-title">${POST_COPY.cover}</strong><button type="button" data-fy-cover-done>${POST_COPY.done}</button></div>
+            <p class="fy-cover-line">${esc(COVER_LINE)}</p>
+            <div class="fy-cover-strip" data-fy-cover-strip role="slider" tabindex="0" aria-label="Cover frame" aria-valuemin="0" aria-valuemax="${Math.round(duration * 10) / 10}" aria-valuenow="0">
+                <div class="fy-cover-frames" data-fy-cover-frames></div>
+                <div class="fy-cover-box" data-fy-cover-box></div>
+            </div>
+        </div>`;
+        root.querySelector("[data-fy-step-chrome]").inert = true;
+        root.classList.add("is-covering");
+        const strip = overlay.querySelector("[data-fy-cover-strip]");
+        const box = overlay.querySelector("[data-fy-cover-box]");
+        const at = video.coverSeconds ?? Math.min(1, duration / 2);
+        const place = (seconds) => {
+            const ratio = duration ? Math.min(1, Math.max(0, seconds / duration)) : 0;
+            const width = strip.clientWidth - box.offsetWidth;
+            box.style.transform = `translateX(${Math.round(ratio * width)}px)`;
+            strip.setAttribute("aria-valuenow", String(Math.round(seconds * 10) / 10));
+        };
+        const seek = (seconds) => {
+            video.coverSeconds = Math.min(Math.max(0, seconds), Math.max(0, duration - 0.05));
+            element.currentTime = video.coverSeconds;
+            place(video.coverSeconds);
+        };
+        seek(at);
+        const fromPointer = (event) => {
+            const rect = strip.getBoundingClientRect();
+            const usable = rect.width - box.offsetWidth;
+            seek(((event.clientX - rect.left - box.offsetWidth / 2) / Math.max(1, usable)) * duration);
+        };
+        strip.addEventListener("pointerdown", (event) => { strip.setPointerCapture(event.pointerId); fromPointer(event); });
+        strip.addEventListener("pointermove", (event) => { if (strip.hasPointerCapture(event.pointerId)) fromPointer(event); });
+        strip.addEventListener("keydown", (event) => {
+            const step = duration / 20;
+            if (event.key === "ArrowLeft") { event.preventDefault(); seek(video.coverSeconds - step); }
+            if (event.key === "ArrowRight") { event.preventDefault(); seek(video.coverSeconds + step); }
+        });
+        overlay.querySelector("[data-fy-cover-done]").focus({ preventScroll: true });
+        // The frames along the strip, from a second element so the preview stays on the cover.
+        const frames = overlay.querySelector("[data-fy-cover-frames]");
+        const scout = document.createElement("video");
+        scout.muted = true;
+        scout.preload = "auto";
+        scout.src = video.url;
+        try {
+            await new Promise((resolve, reject) => { scout.addEventListener("loadeddata", resolve, { once: true }); scout.addEventListener("error", reject, { once: true }); });
+            for (let index = 0; index < COVER_FRAMES && root?.querySelector("[data-fy-cover]"); index += 1) {
+                const blob = await frameAt(scout, ((index + 0.5) / COVER_FRAMES) * duration);
+                const image = new Image();
+                image.alt = "";
+                image.src = URL.createObjectURL(blob);
+                frames.append(image);
+            }
+        } catch (_) { /* the strip stays plain; the box still picks */ }
+        scout.removeAttribute("src");
+        scout.load();
+    }
+
+    function closeCover() {
+        const overlay = root?.querySelector("[data-fy-step-overlay]");
+        for (const image of overlay?.querySelectorAll("img") || []) URL.revokeObjectURL(image.src);
+        if (overlay) overlay.innerHTML = "";
+        root.querySelector("[data-fy-step-chrome]").inert = false;
+        root.classList.remove("is-covering");
+        video.video.play().catch(() => null);
+        root.querySelector("[data-fy-step-cover]")?.focus({ preventScroll: true });
+    }
 
     return {
         async enter(screen) {
@@ -670,6 +778,7 @@ export function createPostStep(flow, { model, back }) {
             window.addEventListener("resize", onResize);
             render();
             requestAnimationFrame(drawPages);
+            mountVideo();
             root.querySelector("[data-fy-step-back]").focus({ preventScroll: true });
             void load();
             void api.contentAudience().then((value) => { setting = value; });
@@ -680,6 +789,7 @@ export function createPostStep(flow, { model, back }) {
         },
         leave() {
             window.removeEventListener("resize", onResize);
+            video?.video.pause();
             if (editing) closeEditor();
             root = null;
         },

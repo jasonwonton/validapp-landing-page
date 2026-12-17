@@ -292,3 +292,49 @@ test("the notice line follows the iOS rule: recipients only, active texts only",
     });
     expect(result).toEqual([true, false, false, false, false]);
 });
+
+test("Back with the sheet open closes it and sends nothing", async ({ page }) => {
+    await room(page);
+    await warnLikeServer(page);
+    await type(page, NUMBER_TEXT);
+    await expect(page.getByRole("dialog", { name: TITLE })).toBeVisible();
+    // Chrome spends Back on the open modal (its close watcher) or on the room:
+    // either way the sheet goes unanswered and the text waits in the composer.
+    await page.goBack();
+    await expect(page.locator("dialog.chat-phone-warning")).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.sendCalls.map((call) => call.confirm_phone_number))).toEqual([false]);
+});
+
+test("an account change closes an open sheet unanswered (what resetForUser runs)", async ({ page }) => {
+    await page.goto("/app/?signin=1");
+    const answer = await page.evaluate(async () => {
+        const sheet = await import("/app/chat/phone-warning.js");
+        const { closePhoneNumberWarning } = await import("/app/chat/models.js");
+        const asking = sheet.askAboutPhoneNumber();
+        const open = document.querySelectorAll("dialog.chat-phone-warning[open]").length;
+        closePhoneNumberWarning();
+        return { open, answer: await asking, left: document.querySelectorAll("dialog.chat-phone-warning").length };
+    });
+    expect(answer).toEqual({ open: 1, answer: null, left: 0 });
+});
+
+test("a held bubble's menu opens by keyboard and by right-click, and Remove takes it away", async ({ page }) => {
+    await room(page);
+    await warnLikeServer(page, { hold: true });
+    await type(page, NUMBER_TEXT);
+    const bubble = page.locator(".chat-message.mine").filter({ hasText: NUMBER_TEXT });
+    await expect(bubble.locator(".chat-send-failure")).toHaveText("Can't send · Held for review: it has a phone number");
+    // Keyboard: focus the bubble's menu button and press Enter.
+    await bubble.getByRole("button", { name: "Message actions" }).focus();
+    await page.keyboard.press("Enter");
+    const menu = bubble.getByRole("dialog", { name: "Message actions" });
+    await expect(menu.getByRole("button", { name: "Remove" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    // Right-click on the bubble.
+    await bubble.locator(".chat-bubble").click({ button: "right" });
+    await expect(menu.getByRole("button", { name: "Remove" })).toBeVisible();
+    await menu.getByRole("button", { name: "Remove" }).click();
+    await expect(bubble).toHaveCount(0);
+});
