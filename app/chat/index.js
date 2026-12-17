@@ -9,7 +9,7 @@ import { bindVoiceGesture, createVoiceWaveform, VOICE_LOCKED_HINT } from './voic
 import {
     CHAT_REACTIONS, chatAttentionPriority, chatInboxStatus, chatSeparatorBefore, displayMember, escapeChatHTML,
     friendInvitationOpener, invitedByDisplayName, isGroupChatSummary, KNOWN_MESSAGE_KINDS, linkifyChatText, mementoIsHidden,
-    messageTime, normalizeMessage, recentConversations, safeMediaURL, SAY_HI_WAVE, streakAtRisk, streakBroken,
+    messageTime, normalizeMessage, recentConversations, isPhoneNumberHeld, isPhoneNumberWarning, PHONE_HELD_REASON, phoneNumberNoticeMarkup, safeMediaURL, SAY_HI_WAVE, streakAtRisk, streakBroken,
     streakCountdown, streakAccessibilityLabel, streakIsFinalHour, streakTimeLeft,
     VIDEO_PROCESSING_MESSAGE, VIDEO_UNAVAILABLE_MESSAGE, videoPlaybackState, videoRefreshDelay,
 } from "./models.js";
@@ -52,7 +52,6 @@ import { createNotificationNudge } from "./notification-nudge.js";
 import { createMessageWindow } from "./message-window.js";
 import { createTimelineScroll } from "./timeline-scroll.js";
 import { callHistoryPresentation } from './call-history.js';
-import { askAboutPhoneNumber, isPhoneNumberHeld, isPhoneNumberWarning, PHONE_HELD_REASON, phoneNumberNoticeMarkup } from './phone-warning.js';
 
 const REFRESH_MS = 30_000;
 const MEMENTO_CAMERA_ART = "../assets/app/memento-camera.webp";
@@ -2253,7 +2252,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 renderReplyDraft();
             }
         }
-        const choice = await askAboutPhoneNumber();
+        // The sheet loads only now: the server has just answered, so the app is online.
+        const choice = await import('./phone-warning.js').then((sheet) => sheet.askAboutPhoneNumber()).catch(() => 'edit');
         if (choice === "send") {
             await sendMessage(null, null, { sendAnyway: { chatId, body, replyToMessageId } });
             return;
