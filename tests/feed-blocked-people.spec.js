@@ -44,8 +44,8 @@ test("the toast shows only when the server says the profile is unavailable", asy
     });
     await openSchool(page);
     await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
-    await expect(page.getByText("This person doesn’t have an available profile yet.")).toBeVisible();
     await expect(page.locator("#classmateProfileDialog")).toBeHidden();
+    await expect(page.locator("#toast")).toContainText("This person doesn’t have an available profile yet.");
     await expect(page.getByText("User not found")).toHaveCount(0);
 });
 
@@ -293,4 +293,83 @@ DemoAPI.prototype.getFeedReactors = async function () { await this.blockUser(thi
     await expect(page.locator("#reactorListDialog")).toBeHidden();
     await expect(page.locator("[data-feed-detail='9003']")).toHaveCount(0);
     await expect(page.locator("[data-feed-detail='9004']")).toBeVisible();
+});
+
+// A paused account (every signed-in read answers 403 with the parent's
+// line) still sees why: only someone else's content refusals are reworded.
+const PAUSED = "Your parent paused your account.";
+
+test("a paused account sees the pause after sign-in, in the Feed, the Inbox and Profile", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&recap=off");
+    await page.evaluate(async (paused) => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+        const refuse = async () => { throw new APIError(paused, 403, paused); };
+        for (const name of ["getProfile", "getPersonalFeed", "getSchoolFeed", "getAnonymousInbox"]) DemoAPI.prototype[name] = refuse;
+    }, PAUSED);
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.locator("#feedStatus")).toHaveText(PAUSED);
+    await page.getByRole("button", { name: "School", exact: true }).click();
+    await expect(page.locator("#feedStatus")).toHaveText(PAUSED);
+    await page.getByRole("button", { name: "Inbox", exact: true }).click();
+    await expect(page.locator("#feedStatus")).toHaveText(PAUSED);
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await expect(page.locator("#profileStatus")).toHaveText(PAUSED);
+});
+
+test("a paused account opening someone's profile or comments sees the pause, not a stand-in line", async ({ page }) => {
+    await signIn(page);
+    await page.evaluate(async (paused) => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+        const refuse = async () => { throw new APIError(paused, 403, paused); };
+        DemoAPI.prototype.getClassmates = async () => [];
+        const read = DemoAPI.prototype.getProfile;
+        DemoAPI.prototype.getProfile = function (userId) { return userId === this.user?.id ? read.call(this, userId) : refuse(); };
+        DemoAPI.prototype.listPollComments = refuse;
+        DemoAPI.prototype.getFeedReactors = refuse;
+    }, PAUSED);
+    await openSchool(page);
+    await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
+    await expect(page.locator("#classmateProfileStatus")).toHaveText(PAUSED);
+    await expect(page.getByText("This person doesn’t have an available profile yet.")).toHaveCount(0);
+    await page.locator("#backToClassmatesButton").click();
+    await page.locator("[data-feed-detail='9004'] [data-reactors]").click();
+    await expect(page.locator("#reactorListDialog")).toContainText(PAUSED);
+    await page.keyboard.press("Escape");
+    await page.locator("[data-feed-detail='9003'] .feed-question").click();
+    await page.locator("#feedDetailDialog [data-comments-target^='poll:']").click();
+    await expect(page.locator("#commentsStatus")).toHaveText(PAUSED);
+});
+
+test("a block that finishes after the account signed out never joins the next account's list", async ({ page }) => {
+    await signIn(page);
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const block = DemoAPI.prototype.blockUser;
+        DemoAPI.prototype.blockUser = async function (...args) {
+            await new Promise((r) => { window.__releaseBlock = r; });
+            return block.apply(this, args);
+        };
+    });
+    await openSchool(page);
+    await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
+    const profile = page.locator("#classmateProfileDialog");
+    await profile.getByRole("button", { name: "More profile actions" }).click();
+    await profile.getByRole("menuitem", { name: "Block" }).click();
+    await page.getByRole("dialog", { name: "Block Maya?" }).getByRole("button", { name: "Block" }).click();
+    await expect.poll(() => page.evaluate(() => typeof window.__releaseBlock)).toBe("function");
+    // Account A's session expires and B signs in on the same tab; then A's block answers.
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const save = DemoAPI.prototype.saveSession;
+        DemoAPI.prototype.saveSession = function (response) { save.call(this, { ...response, user: { ...response.user, id: "demo-user-b" } }); };
+        DemoAPI.prototype.getBlockedUsers = async () => [];
+    });
+    await expireAndSignInAgain(page);
+    await page.evaluate(() => window.__releaseBlock());
+    await openSchool(page);
+    await page.waitForTimeout(300);
+    await expect(page.locator("[data-feed-detail='9003']")).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem("valid:pwa:v1:demo-user-b:blocked-people") || "")).not.toContain("classmate-1");
 });

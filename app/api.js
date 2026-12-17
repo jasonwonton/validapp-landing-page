@@ -15,13 +15,14 @@ function apiBaseURL() {
 
 // After a block, report (the server blocks too) or unblock succeeds: lists that
 // hide blocked people (the feed, Play) follow it, wherever it started.
-// `detail.personId` is null when the client doesn't know who (a poll's
-// hidden sender): read the list again.
+// `detail.viewerId` is the account the request was made for (a late answer
+// after a sign-out belongs to no one else); `detail.personId` is null when
+// the client doesn't know who (a poll's hidden sender): read the list again.
 export const BLOCK_CHANGE_EVENT = "valid:block-change";
 
-export function announceBlockChange(personId, blocked) {
+export function announceBlockChange(viewerId, personId, blocked) {
     if (typeof globalThis.dispatchEvent !== "function" || typeof CustomEvent !== "function") return;
-    globalThis.dispatchEvent(new CustomEvent(BLOCK_CHANGE_EVENT, { detail: { personId: personId == null ? null : String(personId), blocked } }));
+    globalThis.dispatchEvent(new CustomEvent(BLOCK_CHANGE_EVENT, { detail: { viewerId: viewerId == null ? null : String(viewerId), personId: personId == null ? null : String(personId), blocked } }));
 }
 
 export class APIError extends Error {
@@ -624,7 +625,7 @@ export class ValidAPI {
 
     async blockQuestionSubmitter(userId, questionId) {
         const result = await this.request(`/users/${userId}/questions/${questionId}/block-submitter`, { method: "POST" });
-        announceBlockChange(null, true);
+        announceBlockChange(userId, null, true);
         return result;
     }
 
@@ -633,7 +634,7 @@ export class ValidAPI {
         const params = reportQuery(typeof report === "string" ? { reason: report } : report);
         const query = params.toString();
         const result = await this.request(`/users/${userId}/reports/users/${reportedUserId}${query ? `?${query}` : ""}`, { method: "POST" });
-        announceBlockChange(reportedUserId, true);
+        announceBlockChange(userId, reportedUserId, true);
         return result;
     }
 
@@ -646,7 +647,7 @@ export class ValidAPI {
 
     async blockUser(userId, blockedUserId) {
         const result = await this.request(`/users/${userId}/blocks/${blockedUserId}`, { method: "POST" });
-        announceBlockChange(blockedUserId, true);
+        announceBlockChange(userId, blockedUserId, true);
         return result;
     }
 
@@ -656,7 +657,7 @@ export class ValidAPI {
 
     async unblockUser(userId, blockedUserId) {
         const result = await this.request(`/users/${userId}/blocks/${blockedUserId}`, { method: "DELETE" });
-        announceBlockChange(blockedUserId, false);
+        announceBlockChange(userId, blockedUserId, false);
         return result;
     }
 

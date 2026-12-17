@@ -1,9 +1,9 @@
 import { confirmSheet } from "../ui-dialogs.js";
 import { SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "../safety/person-safety.js";
-import { userMessage } from "../user-message.js";
+import { isContentRefusal, userMessage } from "../user-message.js";
 
-// A refused read (not visible to this account, or gone) shows the screen's own line, never the server's sentence.
-const readMessage = (error, fallback) => ([400, 403, 404].includes(error?.status) ? fallback : userMessage(error, fallback));
+// Someone else's content refused (not visible to this account, or gone): the screen's own line, never the server's sentence.
+const readMessage = (error, fallback) => (isContentRefusal(error) ? fallback : userMessage(error, fallback));
 import { uiIcon } from "../ui-icons.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
 

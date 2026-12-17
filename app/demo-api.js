@@ -945,13 +945,13 @@ export class DemoAPI {
 
     async blockQuestionSubmitter(_userId, questionId) {
         const result = await this.reportQuestion(_userId, questionId);
-        announceBlockChange(null, true);
+        announceBlockChange(_userId, null, true);
         return result;
     }
 
     async reportUser(_userId, reportedUserId, report = {}) {
         this.recordSafetyCall("reportUser", { reportedUserId, ...(typeof report === "string" ? { reason: report } : report) });
-        announceBlockChange(reportedUserId, true);
+        announceBlockChange(_userId, reportedUserId, true);
         return { reported_user_id: reportedUserId };
     }
 
@@ -966,7 +966,7 @@ export class DemoAPI {
         const profile = this.classmates.find(classmate => String(classmate.user_id) === String(blockedUserId));
         if (profile && !this.blockedUsers.some(p => p.user_id === profile.user_id)) this.blockedUsers.push(profile);
         this.classmates = this.classmates.filter((classmate) => String(classmate.user_id) !== String(blockedUserId));
-        announceBlockChange(blockedUserId, true);
+        announceBlockChange(_userId, blockedUserId, true);
         return { blocked_user_id: blockedUserId };
     }
 
@@ -976,7 +976,7 @@ export class DemoAPI {
         const profile = this.blockedUsers?.find(p => p.user_id === blockedUserId);
         if (profile) this.classmates.push(profile);
         this.blockedUsers = (this.blockedUsers || []).filter(p => p.user_id !== blockedUserId);
-        announceBlockChange(blockedUserId, false);
+        announceBlockChange(_userId, blockedUserId, false);
         return { success: true };
     }
 

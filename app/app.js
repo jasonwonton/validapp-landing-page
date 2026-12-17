@@ -13,7 +13,7 @@ import { choiceSheet, confirmSheet } from "./ui-dialogs.js";
 import { forgetPollParticipation, isPollsOffRefusal, pollsOff, privacyRowSubtitle, recordPollParticipation } from "./safety/privacy-model.js";
 import { PERSON_SAFETY_COPY, SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "./safety/person-safety.js";
 import { showToast } from "./toast.js";
-import { userMessage } from "./user-message.js";
+import { isContentRefusal, userMessage } from "./user-message.js";
 import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, playFriendsVoteFields, selectPlayChoices, summarizeContactSync } from "./play-choices.js";
 import { ANONYMOUS_SUBMITTER_NAME, AUTHOR_ANONYMITY_HINT, feedQuestionAttribution, playQuestionAttribution } from "./question-attribution.js";
 import { askForNotifications, configureNotificationSoftPrompt } from "./notification-soft-prompt.js";
@@ -613,9 +613,11 @@ function closeTopSheetFromHistory(entry) {
     return true;
 }
 
-// A refused read (not visible to this account, or gone): the screen's own line, never the server's sentence.
+// Someone else's content refused (not visible to this account, or gone): the
+// screen's own line, never the server's sentence. The account's own state (a
+// parent's pause) keeps the server's (user-message.js isContentRefusal).
 function readFailureMessage(error, fallback) {
-    return [400, 403, 404].includes(error?.status) ? fallback : userMessage(error, fallback);
+    return isContentRefusal(error) ? fallback : userMessage(error, fallback);
 }
 
 // Kept for existing call sites; see user-message.js.
@@ -1230,7 +1232,7 @@ async function showSignedIn() {
             void votesAreIn().then((recap) => recap.maybeAutoOpen({ isBusy: votesAreInWouldCover })).catch(() => null);
         }
     } catch (error) {
-        if (!error.confirmedSessionInvalid) $("#feedStatus").textContent = readFailureMessage(error, "Could not load your profile.");
+        if (!error.confirmedSessionInvalid) $("#feedStatus").textContent = userMessage(error, "Could not load your profile.");
     }
 }
 
@@ -2747,7 +2749,7 @@ async function openTbhRequestPurchase() {
         state.tbhTargets = mergeTbhTargetsWithClassmates(targetResponse.items, classmateResponse.classmates);
         renderTbhRequestFlow();
     } catch (error) {
-        $("#tbhRequestBody").innerHTML = `<div class="empty-card"><strong>Couldn't load classmates</strong><p>${escapeHTML(readFailureMessage(error, "Please try again."))}</p></div>`;
+        $("#tbhRequestBody").innerHTML = `<div class="empty-card"><strong>Couldn't load classmates</strong><p>${escapeHTML(userMessage(error, "Please try again."))}</p></div>`;
     }
 }
 
@@ -3040,7 +3042,7 @@ async function openTargetedBoostPicker() {
         $("#targetedBoostStatus").textContent = "";
         renderTargetedBoostList();
     } catch (error) {
-        $("#targetedBoostStatus").textContent = readFailureMessage(error, "Could not load classmates.");
+        $("#targetedBoostStatus").textContent = userMessage(error, "Could not load classmates.");
     }
 }
 
@@ -3079,7 +3081,7 @@ async function openClassmateDirectory() {
         $("#classmateDirectoryStatus").textContent = "";
         renderClassmateDirectory();
     } catch (error) {
-        $("#classmateDirectoryStatus").textContent = readFailureMessage(error, "Could not load classmates.");
+        $("#classmateDirectoryStatus").textContent = userMessage(error, "Could not load classmates.");
     }
 }
 
@@ -3191,8 +3193,8 @@ async function openClassmateProfile(userId, fallbackPreview = null, { unavailabl
     ]);
     if (generation !== state.classmateProfileGeneration) return;
     // A feed row's person the server won't show this account (gone, or a block
-    // either way: 404; 403 or 400): closed again with the feed's own line.
-    if (unavailableToast && requests[0].status === "rejected" && [400, 403, 404].includes(requests[0].reason?.status)) {
+    // either way: a content refusal): closed again with the feed's own line.
+    if (unavailableToast && requests[0].status === "rejected" && isContentRefusal(requests[0].reason)) {
         if (!$("#classmateProfileDialog").classList.contains("hidden")) {
             closeDetailScreen($("#classmateProfileDialog"));
             showToast("This person doesn’t have an available profile yet.");
@@ -3313,7 +3315,7 @@ async function refreshProfilePanelData() {
         } else if (request.key === "askLink" && result.reason?.status === 404) {
             $("#askLinkSection").classList.add("hidden");
         } else {
-            profileError ||= readFailureMessage(result.reason, "Could not load all profile details.");
+            profileError ||= userMessage(result.reason, "Could not load all profile details.");
         }
     });
     $("#profileStatus").textContent = profileError;
@@ -5533,7 +5535,7 @@ async function openReactorList(target) {
     } catch (error) {
         if (state.reactorTarget !== target || !dialog.open) return;
         // A refusal (not visible to this account, or gone) never shows the server's sentence.
-        const refused = [400, 403, 404].includes(error?.status);
+        const refused = isContentRefusal(error);
         const items = reactionItems(targetType, targetId);
         if (refused && items.length && items.every(hidesBlockedFeedRow)) return void dialog.close();
         $("#reactorList").innerHTML = `<div class="empty-card"><strong>Couldn't load reactions</strong><p>${escapeHTML(refused ? "Please try again." : userMessage(error, "Please try again."))}</p></div>`;
@@ -6083,7 +6085,7 @@ async function loadAnonymousInbox() {
             state.anonymousInbox = null;
             renderFeed();
         } else {
-            $("#feedStatus").textContent = readFailureMessage(error, "Could not load anonymous messages.");
+            $("#feedStatus").textContent = userMessage(error, "Could not load anonymous messages.");
         }
     }
 }
@@ -6380,7 +6382,7 @@ async function loadFeed(reset = false) {
     } catch (error) {
         if (generation !== state.feedGeneration) return;
         loadMore.classList.remove("loading");
-        status.textContent = readFailureMessage(error, "Could not load the feed.");
+        status.textContent = userMessage(error, "Could not load the feed.");
     }
 }
 
@@ -6485,8 +6487,9 @@ async function loadBlockedPeople({ force = false } = {}) {
 // started (a profile, a comment, a chat, Stories, Privacy > Blocked).
 function followBlockChanges() {
     window.addEventListener(BLOCK_CHANGE_EVENT, (event) => {
-        if (!api?.user?.id) return;
-        const { personId = null, blocked = true } = event.detail || {};
+        const { viewerId = null, personId = null, blocked = true } = event.detail || {};
+        // Only the signed-in account's own blocks (not one that finished after a sign-out).
+        if (!api?.user?.id || String(viewerId) !== String(api.user.id)) return;
         // A poll's hidden sender: who isn't known here, so read the list again.
         if (personId == null) void loadBlockedPeople({ force: true });
         else setPersonBlocked(personId, blocked);
