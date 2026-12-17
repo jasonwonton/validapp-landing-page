@@ -65,6 +65,8 @@ export function createPostAPI({ getAPI, getUserId }) {
 
     return {
         isDemo,
+        /** The server converts browser videos for posts (the ingest, slice 3): not used yet. */
+        ingestUsable() { return false; },
         selection() { return call(`/users/${u()}/for-you-profile-selection`); },
         async identities() {
             const answer = await call(`/users/${u()}/posting-identities`);
