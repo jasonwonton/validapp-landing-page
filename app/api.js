@@ -1011,6 +1011,24 @@ export class ValidAPI {
         return this.request(`/users/${userId}/votes-are-in/reveal`, { method: "POST" });
     }
 
+    // Contacts not on Valid for a Memento's Send To (hashed numbers; MementoContactInvitesLive).
+    getMementoInviteContacts(userId) {
+        return this.request(`/users/${userId}/memento-invite-contacts`);
+    }
+
+    // Waiting chats for up to five contacts; Valid texts each once the Memento is in it.
+    prepareMementoContactInvites(userId, { recipient_phone_numbers, client_request_id, timezone }) {
+        return this.request(`/users/${userId}/memento-contact-invites`, {
+            method: "POST",
+            body: JSON.stringify({ recipient_phone_numbers, client_request_id, timezone, delivery: "sms" }),
+        });
+    }
+
+    // The day-one Memento step's picks (Day1MementoStep.swift).
+    getFirstMementoFriends(userId) {
+        return this.request(`/users/${userId}/first-memento-friends`);
+    }
+
     // Client counts, as the iOS app sends them (always 204; unknown names dropped).
     sendOnboardingEvents(body) {
         return this.request("/onboarding-events", { method: "POST", body: JSON.stringify(body), silentAuthFailure: true });
@@ -1090,7 +1108,7 @@ export class ValidAPI {
 
     /** A TBH as this viewer sees it: { viewer_context: received|sent|school, received?, sent?, school? }. */
     getSharedTbhDetail(userId, responseId) {
-        return this.request(`/users/${userId}/tbh-shared-detail/${responseId}`);
+        return this.request(`/users/${userId}/tbh-shared-detail/${encodeURIComponent(responseId)}`);
     }
 
     getTbhResponse(userId, responseId) {
