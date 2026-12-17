@@ -96,7 +96,7 @@ test.describe("Post to For You in Send To", () => {
         const sent = await page.evaluate(() => window.sends);
         expect(sent.chats[0].overlay).toMatchObject({ text: "After practice" });
         expect(sent.stories.join("")).toContain("After practice");
-        expect(await page.evaluate(() => window.forYouDestroyed)).toBe(1);
+        await expect.poll(() => page.evaluate(() => window.forYouDestroyed)).toBe(1);
     });
 
     test("a row that is not ready keeps Send off; Cancel destroys it and posts nothing", async ({ page }) => {
@@ -107,7 +107,7 @@ test.describe("Post to For You in Send To", () => {
         await expect(sheet.locator("[data-send-to-confirm]")).toBeDisabled();
         await sheet.getByRole("button", { name: "Cancel" }).click();
         await expect(sheet).toHaveCount(0);
-        expect(await page.evaluate(() => [window.forYouPosts?.length || 0, window.forYouDestroyed])).toEqual([0, 1]);
+        await expect.poll(() => page.evaluate(() => [window.forYouPosts?.length || 0, window.forYouDestroyed])).toEqual([0, 1]);
     });
 
     test("a session that ends in place closes the sheet and its row", async ({ page }) => {
@@ -116,7 +116,7 @@ test.describe("Post to For You in Send To", () => {
         await expect(sheet.getByRole("button", { name: "Post to For You" })).toBeVisible();
         await page.evaluate(() => window.dispatchEvent(new Event("valid:session-expired")));
         await expect(sheet).toHaveCount(0);
-        expect(await page.evaluate(() => window.forYouDestroyed)).toBe(1);
+        await expect.poll(() => page.evaluate(() => window.forYouDestroyed)).toBe(1);
     });
 
     test("with For You off the row is never asked for", async ({ page }) => {
