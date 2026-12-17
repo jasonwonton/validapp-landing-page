@@ -48,7 +48,7 @@ export async function microphonePermission() {
 
 /**
  * The primer, or the sheet for a microphone that is off, busy or was lost.
- * @param {"primer"|"off"|"busy"|"lost"} kind
+ * @param {"primer"|"off"|"busy"|"lost"|"lostOff"} kind
  * @returns {Promise<"primary"|"recordWithoutSound"|null>}
  */
 export async function microphonePrompt(kind) {
@@ -58,9 +58,11 @@ export async function microphonePrompt(kind) {
         await alertSheet({ title: copy.primerTitle, message: copy.primerBody, confirmLabel: copy.primerContinue });
         return "primary";
     }
-    const title = kind === "busy" ? copy.busyTitle : kind === "lost" ? copy.lostTitle : copy.offTitle;
-    const message = kind === "busy" ? copy.busyBody : kind === "lost" ? copy.lostBody : copy.offBody;
-    if (kind === "off") {
+    const lost = kind === "lost" || kind === "lostOff";
+    const title = kind === "busy" ? copy.busyTitle : lost ? copy.lostTitle : copy.offTitle;
+    const message = kind === "busy" ? copy.busyBody : lost ? copy.lostBody : copy.offBody;
+    // "lostOff": the microphone went mid-clip because access was turned off.
+    if (kind === "off" || kind === "lostOff") {
         // The iPhone's fix here is "Open Settings", which a browser cannot do: the sheet keeps
         // only "Record without sound" (dismissing it, or a later hold, asks again).
         const chosen = await confirmSheet({ title, message, confirmLabel: copy.recordWithoutSound, className: "camera-mic-sheet camera-mic-sheet-single" });

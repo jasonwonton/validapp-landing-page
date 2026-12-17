@@ -578,6 +578,8 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
             // At most one more sheet: a primer whose question was refused, or a retry that failed differently.
             for (let round = 0; round < 2 && opened; round += 1) {
                 const choice = await microphonePrompt(kind);
+                // The camera closed while the sheet was up: nothing more, and no microphone for a camera that is gone.
+                if (!opened) return;
                 if (choice === 'recordWithoutSound') { rememberRecordWithoutSound(); return; }
                 if (choice !== 'primary') return;
                 // The primer always goes on to the browser's question; Retry asks again.
@@ -660,7 +662,8 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
             audio?.getAudioTracks()[0]?.addEventListener('ended', () => {
                 if (!rec || rec.canvas !== canvas) return;
                 void stopRecording({ discard: true });
-                void askMicrophone('lost');
+                // CameraMicrophoneGate.lostMidRecording: access gone is the off sheet, not a Retry.
+                void microphonePermission().then((state) => askMicrophone(state === 'denied' ? 'lostOff' : 'lost'));
             }, { once: true });
         } catch (error) {
             audio?.getTracks().forEach(item => item.stop());

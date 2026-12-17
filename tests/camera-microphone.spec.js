@@ -15,7 +15,8 @@ async function setup(page, { permission = "prompt", audio = "ok" } = {}) {
                     if (micLog.audio === "busy") throw new DOMException("Busy", "NotReadableError");
                     micLog.permission = "granted";
                     const context = new AudioContext();
-                    return context.createMediaStreamDestination().stream;
+                    micLog.stream = context.createMediaStreamDestination().stream;
+                    return micLog.stream;
                 }
                 const canvas = document.createElement("canvas"); canvas.width = 640; canvas.height = 480;
                 const ctx = canvas.getContext("2d"); ctx.fillStyle = "#6666ff"; ctx.fillRect(0, 0, 640, 480);
@@ -121,4 +122,37 @@ test("a tap for a photo always works with the microphone off", async ({ page }) 
     await dialog.getByRole("button", { name: "Take photo", exact: true }).click();
     await expect(dialog.getByRole("img", { name: "Photo preview" })).toBeVisible();
     await expect(page.getByRole("dialog", { name: "Your microphone is off" })).toHaveCount(0);
+});
+
+for (const accessStillOn of [true, false]) {
+    test(`a microphone lost mid-clip stops it unsaved; access ${accessStillOn ? "still on offers Retry" : "turned off offers only Record without sound"}`, async ({ page }) => {
+        await setup(page, { permission: "granted" });
+        const dialog = await openCamera(page);
+        const box = await dialog.getByRole("button", { name: "Take photo", exact: true }).boundingBox();
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await expect.poll(() => page.evaluate(() => recorderLog.length)).toBe(1);
+        await page.evaluate((on) => {
+            if (!on) micLog.permission = "denied";
+            micLog.stream.getAudioTracks()[0].dispatchEvent(new Event("ended"));
+        }, accessStillOn);
+        await page.mouse.up();
+        const sheet = page.getByRole("dialog", { name: "Your microphone turned off" });
+        await expect(sheet).toContainText("Recording stopped so the video wouldn't be missing sound. It wasn't saved.");
+        await expect(sheet.getByRole("button", { name: "Retry microphone" })).toHaveCount(accessStillOn ? 1 : 0);
+        await expect(sheet.getByRole("button", { name: "Record without sound" })).toBeVisible();
+        await expect(dialog.getByLabel("Video preview")).toHaveCount(0);
+    });
+}
+
+test("a camera closed while the primer is up never asks for the microphone", async ({ page }) => {
+    await setup(page, { permission: "prompt" });
+    const dialog = await openCamera(page);
+    await hold(page, dialog);
+    const primer = page.getByRole("dialog", { name: "Sound for your videos" });
+    await expect(primer).toBeVisible();
+    await page.evaluate(() => document.querySelector("[data-chat-media-dialog]").close());
+    await primer.getByRole("button", { name: "Continue" }).click();
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => micLog.audioRequests)).toBe(0);
 });
