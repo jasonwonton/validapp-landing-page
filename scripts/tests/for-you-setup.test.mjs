@@ -126,3 +126,13 @@ test("follow lists: Followed by, sorts, sections, row actions and closed lists",
     assert.equal(closedReason({ status: 404 }), "unavailable");
     assert.equal(closedReason(apiError(503, null)), null);
 });
+
+test("a first photo stops when the account changes between tries", async () => {
+    const { sendFirstPhoto } = await import("../../app/for-you/setup.js");
+    let user = "a";
+    const calls = [];
+    const setupAPI = { uploadAvatar: async (id) => { calls.push([id, user]); user = "b"; throw Object.assign(new Error("x"), { status: 503 }); } };
+    const sent = await sendFirstPhoto(setupAPI, "i1", new Uint8Array(1), { pause: () => 0, getUserId: () => user });
+    assert.equal(sent, false);
+    assert.deepEqual(calls, [["i1", "a"]]);
+});

@@ -350,3 +350,43 @@ test("an in-place sign-out (session expiry) closes setup with its draft and drop
     await expect(page.locator("dialog[data-for-you-setup]")).toHaveCount(0);
     expect(await requestsTo(page, (request) => request.method !== "GET" && !request.path.endsWith("/post-events"))).toEqual([]);
 });
+
+test("a later page of follow requests that fails is asked for once, not again and again", async ({ page }) => {
+    await signIn(page, "foryou=1&fysetup=private&fyreqmore=1");
+    const id = await currentId(page);
+    await pageOf(page, id).locator(".fy-avatar-button").click();
+    await page.locator(".fy-profile-screen:not(.hidden) [data-fy-follow-list=followers]").click();
+    await page.locator(".fy-follows-screen:not(.hidden)").last().getByRole("button", { name: /^Follow requests/ }).click();
+    await expect(page.locator(".fy-requests-item")).toHaveCount(3);
+    await page.waitForTimeout(1500);
+    const later = await requestsTo(page, (request) => request.path.includes("/follow-requests?cursor="));
+    expect(later).toHaveLength(1);
+    await expect(page.locator(".fy-requests-screen [data-requests-more]")).toHaveCount(0);
+});
+
+test("a session that ends with a list's confirmation open closes it: nothing is sent, and the unfinished create leaves this browser", async ({ page }) => {
+    await signIn(page, "foryou=1&fysetup=private");
+    await page.evaluate(() => localStorage.setItem("valid:forYou.pendingProfile:demo-user", JSON.stringify({ username: "jules", requestId: "r1", bio: "hi", hadPhoto: false })));
+    const id = await currentId(page);
+    await pageOf(page, id).locator(".fy-avatar-button").click();
+    await page.locator(".fy-profile-screen:not(.hidden) [data-fy-follow-list=followers]").click();
+    const row = page.locator(".fy-follows-screen:not(.hidden) [data-follows-row]").first();
+    await row.locator("[data-follows-more]").click();
+    await page.getByRole("button", { name: "Remove follower" }).click();
+    await expect(page.getByText(/^Remove @.+ as a follower\? They won’t be told\.$/)).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("valid:session-expired")));
+    await expect(page.getByText(/^Remove @.+ as a follower\?/)).toHaveCount(0);
+    await expect(page.locator("dialog.ui-sheet[open], dialog.fy-sheet[open], .fy-follows-screen:not(.hidden)")).toHaveCount(0);
+    expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("valid:forYou.pendingProfile:")))).toEqual([]);
+    expect(await requestsTo(page, (request) => request.method === "DELETE")).toEqual([]);
+});
+
+test("a push tapped while the app is open: the address bar names the destination first, then the profile opens", async ({ page }) => {
+    await signIn(page, "foryou=1");
+    const r = await hint(page);
+    await page.evaluate((url) => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "VALID_NOTIFICATION_CLICK", url } })),
+        // foryou=1: the localhost stand-in for /config's switch, which decides in production.
+        `/app/?demo=1&foryou=1&tab=feed&open=for_you_profile&identity_id=a1000000-0000-4000-8000-000000000001&r=${r}`);
+    await expect(page.locator(".fy-profile-screen:not(.hidden) .fy-profile-handle")).toContainText("@maya.makes");
+    expect(new URL(page.url()).searchParams.has("open")).toBe(false);
+});

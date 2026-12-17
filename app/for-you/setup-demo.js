@@ -106,6 +106,11 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
             return { url: identity.photo || `${FIXTURES}/photo2.jpg` };
         }
         if ((match = p.match(/\/posting-identities\/([^/]+)\/follow-requests$/)) && owns(match[1], identities)) {
+            // ?fyreqmore=1: there is a second page, and reading it fails.
+            if (params.get("fyreqmore") === "1") {
+                if (url.searchParams.get("cursor")) throw error(503, "Try again.");
+                return { requests: requestsList.map((row) => ({ ...row })), next_cursor: "p2" };
+            }
             return { requests: requestsList.map((row) => ({ ...row })), next_cursor: null };
         }
         if ((match = p.match(/\/posting-identities\/([^/]+)\/follow-requests\/([^/]+)(\/approve)?$/)) && owns(match[1], identities)) {

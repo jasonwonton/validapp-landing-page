@@ -30,7 +30,7 @@ export function requestsCountLabel(requests, nextCursor) {
 /** One profile's requests, shared by the Followers row and the screen. */
 export function createRequestsModel(setupAPI, identityId) {
     const model = {
-        requests: [], cursor: null, loaded: false, loading: false, error: null, approvals: 0, listeners: new Set(),
+        requests: [], cursor: null, loaded: false, loading: false, moreFailed: false, error: null, approvals: 0, listeners: new Set(),
         changed() { for (const listener of model.listeners) listener(); },
         async refresh() {
             if (model.loading) return;
@@ -50,14 +50,20 @@ export function createRequestsModel(setupAPI, identityId) {
             model.changed();
         },
         async loadMore() {
-            if (model.loading || !model.cursor) return;
+            if (model.loading || !model.cursor || model.moreFailed) return;
             model.loading = true;
             try {
                 const page = await setupAPI.followRequests(identityId, { cursor: model.cursor });
                 const fresh = (page?.requests || []).filter((item) => !model.requests.some((have) => have.id === item.id));
                 model.requests = [...model.requests, ...fresh];
                 model.cursor = page?.next_cursor || null;
-            } catch (_) { /* the next scroll asks again */ } finally {
+                model.moreFailed = false;
+            } catch (_) {
+                // As the iPhone: nothing is said, and the list asks again only
+                // when it is scrolled (the last row coming back into view),
+                // never by itself (a visible loading row would ask forever).
+                model.moreFailed = true;
+            } finally {
                 model.loading = false;
             }
             model.changed();
@@ -149,7 +155,7 @@ export async function openFollowRequests({ identityId, setupAPI, model = null, m
         </li>`).join("");
         let footer = "";
         if (requests.loaded && !requests.requests.length) footer = `<p class="fy-requests-none">${esc(REQUESTS_COPY.none)}</p>`;
-        else if ((!requests.loaded && requests.loading) || requests.cursor) footer = '<div class="fy-setup-loading" data-requests-more aria-busy="true"><span class="fy-setup-spinner" aria-hidden="true"></span></div>';
+        else if ((!requests.loaded && requests.loading) || (requests.cursor && !requests.moreFailed)) footer = '<div class="fy-setup-loading" data-requests-more aria-busy="true"><span class="fy-setup-spinner" aria-hidden="true"></span></div>';
         content.innerHTML = `${noticeMarkup(requests.error)}<ul class="fy-follows-list">${rows}</ul>${footer}`;
         observer?.disconnect();
         const more = content.querySelector("[data-requests-more]");
@@ -160,6 +166,12 @@ export async function openFollowRequests({ identityId, setupAPI, model = null, m
     }
 
     const listener = () => render();
+    // A failed later page is asked for again once the list is scrolled.
+    screen.addEventListener("scroll", () => {
+        if (!requests.moreFailed) return;
+        requests.moreFailed = false;
+        render();
+    }, { passive: true });
     requests.listeners.add(listener);
     screen.addEventListener("click", (event) => {
         if (event.target.closest("[data-requests=close]")) return closeScreen(screen);

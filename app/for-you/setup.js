@@ -122,9 +122,14 @@ export async function loadMainPhoto(urls) {
 }
 
 /** A first photo after Create: in the background, three tries; one already there counts as sent. */
-export function sendFirstPhoto(setupAPI, identityId, jpeg, { pause = (attempt) => attempt * 2000 } = {}) {
+export function sendFirstPhoto(setupAPI, identityId, jpeg, { pause = (attempt) => attempt * 2000, getUserId = null } = {}) {
+    // Only ever under the account that chose it: a sign-out (or another
+    // account signing in) between tries stops it.
+    const owner = getUserId?.() ?? null;
+    const sameAccount = () => !getUserId || getUserId() === owner;
     return (async () => {
         for (let attempt = 1; attempt <= 3; attempt += 1) {
+            if (!sameAccount()) return false;
             try {
                 await setupAPI.uploadAvatar(identityId, jpeg, { onlyIfAbsent: true });
                 return true;
@@ -329,7 +334,7 @@ export async function openSetup({ setupAPI, user, getAPI, pause } = {}) {
             state.profiles = [...state.profiles.filter((item) => item.id !== identity.id), identity].sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0));
             state.creator.lastCreated = identity;
             // The photo goes up in the background; creating never waits on it.
-            if (includePhoto && pending.photo) void sendFirstPhoto(setupAPI, identity.id, pending.photo, { pause });
+            if (includePhoto && pending.photo) void sendFirstPhoto(setupAPI, identity.id, pending.photo, { pause, getUserId: () => getAPI?.()?.user?.id ?? null });
             journal.clear();
             state.creator.pending = null;
         } catch (error) {

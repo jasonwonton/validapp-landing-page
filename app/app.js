@@ -96,7 +96,8 @@ function syncForYou() {
 // For You's queued watch events are the account's own: none stay on the device after a sign-out.
 function forgetForYouOutboxes() {
     try {
-        for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.")) localStorage.removeItem(key);
+        // Queued events, and an unfinished For You profile create (handle and bio).
+        for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.") || key.startsWith("valid:forYou.pendingProfile:")) localStorage.removeItem(key);
     } catch (_) { /* storage blocked: nothing was kept */ }
 }
 let presenceLifecycle = null;

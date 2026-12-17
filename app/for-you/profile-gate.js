@@ -38,7 +38,9 @@ export function connectProfileGate(next) {
  */
 export function resetProfileGate() {
     prompt = null;
-    for (const dialog of document.querySelectorAll("dialog[data-for-you-setup][open], dialog[data-for-you-edit][open], dialog.fy-setup-why[open]")) dialog.close();
+    // Also every For You sheet and confirmation over it (a list's ⋯ menu, "Remove @x
+    // as a follower?"): one left open must never act for the next account.
+    for (const dialog of document.querySelectorAll("dialog[data-for-you-setup][open], dialog[data-for-you-edit][open], dialog.fy-setup-why[open], dialog.fy-sheet[open], dialog.ui-sheet[open]")) dialog.close();
 }
 
 /** setup-api.js for the other screens (follow lists, Edit profile); null before For You starts. */
