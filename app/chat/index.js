@@ -18,7 +18,7 @@ import { thumbHashDataURL } from "./thumbhash.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { SAFETY_FLOWS_UNAVAILABLE, confirmUnblock } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
-import { createChatStore } from "./store.js";
+import { createChatStore, createHiddenChats } from "./store.js";
 import {
     MAX_AUTOMATIC_ATTEMPTS,
     MAX_MEDIA_AUTOMATIC_ATTEMPTS,
@@ -113,6 +113,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         callsEnabled: getConfig()?.enable_calls === true && getConfig()?.enable_web_calls === true,
     });
     const store = createChatStore();
+    const hiddenChats = createHiddenChats();
     const messageWindow = createMessageWindow();
     const callsService = callService({ api, getUser, getConfig, showToast });
     const calls = callsService.calls;
@@ -161,7 +162,6 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     const stickerRequestById = new Map();
     let stickerLibraryGeneration = 0;
     let stickerSending = false;
-    let mementoDateGeneration = 0;
     let sharedMementoDraft = null;
     let viewedMessageId = null;
     let viewedMementoEntryId = null;
@@ -257,6 +257,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 <div class="chat-notification-nudge-slot" data-nudge-slot="conversation" hidden></div>
                 <div class="chat-memento-capture hidden"><button type="button" class="chat-memento-capture-button" data-open-memento aria-describedby="chatMementoCaptureHint"><img src="${MEMENTO_CAMERA_ART}" alt="" width="28" height="28" decoding="async"><span>Take a Memento</span></button><span class="visually-hidden" id="chatMementoCaptureHint">Opens the camera to share a photo with this chat</span></div>
                 <div class="chat-reply-draft hidden"><span></span><button type="button" data-cancel-reply aria-label="Cancel reply">${uiIcon('close')}</button></div>
+                <div class="chat-friendship-line hidden" role="note"></div>
+                <div class="chat-room-alt-composer hidden"></div>
                 <form class="chat-composer">
                     <div class="chat-memento-draft hidden">
                         <img alt="" decoding="async">
@@ -310,7 +312,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             <div class="camera-mode-bar" role="group" aria-label="Camera mode" hidden><button type="button" data-camera-mode="memento" aria-label="Memento">MEMENTO</button><button type="button" data-camera-mode="snap" aria-label="Camera">CAMERA</button></div>
         </dialog>
         <dialog class="chat-sheet chat-stickers-sheet" data-sticker-library-dialog aria-label="Send a sticker"><section class="chat-stickers-content"><header><button type="button" data-close-stickers>Close</button><strong>Send a Sticker</strong><button type="button" data-edit-stickers aria-pressed="false">Edit</button></header><p>Tap a sticker to send it.</p><p class="chat-sticker-status" role="status"></p><section class="chat-sticker-library"><input class="chat-sticker-file-input visually-hidden" type="file" accept="image/*" capture="environment"><div><small>Loading…</small></div></section></section></dialog>
-        <dialog class="chat-sheet chat-mementos-sheet" data-memento-gallery-dialog aria-label="Mementos"><section class="chat-mementos-content"><header><button type="button" data-close-memento-gallery>Close</button><strong>Mementos</strong><span></span></header><p class="chat-memento-gallery-status" role="status"></p><div class="chat-memento-gallery"></div></section></dialog>
+        <dialog class="memento-days-sheet" data-memento-gallery-dialog aria-label="Mementos"></dialog>
         <dialog class="chat-sticker-maker" data-sticker-maker-dialog aria-label="Make a sticker">
             <form class="chat-sticker-maker-form">
                 <header><button type="button" data-close-sticker-maker>Cancel</button><strong>Make a sticker</strong><span></span></header>
@@ -364,6 +366,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             memento: true,
             onCapture: async ([first, second]) => {
                 $('[data-memento-dialog]').classList.remove('is-capturing');
+                mementoFromTab?.day1?.phase?.("review", $('[data-memento-dialog]'));
                 selectedMementoSourceFile = first;
                 selectedMementoSecondarySourceFile = second || null;
                 mementoFrontIsPrimary = false;
@@ -486,6 +489,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const token = ++mementoCameraToken;
         const streamRequest = mementoCamera ? null : cameraStreamRequest('environment');
         $('[data-memento-dialog]').classList.add('is-capturing');
+        mementoFromTab?.day1?.phase?.("capture", $('[data-memento-dialog]'));
         try {
             await ensureMementoCamera();
         } catch (_) {
@@ -557,6 +561,91 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     // today wait for the viewer's own. The server's view_gate_locked is ignored
     // in rooms, as iOS ignores it.
     const chatAccessUnavailable = () => false;
+
+    // ---- Friends v2 room states (ChatRoomComposerMode.resolve) -------------
+    // An unfriended 1:1 keeps its composer with a line above it, or shows
+    // Follow back when they asked again; a request whose messages the server
+    // holds shows the held line in place of the composer; a request to
+    // someone who doesn't know the viewer counts its messages left.
+    const friendshipEndedHere = new Set();
+    const requestedAfterEndHere = new Set();
+    const firstWord = (name) => String(name || "").trim().split(/\s+/)[0] || String(name || "");
+
+    function pairFirstName(chat) {
+        return firstWord(chat?.pair_display_name || chat?.display_name) || "them";
+    }
+
+    function friendshipMode(chat) {
+        if (!chat || isGroupChat(chat) || chat.membership_status !== "accepted") return { kind: "normal" };
+        const name = pairFirstName(chat);
+        const awaiting = Number(chat.accepted_count || 0) < 2 && (Number(chat.pending_count || 0) > 0 || chat.people_request === "requested") ? name : null;
+        const held = chat.people_request_messages_held === true && awaiting ? awaiting : null;
+        const friendsOn = getConfig()?.friends_enabled === true;
+        const ended = friendsOn && chat.friendship !== "friends" && (chat.friendship === "ended" || chat.read_only === true || friendshipEndedHere.has(chat.id));
+        if (ended) {
+            if (chat.friend_request === "incoming" || (!chat.friend_request && chat.friendship === "incoming")) return { kind: "endedIncoming", name };
+            if (held) return { kind: "held", name: held };
+            if (chat.friend_request === "outgoing" || (!chat.friend_request && chat.friendship === "requested") || requestedAfterEndHere.has(chat.id)) return { kind: "endedRequested", name };
+            return { kind: "ended", name };
+        }
+        if (held) return { kind: "held", name: held };
+        const left = chat.people_request_messages_left;
+        return { kind: "normal", name, messagesLeft: awaiting && left != null ? Number(left) : null };
+    }
+
+    // FriendsCopy.requestMessagesLeft
+    function messagesLeftLine(left, name) {
+        if (!(left >= 1)) return null;
+        if (left === 1) return `1 more message until ${name} accepts`;
+        if (left >= 3) return `You can send 3 messages until ${name} accepts`;
+        return `${left} more messages until ${name} accepts`;
+    }
+
+    function renderFriendshipState() {
+        const chat = store.state.detail?.chat || store.state.chats.find((item) => item.id === store.state.activeChatId);
+        const mode = friendshipMode(chat);
+        const line = mode.kind === "ended" ? `You're no longer friends. A message asks ${mode.name} to follow you back.`
+            : mode.kind === "endedRequested" ? `Waiting for ${mode.name} to follow you back`
+            : mode.kind === "normal" ? messagesLeftLine(mode.messagesLeft, mode.name) : null;
+        const lineNode = $(".chat-friendship-line");
+        const lineMarkup = line ? `${uiIcon("person-badge-plus")}<span>${escapeChatHTML(line)}</span>` : "";
+        if (lineNode.innerHTML !== lineMarkup) lineNode.innerHTML = lineMarkup;
+        lineNode.classList.toggle("hidden", !line);
+        const alt = $(".chat-room-alt-composer");
+        const altMarkup = mode.kind === "held"
+            ? `<p class="chat-held-composer">${uiIcon("lock-filled")}<span>${escapeChatHTML(`You can message ${mode.name} once they accept.`)}</span></p>`
+            : mode.kind === "endedIncoming"
+            ? `<div class="chat-ended-composer"><strong>You're no longer friends</strong><p>${escapeChatHTML(`${mode.name} wants to be friends again. Follow back to message each other.`)}</p><button type="button" class="chat-invite-accept" data-follow-back-after-end ${followingBack ? 'disabled aria-busy="true"' : ""}>${followingBack ? "<span>…</span>" : `${uiIcon("check")}<span>Follow back</span>`}</button></div>`
+            : "";
+        if (alt.innerHTML !== altMarkup) alt.innerHTML = altMarkup;
+        alt.classList.toggle("hidden", !altMarkup);
+        $(".chat-composer").classList.toggle("hidden", Boolean(altMarkup));
+    }
+
+    let followingBack = false;
+    // "Follow back" in an unfriended 1:1 they asked again in: friends again.
+    async function followBackAfterEnd() {
+        const chat = store.state.detail?.chat;
+        if (!chat || followingBack) return;
+        const other = String(chat.owner_user_id) !== String(userId()) ? chat.owner_user_id
+            : (chat.member_previews || []).find((member) => String(member.user_id) !== String(userId()))?.user_id
+            || (store.state.detail?.members || []).find((member) => String(member.user_id) !== String(userId()))?.user_id;
+        if (!other) return;
+        followingBack = true; renderFriendshipState();
+        try {
+            const tz = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+            await api.request(`/users/${encodeURIComponent(userId())}/people/requests/${encodeURIComponent(other)}/accept?timezone=${tz}`, { method: "POST" });
+            friendshipEndedHere.delete(chat.id);
+            requestedAfterEndHere.delete(chat.id);
+            Object.assign(chat, { friendship: "friends", friend_request: null, read_only: false });
+            successHaptic?.();
+        } catch (error) {
+            showToast?.(userMessage(error, "Couldn't update chat. Try again."));
+        } finally {
+            followingBack = false;
+            renderFriendshipState();
+        }
+    }
     const chatsEnabled = () => getConfig()?.enable_chats === true && getConfig()?.enable_web_chats === true;
     const storiesEnabled = () => getConfig()?.enable_stories === true && getConfig()?.enable_web_stories === true;
 
@@ -735,9 +824,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     $(".memento-form").addEventListener("submit", publishMemento);
     $("[data-memento-dialog]").addEventListener("close", resetMementoComposer);
     $('[data-memento-gallery-dialog]').addEventListener('close', () => {
-        mementoDateGeneration++;
         store.state.displayedDailyRow = store.state.dailyRow;
-        $('.chat-memento-gallery').innerHTML = '';
     });
     $("[data-memento-dialog]").addEventListener("cancel", (event) => {
         if (mementoPublishing) event.preventDefault();
@@ -920,6 +1007,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         try {
             const response = await api.getChats(userId(), 100, 0);
             store.replaceChats(response.items || response || []);
+            hiddenChats.reconcile(userId(), store.state.chats);
             lastListLoad = Date.now();
             onChatsLoaded?.(store.state.chats);
             await refreshFailedChats();
@@ -977,9 +1065,12 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         observePresence();
     }
 
+    // The list leaves out chats this account hid on this device (Hide chat).
+    const visibleListChats = () => store.state.chats.filter((chat) => !hiddenChats.isHidden(userId(), chat.id));
+
     function drawChatRows() {
         const list = $(".chat-list");
-        const chats = store.state.chats;
+        const chats = visibleListChats();
         const drawn = Math.min(chats.length, chatListDrawn);
         reconcileKeyedElements(list, chats.slice(0, drawn).map((chat) => ({ key: chat.id, html: chatRowMarkup(chat) })), { keepElements: true });
         setRuntimeStyles(list, { "padding-bottom": drawn < chats.length ? `${Math.round((chats.length - drawn) * chatListPitch)}px` : null });
@@ -1023,7 +1114,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         renderSayHi();
         const list = $(".chat-list");
         $(".chat-list-status").textContent = "";
-        if (!store.state.chats.length) {
+        if (!visibleListChats().length) {
             resetChatRows();
             // Hidden while the Say hi card has someone to wave at (ChatListView).
             list.innerHTML = sayHiVisible().length ? "" : `<article class="chat-empty"><span class="chat-empty-icon" aria-hidden="true">${uiIcon("chat-pair-filled")}</span><h2>No chats yet</h2><button class="primary-button" type="button" data-new-chat>${uiIcon("compose")}<span>Start a chat</span></button></article>`;
@@ -1355,6 +1446,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             setTimeout(() => { void loadLiveCamera().then((module) => module.ensureCameraStyles()).catch(() => { cameraWarmed = false; }); }, 600);
         }
         const chat = store.state.chats.find((item) => item.id === String(chatId));
+        // A hidden chat opened again (search, a push) is back in the list.
+        if (hiddenChats.isHidden(userId(), chatId)) { hiddenChats.unhide(userId(), chatId); renderChatList(); }
         // An invitation opens its review screen (ChatInvitationReviewView).
         if (chat?.membership_status === "invited") return openInvitation(chat, { updateHistory });
         const savedPosition = store.state.activeChatId === String(chatId) && !latest ? timelineScroll.capture() : null;
@@ -1381,7 +1474,6 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             store.state.displayedDailyRow = null;
             store.state.dailyRowsByDate.clear();
             $('[data-memento-gallery-dialog]').close();
-            $('.chat-memento-gallery').innerHTML = '';
         }
         const generation = ++roomGeneration;
         void loadRoomTools();
@@ -1472,6 +1564,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     }
 
     function renderRoomHeader(chat) {
+        renderFriendshipState();
         renderRoomTyping();
         $(".chat-room-title strong").textContent = chat?.display_name || "Chat";
         const acceptedCount = Number(chat?.accepted_count || 0);
@@ -1586,43 +1679,47 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         button.setAttribute('aria-label', parts.filter(Boolean).join('. '));
     }
 
-    function openMementoGallery() {
+    // The Mementos page (OurDaysView) is its own module: memento/days.js.
+    let mementoDays = null;
+    async function openMementoGallery() {
         if (!dailyLedgerEnabled() || !store.state.dailyRow) return;
-        store.state.displayedDailyRow = store.state.dailyRow;
-        $('.chat-memento-gallery-status').textContent = '';
-        renderMementoGallery();
-        $('[data-memento-gallery-dialog]').showModal();
+        const chatId = String(store.state.activeChatId);
+        const generation = roomGeneration;
+        const isCurrent = () => generation === roomGeneration && String(store.state.activeChatId) === chatId;
         softHaptic?.();
+        mementoDays = await import("../memento/days.js");
+        if (!isCurrent()) return;
+        await mementoDays.open($('[data-memento-gallery-dialog]'), {
+            api, userId: userId(), chatId, isCurrent, userMessage,
+            alert: async (options) => (await import("../ui-dialogs.js")).alertSheet(options),
+            chat: () => store.state.chats.find((chat) => String(chat.id) === chatId) || store.state.detail?.chat || null,
+            todayRow: () => store.state.dailyRow,
+            rows: store.state.dailyRowsByDate,
+            remember: rememberDailyRow,
+            localSend: (ledgerDate) => mementoLocalSend(chatId, ledgerDate),
+            sentHere: (ledgerDate) => mementoSentToday.get(chatId) === ledgerDate,
+            displayName: displayMember,
+            mediaURL: (value) => safeMediaURL(value, api),
+            takeMemento: () => openMementoComposer(),
+            // ChatRoomView actions.shareMemento: the Memento rides on the next message.
+            reply: (entry) => {
+                sharedMementoDraft = { entryId: String(entry.entry_id), imageURL: safeMediaURL(entry.image_url, api), owner: displayMember(entry) };
+                renderSharedMementoDraft();
+                $(".chat-composer textarea").focus({ preventScroll: true });
+            },
+        });
+    }
+
+    // MementoPageLocalSend: the viewer's own Memento for that day still on its way.
+    function mementoLocalSend(chatId, ledgerDate) {
+        const own = store.messages(chatId).findLast((message) => message.kind === "memento" && message.viewer_is_sender && !message.reply_to_message_id
+            && (message.memento_ledger_date || localLedgerDate(new Date(message.created_at))) === ledgerDate && ["sending", "failed"].includes(message.delivery_state));
+        if (own) return { phase: own.delivery_state, previewURL: safeMediaURL(own.memento_image_url, api) || null };
+        return mementoSentToday.get(chatId) === ledgerDate ? { phase: "sent", previewURL: null } : null;
     }
 
     function renderMementoGallery() {
-        const container = $(".chat-memento-gallery");
-        const row = store.state.displayedDailyRow || store.state.dailyRow;
-        if (!dailyLedgerEnabled() || !row) {
-            container.innerHTML = "";
-            return;
-        }
-        const today = localLedgerDate();
-        const isToday = row.ledger_date === today;
-        const posted = Number(row.posted_count || 0);
-        const eligible = Number(row.eligible_count || 0);
-        const entries = row.entries || [];
-        const dateLabel = isToday ? "Today" : new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(`${row.ledger_date}T12:00:00`));
-        const dateButtons = Array.from({ length: 7 }, (_, index) => {
-            const date = new Date();
-            date.setHours(12, 0, 0, 0);
-            date.setDate(date.getDate() - (6 - index));
-            const key = localLedgerDate(date);
-            const cached = store.state.dailyRowsByDate.get(key);
-            const selected = key === row.ledger_date;
-            return `<button type="button" data-memento-date="${key}" class="${selected ? "selected" : ""}" aria-label="${escapeChatHTML(new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(date))}" aria-pressed="${selected}"><small>${escapeChatHTML(new Intl.DateTimeFormat(undefined, { weekday: "narrow" }).format(date))}</small><strong>${date.getDate()}</strong>${cached ? `<span>${Number(cached.posted_count || 0)}/${Number(cached.eligible_count || 0)}</span>` : `<i></i>`}</button>`;
-        }).join("");
-        container.innerHTML = `<div class="chat-memento-week" aria-label="Memento dates">${dateButtons}</div><h2>${dateLabel}</h2><p>${posted} of ${eligible} captured</p><div class="chat-memento-strip">${entries.map((entry) => {
-            const src = safeMediaURL(entry.image_url, api);
-            const swapped = safeMediaURL(entry.swapped_image_url, api);
-            const name = escapeChatHTML(entry.first_name || "Student");
-            return src ? `<button type="button" data-view-memento="${escapeChatHTML(src)}" ${swapped ? `data-memento-swapped="${escapeChatHTML(swapped)}"` : ""} data-memento-owner="${escapeChatHTML(displayMember(entry))}" data-memento-entry="${escapeChatHTML(entry.entry_id || "")}"><img src="${escapeChatHTML(src)}" alt="${escapeChatHTML(displayMember(entry))}'s Memento" loading="lazy" decoding="async"><span>${name}</span></button>` : `<span class="chat-memento-missing"><i aria-hidden="true">${uiIcon(entry.has_posted ? "lock" : "clock")}</i><span>${name}</span><small>${entry.has_posted ? "Locked" : "Waiting"}</small></span>`;
-        }).join("")}</div>`;
+        mementoDays?.refresh();
     }
 
     function rememberDailyRow(row) {
@@ -2236,6 +2333,11 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 ...(typeof phoneNumberConfirmed === "boolean" ? { confirm_phone_number: phoneNumberConfirmed } : {}),
             });
             await removeChatTextOutbox(userId(), clientRequestId).catch(() => null);
+            // A message in an unfriended 1:1 asks them to follow back (FriendsCopy.requestedAfterEnd).
+            if (["ended"].includes(friendshipMode(store.state.chats.find((item) => item.id === chatId) || (chatId === store.state.activeChatId ? store.state.detail?.chat : null)).kind)) {
+                requestedAfterEndHere.add(String(chatId));
+                if (chatId === store.state.activeChatId) renderFriendshipState();
+            }
             if (!automatic && historyHasNewer && store.state.activeChatId === chatId) await openChat(chatId, { updateHistory: false, force: true, latest: true });
             store.updateMessage(chatId, { ...message, delivery_state: "sent" });
             if (store.state.activeChatId === chatId) renderMessages(!automatic);
@@ -2249,6 +2351,11 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 const asking = askAboutPhoneNumberFor({ chatId, clientRequestId, body, replyToMessageId });
                 if (automatic) void asking; else await asking;
                 return;
+            }
+            if (error?.status === 409 && error?.detail?.code === "friendship_ended") {
+                // An unfriended pair that can't be asked again (a block): the room says so.
+                friendshipEndedHere.add(String(chatId));
+                if (chatId === store.state.activeChatId) renderFriendshipState();
             }
             if (isPhoneNumberHeld(error)) {
                 if (chatId !== store.state.activeChatId) {
@@ -3180,6 +3287,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             api, userId: userId(), config: getConfig(), mode: "memento",
             postedChatIds: new Set([...(context.postedChatIds?.() || []), ...[...mementoSentToday].filter(([, date]) => date === localLedgerDate()).map(([chatId]) => chatId)]),
             allowsChats: true, haptic: feedback,
+            // The day-one step (memento/day-one.js): its picks ticked.
+            picks: context.day1?.picks || null, onShown: () => context.day1?.phase?.("send-to", $("[data-memento-dialog]")),
         });
         if (!choice?.chatIds.length || mementoFromTab !== context || !selectedMementoFile) return;
         mementoPublishing = true;
@@ -3203,7 +3312,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             return;
         }
         for (const chatId of chatIds) mementoSentToday.set(chatId, localLedgerDate());
-        context.onMementoSent?.(chatIds);
+        context.onMementoSent?.(chatIds, choice);
         mementoRequestId = null;
         mementoPublishing = false;
         $("[data-memento-dialog]").close();
@@ -3229,9 +3338,9 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     // The Camera tab (CameraTabCover): the Memento camera while one is due,
     // otherwise the shoot-first camera; the Story rail's + opens the latter
     // with My Story ticked in Send to.
-    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, onClose = null, onMementoSent = null } = {}) {
+    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, onClose = null, onMementoSent = null, day1 = null } = {}) {
         if (chatMediaPublishing || mementoPublishing) return false;
-        const context = { startsWithStory, mementoAvailable, postedChatIds, onClose, onMementoSent };
+        const context = { startsWithStory, mementoAvailable, postedChatIds, onClose, onMementoSent, day1 };
         document.activeElement?.blur();
         if (mode === "memento") {
             mementoFromTab = context;
@@ -3992,41 +4101,6 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         syncVoiceComposer();
     }
 
-    async function loadMementoDay(offset) {
-        const row = store.state.displayedDailyRow || store.state.dailyRow;
-        if (!row || !store.state.activeChatId) return;
-        const date = new Date(`${row.ledger_date}T12:00:00`);
-        date.setDate(date.getDate() + Number(offset));
-        const target = localLedgerDate(date);
-        return loadMementoDate(target);
-    }
-
-    async function loadMementoDate(target) {
-        const earliest = new Date();
-        earliest.setDate(earliest.getDate() - 6);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(target || '') || target > localLedgerDate() || target < localLedgerDate(earliest) || !store.state.activeChatId || !$('[data-memento-gallery-dialog]').open) return;
-        const generation = ++mementoDateGeneration;
-        const chatId = store.state.activeChatId;
-        $('.chat-memento-gallery-status').textContent = '';
-        const cached = store.state.dailyRowsByDate.get(target);
-        if (cached) {
-            store.state.displayedDailyRow = cached;
-            renderDailyRow();
-            return;
-        }
-        try {
-            $('.chat-memento-gallery-status').textContent = 'Loading Mementos…';
-            const row = await api.getChatDailyRow(userId(), chatId, target);
-            if (generation !== mementoDateGeneration || chatId !== store.state.activeChatId) return;
-            store.state.displayedDailyRow = row;
-            rememberDailyRow(row);
-            $('.chat-memento-gallery-status').textContent = '';
-            renderDailyRow();
-        } catch (error) {
-            if (generation === mementoDateGeneration) $('.chat-memento-gallery-status').textContent = userMessage(error, 'Could not load that Memento day.');
-        }
-    }
-
     const viewerImage = () => $("[data-chat-media-viewer] img:not(.chat-viewer-placeholder)");
 
     function ensureViewerGestures() {
@@ -4536,8 +4610,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             const blocked = member.is_blocked_by_viewer === true;
             const block = !isSelf ? `${blocked ? "" : `<button type="button" data-report-chat-member="${escapeChatHTML(member.user_id)}" aria-label="Report ${escapeChatHTML(displayMember(member))}">Report</button>`}<button type="button" ${blocked ? "data-unblock-chat-member" : "data-block-chat-member"}="${escapeChatHTML(member.user_id)}" aria-label="${blocked ? "Unblock" : "Block"} ${escapeChatHTML(displayMember(member))}">${blocked ? "Unblock" : "Block"}</button>` : "";
             return `<div class="chat-settings-member"><span>${escapeChatHTML(displayMember(member))}</span><small ${!isSelf && member.status === "accepted" && member.is_blocked_by_viewer !== true ? `data-presence-member="${escapeChatHTML(member.user_id)}" data-presence-fallback="${member.role === "owner" ? "Owner" : "Member"}"` : ""}>${escapeChatHTML(member.role === "owner" ? "Owner" : member.status === "invited" ? "Invited" : "Member")}</small>${remove || block ? `<span class="chat-member-actions">${remove}${block}</span>` : ""}</div>`;
-        }).join("")}${canManage ? `<button class="chat-add-people" type="button" data-add-current-chat>${uiIcon("plus")} Add people</button>` : ""}</section><section class="chat-history-setting"><h3>Chat history</h3><div data-history-options></div><p data-history-status role="status"></p><button type="button" data-retry-history hidden>Try again</button><small>Hold a message, then tap Save in chat. Saved messages and Mementos stay.</small></section><section class="chat-appearance-setting"><h3>Appearance</h3><label>Chat font<select aria-label="Chat font">${CHAT_FONT_STYLES.map(({ value, label }) => `<option value="${value}" ${appearance.font === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><div class="chat-color-options" role="group" aria-label="Chat color">${CHAT_COLOR_STYLES.map(({ value, label }) => `<button type="button" data-chat-appearance-color="${value}" aria-label="${label} chat color" aria-pressed="${appearance.color === value}" class="${appearance.color === value ? "selected" : ""}"><span></span></button>`).join("")}</div><p class="chat-appearance-preview">This is how your chat will look.</p><small>Only you see these choices. They stay on this device and are never sent to the chat.</small></section><label class="chat-notification-setting">Notifications<select>${[["all", "All messages"], ["daily_only", "Mementos only"], ["muted", "Muted"]].map(([value, label]) => `<option value="${value}" ${chat.notification_level === value ? "selected" : ""}>${label}</option>`).join("")}</select><small>This setting applies to your account, not the other people in this chat.</small></label><button class="chat-danger-action" type="button" data-report-current-chat>${isGroupChat(chat) ? "Report group" : "Report chat"}</button><button class="chat-danger-action" type="button" data-leave-current-chat>${isGroupChat(chat) ? "Leave group" : "Leave and delete chat"}</button>`;
-        $(".chat-notification-setting select").addEventListener("change", updateNotificationLevel, { once: true });
+        }).join("")}${canManage ? `<button class="chat-add-people" type="button" data-add-current-chat>${uiIcon("plus")} Add people</button>` : ""}</section>${chat.membership_status === "accepted" ? `<section class="chat-history-setting"><h3>Chat history</h3><div data-history-options></div><p data-history-status role="status"></p><button type="button" data-retry-history hidden>Try again</button><button type="button" class="chat-history-action" data-clear-history>${uiIcon("trash")}<span>Clear unsaved history</span></button><button type="button" class="chat-history-action" data-hide-chat>${uiIcon("eye-slash")}<span>Hide chat</span></button><small>Hold a message, then tap Save in chat.</small></section>` : ""}<section class="chat-appearance-setting"><h3>Appearance</h3><label>Chat font<select aria-label="Chat font">${CHAT_FONT_STYLES.map(({ value, label }) => `<option value="${value}" ${appearance.font === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><div class="chat-color-options" role="group" aria-label="Chat color">${CHAT_COLOR_STYLES.map(({ value, label }) => `<button type="button" data-chat-appearance-color="${value}" aria-label="${label} chat color" aria-pressed="${appearance.color === value}" class="${appearance.color === value ? "selected" : ""}"><span></span></button>`).join("")}</div><p class="chat-appearance-preview">This is how your chat will look.</p><small>Only you see these choices. They stay on this device and are never sent to the chat.</small></section>${chat.membership_status === "accepted" ? `<section class="chat-notification-setting"><h3>Notifications</h3><div class="chat-notification-options" role="radiogroup" aria-label="Notifications">${NOTIFICATION_CHOICES.map(({ value, label, subtitle, icon, accent }) => `<button type="button" role="radio" class="chat-history-choice chat-notification-choice ${accent} ${(chat.notification_level || "all") === value ? "selected" : ""}" data-notification-level="${value}" aria-checked="${(chat.notification_level || "all") === value}" ${notificationSaving ? "disabled" : ""}><i>${uiIcon(icon)}</i><span><strong>${label}</strong><small>${subtitle}</small></span><span class="chat-choice-check" aria-hidden="true">${(chat.notification_level || "all") === value ? uiIcon("check") : ""}</span></button>`).join("")}</div><small>This setting applies to your account, not the other people in this chat.</small></section>` : ""}${isGroupChat(chat) ? `<p class="chat-group-safety-note">Blocking or unfriending someone doesn't take either of you out of this group. To report or block one person, tap More on their row.</p>` : ""}<button class="chat-danger-action" type="button" data-report-current-chat>${isGroupChat(chat) ? "Report group" : "Report chat"}</button><button class="chat-danger-action" type="button" data-leave-current-chat>${isGroupChat(chat) ? "Leave group" : "Leave and delete chat"}</button>`;
         $(".chat-appearance-setting select").addEventListener("change", (event) => updateChatAppearance({ font: event.target.value }));
         $(".chat-photo-setting input")?.addEventListener("change", updateChatPhoto);
         renderPresence();
@@ -4565,14 +4638,66 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         }
     }
 
-    async function updateNotificationLevel(event) {
+    // ChatSettingsChoice rows: every new message, Mementos only, or none.
+    const NOTIFICATION_CHOICES = [
+        { value: "all", label: "All messages", subtitle: "Every new message", icon: "bell-badge", accent: "blue" },
+        { value: "daily_only", label: "Mementos only", subtitle: "Only daily Memento posts", icon: "camera-filled", accent: "pink" },
+        { value: "muted", label: "Muted", subtitle: "No push notifications", icon: "bell", accent: "teal" },
+    ];
+    let notificationSaving = false;
+
+    async function updateNotificationLevel(level) {
+        const chatId = store.state.activeChatId, uid = userId();
+        const chat = store.state.detail?.chat;
+        if (!chat || notificationSaving || (chat.notification_level || "all") === level) return;
+        notificationSaving = true;
+        feedback("light");
+        const before = chat.notification_level;
+        chat.notification_level = level;
+        renderSettings();
         try {
-            const chat = await api.updateChatNotificationLevel(userId(), store.state.activeChatId, event.target.value);
-            store.upsertChat(chat);
-            if (store.state.detail) store.state.detail.chat = chat;
+            const updated = await api.updateChatNotificationLevel(uid, chatId, level);
+            if (uid !== userId() || chatId !== store.state.activeChatId) return;
+            store.upsertChat(updated);
+            if (store.state.detail) store.state.detail.chat = { ...store.state.detail.chat, ...updated };
+        } catch (error) {
+            if (store.state.detail?.chat) store.state.detail.chat.notification_level = before;
+            showToast?.(userMessage(error, "Could not update notifications."));
+        } finally {
+            notificationSaving = false;
             renderSettings();
-            showToast?.("Notification setting updated");
-        } catch (error) { showToast?.(userMessage(error, "Could not update notifications.")); }
+        }
+    }
+
+    // Chat history: Clear unsaved history (for everyone) and Hide chat (this
+    // device), each confirmed with ChatHistoryConfirmation's words.
+    async function clearUnsavedHistory() {
+        const chatId = store.state.activeChatId, uid = userId();
+        if (!chatId || sharedHistorySaving) return;
+        if (!await confirmSheet({ title: "Clear chat history?", message: "Unsaved messages clear for everyone and can't be restored. Saved messages and Mementos stay.", confirmLabel: "Clear for everyone", destructive: true })) return;
+        if (chatId !== store.state.activeChatId || uid !== userId()) return;
+        const through = Math.floor(Math.max(0, Number(store.state.detail?.chat?.last_room_sequence || 0), ...store.messages(chatId).map((message) => Number(message.room_sequence) || 0)));
+        sharedHistorySaving = true; renderHistorySettings();
+        try {
+            await api.request(`/users/${encodeURIComponent(uid)}/chats/${encodeURIComponent(chatId)}/history/clear`, { method: "POST", body: JSON.stringify({ through_sequence: through }) });
+            if (chatId !== store.state.activeChatId || uid !== userId()) return;
+            await refreshSharedHistory();
+            void handleRealtimeEvent({ type: "chat_history_changed", chat_id: chatId });
+        } catch (_) {
+            showToast?.("Couldn't clear history. Try again.");
+        } finally { sharedHistorySaving = false; renderHistorySettings(); }
+    }
+
+    async function hideCurrentChat() {
+        const chatId = store.state.activeChatId, uid = userId();
+        if (!chatId) return;
+        if (!await confirmSheet({ title: "Hide this chat?", message: "You'll stay in the chat. Search to bring it back.", confirmLabel: "Hide chat", destructive: true })) return;
+        if (chatId !== store.state.activeChatId || uid !== userId()) return;
+        const through = Math.floor(Math.max(0, Number(store.state.detail?.chat?.last_room_sequence || 0), ...store.messages(chatId).map((message) => Number(message.room_sequence) || 0)));
+        if (!hiddenChats.hide(uid, chatId, through)) return void showToast?.("Couldn't hide chat. Try again.");
+        $("[data-chat-settings-dialog]").close();
+        showChatList();
+        renderChatList();
     }
 
     async function reactToMessage(messageId, type) {
@@ -4970,10 +5095,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if (target.matches("[data-history-direction]")) return advanceHistory(target.dataset.historyDirection, { retry: true });
         if (target.matches("[data-jump-latest]")) return jumpToLatest();
         if (target.dataset.startCall) { if (voiceMode) resetChatMediaComposer(); document.activeElement?.blur(); return calls.start(target.dataset.startCall, store.state.detail?.chat); }
-        if (target.dataset.mementoDay) return loadMementoDay(target.dataset.mementoDay);
-        if (target.dataset.mementoDate) return loadMementoDate(target.dataset.mementoDate);
         if (target.matches('[data-open-memento-gallery]')) return openMementoGallery();
-        if (target.matches('[data-close-memento-gallery]')) return $('[data-memento-gallery-dialog]').close();
         if (target.matches('[data-open-stickers]')) return openStickerLibrary();
         if (target.matches('[data-close-stickers]')) return $('[data-sticker-library-dialog]').close();
         if (target.matches('[data-edit-stickers]')) {
@@ -5131,6 +5253,10 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if (target.dataset.discardPending) return dropPendingMessage(store.state.activeChatId, target.dataset.discardPending);
         if (target.dataset.scrollMessage) return revealMessageWithinTimeline(target.dataset.scrollMessage, "smooth");
         if (target.matches("[data-report-current-chat]")) return reportCurrentChat();
+        if (target.dataset.notificationLevel) return updateNotificationLevel(target.dataset.notificationLevel);
+        if (target.matches("[data-clear-history]")) return clearUnsavedHistory();
+        if (target.matches("[data-hide-chat]")) return hideCurrentChat();
+        if (target.matches("[data-follow-back-after-end]")) return followBackAfterEnd();
         if (target.matches("[data-leave-current-chat]")) {
             const group = isGroupChat(store.state.detail?.chat);
             if (!await confirmSheet(group ? {
