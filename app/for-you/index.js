@@ -112,6 +112,17 @@ export async function createForYou(context) {
         report,
         turnOff,
         openProfile: (post) => openProfile(post, feed),
+        // A comment's author (comments.js): their profile, reached through the comment.
+        openCommenter: (owner, commentId) => ensureProfiles().then((screens) => screens.open({ owner, sourceCommentId: commentId })),
+        config: () => getConfig(),
+        /**
+         * A push's comment (`open=for_you_post&post_id&comment_id&root_comment_id`): once
+         * `openPost` shows the post, its comments open on that comment, its thread open.
+         */
+        openCommentsFor: (post, { commentId = null, rootCommentId = null } = {}) => {
+            const player = players().find((item) => item.posts.some((shown) => String(shown.id) === String(post?.id))) || feed;
+            return player.openComments(post, { commentId, rootCommentId });
+        },
         nearEnd: (index, total) => { if (index >= total - NEAR_END) void loadMore(); },
         retryEnd: (action) => {
             if (action === "reload") return void loadFirst("feed");
@@ -570,6 +581,8 @@ export async function createForYou(context) {
             switchElement.remove();
             document.body.classList.remove("fy-enabled", "fy-showing");
         },
+        /** Demo-only test hook: the link glue's `hooks.openCommentsFor`. */
+        openCommentsFor: demo ? hooks.openCommentsFor : undefined,
         /** Demo-only test hook. */
         debug: demo ? () => ({
             posts: list.posts.map((post) => post.id), owners: list.posts.map((post) => post.owner?.user_id), current: feed.current()?.id || null, soundOn: sound.on,

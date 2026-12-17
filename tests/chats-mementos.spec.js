@@ -56,8 +56,9 @@ test("Chats lazy-loads its feature bundle and shows unread conversations and inv
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await expect(page.locator(".chat-list").getByText("Weekend Crew", { exact: true })).toBeVisible();
-    // Invitations read like iOS rows; their buttons live on the invite screen.
-    await expect(page.locator(".chat-list").getByText("Maya Chen invited you · 6 people")).toBeVisible();
+    // Invitations wait in Requests (ChatRequestsInboxRow); their buttons live there.
+    await expect(page.locator("[data-open-requests]")).toContainText("Requests");
+    await expect(page.locator(".chat-list").getByText("Maya Chen invited you · 6 people")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
     await expect(page.locator("#chatsTabBadge")).toHaveText("2");
     for (const source of ["routes/chats.js", "chat/index.js", "chat/appearance.js", "chat/sticker-maker.js", "chat/message-window.js"]) {
@@ -68,12 +69,12 @@ test("Chats lazy-loads its feature bundle and shows unread conversations and inv
 test("declining an invitation removes it from the authoritative chat list", async ({ page }) => {
     await signInToDemo(page);
     await page.getByRole("button", { name: "Chats", exact: true }).click();
-    await expect(page.getByText("Art Club", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: /Art Club/ }).click();
+    await page.locator("[data-open-requests]").click();
+    await page.locator('[data-chat-screen="requests"] article.friends-request').filter({ hasText: "Art Club" }).locator(".friends-request-person").click();
     // Decline is immediate on iOS: no confirmation, straight back to Chats.
     await page.getByRole("button", { name: "Decline" }).click();
-    await expect(page.locator('[data-chat-screen="list"]')).toBeVisible();
-    await expect(page.getByText("Art Club", { exact: true })).toHaveCount(0);
+    await expect(page.locator('[data-chat-screen="requests"]')).toBeVisible();
+    await expect(page.locator('[data-chat-screen="requests"]').getByText("Art Club", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
 });
 
@@ -151,7 +152,7 @@ test("a Memento in the chat can reply, react, and safely reshare its authoritati
     await expect(page.locator('[data-message-id="msg-n2"] .chat-reaction-count')).toHaveText("2");
     const before = await page.locator(".memento-label").count();
     await page.locator('[data-message-id="msg-n2"] [data-view-memento]').click();
-    await viewer.getByRole("button", { name: "Share", exact: true }).click();
+    await viewer.getByRole("button", { name: "Send", exact: true }).click();
     const draft = page.locator(".chat-memento-draft");
     await expect(page.getByText("Memento added to message", { exact: true })).toBeVisible();
     await expect(draft).toContainText("Sharing Jules's Memento");
@@ -165,7 +166,7 @@ test("a Memento in the chat can reply, react, and safely reshare its authoritati
     await expect(sharedAsReply.locator(".chat-reply-preview")).toContainText("Memento");
 
     await page.locator('[data-message-id="msg-n2"] [data-view-memento]').click();
-    await viewer.getByRole("button", { name: "Share", exact: true }).click();
+    await viewer.getByRole("button", { name: "Send", exact: true }).click();
     await page.getByRole("textbox", { name: "Message" }).fill("Still thinking about this");
     await page.getByRole("button", { name: "Send message" }).click();
     await expect(draft).toBeHidden();
@@ -237,7 +238,7 @@ test("group owners can rename a chat and invite another classmate", async ({ pag
     await page.getByRole("button", { name: "Chat details" }).click();
     const settings = page.getByRole("dialog", { name: "Chat settings" });
     await settings.locator(".chat-name-setting input").fill("Friday Crew");
-    await settings.getByRole("button", { name: "Save" }).click();
+    await settings.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.locator(".chat-room-title")).toContainText("Friday Crew");
 
     await settings.getByRole("button", { name: "Add people" }).click();
@@ -275,11 +276,13 @@ test("notification levels remain editable after each authoritative update", asyn
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await page.getByRole("button", { name: /Noah Williams/ }).click();
     await page.getByRole("button", { name: "Chat details" }).click();
-    const setting = page.getByRole("dialog", { name: "Chat settings" }).getByLabel("Notifications");
-    await setting.selectOption("muted");
-    await expect(setting).toHaveValue("muted");
-    await setting.selectOption("daily_only");
-    await expect(setting).toHaveValue("daily_only");
+    // ChatSettingsChoice rows (ChatDetailsView+Settings.swift), one checked at a time.
+    const setting = page.getByRole("dialog", { name: "Chat settings" }).getByRole("radiogroup", { name: "Notifications" });
+    await setting.getByRole("radio", { name: /Muted/ }).click();
+    await expect(setting.getByRole("radio", { name: /Muted/ })).toHaveAttribute("aria-checked", "true");
+    await setting.getByRole("radio", { name: /Mementos only/ }).click();
+    await expect(setting.getByRole("radio", { name: /Mementos only/ })).toHaveAttribute("aria-checked", "true");
+    await expect(setting.getByRole("radio", { name: /Muted/ })).toHaveAttribute("aria-checked", "false");
 });
 
 test("group owners can prepare and replace the authoritative group photo", async ({ page }) => {
