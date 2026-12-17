@@ -152,6 +152,19 @@ export function endPageMarkup({ failed = false, hasMore = false, loading = false
     </section>`;
 }
 
+/**
+ * The header row (FeedModeSwitch.swift FeedModeHeader): For You's slot on
+ * the left (+ Post to For You), the For You · Feed switch centred, For You's
+ * slot on the right (the profile button, then Search). Each feature mounts
+ * its own button into `[data-fy-header-start]` / `[data-fy-header-end]` of
+ * the For You layer. On the Feed page the slots are empty spacers (the
+ * iPhone fades those buttons out there), so the switch never moves.
+ */
+export function headerRowMarkup(mode, { slots = true } = {}) {
+    const slot = (side) => `<div class="fy-header-${side}"${slots ? ` data-fy-header-${side}` : ' aria-hidden="true"'}></div>`;
+    return `<div class="fy-header-row">${slot("start")}${modeSwitchMarkup(mode)}${slot("end")}</div>`;
+}
+
 export function modeSwitchMarkup(mode) {
     const item = (value, label) => `<button class="fy-mode${mode === value ? " is-selected" : ""}" type="button" data-fy-mode="${value}" aria-pressed="${mode === value}">${label}</button>`;
     return `<div class="fy-mode-switch" role="group" aria-label="${COPY.forYou} or ${COPY.feed}">${item("for-you", COPY.forYou)}${item("feed", COPY.feed)}</div>`;
