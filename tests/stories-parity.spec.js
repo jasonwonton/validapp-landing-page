@@ -1,0 +1,240 @@
+// Story viewer states as the iPhone has them (StoryViewerView, StorySharePeopleView,
+// StoryViewersSheet, StorySequenceViewer, StoryTagChips).
+import { expect, test } from "@playwright/test";
+
+// Changes the demo API before sign-in. `patch` runs in the page (it imports DemoAPI itself).
+async function signIn(page, query = "", patch = null, arg = null) {
+    await page.goto(`/app/?demo=1&signin=1&stories=1${query}`);
+    if (patch) await page.evaluate(patch, arg);
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.getByRole("region", { name: "Stories" })).toBeVisible({ timeout: 20_000 });
+}
+
+const CONTACTS = async () => { const { DemoAPI } = await import("/app/demo-api.js");
+    DemoAPI.prototype.getAllContacts = async () => [
+        { id: "c1", phone_number: "h1", name: "Zed Contact", is_six7_user: true, user_id: "contact-9", profile_picture_url: null, school_name: "Elsewhere High" },
+        { id: "c2", phone_number: "h2", name: "", is_six7_user: true, user_id: "contact-10", profile_picture_url: null, school_name: null },
+        { id: "c3", phone_number: "h3", name: "Not On Valid", is_six7_user: false, user_id: null },
+        { id: "c4", phone_number: "h4", name: "Maya From Contacts", is_six7_user: true, user_id: "classmate-1" },
+    ];
+    DemoAPI.prototype.request = async (path) => {
+        if (path.endsWith("/contacts/saved-you")) return { user_ids: ["contact-10"] };
+        throw Object.assign(new Error("not found"), { status: 404 });
+    };
+};
+
+test("your own Story goes to classmates and registered contacts, contacts first", async ({ page }) => {
+    await signIn(page, "", CONTACTS);
+    await page.getByRole("button", { name: "Open Your Story", exact: true }).click();
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    await viewer.locator(".story-owner-bar").getByRole("button", { name: "Send Story" }).click();
+    const share = page.getByRole("dialog", { name: "Share Story" });
+    await expect(share).toContainText("Send your Story to classmates or registered contacts.");
+    await expect(share.getByRole("searchbox")).toHaveAttribute("placeholder", "Search people");
+    const names = await share.locator(".story-share-name strong").allTextContents();
+    // Both saved (a classmate in contacts... none), you saved, then by name: contacts first.
+    expect(names.slice(0, 3)).toEqual(["Contact", "Maya Chen", "Zed Contact"]);
+    expect(names).not.toContain("Not On Valid");
+    // A contact with no name reads "Contact"; no username or school reads "In your contacts".
+    const nameless = share.locator("label", { has: page.locator("input[value='contact-10']") });
+    await expect(nameless).toContainText("In your contacts");
+    await expect(share.locator("label", { has: page.locator("input[value='contact-9']") })).toContainText("Elsewhere High");
+    await expect(share.locator("label", { has: page.locator("input[value='classmate-1']") }).locator(".story-share-contact")).toHaveText("Contact");
+    await expect(share.getByRole("button", { name: "Choose people" })).toBeDisabled();
+    await share.getByRole("checkbox", { name: /Zed Contact/ }).check();
+    await expect(share.getByRole("button", { name: "Send to Zed Contact" })).toBeEnabled();
+    await share.getByRole("checkbox", { name: /Maya Chen/ }).check();
+    await expect(share.getByRole("button", { name: "Send to 2" })).toBeEnabled();
+    await expect(share.locator(".story-share-summary strong")).toHaveText("Maya Chen, Zed Contact");
+    await share.getByRole("searchbox").fill("zed");
+    await expect(share.locator(".story-share-name strong")).toHaveText(["Zed Contact"]);
+});
+
+test("someone else's Story stays inside the school and says so when no one can get it", async ({ page }) => {
+    await signIn(page, "", async () => { const { DemoAPI } = await import("/app/demo-api.js"); DemoAPI.prototype.getClassmates = async () => []; DemoAPI.prototype.getAllContacts = async () => [{ id: "c1", name: "Zed Contact", is_six7_user: true, user_id: "contact-9" }]; });
+    await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    await viewer.locator(".story-reply").getByRole("button", { name: "Send Story" }).click();
+    const share = page.getByRole("dialog", { name: "Share Story" });
+    await expect(share).toContainText("No classmates to send to");
+    await expect(share).toContainText("Someone else's Story stays inside their school.");
+    await expect(share).not.toContainText("Zed Contact");
+});
+
+test("your own Story with no one to send to shows the iPhone's empty state", async ({ page }) => {
+    await signIn(page, "", async () => { const { DemoAPI } = await import("/app/demo-api.js"); DemoAPI.prototype.getClassmates = async () => []; DemoAPI.prototype.getAllContacts = async () => []; });
+    await page.getByRole("button", { name: "Open Your Story", exact: true }).click();
+    await page.getByRole("dialog", { name: "Story viewer" }).locator(".story-owner-bar").getByRole("button", { name: "Send Story" }).click();
+    const share = page.getByRole("dialog", { name: "Share Story" });
+    await expect(share).toContainText("No contacts to send to");
+    await expect(share).toContainText("Registered contacts and classmates will appear here.");
+});
+
+test("a partial send keeps the failed people marked for a retry with the iPhone's alert", async ({ page }) => {
+    await signIn(page, "", async () => { const { DemoAPI } = await import("/app/demo-api.js");
+        const original = DemoAPI.prototype.createChat;
+        DemoAPI.prototype.createChat = async function (userId, members, ...rest) {
+            if (members.includes("classmate-3") && !window.retried) throw new Error("Network down");
+            return original.call(this, userId, members, ...rest);
+        };});
+    await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    await viewer.locator(".story-reply").getByRole("button", { name: "Send Story" }).click();
+    const share = page.getByRole("dialog", { name: "Share Story" });
+    const people = share.locator(".story-share-people label");
+    await expect(people.first()).toBeVisible();
+    const ids = await share.locator(".story-share-people input").evaluateAll((inputs) => inputs.map((input) => input.value));
+    expect(ids).toContain("classmate-3");
+    await share.locator("input[value='classmate-1']").check();
+    await share.locator("input[value='classmate-3']").check();
+    await share.getByRole("button", { name: "Send to 2" }).click();
+    const alert = page.getByRole("dialog", { name: "Couldn't send Story" });
+    await expect(alert).toContainText("Sent to 1. Tap the red people to retry.");
+    await alert.getByRole("button", { name: "OK" }).click();
+    await expect(share.locator("label:has(input[value='classmate-3'])")).toHaveClass(/failed/);
+    await expect(share.locator("input[value='classmate-1']")).toBeDisabled();
+    await page.evaluate(() => { window.retried = true; });
+    await share.getByRole("button", { name: /Send to/ }).click();
+    await expect(share).toBeHidden();
+    await expect(viewer.getByRole("status").filter({ hasText: "Story sent" })).toBeVisible();
+});
+
+test("nothing sent says so in the iPhone's words", async ({ page }) => {
+    await signIn(page, "", async () => { const { DemoAPI } = await import("/app/demo-api.js");DemoAPI.prototype.createChat = async () => { throw new Error("Network down"); };});
+    await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    await viewer.locator(".story-reply").getByRole("button", { name: "Send Story" }).click();
+    const share = page.getByRole("dialog", { name: "Share Story" });
+    await share.locator("input[value='classmate-1']").check();
+    await share.getByRole("button", { name: "Send to Maya Chen" }).click();
+    await expect(page.getByRole("dialog", { name: "Couldn't send Story" })).toContainText("The Story wasn't sent. Check your connection and try again.");
+});
+
+test("a failed reply keeps the text and says what went wrong", async ({ page }) => {
+    await signIn(page, "", async () => { const { DemoAPI } = await import("/app/demo-api.js");DemoAPI.prototype.sendChatMessage = async () => { throw new Error("Chats are busy"); };});
+    await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    await viewer.getByLabel("Reply to Story").fill("so good");
+    await viewer.getByRole("button", { name: "Send reply" }).click();
+    const alert = page.getByRole("dialog", { name: "Couldn't complete that" });
+    await expect(alert).toContainText("Chats are busy");
+    await alert.getByRole("button", { name: "OK" }).click();
+    await expect(viewer.getByLabel("Reply to Story")).toHaveValue("so good");
+});
+
+const TAGGED = async () => { const { DemoAPI } = await import("/app/demo-api.js");
+    const original = DemoAPI.prototype.getStories;
+    DemoAPI.prototype.getStories = async function (...args) {
+        const result = await original.apply(this, args);
+        const noah = result.authors.find((author) => author.user_id === "classmate-2");
+        Object.assign(noah.items[0], {
+            text_overlay: "with @Maya Chen tonight", text_overlay_x: 0.5, text_overlay_y: 0.3,
+            tags: [{ user_id: "classmate-1", first_name: "Maya", last_name: "Chen", username: "maya_c" }],
+        });
+        return result;
+    };
+};
+
+test("tags show under the Story, mentions are marked, and a tag opens the profile over the paused Story", async ({ page }) => {
+    await page.clock.install();
+    await signIn(page, "", TAGGED);
+    await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    const mention = viewer.locator(".story-text-overlay .caption-mention");
+    await expect(mention).toHaveText("@Maya Chen");
+    await expect(viewer.locator(".story-text-overlay")).toHaveAttribute("aria-label", "with mention, Maya Chen tonight");
+    const tag = viewer.getByRole("button", { name: "Tagged Maya Chen. Open profile" });
+    await expect(tag).toHaveText("Maya");
+    await tag.click();
+    const profile = page.locator("#classmateProfileDialog");
+    await expect(profile).toBeVisible();
+    await expect(viewer).toBeHidden();
+    // Held where it was while the profile shows.
+    await page.clock.runFor(8_000);
+    await page.locator("#backToClassmatesButton").click();
+    await expect(viewer).toBeVisible();
+    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah Williams");
+});
+
+test("the author's name opens their profile; your own name does not", async ({ page }) => {
+    await signIn(page);
+    await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    await viewer.locator("[data-story-author-profile]").click();
+    await expect(page.locator("#classmateProfileDialog")).toBeVisible();
+    await page.locator("#backToClassmatesButton").click();
+    await expect(viewer).toBeVisible();
+    await viewer.getByRole("button", { name: "Close Story" }).click();
+    await page.getByRole("button", { name: "Open Your Story", exact: true }).click();
+    await expect(viewer.locator("[data-story-author-profile]")).toBeDisabled();
+});
+
+test("a viewer's … offers Report and Block", async ({ page }) => {
+    await signIn(page, "&story=story-jules&viewers=1");
+    const viewers = page.getByRole("dialog", { name: "Story viewers" });
+    await viewers.getByRole("button", { name: "More for Noah Williams" }).click();
+    const sheet = page.locator("dialog.safety-action-sheet");
+    await expect(sheet.getByRole("button", { name: "Report" })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Block" })).toBeVisible();
+    await sheet.getByRole("button", { name: "Cancel" }).click();
+});
+
+test("a recording posted in segments plays as one Story and is viewed and reported whole", async ({ page }) => {
+    await page.route("**/assets/demo.mp4", (route) => route.fulfill({ path: "tests/fixtures/view-once.mp4", contentType: "video/mp4" }));
+    await signIn(page, "", async () => { const { DemoAPI } = await import("/app/demo-api.js");
+        window.storyCalls = [];
+        const original = DemoAPI.prototype.getStories;
+        DemoAPI.prototype.getStories = async function (...args) {
+            const result = await original.apply(this, args);
+            const noah = result.authors.find((author) => author.user_id === "classmate-2");
+            const base = { ...noah.items[0], media_type: "video", media_url: "../assets/demo.mp4", thumbnail_url: "../assets/app/aura.webp", clip_group_id: "rec-1", clip_count: 2, video_duration_ms: 2000 };
+            noah.items = [{ ...base, id: "seg-2", clip_index: 1 }, { ...base, id: "seg-1", clip_index: 0 }];
+            return result;
+        };
+        DemoAPI.prototype.recordStoryView = async (_u, id) => { window.storyCalls.push(["view", id]); return { story_id: id, created: true }; };
+        DemoAPI.prototype.reportStory = async (_u, id, reason) => { window.storyCalls.push(["report", id, reason]); return { story_id: id, reported: true }; };});
+    await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    await expect(viewer.locator(".story-progress i")).toHaveCount(1);
+    await expect.poll(() => page.evaluate(() => window.storyCalls.filter((call) => call[0] === "view").map((call) => call[1]).sort())).toEqual(["seg-1", "seg-2"]);
+    await expect(viewer.locator(".story-video")).toHaveAttribute("src", /demo\.mp4/);
+    await viewer.getByRole("button", { name: "Story options" }).click();
+    await viewer.getByRole("menuitem", { name: "Report this Story" }).click();
+    await expect(viewer).toBeHidden();
+    expect(await page.evaluate(() => window.storyCalls.filter((call) => call[0] === "report").map((call) => call[1]))).toEqual(["seg-1", "seg-2"]);
+});
+
+const MESSAGE = (extra = {}) => ({
+    id: "msg-story", kind: "story", story_id: "story-noah", story_owner_user_id: "classmate-2", story_owner_first_name: "Noah",
+    story_owner_username: "noah", story_is_available: true, story_media_type: "photo", story_media_url: "../assets/app/lock.webp",
+    story_published_at: new Date(Date.now() - 60_000).toISOString(), story_expires_at: new Date(Date.now() + 3_600_000).toISOString(), ...extra,
+});
+
+test("a Story message from a chat opens in its person's run", async ({ page }) => {
+    await signIn(page);
+    const handled = await page.evaluate((message) => !window.dispatchEvent(new CustomEvent("valid:open-story-message", { cancelable: true, detail: { message } })), MESSAGE());
+    expect(handled).toBe(true);
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    await expect(viewer.getByRole("img", { name: /Story/ })).toBeVisible();
+    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah Williams");
+});
+
+test("a chat's Story that is gone, with nothing else of theirs, says Story unavailable", async ({ page }) => {
+    await signIn(page);
+    await page.evaluate((message) => window.dispatchEvent(new CustomEvent("valid:open-story-message", { cancelable: true, detail: { message } })),
+        MESSAGE({ story_id: "story-gone", story_owner_user_id: "classmate-77", story_is_available: false }));
+    const placeholder = page.locator("dialog.story-sequence-placeholder");
+    await expect(placeholder).toContainText("Story unavailable");
+    await expect(placeholder).toContainText("It may have expired or been removed.");
+    await placeholder.getByRole("button", { name: "Close" }).click();
+    await expect(placeholder).toBeHidden();
+});
+
+test("a chat's Story that is gone opens the person's other Stories", async ({ page }) => {
+    await signIn(page);
+    await page.evaluate((message) => window.dispatchEvent(new CustomEvent("valid:open-story-message", { cancelable: true, detail: { message } })),
+        MESSAGE({ story_id: "story-old", story_is_available: false }));
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah Williams");
+    await expect(page.locator("dialog.story-sequence-placeholder")).toBeHidden();
+});
