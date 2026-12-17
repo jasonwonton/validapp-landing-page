@@ -177,6 +177,8 @@
 .friends-classmates-panel h2 { margin: 0; font-size: clamp(1.9rem, 8.5vw, 2.4rem); text-align: center; }
 .friends-classmates-subtitle, .friends-classmates-loading { margin: 0; color: var(--muted); text-align: center; }
 .friends-classmates-loading:empty { display: none; }
+/* With the empty status hidden there are three rows: the list takes the flexible row, so Continue keeps its height and stays on screen. */
+.friends-classmates-panel:has(> .friends-classmates-loading:empty) { grid-template-rows: auto minmax(0, 1fr) auto; }
 .friends-classmates-list { min-height: 0; display: grid; align-content: start; gap: 12px; overflow-y: auto; overscroll-behavior: contain; padding: 4px 2px; }
 .friends-classmates-header { margin: 6px 4px 0; font-size: 1.1rem; }
 .friends-classmates-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 16px; border: 2px solid var(--outline); border-radius: 20px; background: var(--white); }
