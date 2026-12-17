@@ -191,6 +191,21 @@ test("the page closes with the room and keeps nothing for the next room or accou
     await expect(page.locator("[data-memento-gallery-dialog] *")).toHaveCount(0);
 });
 
+test("a session that ends in place while the viewer is open leaves no Memento on the page", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1");
+    await openRoom(page, "Noah Williams");
+    await page.locator("[data-open-memento-gallery]").click();
+    await pageDialog(page).getByRole("button", { name: "Open Noah Williams's Memento full screen" }).click();
+    const viewer = page.getByRole("dialog", { name: "Memento", exact: true });
+    await expect(viewer).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("valid:session-expired")));
+    await expect(viewer).toHaveCount(0);
+    await expect(pageDialog(page)).toBeHidden();
+    await expect(page.locator("[data-memento-gallery-dialog] *")).toHaveCount(0);
+    await expect(page.locator(".memento-days-viewer, .memento-days-tile")).toHaveCount(0);
+    await expect(page.locator('img[src*="pencil-clipboard"], img[src*="lock.webp"]').filter({ visible: true })).toHaveCount(0);
+});
+
 for (const theme of ["light", "dark"]) {
     for (const [width, height] of [[320, 568], [390, 844]]) {
         test(`${theme} ${width}px: the page and viewer fit with 44px targets`, async ({ page }) => {

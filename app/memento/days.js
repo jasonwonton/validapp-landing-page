@@ -180,7 +180,7 @@ function createPage(dialog, room) {
     }
 
     function stripMarkup() {
-        return `<div class="memento-days-strip" role="group" aria-label="Memento dates">${availableDates(chat().created_at).map((key) => {
+        return `<div class="memento-days-strip">${availableDates(chat().created_at).map((key) => {
             const date = noon(key);
             const row = rowFor(key);
             const selected = key === state.selected;
