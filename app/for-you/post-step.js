@@ -186,7 +186,7 @@ export function createPostStep(flow, { model, back }) {
                 <div class="fy-step-top">
                     <button type="button" class="fy-round is-over-media" data-fy-step-back aria-label="${POST_COPY.back}">${POST_ICONS.back}</button>
                     <div class="fy-step-identity" data-fy-step-identity-host></div>
-                    ${video ? `<button type="button" class="fy-step-capsule" data-fy-step-cover aria-label="${POST_COPY.cover}">${POST_ICONS.photo}<span>${POST_COPY.cover}</span></button>` : `<span class="fy-step-top-gap"></span>`}
+                    ${video && model.videoPath !== "ingest" ? `<button type="button" class="fy-step-capsule" data-fy-step-cover aria-label="${POST_COPY.cover}">${POST_ICONS.photo}<span>${POST_COPY.cover}</span></button>` : `<span class="fy-step-top-gap"></span>`}
                 </div>
                 <div class="fy-step-dots" data-fy-step-dots aria-hidden="true"></div>
                 <div class="fy-step-body">
@@ -601,7 +601,11 @@ export function createPostStep(flow, { model, back }) {
             if (video) {
                 // The cover picked, else the first poster drawn.
                 const poster = video.coverSeconds === null ? video.poster : await frameAt(video.video, video.coverSeconds).catch(() => video.poster);
-                media.push({ blob: video.file, contentType: "video/mp4", requestId: crypto.randomUUID(), durationMs: video.durationMs, poster, path: model.videoPath || "direct" });
+                const ingest = model.videoPath === "ingest";
+                // The ingest takes the original (WebM, MP4, QuickTime) and makes its own poster.
+                media.push(ingest
+                    ? { blob: video.file, contentType: video.file.type || "video/mp4", requestId: crypto.randomUUID(), durationMs: video.durationMs, path: "ingest" }
+                    : { blob: video.file, contentType: "video/mp4", requestId: crypto.randomUUID(), durationMs: video.durationMs, poster, path: "direct" });
             }
             for (const photo of model.photos) {
                 const blob = await renderPosted(photo, flow.config());
@@ -611,6 +615,9 @@ export function createPostStep(flow, { model, back }) {
             const body = { caption: model.caption, audience: picked, text_overlays: [] };
             const comments = model.commentsByProfile[current.id];
             if (comments) body.comments_from = comments;
+            // A video reply (ForYouReplyRecorderTarget): to a comment, or to a post.
+            if (video && model.reply?.target === "comment" && model.reply.comment_id) body.reply_to_comment_id = model.reply.comment_id;
+            if (video && model.reply?.target === "post" && model.reply.post_id) body.reply_to_post_id = model.reply.post_id;
             await flow.post({ identityId: current.id, kind: video ? "video" : "carousel", media, body, pickedAudience: picked, setting });
             recordRecentTags(userId, model.caption);
         } catch (error) {

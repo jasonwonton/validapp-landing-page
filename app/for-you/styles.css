@@ -411,6 +411,116 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-support-resource small { color: var(--muted); font-size: 13px; }
 .fy-support-note { margin: 0; color: var(--muted); font-size: 13px; }
 
+/* Someone else's profile: the bell, Share profile, the photo, mentions, the song,
+   Posts · Reposts, the load error (profile-more.js). */
+.fy-screen-bar { grid-template-columns: 88px minmax(0, 1fr) 88px; }
+.fy-screen-bar-end { display: flex; justify-content: flex-end; }
+.fy-bell.is-on { color: var(--dark-teal); }
+.fy-photo-button { padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.fy-bio-mention { padding: 0; border: 0; background: none; color: var(--dark-teal); font: inherit; cursor: pointer; }
+.fy-song { display: flex; gap: 12px; align-items: center; width: min(352px, 100%); min-height: 64px; padding: 8px 12px; border: var(--line); border-radius: 16px; background: var(--white); color: var(--ink); text-align: left; text-decoration: none; }
+.fy-song-art { flex: none; width: 48px; height: 48px; border-radius: 8px; object-fit: cover; background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.fy-song-text { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.fy-song-text strong, .fy-song-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-song-text strong { font-size: 17px; font-weight: 400; }
+.fy-song-text small, .fy-song-provider { color: var(--muted); font-size: 13px; }
+.fy-share-profile-button { width: min(352px, calc(100% - 4px)); min-height: 46px; border: 2px solid var(--outline); border-radius: var(--button-radius-capsule); background: var(--white); color: var(--ink); font-size: 18px; cursor: pointer; }
+.fy-grid-tabs:has(.fy-grid-tab) { display: flex; justify-content: center; gap: 0; }
+.fy-grid-tabs:has(.fy-grid-tab)::after { display: none; }
+.fy-grid-tab { position: relative; display: grid; place-items: center; flex: 1; max-width: 160px; height: 40px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.fy-grid-tab[aria-selected="true"] { color: var(--ink); }
+.fy-grid-tab[aria-selected="true"]::after { content: ""; position: absolute; bottom: -1px; width: 64px; height: 2px; border-radius: 1px; background: currentColor; }
+.fy-grid-tab .fy-icon { width: 18px; height: 18px; }
+.fy-load-failed { display: grid; justify-items: center; gap: 8px; margin: 24px 20px; padding: 24px 16px; border: var(--line); border-radius: 20px; background: var(--white); text-align: center; }
+.fy-load-failed-icon .fy-icon { width: 30px; height: 30px; color: var(--dark-teal); }
+.fy-load-failed strong { font-size: 18px; font-weight: 400; }
+.fy-load-failed p { margin: 0; color: var(--muted); }
+.fy-photo-viewer { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; border: 0; border-radius: 0; background: #000; }
+.fy-photo-viewer::backdrop { background: #000; }
+.fy-photo-viewer-image { display: block; width: min(100vw, 100vh); height: min(100vw, 100vh); margin: auto; position: absolute; inset: 0; border-radius: 50%; object-fit: cover; }
+.fy-photo-viewer-close { position: absolute; z-index: 1; top: calc(env(safe-area-inset-top) + 8px); right: 8px; display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: none; color: #fff; cursor: pointer; }
+.fy-photo-viewer-close .fy-icon { width: 22px; height: 22px; }
+.fy-avatar-row { flex: none; width: 44px; height: 44px; background: var(--aqua); color: var(--dark-teal); }
+
+/* Settings: For You feed and Refresh your For You (settings.js), in the app's Settings card style. */
+.fy-more-spinner { justify-self: center; margin: 12px; }
+#forYouSettings[hidden] { display: none; }
+.fy-settings-feed { display: flex; gap: 6px; align-items: center; }
+.fy-settings-switch { flex: 1; width: 100%; border: 0; background: none; font: inherit; cursor: pointer; }
+.fy-settings-switch:disabled { cursor: not-allowed; opacity: .7; }
+.fy-settings-switch > span:nth-child(2) { display: grid; flex: 1; gap: 5px; text-align: left; }
+.fy-settings-icon, .fy-settings-row-icon { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border: 2px solid var(--outline); border-radius: 50%; background: var(--aqua); color: var(--ink); }
+.fy-settings-icon svg, .fy-settings-row-icon svg { width: 22px; height: 22px; }
+.fy-settings-switch[aria-checked="true"] .settings-switch { background: #28b97b; }
+.fy-settings-switch[aria-checked="true"] .settings-switch > span { transform: translateX(18px); }
+.fy-settings-info { flex: none; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 15px; font-style: italic; cursor: pointer; }
+.fy-settings-info::before { content: ""; }
+.fy-settings-locked { display: flex; gap: 8px; align-items: center; margin: 0; color: var(--muted); font-size: .85rem; }
+.fy-settings-locked svg { width: 16px; height: 16px; flex: none; }
+.fy-settings-error { margin: 0; color: var(--danger-text); font-size: .85rem; }
+.fy-settings-heading { margin: 12px 0 6px; font-size: 1rem; font-weight: 400; }
+.fy-row-spinner.is-on { display: block; }
+.fy-caption-link { display: inline; min-height: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-shadow: inherit; cursor: pointer; }
+.fy-caption-link.is-tag { font-weight: 700; }
+.fy-post-route-state { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; pointer-events: none; }
+.fy-post-route-state:empty { display: none; }
+.fy-post-route-message { display: grid; justify-items: center; gap: 8px; max-width: 300px; padding: 24px; text-align: center; pointer-events: auto; }
+.fy-post-route-icon .fy-icon { width: 34px; height: 34px; }
+.fy-post-route-message strong { font-size: 18px; font-weight: 400; }
+.fy-post-route-message p { margin: 0; color: rgba(255,255,255,.75); }
+
+/* Discover, tag and sound pages (discover.js). */
+.fy-header-button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: #fff; filter: drop-shadow(0 1px 2px rgba(0,0,0,.45)); cursor: pointer; pointer-events: auto; }
+.fy-header-button .fy-icon { width: 24px; height: 24px; }
+.fy-discover-screen, .fy-tag-screen, .fy-sound-screen { overflow-y: auto; }
+.fy-discover-bar { grid-template-columns: 44px minmax(0, 1fr); gap: 4px; }
+.fy-discover-bar .fy-share-search-field { height: 40px; }
+.fy-search-clear { display: grid; place-items: center; width: 32px; height: 32px; margin-right: -8px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.fy-search-clear[hidden] { display: none; }
+.fy-search-clear .fy-icon { width: 16px; height: 16px; }
+.fy-discover-body { display: grid; gap: 18px; width: min(560px, 100%); margin: 0 auto; padding: 12px 20px calc(24px + var(--safe-bottom)); }
+.fy-discover-section { display: grid; gap: 10px; }
+.fy-section-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fy-section-title h2 { margin: 0; font-size: 20px; font-weight: 400; }
+.fy-discover-list { display: grid; overflow: hidden; border: var(--line); border-radius: 18px; background: var(--white); }
+.fy-discover-list > * + * { border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); }
+.fy-discover-row { display: flex; align-items: center; gap: 4px; }
+.fy-discover-row-main { display: flex; flex: 1; gap: 12px; align-items: center; min-width: 0; min-height: 56px; padding: 8px 12px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.fy-discover-row-main > .fy-icon { flex: none; width: 20px; height: 20px; color: var(--muted); }
+.fy-discover-row-text { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.fy-discover-row-text strong, .fy-discover-row-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-discover-row-text strong { font-size: 17px; font-weight: 400; }
+.fy-discover-row-text small { color: var(--muted); font-size: 13px; }
+.fy-tag-mark { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--aqua); color: var(--dark-teal); font-size: 20px; }
+.fy-trend { flex: none; color: var(--dark-teal); font-size: 15px; }
+.fy-trend .fy-icon { width: 12px; height: 12px; }
+.fy-sound-art { display: grid; flex: none; place-items: center; width: 44px; height: 44px; overflow: hidden; border-radius: 10px; background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
+.fy-sound-art img { width: 100%; height: 100%; object-fit: cover; }
+.fy-sound-art .fy-icon { width: 20px; height: 20px; }
+.fy-sound-play { flex: none; margin-right: 6px; color: var(--ink); }
+.fy-challenges { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
+.fy-challenge { display: grid; flex: none; gap: 4px; justify-items: start; width: 170px; min-height: 140px; padding: 14px; border: var(--line); border-radius: 20px; background: var(--peach); color: var(--on-peach, #000); font: inherit; text-align: left; cursor: pointer; }
+.fy-challenge-emoji { font-size: 30px; }
+.fy-challenge strong { font-size: 17px; font-weight: 400; }
+.fy-challenge small { font-size: 13px; opacity: .8; }
+.fy-discover-loading { justify-self: center; margin-top: 48px; }
+.fy-discover-message { padding: 32px 16px; text-align: center; }
+.fy-discover-message strong { font-size: 18px; font-weight: 400; }
+.fy-search-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.fy-search-tabs button, .fy-segments button { flex: none; min-height: 40px; padding: 0 14px; border: 1.5px solid var(--outline); border-radius: 999px; background: var(--white); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
+.fy-search-tabs button[aria-selected="true"], .fy-segments button[aria-pressed="true"] { border-width: 2.5px; background: var(--peach); }
+.fy-segments { display: flex; gap: 8px; }
+.fy-segments button { flex: 1; min-height: 44px; }
+.fy-tag-header, .fy-sound-header { display: grid; justify-items: center; gap: 6px; text-align: center; }
+.fy-tag-header h2, .fy-sound-header h2 { margin: 0; font-size: 26px; font-weight: 400; overflow-wrap: anywhere; }
+.fy-tag-count, .fy-tag-challenge { margin: 0; color: var(--muted); }
+.fy-sound-art-large { width: 96px; height: 96px; border-radius: 20px; }
+.fy-sound-art-large .fy-icon { width: 40px; height: 40px; }
+.fy-sound-actions { display: flex; gap: 8px; align-items: center; justify-content: center; width: 100%; }
+.fy-sound-save { width: auto; flex: 1; max-width: 280px; }
+.fy-sound-save[aria-pressed="true"] { background: var(--aqua); }
+.fy-grid-more { justify-self: center; margin-top: 12px; }
+
 /* The header row (FeedModeHeader): a 44 px slot each side of the centred
    switch. For You's buttons mount into the For You layer's slots; on the
    Feed page the same slots are empty, so the switch stays put. */
@@ -429,3 +539,23 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
     .fy-header { padding-inline: 8px; }
     .fy-switch-host .fy-header-row { padding-inline: 8px; }
 }
+
+/* Watch history (watch-history.js). */
+.fy-watch-screen { overflow-y: auto; }
+.fy-watch-body { width: min(560px, 100%); margin: 0 auto; padding-bottom: calc(24px + var(--safe-bottom)); }
+.fy-watch-only-you { display: flex; gap: 6px; align-items: center; justify-content: center; margin: 0; padding: 8px; color: var(--muted); font-size: 13px; }
+.fy-watch-only-you .fy-icon { width: 12px; height: 12px; }
+.fy-watch-day { position: sticky; top: 52px; z-index: 1; margin: 0; padding: 10px 16px; background: var(--aqua); font-size: 17px; font-weight: 400; }
+.fy-watch-empty { display: grid; justify-items: center; gap: 10px; padding: 80px 24px 0; text-align: center; }
+.fy-watch-empty .fy-icon { width: 40px; height: 40px; color: var(--muted); }
+.fy-watch-empty strong { font-size: 20px; font-weight: 400; }
+.fy-watch-empty p { margin: 0; color: var(--muted); }
+.fy-watch-older { display: block; margin: 16px auto; min-height: 44px; color: var(--muted); }
+
+/* The rail's sound disc (ForYouSoundDisc): turns while the post plays. */
+.fy-sound-disc { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; background: none; cursor: pointer; }
+.fy-sound-disc-art { display: grid; place-items: center; width: 40px; height: 40px; overflow: hidden; border: 1.5px solid rgba(255,255,255,.85); border-radius: 50%; background: #111; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.fy-sound-disc-art img { width: 100%; height: 100%; object-fit: cover; }
+.fy-sound-disc-art .fy-icon { width: 18px; height: 18px; }
+.fy-page.is-playing .fy-sound-disc-art { animation: fy-spin 4s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .fy-page.is-playing .fy-sound-disc-art { animation: none; } }
