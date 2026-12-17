@@ -102,6 +102,7 @@ export function createDemoBackend({ getUserId }) {
     const state = params.get("foryou") || "1";
     const posts = makePosts();
     const sent = [];
+    const shares = [];
     const requests = [];
     let selection = state === "watch"
         ? { identity_id: null, for_you_mode: "watch_only", for_you_mode_reason: "age" }
@@ -140,6 +141,10 @@ export function createDemoBackend({ getUserId }) {
         }
         if (p.endsWith("/for-you-profile-posts/refresh")) {
             return { posts: visible().filter((post) => body?.post_ids?.includes(post.id)).map((post) => structuredClone(post)) };
+        }
+        if (p.endsWith("/post-shares")) {
+            shares.push(...(body?.shares || []));
+            return { accepted: body?.shares?.length || 0, results: [] };
         }
         if (p.endsWith("/post-events")) {
             sent.push(...(body?.events || []));
@@ -205,6 +210,7 @@ export function createDemoBackend({ getUserId }) {
     return {
         request,
         sentEvents: () => sent.slice(),
+        shares: () => shares.slice(),
         requests: () => requests.slice(),
         switchOff: () => { switchedOff = true; },
         userId: getUserId,
