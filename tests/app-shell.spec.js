@@ -43,7 +43,8 @@ test.describe("installed-app viewport", () => {
         await signInToDemo(page);
         const cdp = await context.newCDPSession(page);
         const { width, height } = page.viewportSize();
-        expect(await navBottom(page)).toBe(height);
+        // Same tolerance as below: Chromium mobile emulation can zoom the page by 3px.
+        await expect.poll(async () => nearBottom(height)(await navBottom(page))).toBe(true);
 
         // The keyboard opens: the layout viewport shrinks and the tab bar hides.
         await page.locator("#feedSearch").focus();

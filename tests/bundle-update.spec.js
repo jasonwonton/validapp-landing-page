@@ -1,14 +1,16 @@
 import { expect, test } from "@playwright/test";
+import { execFile } from "node:child_process";
 import { cp, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 import { bundleApp } from "../scripts/bundle-app.mjs";
 import { createStaticOrigin } from "../scripts/serve-production.mjs";
 
-// An installed app updating onto a bundled release: the deployed dist/ (the
-// unbundled web-v125 build when this was written, or PLAYWRIGHT_BUNDLE_FROM)
+// An installed app updating onto a bundled release: the dist/ committed at HEAD
+// (the unbundled web-v125 build when this was written, or PLAYWRIGHT_BUNDLE_FROM)
 // is the old version; this checkout's bundle, deployed on top of it the way a
 // release is (old _static directories stay), is the new one. The update must
 // end with only the new release cached, and a page still running the old
@@ -41,9 +43,18 @@ test("an installed app moves from the deployed release to the bundle with nothin
     test.skip(browserName !== "chromium", "Service-worker lifecycle automation is intentionally Chromium-only");
     test.setTimeout(120_000);
 
+    // Everything this test writes or removes is under these two directories it creates.
     const fixtureRoot = await mkdtemp(path.join(tmpdir(), "valid-bundle-update-"));
-    const from = process.env.PLAYWRIGHT_BUNDLE_FROM ? path.resolve(process.env.PLAYWRIGHT_BUNDLE_FROM) : path.join(repositoryRoot, "dist");
-    await cp(from, fixtureRoot, { recursive: true });
+    const archiveRoot = await mkdtemp(path.join(tmpdir(), "valid-bundle-from-"));
+    // The old version: PLAYWRIGHT_BUNDLE_FROM, else the dist/ committed at HEAD
+    // (read from git, so a fresh `npm run build` in the working tree does not
+    // turn this into bundle -> bundle). The working-tree dist/ is never touched.
+    if (process.env.PLAYWRIGHT_BUNDLE_FROM) {
+        await cp(path.resolve(process.env.PLAYWRIGHT_BUNDLE_FROM), fixtureRoot, { recursive: true });
+    } else {
+        await promisify(execFile)("sh", ["-c", `git archive --format=tar HEAD dist | tar -x -C "${archiveRoot}"`], { cwd: repositoryRoot });
+        await cp(path.join(archiveRoot, "dist"), fixtureRoot, { recursive: true });
+    }
     const oldManifest = JSON.parse(await readFile(path.join(fixtureRoot, "app/build-manifest.json"), "utf8"));
     const oldPrefix = oldManifest.prefix;
     // A lazy module of the old release: its own chunk if it was bundled, else the module file.
@@ -123,5 +134,6 @@ test("an installed app moves from the deployed release to the bundle with nothin
         await context.setOffline(false).catch(() => null);
         if (server.listening) await new Promise((resolve) => server.close(resolve));
         await rm(fixtureRoot, { recursive: true, force: true });
+        await rm(archiveRoot, { recursive: true, force: true });
     }
 });

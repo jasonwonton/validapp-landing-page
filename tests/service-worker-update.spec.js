@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createStaticOrigin } from "../scripts/serve-production.mjs";
+import { freshStaticRoot } from "./fixtures/fresh-static.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 const CURRENT_VERSION = Number((await readFile(path.join(repositoryRoot, 'app/index.html'), 'utf8')).match(/name="valid-app-version" content="web-v(\d+)"/)?.[1]);
@@ -28,8 +29,10 @@ test("a waiting worker upgrades and rolls back without losing a pending send", a
     test.skip(browserName !== "chromium", "Service-worker lifecycle automation is intentionally Chromium-only");
 
     const fixtureRoot = await mkdtemp(path.join(tmpdir(), "valid-update-soak-"));
-    // PLAYWRIGHT_DIST: the built copy under test (see WEBAPP_TESTING.md).
-    const sourceRoot = process.env.PLAYWRIGHT_DIST ? path.resolve(process.env.PLAYWRIGHT_DIST) : path.join(repositoryRoot, "dist");
+    // PLAYWRIGHT_DIST: the built copy under test (see WEBAPP_TESTING.md);
+    // otherwise a fresh build of this checkout in a directory this test owns.
+    const ownsSource = !process.env.PLAYWRIGHT_DIST;
+    const sourceRoot = ownsSource ? await freshStaticRoot() : path.resolve(process.env.PLAYWRIGHT_DIST);
     await cp(sourceRoot, fixtureRoot, { recursive: true });
     const indexPath = path.join(fixtureRoot, "app/index.html");
     const manifest = JSON.parse(await readFile(path.join(fixtureRoot, "app/build-manifest.json"), "utf8"));
@@ -158,5 +161,6 @@ test("a waiting worker upgrades and rolls back without losing a pending send", a
         await page.close().catch(() => null);
         await close(server);
         await rm(fixtureRoot, { recursive: true, force: true });
+        if (ownsSource) await rm(sourceRoot, { recursive: true, force: true });
     }
 });

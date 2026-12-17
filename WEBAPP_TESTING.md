@@ -33,8 +33,12 @@ its own entry point: add `VALID_BUILD_EXPOSE_TEST_MODULES=1` to the build
 command above (only chunk boundaries change; never build `dist/` this way).
 Tests that watch or replace module files use
 `tests/fixtures/app-modules.js`, which maps a source path to its chunk.
-`tests/bundle-update.spec.js` deploys this checkout's bundle over the tracked
-`dist/` (or `PLAYWRIGHT_BUNDLE_FROM`) and checks the installed-app update.
+`tests/bundle-update.spec.js` deploys this checkout's bundle over a temporary
+copy of the `dist/` committed at HEAD (read with `git archive`, or
+`PLAYWRIGHT_BUNDLE_FROM`) and checks the installed-app update. With
+`PLAYWRIGHT_DIST`, a test that imports a non-lazy module by path (`/app/api.js`,
+`/app/server-clock.js`...) exercises the unbundled copy, not the bundle.
+No test writes to or removes the tracked `dist/` or `PLAYWRIGHT_DIST`.
 
 To run the edge, signed-out shell, and service-worker smoke suite against an
 already deployed, unbound staging origin, set its HTTPS origin explicitly:

@@ -69,6 +69,7 @@ test("never proxies API requests and rejects traversal or write methods", async 
 
 test("only existing immutable release scripts and styles receive long cache lifetimes", async () => {
     const manifest = await (await fetch(`${origin}/app/build-manifest.json`)).json();
+    assert.ok(!manifest.testBuild, "A test build (VALID_BUILD_EXPOSE_TEST_MODULES) must never be served as a release");
     for (const original of ['/app/app.js', '/app/styles.css']) {
         const response = await fetch(`${origin}${manifest.assets[original]}`);
         assert.equal(response.status, 200);

@@ -278,5 +278,8 @@ export async function bundleApp({ repositoryRoot: checkout, outputRoot, exposeMo
         }])),
     };
     await writeFile(path.join(outputApp, "build-manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
+    // A copy inside the release: release checks after the next deploy can still
+    // find this release's chunks (scripts/check-pwa-release.mjs PWA_PREVIOUS_RELEASE).
+    await writeFile(path.join(releaseRoot, "build-manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
     return manifest;
 }

@@ -322,7 +322,10 @@ test("production adapter matches rich media, view-once, and chat search contract
             : { media_asset_id: "33333333-3333-3333-3333-333333333333", state: "ready" };
         await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
     });
+    // The page's own start-up session check must be done before the list starts.
+    const startupSession = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/auth/session");
     await page.goto("/app/?signin=1");
+    await startupSession;
     requests.length = 0;
     await page.evaluate(async ({ userId, chatId }) => {
         const { ValidAPI } = await import("/app/api.js");

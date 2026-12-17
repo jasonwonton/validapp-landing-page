@@ -85,6 +85,7 @@ if (!distRoot) {
 try {
     const manifest = JSON.parse(await readFile(path.join(distRoot, "app/build-manifest.json"), "utf8"));
     assert.equal(manifest.bundled, true, "The release must be bundled");
+    assert.ok(!manifest.testBuild, "This is a test build (VALID_BUILD_EXPOSE_TEST_MODULES), never a release");
     const builtFile = (url) => url === "./"
         ? path.join(distRoot, "app/index.html")
         : path.join(distRoot, url.startsWith("/") ? url.slice(1) : path.posix.join("app", url));

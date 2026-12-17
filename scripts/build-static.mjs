@@ -3,16 +3,26 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { bundleApp } from "./bundle-app.mjs";
 
-// Keep the lazy worker's content hash and source in sync before packaging.
-await import('./weekly-game/build-tracker.mjs');
-await import('./weekly-game/build-web-host.mjs');
-await import('./weekly-game/build-camera-host.mjs');
-await import('./lenses/build-face-tracker.mjs');
-
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 // VALID_BUILD_OUTPUT builds a scratch copy (for example a copy of dist/ for the
 // Playwright suite or measurements) without touching the tracked dist/.
 const outputRoot = process.env.VALID_BUILD_OUTPUT ? path.resolve(process.env.VALID_BUILD_OUTPUT) : path.join(repositoryRoot, "dist");
+// A test build (every module the tests import is its own entry point) must
+// never reach dist/: refuse before anything is wiped or written.
+const exposeTestModules = process.env.VALID_BUILD_EXPOSE_TEST_MODULES === "1";
+if (exposeTestModules && (!process.env.VALID_BUILD_OUTPUT || outputRoot === path.resolve(repositoryRoot, "dist"))) {
+    throw new Error("VALID_BUILD_EXPOSE_TEST_MODULES builds only a scratch copy: set VALID_BUILD_OUTPUT to a directory other than dist/");
+}
+
+// Keep the lazy worker's content hash and source in sync before packaging.
+// VALID_BUILD_SKIP_GENERATORS=1 (test fixtures building a scratch copy while
+// other tests read the checkout) packages the committed generated files as they are.
+if (process.env.VALID_BUILD_SKIP_GENERATORS !== "1") {
+    await import('./weekly-game/build-tracker.mjs');
+    await import('./weekly-game/build-web-host.mjs');
+    await import('./weekly-game/build-camera-host.mjs');
+    await import('./lenses/build-face-tracker.mjs');
+}
 const staticDirectories = [".well-known", "app", "assets"];
 const staticFiles = [
     "founding-creators.html",
@@ -80,8 +90,7 @@ await writeFile(
 // VALID_BUILD_EXPOSE_TEST_MODULES=1 (test copies only, never dist/): every app
 // module a Playwright test imports by path becomes its own entry point.
 const exposeModules = [];
-if (process.env.VALID_BUILD_EXPOSE_TEST_MODULES === "1") {
-    if (!process.env.VALID_BUILD_OUTPUT) throw new Error("A test build must go to VALID_BUILD_OUTPUT, never dist/");
+if (exposeTestModules) {
     const tests = path.join(repositoryRoot, "tests");
     for (const file of await readdir(tests)) {
         if (!file.endsWith(".js")) continue;
