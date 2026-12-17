@@ -403,6 +403,206 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         haptic: feedback,
     });
     const voiceAudio = $('.chat-inline-audio');
+
+    // ---- A row's long-press menu (ChatInboxRowMenu) ------------------------
+    // The rows with a menu: the viewer's own chats (invitations are answered
+    // on their own screen). The menu's code loads on the first press.
+    function rowMenuChat(target) {
+        const row = target?.closest?.('.chat-list .chat-row');
+        const chat = row && store.state.chats.find((item) => item.id === row.dataset.listKey);
+        return chat?.membership_status === 'accepted' ? chat : null;
+    }
+
+    function bindRowMenuGestures(list) {
+        let pending = null;
+        let suppressClickUntil = 0;
+        const cancel = () => { clearTimeout(pending?.timer); pending = null; };
+        list.addEventListener('pointerdown', (event) => {
+            cancel();
+            if (!event.isPrimary || event.button !== 0 || event.pointerType === 'mouse') return;
+            const chat = rowMenuChat(event.target);
+            if (!chat || event.target.closest('.chat-inbox-action')) return;
+            pending = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, timer: setTimeout(() => {
+                pending = null;
+                suppressClickUntil = Infinity;
+                void openRowMenu(chat.id);
+            }, 400) };
+        });
+        list.addEventListener('pointermove', (event) => {
+            if (pending && (event.pointerId !== pending.pointerId || Math.hypot(event.clientX - pending.x, event.clientY - pending.y) > 10)) cancel();
+        });
+        for (const name of ['pointercancel', 'pointerleave']) list.addEventListener(name, cancel);
+        list.addEventListener('pointerup', () => {
+            cancel();
+            if (suppressClickUntil === Infinity) suppressClickUntil = performance.now() + 400;
+        });
+        // The press that opened the menu never opens the row as well.
+        list.addEventListener('click', (event) => {
+            if (suppressClickUntil !== Infinity && performance.now() >= suppressClickUntil) return;
+            suppressClickUntil = 0;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }, true);
+        list.addEventListener('contextmenu', (event) => {
+            const chat = rowMenuChat(event.target);
+            if (!chat) return;
+            event.preventDefault();
+            // A touch long press also fires contextmenu: the timer opens it once.
+            if (pending || suppressClickUntil === Infinity || performance.now() < suppressClickUntil) return;
+            void openRowMenu(chat.id);
+        });
+    }
+    bindRowMenuGestures($('.chat-list'));
+
+    // ChatInboxRowMenu.otherPerson: a 1:1's other member, when the row names them.
+    function rowMenuPerson(chat) {
+        if (isGroupChatSummary(chat)) return null;
+        const member = (chat.member_previews || []).find((item) => item?.user_id && String(item.user_id) !== String(userId()));
+        return member || null;
+    }
+
+    function patchChatRow(chatId, patch) {
+        const chat = store.state.chats.find((item) => item.id === chatId);
+        if (!chat) return null;
+        const before = { ...chat };
+        store.upsertChat({ ...chat, ...patch });
+        renderChatList();
+        return before;
+    }
+
+    let rowMenuOpen = false;
+    async function openRowMenu(chatId) {
+        const chat = store.state.chats.find((item) => item.id === chatId && item.membership_status === 'accepted');
+        if (!chat || rowMenuOpen) return;
+        rowMenuOpen = true;
+        const owner = String(userId() || '');
+        try {
+            const menu = await import('./row-menu.js');
+            feedback('medium');
+            const isGroup = isGroupChatSummary(chat);
+            const person = rowMenuPerson(chat);
+            const showsUnread = Number(chat.regular_unread_count ?? chat.unread_count ?? 0) > 0 || chat.marked_unread === true;
+            const choice = await menu.chooseFromSheet({
+                title: chat.display_name,
+                actions: menu.rowMenuActions({ isGroup, showsUnread, muted: chat.notification_level === 'muted', person }),
+            });
+            if (!choice || String(userId() || '') !== owner) return;
+            await runRowMenuAction(choice, chat, { menu, isGroup, person });
+        } catch (_) {
+            showToast?.(SAFETY_FLOWS_UNAVAILABLE);
+        } finally {
+            rowMenuOpen = false;
+        }
+    }
+
+    async function rowMenuRefused(error, revert) {
+        revert?.();
+        renderChatList();
+        const { alertSheet } = await import("../ui-dialogs.js");
+        await alertSheet({ title: "Couldn't update chat", message: userMessage(error, "Try again.") });
+    }
+
+    async function runRowMenuAction(choice, chat, { menu, isGroup, person }) {
+        const chatId = chat.id;
+        if (choice === 'unread') {
+            // One unread on the row and in the badge at once, until any read.
+            const before = patchChatRow(chatId, {
+                marked_unread: true,
+                unread_count: Math.max(1, Number(chat.unread_count || 0)),
+                regular_unread_count: Math.max(1, Number(chat.regular_unread_count || 0)),
+            });
+            try {
+                const tz = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+                const server = await api.request(`/users/${userId()}/chats/${chatId}/unread?timezone=${tz}`, { method: 'PUT' });
+                if (server) patchChatRow(chatId, { marked_unread: server.marked_unread, unread_count: server.unread_count, regular_unread_count: server.regular_unread_count, last_read_sequence: server.last_read_sequence });
+            } catch (error) { await rowMenuRefused(error, () => before && store.upsertChat(before)); }
+            return;
+        }
+        if (choice === 'read') {
+            // Read through the latest message; unopened snaps stay to open.
+            const through = Math.max(Number(chat.last_read_sequence || 0), Number(chat.last_room_sequence || 0));
+            const before = patchChatRow(chatId, { marked_unread: false, last_read_sequence: through, unread_count: 0, regular_unread_count: 0 });
+            try { await api.markChatRead(userId(), chatId, through); }
+            catch (error) { await rowMenuRefused(error, () => before && store.upsertChat(before)); }
+            return;
+        }
+        if (choice === 'mute' || choice === 'unmute') {
+            const level = choice === 'mute' ? 'muted' : 'all';
+            const before = patchChatRow(chatId, { notification_level: level });
+            try {
+                const server = await api.updateChatNotificationLevel(userId(), chatId, level);
+                if (server?.notification_level) patchChatRow(chatId, { notification_level: server.notification_level });
+            } catch (error) { await rowMenuRefused(error, () => before && store.upsertChat(before)); }
+            return;
+        }
+        if (choice === 'report') {
+            if (person) {
+                // A 1:1: the person report (it blocks them too); the row goes.
+                const { reportPerson } = await import("../safety/index.js");
+                const sent = await reportPerson({
+                    api, viewerId: userId(), reportedUserId: person.user_id,
+                    firstName: person.first_name || displayMember(person),
+                    photosEnabled: getConfig()?.enable_report_photos === true, userMessage,
+                });
+                if (sent) removeChatRow(chatId);
+                return;
+            }
+            // A group: the chat report, then the offer to leave.
+            const tools = await loadRoomTools();
+            if (!tools) return void showToast?.(SAFETY_FLOWS_UNAVAILABLE);
+            await tools.reportChatFlow({
+                chatName: chat.display_name || "this chat", isGroup,
+                api, viewerId: userId(), photosEnabled: getConfig()?.enable_report_photos === true,
+                submit: (reason, extra) => api.reportChat(userId(), chatId, reason, extra),
+                leave: () => leaveChatFromRow(chat),
+                showToast, haptic: feedback,
+            });
+            return;
+        }
+        if (choice === 'block' && person) {
+            if (!await confirmBlock(person.first_name || displayMember(person))) return;
+            try {
+                presence?.invalidate();
+                await api.blockUser(userId(), person.user_id);
+                presence?.invalidate();
+                removeChatRow(chatId);
+            } catch (error) { await rowMenuRefused(error); }
+            return;
+        }
+        if (choice === 'leave') {
+            const confirmed = await menu.chooseFromSheet({
+                title: menu.leaveTitle(isGroup), message: menu.leaveMessage(isGroup),
+                actions: [{ value: 'confirm', label: menu.leaveLabel(isGroup), icon: isGroup ? 'leave' : 'trash', destructive: true }],
+            });
+            if (confirmed === 'confirm') await leaveChatFromRow(chat);
+        }
+    }
+
+    function removeChatRow(chatId) {
+        store.replaceChats(store.state.chats.filter((item) => item.id !== chatId));
+        renderChatList();
+    }
+
+    // The row goes now and comes back if the server refuses; once it went,
+    // what this browser kept for the room goes too.
+    async function leaveChatFromRow(chat) {
+        const before = store.state.chats.slice();
+        removeChatRow(chat.id);
+        try {
+            presence?.invalidate();
+            await api.leaveChat(userId(), chat.id);
+            presence?.invalidate();
+            historyReceipts?.forget(chat.id);
+            store.state.messagesByChat.delete(String(chat.id));
+            store.state.messagePageByChat.delete(String(chat.id));
+            const records = await listChatTextOutbox(userId()).catch(() => []);
+            for (const record of records.filter((item) => item.chat_id === String(chat.id))) await removeChatTextOutbox(userId(), record.client_request_id).catch(() => null);
+        } catch (error) {
+            store.replaceChats(before);
+            await rowMenuRefused(error);
+        }
+    }
+
     // Interaction-only code loads with the first room, outside the app shell.
     let roomTools = null;
     function loadRoomTools() {
