@@ -50,5 +50,11 @@ version tests run with `npm run test:static-origin`; staging isolation remains i
 
 Roll back by disabling only the new immutable cache rule and deploying a forward
 revert of the source/build changes while retaining published `_static` directories.
+For a bad web release, that means restoring the previous build's files over the
+current `dist/` (for example `git checkout <previous release commit> -- dist`,
+which keeps files the old tree lacks) and deploying that commit; never redeploy
+the previous deployment or build verbatim. A page still open on the bad release
+loads its lazy chunks from its own `_static/<release>/`: without that directory
+they fail (verified in `tests/bundle-rollback.spec.js`).
 HTML and the worker can update normally. Do not purge all caches or use a blanket
 cache-everything rule.
