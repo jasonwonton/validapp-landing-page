@@ -174,7 +174,7 @@ test("the support card: the iPhone's words and links, once at a time, closed wit
     await expect(card.getByText("It sounds like things might be really hard right now. Talking to someone can help, any time, for free.")).toBeVisible();
     await expect(card.getByRole("link", { name: /Call 988/ })).toHaveAttribute("href", "tel:988");
     await expect(card.getByRole("link", { name: /Text 988/ })).toHaveAttribute("href", "sms:988");
-    await expect(card.getByRole("link", { name: /Text HOME to 741741/ })).toHaveAttribute("href", "sms:741741&body=HOME");
+    await expect(card.getByRole("link", { name: /Text HOME to 741741/ })).toHaveAttribute("href", "sms:741741?&body=HOME");
     await expect(card.getByText("If you're in danger right now, call 911.")).toBeVisible();
     await card.getByRole("button", { name: "Close" }).click();
     await expect(card).toHaveCount(0);
@@ -182,4 +182,56 @@ test("the support card: the iPhone's words and links, once at a time, closed wit
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:support-prompt", { detail: { kind: "other" } })));
     await page.waitForTimeout(300);
     await expect(page.locator("dialog.fy-support-sheet[open]")).toHaveCount(0);
+});
+
+test("a send round stops at a sign-out: queued chats are never sent as the next account, and nothing more is reported", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1");
+    await page.evaluate(async (demoModule) => {
+        const { DemoAPI } = await import(demoModule);
+        // Six chats a post can go to, so two wait behind the four sends at once.
+        const getChats = DemoAPI.prototype.getChats;
+        DemoAPI.prototype.getChats = async function (...args) {
+            const answer = await getChats.apply(this, args);
+            const base = answer.items.find((chat) => chat.id === "chat-noah");
+            const extra = Array.from({ length: 4 }, (_, index) => ({ ...base, id: `chat-extra-${index}`, display_name: `Extra ${index}` }));
+            return { items: [...answer.items, ...extra] };
+        };
+        window.__chatSends = [];
+        let release;
+        window.__held = new Promise((resolve) => { release = resolve; });
+        window.__release = release;
+        DemoAPI.prototype.sendChatMessage = async function (userId, chatId, payload) {
+            window.__chatSends.push({ userId, chatId });
+            await window.__held;
+            return { id: crypto.randomUUID(), client_request_id: payload.client_request_id };
+        };
+        const login = DemoAPI.prototype.demoLogin;
+        let logins = 0;
+        DemoAPI.prototype.demoLogin = async function (...args) {
+            const answer = await login.apply(this, args);
+            logins += 1;
+            return logins > 1 ? { ...answer, user: { ...answer.user, id: "demo-user-b" } } : answer;
+        };
+    }, modulePath("demo-api.js"));
+    const dialog = page.locator("#signInDialog[open]");
+    await page.waitForTimeout(300);
+    await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
+    await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+    await openShare(page);
+    const chats = sheet(page).locator("[data-fy-chat]");
+    await expect(chats).toHaveCount(7);
+    for (let index = 0; index < 6; index += 1) await chats.nth(index).click();
+    await sheet(page).getByRole("button", { name: "Send to 6" }).click();
+    await expect.poll(() => page.evaluate(() => window.__chatSends.length)).toBe(4);
+    // The session ends with four sends out and two queued; the next account signs in.
+    await page.evaluate(() => window.dispatchEvent(new Event("valid:session-expired")));
+    await page.waitForTimeout(300);
+    await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
+    await page.evaluate(() => window.__release());
+    await page.waitForTimeout(1500);
+    const sends = await page.evaluate(() => window.__chatSends);
+    expect(sends).toHaveLength(4);
+    expect(sends.every((item) => item.userId === "demo-user")).toBe(true);
+    const { requests } = await debug(page);
+    expect(requests.filter((item) => item.path.startsWith("/users/demo-user-b/post-shares"))).toEqual([]);
 });

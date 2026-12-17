@@ -103,8 +103,25 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
             if (getUserId() !== owner) throw Object.assign(new Error("The account changed"), { status: 0, staleAccount: true });
             return Array.isArray(answer?.items) ? answer.items : Array.isArray(answer) ? answer : [];
         },
-        sendToChat(chatId, body, requestId) {
-            return getAPI().sendChatMessage(getUserId(), chatId, { body, client_request_id: requestId, reply_to_message_id: null });
+        /**
+         * A chat's photo as the Chats list draws it (chat/index.js, safeMediaURL):
+         * a group's own photo, else the other person's, through the app's asset path.
+         */
+        chatPhoto(chat) {
+            const group = chat?.name != null || Number(chat?.accepted_count || 0) + Number(chat?.pending_count || 0) >= 3;
+            const raw = group ? chat?.chat_photo_url : chat?.pair_profile_picture_url || chat?.member_previews?.[0]?.profile_picture_url;
+            if (!raw) return "";
+            try {
+                const url = new URL(getAPI().assetURL(raw), location.href);
+                return ["http:", "https:", "blob:"].includes(url.protocol) ? url.href : "";
+            } catch (_) { return ""; }
+        },
+        /** Who is signed in now: a long task (a send round) notes it when it starts. */
+        account() { return getUserId(); },
+        /** One chat send for `owner` (the account the round started for); refused once it has signed out. */
+        async sendToChat(chatId, body, requestId, owner = getUserId()) {
+            if (!owner || getUserId() !== owner) throw Object.assign(new Error("The account changed"), { status: 0, staleAccount: true });
+            return getAPI().sendChatMessage(owner, chatId, { body, client_request_id: requestId, reply_to_message_id: null });
         },
         reportShares(shares) { return call(`/users/${u()}/post-shares`, { method: "POST", body: { shares } }); },
         /** The web has chats for this account (the share sheet's chats row). */

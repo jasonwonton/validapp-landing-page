@@ -25,6 +25,19 @@
 //   friends=paged        12 friends, 5 a page (the list's next pages)
 //   friends=adultlookup  @max_k (18+) and @cole_u (college) asked the viewer but
 //                        are not in the incoming list: only their lookup says so
+// The Wave toast (wave.js): an Add answers Requested with the request's room
+// and request_messages on_accept, except for someone held (person-omar: no
+// room, so no toast; person-ben: a held pair, "Requested" without Wave).
+//   wave=fail            the first 👋 fails (503); the retry sends
+// Add me links (add-link/, by URL parameter addlink=):
+//   (none)               the viewer's link is on (@demo_user); a link opened
+//                        resolves any username the lookup finds, else 404
+//                        add_link_not_found
+//   addlink=off          the viewer's link is off (Share turns it on)
+//   addlink=unavailable  no link for this account (available false) and
+//                        resolve answers 403 people_adding_unavailable
+//   addlink=fail         the first resolve fails (503); Try again answers
+//   addlink=ratelimited  resolve answers 429 people_rate_limited
 // Always: @kai.t's lookup and Add answer 404 (found only by people who know
 // him, out of reach), and his card has no school.
 
@@ -60,6 +73,7 @@ const OUTSIDERS = [
 export function createDemo(api) {
     const params = new URLSearchParams(location.search);
     const mode = params.get("friends") || "default";
+    const linkMode = params.get("addlink") || "default";
     const viewerId = () => api.user?.id || "demo-user";
     const people = new Map();
     for (const classmate of api.classmates || []) people.set(classmate.user_id, { ...classmate, school_name: classmate.school_name || SCHOOL });
@@ -95,7 +109,15 @@ export function createDemo(api) {
         // "Find me by username: people who know me" and out of reach: lookup and Add both 404.
         hiddenFromLookup: new Set(["person-kai"]),
         failuresLeft: mode === "fail" ? 1 : 0,
+        waveFailuresLeft: params.get("wave") === "fail" ? 1 : 0,
+        // Add me links: the viewer's own link (on unless addlink=off).
+        linkEnabled: linkMode !== "off",
+        linkReads: 0,
+        linkFailuresLeft: linkMode === "fail" ? 1 : 0,
+        // Every request ({ method, path, body }): tests read window.__validFriendsDemo.requests.
+        requests: [],
     };
+    globalThis.window && (window.__validFriendsDemo = state);
 
     if (mode !== "empty") {
         state.incoming.set("person-chris", {
@@ -228,6 +250,7 @@ export function createDemo(api) {
         // users/{id}/...
         const route = parts.slice(2);
         const body = options.body ? JSON.parse(options.body) : null;
+        state.requests.push({ method, path, body });
 
         if (route[0] === "people" && route[1] === "requests" && route.length === 2 && method === "GET") {
             return {
@@ -277,7 +300,9 @@ export function createDemo(api) {
             }
             if (state.friends.has(id)) return { relation: "added", relationship: "friends", chat_id: state.friends.get(id).chat_id, request_messages: null };
             state.outgoing.set(id, { requested_at: new Date().toISOString(), is_public: false });
-            return { relation: "requested", relationship: "requested", chat_id: null, request_messages: "on_accept" };
+            // The request's 1:1 room (none for Omar); Ben's pair is held: a message wouldn't wait for him.
+            const roomId = id === "person-omar" ? null : `chat-request-${id}`;
+            return { relation: "requested", relationship: "requested", chat_id: roomId, request_messages: id === "person-ben" ? "held" : "on_accept" };
         }
         if (route[0] === "people" && route[1] === "requests" && route.length === 3 && method === "DELETE") {
             state.outgoing.delete(route[2]);
@@ -303,6 +328,34 @@ export function createDemo(api) {
         if (route[0] === "friends" && route[1] === "suggestions" && route[3] === "dismiss" && method === "POST") {
             state.dismissed.add(route[2]);
             return null;
+        }
+        if (route[0] === "chats" && route[2] === "messages" && method === "POST") {
+            if (state.waveFailuresLeft > 0) {
+                state.waveFailuresLeft--;
+                throw demoError(503, "Valid is having trouble right now. Please try again in a moment.");
+            }
+            return { id: `msg-${state.requests.length}`, chat_id: route[1], body: body?.body, client_request_id: body?.client_request_id };
+        }
+        if (route[0] === "add-link" && route.length === 1) {
+            if (linkMode === "unavailable") return { available: false, enabled: false, url: null, username: null };
+            if (method === "PUT") state.linkEnabled = body?.enabled === true;
+            state.linkReads++;
+            const username = api.profile?.username || "demo_user";
+            return { available: true, enabled: state.linkEnabled, url: `https://validapp.lol/add/${username}`, username };
+        }
+        if (route[0] === "add-link" && route[1] === "resolve") {
+            if (linkMode === "unavailable") throw demoError(403, { code: "people_adding_unavailable", message: "Adding people isn't available on this account." });
+            if (linkMode === "ratelimited") throw demoError(429, { code: "people_rate_limited", message: "Too many tries. Wait a moment and try again." }, { retryAfterSeconds: 30 });
+            if (state.linkFailuresLeft > 0) {
+                state.linkFailuresLeft--;
+                throw demoError(503, "Valid is having trouble right now. Please try again in a moment.");
+            }
+            const username = String(url.searchParams.get("username") || "").toLowerCase();
+            const match = [...people.values()].find((person) => String(person.username || "").toLowerCase() === username);
+            if (!match || state.blocked.has(match.user_id) || state.hiddenFromLookup.has(match.user_id)) {
+                throw demoError(404, { code: "add_link_not_found", message: "This link isn't active." });
+            }
+            return lookupCard(match.user_id);
         }
         throw demoError(404, "Not Found");
     }
