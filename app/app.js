@@ -758,6 +758,10 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     state.profilePanelLoading = null;
     feedView?.resetStories?.();
     lockedUnreadRefreshedAt = 0;
+    $("#profileStatus").textContent = "";
+    // Its ring, its badge and its private media leave this device too (at once).
+    // Its push subscription stays: the same account may sign back in (see showSignedIn).
+    state.deviceRelease = releaseDeviceForAccount();
     // The Feed's search and segment go back to the Inbox (a search can name a classmate).
     $("#feedSearch").value = "";
     $$(".segment").forEach((segment) => segment.classList.toggle("active", segment.dataset.feed === "personal"));
@@ -1259,6 +1263,16 @@ async function showSignedIn() {
     state.accountLeftThisPage = false;
     state.signedInUserId = api.user.id;
     rememberSessionHint(api.user.id);
+    reportSignedInState(true);
+    // The browser's push subscription belongs to another account: it goes before
+    // this account's own push setup (which waits for state.deviceRelease). The same
+    // account signing back in keeps it and only registers it again.
+    const pushAccount = pushOwner() || previousUserId;
+    if (pushAccount && String(pushAccount) !== String(api.user.id)) {
+        const previousRelease = state.deviceRelease;
+        state.deviceRelease = Promise.resolve(previousRelease).catch(() => null)
+            .then(() => detachWebPushSubscription({ server: false })).catch(() => null);
+    }
     hideSessionRecovery();
     $("#authView").classList.add("hidden");
     hideLaunchSplash();
@@ -3435,12 +3449,15 @@ async function loadProfilePanel({ force = false } = {}) {
     if (state.config?.votes_are_in_enabled !== false) void votesAreIn().then((recap) => recap.refreshEntry($("#votesAreInEntry"))).catch(() => null);
     if (!force && Date.now() - state.profilePanelLoadedAt < 60_000) return;
     if (state.profilePanelLoading) return state.profilePanelLoading;
-    state.profilePanelLoading = refreshProfilePanelData();
+    const loading = refreshProfilePanelData();
+    state.profilePanelLoading = loading;
     try {
-        await state.profilePanelLoading;
-        state.profilePanelLoadedAt = Date.now();
+        // A read dropped for an account that left (false) marks nothing loaded,
+        // and only this load may mark its own result or clear its own marker.
+        const kept = await loading;
+        if (kept !== false && state.profilePanelLoading === loading) state.profilePanelLoadedAt = Date.now();
     } finally {
-        state.profilePanelLoading = null;
+        if (state.profilePanelLoading === loading) state.profilePanelLoading = null;
     }
 }
 
@@ -3458,7 +3475,7 @@ async function refreshProfilePanelData() {
     if (!state.classmateDirectory || state.activeClassmatesThisWeek === null) requests.push({ key: "classmates", promise: api.getClassmatesWithMetadata(api.user.id, "", 500) });
     const results = await Promise.allSettled(requests.map((request) => request.promise));
     // Another account (or none) since: nothing of these answers is kept or drawn.
-    if (!current()) return;
+    if (!current()) return false;
     let profileError = "";
     requests.forEach((request, index) => {
         const result = results[index];
@@ -3652,6 +3669,10 @@ async function useAnotherAccount() {
         button.disabled = false;
     }
     forgetSignedInAccount();
+    // Another account is coming: this browser's subscription is not kept for it.
+    const previousRelease = state.deviceRelease;
+    state.deviceRelease = Promise.resolve(previousRelease).catch(() => null)
+        .then(() => detachWebPushSubscription({ server: false })).catch(() => null);
     resetSignupForm();
     sessionRestorePending = false;
     showSignedOutRoot();
@@ -7477,7 +7498,12 @@ async function loadPlay() {
     if (state.questions.length || state.playLocked) return renderPlay();
     // One request chain at a time: a timer, an invite and a return to the
     // page can all ask for the next set at once.
-    state.playLoading ||= loadPlaySet().finally(() => { state.playLoading = null; });
+    if (!state.playLoading) {
+        // Only this load clears its own marker: a late one for an account that
+        // left must not clear the next account's load in flight.
+        const loading = loadPlaySet().finally(() => { if (state.playLoading === loading) state.playLoading = null; });
+        state.playLoading = loading;
+    }
     return state.playLoading;
 }
 
@@ -7903,11 +7929,13 @@ async function revealPlayQuestionSubmitter(button) {
 }
 
 async function refreshProfile() {
+    const current = accountScope();
     try {
         const [profile, currentUser] = await Promise.all([
             api.getProfile(api.user.id),
             api.getUser(api.user.id).catch(() => api.user),
         ]);
+        if (!current()) return;
         state.profile = mergeOptimisticEarnedProfile(profile);
         api.user = { ...api.user, ...currentUser };
         renderProfileHeader();
@@ -9811,8 +9839,10 @@ async function logoutAndReset() {
     clearSignupDraft();
     await presenceLifecycle?.stop();
     await preloadRoute("chats").then((route) => route?.beforeSessionEnd?.()).catch(() => null);
-    await stopCallListener();
-    await detachWebPushSubscription().catch(() => null);
+    // While the session still works, so the server's row goes too.
+    const released = releaseDeviceForAccount();
+    await detachWebPushSubscription({ server: true }).catch(() => null);
+    await released;
     await api.logout().catch(() => null);
     await import("./chat/outbox.js")
         .then(({ clearChatOutboxes }) => clearChatOutboxes(userId))
@@ -10705,6 +10735,7 @@ async function syncWebPushSubscription(subscription) {
     state.webPushSubscription = current;
     state.webPushRegistrationState = "on";
     state.webPushRegistrationError = "";
+    rememberPushOwner(api.user.id);
     return current;
 }
 
@@ -10719,6 +10750,7 @@ function refreshWebPushStatus(options = {}) {
 }
 
 async function readWebPushStatus({ sync = false } = {}) {
+    await state.deviceRelease?.catch?.(() => null);
     if (!webPushSupported()) {
         renderWebPushStatus();
         return;
@@ -10752,18 +10784,75 @@ async function readWebPushStatus({ sync = false } = {}) {
     renderWebPushStatus();
 }
 
-async function detachWebPushSubscription() {
-    if (!webPushSupported() || !api.user?.id) return;
+// `server`: also delete the server's row, which needs the account's session
+// (a sign-out in place has none left: see releaseDeviceForAccount).
+async function detachWebPushSubscription({ server = true } = {}) {
+    const userId = api.user?.id;
+    if (!webPushSupported() || (server && !userId)) return;
     const registration = state.webPushSubscription ? null : await readyServiceWorker(1_500);
     const subscription = state.webPushSubscription || await registration?.pushManager.getSubscription();
     if (!subscription) return;
     const endpoint = subscription.endpoint;
     await subscription.unsubscribe();
+    rememberPushOwner(null);
     state.webPushSubscription = null;
     state.webPushRegistrationState = "off";
     state.webPushRegistrationError = "";
-    await api.deleteWebPushSubscription(api.user.id, endpoint).catch(() => null);
+    if (server) await api.deleteWebPushSubscription(userId, endpoint).catch(() => null);
     renderWebPushStatus();
+}
+
+// Which account this browser's push subscription is registered for (the id
+// only, beside the session hint): kept through a sign-out in place, so the
+// same account signing back in keeps its notifications without a new
+// subscribe; another account signing in removes it first.
+const PUSH_OWNER_KEY = "valid:pwa:v1:push-owner";
+
+function pushOwner() {
+    try { return localStorage.getItem(PUSH_OWNER_KEY) || null; } catch (_) { return null; }
+}
+
+function rememberPushOwner(userId) {
+    try {
+        if (userId) localStorage.setItem(PUSH_OWNER_KEY, String(userId));
+        else localStorage.removeItem(PUSH_OWNER_KEY);
+    } catch (_) { /* Without storage, another account's sign-in keeps the old behaviour. */ }
+}
+
+// An account leaving this device (logout, or a sign-out in place: session
+// expiry, account deletion, "use another account", a start that finds no
+// session, another account signing in). Synchronous first, so none of it can
+// land after the next account's first render: the icon badge and the
+// worker's count reset, private media leaves the worker's cache, and the
+// worker shows only a neutral notice for pushes until someone signs in.
+// Then the call listener (and any ring) stops. The push subscription is
+// handled by the callers (it may serve the same account again).
+// Whether an account is signed in on this page, as last told to the worker
+// (null until the session check or a sign-in decides it).
+let deviceSignedIn = null;
+
+// Tells the worker whether an account is signed in here (its push notices
+// depend on it). Sent to the controller at once and to the active worker once
+// it is ready, so a page with no controller (a hard reload, a worker just
+// registered again) still reaches it; re-sent on controllerchange and at
+// start-up. Never waits: sign-in and departures go on.
+function reportSignedInState(signedIn = deviceSignedIn) {
+    if (signedIn === null || !("serviceWorker" in navigator)) return;
+    deviceSignedIn = signedIn;
+    const message = () => ({ type: deviceSignedIn ? "VALID_SIGNED_IN" : "VALID_SIGNED_OUT" });
+    navigator.serviceWorker.controller?.postMessage(message());
+    // The current state when it lands, not the one when it was asked for.
+    void navigator.serviceWorker.ready.then((registration) => registration?.active?.postMessage(message())).catch(() => null);
+}
+
+function releaseDeviceForAccount() {
+    const worker = navigator.serviceWorker?.controller;
+    worker?.postMessage({ type: "VALID_CLEAR_MEDIA_CACHE" });
+    worker?.postMessage({ type: "VALID_BADGE_SYNC", count: 0 });
+    reportSignedInState(false);
+    state.syncedBadgeCount = null;
+    if ("clearAppBadge" in navigator) Promise.resolve(navigator.clearAppBadge()).catch(() => null);
+    return stopCallListener();
 }
 
 async function toggleWebPush() {
@@ -10891,6 +10980,7 @@ function resubscribeWebPushQuietly(source = null) {
     quietResubscribe = attempt;
     attempt.running = (async () => {
         try {
+            await state.deviceRelease?.catch?.(() => null);
             const registration = await readyServiceWorker();
             if (!registration) throw new Error("Notification setup is not ready.");
             const [existing, config] = await Promise.all([registration.pushManager.getSubscription(), api.getWebPushConfig()]);
@@ -11852,6 +11942,9 @@ function startApp() {
         addEventListener("valid:active-chat", reportActiveChat);
         document.addEventListener("visibilitychange", reportActiveChat);
         navigator.serviceWorker.addEventListener("controllerchange", reportActiveChat);
+        // A swapped or late worker learns whether anyone is signed in here.
+        navigator.serviceWorker.addEventListener("controllerchange", () => reportSignedInState());
+        void navigator.serviceWorker.ready.then(() => reportSignedInState()).catch(() => null);
     }
     renderIOSInstallRow();
     if (androidInstallGate) {

@@ -272,3 +272,26 @@ test("a call tap in the running app rings (or answers) at once, then routes with
     await cold.click({ data }, "answer");
     assert.equal(new URL(cold.opened[0]).searchParams.get("answer"), "1");
 });
+
+test("with no account signed in here, a push for the one that left shows a neutral notice: no sender, no text, no badge", async () => {
+    const page = client("a", "/app/?signin=1", { focused: true, visible: true });
+    const worker = harness({ clients: [page] });
+    await worker.message({ type: "VALID_SIGNED_OUT" }, "a");
+    await worker.push({ title: "Maya", body: "see you at 8", type: "chat_message", url: "/app/?tab=chats&chat=c1", data: { chat_id: "c1" } });
+    await worker.push({ title: "Maya", body: "Incoming voice call", type: "incoming_call", url: "/app/?tab=chats&chat=c1", data: { type: "incoming_call", call_id: "call-9", chat_id: "c1" } });
+    assert.equal(worker.shown.length, 2);
+    for (const notification of worker.shown) {
+        assert.equal(notification.title, "Valid");
+        assert.equal(notification.body, "You have a new update.");
+        assert.equal(notification.tag, "valid-signed-out");
+        assert.equal(notification.actions, undefined);
+        assert.equal(notification.data.url, `${ORIGIN}/app/?signin=1`);
+        assert.doesNotMatch(JSON.stringify(notification), /Maya|see you|call-9/);
+    }
+    assert.deepEqual(worker.badges, []);
+    assert.deepEqual(page.messages, []);
+    // Signed in again: pushes show as before.
+    await worker.message({ type: "VALID_SIGNED_IN" }, "a");
+    await worker.push({ title: "Maya commented", body: "lol", type: "poll_commented", url: "/app/" });
+    assert.equal(worker.shown.at(-1).title, "Maya commented");
+});
