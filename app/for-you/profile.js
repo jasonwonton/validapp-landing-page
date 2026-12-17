@@ -1,0 +1,346 @@
+// For You profiles (six7 ios Views/Profile/AltPostProfileScreen.swift,
+// ForYouProfileComponents.swift, ForYouDiscoverParts.swift): the header, the
+// follow button, Block, and the 3-column grid whose posts open in the same
+// player as the feed. Loaded the first time a profile opens.
+
+import { alertSheet, confirmSheet } from "../ui-dialogs.js";
+import { isOffAnswer, isWebOff } from "./contract.js";
+import { COPY, canFollow, formatShort, isVideoPost, profileFollowButton, profileStats } from "./model.js";
+import { createPostPlayer } from "./controller.js";
+import { ICONS, avatarMarkup, esc } from "./view.js";
+
+let screenSerial = 0;
+
+function screenElement(className, label) {
+    const screen = document.createElement("section");
+    screen.id = `forYouScreen${++screenSerial}`;
+    screen.className = `detail-screen fy-screen ${className} hidden`;
+    screen.setAttribute("role", "dialog");
+    screen.setAttribute("aria-modal", "true");
+    screen.setAttribute("aria-label", label);
+    document.body.append(screen);
+    return screen;
+}
+
+/** Resolves when app.js hides the screen (its Back button, history, or ours). */
+function whenHidden(screen) {
+    return new Promise((resolve) => {
+        const observer = new MutationObserver(() => {
+            if (!screen.classList.contains("hidden")) return;
+            observer.disconnect();
+            resolve();
+        });
+        observer.observe(screen, { attributes: true, attributeFilter: ["class"] });
+    });
+}
+
+function tileMarkup(post, index, handle) {
+    const media = post.media?.[0] || {};
+    const image = isVideoPost(post) ? media.thumbnail_url : (media.thumbnail_url || media.url);
+    const views = Number(post.counts?.views) || 0;
+    const label = `Post by ${handle}, ${views} views${post.pinned ? ", pinned" : ""}`;
+    return `<button class="fy-tile" type="button" data-fy-tile="${index}" aria-label="${esc(label)}">
+        ${image ? `<img src="${esc(image)}" alt="" decoding="async" loading="lazy" width="240" height="320">` : ""}
+        ${post.pinned ? `<span class="fy-tile-pinned">${COPY.pinned}</span>` : ""}
+        ${post.kind === "carousel" && (post.media || []).length > 1 ? `<span class="fy-tile-stack">${ICONS.stack}</span>` : ""}
+        <span class="fy-tile-views">${ICONS.play}${formatShort(views)}</span>
+    </button>`;
+}
+
+export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, outbox, openScreen, closeScreen, playable }) {
+    const open = new Set();
+    const listPlayers = new Set();
+
+    function players() { return [...listPlayers]; }
+
+    async function openProfile({ owner, sourcePost, dwell }) {
+        const identityId = owner.user_id;
+        const handle = `@${owner.username || "loading"}`;
+        const screen = screenElement("fy-profile-screen", handle);
+        const visit = { screen, identityId, profile: null, posts: [], cursor: null, loadingPosts: false, dwell, sourcePostId: sourcePost?.id || null };
+        open.add(visit);
+        screen.innerHTML = `<header class="fy-screen-bar">
+                <button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button>
+                <strong data-fy-title>${esc(handle)}</strong>
+                <button class="fy-icon-button" type="button" data-fy-profile-menu aria-label="${COPY.profileOptions}" hidden>${ICONS.more}</button>
+            </header>
+            <div class="fy-profile-body" data-fy-profile-body>
+                <div class="fy-profile-header">
+                    ${avatarMarkup(owner, { size: "profile" })}
+                    <h2 class="fy-profile-handle">${esc(handle)}</h2>
+                    <div class="fy-profile-stats">${["Posts", "Followers", "Following"].map((label) => `<span><strong>0</strong><small>${label}</small></span>`).join("")}</div>
+                </div>
+                <div class="fy-profile-grid-host" data-fy-grid-host><span class="fy-spinner fy-spinner-dark" role="status" aria-label="${COPY.loadingProfile}"></span></div>
+            </div>`;
+        bindProfile(visit);
+        openScreen(screen);
+        const closed = whenHidden(screen);
+        void loadProfile(visit);
+        await closed;
+        open.delete(visit);
+        dwell?.settle(performance.now());
+        screen.remove();
+    }
+
+    async function loadProfile(visit) {
+        const { screen, identityId } = visit;
+        try {
+            const profile = await api.profile(identityId, { sourcePostId: visit.sourcePostId });
+            visit.profile = profile;
+            if (profile?.avatar_url) mediaKeys.handHeaders(profile.avatar_url, profile.avatar_request_headers);
+            renderHeader(visit);
+            if (profile?.is_private && !profile.can_view_posts && !profile.is_following) renderPrivate(visit);
+            else void loadPosts(visit, true);
+        } catch (error) {
+            if (isWebOff(error)) return hooks.turnOff();
+            screen.querySelector("[data-fy-profile-body]").innerHTML = `<div class="fy-notice">
+                <p>${COPY.profileUnavailable}</p>
+                <button class="fy-state-button fy-state-button-dark" type="button" data-fy-retry-profile>${COPY.tryAgain}</button>
+            </div>`;
+        }
+    }
+
+    function renderHeader(visit) {
+        const { profile, screen } = visit;
+        const handle = `@${profile.username}`;
+        screen.setAttribute("aria-label", handle);
+        screen.querySelector("[data-fy-title]").textContent = handle;
+        screen.querySelector("[data-fy-profile-menu]").hidden = false;
+        const stats = profileStats(profile);
+        const button = profileFollowButton(profile);
+        // No Follow without a selected For You profile (model.js canFollow).
+        const watchOnly = !canFollow(selection());
+        const header = `<div class="fy-profile-header">
+            ${avatarMarkup(profile, { size: "profile" })}
+            <h2 class="fy-profile-handle"><span>${esc(handle)}</span>${profile.creator_badge ? `<span class="fy-creator-star" role="img" aria-label="Verified">${ICONS.seal}</span>` : ""}</h2>
+            ${profile.is_mutual_follow ? `<span class="fy-pill-label">${COPY.mutuals}</span>` : ""}
+            ${stats.length ? `<dl class="fy-profile-stats">${stats.map((stat) => `<div><dt>${esc(stat.label)}</dt><dd>${esc(stat.value)}</dd></div>`).join("")}</dl>` : ""}
+            ${profile.bio ? `<p class="fy-profile-bio">${esc(profile.bio)}</p>` : ""}
+            ${watchOnly ? "" : button
+                ? `<button class="fy-follow-button${button.primary ? " is-primary" : ""}" type="button" data-fy-follow-action="${button.action}">${esc(button.label)}</button>`
+                : profile.can_follow === false && !profile.is_following ? `<p class="fy-profile-note">${COPY.followUnavailable}</p>` : ""}
+        </div>`;
+        const body = screen.querySelector("[data-fy-profile-body]");
+        const existing = body.querySelector(".fy-profile-header");
+        const template = document.createElement("template");
+        template.innerHTML = header.trim();
+        existing.replaceWith(template.content.firstElementChild);
+    }
+
+    function renderPrivate(visit) {
+        visit.screen.querySelector("[data-fy-grid-host]").innerHTML = `<div class="fy-private-card">${ICONS.lock}<strong>${COPY.privateTitle}</strong><span>${COPY.privateMessage}</span></div>`;
+    }
+
+    async function loadPosts(visit, first = false) {
+        if (visit.loadingPosts || (!first && !visit.cursor)) return;
+        visit.loadingPosts = true;
+        const host = visit.screen.querySelector("[data-fy-grid-host]");
+        try {
+            const page = await api.profilePosts(visit.identityId, { sourcePostId: visit.sourcePostId, cursor: first ? null : visit.cursor });
+            const keep = await playable(page);
+            const fresh = (page?.posts || []).filter(keep).filter((post) => !visit.posts.some((item) => item.id === post.id));
+            visit.posts.push(...fresh);
+            visit.cursor = page?.next_cursor || null;
+            renderGrid(visit);
+            for (const player of listPlayers) if (player.visit === visit) player.setPosts(visit.posts.slice(), { end: null });
+        } catch (error) {
+            const code = error?.detail?.code || error?.detail?.detail?.code;
+            if (isWebOff(error)) hooks.turnOff();
+            else if (code === "for_you_profile_private") renderPrivate(visit);
+            else if (first) host.innerHTML = `<div class="fy-notice"><p>${COPY.gridFailed}</p><button class="fy-state-button fy-state-button-dark" type="button" data-fy-retry-grid>${COPY.tryAgain}</button></div>`;
+        } finally {
+            visit.loadingPosts = false;
+        }
+    }
+
+    function renderGrid(visit) {
+        const host = visit.screen.querySelector("[data-fy-grid-host]");
+        const handle = `@${visit.profile?.username || ""}`;
+        if (!visit.posts.length) {
+            host.innerHTML = `<p class="fy-grid-empty">${COPY.gridEmpty}</p>`;
+            return;
+        }
+        let grid = host.querySelector("[data-fy-grid]");
+        if (!grid) {
+            host.innerHTML = `<div class="fy-grid-tabs" aria-hidden="true">${ICONS.grid}</div><div class="fy-grid" data-fy-grid role="list"></div><div class="fy-grid-sentinel" data-fy-grid-sentinel></div>`;
+            grid = host.querySelector("[data-fy-grid]");
+            visit.tileObserver = new IntersectionObserver((entries) => {
+                for (const entry of entries) {
+                    if (!entry.isIntersecting) continue;
+                    if (entry.target.matches("[data-fy-grid-sentinel]")) void loadPosts(visit);
+                    else visit.dwell?.sawTile(Number(entry.target.dataset.fyTile));
+                }
+            }, { root: visit.screen, rootMargin: "0px 0px 400px 0px" });
+            visit.tileObserver.observe(host.querySelector("[data-fy-grid-sentinel]"));
+        }
+        const have = grid.childElementCount;
+        grid.insertAdjacentHTML("beforeend", visit.posts.slice(have).map((post, offset) => tileMarkup(post, have + offset, handle)).join(""));
+        [...grid.children].slice(have).forEach((tile) => visit.tileObserver.observe(tile));
+    }
+
+    function redrawGrid(visit) {
+        const grid = visit.screen.querySelector("[data-fy-grid]");
+        if (grid) grid.replaceChildren();
+        renderGrid(visit);
+    }
+
+    function bindProfile(visit) {
+        const { screen } = visit;
+        screen.addEventListener("click", async (event) => {
+            if (event.target.closest("[data-fy-close]")) return closeScreen(screen);
+            if (event.target.closest("[data-fy-retry-profile]")) return loadProfile(visit);
+            if (event.target.closest("[data-fy-retry-grid]")) return loadPosts(visit, true);
+            if (event.target.closest("[data-fy-profile-menu]")) return profileMenu(visit);
+            const follow = event.target.closest("[data-fy-follow-action]");
+            if (follow) return followAction(visit, follow);
+            const tile = event.target.closest("[data-fy-tile]");
+            if (tile) return openList(visit, Number(tile.dataset.fyTile));
+        });
+    }
+
+    async function followAction(visit, button) {
+        const { profile } = visit;
+        const handle = `@${profile.username}`;
+        const action = button.dataset.fyFollowAction;
+        if (action === "unfollow") {
+            const ok = await confirmSheet({
+                title: `Unfollow ${handle}?`,
+                message: profile.is_private ? `If you change your mind, you’ll have to request to follow ${handle} again.` : COPY.unfollowPublic,
+                confirmLabel: COPY.unfollow, cancelLabel: COPY.cancel, destructive: true,
+            });
+            if (!ok) return;
+        } else if (action === "cancel") {
+            const ok = await confirmSheet({ title: `Cancel your request to follow ${handle}?`, message: COPY.unfollowPublic, confirmLabel: COPY.cancelRequest, cancelLabel: COPY.cancel, destructive: true });
+            if (!ok) return;
+        }
+        button.disabled = true;
+        const state = await hooks.follow(visit.identityId, {
+            sourcePostId: visit.sourcePostId, unfollow: action !== "follow",
+        });
+        button.disabled = false;
+        if (!state) return;
+        const wasFollowing = profile.is_following;
+        Object.assign(profile, { is_following: state.following, requested: state.requested });
+        if (Number.isFinite(profile.followers) && wasFollowing !== state.following) profile.followers += state.following ? 1 : -1;
+        renderHeader(visit);
+        if (state.following && profile.is_private && !visit.posts.length) void loadPosts(visit, true);
+    }
+
+    async function profileMenu(visit) {
+        const choice = await new Promise((resolve) => {
+            const dialog = document.createElement("dialog");
+            dialog.className = "ui-sheet fy-sheet fy-options-sheet";
+            dialog.setAttribute("aria-label", COPY.profileOptions);
+            dialog.innerHTML = `<div class="fy-sheet-body"><span class="fy-grabber" aria-hidden="true"></span>
+                <button class="fy-sheet-row is-destructive" type="button" data-fy-choice="block">${ICONS.hand}<span>${COPY.block}</span></button>
+                <button class="secondary-button fy-sheet-cancel" type="button" data-fy-choice="">${COPY.cancel}</button></div>`;
+            let result = null;
+            dialog.addEventListener("click", (event) => {
+                const button = event.target.closest("[data-fy-choice]");
+                if (button) { result = button.dataset.fyChoice || null; dialog.close(); }
+                else if (event.target === dialog) dialog.close();
+            });
+            dialog.addEventListener("close", () => { dialog.remove(); resolve(result); }, { once: true });
+            document.body.append(dialog);
+            dialog.showModal();
+            dialog.tabIndex = -1;
+            dialog.focus({ preventScroll: true });
+        });
+        if (choice !== "block") return;
+        const hasProfile = Boolean(selection()?.identity_id);
+        const ok = await confirmSheet({
+            title: COPY.blockProfileTitle,
+            message: `${COPY.blockProfileMessage}${hasProfile ? " You can undo this in For You profiles." : ""}`,
+            confirmLabel: COPY.block, cancelLabel: COPY.cancel, destructive: true,
+        });
+        if (!ok) return;
+        try {
+            await api.blockProfile(visit.identityId, { sourcePostId: visit.sourcePostId });
+        } catch (error) {
+            if (isOffAnswer(error) && error?.status === 403) return hooks.turnOff();
+            return alertSheet({ title: COPY.blockFailed, confirmLabel: COPY.ok });
+        }
+        hooks.blockOwner(visit.identityId, { alt: true });
+    }
+
+    /** A grid post opened: the list player over the profile (ForYouPostRouteScreen). */
+    async function openList(visit, index) {
+        const handle = `@${visit.profile?.username || ""}`;
+        const screen = screenElement("fy-list-screen", handle);
+        screen.innerHTML = `<div class="fy-pager" data-fy-pager role="feed" aria-label="${esc(handle)}" tabindex="-1"></div>
+            <header class="fy-list-bar">
+                <button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button>
+                <strong>${esc(handle)}</strong>
+                <span></span>
+            </header>`;
+        const root = screen.querySelector("[data-fy-pager]");
+        const player = createPostPlayer({
+            root, api, mediaKeys, outbox, selection, visits: null, sound,
+            hooks: {
+                ...hooks,
+                // The author of every post here is this profile: back to it.
+                openProfile: () => closeScreen(screen),
+                nearEnd: (at, total) => { if (at >= total - 4) void loadPosts(visit); },
+                retryEnd: () => null,
+            },
+        });
+        player.visit = visit;
+        player.screen = screen;
+        listPlayers.add(player);
+        screen.addEventListener("click", (event) => { if (event.target.closest("[data-fy-close]")) closeScreen(screen); });
+        openScreen(screen);
+        visit.dwell?.move("postViewer", performance.now());
+        visit.dwell?.openedPost();
+        player.setPosts(visit.posts.slice(), { end: null });
+        requestAnimationFrame(() => {
+            player.pager.scrollToIndex(index, { smooth: false });
+            requestAnimationFrame(() => { if (!document.hidden) player.show(); root.focus({ preventScroll: true }); });
+        });
+        await whenHidden(screen);
+        player.destroy();
+        listPlayers.delete(player);
+        visit.dwell?.move("profile", performance.now());
+        screen.remove();
+    }
+
+    return {
+        open: openProfile,
+        players,
+        isOpen: () => open.size > 0,
+        resume() {
+            for (const player of listPlayers) if (player.wasShown) { player.wasShown = false; player.show(); }
+            for (const visit of open) visit.dwell?.setActive(true, performance.now());
+        },
+        ownerBlocked(identityId) {
+            for (const visit of [...open]) {
+                if (visit.identityId === identityId) {
+                    for (const player of listPlayers) if (player.visit === visit) closeScreen(player.screen);
+                    closeScreen(visit.screen);
+                } else {
+                    visit.posts = visit.posts.filter((post) => post.owner?.user_id !== identityId);
+                    redrawGrid(visit);
+                }
+            }
+        },
+        pause() {
+            for (const visit of open) visit.dwell?.setActive(false, performance.now());
+        },
+        postRemoved(postId) {
+            for (const visit of open) {
+                if (!visit.posts.some((post) => post.id === postId)) continue;
+                visit.posts = visit.posts.filter((post) => post.id !== postId);
+                redrawGrid(visit);
+            }
+        },
+        followChanged(identityId, state) {
+            for (const visit of open) {
+                if (visit.identityId !== identityId || !visit.profile) continue;
+                Object.assign(visit.profile, { is_following: state.following, requested: state.requested });
+                renderHeader(visit);
+            }
+        },
+        closeAll() {
+            for (const screen of document.querySelectorAll(".fy-screen:not(.hidden)")) closeScreen(screen);
+        },
+    };
+}

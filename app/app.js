@@ -69,6 +69,36 @@ function votesAreIn() {
     });
     return votesAreInPromise;
 }
+// For You (the Feed tab's For You page and For You profiles): loaded on
+// demand, only while /config's enable_web_for_you is on (for-you/contract.js;
+// a local-host ?foryou=1 for development). With it off nothing loads.
+let forYouPromise = null;
+function forYouMayShow() {
+    if (state.config?.enable_web_for_you === true && state.config?.for_you_enabled === true) return true;
+    return ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && /[?&]foryou=(?!0)/.test(location.search);
+}
+function syncForYou() {
+    if (!forYouPromise && !(forYouMayShow() && api?.user?.id)) return;
+    forYouPromise ||= import("./for-you/index.js").then(({ createForYou }) => createForYou({
+        getAPI: () => api,
+        getUserId: () => api?.user?.id || null,
+        getConfig: () => state.config,
+        switchHost: $("#feedPanel"),
+        feedTabActive: () => state.activePanel === "feed" && document.body.classList.contains("authenticated"),
+        openScreen: (screen) => openDetailScreen(screen),
+        closeScreen: (screen) => closeDetailScreen(screen),
+    })).catch((error) => {
+        forYouPromise = null;
+        throw error;
+    });
+    void forYouPromise.then((forYou) => forYou.sync()).catch(() => null);
+}
+// For You's queued watch events are the account's own: none stay on the device after a sign-out.
+function forgetForYouOutboxes() {
+    try {
+        for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.")) localStorage.removeItem(key);
+    } catch (_) { /* storage blocked: nothing was kept */ }
+}
 let presenceLifecycle = null;
 let callListenerStarted = false;
 let weeklyGame = null;
@@ -515,6 +545,7 @@ async function refreshConfig({ force = false } = {}) {
             state.config = { ...before, ...fresh };
             const changed = ["enable_web_comments", "enable_stories", "enable_web_stories", "enable_tbh_requests", "enable_web_media_ingest"]
                 .some((key) => before[key] !== state.config[key]);
+            if (before.enable_web_for_you !== state.config.enable_web_for_you || before.for_you_enabled !== state.config.for_you_enabled) syncForYou();
             if (changed && document.body.classList.contains("authenticated")) {
                 if (state.activePanel === "feed") renderFeed();
                 void feedView?.refreshStories?.();
@@ -1224,6 +1255,8 @@ function showSignedOut(message = "") {
     $("#classmateProfileCard").innerHTML = "";
     void asksPromise?.then((module) => module.reset()).catch(() => null);
     state.anonymousInbox = null; state.anonymousInboxGeneration += 1;
+    void forYouPromise?.then((forYou) => forYou.reset()).catch(() => null);
+    forgetForYouOutboxes();
     state.feedLoadedAt = 0;
     state.playTransition = null;
     state.personalFeedItems = [];
@@ -1355,6 +1388,7 @@ async function showSignedIn() {
         renderProfileHeader();
         renderFeedGate();
         initializeAppNavigation();
+        syncForYou();
         void refreshBanner({ force: true });
         refreshWebPushStatus({ sync: true });
         if (!isFeedVoteLocked()) await loadFeed(true);
@@ -9869,6 +9903,7 @@ async function logoutAndReset() {
     await import("./chat/outbox.js")
         .then(({ clearChatOutboxes }) => clearChatOutboxes(userId))
         .catch(() => null);
+    forgetForYouOutboxes();
     clearQuestionSubmissionState();
     api.clearSession();
     location.href = "./?signin=1";
@@ -9903,6 +9938,7 @@ function switchPanel(panel, { historyMode = "push", restoreScroll = true } = {})
     const targetScroll = restoreScroll ? state.tabScrollPositions[panel] || 0 : 0;
     restorePanelScroll(panel, targetScroll);
     renderTabBadges();
+    syncForYou();
     // A return to the Inbox starts a new visit; redraw its chip counts.
     if (panel === "feed" && previousPanel !== panel && state.feedItems.length) renderFeed();
     void activatePanelRoute(panel);
