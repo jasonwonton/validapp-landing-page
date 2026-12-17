@@ -2505,9 +2505,14 @@ function godModeConfigPrice() {
 // Memify to this account (settings/god-mode-benefits.js, loaded only when
 // /config names this account).
 let godModeMemify = null;
+// AppConfigValues.maxFullRevealsPerWeek: the server's number (a 0 reads 0), else 2.
+function godModeRevealsPerWeek() {
+    const configured = state.config?.max_full_reveals_per_week;
+    return Number.isInteger(configured) && configured >= 0 ? configured : 2;
+}
+
 function godModeCardLines(userId) {
-    const configured = Number(state.config?.max_full_reveals_per_week);
-    const reveals = Number.isInteger(configured) && configured > 0 ? configured : 2;
+    const reveals = godModeRevealsPerWeek();
     return [
         `Reveal ${reveals} voters or anonymous question authors every week.`,
         "Get the first letter on every personal poll.",
@@ -2714,7 +2719,9 @@ function selectGodModePlan(plan) {
 }
 
 function renderGodModePitch() {
-    const weeklyReveals = Math.max(1, Number(state.config?.max_full_reveals_per_week || 2));
+    const weeklyReveals = godModeRevealsPerWeek();
+    // GodModeBenefit.offered: Memify's card last while the server offers it.
+    const memify = Boolean(godModeMemify?.memifyOffered(api.user?.id));
     // Every open reads the server's plans: the yearly can start or stop
     // being sold between opens.
     void refreshGodModeBilling().then(() => {
@@ -2738,8 +2745,9 @@ function renderGodModePitch() {
             <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image scroll" src="../assets/app/scroll.webp" alt=""><h3>First-Letter Hints</h3><p>Get the first letter on every personal poll.</p></article>
             <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image aura" src="../assets/app/aura.webp" alt=""><h3>2× Aura Boost</h3><p>Earn double aura on every answer you give in Play.</p></article>
             <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image rocket" src="../assets/app/rocket.webp" alt=""><h3>Get boosted</h3><p>Get boosted to the top of your classmates\u2019 polls.</p></article>
+            ${memify ? '<article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image" src="../assets/app/memify_switch.svg" alt=""><h3>Memify as much as you want</h3><p>Memify up to 100 times a day.</p></article>' : ""}
         </div>
-        <div class="god-mode-page-dots" aria-hidden="true"><span class="active"></span><span></span><span></span><span></span></div>
+        <div class="god-mode-page-dots" aria-hidden="true"><span class="active"></span><span></span><span></span><span></span>${memify ? "<span></span>" : ""}</div>
         <div class="god-mode-pitch-actions">${godModePitchActionsHTML()}</div>
         <p class="god-mode-terms">${escapeHTML(godModeTermsText())}</p>`;
     $(".god-mode-benefit-carousel")?.addEventListener("scroll", syncGodModeCarouselDots, { passive: true });
