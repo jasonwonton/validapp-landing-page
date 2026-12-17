@@ -40,6 +40,8 @@ test('historical responses cannot replace today’s access or outlive the select
     await page.getByRole('button', { name: /Noah Williams/ }).click();
     const toolbar = page.locator('[data-open-memento-gallery]');
     await toolbar.click();
+    // The Mementos page loads on demand: read its days once they are drawn.
+    await expect(page.locator('[data-memento-date]')).toHaveCount(7);
     const dates = await page.locator('[data-memento-date]').evaluateAll(nodes => nodes.map(n => n.dataset.mementoDate));
     const select = date => page.locator(`[data-memento-date="${date}"]`).click();
     const resolve = async date => {
