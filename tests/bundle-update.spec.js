@@ -79,6 +79,9 @@ test("an installed app moves from the deployed release to the bundle with nothin
 
         // Deploy the bundle on top, as a release does (the old release stays).
         const built = await bundleApp({ repositoryRoot, outputRoot: fixtureRoot });
+        // Once the release's dist/ is committed, HEAD's dist/ is this bundle and
+        // renaming its release below would pull it from under the old page.
+        test.skip(built.release === oldManifest.release, "The dist/ committed at HEAD is this bundle: set PLAYWRIGHT_BUNDLE_FROM to the previous release's dist/");
         await rename(path.join(fixtureRoot, "app/_static", built.release), path.join(fixtureRoot, "app/_static", NEW_RELEASE));
         for (const file of ["app/index.html", "app/service-worker.js", "app/build-manifest.json"]) {
             const target = path.join(fixtureRoot, file);
