@@ -25,6 +25,10 @@
 //   friends=paged        12 friends, 5 a page (the list's next pages)
 //   friends=adultlookup  @max_k (18+) and @cole_u (college) asked the viewer but
 //                        are not in the incoming list: only their lookup says so
+// The Wave toast (wave.js): an Add answers Requested with the request's room
+// and request_messages on_accept, except for someone held (person-omar: no
+// room, so no toast; person-ben: a held pair, "Requested" without Wave).
+//   wave=fail            the first 👋 fails (503); the retry sends
 // Add me links (add-link/, by URL parameter addlink=):
 //   (none)               the viewer's link is on (@demo_user); a link opened
 //                        resolves any username the lookup finds, else 404
@@ -105,6 +109,7 @@ export function createDemo(api) {
         // "Find me by username: people who know me" and out of reach: lookup and Add both 404.
         hiddenFromLookup: new Set(["person-kai"]),
         failuresLeft: mode === "fail" ? 1 : 0,
+        waveFailuresLeft: params.get("wave") === "fail" ? 1 : 0,
         // Add me links: the viewer's own link (on unless addlink=off).
         linkEnabled: linkMode !== "off",
         linkReads: 0,
@@ -295,7 +300,9 @@ export function createDemo(api) {
             }
             if (state.friends.has(id)) return { relation: "added", relationship: "friends", chat_id: state.friends.get(id).chat_id, request_messages: null };
             state.outgoing.set(id, { requested_at: new Date().toISOString(), is_public: false });
-            return { relation: "requested", relationship: "requested", chat_id: null, request_messages: "on_accept" };
+            // The request's 1:1 room (none for Omar); Ben's pair is held: a message wouldn't wait for him.
+            const roomId = id === "person-omar" ? null : `chat-request-${id}`;
+            return { relation: "requested", relationship: "requested", chat_id: roomId, request_messages: id === "person-ben" ? "held" : "on_accept" };
         }
         if (route[0] === "people" && route[1] === "requests" && route.length === 3 && method === "DELETE") {
             state.outgoing.delete(route[2]);
@@ -321,6 +328,13 @@ export function createDemo(api) {
         if (route[0] === "friends" && route[1] === "suggestions" && route[3] === "dismiss" && method === "POST") {
             state.dismissed.add(route[2]);
             return null;
+        }
+        if (route[0] === "chats" && route[2] === "messages" && method === "POST") {
+            if (state.waveFailuresLeft > 0) {
+                state.waveFailuresLeft--;
+                throw demoError(503, "Valid is having trouble right now. Please try again in a moment.");
+            }
+            return { id: `msg-${state.requests.length}`, chat_id: route[1], body: body?.body, client_request_id: body?.client_request_id };
         }
         if (route[0] === "add-link" && route.length === 1) {
             if (linkMode === "unavailable") return { available: false, enabled: false, url: null, username: null };
