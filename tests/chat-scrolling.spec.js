@@ -246,7 +246,7 @@ test('message times reuse one formatter per option set', async ({ page }) => {
         Intl.DateTimeFormat = Original;
         return { built, same: times[5] === expected };
     });
-    // At most one each for time, weekday and date (built on first use, possibly earlier).
-    expect(result.built).toBeLessThanOrEqual(3);
+    // At most one each for time, weekday and date, plus the once-a-minute time zone check.
+    expect(result.built).toBeLessThanOrEqual(4);
     expect(result.same).toBe(true);
 });

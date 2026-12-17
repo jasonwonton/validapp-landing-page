@@ -260,11 +260,18 @@ export function displayMember(member = {}) {
 // Building an Intl.DateTimeFormat costs far more than formatting with one, and
 // a chat render formats every row in the window (it was about half of the work
 // for each incoming message). One formatter per option set, rebuilt when the
-// browser language or the time zone offset changes.
+// browser language, the time zone offset or (checked at most once a minute,
+// since reading it builds a formatter) the time zone's name changes.
 const dateFormats = new Map();
 let dateFormatsKey = "";
+let timeZoneName = "";
+let timeZoneCheckedAt = -Infinity;
 function dateFormat(options) {
-    const key = `${globalThis.navigator?.languages?.join(",") || globalThis.navigator?.language || ""}|${new Date().getTimezoneOffset()}`;
+    if (Date.now() - timeZoneCheckedAt > 60_000) {
+        timeZoneName = new Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+        timeZoneCheckedAt = Date.now();
+    }
+    const key = `${globalThis.navigator?.languages?.join(",") || globalThis.navigator?.language || ""}|${new Date().getTimezoneOffset()}|${timeZoneName}`;
     if (key !== dateFormatsKey) {
         dateFormats.clear();
         dateFormatsKey = key;
