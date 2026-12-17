@@ -51,14 +51,25 @@ export function phoneNumberNoticeMarkup(message, mine) {
 }
 
 /**
+ * Closes an open warning sheet without an answer (the room closed, the
+ * account changed or the session ended), or as `returnValue` ("edit" when a
+ * newer warning replaces it).
+ */
+export function closePhoneNumberWarning(returnValue = "dismissed") {
+    for (const dialog of document.querySelectorAll("dialog.chat-phone-warning")) {
+        if (dialog.open) dialog.close(returnValue);
+        else dialog.remove();
+    }
+}
+
+/**
  * ChatPhoneNumberWarningSheet: Edit (prominent) above Send anyway (plain).
  * Escape or a backdrop tap is Edit, as a swipe-down is on iOS: the text is
  * already back in the composer.
- * @returns {Promise<"edit" | "send">}
+ * @returns {Promise<"edit" | "send" | null>} null when closed without an answer.
  */
 export function askAboutPhoneNumber() {
-    const previous = document.querySelector("dialog.chat-phone-warning[open]");
-    previous?.close("edit");
+    closePhoneNumberWarning("edit");
     const dialog = document.createElement("dialog");
     dialog.className = "ui-sheet chat-phone-warning";
     dialog.setAttribute("aria-labelledby", "chatPhoneWarningTitle");
@@ -84,8 +95,12 @@ export function askAboutPhoneNumber() {
             if (!inside) dialog.close("edit");
         });
         dialog.addEventListener("cancel", () => { dialog.returnValue = "edit"; });
+        // A session that ends under the sheet takes it away; nothing is sent.
+        const expired = () => closePhoneNumberWarning();
+        window.addEventListener("valid:session-expired", expired);
         dialog.addEventListener("close", () => {
-            resolve(dialog.returnValue === "send" ? "send" : "edit");
+            window.removeEventListener("valid:session-expired", expired);
+            resolve(dialog.returnValue === "send" ? "send" : dialog.returnValue === "edit" ? "edit" : null);
             dialog.remove();
         }, { once: true });
         document.body.append(dialog);
