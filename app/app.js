@@ -5425,6 +5425,8 @@ async function openFriendsClassmatesSheet() {
     if (!userId) return;
     const dialog = $("#friendsClassmatesDialog");
     $("#friendsClassmatesPanel").classList.remove("hidden");
+    $("#howToPlayPanel").classList.add("hidden");
+    $("#friendsClassmatesDialog").classList.remove("how-to-play-step");
     $("#inviteFriendsPanel").classList.add("hidden");
     $("#friendsClassmatesTitle").textContent = "Friends & Classmates";
     $("#friendsClassmatesTitle").classList.add("hidden");
@@ -5484,8 +5486,18 @@ async function openFriendsClassmatesSheet() {
     return closed;
 }
 
+// FriendsAndClassmatesView step 1: EducationView ("How to Play"), then Get Started! closes it.
+function showHowToPlayPanel() {
+    $("#friendsClassmatesPanel").classList.add("hidden");
+    $("#friendsClassmatesDialog").classList.add("how-to-play-step");
+    $("#howToPlayPanel").classList.remove("hidden");
+    $("#howToPlayGetStarted").focus({ preventScroll: true });
+}
+
 // InviteFriendsView, after Friends & Classmates when contacts were picked.
 function showInviteFriendsPanel() {
+    $("#howToPlayPanel").classList.add("hidden");
+    $("#friendsClassmatesDialog").classList.remove("how-to-play-step");
     const picked = state.signupPickedContacts.filter((contact) => {
         const hash = state.signupContactHashes?.get(String(contact.phone_number));
         return !hash || !state.onboardingFriendsOnValid?.has(hash);
@@ -7692,6 +7704,18 @@ async function loadPlay() {
     }
     return state.playLoading;
 }
+
+// SnapAuraRewardLayer: a snap that paid aura (api.js tells), shown over every tab.
+addEventListener("valid:snap-aura-awarded", (event) => {
+    void import("./snap-aura.js").then(({ handleAward }) => handleAward(event.detail, {
+        getUserId: () => api?.user?.id || null,
+        applyTotal: (total, amount) => {
+            if (!state.profile) return;
+            state.profile.aura_points = Number.isFinite(total) ? total : Number(state.profile.aura_points || 0) + amount;
+            renderProfileHeader();
+        },
+    })).catch(() => null);
+});
 
 // The account and session a read started under: its answer is dropped when
 // either has changed since (a sign-out in place, another account signing in).
@@ -11571,7 +11595,8 @@ function bindEvents() {
         const invite = event.target.closest("[data-onboarding-invite]");
         if (invite) inviteFromOnboarding(invite);
     });
-    $("#friendsClassmatesContinue").addEventListener("click", showInviteFriendsPanel);
+    $("#friendsClassmatesContinue").addEventListener("click", showHowToPlayPanel);
+    $("#howToPlayGetStarted").addEventListener("click", showInviteFriendsPanel);
     $("#inviteFriendsShare").addEventListener("click", (event) => shareOnboardingInvite(event.currentTarget));
     $("#inviteFriendsDone").addEventListener("click", () => $("#friendsClassmatesDialog").close());
     let signupAgeScrollFrame = null;

@@ -32,6 +32,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["asks/prompt-model.js", "the one-time Ask Me prompt's due check runs after sign-in reads /config and the profile from the server"],
     ["asks/prompt.js", "the one-time Ask Me prompt reads the link and sender access and turns the link on through the server; offline it waits for the next open"],
     ["search/index.js", "searching all inbox history is a server search (POST /users/{id}/search); offline the loaded results stay and Enter says the search didn’t finish"],
+    ["snap-aura.js", "it reacts to a chat response that paid snap aura, which only comes from the network"],
     ["target-back/index.js", "the secret-admirer sheet decides from the account's aura and buys the boost through the server; offline the push opens nothing to act on"],
     ["for-you/index.js", "For You plays network media from the server's feed; it loads only while /config turns it on"],
     ["avatar-crop.js", "the crop step precedes an upload"],
