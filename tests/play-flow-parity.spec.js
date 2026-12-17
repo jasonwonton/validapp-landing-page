@@ -47,6 +47,8 @@ test("loading uses the iOS copy and the status row shows only while answering", 
     await expect(page.locator(".play-loading-state")).toContainText("Loading polls...");
     await expect(page.locator(".play-loading-state")).toContainText("Spinning up your classmates’ questions.");
     await expect(page.locator(".play-status-bar")).toBeHidden();
+    // The loading state can show before the questions read itself starts.
+    await page.waitForFunction(() => typeof window.__releaseQuestions === "function");
     await page.evaluate(() => window.__releaseQuestions());
     await expect(page.locator(".play-status-bar")).toBeVisible();
     await expect(page.locator("#playProgress")).toHaveText("Question 1 of 4");

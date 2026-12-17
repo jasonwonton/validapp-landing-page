@@ -42,6 +42,9 @@ for (const [width, height] of [[375, 812], [390, 844], [430, 932]]) {
         // engagement row follow it below the fold, as on iOS.
         const share = await detail.locator('.feed-detail-share').boundingBox();
         expect(share.y + share.height).toBeLessThanOrEqual(height);
+        // The screen's first frame can still be settling (the options start 28px
+        // in); measure once the first option sits at its margin.
+        await expect.poll(() => detail.locator('.feed-detail-option').first().evaluate((node) => Math.round(node.getBoundingClientRect().x))).toBe(10);
         const options = await detail.locator('.feed-detail-option').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
         expect(options).toHaveLength(4);
         // PollSnapshot.swift: 10pt between options and 10pt side margins, 100pt minimum height.
