@@ -24,6 +24,9 @@ const FACE_IDEAS = [
     "\"My school's Valid results are insane\"",
 ];
 
+// SF Symbol arrow.up.forward (the library and submission links).
+const ARROW_UP_FORWARD = `<svg class="creator-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>`;
+
 const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[character]);
@@ -81,7 +84,7 @@ export function createCreatorProgram({ getAPI, getUserId, serverMessage }) {
     const segmented = (name, selected) => `<div class="creator-segmented" role="radiogroup">${TRACKS.map((track) => `<button type="button" role="radio" aria-checked="${track.value === selected}" data-creator-${name}="${track.value}">${escapeHTML(track.title)}</button>`).join("")}</div>`;
     const card = (title, body) => `<section class="creator-card"><h3>${escapeHTML(title)}</h3>${body}</section>`;
     const bullet = (text) => `<p class="creator-bullet"><span aria-hidden="true">•</span><span>${escapeHTML(text)}</span></p>`;
-    const libraryLink = (title) => `<a class="creator-library-link" href="${LIBRARY_URL}" target="_blank" rel="noopener"><span><strong>${escapeHTML(title)}</strong><small>Opens our Drive folder</small></span><span aria-hidden="true">↗</span></a>`;
+    const libraryLink = (title) => `<a class="creator-library-link" href="${LIBRARY_URL}" target="_blank" rel="noopener"><span><strong>${escapeHTML(title)}</strong><small>Opens our Drive folder</small></span>${ARROW_UP_FORWARD}</a>`;
 
     function screen() {
         const top = view.path.at(-1) || { route: "offer" };
@@ -159,7 +162,7 @@ export function createCreatorProgram({ getAPI, getUserId, serverMessage }) {
             const platform = platformOf(submission.platform);
             return `<article class="creator-submission">
                 <div class="creator-submission-head">${logo(platform, 24)}<span>@${escapeHTML(submission.handle)}</span><time>${escapeHTML(abbreviated(submission.created_at))}</time></div>
-                ${href ? `<a class="creator-submission-link" href="${escapeHTML(href)}" target="_blank" rel="noopener"><span>${escapeHTML(submission.post_url)}</span><span aria-hidden="true">↗</span></a>` : `<span class="creator-submission-link">${escapeHTML(submission.post_url)}</span>`}
+                ${href ? `<a class="creator-submission-link" href="${escapeHTML(href)}" target="_blank" rel="noopener"><span>${escapeHTML(submission.post_url)}</span>${ARROW_UP_FORWARD}</a>` : `<span class="creator-submission-link">${escapeHTML(submission.post_url)}</span>`}
             </article>`;
         }).join("");
         const empty = view.submissions.length ? "" : `<p class="creator-empty">${view.loading ? "Loading…" : "Nothing submitted yet."}</p>`;
