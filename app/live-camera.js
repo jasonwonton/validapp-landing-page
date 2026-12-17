@@ -1,6 +1,7 @@
 import { uiIcon } from './ui-icons.js';
 import { setRuntimeStyles } from './runtime-style.js';
 import { centerCrop, drawScaled } from './camera/photo-pipeline.js';
+import { MICROPHONE_COPY, clearRecordWithoutSound, microphonePermission, microphonePrompt, recordsWithoutSound, rememberRecordWithoutSound } from './camera/microphone.js';
 import { labelledOptics, selectedStopIndex, zoomControl, zoomLabel, zoomRangeOf } from './camera/zoom-stops.js';
 
 // Live camera for chat photos/videos and Mementos (iOS ChatMediaCaptureView +
@@ -42,6 +43,7 @@ const icons = {
     // SF Symbols arrow.down.right.and.arrow.up.left (framed) and arrow.up.left.and.arrow.down.right (wide).
     wideOff: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l6-6M10 19v-5H5M20 4l-6 6M14 5v5h5"/></svg>',
     wideOn: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l6-6M4 15v5h5M20 4l-6 6M20 9V4h-5"/></svg>',
+    micOff: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9v2a3 3 0 0 0 5 2.2M15 10V5a3 3 0 0 0-5.7-1.3M5 11a7 7 0 0 0 11.5 5.3M19 11a7 7 0 0 1-.5 2.6M12 18v3M3 3l18 18"/></svg>',
     flashOff: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m4 3 16 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
 };
 
@@ -96,7 +98,7 @@ function stillRegion(width, height, videoWidth, videoHeight, aspect) {
 // back camera first, then the front one on a second shutter tap, with no
 // lenses, flip or library.
 export function createLiveCamera({ container, onCapture, onFallback, singlePhoto = false, initialFacing = 'environment', maxDimension = 2560, aspect = 3 / 4, haptic = null, recording = null, memento = false }) {
-    container.innerHTML = `<div class="live-camera-stage"><video autoplay muted playsinline aria-label="Live camera preview"></video><canvas class="live-camera-overlay" aria-hidden="true" hidden></canvas><img class="live-camera-inset" alt="Memento preview" hidden><span class="live-camera-focus" aria-hidden="true" hidden></span><button type="button" class="live-camera-flash" data-camera-flash hidden></button><button type="button" class="live-camera-flip" data-camera-flip aria-label="Switch front and rear camera" disabled>${uiIcon('flip')}</button><button type="button" class="live-camera-zoom" data-camera-zoom hidden>1×</button><div class="live-camera-zoom-stops" role="group" aria-description="Pinch the preview to zoom between them" hidden></div><button type="button" class="live-camera-wide" data-camera-wide aria-label="Wide selfie" aria-description="Shows more of the scene around you" hidden></button><span class="live-camera-timer" role="timer" aria-live="off" hidden></span><div class="live-camera-message" role="status"></div></div><div class="live-camera-controls"><button type="button" data-camera-library aria-label="Choose a photo instead">${uiIcon('photo')}</button><div class="live-camera-shutter-wrap"><span class="live-camera-lock" aria-hidden="true" hidden>${uiIcon('lock')}</span><button type="button" class="camera-shutter" data-camera-shutter aria-label="Take photo" disabled><span></span></button></div><span aria-hidden="true"></span></div><p class="live-camera-hint">Tap to capture</p><div class="live-camera-alternatives"><button type="button" data-camera-retry hidden>Try camera again</button><button type="button" data-camera-single hidden>Use one photo</button></div><div class="live-camera-screen-flash" hidden></div>${memento ? `<span class="live-camera-step" aria-live="polite"></span><span class="live-camera-next" aria-label="Your photo goes here next">${uiIcon('person')}<small>You're next</small></span><button type="button" class="live-camera-retake-back" data-camera-retake-back aria-label="Retake the back photo" hidden>${uiIcon('retake')}<span>Retake back</span></button>` : ''}`;
+    container.innerHTML = `<div class="live-camera-stage"><video autoplay muted playsinline aria-label="Live camera preview"></video><canvas class="live-camera-overlay" aria-hidden="true" hidden></canvas><img class="live-camera-inset" alt="Memento preview" hidden><span class="live-camera-focus" aria-hidden="true" hidden></span><button type="button" class="live-camera-flash" data-camera-flash hidden></button><button type="button" class="live-camera-flip" data-camera-flip aria-label="Switch front and rear camera" disabled>${uiIcon('flip')}</button><button type="button" class="live-camera-zoom" data-camera-zoom hidden>1×</button><div class="live-camera-zoom-stops" role="group" aria-description="Pinch the preview to zoom between them" hidden></div><button type="button" class="live-camera-wide" data-camera-wide aria-label="Wide selfie" aria-description="Shows more of the scene around you" hidden></button><span class="live-camera-timer" role="timer" aria-live="off" hidden></span><div class="live-camera-message" role="status"></div></div><div class="live-camera-controls"><button type="button" data-camera-library aria-label="Choose a photo instead">${uiIcon('photo')}</button><div class="live-camera-shutter-wrap"><span class="live-camera-lock" aria-hidden="true" hidden>${uiIcon('lock')}</span><span class="live-camera-mic-off" aria-hidden="true" hidden>${icons.micOff}</span><button type="button" class="camera-shutter" data-camera-shutter aria-label="Take photo" disabled><span></span></button></div><span aria-hidden="true"></span></div><p class="live-camera-hint">Tap to capture</p><div class="live-camera-alternatives"><button type="button" data-camera-retry hidden>Try camera again</button><button type="button" data-camera-single hidden>Use one photo</button></div><div class="live-camera-screen-flash" hidden></div>${memento ? `<span class="live-camera-step" aria-live="polite"></span><span class="live-camera-next" aria-label="Your photo goes here next">${uiIcon('person')}<small>You're next</small></span><button type="button" class="live-camera-retake-back" data-camera-retake-back aria-label="Retake the back photo" hidden>${uiIcon('retake')}<span>Retake back</span></button>` : ''}`;
     if (memento) container.classList.add('is-memento');
     const $ = selector => container.querySelector(selector);
     const video = $('video'), message = $('.live-camera-message'), stage = $('.live-camera-stage');
@@ -535,7 +537,68 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     function updateLock(progress) {
         setRuntimeStyles($('.live-camera-lock'), { opacity: String(0.55 + progress * 0.45), transform: `translateX(${-progress * 8}px) scale(${1 + progress * 0.18})` });
     }
-    async function startRecording() {
+    // ---- Microphone (CameraMicrophoneModel): asked at the first hold, never when the camera opens.
+    let micGranted = null;
+    async function renderMicrophone(granted = null) {
+        if (granted !== null) micGranted = granted;
+        else micGranted = (await microphonePermission()) === 'granted';
+        // The mark on the shutter while the microphone is off; it stays after "Record without sound".
+        const off = !micGranted && (recordsWithoutSound() || (await microphonePermission()) === 'denied');
+        container.classList.toggle('is-mic-off', off);
+        $('.live-camera-mic-off').hidden = !off || memento;
+        if (off && recordingAllowed()) shutter.setAttribute('aria-description', MICROPHONE_COPY.shutterHintMicrophoneOff);
+        else refreshHint();
+    }
+    // The hold became a video: with sound when the microphone is on, without once chosen;
+    // otherwise the primer (not asked yet) or the sheet (off or busy), and the hold ends.
+    async function holdToRecord(pointerId) {
+        if (!press || press.id !== pointerId) return;
+        if (recordsWithoutSound() && (await microphonePermission()) !== 'granted') {
+            if (!press || press.id !== pointerId) return;
+            press.recording = true;
+            return void startRecording({ silent: true });
+        }
+        const permission = await microphonePermission();
+        if (!press || press.id !== pointerId) return;
+        if (permission === 'granted' || permission === 'unknown') {
+            press.recording = true;
+            return void startRecording();
+        }
+        cancelPress();
+        container.classList.remove('is-pressing');
+        if (permission === 'prompt') return void askMicrophone('primer');
+        void askMicrophone('off');
+    }
+    let asking = false;
+    async function askMicrophone(first) {
+        if (asking || !opened) return;
+        asking = true;
+        try {
+            let kind = first;
+            // At most one more sheet: a primer whose question was refused, or a retry that failed differently.
+            for (let round = 0; round < 2 && opened; round += 1) {
+                const choice = await microphonePrompt(kind);
+                if (choice === 'recordWithoutSound') { rememberRecordWithoutSound(); return; }
+                if (choice !== 'primary') return;
+                // The primer always goes on to the browser's question; Retry asks again.
+                const answer = await navigator.mediaDevices.getUserMedia({ audio: true }).catch((error) => error);
+                if (answer instanceof MediaStream) {
+                    answer.getTracks().forEach((item) => item.stop());
+                    clearRecordWithoutSound();
+                    micGranted = true;
+                    return;
+                }
+                const next = answer?.name === 'NotAllowedError' || answer?.name === 'SecurityError' ? 'off' : 'busy';
+                if (kind !== 'primer' && next === kind) return;
+                kind = next;
+            }
+        } finally {
+            asking = false;
+            void renderMicrophone();
+        }
+    }
+    async function startRecording({ silent = false } = {}) {
+        let microphoneFailure = 'busy';
         const mimeType = supportedVideoRecordingType();
         const limit = recording?.limitFor?.(mimeType) || 0;
         if (!mimeType || !limit || rec || busy || !stream || !video.videoWidth) return;
@@ -543,8 +606,19 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         const recordingGeneration = generation;
         let audio = null;
         try {
-            audio = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => null);
+            audio = silent ? null : await navigator.mediaDevices.getUserMedia({ audio: true }).catch((error) => {
+                microphoneFailure = error?.name === 'NotAllowedError' || error?.name === 'SecurityError' ? 'off' : 'busy';
+                return null;
+            });
+            if (audio) { clearRecordWithoutSound(); renderMicrophone(true); }
             if (recordingGeneration !== generation || !opened || !press) { audio?.getTracks().forEach(item => item.stop()); return; }
+            // The microphone was expected and didn't come (busy, or turned off since):
+            // no clip that is silently missing its sound (CameraMicrophoneCopy.busy).
+            if (!audio && !silent) {
+                cancelPress();
+                container.classList.remove('is-pressing');
+                return void askMicrophone(microphoneFailure);
+            }
             const crop = captureCrop();
             const scale = Math.min(1, 1280 / Math.max(crop.width, crop.height));
             const canvas = document.createElement('canvas');
@@ -582,7 +656,12 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
             tickRecording();
             renderRecording();
             updateLock(0);
-            if (!audio) message.textContent = 'Microphone unavailable. Recording without sound.';
+            // A microphone lost mid-clip stops it unsaved, unless this is a clip without sound.
+            audio?.getAudioTracks()[0]?.addEventListener('ended', () => {
+                if (!rec || rec.canvas !== canvas) return;
+                void stopRecording({ discard: true });
+                void askMicrophone('lost');
+            }, { once: true });
         } catch (error) {
             audio?.getTracks().forEach(item => item.stop());
             rec = null;
@@ -611,7 +690,6 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         if (!mirrored) void setTorch(false);
         current.canvas.width = current.canvas.height = 0;
         renderRecording();
-        if (message.textContent.startsWith('Microphone')) message.textContent = '';
         if (discard || !opened) return;
         if (durationMs < 500 || !current.chunks.length) { message.textContent = 'Hold longer to record a video.'; setTimeout(() => { if (message.textContent.startsWith('Hold')) message.textContent = ''; }, 2000); return; }
         const type = current.mimeType.split(';')[0];
@@ -632,9 +710,8 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         if (recordingAllowed()) {
             press.timer = setTimeout(() => {
                 if (!press || press.id !== event.pointerId) return;
-                press.recording = true;
                 feedback('light');
-                void startRecording();
+                void holdToRecord(event.pointerId);
             }, HOLD_TO_RECORD_MS);
         }
     });
@@ -801,7 +878,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     });
     window.addEventListener('pagehide', () => { if (opened) { stop(); failure('Camera paused. Tap Try camera again to resume.'); } });
     return {
-        open({ stream = null } = {}) { close(); facing = initialFacing; lensDeviceId = null; frontWide = false; opened = true; container.hidden = false; prefetchedStream = stream; refreshHint(); renderMementoStep(); void start(); if (!memento) attachLenses(); },
+        open({ stream = null } = {}) { close(); facing = initialFacing; lensDeviceId = null; frontWide = false; opened = true; container.hidden = false; prefetchedStream = stream; refreshHint(); renderMementoStep(); void renderMicrophone(); void start(); if (!memento) attachLenses(); },
         close,
         setFrameHook(hook) { frameHook = typeof hook === 'function' ? hook : null; if (frameHook) startOverlay(); else stopOverlay(); },
         get mirrored() { return mirrored; },
