@@ -462,6 +462,30 @@ test("at a sign-in, For You waits for the new account's own /config (never the l
     await expect(page.locator(".fy-switch-host")).toHaveCount(0);
 });
 
+test("Log out with events queued: nothing of the account stays in storage, nothing is sent without it", async ({ page }) => {
+    await openForYou(page);
+    await page.waitForTimeout(1200);
+    await swipeTo(page, 1);
+    await expect.poll(async () => (await debug(page)).pending.length).toBeGreaterThan(0);
+    await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("valid:forYou.outbox.")).length)).toBeGreaterThan(0);
+    // What For You sends from the moment Log out is tapped, read as the page leaves.
+    await page.evaluate(() => {
+        const sentBefore = window.__validForYou.debug().requests.filter((request) => request.path.endsWith("/post-events")).length;
+        addEventListener("pagehide", () => {
+            const sentAfter = window.__validForYou.debug().requests.filter((request) => request.path.endsWith("/post-events")).length;
+            sessionStorage.setItem("fy-test-events-at-logout", String(sentAfter - sentBefore));
+        });
+    });
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("#profileSignOutButton").click();
+    const sheet = page.getByRole("button", { name: "Sign Out Anyway" });
+    if (await sheet.isVisible().catch(() => false)) await sheet.click();
+    await page.waitForURL(/signin=1/);
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("valid:forYou.outbox.")))).toEqual([]);
+    expect(await page.evaluate(() => sessionStorage.getItem("fy-test-events-at-logout"))).toBe("0");
+});
+
 test("empty and failed states use the iPhone's words", async ({ page }) => {
     await signIn(page, "foryou=empty");
     await expect(page.getByRole("heading", { name: "Nothing here yet" })).toBeVisible({ timeout: 20_000 });

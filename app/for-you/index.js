@@ -239,7 +239,10 @@ export async function createForYou(context) {
     }
     const flushOutbox = () => {
         const box = outbox;
-        box?.flushOnHide((body) => (sameAccount(box.owner) ? api.postEvents(body, { keepalive: true }) : Promise.resolve({ ok: false })));
+        if (!box) return;
+        // Its account has left (a log out on its way): drop it, never store it again.
+        if (!sameAccount(box.owner)) return void box.clear();
+        box.flushOnHide((body) => api.postEvents(body, { keepalive: true }));
     };
 
     // ---- loading -----------------------------------------------------------------
