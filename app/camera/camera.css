@@ -190,3 +190,5 @@
 .ui-sheet.camera-mic-sheet .ui-sheet-actions { display: flex; flex-direction: column-reverse; gap: 8px; }
 .ui-sheet.camera-mic-sheet .ui-sheet-actions button { width: 100%; white-space: normal; }
 .ui-sheet.camera-mic-sheet .ui-sheet-cancel { border: 0; background: transparent; color: var(--muted); }
+.ui-sheet.camera-mic-sheet-single .ui-sheet-cancel { display: none; }
+.ui-sheet.camera-mic-sheet-single .ui-sheet-confirm { width: 100%; }

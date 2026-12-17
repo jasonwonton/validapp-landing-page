@@ -91,6 +91,8 @@ test("a microphone that is off offers Record without sound, remembered with the 
     await hold(page, dialog);
     const sheet = page.getByRole("dialog", { name: "Your microphone is off" });
     await expect(sheet).toContainText("Videos won't have sound.");
+    // The iPhone's fix is "Open Settings", which a browser cannot do: only Record without sound.
+    await expect(sheet.getByRole("button", { name: "Retry microphone" })).toHaveCount(0);
     await sheet.getByRole("button", { name: "Record without sound" }).click();
     await hold(page, dialog, 900);
     await expect.poll(() => page.evaluate(() => recorderLog[0]?.tracks)).toEqual(["video"]);

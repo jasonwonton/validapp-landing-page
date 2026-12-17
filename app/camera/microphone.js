@@ -5,9 +5,8 @@
 // remembered on this device until the microphone is on again.
 //
 // A browser cannot open its own settings, so where the iPhone offers "Open
-// Settings" (permission off) the web offers its "Retry microphone", which asks
-// the browser again (a browser that remembers the refusal answers at once).
-import { alertSheet, choiceSheet } from "../ui-dialogs.js";
+// Settings" (permission off) the web sheet has only "Record without sound".
+import { alertSheet, choiceSheet, confirmSheet } from "../ui-dialogs.js";
 
 export const MICROPHONE_COPY = Object.freeze({
     primerTitle: "Sound for your videos",
@@ -61,6 +60,13 @@ export async function microphonePrompt(kind) {
     }
     const title = kind === "busy" ? copy.busyTitle : kind === "lost" ? copy.lostTitle : copy.offTitle;
     const message = kind === "busy" ? copy.busyBody : kind === "lost" ? copy.lostBody : copy.offBody;
+    if (kind === "off") {
+        // The iPhone's fix here is "Open Settings", which a browser cannot do: the sheet keeps
+        // only "Record without sound" (dismissing it, or a later hold, asks again).
+        const chosen = await confirmSheet({ title, message, confirmLabel: copy.recordWithoutSound, className: "camera-mic-sheet camera-mic-sheet-single" });
+        return chosen ? "recordWithoutSound" : null;
+    }
+    // Busy or lost: "Retry microphone" (CameraCaptureErrorPresentation.swift:16, CameraMicrophoneCopy.swift:47).
     const choice = await choiceSheet({ title, message, confirmLabel: copy.retryMicrophone, secondaryLabel: copy.recordWithoutSound, className: "camera-mic-sheet" });
     return choice === "confirm" ? "primary" : choice === "secondary" ? "recordWithoutSound" : null;
 }
