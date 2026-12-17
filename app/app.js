@@ -3490,6 +3490,8 @@ function applyDeviceAuthCopy() {
 // Signed out, the age screen is the root for everyone (GettingStartedView).
 // Sign-in is a sheet over it; session trouble gets its own recovery card.
 function showSignedOutRoot({ signIn = false, message = "" } = {}) {
+    // Signed-out screens only: the sign-in and sign-up text codes need it.
+    loadTurnstileScript();
     showAuthView();
     hideSessionRecovery();
     if (!$("#signupDialog").open) openSignupDialog();
@@ -3589,7 +3591,6 @@ function showSignInSection(section) {
     $("#signInPhoneSection").classList.toggle("hidden", section !== "phone");
     $("#signInCodeSection").classList.toggle("hidden", section !== "code");
     if (section === "phone") {
-        loadTurnstileScript();
         $("#signInPhoneStatus").textContent = "";
         $("#signInSendCode").disabled = signupPhoneDigits($("#signInPhone").value).length !== 10;
         setTimeout(() => $("#signInPhone").focus({ preventScroll: true }), 400);
@@ -3979,8 +3980,8 @@ async function turnstileSiteKey() {
     return window.VALID_TURNSTILE_SITE_KEY || state.config?.turnstile_site_key || "";
 }
 
-// Turnstile loads only when a text code is about to be sent (sign-in or
-// sign-up), never on a signed-in start. A failed load is forgotten, so the
+// Turnstile loads with the signed-out screens (and again from the security
+// check if it is still missing), never on a signed-in start. A failed load is forgotten, so the
 // next security check asks for the script again.
 const TURNSTILE_SCRIPT_URL = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 let turnstileScript = null;
@@ -4408,7 +4409,6 @@ function setSignupStep(index) {
         [SIGNUP_STEP.username]: "#signupUsername",
     };
     if (state.signupStep === SIGNUP_STEP.username) prefillSignupUsername();
-    if (state.signupStep === SIGNUP_STEP.phone) loadTurnstileScript();
     const autofocusInput = $(autofocusByStep[state.signupStep]);
     if (autofocusInput) {
         autofocusInput.focus({ preventScroll: true });

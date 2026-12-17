@@ -180,7 +180,7 @@ test("a signed-in start never requests the Turnstile script", async ({ page }) =
     expect(await page.evaluate(() => [...document.scripts].some((script) => script.src.includes("challenges.cloudflare.com")))).toBe(false);
 });
 
-test("a signed-out start waits to load Turnstile until a code is about to be sent", async ({ page }) => {
+test("a signed-out start loads Turnstile once, after app.js, without blocking the screen", async ({ page }) => {
     const turnstileRequests = [];
     await page.route(TURNSTILE_SCRIPT, (route) => {
         turnstileRequests.push(route.request().url());
@@ -197,11 +197,13 @@ test("a signed-out start waits to load Turnstile until a code is about to be sen
     await page.goto("/app/?signin=1");
     const signIn = page.getByRole("dialog", { name: "Welcome Back" });
     await expect(signIn).toBeVisible();
-    await page.waitForLoadState("networkidle");
-    expect(turnstileRequests).toEqual([]);
-    await signIn.getByRole("button", { name: "Sign in with phone number" }).click();
     await expect.poll(() => turnstileRequests.length).toBe(1);
     expect(turnstileRequests[0]).toBe("https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit");
+    // Async and injected: it never sat in the document ahead of app.js.
+    expect(await page.evaluate(() => [...document.scripts].filter((script) => script.src.includes("challenges.cloudflare.com")).map((script) => script.async))).toEqual([true]);
+    await signIn.getByRole("button", { name: "Sign in with phone number" }).click();
+    await page.waitForLoadState("networkidle");
+    expect(turnstileRequests).toHaveLength(1);
 });
 
 test("a blocked Turnstile script keeps today's wording, and the next try asks for it again", async ({ page }) => {
