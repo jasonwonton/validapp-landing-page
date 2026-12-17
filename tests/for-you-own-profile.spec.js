@@ -33,7 +33,7 @@ test("your profile: your counts, Posts · Reposts · Liked, and the views eye", 
     const screen = mine(page);
     await expect(screen.locator(".fy-profile-stats")).toContainText("12");
     await expect(screen.locator(".fy-profile-stats")).toContainText("40");
-    await expect(screen.getByRole("tab", { name: "Posts" })).toHaveAttribute("aria-selected", "true");
+    await expect(screen.getByRole("tab", { name: "Posts", exact: true })).toHaveAttribute("aria-selected", "true");
     await expect(screen.locator(".fy-tile")).toHaveCount(5);
     const own = (await debug(page)).requests.find((request) => /posting-identities\/[^/]+\/posts(\?|$)/.test(request.path));
     expect(own.path).not.toContain("tab=");
@@ -45,7 +45,7 @@ test("your profile: your counts, Posts · Reposts · Liked, and the views eye", 
     await expect(screen.locator(".fy-tile")).toHaveCount(3);
     await expect(screen.getByText("Only you can see what you liked")).toBeVisible();
     expect((await debug(page)).requests.some((request) => request.path.includes("/liked-posts?identity_id="))).toBe(true);
-    await screen.getByRole("tab", { name: "Posts" }).click();
+    await screen.getByRole("tab", { name: "Posts", exact: true }).click();
     await expect(screen.locator(".fy-tile")).toHaveCount(5);
     const eye = screen.getByRole("button", { name: "12 profile views in the last 7 days" });
     await eye.click();
