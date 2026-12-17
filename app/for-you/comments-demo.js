@@ -12,9 +12,9 @@ const AUTHORS = [
     { user_id: "e5000000-0000-4000-8000-000000000006", username: "noahplays", identity_kind: "alt" },
 ];
 const BODIES = [
-    "this is so good", "how did you do that 😮", "again!!", "the ending 😂", "obsessed", "need a tutorial",
+    "this is so good", "how did you do that \u{1F62E}", "again!!", "the ending \u{1F602}", "obsessed", "need a tutorial",
     "ok but the second part though, I watched it like four times and I still can't figure out how you did the switch at the end",
-    "🔥🔥🔥", "fr", "teach me", "@maya.makes you have to see this #skate",
+    "\u{1F525}\u{1F525}\u{1F525}", "fr", "teach me", "@maya.makes you have to see this #skate",
 ];
 const PAGE = 20;
 const FIXTURES = "/tests/fixtures/for-you";
@@ -25,7 +25,7 @@ const GIFS = Array.from({ length: 30 }, (_, index) => ({
     still_url: `${FIXTURES}/clip${(index % 5) + 1}-poster.jpg`, still_width: 240, still_height: 427,
 }));
 const photoImage = (n = 1) => ({ url: `${FIXTURES}/photo${n}.jpg`, width: 720, height: 960, kind: "photo", thumb_url: `${FIXTURES}/photo${n}.jpg` });
-const MY_IDENTITY = { id: "d4000000-0000-4000-8000-000000000001", username: "you.on.valid", has_avatar: false, creator_badge: false };
+const MY_IDENTITY = { id: "d4000000-0000-4000-8000-000000000001", username: "jules.fy", has_avatar: false, creator_badge: false };
 
 let next = 1;
 const id = () => `f6000000-0000-4000-8000-${String(next++).padStart(12, "0")}`;

@@ -61,7 +61,8 @@ span.fy-c-handle { cursor: default; }
 .fy-c-creator-mark .fy-icon { width: 13px; height: 13px; }
 .fy-c-school-mark .fy-icon { width: 14px; height: 11px; }
 .fy-c-whom { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.fy-c-whom i { color: var(--fy-c-tertiary); font-size: 7px; font-style: normal; }
+.fy-c-whom i { display: inline-grid; color: var(--fy-c-tertiary); font-style: normal; }
+.fy-c-whom i .fy-icon { width: 7px; height: 7px; }
 .fy-c-creator { color: var(--dark-teal); font-size: 12px; }
 .fy-c-time { font-size: 12px; }
 /* The ⋯: a 30 × 22 mark whose target reaches 10 px to each side. */
@@ -192,18 +193,6 @@ button.fy-c-link::before { content: ""; position: absolute; inset: -12px -2px; }
 .fy-c-send { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin: 0 -6px 0 -4px; padding: 0; border: 0; background: none; cursor: pointer; animation: fy-c-in .15s ease-out; }
 .fy-c-send .fy-icon { width: 32px; height: 32px; }
 @keyframes fy-c-in { from { opacity: 0; transform: scale(.6); } }
-
-/* SupportResourcesCard */
-.fy-c-support { width: min(480px, 100%); margin: auto auto 0; border-radius: 24px 24px 0 0; }
-.fy-c-support-body { display: grid; gap: 12px; padding: 12px 24px calc(20px + var(--safe-bottom)); }
-.fy-c-support-body .fy-grabber { justify-self: center; }
-.fy-c-support-body h2 { margin: 4px 0 0; font-size: 22px; font-weight: 400; }
-.fy-c-support-body > p { margin: 0; color: var(--muted); line-height: 1.4; }
-.fy-c-support-row { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; background: var(--aqua); color: var(--ink); text-decoration: none; }
-.fy-c-support-row .fy-icon { width: 22px; height: 22px; flex: none; color: var(--dark-teal); }
-.fy-c-support-row strong { display: block; }
-.fy-c-support-row span span { display: block; color: var(--muted); font-size: 13px; }
-.fy-c-support-small { font-size: 13px; }
 
 /* A comment's image, sticker or GIF (ForYouCommentImageView, ForYouCommentGifView): 180 px long side. */
 .fy-c-image-button { justify-self: start; display: block; padding: 0; margin: 2px 0; border: 0; border-radius: 12px; background: none; cursor: zoom-in; overflow: hidden; }

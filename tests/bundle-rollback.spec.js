@@ -159,6 +159,8 @@ test.describe("rolling back from the bundle to the previous build", () => {
             }
             const featureSheet = f.bundle.assets["/app/friends/styles.css"];
             expect(await second.evaluate(async (url) => (await fetch(url)).status, featureSheet)).toBe(200);
+            // The API stand-ins answer the Feed with a 404: the Feed's "Error" alert (FeedViewModel) goes first.
+            await second.locator(".ui-sheet-alert").getByRole("button", { name: "OK" }).click({ timeout: 5_000 }).catch(() => null);
             await second.locator('.nav-item[data-panel="profile"]').click();
             await expect(second.locator("#profilePanel")).toBeVisible();
             expect(secondFailures).toEqual([]);

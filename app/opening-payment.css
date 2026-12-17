@@ -1,0 +1,10 @@
+/* opening-payment.html: the waiting tab before Stripe (see that file). */
+:root { color-scheme: light dark; --bg: #f2fffd; --ring: #d2ddda; --spin: #050914; }
+@media (prefers-color-scheme: dark) { :root { --bg: #050914; --ring: #232a3a; --spin: #f2fffd; } }
+html, body { height: 100%; }
+body { margin: 0; display: grid; place-items: center; background: var(--bg); }
+.wait { display: grid; justify-items: center; gap: 28px; }
+.mark { width: 72px; height: 72px; border-radius: 16px; }
+.ring { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--ring); border-top-color: var(--spin); animation: turn 0.8s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ring { animation-duration: 2.4s; } }

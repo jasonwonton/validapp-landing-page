@@ -6,7 +6,7 @@
 // demand when the rail's comment button is tapped; the state is
 // comments-model.js.
 //
-// The panel slides up over the post with the title, ✕, the comments, and
+// The panel slides up over the post with the title, the close button, the comments, and
 // the composer at the bottom; typing raises it with the keyboard
 // (ForYouCommentsLayout: 62% of the window, at least 240 px; typing leaves
 // the post a band of a fifth of the window, 150 to 180 px).
@@ -22,13 +22,15 @@ import {
 } from "./comments-model.js";
 import { compactTime, formatShort } from "./model.js";
 import { requireForYouProfile } from "./profile-gate.js";
+import { showSupportCard } from "./support.js";
 import { ICONS, avatarMarkup, esc } from "./view.js";
 
 /** ForYouMentionSuggestions: the pause before asking, and how many come back. */
 const MENTION_DEBOUNCE_MS = 250;
 const MENTION_LIMIT = 5;
 const MENTION_ROW = 44;
-const QUICK_REACTIONS = ["❤️", "😂", "🔥", "😍", "👏", "😮", "😢", "🙌"];
+// The iPhone's quick reactions (ForYouCommentsSheet.quickReactions), as escapes: they go into the draft as text.
+const QUICK_REACTIONS = ["\u2764\uFE0F", "\u{1F602}", "\u{1F525}", "\u{1F60D}", "\u{1F44F}", "\u{1F62E}", "\u{1F622}", "\u{1F64C}"];
 const LONG_PRESS_MS = 500;
 /** ForYouProfileBlockModel.confirmMessage (mode .profile). */
 const BLOCK_MESSAGE = "This hides this account's For You profiles from you and yours from them and removes your For You follows. It doesn't block their main account or change main-profile friendships or chats. You can undo this in For You profiles.";
@@ -44,18 +46,18 @@ const GLYPHS = {
     ellipsis: SVG('<circle cx="5.5" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="18.5" cy="12" r="1.7" fill="currentColor"/>'),
     textBubble: SVG('<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5v-8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 8h8M8 11.5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'),
     wifiWarn: SVG('<path d="M2.5 9a14 14 0 0 1 15-2.8M5.5 12.3a9.5 9.5 0 0 1 9.5-2.2M8.7 15.6a5 5 0 0 1 4.3-1.3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="11" cy="19" r="1.4" fill="currentColor"/><path d="M20 10v6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="20" cy="19.2" r="1.3" fill="currentColor"/>'),
+    // arrowtriangle.right.fill: "@a \u25B8 @b" in a reply to a reply.
+    triangle: SVG('<path d="M7 4.5v15L19.5 12 7 4.5Z" fill="currentColor"/>'),
     check: SVG('<circle cx="12" cy="12" r="10" fill="currentColor"/><path d="m7.5 12.3 3 3 6-6.3" fill="none" stroke="var(--fy-c-surface, #fff)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'),
     alert: SVG('<circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 7v6" stroke="var(--fy-c-surface, #fff)" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="16.6" r="1.4" fill="var(--fy-c-surface, #fff)"/>'),
     hand: SVG('<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V4a1.5 1.5 0 0 1 3 0v7m0-6a1.5 1.5 0 0 1 3 0v7m0-4a1.5 1.5 0 0 1 3 0v5c0 4.4-3.1 8-7.5 8-3 0-4.8-1.4-6.3-3.6L3.4 13a1.6 1.6 0 0 1 2.6-1.8L8 14" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>'),
     trash: SVG('<path d="M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'),
-    phone: SVG('<path d="M6.6 3.5 9 3l1.6 4.2-2 1.4a12 12 0 0 0 6.8 6.8l1.4-2L21 15l-.5 2.4A2.5 2.5 0 0 1 18 19.5C10.3 19.2 4.8 13.7 4.5 6a2.5 2.5 0 0 1 2.1-2.5Z" fill="currentColor"/>'),
     photo: SVG('<rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8.5" cy="10" r="1.7" fill="currentColor"/><path d="m4 17 5-5 3.5 3.5L15 13l5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'),
     smile: SVG('<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="10" r="1.2" fill="currentColor"/><circle cx="15" cy="10" r="1.2" fill="currentColor"/><path d="M8.3 14.2a4.4 4.4 0 0 0 7.4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'),
     smileFilled: SVG('<circle cx="12" cy="12" r="9.8" fill="currentColor"/><circle cx="9" cy="10" r="1.3" fill="var(--fy-c-surface, #fff)"/><circle cx="15" cy="10" r="1.3" fill="var(--fy-c-surface, #fff)"/><path d="M8.3 14.2a4.4 4.4 0 0 0 7.4 0" fill="none" stroke="var(--fy-c-surface, #fff)" stroke-width="1.8" stroke-linecap="round"/>'),
     videoPlus: SVG('<rect x="2.5" y="6" width="13" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.5 10.5 5-3v9l-5-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 9.5v5M6.5 12h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'),
     xmarkCircle: SVG('<circle cx="12" cy="12" r="10" fill="rgba(0,0,0,.6)"/><path d="m8.5 8.5 7 7m0-7-7 7" stroke="#fff" stroke-width="2" stroke-linecap="round"/>'),
     search: SVG('<circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15 15 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
-    message: SVG('<path d="M12 3.5c5 0 9 3.3 9 7.5s-4 7.5-9 7.5c-1 0-2-.1-2.9-.4L4 20.5l1.3-3.9C3.8 15.2 3 13.2 3 11c0-4.2 4-7.5 9-7.5Z" fill="currentColor"/>'),
 };
 /** CreatorBadgeMark: checkmark.seal.fill, white on the fixed verified blue. */
 const CREATOR_MARK = `<span class="fy-c-creator-mark" role="img" aria-label="Verified">${SVG('<path d="M12 2.2l2.3 1.7 2.8-.3 1.1 2.6 2.6 1.1-.3 2.8 1.7 2.3-1.7 2.3.3 2.8-2.6 1.1-1.1 2.6-2.8-.3L12 21.8l-2.3-1.7-2.8.3-1.1-2.6-2.6-1.1.3-2.8L1.8 12l1.7-2.3-.3-2.8 2.6-1.1 1.1-2.6 2.8.3L12 2.2Z" fill="#0095f6"/><path d="m8 12.2 2.7 2.7L16.2 9.4" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>')}</span>`;
@@ -112,14 +114,12 @@ async function safetyFlows(notify) {
  * @param {(covered: number|null) => void} [options.stage] the post shrinks into the room above the comments
  * @param {object} [options.postContext] handed to post.js's openPostFlow for Reply with video
  * @param {() => Promise<{ openPostFlow: Function, canReplyWithVideo: Function }>} [options.loadPostFlow] post.js, loaded on demand
- * @param {AbortSignal} [options.signal] aborted on sign-out (`reset()`): the sheet, its draft and its lists go
  * @param {{ commentId?: string, rootCommentId?: string }} [options.focus] a notification's comment (a push: its thread open, scrolled to it)
  */
 export async function openForYouComments({
     post, api, selection, config = () => null, mediaKeys = null, onCountChange = () => {}, onBlocked = () => {},
-    openProfile = null, focus = null, signal = null, stage = () => {}, openTag = null, postContext = null, loadPostFlow = null,
+    openProfile = null, focus = null, stage = () => {}, openTag = null, postContext = null, loadPostFlow = null,
 }) {
-    if (signal?.aborted) return;
     await ensureStylesheet();
     const userId = String(api.userId());
     // Reads and writes ask for images and GIFs together: the web draws both (else the server writes a line into the text).
@@ -275,7 +275,7 @@ export async function openForYouComments({
                 <p class="fy-c-meta">
                     ${authorButton(`<span class="fy-c-handle-text">${esc(handle)}</span>`, "fy-c-handle")}
                     ${author.creator_badge ? CREATOR_MARK : ""}${author.school_email_verified ? SCHOOL_MARK : ""}
-                    ${comment.reply_to_username ? `<span class="fy-c-whom"><i aria-hidden="true">▶</i>@${esc(comment.reply_to_username)}</span>` : ""}
+                    ${comment.reply_to_username ? `<span class="fy-c-whom"><i aria-hidden="true">${GLYPHS.triangle}</i>@${esc(comment.reply_to_username)}</span>` : ""}
                     ${comment.by_post_owner ? `<span class="fy-c-creator">Creator</span>` : ""}
                     ${comment._pending ? `<span class="fy-c-time" data-c-posting>Posting…</span>` : `<time class="fy-c-time" datetime="${esc(comment.created_at)}">${esc(compactTime(comment.created_at))}</time>`}
                     ${actions.length ? `<button class="fy-c-more" type="button" data-c-menu="${esc(comment.id)}" aria-label="Comment actions" aria-haspopup="dialog">${GLYPHS.ellipsis}</button>` : ""}
@@ -607,7 +607,8 @@ export async function openForYouComments({
             const support = model.support;
             model.support = null;
             asking = true;
-            await supportCard();
+            // SupportResourcesCard: For You's one card (support.js), shown once.
+            await showSupportCard();
             asking = false;
         } else if (model.alert) {
             const alert = model.alert;
@@ -790,33 +791,6 @@ export async function openForYouComments({
                 schedule();
             }
         }
-    }
-
-    // ---- "You're not alone" (SupportResourcesCard) -------------------------------
-    function supportCard() {
-        const card = document.createElement("dialog");
-        card.className = "ui-sheet fy-sheet fy-c-support";
-        card.setAttribute("aria-labelledby", "fySupportTitle");
-        const resource = (title, detail, icon, href) => `<a class="fy-c-support-row" href="${href}">${icon}<span><strong>${title}</strong><span>${detail}</span></span></a>`;
-        card.innerHTML = `<div class="fy-c-support-body">
-            <span class="fy-grabber" aria-hidden="true"></span>
-            <h2 id="fySupportTitle">You're not alone</h2>
-            <p>It sounds like things might be really hard right now. Talking to someone can help, any time, for free.</p>
-            ${resource("Call 988", "988 Suicide &amp; Crisis Lifeline", GLYPHS.phone, "tel:988")}
-            ${resource("Text 988", "988 Suicide &amp; Crisis Lifeline", GLYPHS.message, "sms:988")}
-            ${resource("Text HOME to 741741", "Crisis Text Line", GLYPHS.bubbles, "sms:741741&amp;body=HOME")}
-            <p class="fy-c-support-small">If you're in danger right now, call 911.</p>
-            <button class="secondary-button" type="button" data-c-support-close>Close</button>
-        </div>`;
-        return new Promise((resolve) => {
-            card.addEventListener("click", (event) => {
-                if (event.target.closest("[data-c-support-close]") || event.target === card) card.close();
-            });
-            card.addEventListener("close", () => { card.remove(); resolve(); }, { once: true });
-            document.body.append(card);
-            card.showModal();
-            card.querySelector("h2").focus?.({ preventScroll: true });
-        });
     }
 
     // ---- the next page, as rows near the end show (loadMoreIfNeeded) -------------
@@ -1305,26 +1279,12 @@ export async function openForYouComments({
         if (blocked && personId && String(viewerId) === userId) model.removeByAuthor(String(personId));
     };
     addEventListener(BLOCK_CHANGE_EVENT, onBlockChange);
-    // Sign-out (or another account): everything here goes, the draft included.
-    const onAbort = () => {
-        suspended = false;
-        model.draft = "";
-        draftField.value = "";
-        if (dialog.open) dialog.close();
-        else dialog.dispatchEvent(new Event("close"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    // However it was opened (the rail, a push): signed out, or now another account, it goes.
-    const accountWatch = new MutationObserver(() => {
-        if (!document.body.classList.contains("authenticated") || String(api.userId() || "") !== userId) onAbort();
-    });
-    accountWatch.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    // Sign-out: index.js's reset closes every open For You sheet, this one too;
+    // its draft and lists go with it (nothing here outlives the sheet).
     dialog.addEventListener("close", () => {
         if (suspended) return;
         if (closing) return;
         removeEventListener(BLOCK_CHANGE_EVENT, onBlockChange);
-        signal?.removeEventListener("abort", onAbort);
-        accountWatch.disconnect();
         closing = true;
         clearTimeout(mention.timer);
         clearTimeout(gifPicker.timer);

@@ -1,0 +1,209 @@
+// Posting to For You from the web, as on the iPhone: the feed's + opens the
+// recorder (six7 ios Views/Feed/ForYou/ForYouRecorderView.swift); Upload
+// picks photos for the carousel composer (ForYouCarouselComposer.swift);
+// Next goes to the post step (ForYouCarouselPostScreen.swift,
+// ForYouPostStep.swift); Post hands the post to the queue
+// (post-queue.js), whose pill shows it over every tab, and the recorder
+// closes, back to the feed.
+//
+// The flow is one detail screen whose stage changes in place (recorder,
+// composer, post step), so the app's Back closes it as the iPhone's swipe
+// down does. index.js loads this file on the first tap of +.
+
+import { createPostAPI } from "./post-api.js";
+import { connectPostQueue, enqueuePost, postQueueDebug, resetPostQueue } from "./post-queue.js";
+import { POST_COPY } from "./post-model.js";
+import { POST_ICONS } from "./post-icons.js";
+
+let screenSerial = 0;
+let flow = null;
+let postAPI = null;
+let startedFor = null;
+
+function ensureStylesheet() {
+    if (document.querySelector("link[data-for-you-post-styles]")) return Promise.resolve();
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = new URL("./post.css", import.meta.url).href;
+    link.dataset.forYouPostStyles = "";
+    const loaded = new Promise((resolve) => {
+        link.addEventListener("load", resolve, { once: true });
+        link.addEventListener("error", resolve, { once: true });
+    });
+    document.head.append(link);
+    return loaded;
+}
+
+/** The profile gate (profile-gate.js, setup's), when this build has it. */
+async function profileGate() {
+    try { return await import("./profile-gate.js"); } catch (_) { return null; }
+}
+
+/**
+ * Starts posting's queue for the signed-in account: the pill over every tab,
+ * and posts kept from before a reload resumed. Called as For You starts.
+ */
+export async function startPosting({ getAPI, getUserId, getConfig }) {
+    const owner = getUserId();
+    if (!owner || startedFor === owner) return;
+    startedFor = owner;
+    await ensureStylesheet();
+    postAPI = createPostAPI({ getAPI, getUserId });
+    await connectPostQueue({ postAPI, getUserId, getConfig, fastPauses: postAPI.isDemo() && /[?&]fypostfast=1/.test(location.search) });
+    if (postAPI.isDemo()) {
+        window.__validForYouPost = {
+            debug: postQueueDebug,
+            demo: () => import("./post-demo.js").then((module) => module.postDemoState()),
+            // As another feature calls it: a caller's own object, not the app's context.
+            open: (entry) => openPostFlow({ api: {}, mediaKeys: null, selection: () => null, hooks: {} }, { entry }),
+            canReply: () => canReplyWithVideo({ api: {}, mediaKeys: null, selection: () => null, hooks: {} }),
+        };
+    }
+}
+
+/** Sign-out: the flow closes and every kept post goes. */
+export async function resetPosting() {
+    startedFor = null;
+    postAPI = null;
+    flow?.close();
+    flow = null;
+    await resetPostQueue();
+}
+
+/** The app's context (getAPI, getUserId, getConfig, openScreen, closeScreen), kept as For You starts. */
+let appContext = null;
+
+/**
+ * The recorder over everything: the feed's + ("Post to For You"), and the
+ * other places the iPhone opens it from (a profile's empty Posts, Reply
+ * with video, Use this sound). Resolves `{ posted }` when its screen closes
+ * (posted, cancelled or failed).
+ * @param {object} [context] the app's context, or any caller's object (the
+ *   comments' `{ api, mediaKeys, selection, hooks }`): the app's own is used
+ *   when it has no `openScreen`.
+ * @param {object} [options] `entry`: where it was opened from. An entry this
+ *   build doesn't know opens the plain recorder.
+ */
+export async function openPostFlow(context, { entry = null } = {}) {
+    const app = typeof context?.openScreen === "function" ? context : appContext;
+    if (flow || !app) return { posted: false };
+    // Posting needs a For You profile: with none, setup first, then the
+    // recorder (FeedModeContainer.swift:451-453 ForYouProfileGate.act).
+    const gate = await profileGate();
+    if (gate?.requireForYouProfile && !(await gate.requireForYouProfile("post"))) return { posted: false };
+    if (flow) return { posted: false };
+    await ensureStylesheet();
+    postAPI ||= createPostAPI(app);
+    const screen = document.createElement("section");
+    screen.id = `forYouPostScreen${++screenSerial}`;
+    screen.className = "detail-screen fy-post-screen hidden";
+    screen.setAttribute("role", "dialog");
+    screen.setAttribute("aria-modal", "true");
+    screen.setAttribute("aria-label", POST_COPY.postToForYou);
+    document.body.append(screen);
+    const owner = app.getUserId();
+    let stage = null;
+    let closing = false;
+    let posted = false;
+    let finished;
+    const closed = new Promise((resolve) => { finished = resolve; });
+
+    const current = {
+        screen,
+        userId: owner,
+        api: postAPI,
+        entry,
+        config: () => app.getConfig?.() || {},
+        gate: profileGate,
+        getAPI: app.getAPI,
+        /** Replaces the stage on the screen (the old one is torn down). */
+        async show(next) {
+            const previous = stage;
+            stage = next;
+            await previous?.leave?.();
+            screen.replaceChildren();
+            await next.enter(screen);
+        },
+        /** Hands a post to the queue; the flow closes. */
+        async post(job) {
+            await enqueuePost({ ...job, userId: owner });
+            posted = true;
+            current.close();
+        },
+        close() {
+            if (closing) return;
+            closing = true;
+            app.closeScreen(screen);
+        },
+    };
+    flow = current;
+
+    // Hidden by us, Back or a history step: tear down.
+    const observer = new MutationObserver(() => {
+        if (!screen.classList.contains("hidden")) return;
+        observer.disconnect();
+        void stage?.leave?.();
+        stage = null;
+        if (flow === current) flow = null;
+        setTimeout(() => screen.remove(), 250);
+        finished({ posted });
+    });
+
+    app.openScreen(screen);
+    observer.observe(screen, { attributes: true, attributeFilter: ["class"] });
+    const { createRecorder } = await import("./post-recorder.js");
+    if (flow === current && app.getUserId() === owner) await current.show(createRecorder(current));
+    else current.close();
+    return closed;
+}
+
+/**
+ * Whether the comments can offer Reply with video (`postContext` is the
+ * comments' `{ api, mediaKeys, selection, hooks }`). A browser's reply is a
+ * recording or a library video the server converts (the ingest), so this is
+ * false until that lands (slice 3).
+ */
+// eslint-disable-next-line no-unused-vars
+export async function canReplyWithVideo(postContext) {
+    return false;
+}
+
+/**
+ * index.js's one seam: the + in the header's start slot
+ * (`data-fy-header-start`, FeedModeSwitch.swift's leading overlay), never
+ * offered to watch only (`showsPost`); the queue starts as For You shows and
+ * ends at sign-out.
+ */
+export function connectPosting({ layer, context, ensureSelection }) {
+    appContext = context;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "fy-post-plus";
+    button.dataset.fyPost = "";
+    button.hidden = true;
+    button.setAttribute("aria-label", POST_COPY.postToForYou);
+    button.innerHTML = POST_ICONS.plus;
+    button.addEventListener("click", () => void openPostFlow(context));
+    // Until the header has its slots, the + sits at the header's start.
+    const slot = layer.querySelector("[data-fy-header-start]");
+    if (slot) slot.append(button); else layer.querySelector(".fy-header")?.prepend(button);
+    return {
+        shown() {
+            void startPosting(context);
+            void ensureSelection().then((read) => {
+                button.hidden = !read || (Boolean(read.for_you_mode) && read.for_you_mode !== "profile");
+            });
+        },
+        reset() {
+            button.hidden = true;
+            return resetPosting();
+        },
+    };
+}
+
+/**
+ * The camera send sheet's "Post to For You" row (CaptureSendSheet.swift):
+ * slice 4 makes it real (`mountSendSheetForYou(host, context, { kind })`).
+ * Null until then, so a caller that finds no function keeps its row hidden.
+ */
+export const mountSendSheetForYou = null;

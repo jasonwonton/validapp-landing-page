@@ -5,7 +5,10 @@
 // `?foryou=` picks a state: 1 (posts), empty, off (the page says
 // for_you_off), webOff (404 for_you_web_off), fail (the first page fails),
 // watch (an under-13 watch-only account), noprofile (no For You profile:
-// Follow is hidden), short (one page only).
+// Follow opens setup first), short (one page only). Setup, the follow lists
+// and Edit profile answer from setup-demo.js (`?fysetup=`).
+
+import { NOT_MINE, createSetupDemo } from "./setup-demo.js";
 
 import { createCommentsDemo } from "./comments-demo.js";
 
@@ -93,11 +96,19 @@ export function createDemoBackend({ getUserId }) {
     const state = params.get("foryou") || "1";
     const posts = makePosts();
     const sent = [];
+    const shares = [];
     const requests = [];
     let selection = state === "watch"
         ? { identity_id: null, for_you_mode: "watch_only", for_you_mode_reason: "age" }
         : state === "noprofile" ? { identity_id: null, for_you_mode: "profile" }
             : { identity_id: "d4000000-0000-4000-8000-000000000001", for_you_mode: "profile" };
+    const setupDemo = createSetupDemo({
+        params, getSelection: () => selection, setSelection: (next) => { selection = next; },
+        owns: (id, identities) => identities.some((item) => item.id === id),
+    });
+    if (["mine", "private"].includes(params.get("fysetup")) && selection.identity_id) {
+        posts[0].owner = { user_id: selection.identity_id, identity_kind: "alt", username: "jules.fy", has_avatar: true, avatar_url: `${FIXTURES}/photo2.jpg`, avatar_request_headers: {}, is_mine: true, creator_badge: false, follow: null };
+    }
     let failedOnce = false;
     // The switch turned off on the server while this tab is open: the reads
     // that check it (docs/for-you-web.md §5) answer 404 for_you_web_off.
@@ -116,6 +127,8 @@ export function createDemoBackend({ getUserId }) {
         if (switchedOff && (p.endsWith("/for-you") || p.endsWith("/for-you-profile-posts/refresh") || (method === "GET" && /\/posting-identities\/|\/posts\/[^/]+$/.test(p)))) {
             throw error(404, { code: "for_you_web_off", message: "Not found" });
         }
+        const answered = await setupDemo.request(p, url, { method, body });
+        if (answered !== NOT_MINE) return answered;
         if (p.endsWith("/for-you")) {
             if (state === "webOff") throw error(404, { code: "for_you_web_off", message: "Not found" });
             if (state === "off") return { posts: [], next_cursor: null, for_you_off: true };
@@ -132,6 +145,10 @@ export function createDemoBackend({ getUserId }) {
         }
         if (p.endsWith("/for-you-profile-posts/refresh")) {
             return { posts: visible().filter((post) => body?.post_ids?.includes(post.id)).map((post) => structuredClone(post)) };
+        }
+        if (p.endsWith("/post-shares")) {
+            shares.push(...(body?.shares || []));
+            return { accepted: body?.shares?.length || 0, results: [] };
         }
         if (p.endsWith("/post-events")) {
             sent.push(...(body?.events || []));
@@ -194,8 +211,10 @@ export function createDemoBackend({ getUserId }) {
     return {
         request,
         sentEvents: () => sent.slice(),
+        shares: () => shares.slice(),
         requests: () => requests.slice(),
         switchOff: () => { switchedOff = true; },
+        setup: setupDemo,
         userId: getUserId,
     };
 }

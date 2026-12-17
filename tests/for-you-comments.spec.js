@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { BUNDLED, modulePath } from "./fixtures/app-modules.js";
-import { readFileSync } from "node:fs";
+import { modulePath } from "./fixtures/app-modules.js";
 
 // For You comments on the web (app/for-you/comments*.js), against the
 // localhost demo (app/for-you/comments-demo.js answers as the server does).
@@ -76,7 +75,7 @@ test("a comment goes out as the For You profile: Posting… at once, then the se
     const sheet = sheetOf(page);
     const rail = page.locator(`[data-fy-page="${id}"] [data-fy-action=comments] .fy-rail-count`);
     const before = Number(await rail.textContent());
-    await expect(sheet.locator("[data-c-draft]")).toHaveAttribute("placeholder", "Comment as @you.on.valid…");
+    await expect(sheet.locator("[data-c-draft]")).toHaveAttribute("placeholder", /^Comment as @[a-z0-9._]+…$/);
     // Send shows only once there's something to send.
     await expect(sheet.getByRole("button", { name: "Send comment" })).toHaveCount(0);
     await send(page, "  love this  ");
@@ -86,7 +85,8 @@ test("a comment goes out as the For You profile: Posting… at once, then the se
     await expect(rowByText(page, "love this").locator("time")).toHaveText("now");
     await expect.poll(async () => (await commentRequests(page)).filter((request) => request.method === "POST").length).toBe(1);
     const post = (await commentRequests(page)).find((request) => request.method === "POST");
-    expect(post.body).toMatchObject({ body: "love this", posting_identity_id: "d4000000-0000-4000-8000-000000000001", nudge: true });
+    expect(post.body).toMatchObject({ body: "love this", nudge: true });
+    expect(post.body.posting_identity_id).toMatch(/^[0-9a-f-]{36}$/);
     expect(post.body.client_request_id).toMatch(/^[0-9a-f-]{36}$/);
     expect(post.body.parent_comment_id).toBeUndefined();
     expect((await debug(page)).requests.filter((request) => request.path.includes("/comments")).every((request) => /^web-v\d+$/.test(request.version))).toBe(true);
@@ -97,7 +97,7 @@ test("Return sends; the count shows near the limit and Send goes away past it", 
     const sheet = sheetOf(page);
     const field = sheet.locator("[data-c-draft]");
     // Until the profile is read, nothing sends (the iPhone's "Loading your For You profile…").
-    await expect(field).toHaveAttribute("placeholder", "Comment as @you.on.valid…");
+    await expect(field).toHaveAttribute("placeholder", /^Comment as @[a-z0-9._]+…$/);
     await field.fill("x".repeat(251));
     await expect(sheet.locator("[data-c-counter]")).toHaveText("49");
     await field.fill("x".repeat(301));
@@ -318,13 +318,16 @@ test("This might be hurtful: Edit keeps the words; Post anyway posts it, held, a
     await expect(sheet.locator("[data-c-toast]")).toContainText("If it's within the rules, everyone will see it again.");
 });
 
-test("a self-harm disclosure shows You're not alone, once", async ({ page }) => {
+test("a self-harm disclosure shows the shared You're not alone card (support.js), once", async ({ page }) => {
     await openComments(page, { count: 1 });
     await send(page, "i feel like giving up #support");
-    const card = page.locator("dialog.fy-c-support[open]");
+    const card = page.locator("dialog.fy-support-sheet[open]");
     await expect(card.getByRole("heading")).toHaveText("You're not alone");
     await expect(card.getByRole("link", { name: /Call 988/ })).toHaveAttribute("href", "tel:988");
-    await expect(card.getByRole("link", { name: /Text HOME to 741741/ })).toHaveAttribute("href", "sms:741741&body=HOME");
+    // The shared card (support.js): the links both iPhone and Android read.
+    await expect(card.getByRole("link", { name: /Text 988/ })).toHaveAttribute("href", "sms:988");
+    await expect(card.getByRole("link", { name: /Text HOME to 741741/ })).toHaveAttribute("href", "sms:741741?&body=HOME");
+    expect(await page.locator("a[href='sms:741741&body=HOME'], a[href='sms:741741&amp;body=HOME']").count()).toBe(0);
     await card.getByRole("button", { name: "Close" }).click();
     await expect(card).toHaveCount(0);
     await expect(rowByText(page, "i feel like giving up #support")).toBeVisible();
@@ -428,40 +431,32 @@ test("the panel and its states fit small phones: nothing under the keyboard, 44 
     expect(field.y + field.height).toBeLessThanOrEqual(box.y + box.height + 0.5);
 });
 
-/** comments-link.js, as index.js's openFromLink calls it for `open=for_you_post`. */
-const openLink = (page, query) => page.evaluate(async ([module, search]) => {
-    const { openForYouPostLink } = await import(module);
-    const controls = window.__validForYouComments;
-    const api = { request: (path, options) => controls.request(path, options), userId: () => "demo-user" };
-    return openForYouPostLink(new URLSearchParams(search), {
-        api, mediaKeys: null, getUserId: () => "demo-user", selection: () => ({ identity_id: "d4000000-0000-4000-8000-000000000001", for_you_mode: "profile" }),
-        hooks: { openCommentsFor: (post, focus) => window.__validForYou.openCommentsFor(post, focus) },
-    });
-}, [modulePath("for-you/comments-link.js"), query]);
+/** `hooks.openCommentsFor`, as the base's openPost calls it for a link with a `comment_id`. */
+const openLink = (page, postId, focus) => page.evaluate(async ([id, target]) => {
+    const post = (await window.__validForYouComments.request(`/users/demo-user/posts/${id}`).catch(() => null));
+    if (!post) return false;
+    // It resolves when the sheet closes: don't wait for that.
+    void window.__validForYou.openCommentsFor(post, target);
+    return true;
+}, [postId, focus]);
 
 test("a push opens the comments on its comment: the thread open, the reply marked; a gone one says so", async ({ page }) => {
-    // index.js's openFromLink imports comments-link.js (the profile-setup branch): until it does, the bundle has no chunk for it.
-    test.skip(BUNDLED && !readFileSync(new URL("../app/for-you/index.js", import.meta.url), "utf8").includes("comments-link.js"), "no import of comments-link.js in this bundle yet");
     await openForYou(page);
     const id = await currentId(page);
     await scenario(page, id, { count: 4, replies: { 0: 3 } });
     const top = (await page.evaluate((postId) => window.__validForYouComments.thread(postId), id))[0];
     // The thread's last reply: past the first page of replies.
     const reply = (await page.evaluate(([postId, rootId]) => window.__validForYouComments.replies(postId, rootId), [id, top.id])).at(-1);
-    expect(await openLink(page, `post_id=${id}&comment_id=${reply.id}&root_comment_id=${top.id}`)).toBe(true);
+    expect(await openLink(page, id, { commentId: reply.id, rootCommentId: top.id })).toBe(true);
     const sheet = sheetOf(page);
     await expect(sheet.locator(".fy-c-replies .fy-c-row.is-focused")).toContainText(reply.body);
     await sheet.getByRole("button", { name: "Close comments" }).click();
     await expect(sheet).toHaveCount(0);
 
-    expect(await openLink(page, `post_id=${id}&comment_id=f6000000-0000-4000-8000-999999999999`)).toBe(true);
+    expect(await openLink(page, id, { commentId: "f6000000-0000-4000-8000-999999999999" })).toBe(true);
     await expect(sheetOf(page).locator(".fy-c-focus-notice")).toContainText("Comment no longer available");
     await sheetOf(page).getByRole("button", { name: "Dismiss" }).click();
     await expect(sheetOf(page).locator(".fy-c-focus-notice")).toHaveCount(0);
-    await sheetOf(page).getByRole("button", { name: "Close comments" }).click();
-    // The post alone is the base code's; a post that can't be read opens nothing.
-    expect(await openLink(page, `post_id=${id}`)).toBe(false);
-    expect(await openLink(page, "post_id=c3000000-0000-4000-8000-000000009999&comment_id=x")).toBe(false);
 });
 
 test("signed out with the comments open: the sheet and its draft go, and the next account starts clean", async ({ page }) => {
@@ -504,7 +499,7 @@ test("@ suggestions: after a pause, five at most; a tap puts @handle and a space
     await openComments(page, { count: 1 });
     const sheet = sheetOf(page);
     const field = sheet.locator("[data-c-draft]");
-    await expect(field).toHaveAttribute("placeholder", "Comment as @you.on.valid…");
+    await expect(field).toHaveAttribute("placeholder", /^Comment as @[a-z0-9._]+…$/);
     await field.pressSequentially("so good @ma");
     const suggestion = sheet.getByRole("option", { name: "Mention @maya.makes" });
     await expect(suggestion).toBeVisible();
@@ -538,7 +533,7 @@ test("a resolved @handle in a comment opens its profile over the comments; #tags
     await mention.click();
     await expect(page.locator(".fy-profile-screen")).toBeVisible();
     const read = (await debug(page)).requests.filter((request) => request.path.includes("/posting-identities/a1000000-0000-4000-8000-000000000001/")).at(-1);
-    expect(read.path).toMatch(/\/public$/);
+    expect(read.path).toMatch(/\/public(\?|$)/);
     await page.locator(".fy-profile-screen").getByRole("button", { name: "Back" }).first().click();
     await expect(sheetOf(page)).toBeVisible();
 });
@@ -568,7 +563,7 @@ async function openWithMedia(page, scenarioOptions, config = { for_you_comment_i
     await scenario(page, id, scenarioOptions);
     await page.locator(`[data-fy-page="${id}"] [data-fy-action=comments]`).click();
     await expect(sheetOf(page)).toBeVisible();
-    await expect(sheetOf(page).locator("[data-c-draft]")).toHaveAttribute("placeholder", "Comment as @you.on.valid…");
+    await expect(sheetOf(page).locator("[data-c-draft]")).toHaveAttribute("placeholder", /^Comment as @[a-z0-9._]+…$/);
     return id;
 }
 

@@ -1,0 +1,329 @@
+// Edit profile for one of your For You profiles (six7 ios
+// Views/Profile/PostingIdentityEditor.swift, ForYouPrivateProfileViews.swift
+// ForYouPrivacySwitchSection, ForYouFollowListsSettingSection.swift;
+// ViewModels/Profile/PostingIdentitiesModel.swift edit/uploadAvatar,
+// ForYouFollowRequestsModel.swift ForYouPrivacySwitchModel,
+// ForYouFollowListsSettingModel.swift): Cancel, Edit profile, Save; the
+// photo (saved on its own), handle and bio; Private profile; Show followers
+// and following; Suggest this profile to my friends.
+
+import { SETUP_COPY, errorCode, errorDetail, refusalMessage } from "./setup-model.js";
+import { EDIT_COPY, checkEdit } from "./profile-edit-model.js";
+import { SETUP_ICONS, avatarImage, ensureSetupStyles, noticeMarkup, pickPhoto } from "./setup.js";
+
+const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+
+/** ForYouPrivacyCopy.message, then ForYouProfileCopy.message, then ours. */
+function privacyFailure(error) {
+    return {
+        for_you_profile_private_locked: EDIT_COPY.privateLocked,
+        for_you_profile_private_everyone: EDIT_COPY.privateEveryone,
+        for_you_profile_private: EDIT_COPY.privateBody,
+    }[errorCode(error)] || refusalMessage(error) || EDIT_COPY.changeFailed;
+}
+
+const switchMarkup = (key, title, icon, on, disabled) => `<label class="fy-edit-switch">
+    <span class="fy-edit-switch-title">${icon || ""}<span>${esc(title)}</span></span>
+    <input type="checkbox" role="switch" data-edit-switch="${key}"${on ? " checked" : ""}${disabled ? " disabled" : ""}>
+</label>`;
+
+/**
+ * Opens the editor for `identity` (an owner's PostingIdentity). Resolves
+ * with the saved identity, or null on Cancel.
+ */
+export async function openProfileEditor({ identity, setupAPI }) {
+    await ensureSetupStyles();
+    const state = {
+        username: identity.username || "",
+        bio: identity.bio ?? identity.bio_review?.hidden_bio ?? "",
+        working: false,
+        saving: false,
+        preparingPhoto: false,
+        error: null,
+        avatar: null,
+        isPrivate: Boolean(identity.is_private),
+        locked: Boolean(identity.private_locked),
+        privacySaving: false,
+        privacyError: null,
+        showLists: identity.show_follow_lists !== false,
+        listsSaving: false,
+        listsError: null,
+        suggest: null,
+        suggestWorking: false,
+        suggestError: null,
+    };
+    const urls = new Set();
+    let latest = identity;
+
+    const dialog = document.createElement("dialog");
+    dialog.className = "fy-setup fy-edit";
+    dialog.setAttribute("aria-labelledby", "fyEditTitle");
+    dialog.dataset.forYouEdit = "";
+    dialog.innerHTML = `<header class="fy-setup-bar fy-edit-bar">
+            <button class="fy-setup-text-button" type="button" data-edit="cancel">${esc(EDIT_COPY.cancel)}</button>
+            <h2 id="fyEditTitle">${esc(EDIT_COPY.title)}</h2>
+            <span data-edit-save-slot></span>
+        </header>
+        <div class="fy-setup-scroll"><div class="fy-setup-body" data-edit-body></div></div>
+        <input type="file" accept="image/*" data-edit-file hidden>`;
+    const body = dialog.querySelector("[data-edit-body]");
+    const saveSlot = dialog.querySelector("[data-edit-save-slot]");
+    const fileInput = dialog.querySelector("[data-edit-file]");
+
+    let settle;
+    const done = new Promise((resolve) => { settle = resolve; });
+    let finished = false;
+    const finish = (result) => {
+        if (finished) return;
+        finished = true;
+        dialog.close();
+        settle(result);
+    };
+
+    function renderSave() {
+        saveSlot.innerHTML = state.saving
+            ? '<span class="fy-setup-spinner" aria-hidden="true"></span>'
+            : `<button class="fy-setup-text-button is-bold" type="button" data-edit="save"${state.working || state.preparingPhoto || !state.username ? " disabled" : ""}>${esc(EDIT_COPY.save)}</button>`;
+        dialog.querySelector("[data-edit=cancel]").disabled = state.working || state.preparingPhoto;
+    }
+
+    function render() {
+        const busy = state.working || state.preparingPhoto;
+        const bioReview = latest.bio_review?.message || identity.bio_review?.message;
+        const focused = document.activeElement?.dataset?.editInput;
+        const caret = focused ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+        body.innerHTML = `<div class="fy-setup-card fy-edit-card">
+                <div class="fy-setup-row">
+                    <span class="fy-setup-avatar-wrap">${avatarImage(state.avatar, 72)}${busy ? '<span class="fy-setup-spinner" aria-hidden="true"></span>' : ""}</span>
+                    <button class="fy-setup-secondary fy-edit-photo" type="button" data-edit="photo"${busy ? " disabled" : ""}>${SETUP_ICONS.photo}<span>${esc(EDIT_COPY.changePhoto)}</span></button>
+                </div>
+                <label class="fy-setup-field"><span class="fy-setup-label">${esc(EDIT_COPY.handle)}</span>
+                    <span class="fy-setup-input-wrap"><span aria-hidden="true">@</span><input data-edit-input="username" type="text" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" maxlength="80" placeholder="${esc(EDIT_COPY.handlePlaceholder)}" value="${esc(state.username)}"${state.working ? " disabled" : ""}></span>
+                </label>
+                <label class="fy-setup-field"><span class="fy-setup-label">${esc(EDIT_COPY.bio)}</span>
+                    <textarea data-edit-input="bio" rows="3" maxlength="400" placeholder="${esc(EDIT_COPY.bioPlaceholder)}" aria-description="${esc(SETUP_COPY.bioSafety)}"${state.working ? " disabled" : ""}>${esc(state.bio)}</textarea>
+                </label>
+                <p class="fy-setup-hint" aria-hidden="true">${esc(SETUP_COPY.bioSafety)}</p>
+                ${bioReview ? `<p class="fy-edit-review" role="status">${esc(bioReview)}</p>` : ""}
+                ${noticeMarkup(state.error)}
+            </div>
+            <div class="fy-setup-card fy-edit-setting">
+                ${switchMarkup("private", EDIT_COPY.privateTitle, SETUP_ICONS.lock, state.isPrivate, state.locked || state.privacySaving)}
+                <p class="fy-setup-detail">${esc(state.locked ? EDIT_COPY.privateLocked : EDIT_COPY.privateExplainer)}</p>
+                ${noticeMarkup(state.privacyError)}
+            </div>
+            ${identity.follow_lists_available ? `<div class="fy-setup-card fy-edit-setting">
+                ${switchMarkup("lists", EDIT_COPY.listsTitle, SETUP_ICONS.people, state.showLists, state.listsSaving)}
+                <p class="fy-setup-detail">${esc(EDIT_COPY.listsExplainer)}</p>
+                ${noticeMarkup(state.listsError)}
+            </div>` : ""}
+            <div class="fy-setup-card fy-edit-setting">
+                ${state.suggest !== null
+                    ? switchMarkup("suggest", EDIT_COPY.suggestTitle, "", state.suggest, state.suggestWorking)
+                    : state.suggestWorking ? '<div class="fy-setup-loading"><span class="fy-setup-spinner" aria-hidden="true"></span></div>'
+                        : `<button class="fy-setup-secondary fy-edit-load" type="button" data-edit="load-suggest">${esc(EDIT_COPY.loadSetting)}</button>`}
+                <p class="fy-setup-detail fy-edit-small">${esc(EDIT_COPY.suggestDetail)}</p>
+                ${noticeMarkup(state.suggestError)}
+            </div>`;
+        if (focused) {
+            const input = body.querySelector(`[data-edit-input="${focused}"]`);
+            if (input && !input.disabled) {
+                input.focus({ preventScroll: true });
+                try { input.setSelectionRange(...caret); } catch (_) { /* nothing */ }
+            }
+        }
+        renderSave();
+    }
+
+    async function loadAvatar() {
+        if (identity.has_avatar === false && !state.avatar) return;
+        try {
+            const url = await setupAPI.avatar(identity.id);
+            if (url?.startsWith("blob:")) urls.add(url);
+            if (url) state.avatar = url;
+        } catch (_) { /* keep what shows */ }
+        render();
+    }
+
+    async function save() {
+        const checked = checkEdit(state);
+        if (!checked.ok) {
+            state.error = checked.message;
+            return render();
+        }
+        state.working = true;
+        state.saving = true;
+        state.error = null;
+        render();
+        try {
+            const edited = await setupAPI.edit(identity.id, { username: checked.username, bio: state.bio });
+            latest = edited || latest;
+            return finish(latest);
+        } catch (error) {
+            state.error = errorDetail(error) || EDIT_COPY.editFailed;
+        } finally {
+            state.working = false;
+            state.saving = false;
+        }
+        render();
+    }
+
+    async function uploadPhoto(jpeg) {
+        state.working = true;
+        state.error = null;
+        render();
+        try {
+            await setupAPI.uploadAvatar(identity.id, jpeg);
+            try {
+                const url = await setupAPI.avatar(identity.id);
+                if (url?.startsWith("blob:")) urls.add(url);
+                state.avatar = url;
+            } catch (_) {
+                state.error = EDIT_COPY.photoSavedNoPreview;
+            }
+        } catch (error) {
+            // A lost answer may follow a saved photo: show what the server has.
+            const url = await setupAPI.avatar(identity.id).catch(() => null);
+            if (url) { urls.add(url); state.avatar = url; }
+            state.error = errorDetail(error) || EDIT_COPY.photoUnconfirmed;
+        } finally {
+            state.working = false;
+        }
+        render();
+    }
+
+    async function setPrivate(value) {
+        if (state.privacySaving || (state.locked && !value) || value === state.isPrivate) return render();
+        const before = state.isPrivate;
+        state.privacySaving = true;
+        state.isPrivate = value;
+        state.privacyError = null;
+        render();
+        try {
+            const updated = await setupAPI.setPrivate(identity.id, value);
+            state.isPrivate = Boolean(updated?.is_private ?? value);
+            state.locked = Boolean(updated?.private_locked);
+        } catch (error) {
+            state.isPrivate = before;
+            if (errorCode(error) === "for_you_profile_private_locked") {
+                state.locked = true;
+                state.isPrivate = true;
+            } else {
+                state.privacyError = privacyFailure(error);
+            }
+        } finally {
+            state.privacySaving = false;
+        }
+        render();
+    }
+
+    async function setShowLists(value) {
+        if (state.listsSaving || value === state.showLists) return render();
+        const before = state.showLists;
+        state.listsSaving = true;
+        state.showLists = value;
+        state.listsError = null;
+        render();
+        try {
+            const updated = await setupAPI.setShowFollowLists(identity.id, value);
+            state.showLists = updated?.show_follow_lists ?? value;
+        } catch (_) {
+            state.showLists = before;
+            state.listsError = EDIT_COPY.changeFailed;
+        } finally {
+            state.listsSaving = false;
+        }
+        render();
+    }
+
+    const readConsent = (answer) => (typeof answer === "boolean" ? answer : typeof answer?.enabled === "boolean" ? answer.enabled : null);
+
+    async function loadSuggest() {
+        if (state.suggestWorking) return;
+        state.suggestWorking = true;
+        render();
+        try {
+            state.suggest = readConsent(await setupAPI.friendSuggestionConsent(identity.id));
+            state.suggestError = state.suggest === null ? EDIT_COPY.settingLoadFailed : null;
+        } catch (_) {
+            state.suggest = null;
+            state.suggestError = EDIT_COPY.settingLoadFailed;
+        } finally {
+            state.suggestWorking = false;
+        }
+        render();
+    }
+
+    async function setSuggest(value) {
+        if (state.suggestWorking) return;
+        state.suggestWorking = true;
+        render();
+        try {
+            await setupAPI.setFriendSuggestionConsent(identity.id, value);
+            state.suggest = value;
+            state.suggestError = null;
+        } catch (_) {
+            // A request can succeed even when its answer is lost.
+            const confirmed = readConsent(await setupAPI.friendSuggestionConsent(identity.id).catch(() => null));
+            state.suggest = confirmed;
+            state.suggestError = confirmed === value ? null : confirmed === null ? EDIT_COPY.settingUnconfirmed : EDIT_COPY.settingFailed;
+        } finally {
+            state.suggestWorking = false;
+        }
+        render();
+    }
+
+    body.addEventListener("input", (event) => {
+        const field = event.target.dataset.editInput;
+        if (!field) return;
+        state[field] = event.target.value;
+        if (field === "username") renderSave();
+    });
+    body.addEventListener("change", (event) => {
+        const key = event.target.dataset.editSwitch;
+        if (key === "private") void setPrivate(event.target.checked);
+        else if (key === "lists") void setShowLists(event.target.checked);
+        else if (key === "suggest") void setSuggest(event.target.checked);
+    });
+    dialog.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-edit]");
+        if (!button || button.disabled) return undefined;
+        switch (button.dataset.edit) {
+            case "cancel": return finish(null);
+            case "save": return save();
+            case "load-suggest": return loadSuggest();
+            case "photo":
+                fileInput.value = "";
+                return fileInput.click();
+            default: return undefined;
+        }
+    });
+    fileInput.addEventListener("change", async () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+        const { photo, error } = await pickPhoto(file, { onPreparing: (on) => { state.preparingPhoto = on; render(); } });
+        if (error) {
+            state.error = error;
+            render();
+        } else if (photo) {
+            await uploadPhoto(photo);
+        }
+    });
+    dialog.addEventListener("cancel", (event) => {
+        event.preventDefault();
+        if (!state.working && !state.preparingPhoto) finish(null);
+    });
+    dialog.addEventListener("close", () => {
+        dialog.remove();
+        for (const url of urls) URL.revokeObjectURL(url);
+        if (!finished) { finished = true; settle(null); }
+    }, { once: true });
+
+    document.body.append(dialog);
+    render();
+    dialog.showModal();
+    dialog.querySelector("[data-edit=cancel]").focus({ preventScroll: true });
+    void loadAvatar();
+    void loadSuggest();
+    return done;
+}

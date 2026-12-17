@@ -1,4 +1,4 @@
-import { confirmSheet } from "../ui-dialogs.js";
+import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "../safety/person-safety.js";
 import { isContentRefusal, userMessage } from "../user-message.js";
 
@@ -231,12 +231,10 @@ export function createCommentsView(context) {
         }
         const busy = reactionBusy.has(String(comment.id));
         const selected = REACTION_BY_TYPE.get(comment.current_user_reaction);
-        // Your own comment: Delete. Someone else's: one button to iOS's menu (Report…, Delete comment where
-        // you may, Block {first}), so a comment on your poll can be reported and its author blocked too.
-        const own = String(comment.author_user_id || "") === String(getUser()?.id || "");
-        const ownAction = own
-            ? `<button type="button" data-delete-comment="${escapeHTML(comment.id)}">Delete</button>`
-            : `<button type="button" class="comment-more" data-comment-actions="${escapeHTML(comment.id)}" aria-label="More actions for ${escapeHTML(displayName(comment))}’s comment" aria-haspopup="dialog">•••</button>`;
+        // CommentMoreButton: every comment opens iOS's one menu (CommentAction.available).
+        const ownAction = commentActions(comment).length
+            ? `<button type="button" class="comment-more" data-comment-actions="${escapeHTML(comment.id)}" aria-label="More actions for ${escapeHTML(displayName(comment))}’s comment" aria-haspopup="dialog">•••</button>`
+            : "";
         return `<article class="comment-row ${reply ? "comment-reply" : ""} ${String(highlightedCommentId) === String(comment.id) ? "highlighted" : ""}" data-comment-id="${escapeHTML(comment.id)}">
             ${avatarMarkup(comment, "row-avatar comment-avatar")}
             <div class="comment-content">
@@ -258,11 +256,12 @@ export function createCommentsView(context) {
         const loadedReplies = replies.get(rootId);
         const replyMarkup = loadedReplies?.map((reply) => renderComment(reply, { reply: true })).join("") || "";
         const remaining = Math.max(0, Number(rootComment.visible_reply_count || 0) - Number(loadedReplies?.length || 0));
-        const loadingMoreAllowed = replyHasMore.get(rootId) === true && Number(loadedReplies?.length || 0) < MAX_REPLIES_PER_ROOT;
+        // PollCommentsView: more while fewer are shown than the count, or the last page was full.
+        const loadingMoreAllowed = Boolean(loadedReplies) && (remaining > 0 || replyHasMore.get(rootId) === true) && Number(loadedReplies.length) < MAX_REPLIES_PER_ROOT;
         const replyButton = !loadedReplies && Number(rootComment.visible_reply_count || 0) > 0
             ? `<button class="comment-load-replies" type="button" data-load-replies="${escapeHTML(rootId)}">View ${Number(rootComment.visible_reply_count)} repl${Number(rootComment.visible_reply_count) === 1 ? "y" : "ies"}</button>`
             : loadingMoreAllowed
-            ? `<button class="comment-load-replies" type="button" data-load-replies="${escapeHTML(rootId)}">Load ${remaining || "more"} replies</button>`
+            ? `<button class="comment-load-replies" type="button" data-load-replies="${escapeHTML(rootId)}">View more replies</button>`
             : "";
         return `<section class="comment-thread">${renderComment(rootComment)}${replyMarkup ? `<div class="comment-replies">${replyMarkup}</div>` : ""}${replyButton}</section>`;
     }
@@ -348,7 +347,7 @@ export function createCommentsView(context) {
         } catch (error) {
             if (target !== targetAtStart) return;
             // A thread already shown from the cache stays put instead of flashing an error.
-            if (!quiet) $("#commentsStatus").textContent = readMessage(error, "Could not load comments.");
+            if (!quiet && !append) couldNotUpdate(readMessage(error, "Please try again."));
         } finally {
             if (target === targetAtStart) {
                 loading = false;
@@ -368,7 +367,7 @@ export function createCommentsView(context) {
         } catch (error) {
             // A focus search reports one failure for the whole search.
             if (quiet) return error;
-            showToast(readMessage(error, "Could not load replies."));
+            couldNotUpdate(readMessage(error, "Please try again."));
         }
         return null;
     }
@@ -495,8 +494,8 @@ export function createCommentsView(context) {
                 draft.value = body;
                 replyingTo = parent;
             }
-            $("#commentsStatus").textContent = userMessage(error, "Could not post your comment. Try again.");
             render();
+            couldNotUpdate(userMessage(error, "Please try again."));
         } finally {
             creating = false;
             updateComposer();
@@ -515,7 +514,7 @@ export function createCommentsView(context) {
             replaceComment(updated);
             openReactionPickerId = null;
         } catch (error) {
-            showToast(userMessage(error, "Could not update reaction."));
+            couldNotUpdate(userMessage(error, "Please try again."));
         } finally {
             reactionBusy.delete(String(commentId));
             render();
@@ -532,7 +531,12 @@ export function createCommentsView(context) {
             const { pickCommentReportReason } = flows;
             reason = await pickCommentReportReason({ replyCount: comment.parent_comment_id ? 0 : Number(comment.visible_reply_count || 0) });
             if (!reason) return;
-        } else if (!await confirmSheet({ title: "Delete this comment?", confirmLabel: "Delete", destructive: true })) return;
+        } else {
+            const replyCount = comment.parent_comment_id ? 0 : Number(comment.visible_reply_count || 0);
+            // CommentActionSheets.deleteMessage.
+            const message = replyCount > 0 ? `Its ${replyCount === 1 ? "reply goes" : `${replyCount} replies go`} with it.` : "";
+            if (!await confirmSheet({ title: "Delete this comment?", message, confirmLabel: "Delete", destructive: true })) return;
+        }
         const threadTarget = target;
         const snapshot = { roots: [...roots], replies: new Map(replies) };
         const removed = removeComment(comment);
@@ -553,11 +557,39 @@ export function createCommentsView(context) {
             render();
             // CommentActionNotice.reportFailed: title and detail.
             if (report) showToast("Couldn't send your report", { detail: error?.status === 429 ? "You've sent a lot of reports. Try again in a little while." : "It's back in the list. Check your connection and try again." });
-            else showToast(userMessage(error, "Could not delete comment."));
+            // CommentActionNotice.deleteFailed.
+            else showToast("Couldn't delete the comment", { detail: "It's back in the list. Check your connection and try again." });
         }
     }
 
-    // CommentActionSheets.menuRows for someone else's comment.
+    // PollCommentsModel.errorMessage: one alert for a failed load, reply page, post or reaction.
+    function couldNotUpdate(message) {
+        void alertSheet({ title: "Couldn't update comments", message });
+    }
+
+    // CommentAction.available: Reply, Copy text, Report… (someone else's), Delete comment (where
+    // the server allows), Block {first} (someone else's), in that order.
+    function commentActions(comment) {
+        if (comment.pending) return [];
+        const mine = String(comment.author_user_id || "") === String(getUser()?.id || "");
+        const firstName = comment.first_name || displayName(comment);
+        return [
+            ...(restrictionActive() ? [] : [{ value: "reply", label: "Reply", icon: "reply" }]),
+            ...(String(comment.body || "") ? [{ value: "copy", label: "Copy text", icon: "copy" }] : []),
+            ...(mine ? [] : [{ value: "report", label: "Report…", icon: "flag", destructive: true }]),
+            ...(comment.viewer_can_delete || mine ? [{ value: "delete", label: "Delete comment", icon: "trash", destructive: true }] : []),
+            ...(mine || !firstName ? [] : [{ value: "block", label: `Block ${firstName}`, icon: "block", destructive: true }]),
+        ];
+    }
+
+    async function copyCommentText(comment) {
+        try {
+            await navigator.clipboard.writeText(String(comment.body || ""));
+            showToast("Copied");
+        } catch (_) { /* The menu closes either way; the iPhone's copy cannot fail. */ }
+    }
+
+    // CommentActionSheets.menuRows.
     async function openCommentActions(commentId) {
         const comment = commentById(commentId);
         if (!comment) return;
@@ -569,12 +601,10 @@ export function createCommentsView(context) {
         const choice = await actionSheet({
             title: displayName(comment),
             message: body ? `“${body.slice(0, 140)}”` : "",
-            actions: [
-                { value: "report", label: "Report…", icon: "flag" },
-                ...(comment.viewer_can_delete ? [{ value: "delete", label: "Delete comment", icon: "trash", destructive: true }] : []),
-                { value: "block", label: `Block ${firstName}`, icon: "block", destructive: true },
-            ],
+            actions: commentActions(comment),
         });
+        if (choice === "reply") { replyingTo = commentById(commentId); render(); draft.focus(); return; }
+        if (choice === "copy") return void copyCommentText(comment);
         if (choice === "report") return void hideComment(commentId, true);
         if (choice === "delete") return void hideComment(commentId, false);
         if (choice === "block") return void blockCommentAuthor(comment, firstName);
