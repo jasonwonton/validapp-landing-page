@@ -6,7 +6,7 @@
 import { confirmSheet } from "../ui-dialogs.js";
 import { PERSON_SAFETY_COPY, confirmBlock } from "../safety/person-safety.js";
 import {
-    COPY, acceptCheckMessage, addCheckMessage, checkTitle, displayName, firstName, handle, warningLines,
+    COPY, acceptCheckMessage, addCheckMessage, checkTitle, displayName, firstName, handle, sameId, warningLines,
 } from "./model.js";
 
 /**
@@ -14,11 +14,12 @@ import {
  * @param {ReturnType<import("./store.js").createFriendsStore>} options.store
  * @param {() => object} options.getAPI
  * @param {() => string|null} options.getUserId
- * @param {() => Promise<object>} options.safety the app's lazy safety/index.js
+ * @param {() => Promise<object|null>} options.safety app.js's safetyFlows (null when it can't load)
+ * @param {(personId: string) => void} [options.onBlocked] app.js's own lists (Play, the directory)
  * @param {() => object|null} options.getConfig
  * @param {(error: unknown, fallback: string) => string} options.userMessage
  */
-export function createFlows({ store, getAPI, getUserId, safety, getConfig, userMessage }) {
+export function createFlows({ store, getAPI, getUserId, safety, getConfig, userMessage, onBlocked = null }) {
     /** Follow / Add, asking "Do you know {name}?" first when the card says so. */
     async function follow(person, { confirmLabel = COPY.follow } = {}) {
         if (store.asksBefore(person)) {
@@ -31,7 +32,17 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
 
     /** Follow back / Add back, asking first when their request carries a warning. */
     async function followBack(person, { confirmLabel = COPY.followBack } = {}) {
-        const card = store.incoming().find((item) => String(item.user_id) === String(person.user_id)) || person;
+        // Their request card when it is listed, else the lookup card's own
+        // flags: the warning never depends on the list (AddPeopleModel+Safety.swift:8-21).
+        const listed = store.incoming().find((item) => sameId(item.user_id, person.user_id));
+        const looked = store.card(person.user_id);
+        const usable = looked && !looked.notFound && !looked.failed && sameId(looked.user_id, person.user_id) ? looked : null;
+        const card = listed || (usable ? {
+            ...person,
+            connection: usable.connection ?? person.connection ?? null,
+            requester_is_adult: usable.requester_is_adult === true || person.requester_is_adult === true,
+            requester_is_college: usable.requester_is_college === true || person.requester_is_college === true,
+        } : person);
         const lines = warningLines(card);
         if (lines.length) {
             const yes = await confirmSheet({ title: checkTitle(firstName(card)), message: acceptCheckMessage(lines), confirmLabel, cancelLabel: COPY.cancel });
@@ -87,7 +98,10 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
     async function personMenu(person) {
         const userId = getUserId();
         if (!userId) return { ok: false };
-        const { actionSheet, reportPerson } = await safety();
+        // app.js's safetyFlows(): null (after its offline toast) when the module can't load.
+        const safetyModule = await safety();
+        if (!safetyModule) return { ok: false, cancelled: true };
+        const { actionSheet, reportPerson } = safetyModule;
         const isFriend = store.relation(person.user_id) === "added";
         const choice = await actionSheet({
             title: displayName(person),
@@ -104,7 +118,7 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
                 api: getAPI(), viewerId: userId, reportedUserId: person.user_id, firstName: firstName(person),
                 photosEnabled: getConfig?.()?.enable_report_photos === true, userMessage,
             });
-            if (sent) store.forget(person.user_id);
+            if (sent) { store.forget(person.user_id); onBlocked?.(person.user_id); }
             return { ok: Boolean(sent) };
         }
         if (choice === "block") {
@@ -112,6 +126,7 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
             try {
                 await getAPI().blockUser(userId, person.user_id);
                 store.forget(person.user_id);
+                onBlocked?.(person.user_id);
                 return { ok: true };
             } catch (error) {
                 return { ok: false, message: userMessage(error, "Could not block this profile.") };

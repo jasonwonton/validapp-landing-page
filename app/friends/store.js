@@ -6,7 +6,7 @@
 // Optimistic updates and their rollbacks follow iOS (research 2d "Actions").
 
 import * as API from "./api.js";
-import { QUICK_ADD, asksBeforeAdding, failureMessage, resetsAtOf, sameId } from "./model.js";
+import { COPY, QUICK_ADD, asksBeforeAdding, failureMessage, resetsAtOf, sameId } from "./model.js";
 
 const REQUESTS_MAX_AGE_MS = 60_000;
 const FRIENDS_PAGE = 100;
@@ -33,6 +33,8 @@ function freshState() {
         relations: new Map(),
         chatIds: new Map(),
         busy: new Set(),
+        // Blocked or reported here: kept out of every list this session shows (search's classmates too).
+        forgotten: new Set(),
     };
 }
 
@@ -320,8 +322,10 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
             const found = await API.lookupUsername(request, userId, username);
             if (!alive(userId, epoch)) return null;
             if (found?.user_id) state.cards.set(String(found.user_id).toLowerCase(), found);
-            if (personId && !sameId(found?.user_id, personId)) state.cards.set(String(personId).toLowerCase(), { ...found, user_id: personId });
-            if (found?.chat_id) state.chatIds.set(String(personId || found.user_id).toLowerCase(), found.chat_id);
+            if (found?.user_id && found.chat_id) state.chatIds.set(String(found.user_id).toLowerCase(), found.chat_id);
+            // The username now names someone else (or an opaque token): never
+            // file their relation or room under this person; an unread card.
+            if (personId && !sameId(found?.user_id, personId)) state.cards.set(String(personId).toLowerCase(), { failed: true });
             emit({ kind: "card" });
             return found;
         } catch (error) {
@@ -356,7 +360,8 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         return asksBeforeAdding({
             server: typeof person.asks_before_adding === "boolean" ? person.asks_before_adding : looked?.asks_before_adding ?? null,
             connection: person.connection || looked?.connection || (typeof person.known_outside_school === "boolean" ? { known_outside_school: person.known_outside_school } : null),
-            readFailed: Boolean(looked?.failed),
+            // Any lookup error, a 404 too, leaves the card unread: Add asks (AddPeopleModel.swift:172-177).
+            readFailed: Boolean(looked?.failed || looked?.notFound),
         });
     }
 
@@ -395,7 +400,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
                 // Nothing was asked: never "Requested".
                 state.relations.set(id, "none");
                 emit({ kind: "relation", personId: person.user_id });
-                return { ok: false, message: failureMessage({ status: 404 }, { action: "add" }) };
+                return { ok: false, message: COPY.requestNotSent };
             }
             emit({ kind: "relation", personId: person.user_id, changed: true });
             return { ok: true, relation: outcome.relation };
@@ -584,6 +589,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         if (state.quickAddPool) state.quickAddPool = without(state.quickAddPool);
         state.cards.delete(String(personId).toLowerCase());
         state.relations.delete(String(personId).toLowerCase());
+        state.forgotten.add(String(personId).toLowerCase());
         emit({ kind: "relation", personId, changed: true });
     }
 
@@ -598,7 +604,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
     return {
         events,
         get state() { return state; },
-        relation, isResolved, card, isPublic, chatId, isBusy, canAddPeople, addLimitMessage, asksBefore,
+        relation, isResolved, card, isForgotten: (personId) => state.forgotten.has(String(personId).toLowerCase()), isPublic, chatId, isBusy, canAddPeople, addLimitMessage, asksBefore,
         incoming, outgoing, friendItems,
         loadRequests, loadFriends, loadMoreFriends, loadAllFriends, loadSuggestions, loadQuickAdd, loadAddQuota, loadPage, lookup,
         add, accept, ignore, cancel, unfriend, dismiss, forget, reset,

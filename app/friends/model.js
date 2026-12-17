@@ -470,8 +470,10 @@ export function failureMessage(error, { action = "add", canAddPeople = true, now
     switch (failure) {
     case "notFound":
         if (action === "lookup") return COPY.notFound;
-        // Add: nothing was sent (iOS says so on Suggested, Quick Add and under 13).
-        if (action === "add") return COPY.requestNotSent;
+        // Add (AddPeopleModel.handle): an under-13 Add outside their reach says
+        // nothing was sent; otherwise iOS stays silent (the button goes back to
+        // Add). Suggested and Quick Add add their own line (listFailureMessage).
+        if (action === "add") return canAddPeople ? null : COPY.requestNotSent;
         return fallback;
     case "addingUnavailable": return COPY.addingUnavailable;
     case "requestUnavailable": return COPY.requestUnavailable;
@@ -480,13 +482,21 @@ export function failureMessage(error, { action = "add", canAddPeople = true, now
     case "tooManyPending": return COPY.tooManyPending;
     case "serviceUnavailable": return COPY.serviceUnavailable;
     default: {
-        if (!canAddPeople && action === "add") return COPY.requestNotSent;
         const text = fallbackMessage ? fallbackMessage(error, fallback) : fallback;
         // A status sentence of the app's own ("You don’t have permission…")
         // says less than the action's own fallback; a server sentence stays.
         return text || fallback;
     }
     }
+}
+
+/**
+ * Suggested and Quick Add after an Add that didn't go: the model's words, or
+ * "Couldn't follow them right now." (FriendsModel.add, QuickAddStrip's send).
+ */
+export function listFailureMessage(result) {
+    if (!result || result.ok || result.cancelled) return null;
+    return result.message || COPY.requestNotSent;
 }
 
 // MARK: - Requests section (FriendRequestsSection.layout)

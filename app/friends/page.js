@@ -3,7 +3,7 @@
 // the shared store; a change anywhere redraws whichever is open.
 
 import {
-    COPY, displayName, isSearching, looksLikeUsername, matchesQuery, normalizeUsername, rowPill, sameId,
+    COPY, displayName, isSearching, listFailureMessage, looksLikeUsername, matchesQuery, normalizeUsername, rowPill, sameId,
 } from "./model.js";
 import {
     emptyCardMarkup, friendsLinkRowMarkup, listContentMarkup, listFrameMarkup, noticesMarkup, pageFrameMarkup,
@@ -151,7 +151,11 @@ export function createFriendsPages({ store, flows, faceURL, getUserId, getClassm
             if (!person) return;
             const act = button.dataset.friendsAct;
             view.error = null;
-            if (act === "follow") return showResult(await flows.follow(person));
+            if (act === "follow") {
+                const result = await flows.follow(person);
+                // Suggested says when nothing went (FriendsModel.add); a search row is silent as iOS.
+                return showResult(button.closest(".friends-suggestion") ? { message: listFailureMessage(result) } : result);
+            }
             if (act === "follow-back") return showResult(await flows.followBack(person));
             if (act === "remove-request") return showResult(await flows.removeRequest(person));
             if (act === "more") return showResult(await flows.personMenu(person));
@@ -237,7 +241,7 @@ export function createFriendsPages({ store, flows, faceURL, getUserId, getClassm
         const people = [];
         const addPerson = (person) => {
             const id = String(person.user_id).toLowerCase();
-            if (listed.has(id) || id === viewer || store.relation(person.user_id) === "added") return;
+            if (listed.has(id) || id === viewer || store.relation(person.user_id) === "added" || store.isForgotten(person.user_id)) return;
             listed.add(id);
             people.push(person);
         };

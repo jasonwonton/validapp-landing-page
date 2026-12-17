@@ -3027,7 +3027,12 @@ function friends() {
         getClassmates: async () => (state.classmateDirectory ||= await api.getClassmates(api.user.id, "", 500)),
         openScreen: (screen) => openDetailScreen(screen),
         closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
-        openChat: openChatFromElsewhere, openProfile: (person) => openClassmateProfile(person.user_id, person), safety,
+        openChat: openChatFromElsewhere, openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,
+        // A block or report from a Friends row's "…": off the lists a profile block clears, and out of Play.
+        onBlocked: (personId) => {
+            state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(personId));
+            state.playBlockedUserIds = [...new Set([...(state.playBlockedUserIds || []), String(personId)])];
+        },
     })).catch((error) => {
         friendsPromise = null;
         throw error;
@@ -3038,12 +3043,15 @@ function friends() {
 function renderClassmateProfile() {
     const profile = state.selectedClassmateProfile;
     if (!profile) return;
+    // The viewer's own school only for a classmate; a stranger the server sent no school for shows none.
+    const isClassmate = [...(state.classmateDirectory || []), ...(state.classmates || [])].some((item) => String(item.user_id) === String(profile.user_id));
+    const schoolLine = profile.school_name || (isClassmate ? state.profile?.school_name || "Your school" : null);
     $("#classmateProfileCard").innerHTML = `<article class="full-profile-card classmate-profile-card">
         <span class="full-profile-avatar">${profileImageMarkup(profile, [profile.profile_picture_url_medium, profile.profile_picture_url])}</span>
         <h3>${escapeHTML(displayName(profile))}</h3>
         <div class="profile-handle">${profile.username ? `@${escapeHTML(profile.username)}` : "Valid classmate"}</div>
         ${profile.bio ? `<p class="profile-bio">${escapeHTML(profile.bio)}</p>` : ""}
-        <div class="profile-school-meta"><span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(profile.school_name || state.profile?.school_name || "Your school")}</span></span>${profile.grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(formatGrade(profile.grade))}</span></span>` : ""}</div>
+        ${(schoolLine || profile.grade) ? `<div class="profile-school-meta">${schoolLine ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolLine)}</span></span>` : ""}${profile.grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(formatGrade(profile.grade))}</span></span>` : ""}</div>` : ""}
         <div class="friend-profile-slot" data-friend-profile-slot hidden></div>
         ${state.selectedClassmateAskTarget?.public_token ? `<a class="primary-button classmate-ask-button" href="../a/${encodeURIComponent(state.selectedClassmateAskTarget.public_token)}">${appSymbolMarkup("ask", "ask-me-symbol")}<span>Ask anonymously</span></a>` : ""}
         <div class="profile-stats-grid ${tbhRequestsEnabled() ? "" : "single"}">

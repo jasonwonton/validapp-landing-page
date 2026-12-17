@@ -5,10 +5,11 @@ import {
     dailyLimitMessage, failureMessage, headerLabel, isSearching, looksLikeUsername, matchesQuery, mutualFriends,
     profileAction, profileLabel, profileTitle, quickAddCards, quickAddHidden, hideQuickAdd, quickAddLines,
     quickAddPlacement, reasonText, requestDetails, requestPreview, requestsLayout, rowPill, sourceContext,
-    warningLines, friendsCount,
+    warningLines, friendsCount, listFailureMessage,
 } from "../../app/friends/model.js";
 import * as API from "../../app/friends/api.js";
 import { createFriendsStore } from "../../app/friends/store.js";
+import { createFlows } from "../../app/friends/flows.js";
 
 const apiError = (status, detail, extra = {}) => Object.assign(new Error(typeof detail === "string" ? detail : detail?.message || "x"), { name: "APIError", status, detail, ...extra });
 
@@ -139,7 +140,9 @@ test("suggestion reasons, mutual friends and Quick Add's two lines", () => {
 
 test("every people refusal becomes iOS's words, never a code", () => {
     const say = (error, action = "add", options = {}) => failureMessage(error, { action, fallbackMessage: (e, fallback) => fallback, ...options });
-    assert.equal(say(apiError(404, { code: "people_not_found", message: "We couldn't find that person." })), "Couldn't follow them right now.");
+    // A 404 on Add (AddPeopleModel.swift:717-724): silent for 13+, "Couldn't follow…" under 13 / can_add_people false.
+    assert.equal(say(apiError(404, { code: "people_not_found", message: "We couldn't find that person." })), null);
+    assert.equal(say(apiError(404, { code: "people_not_found" }), "add", { canAddPeople: false }), "Couldn't follow them right now.");
     assert.equal(say(apiError(404, { code: "people_not_found" }), "lookup"), "No one with that username");
     assert.equal(say(apiError(403, { code: "people_adding_unavailable" })), "Adding people isn't available on your account");
     assert.equal(say(apiError(403, { code: "people_parent_session_read_only" })), "Adding people isn't available on your account");
@@ -150,8 +153,8 @@ test("every people refusal becomes iOS's words, never a code", () => {
     assert.equal(say(apiError(404, { code: "friends_unavailable" }), "unfriend"), "Couldn't unfriend. Try again.");
     assert.equal(say(apiError(500, "boom"), "dismiss"), "Couldn't hide that. Try again.");
     assert.equal(say(apiError(500, "boom"), "cancel"), "Couldn't update that. Try again.");
-    // Under 13 (can't add people): an Add refused for any reason says nothing was sent.
-    assert.equal(say(apiError(400, "x"), "add", { canAddPeople: false }), "Couldn't follow them right now.");
+    // Under 13, only a 404 says nothing was sent; anything else gets the action's words.
+    assert.equal(say(apiError(400, "x"), "add", { canAddPeople: false }), "Couldn't update that. Try again.");
     // A server sentence (a suspended account, a parent's pause) goes through the app's userMessage.
     assert.equal(failureMessage(apiError(403, "Your parent paused your account."), { action: "add", fallbackMessage: (error) => error.message }), "Your parent paused your account.");
     assert.equal(classify(apiError(429, null)), "rateLimited");
@@ -385,4 +388,64 @@ test("the request count coalesces to one read a minute unless forced; a new acco
     // Under 13: no lookup is sent.
     assert.equal(await store.lookup("someone"), null);
     assert.equal(calls.filter((call) => call.path.includes("lookup")).length, 0);
+});
+
+// MARK: - Review fixes (web PR #64)
+
+test("Suggested and Quick Add say Couldn't follow them right now. when an Add didn't go; a cancelled check says nothing", () => {
+    assert.equal(listFailureMessage({ ok: false, message: null }), "Couldn't follow them right now.");
+    assert.equal(listFailureMessage({ ok: false, message: "Too many tries. Wait a moment and try again." }), "Too many tries. Wait a moment and try again.");
+    assert.equal(listFailureMessage({ ok: false, cancelled: true }), null);
+    assert.equal(listFailureMessage({ ok: true }), null);
+});
+
+test("a 404 username lookup leaves the card unread, so Add asks Do you know first", async () => {
+    const { store } = storeWith({
+        "GET /users/u1/people/requests": requestsAnswer,
+        "GET /users/u1/people/lookup": apiError(404, { code: "people_not_found" }),
+    });
+    await store.loadRequests({ force: true });
+    await assert.rejects(store.lookup("kai.t", { personId: "k" }));
+    assert.equal(store.asksBefore({ user_id: "k" }), true);
+});
+
+test("a lookup that names someone else is never filed under this profile", async () => {
+    const { store } = storeWith({
+        "GET /users/u1/people/requests": requestsAnswer,
+        "GET /users/u1/people/lookup": { user_id: "other", relation: "added", chat_id: "chat-other", can_add: true },
+    });
+    await store.loadRequests({ force: true });
+    await store.lookup("renamed", { personId: "p" });
+    assert.equal(store.relation("p"), null);
+    assert.equal(store.chatId("p"), null);
+    assert.equal(store.relation("other"), "added");
+    assert.equal(store.chatId("other"), "chat-other");
+    // Unread: Add asks first.
+    assert.equal(store.asksBefore({ user_id: "p" }), true);
+});
+
+test("an adult's request missing from the list still warns, from the lookup card's own flags", async () => {
+    const { store } = storeWith({
+        "GET /users/u1/people/requests": { can_add_people: true, incoming: [], outgoing: [] },
+        "GET /users/u1/people/lookup": { user_id: "m", first_name: "Max", relation: "added_you", requester_is_adult: true, requester_is_college: false, connection: { known_outside_school: true } },
+    });
+    await store.loadRequests({ force: true });
+    const card = await store.lookup("max_k", { personId: "m" });
+    assert.equal(store.relation("m"), "added_you");
+    assert.deepEqual(warningLines(card), ["They're 18 or older. Are you sure you know them? Don't talk to strangers."]);
+    assert.deepEqual(warningLines({ ...card, requester_is_college: true }), ["They go to college. Are you sure you know them? Don't talk to strangers."]);
+});
+
+test("the row menu with the safety module unavailable (offline): no throw, nothing done", async () => {
+    // app.js passes safetyFlows(), which shows its offline toast and answers null.
+    const { store } = storeWith({});
+    const flows = createFlows({ store, getAPI: () => ({}), getUserId: () => "u1", safety: async () => null, getConfig: () => ({}), userMessage: (e, f) => f });
+    assert.deepEqual(await flows.personMenu({ user_id: "n", first_name: "Noah" }), { ok: false, cancelled: true });
+});
+
+test("a person blocked here stays out of search for the session", async () => {
+    const { store } = storeWith({});
+    store.forget("Noah-1");
+    assert.equal(store.isForgotten("noah-1"), true);
+    assert.equal(store.isForgotten("other"), false);
 });

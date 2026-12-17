@@ -23,6 +23,10 @@
 //   friends=off          /config friends_enabled off (read in index.js)
 //   friends=fail         the first friends read fails (503), Try again answers
 //   friends=paged        12 friends, 5 a page (the list's next pages)
+//   friends=adultlookup  @max_k (18+) and @cole_u (college) asked the viewer but
+//                        are not in the incoming list: only their lookup says so
+// Always: @kai.t's lookup and Add answer 404 (found only by people who know
+// him, out of reach), and his card has no school.
 
 import { demoError } from "../feature-request.js";
 
@@ -48,6 +52,8 @@ const OUTSIDERS = [
     { user_id: "person-tess", first_name: "Tess", last_name: "Wu", username: "tessw", school_name: SCHOOL, grade: "Freshman", profile_picture_url: null },
     { user_id: "person-nina", first_name: "Nina", last_name: "Ali", username: "ninaa", school_name: OTHER_SCHOOL, grade: "Senior", profile_picture_url: null },
     { user_id: "person-leo", first_name: "Leo", last_name: "Grant", username: "leog", school_name: SCHOOL, grade: "Junior", profile_picture_url: null },
+    { user_id: "person-max", first_name: "Max", last_name: "Kerr", username: "max_k", school_name: null, grade: null, profile_picture_url: null },
+    { user_id: "person-cole", first_name: "Cole", last_name: "Underwood", username: "cole_u", school_name: null, grade: null, profile_picture_url: null },
     { user_id: "person-ivy", first_name: "Ivy", last_name: "Stone", username: "ivys", school_name: OTHER_SCHOOL, grade: "Sophomore", profile_picture_url: null },
 ];
 
@@ -80,6 +86,14 @@ export function createDemo(api) {
         suggestions: [],
         dismissed: new Set(),
         blocked: new Set(["person-dana"]),
+        // Asked the viewer, but left out of GET /people/requests (a fan add,
+        // a list over 200, or one read before it came): only the lookup says so.
+        unlisted: new Map(mode === "adultlookup" ? [
+            ["person-max", { requester_is_adult: true, requester_is_college: false, connection: connection({ known: false, known_outside_school: false, same_school: false }) }],
+            ["person-cole", { requester_is_adult: true, requester_is_college: true, connection: connection({ known: false, known_outside_school: true, same_school: false }) }],
+        ] : []),
+        // "Find me by username: people who know me" and out of reach: lookup and Add both 404.
+        hiddenFromLookup: new Set(["person-kai"]),
         failuresLeft: mode === "fail" ? 1 : 0,
     };
 
@@ -140,7 +154,7 @@ export function createDemo(api) {
     const relationOf = (id) => {
         if (id === viewerId()) return "self";
         if (state.friends.has(id)) return "added";
-        if (state.incoming.has(id)) return "added_you";
+        if (state.incoming.has(id) || state.unlisted.has(id)) return "added_you";
         if (state.outgoing.has(id)) return "requested";
         return "none";
     };
@@ -169,9 +183,9 @@ export function createDemo(api) {
             ...card, relation: relationOf(id), relationship: relationshipOf(id), is_public: false,
             asks_before_adding: inSuggestions ? inSuggestions.asks_before_adding : !card.school_name || card.school_name !== SCHOOL,
             chat_id: state.friends.get(id)?.chat_id || state.incoming.get(id)?.chat_id || null,
-            connection: state.incoming.get(id)?.connection || connection({ same_school: card.school_name === SCHOOL, known_outside_school: card.school_name !== SCHOOL ? false : true }),
-            requester_is_adult: state.incoming.get(id)?.requester_is_adult === true,
-            requester_is_college: state.incoming.get(id)?.requester_is_college === true,
+            connection: (state.incoming.get(id) || state.unlisted.get(id))?.connection || connection({ same_school: card.school_name === SCHOOL, known_outside_school: card.school_name !== SCHOOL ? false : true }),
+            requester_is_adult: (state.incoming.get(id) || state.unlisted.get(id))?.requester_is_adult === true,
+            requester_is_college: (state.incoming.get(id) || state.unlisted.get(id))?.requester_is_college === true,
             can_add: !blocked, blocked_by_viewer: blocked,
         };
     }
@@ -244,18 +258,19 @@ export function createDemo(api) {
             if (!state.canAddPeople) throw demoError(403, { code: "people_adding_unavailable", message: "Adding people isn't available on this account." });
             const username = String(url.searchParams.get("username") || "").replace(/^@+/, "").toLowerCase();
             const match = [...people.values()].find((person) => String(person.username || "").toLowerCase() === username);
-            if (!match) throw demoError(404, { code: "people_not_found", message: "We couldn't find that person." });
+            if (!match || state.hiddenFromLookup.has(match.user_id)) throw demoError(404, { code: "people_not_found", message: "We couldn't find that person." });
             return lookupCard(match.user_id);
         }
         if (route[0] === "people" && route[1] === "requests" && route.length === 2 && method === "POST") {
             const id = String(body?.user_id || "");
             if (mode === "limit") throw demoError(429, { code: "people_daily_limit", message: "You've reached today's limit for adding people. You can add more in about 3 hours.", limit: 100, resets_at: new Date(Date.now() + 3 * 3_600_000).toISOString() });
             if (mode === "ratelimited") throw demoError(429, { code: "people_rate_limited", message: "Too many tries. Wait a moment and try again." }, { retryAfterSeconds: 30 });
-            if (!people.has(id) || state.blocked.has(id) || (!state.canAddPeople && people.get(id).school_name !== SCHOOL)) {
+            if (!people.has(id) || state.blocked.has(id) || state.hiddenFromLookup.has(id) || (!state.canAddPeople && people.get(id).school_name !== SCHOOL)) {
                 throw demoError(404, { code: "people_not_found", message: "We couldn't find that person." });
             }
-            if (state.incoming.has(id)) {
+            if (state.incoming.has(id) || state.unlisted.has(id)) {
                 state.incoming.delete(id);
+                state.unlisted.delete(id);
                 state.friends.set(id, { chat_id: ensureChat(id), since: new Date().toISOString(), source: "request" });
                 return { relation: "added", relationship: "friends", chat_id: state.friends.get(id).chat_id, request_messages: null };
             }
@@ -269,8 +284,9 @@ export function createDemo(api) {
         }
         if (route[0] === "people" && route[1] === "requests" && route[3] === "accept" && method === "POST") {
             const id = route[2];
-            if (!state.incoming.has(id)) throw demoError(404, { code: "people_not_found", message: "We couldn't find that person." });
+            if (!state.incoming.has(id) && !state.unlisted.has(id)) throw demoError(404, { code: "people_not_found", message: "We couldn't find that person." });
             state.incoming.delete(id);
+            state.unlisted.delete(id);
             const chatId = ensureChat(id);
             state.friends.set(id, { chat_id: chatId, since: new Date().toISOString(), source: "request" });
             return { relation: "added", chat_id: chatId, chat_created: false };

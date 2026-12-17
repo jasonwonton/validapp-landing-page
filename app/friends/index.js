@@ -12,7 +12,7 @@ import { createFlows } from "./flows.js";
 import { createFriendsPages } from "./page.js";
 import { createFriendsStore } from "./store.js";
 import {
-    COPY, displayName, firstName, headerLabel, hideQuickAdd, profileAction, quickAddCards, quickAddHidden,
+    COPY, displayName, firstName, headerLabel, hideQuickAdd, listFailureMessage, profileAction, quickAddCards, quickAddHidden,
     quickAddPlacement, rowPill, sameId, badgeText,
 } from "./model.js";
 import { headerButtonMarkup, profileActionMarkup, quickAddMarkup } from "./view.js";
@@ -46,15 +46,16 @@ const QUICK_ADD_ERROR_MS = 3_000;
  * @param {(screen: HTMLElement, options?: { leaving?: boolean }) => void} options.closeScreen
  * @param {(chatId: string) => void} options.openChat opens a room from outside Chats
  * @param {(person: object) => void} options.openProfile the web's profile for any person card
- * @param {() => Promise<object>} options.safety the app's lazy safety/index.js
+ * @param {() => Promise<object|null>} options.safety app.js's safetyFlows (null, after a toast, offline)
+ * @param {(personId: string) => void} [options.onBlocked] a block or report from a row's "…": app.js's own lists
  */
 export function createFriends({
     getAPI, demoMode = false, getUserId, getConfig, getClassmates, openScreen, closeScreen, openChat, openProfile, safety,
-    storage = globalThis.localStorage,
+    onBlocked = null, storage = globalThis.localStorage,
 }) {
     const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
     const store = createFriendsStore({ request, getUserId, userMessage });
-    const flows = createFlows({ store, getAPI, getUserId, safety, getConfig, userMessage });
+    const flows = createFlows({ store, getAPI, getUserId, safety, getConfig, userMessage, onBlocked });
     const faceURL = (path) => (path ? getAPI()?.assetURL?.(path) || path : null);
 
     /**
@@ -82,6 +83,7 @@ export function createFriends({
     });
 
     let started = false;
+    let headerObserver = null;
     const headerButtons = new Set();
     const quickAdd = { root: null, section: null, error: null, errorTimer: null, observer: null };
     const profile = { dialog: null, person: null, generation: 0, error: null, opening: false };
@@ -156,9 +158,16 @@ export function createFriends({
         };
         void store.loadRequests();
         void store.loadQuickAdd().then(renderQuickAdd);
+        headerObserver?.disconnect();
+        headerObserver = null;
         if (place()) return;
-        const observer = new MutationObserver(() => { if (place()) observer.disconnect(); });
-        observer.observe(root, { childList: true, subtree: true });
+        // One observer, gone once mounted (or on sign-out), never stacked across activations.
+        headerObserver = new MutationObserver(() => {
+            if (!place()) return;
+            headerObserver?.disconnect();
+            headerObserver = null;
+        });
+        headerObserver.observe(root, { childList: true, subtree: true });
     }
 
     async function openPage({ segment = "friends" } = {}) {
@@ -261,7 +270,7 @@ export function createFriends({
         if (!person) return;
         if (act === "open") return openProfile(person);
         if (act === "dismiss") return showQuickAddError((await store.dismiss(person)).message);
-        if (act === "follow") return showQuickAddError((await flows.follow(person)).message);
+        if (act === "follow") return showQuickAddError(listFailureMessage(await flows.follow(person)));
         if (act === "follow-back") return showQuickAddError((await flows.followBack(person)).message);
     }
 
@@ -285,6 +294,9 @@ export function createFriends({
             school_name: profileRecord.school_name || card?.school_name || null,
             connection: card?.connection || null,
             asks_before_adding: card?.asks_before_adding ?? null,
+            // The lookup's own flags: Add back always warns (AddPeopleModel+Safety.swift:8-21).
+            requester_is_adult: card?.requester_is_adult === true,
+            requester_is_college: card?.requester_is_college === true,
         };
     }
 
@@ -442,6 +454,8 @@ export function createFriends({
     // MARK: - Sign-out
 
     function reset() {
+        headerObserver?.disconnect();
+        headerObserver = null;
         store.reset();
         pages.reset();
         clearTimeout(quickAdd.errorTimer);

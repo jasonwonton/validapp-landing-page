@@ -316,3 +316,83 @@ test("Friends off: no button, no strip, no profile button", async ({ page }) => 
     await expect(page.locator("[data-friend-profile-act]")).toHaveCount(0);
     await expect(profile(page).locator(".detail-overflow-menu [role=menuitem]")).toHaveText(["Report", "Block"]);
 });
+
+// MARK: - Review fixes (web PR #64)
+
+test("Add back always warns: an 18+ request missing from the list, from search and from the profile", async ({ page }) => {
+    const screen = await openFriends(page, "&friends=adultlookup");
+    await expect(screen.locator("[data-friends-request]")).toHaveCount(2);
+    await screen.locator("[data-friends-search]").fill("max_k");
+    const row = screen.locator("[data-friends-row='person-max']");
+    await row.locator("[data-friends-act=follow-back]").click();
+    await expect(sheet(page).locator("h2")).toHaveText("Do you know Max?");
+    await expect(sheet(page)).toContainText("They're 18 or older. Are you sure you know them? Don't talk to strangers.");
+    await expect(sheet(page)).toContainText("Valid can't check your contacts, and you and Max don't have friends in common.");
+    await sheet(page).getByRole("button", { name: "Cancel" }).click();
+    await row.locator("[data-friends-person]").click();
+    await profile(page).locator("[data-friend-profile-act=accept]").click();
+    await expect(sheet(page)).toContainText("They're 18 or older. Are you sure you know them? Don't talk to strangers.");
+    await sheet(page).getByRole("button", { name: "Add back" }).click();
+    await expect(profile(page).locator(".friend-profile-badge")).toHaveText("Friends");
+});
+
+test("Add back always warns: a college student's request missing from the list", async ({ page }) => {
+    const screen = await openFriends(page, "&friends=adultlookup");
+    await screen.locator("[data-friends-search]").fill("cole_u");
+    await screen.locator("[data-friends-row='person-cole'] [data-friends-person]").click();
+    await profile(page).locator("[data-friend-profile-act=accept]").click();
+    await expect(sheet(page).locator("h2")).toHaveText("Do you know Cole?");
+    await expect(sheet(page)).toContainText("They go to college. Are you sure you know them? Don't talk to strangers.");
+    await sheet(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(profile(page).locator("[data-friend-profile-act=accept]")).toBeVisible();
+});
+
+test("a 404 username lookup: Add asks first, a refused Add is silent on the profile, no borrowed school", async ({ page }) => {
+    const screen = await openFriends(page);
+    await screen.locator("[data-friends-segment=suggested]").click();
+    await screen.locator("[data-friends-row='person-kai'] [data-friends-person]").click();
+    // A stranger with no school on their card: no school line (never the viewer's own).
+    await expect(profile(page).locator(".full-profile-card h3")).toHaveText("Kai Turner");
+    await expect(profile(page).locator(".profile-school-meta")).toHaveCount(0);
+    await expect(profile(page)).not.toContainText("Westview High School");
+    await profile(page).locator("[data-friend-profile-act=add]").click();
+    await expect(sheet(page).locator("h2")).toHaveText("Do you know Kai?");
+    await sheet(page).getByRole("button", { name: "Add" }).click();
+    // 13+: the server's 404 leaves the button at Add and says nothing (AddPeopleModel.handle).
+    await expect(profile(page).locator("[data-friend-profile-act=add]")).toHaveText("Add");
+    await expect(profile(page).locator(".friend-profile-error")).toHaveCount(0);
+    await page.locator("#backToClassmatesButton").click();
+    // Suggested says nothing was sent (FriendsModel.add).
+    await screen.locator("[data-friends-row='person-kai'] [data-friends-act=follow]").click();
+    await expect(screen.locator("[data-friends-action=dismiss-error]")).toContainText("Couldn't follow them right now.");
+});
+
+test("a classmate's profile keeps the school line", async ({ page }) => {
+    const screen = await openFriends(page);
+    await screen.locator(".friends-sent [data-friends-person='classmate-4']").click();
+    await expect(profile(page).locator(".profile-school-meta")).toContainText("Westview High School");
+});
+
+test("Block from a Friends row also takes them off the classmate directory", async ({ page }) => {
+    const screen = await openFriends(page);
+    await screen.locator("[data-friends-search]").fill("noah");
+    await screen.locator("[data-friends-row='classmate-2'] [data-friends-act=more]").click();
+    await page.locator("dialog.safety-action-sheet [data-sheet-action=block]").click();
+    await sheet(page).getByRole("button", { name: "Block" }).click();
+    await expect(screen.locator("[data-friends-row='classmate-2']")).toHaveCount(0);
+    await screen.locator("[data-friends-action=close]").click();
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.getByRole("button", { name: "Classmates", exact: true }).click();
+    const directory = page.getByRole("dialog", { name: "Classmates", exact: true });
+    await expect(directory.locator(".classmate-picker-row").first()).toBeVisible();
+    await expect(directory).not.toContainText("Noah Williams");
+});
+
+test("coming back to Chats never stacks a second Add friends button", async ({ page }) => {
+    await openChats(page);
+    for (let index = 0; index < 3; index++) {
+        await page.getByRole("button", { name: "Profile", exact: true }).click();
+        await page.getByRole("button", { name: "Chats", exact: true }).click();
+    }
+    await expect(page.locator("[data-open-friends]")).toHaveCount(1);
+});
