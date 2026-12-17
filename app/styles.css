@@ -283,7 +283,7 @@ h3 { font-size: 1.45rem; }
 .round-button { width: 48px; height: 48px; padding: 0; border: 3px solid var(--outline); border-radius: 50%; background: var(--peach); color: var(--on-peach); box-shadow: none; font-size: 1.8rem; }
 .round-button:active { transform: none; background: var(--peach-pressed); opacity: var(--button-pressed-opacity); }
 .segmented-control { display: grid; grid-template-columns: 1fr 1fr; gap: 0; padding: 8px; margin-bottom: 18px; border: 3px solid var(--outline); border-radius: 16px; background: rgba(var(--surface-rgb),.9); box-shadow: 0 2px 3px rgba(0,0,0,.08); }
-.segment { min-height: 42px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; font-size: 1.125rem; transition: background-color .12s ease, color .12s ease, opacity .12s ease; }
+.segment { min-height: 44px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; font-size: 1.125rem; transition: background-color .12s ease, color .12s ease, opacity .12s ease; }
 .segment.active { background: var(--peach); color: var(--on-peach); }
 .segment:active { opacity: var(--button-pressed-opacity); }
 .inline-status { min-height: 22px; margin: 12px 0; color: var(--muted); }
@@ -298,6 +298,7 @@ h3 { font-size: 1.45rem; }
 .feed-classmate-list { display: grid; overflow: hidden; border: 2px solid var(--outline); border-radius: 15px; background: var(--white); }
 .feed-classmate-list button { display: grid; grid-template-columns: 46px 1fr auto; align-items: center; gap: 10px; padding: 9px 11px; border: 0; border-bottom: 1px solid rgba(5,9,20,.16); background: transparent; color: inherit; cursor: pointer; font: inherit; text-align: left; }
 .feed-classmate-list button:last-child { border-bottom: 0; }
+.feed-classmate-list .row-avatar { width: 46px; height: 46px; }
 .feed-classmate-list button > span:nth-child(2) { display: grid; gap: 2px; }
 .feed-classmate-list button small { color: var(--muted); }
 
@@ -379,7 +380,7 @@ h3 { font-size: 1.45rem; }
 .feed-notification-prompt small { color: var(--muted); line-height: 1.25; }
 .feed-notification-prompt .secondary-button { width: auto; min-height: 44px; padding: 0 14px; white-space: nowrap; }
 
-.feed-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 9px; margin-bottom: 15px; }
+.feed-tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; margin-bottom: 15px; }
 .feed-search { min-height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: var(--line); border-radius: 12px; background: rgba(var(--surface-rgb),.82); }
 .personal-inbox-controls { display: grid; gap: 7px; margin: -2px 0 14px; }
 .personal-inbox-filter-rail { display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; padding: 1px 14px 2px 1px; scroll-padding-inline: 14px; scrollbar-width: none; touch-action: pan-x; -webkit-overflow-scrolling: touch; }
@@ -663,6 +664,11 @@ h3 { font-size: 1.45rem; }
 .feed-empty-state p { max-width: 330px; margin: 0; color: var(--muted); font-size: 16px; line-height: 1.35; }
 /* UnifiedSearchResultsView: a grey magnifier, "No results found". */
 .feed-empty-state.search-empty { min-height: 0; align-content: start; gap: 12px; padding-top: 60px; }
+/* Short screens (320x568): the title and message clear the tab bar. */
+@media (max-height: 640px) {
+    .feed-empty-state { min-height: 0; padding-top: 16px; }
+    .feed-empty-artwork { width: min(220px, 70vw); margin: 12px 0 20px; }
+}
 .feed-search-empty-art { color: var(--muted); opacity: .55; }
 .feed-search-empty-art svg { width: 48px; height: 48px; }
 .feed-empty-state.search-empty > strong { color: var(--muted); font-size: 18px; }
@@ -1745,7 +1751,6 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
     .signup-photo-benefit { font-size: 1rem; }
     .signup-photo-preview { width: 140px; height: 140px; }
     .signup-library-button { min-height: var(--button-height-small); padding: 8px 20px; }
-    .feed-tools { grid-template-columns: minmax(0, 1fr) auto; }
     .feed-search { padding-inline: 10px; }
     .filter-button { padding-inline: 10px; }
     .play-card { padding: 13px; }
