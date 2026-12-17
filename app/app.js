@@ -1443,7 +1443,7 @@ function handleServiceWorkerMessage(event) {
     } else if (message.type === "VALID_INCOMING_CALL" && message.callId && callListenerStarted) {
         // The worker skipped the system ringer because this page is visible;
         // ring here even if the realtime stream has not delivered it yet.
-        void import("./calls/service.js").then(({ callService }) => callService({ api, getUser: () => api.user, getConfig: () => state.config, showToast }).calls.open(String(message.callId))).catch(() => null);
+        void import("./calls/service.js").then(({ callService }) => callService({ api, getUser: () => api.user, getConfig: () => state.config, showToast }).calls.open(String(message.callId), { answer: message.answer === true })).catch(() => null);
     } else if (message.type === "VALID_CALL_ENDED" && message.callId && callListenerStarted) {
         void import("./calls/service.js").then(({ callService }) => callService({ api, getUser: () => api.user, getConfig: () => state.config, showToast }).calls.handleRealtimeEvent({ type: "call_ended", call_id: String(message.callId) })).catch(() => null);
     } else if (message.type === "VALID_PUSH_IN_ACTIVE_CHAT") {

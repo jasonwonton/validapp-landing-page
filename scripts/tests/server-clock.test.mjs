@@ -92,11 +92,17 @@ test('only responses fresh from the server are sampled', () => {
     assert.ok(Math.abs(clock.offset() + 47_000) <= 50, String(clock.offset()));
 });
 
-test('a no-store read with only a Date header measures to within a second', () => {
+test('a no-store read with only a Date header (0–2 s behind) measures to within a second', () => {
     const { clock, state } = device(-47_000);
-    const date = new Date(Math.floor(state.server / 1000) * 1000).toUTCString();
-    assert.equal(clock.observe(headers({ date }), { method: 'GET', cache: 'no-store', sentAt: state.mono - 80, receivedAt: state.mono }), true);
-    assert.ok(Math.abs(clock.offset() - 47_000) <= 1_000, String(clock.offset()));
+    for (const behind of [0, 999, 1_500, 1_999]) {
+        clock.reset();
+        const date = new Date(Math.floor((state.server - behind) / 1000) * 1000).toUTCString();
+        assert.equal(clock.observe(headers({ date }), { method: 'GET', cache: 'no-store', sentAt: state.mono - 80, receivedAt: state.mono }), true);
+        assert.ok(Math.abs(clock.offset() - 47_000) <= 1_050, `${behind}: ${clock.offset()}`);
+    }
+    // A Date sample counts as a 2 s window: an X-Server-Now one on a slower trip still wins.
+    clock.observe(headers({ 'x-server-now': String(state.server / 1000) }), { method: 'POST', sentAt: state.mono - 1_800, receivedAt: state.mono });
+    assert.ok(Math.abs(clock.offset() - 47_000 - 900) <= 50, String(clock.offset()));
     // X-Server-Now wins over Date when both are sent.
     clock.reset();
     clock.observe(headers({ date: 'Wed, 16 Dec 2026 00:00:00 GMT', 'x-server-now': String(state.server / 1000) }), { method: 'POST', sentAt: state.mono - 80, receivedAt: state.mono });
