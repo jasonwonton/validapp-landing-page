@@ -9,7 +9,8 @@ import { isWebOff, linkExpiry, needsMediaKey } from "./contract.js";
 import { VideoMeasure, WatchSession } from "./measure.js";
 import { COPY, canFollow, followBadge, isVideoPost, ownerLine, watchOnlyLine } from "./model.js";
 import { createPager } from "./player.js";
-import { commentsSheet, shareSheet } from "./sheets.js";
+import { commentsSheet } from "./sheets.js";
+import { shareSheet } from "./share.js";
 import { endPageMarkup, followBadgeMarkup, railLikeMarkup } from "./view.js";
 
 const TICK_MS = 250;
@@ -383,7 +384,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }
 
     async function openShare(post) {
-        const choice = await withSheet(() => shareSheet({ canNotInterested: Boolean(post.recommendation) && !post.owner?.is_mine }));
+        const choice = await withSheet(() => shareSheet({ post, api, chatsEnabled: api.chatsEnabled(), canNotInterested: Boolean(post.recommendation) && !post.owner?.is_mine }));
         if (choice === "not_interested" && post.recommendation && !post.owner?.is_mine) {
             intent(post, "not_interested");
             hooks.removePost(post.id);

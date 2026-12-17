@@ -3786,7 +3786,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         chatMediaPublishing = true;
         setChatMediaWorking(true);
         const { queueCapture, queueFailureMessage } = await loadCaptureQueue();
-        const failed = await queueCapture({ api, userId: userId(), media: payload, story: choice.story, tags: choice.tags, chatIds: choice.chatIds, viewOnce: chatViewOnce, showToast });
+        const failed = await queueCapture({ api, userId: userId(), media: payload, story: choice.story, tags: choice.story && reviewEditor ? reviewEditor.storyTags(choice.tags) : choice.tags, chatIds: choice.chatIds, viewOnce: chatViewOnce, showToast });
         chatMediaPublishing = false;
         if (choice.chatIds.length) successHaptic?.();
         if (failed.story || failed.chats) {
@@ -3822,7 +3822,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const others = choice.chatIds.filter(chatId => String(chatId) !== String(chat.id));
         if (choice.story || others.length) {
             const { queueCapture } = await loadCaptureQueue();
-            const failed = await queueCapture({ api, userId: userId(), media: payload, story: choice.story, tags: choice.tags, chatIds: others, viewOnce: chatViewOnce, showToast });
+            const failed = await queueCapture({ api, userId: userId(), media: payload, story: choice.story, tags: choice.story && reviewEditor ? reviewEditor.storyTags(choice.tags) : choice.tags, chatIds: others, viewOnce: chatViewOnce, showToast });
             if (failed.story || failed.chats) {
                 showToast?.(failed.story && failed.chats ? "This didn't send to your other chats or Story. It still sent here."
                     : failed.story ? "This wasn't added to your Story. It still sent here." : "This didn't send to your other chats. It still sent here.");
