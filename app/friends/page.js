@@ -6,9 +6,13 @@ import {
     COPY, displayName, isSearching, listFailureMessage, looksLikeUsername, matchesQuery, normalizeUsername, rowPill, sameId,
 } from "./model.js";
 import {
-    emptyCardMarkup, friendsLinkRowMarkup, listContentMarkup, listFrameMarkup, noticesMarkup, pageFrameMarkup,
-    requestsSectionMarkup, searchResultsMarkup, segmentsMarkup, sentSectionMarkup, spinnerMarkup, suggestionRowMarkup,
+    emptyCardMarkup, followContentMarkup, followRowMarkup, followTabsMarkup, friendsLinkRowMarkup, listFrameMarkup, noticesMarkup,
+    pageFrameMarkup, requestsSectionMarkup, searchResultsMarkup, segmentsMarkup, sentSectionMarkup, spinnerMarkup, suggestionRowMarkup,
 } from "./view.js";
+import {
+    FOLLOWS_COPY, actionLabel, emptyCopy, explainer, filterRows, followTabs, followerReason, followerRows, followingCount,
+    followingRows, shownTab, tabTitle,
+} from "./follows.js";
 
 const LOOKUP_DEBOUNCE_MS = 400;
 
@@ -34,7 +38,7 @@ const isOpen = (screen) => Boolean(screen && !screen.classList.contains("hidden"
  * @param {ReturnType<import("./store.js").createFriendsStore>} options.store
  * @param {ReturnType<import("./flows.js").createFlows>} options.flows
  */
-export function createFriendsPages({ store, flows, faceURL, getUserId, getClassmates, openScreen, closeScreen, openProfile, leaveForChat }) {
+export function createFriendsPages({ store, flows, faceURL, getUserId, getClassmates, openScreen, closeScreen, openProfile, leaveForChat, postingIdentities = () => false }) {
     let page = null;
     let list = null;
     const view = {
@@ -49,7 +53,7 @@ export function createFriendsPages({ store, flows, faceURL, getUserId, getClassm
         error: null,
         openingId: null,
     };
-    const listView = { query: "", error: null, moreFailed: false, loadingMore: false, observer: null };
+    const listView = { tab: "friends", query: "", error: null, moreFailed: false, loadingMore: false, observer: null };
 
     const faceOf = (person) => (person?.profile_picture_url ? faceURL(person.profile_picture_url) : null);
     const busyOf = (person) => store.isBusy(person.user_id);
@@ -261,7 +265,9 @@ export function createFriendsPages({ store, flows, faceURL, getUserId, getClassm
         });
     }
 
-    // MARK: - Friends list
+    // MARK: - Followers | Following | Friends (MyFollowsScreen)
+
+    const tabsShown = () => followTabs({ postingIdentitiesEnabled: postingIdentities() });
 
     function ensureList() {
         if (list) return list;
@@ -270,69 +276,191 @@ export function createFriendsPages({ store, flows, faceURL, getUserId, getClassm
         list.addEventListener("click", onListClick);
         list.querySelector("[data-friends-list-search]").addEventListener("input", (event) => {
             listView.query = event.target.value;
-            if (isSearching(listView.query)) void store.loadAllFriends();
+            if (isSearching(listView.query)) void loadAllForSearch();
             renderList();
         });
         return list;
     }
 
-    function openList() {
+    /** Opened on `tab` (Friends from the Friends page). */
+    function openList({ tab = "friends" } = {}) {
         ensureList();
+        listView.tab = shownTab(tab, tabsShown());
         listView.query = "";
         listView.error = null;
         listView.moreFailed = false;
         list.querySelector("[data-friends-list-search]").value = "";
         renderList();
         openScreen(list);
-        if (!store.state.friends) void store.loadFriends();
+        void store.loadFollows();
     }
 
     function closeList() {
         if (isOpen(list)) closeScreen(list);
     }
 
+    /** A search reads every friend (and fan) first: the server has no search. */
+    async function loadAllForSearch() {
+        for (let pages = 0; pages < 20 && store.state.follows?.fansNext; pages++) await store.loadFans();
+        await store.loadAllFriends();
+        renderList();
+    }
+
+    // MARK: Rows
+
+    /** Adds waiting on you (Requests), as the Friends page lists them. */
+    const waiting = () => store.incoming().filter((card) => store.relation(card.user_id) === "added_you");
+
+    /** Fan adds not answered on their profile since. */
+    function openFans() {
+        return (store.state.follows?.fans || []).filter((card) => {
+            const relation = store.relation(card.user_id);
+            return relation !== "added" && relation !== "none";
+        });
+    }
+
+    const friendPeople = () => store.friendItems().filter((friend) => store.relation(friend.user_id) === "added");
+    const pendingOutgoing = () => store.outgoing().filter((person) => store.relation(person.user_id) === "requested");
+
+    function rowsFor(tab) {
+        const follows = store.state.follows;
+        const isPublic = follows?.isPublic === true;
+        if (tab === "followers") {
+            if (!isPublic) return followerRows({ friends: friendPeople() });
+            return followerRows({ waiting: waiting(), fans: openFans(), fansComplete: follows?.fansComplete !== false, friends: friendPeople() });
+        }
+        const following = followingRows({ requested: pendingOutgoing(), publicFollowing: follows?.publicFollowing || [], friends: friendPeople() });
+        if (tab === "following") return following;
+        if (tab === "sent") return following.filter((row) => row.kind === "requested");
+        return followerRows({ friends: friendPeople() });
+    }
+
+    function counts() {
+        const s = store.state;
+        const friends = s.friends ? Math.max(0, Number(s.friends.total || 0)) : null;
+        const requested = s.requests ? pendingOutgoing().length : null;
+        const isPublic = s.follows?.isPublic === true;
+        return {
+            friends,
+            followers: isPublic ? s.follows?.followersTotal ?? null : friends,
+            following: followingCount(friends, requested),
+            sent: requested,
+        };
+    }
+
+    function renderList() {
+        if (!list) return;
+        const s = store.state;
+        const tabs = tabsShown();
+        listView.tab = shownTab(listView.tab, tabs);
+        const tab = listView.tab;
+        const isPublic = s.follows?.isPublic === true;
+        const count = counts();
+        const tabsElement = list.querySelector("[data-friends-list-tabs]");
+        tabsElement.hidden = false;
+        tabsElement.innerHTML = followTabsMarkup({ tabs: tabs.map((value) => ({ tab: value, title: tabTitle(value, count[value]) })), selected: tab });
+        list.querySelector("[data-friends-list-explainer]").textContent = explainer(tab, isPublic);
+        list.querySelector("[data-friends-list-notices]").innerHTML = noticesMarkup({ limit: null, error: listView.error });
+        const phase = !s.friends ? (s.friendsError ? "failed" : "loading") : "loaded";
+        const query = isSearching(listView.query) ? listView.query.trim() : "";
+        const rows = filterRows(rowsFor(tab), query);
+        const hasMore = Boolean(s.friends?.nextCursor) || (tab === "followers" && isPublic && Boolean(s.follows?.fansNext));
+        list.querySelector("[data-friends-list-content]").innerHTML = followContentMarkup({
+            phase, rows, query,
+            empty: emptyCopy(tab, isPublic),
+            failedText: tab === "friends" ? COPY.loadFailed : FOLLOWS_COPY.loadFailed,
+            noMatchesText: FOLLOWS_COPY.noMatches(query),
+            hasMore, moreFailed: listView.moreFailed, loadingMore: listView.loadingMore,
+            rowOf: (row) => followRowMarkup(row, {
+                face: faceOf(row.person),
+                detail: row.card ? followerReason(row.card) : null,
+                label: row.card && !store.canAddPeople() ? null : actionLabel(row.kind, tab),
+                busy: busyOf(row.person),
+                followBack: Boolean(row.card) && store.canAddPeople(),
+            }),
+        });
+        observeSentinel();
+    }
+
+    // MARK: Actions
+
+    function rowById(personId) {
+        return rowsFor(listView.tab).find((row) => sameId(row.person.user_id, personId)) || null;
+    }
+
     async function onListClick(event) {
         const action = event.target.closest("[data-friends-list-action]")?.dataset.friendsListAction;
         if (action === "close") return closeList();
-        if (action === "retry") { void store.loadFriends(); return renderList(); }
+        if (action === "retry") { void store.loadFollows({ force: true }); return renderList(); }
         if (action === "more") { listView.moreFailed = false; return loadMore(); }
         if (event.target.closest("[data-friends-action='dismiss-error']")) { listView.error = null; return renderList(); }
-        const unfriend = event.target.closest("[data-friends-list-act='unfriend']");
-        if (unfriend) {
-            const person = store.friendItems().find((item) => sameId(item.user_id, unfriend.dataset.personId));
-            if (!person) return;
+        const tabButton = event.target.closest("[data-friends-list-tab]");
+        if (tabButton) {
+            if (tabButton.dataset.friendsListTab !== listView.tab) { listView.tab = tabButton.dataset.friendsListTab; renderList(); }
+            return;
+        }
+        const act = event.target.closest("[data-friends-list-act]");
+        if (act && !act.disabled) {
+            const row = rowById(act.dataset.personId);
+            if (!row) return;
             listView.error = null;
-            const result = await flows.unfriend(person);
+            const result = act.dataset.friendsListAct === "follow-back" ? await followBack(row) : await answer(row);
             if (result?.message) { listView.error = result.message; renderList(); }
             return;
         }
         const open = event.target.closest("[data-friends-person]");
         if (open) {
-            const person = store.friendItems().find((item) => sameId(item.user_id, open.dataset.friendsPerson));
-            if (person) openProfile(person);
+            const row = rowById(open.dataset.friendsPerson);
+            if (row) openProfile(row.person);
         }
+    }
+
+    /** "· Follow back": a request with a warning asks "Do you know them?" first, as Requests. */
+    async function followBack(row) {
+        const result = await flows.followBack(row.card, { confirmLabel: FOLLOWS_COPY.followBack });
+        if (result?.ok && row.kind === "fan") store.dropFan(row.person.user_id);
+        return result;
+    }
+
+    /** The row's one action, asked first: Remove (a follower), Remove friend, Unfollow, or cancel a request. */
+    async function answer(row) {
+        const person = row.person;
+        if (row.kind === "waiting" || row.kind === "fan") {
+            // "Remove {name}?" / "They won’t be told…" (FollowersCopy, the same words as Requests' Remove).
+            const result = await flows.removeRequest(person);
+            if (result?.ok) {
+                if (row.kind === "fan") store.dropFan(person.user_id);
+                store.noteFollowerGone();
+            }
+            return result;
+        }
+        if (row.kind === "friend") {
+            const result = await flows.unfriend(person);
+            if (result?.ok) store.noteFollowerGone();
+            return result;
+        }
+        if (row.kind === "following") {
+            const result = await flows.unfollow(person);
+            if (result?.ok) store.dropFollowing(person.user_id);
+            else if (result?.message) return { ...result, message: FOLLOWS_COPY.unfollowFailed };
+            return result;
+        }
+        const result = await flows.cancelRequest(person);
+        if (!result?.ok && result?.message) return { ...result, message: FOLLOWS_COPY.cancelFailed };
+        return result;
     }
 
     async function loadMore() {
         if (listView.loadingMore) return;
         listView.loadingMore = true;
         renderList();
-        try { await store.loadMoreFriends(); } catch (_) { listView.moreFailed = true; }
+        try {
+            // Fan adds before friends.
+            if (listView.tab === "followers" && store.state.follows?.isPublic && store.state.follows.fansNext) await store.loadFans();
+            else await store.loadMoreFriends();
+        } catch (_) { listView.moreFailed = true; }
         listView.loadingMore = false;
         renderList();
-    }
-
-    function renderList() {
-        if (!list) return;
-        const s = store.state;
-        const phase = !s.friends ? (s.friendsError ? "failed" : "loading") : "loaded";
-        const friends = store.friendItems().filter((friend) => matchesQuery(friend, listView.query));
-        list.querySelector("[data-friends-list-notices]").innerHTML = noticesMarkup({ limit: null, error: listView.error });
-        list.querySelector("[data-friends-list-content]").innerHTML = listContentMarkup({
-            phase, friends, query: isSearching(listView.query) ? listView.query.trim() : "", faceOf, busyOf,
-            hasMore: Boolean(s.friends?.nextCursor), moreFailed: listView.moreFailed, loadingMore: listView.loadingMore,
-        });
-        observeSentinel();
     }
 
     /** The next page when the list's end scrolls into view (MyFollowsModel paging). */
@@ -363,7 +491,7 @@ export function createFriendsPages({ store, flows, faceURL, getUserId, getClassm
         listView.observer?.disconnect();
         closeAll({ leaving: true });
         Object.assign(view, { segment: "friends", expanded: false, query: "", lookupKey: null, lookupState: null, lookupPerson: null, classmates: null, error: null, openingId: null });
-        Object.assign(listView, { query: "", error: null, moreFailed: false, loadingMore: false });
+        Object.assign(listView, { tab: "friends", query: "", error: null, moreFailed: false, loadingMore: false });
     }
 
     return {

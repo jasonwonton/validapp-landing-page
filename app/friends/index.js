@@ -68,6 +68,16 @@ export function createFriends({
         return demoMode && new URLSearchParams(location.search).get("friends") !== "off";
     }
 
+    /**
+     * /config posting_identities_enabled (For You profiles): the friends list
+     * is then Friends | Sent. The demo's /config has none: ?identities=1.
+     */
+    function postingIdentities() {
+        const value = getConfig?.()?.posting_identities_enabled;
+        if (typeof value === "boolean") return value;
+        return demoMode && new URLSearchParams(location.search).get("identities") === "1";
+    }
+
     const profileDialog = () => document.getElementById("classmateProfileDialog");
 
     /** Leaving for a chat: every screen of ours (and a profile over them) closes first. */
@@ -79,7 +89,7 @@ export function createFriends({
     }
 
     const pages = createFriendsPages({
-        store, flows, faceURL, getUserId, getClassmates, openScreen, closeScreen, openProfile, leaveForChat,
+        store, flows, faceURL, getUserId, getClassmates, openScreen, closeScreen, openProfile, leaveForChat, postingIdentities,
     });
 
     let started = false;

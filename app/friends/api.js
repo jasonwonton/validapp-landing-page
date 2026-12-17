@@ -73,3 +73,22 @@ export function removeLink(request, userId, otherUserId) {
 export function dismissSuggestion(request, userId, otherUserId) {
     return request(`/users/${id(userId)}/friends/suggestions/${id(otherUserId)}/dismiss`, { method: "POST" });
 }
+
+// Followers | Following | Friends (PeopleFollowsAPI.swift; app/api/people.py).
+
+const page = (before) => (before ? `?${new URLSearchParams({ before: String(before) })}` : "");
+
+/** GET /people/followers?before= → { followers[], total, public, next_before } (own list only) */
+export function getFollowers(request, userId, { before = null } = {}) {
+    return request(`/users/${id(userId)}/people/followers${page(before)}`);
+}
+
+/** GET /people/following?before= → { following[], total, next_before }: public accounts you follow */
+export function getFollowing(request, userId, { before = null } = {}) {
+    return request(`/users/${id(userId)}/people/following${page(before)}`);
+}
+
+/** GET /people/fans?before= → { fans[], total, while_public, next_before }: a public account's fan adds */
+export function getFans(request, userId, { before = null } = {}) {
+    return request(`/users/${id(userId)}/people/fans${page(before)}`);
+}

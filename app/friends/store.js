@@ -35,6 +35,10 @@ function freshState() {
         busy: new Set(),
         // Blocked or reported here: kept out of every list this session shows (search's classmates too).
         forgotten: new Set(),
+        // Followers | Following (MyFollowsModel): whether the account posts to Everyone and its
+        // Followers; the public accounts it follows; a public account's fan adds, a page at a time.
+        follows: null, // { isPublic, followersTotal, publicFollowing[], fans[], fansNext, fansComplete }
+        followsError: null,
     };
 }
 
@@ -300,6 +304,77 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
             else if (quota?.resets_at) noteAddLimit(quota.resets_at);
             emit({ kind: "limit" });
         } catch (_) { /* A failure leaves what is known. */ }
+    }
+
+    /**
+     * Followers | Following (MyFollowsModel.load): the adds waiting (Requests),
+     * the first page of friends, the public accounts followed, whether the
+     * account is public (with its Followers), then its fan adds if any.
+     */
+    async function loadFollows({ force = false } = {}) {
+        const userId = viewer();
+        if (!userId) return;
+        const epoch = generation;
+        const read = async (call) => { try { return { ok: true, value: await call() }; } catch (error) { return { ok: false, error }; } };
+        const [, , audience, following] = await Promise.all([
+            loadRequests({ force }),
+            force || !state.friends ? loadFriends().catch(() => null) : null,
+            read(() => API.getFollowers(request, userId)),
+            read(() => API.getFollowing(request, userId)),
+        ]);
+        if (!alive(userId, epoch)) return;
+        const isPublic = audience.ok ? audience.value?.public === true : false;
+        state.follows = {
+            isPublic,
+            // A public account's Followers (the server's); any other's Followers are its friends.
+            followersTotal: audience.ok && isPublic ? Number(audience.value.total) : null,
+            // An older server without the list: adds read Requested, as before.
+            publicFollowing: following.ok ? following.value?.following || [] : [],
+            fans: [], fansNext: null, fansComplete: true,
+        };
+        state.followsError = state.friends ? null : (audience.ok ? null : audience.error);
+        if (isPublic && Number(state.requests?.fan_count || 0) > 0) await loadFans({ replacing: true });
+        emit({ kind: "follows" });
+    }
+
+    /** A public account's fan adds, newest first, a page at a time. */
+    async function loadFans({ replacing = false } = {}) {
+        const userId = viewer();
+        const follows = state.follows;
+        if (!userId || !follows || (!replacing && !follows.fansNext)) return;
+        const epoch = generation;
+        try {
+            const page = await API.getFans(request, userId, { before: replacing ? null : follows.fansNext });
+            if (!alive(userId, epoch) || state.follows !== follows) return;
+            const seen = new Set(follows.fans.map((card) => String(card.user_id).toLowerCase()));
+            const fans = replacing ? page?.fans || [] : [...follows.fans, ...(page?.fans || []).filter((card) => !seen.has(String(card.user_id).toLowerCase()))];
+            const next = page?.next_before && page.next_before !== follows.fansNext ? page.next_before : null;
+            state.follows = { ...follows, fans, fansNext: next, fansComplete: !next };
+        } catch (_) {
+            // Without them the friends still show; the next open reads them again.
+            if (replacing && state.follows === follows) state.follows = { ...follows, fans: [], fansNext: null, fansComplete: true };
+        }
+        emit({ kind: "follows" });
+    }
+
+    /** A fan answered (followed back or removed): off the fans list. */
+    function dropFan(personId) {
+        if (!state.follows) return;
+        state.follows = { ...state.follows, fans: state.follows.fans.filter((card) => !sameId(card.user_id, personId)) };
+    }
+
+    /** A follower removed here (an add ignored, a friend removed): the public account's Followers less one. */
+    function noteFollowerGone() {
+        const follows = state.follows;
+        if (!follows || !Number.isFinite(follows.followersTotal)) return;
+        state.follows = { ...follows, followersTotal: Math.max(0, follows.followersTotal - 1) };
+        emit({ kind: "follows" });
+    }
+
+    /** Unfollowed: off the public accounts followed. */
+    function dropFollowing(personId) {
+        if (!state.follows) return;
+        state.follows = { ...state.follows, publicFollowing: state.follows.publicFollowing.filter((card) => !sameId(card.user_id, personId)) };
     }
 
     /** The Friends page's first load, in parallel (FriendsModel.load). */
@@ -606,7 +681,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         get state() { return state; },
         relation, isResolved, card, isForgotten: (personId) => state.forgotten.has(String(personId).toLowerCase()), isPublic, chatId, isBusy, canAddPeople, addLimitMessage, asksBefore,
         incoming, outgoing, friendItems,
-        loadRequests, loadFriends, loadMoreFriends, loadAllFriends, loadSuggestions, loadQuickAdd, loadAddQuota, loadPage, lookup,
+        loadRequests, loadFriends, loadMoreFriends, loadAllFriends, loadSuggestions, loadQuickAdd, loadAddQuota, loadPage, lookup, loadFollows, loadFans, dropFan, dropFollowing, noteFollowerGone,
         add, accept, ignore, cancel, unfriend, dismiss, forget, reset,
     };
 }

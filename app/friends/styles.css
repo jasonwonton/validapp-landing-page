@@ -254,3 +254,12 @@
     .friends-suggestion .friends-row-trailing { flex-direction: column-reverse; align-items: flex-end; gap: 0; }
     .friends-suggestion .friends-dismiss { height: 30px; }
 }
+
+/* Followers | Following | Friends (MyFollowsScreen): the switch fills the
+   width, three even tabs; "· Follow back" after the name in dark teal. */
+.friends-follow-tabs { width: 100%; }
+.friends-follow-tabs .friends-segment { flex: 1 1 0; min-width: 0; padding-inline: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.friends-follow-back { display: flex; flex: 0 0 auto; align-items: center; }
+.friends-name-link { min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--dark-teal); font: inherit; font-size: 14px; white-space: nowrap; cursor: pointer; }
+:root[data-theme="dark"] .friends-name-link { color: var(--ink); text-decoration: underline; }
+.friends-follow-row .friends-row-person { min-width: 0; }
