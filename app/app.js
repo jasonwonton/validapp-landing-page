@@ -10716,8 +10716,6 @@ async function syncWebPushSubscription(subscription) {
             applicationServerKey: urlBase64ToUint8Array(config.vapid_public_key),
         });
     }
-    // Registered for this account earlier from this browser?
-    const known = pushOwner() === String(api.user.id) && registeredPushEndpoint() === current.endpoint;
     const result = await api.registerWebPushSubscription(api.user.id, current.toJSON());
     if (result?.registered !== true) {
         throw new Error("Valid could not confirm notification setup. Tap to retry.");
@@ -10726,12 +10724,12 @@ async function syncWebPushSubscription(subscription) {
     state.webPushRegistrationState = "on";
     state.webPushRegistrationError = "";
     webPushSyncedAt = Date.now();
-    rememberPushOwner(api.user.id, current.endpoint);
-    // The server had dropped this endpoint since (it does so only when the
-    // push service rejects it: 404/410), so this browser still holds a dead
-    // subscription. `created` is the server's word for "this row is new"; a
-    // server without it never triggers this.
-    if (result.created === true && known) void healDeadWebPushSubscription(current);
+    rememberPushOwner(api.user.id);
+    // The push service rejected this endpoint since (404/410: the server
+    // pruned it), so this browser holds a dead subscription. Only `pruned`
+    // says so: `created` is also true after a suspension or the per-account
+    // cap removed a healthy row. A server that sends neither never heals.
+    if (result.pruned === true) void healDeadWebPushSubscription(current);
     return current;
 }
 
@@ -10808,19 +10806,10 @@ function pushOwner() {
     try { return localStorage.getItem(PUSH_OWNER_KEY) || null; } catch (_) { return null; }
 }
 
-// The endpoint last registered for that account from this browser (beside it).
-const PUSH_ENDPOINT_KEY = "valid:pwa:v1:push-endpoint";
-
-function registeredPushEndpoint() {
-    try { return localStorage.getItem(PUSH_ENDPOINT_KEY) || null; } catch (_) { return null; }
-}
-
-function rememberPushOwner(userId, endpoint = null) {
+function rememberPushOwner(userId) {
     try {
         if (userId) localStorage.setItem(PUSH_OWNER_KEY, String(userId));
         else localStorage.removeItem(PUSH_OWNER_KEY);
-        if (userId && endpoint) localStorage.setItem(PUSH_ENDPOINT_KEY, endpoint);
-        else localStorage.removeItem(PUSH_ENDPOINT_KEY);
     } catch (_) { /* Without storage, another account's sign-in keeps the old behaviour. */ }
     reportPushOwner();
 }
@@ -10834,7 +10823,7 @@ function reportPushOwner() {
     void navigator.serviceWorker.ready.then((registration) => registration?.active?.postMessage(message())).catch(() => null);
 }
 
-// A subscription the server dropped (the push service rejected it) is
+// A subscription the push service rejected (the server answers `pruned`) is
 // replaced: unsubscribed, then subscribed again without a prompt (permission
 // is already granted). If the browser refuses that without a tap (iPhone may),
 // the existing "Turn on" card shows. At most once per start and once an hour,

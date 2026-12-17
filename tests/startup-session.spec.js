@@ -74,8 +74,10 @@ async function mockServer(page, server) {
             server.pushRows ||= new Map();
             const created = !server.pushRows.has(endpoint);
             server.pushRows.set(endpoint, owner);
-            (server.registered ||= []).push({ owner, endpoint, created });
-            return json(server.sendsCreated ? { registered: true, created } : { registered: true });
+            // `pruned`: once, for an endpoint the push service rejected (server.pruned holds them).
+            const pruned = Boolean(server.pruned?.delete(endpoint));
+            (server.registered ||= []).push({ owner, endpoint, created, pruned });
+            return json(server.oldServer ? { registered: true } : { registered: true, created, pruned });
         }
         if (owner && path.startsWith(`/users/${owner}/calls/`)) {
             const now = Date.now();
@@ -103,6 +105,7 @@ async function mockServer(page, server) {
         if (owner && path === `/users/${owner}/questions/unanswered` && server.questionsDelayFor?.[owner]) await new Promise((resolve) => setTimeout(resolve, server.questionsDelayFor[owner]));
         if (owner && path === `/users/${owner}/questions/unanswered`) return json({ questions: [{ id: owner === "user-alpha" ? 301 : 302, question_text: ACCOUNTS[owner].play, image_url: null }] });
         if (owner && path === `/users/${owner}/classmates`) return json(Array.from({ length: 5 }, (_, index) => ({ user_id: `${owner}-c${index}`, first_name: ACCOUNTS[owner].classmate, last_name: `Number${index}`, username: `${owner}${index}`, grade: "Junior" })));
+        if (owner && path === `/users/${owner}/feed` && server.feedStatus) return json({ detail: "Temporary failure" }, server.feedStatus);
         if (owner && path === `/users/${owner}/feed`) return json(Array.from({ length: 3 }, (_, index) => feedItem(owner, index)));
         return json({ detail: "not mocked" }, 404);
     });
@@ -353,6 +356,8 @@ test("after an account change, a failed profile load still shows a tab, not a bl
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:session-expired")));
     await expect(page.getByRole("dialog", { name: "Welcome Back" })).toBeVisible();
     server.profileStatus = 503;
+    // The Feed read fails too: only the error text can be on the Feed.
+    server.feedStatus = 503;
     server.nextAccount = "user-bravo";
     await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: /^sign in$/i }).click();
     // A sign-in from the sign-in sheet lands on Play, as before; the Feed holds the error.
@@ -362,8 +367,9 @@ test("after an account change, a failed profile load still shows a tab, not a bl
     await expect(page.locator("#appView > .panel:not(.hidden)")).toHaveCount(1);
     await page.locator("dialog[open]").evaluateAll((dialogs) => dialogs.forEach((dialog) => dialog.close()));
     await page.getByRole("button", { name: "Feed", exact: true }).click();
-    // The error, or (once the Feed route has read the Feed on its own) Bravo's rows.
-    await expect(page.locator("#feedStatus:not(:empty), #feedList > [data-list-key]").first()).toBeVisible();
+    await expect(page.locator("#feedStatus")).toBeVisible();
+    await expect(page.locator("#feedStatus")).not.toBeEmpty();
+    await expect(page.locator("#feedList > [data-list-key]")).toHaveCount(0);
 });
 
 test("on a device whose last account was another one, a failed profile load shows the Feed, not a blank screen", async ({ page }) => {
@@ -715,7 +721,7 @@ test.describe("healing a subscription the server dropped", () => {
         await page.exposeFunction("__note", (entry) => { notes.push(entry); });
         await page.addInitScript(CREDENTIAL_STUB);
         await page.addInitScript(PUSH_STUB);
-        const server = { config: CALLS_ON, account: "user-alpha", sendsCreated: true };
+        const server = { config: CALLS_ON, account: "user-alpha" };
         await mockServer(page, server);
         await page.goto(`/app/${query}`);
         await expect(page.getByText(`${ALPHA.question} 0`)).toBeAttached();
@@ -728,14 +734,35 @@ test.describe("healing a subscription the server dropped", () => {
         const { server, notes } = await healSetup(page);
         const first = server.registered.at(-1).endpoint;
         expect(subscribes(notes)).toEqual([]);
-        // The push service rejected it; the server deleted the row.
+        // The push service rejected it; the server deleted the row and marked the endpoint.
         server.pushRows.delete(first);
+        server.pruned = new Set([first]);
         await page.reload();
         await expect.poll(() => subscribes(notes).length).toBe(2);
         expect(subscribes(notes)[0]).toBe("unsubscribe:0");
         expect(subscribes(notes)[1]).toMatch(/^subscribe:\d+$/);
         await expect.poll(() => server.registered.some((entry) => entry.endpoint !== first && entry.owner === "user-alpha")).toBe(true);
         expect(await page.evaluate(() => localStorage.getItem("valid:pwa:v1:push-owner"))).toBe("user-alpha");
+    });
+
+    test("a row the server removed for another reason (suspension, the cap) comes back created but is not healed", async ({ page }) => {
+        const { server, notes } = await healSetup(page);
+        server.pushRows.clear();
+        await page.reload();
+        await expect.poll(() => server.registered.some((entry) => entry.created && !entry.pruned && server.registered.indexOf(entry) > 0)).toBe(true);
+        await page.waitForTimeout(800);
+        expect(subscribes(notes)).toEqual([]);
+    });
+
+    test("an old server that sends neither field never heals", async ({ page }) => {
+        const { server, notes } = await healSetup(page);
+        server.oldServer = true;
+        server.pushRows.clear();
+        server.pruned = new Set([server.registered.at(-1).endpoint]);
+        await page.reload();
+        await expect.poll(() => server.registered.length).toBeGreaterThan(1);
+        await page.waitForTimeout(800);
+        expect(subscribes(notes)).toEqual([]);
     });
 
     test("no heal while the server still has the subscription", async ({ page }) => {
@@ -750,8 +777,9 @@ test.describe("healing a subscription the server dropped", () => {
 
     test("no loop: a server that keeps dropping it gets one heal per start and one per hour", async ({ page }) => {
         const { server, notes } = await healSetup(page);
-        // Every registration is answered as new from now on.
+        // Every endpoint is answered as pruned from now on (a server bug).
         server.pushRows.clear();
+        server.pruned = { delete: () => true };
         const forget = setInterval(() => server.pushRows.clear(), 50);
         try {
             await page.reload();
@@ -773,6 +801,7 @@ test.describe("healing a subscription the server dropped", () => {
         const { server, notes } = await healSetup(page);
         server.feedLocked = true;
         server.pushRows.clear();
+        server.pruned = { delete: () => true };
         await page.goto("/app/?subscribefails=1");
         await expect.poll(() => notes.includes("subscribe:refused")).toBe(true);
         const card = page.locator(".feed-gate-notification");
@@ -785,6 +814,7 @@ test.describe("healing a subscription the server dropped", () => {
         const { server, notes } = await healSetup(page);
         server.feedLocked = true;
         server.pushRows.clear();
+        server.pruned = { delete: () => true };
         await page.goto("/app/?perm=denied");
         const card = page.locator(".feed-gate-notification");
         await expect(card).toContainText("Notifications are blocked");
