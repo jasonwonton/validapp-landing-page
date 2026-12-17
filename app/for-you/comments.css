@@ -25,7 +25,7 @@ body:has(.fy-comments-sheet[open]) .fy-layer .fy-header { opacity: 0; transition
 .fy-comments-sheet [hidden] { display: none; }
 :where(.fy-comments-sheet) button { font: inherit; color: inherit; }
 
-.fy-c-panel { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+.fy-c-panel { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); height: 100%; }
 
 .fy-c-header { position: relative; display: grid; justify-items: center; border-bottom: 1px solid var(--fy-c-divider); touch-action: none; cursor: grab; }
 .fy-c-header .fy-grabber { width: 36px; height: 5px; margin: 6px 0 0; border-radius: 3px; background: var(--muted); opacity: .42; }
@@ -33,7 +33,7 @@ body:has(.fy-comments-sheet[open]) .fy-layer .fy-header { opacity: 0; transition
 .fy-c-close { position: absolute; right: 6px; bottom: 1px; width: 44px; height: 44px; }
 .fy-c-close .fy-icon { width: 16px; height: 16px; }
 
-.fy-c-body { position: relative; min-height: 0; display: grid; container-type: size; }
+.fy-c-body { position: relative; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); container-type: size; }
 .fy-c-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px max(16px, env(safe-area-inset-right)) 14px max(16px, env(safe-area-inset-left)); }
 .fy-c-list { display: grid; gap: 18px; }
 .fy-c-thread { display: grid; gap: 14px; }
@@ -245,7 +245,7 @@ button.fy-c-link::before { content: ""; position: absolute; inset: -12px -2px; }
 .fy-c-gif-notice { margin: 0; padding: 0 14px 6px; color: var(--muted); font-size: 13px; }
 .fy-c-gif-results { flex: 1; min-height: 0; display: grid; align-content: start; padding: 0 10px; overflow-y: auto; overscroll-behavior: contain; }
 .fy-c-gif-results > .fy-spinner { justify-self: center; margin: 24px 0; }
-.fy-c-gif-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; }
+.fy-c-gif-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(96px, calc((100% - 8px) / 3)), 1fr)); gap: 4px; }
 .fy-c-gif-cell { aspect-ratio: 1; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: color-mix(in srgb, var(--ink) 6%, transparent); cursor: pointer; }
 .fy-c-gif-cell img { width: 100%; height: 100%; object-fit: cover; }
 .fy-c-gif-more { justify-self: center; width: 20px; height: 20px; margin: 10px 0; }

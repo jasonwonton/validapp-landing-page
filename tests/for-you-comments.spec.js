@@ -721,3 +721,18 @@ test("the GIF grid pages as it scrolls; Powered by GIPHY stays in view", async (
     await picker.locator("[data-c-gif-results]").evaluate((node) => node.scrollTo({ top: node.scrollHeight }));
     await expect(picker.locator(".fy-c-gif-cell")).toHaveCount(30);
 });
+
+test("at 320 px the GIF picker fits: nothing wider than the screen", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await openWithMedia(page, { count: 1 });
+    const sheet = sheetOf(page);
+    await sheet.getByRole("button", { name: "Add a GIF" }).click();
+    await expect(sheet.locator(".fy-c-gif-cell").first()).toBeVisible();
+    const box = await sheet.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(-0.5);
+    expect(box.x + box.width).toBeLessThanOrEqual(320.5);
+    for (const name of ["Close comments", "Close GIFs"]) {
+        const target = await sheet.getByRole("button", { name }).boundingBox();
+        expect(target.x + target.width, name).toBeLessThanOrEqual(320.5);
+    }
+});
