@@ -76,6 +76,43 @@ export function createCommentsAPI({ request, getUserId, media = () => false }) {
             const answer = await request(`/users/${u()}/for-you-profiles/search?${new URLSearchParams({ q: prefix, limit: String(limit) })}`);
             return Array.isArray(answer?.profiles) ? answer.profiles : [];
         },
+        // ---- a comment's image (PostCommentImagesAPI.swift, server comment_images.py) ----
+        /** Whether image comments are paused for this account ({ paused, message }). */
+        imageStatus() {
+            return request(`/users/${u()}/post-comment-images/status`);
+        },
+        /** A photo (a canvas-made JPEG: no metadata), uploaded and checked: { id, state, message, image }. */
+        uploadPhoto(jpeg) {
+            const form = new FormData();
+            form.append("image", jpeg, "comment.jpg");
+            return request(`/users/${u()}/post-comment-images`, { method: "POST", body: form });
+        },
+        /** One of the viewer's saved stickers, checked as a photo is. */
+        useSticker(stickerId) {
+            const form = new FormData();
+            form.append("sticker_id", stickerId);
+            return request(`/users/${u()}/post-comment-images`, { method: "POST", body: form });
+        },
+        /** A failed check, run again on the image already uploaded. */
+        retryCheck(imageId) {
+            return request(`/users/${u()}/post-comment-images/${enc(imageId)}/check`, { method: "POST" });
+        },
+        /** The viewer's saved stickers (the chat stickers they made). */
+        async savedStickers() {
+            const answer = await request("/stickers");
+            return Array.isArray(answer) ? answer : answer?.stickers || [];
+        },
+        // ---- GIPHY GIFs (ForYouGifsAPI.swift): our own cache, never GIPHY itself ----
+        gifs({ query = "", offset = 0, limit = 24 } = {}) {
+            const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+            if (query) params.set("q", query);
+            return request(`/users/${u()}/for-you-gifs/${query ? "search" : "trending"}?${params}`);
+        },
+        gifTerms({ prefix = null, limit = 10 } = {}) {
+            const params = new URLSearchParams({ limit: String(limit) });
+            if (prefix) params.set("prefix", prefix);
+            return request(`/users/${u()}/for-you-gifs/terms?${params}`);
+        },
         /** The account's For You profiles (who a comment goes out as). */
         identities() {
             return request(`/users/${u()}/posting-identities`);

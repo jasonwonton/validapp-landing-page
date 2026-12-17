@@ -15,7 +15,8 @@ export function createForYouAPI({ getAPI, getUserId, demo = null }) {
 
     async function call(path, { method = "GET", body, keepalive = false } = {}) {
         const options = { method, headers: headers() };
-        if (body !== undefined) options.body = JSON.stringify(body);
+        // A FormData body (a comment's photo) goes as it is: the browser writes its multipart boundary.
+        if (body !== undefined) options.body = body instanceof FormData ? body : JSON.stringify(body);
         if (keepalive && !demo) return beacon(path, options);
         // An answer that lands after the account changed is never used (it
         // could carry the old account's posts and media key).
