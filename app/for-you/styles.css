@@ -569,3 +569,15 @@ dialog.fy-blocks-screen { width: 100%; max-width: none; height: 100%; max-height
     .fy-header { padding-inline: 8px; }
     .fy-switch-host .fy-header-row { padding-inline: 8px; }
 }
+
+/* Watch history (watch-history.js). */
+.fy-watch-screen { overflow-y: auto; }
+.fy-watch-body { width: min(560px, 100%); margin: 0 auto; padding-bottom: calc(24px + var(--safe-bottom)); }
+.fy-watch-only-you { display: flex; gap: 6px; align-items: center; justify-content: center; margin: 0; padding: 8px; color: var(--muted); font-size: 13px; }
+.fy-watch-only-you .fy-icon { width: 12px; height: 12px; }
+.fy-watch-day { position: sticky; top: 52px; z-index: 1; margin: 0; padding: 10px 16px; background: var(--aqua); font-size: 17px; font-weight: 400; }
+.fy-watch-empty { display: grid; justify-items: center; gap: 10px; padding: 80px 24px 0; text-align: center; }
+.fy-watch-empty .fy-icon { width: 40px; height: 40px; color: var(--muted); }
+.fy-watch-empty strong { font-size: 20px; font-weight: 400; }
+.fy-watch-empty p { margin: 0; color: var(--muted); }
+.fy-watch-older { display: block; margin: 16px auto; min-height: 44px; color: var(--muted); }

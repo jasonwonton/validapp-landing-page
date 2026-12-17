@@ -118,6 +118,7 @@ export function createDemoBackend({ getUserId }) {
     const bells = new Map();
     const unblocked = new Set();
     const savedSounds = new Set();
+    let watchCleared = false;
     const feedSettings = { enabled: true, available: true, locked_by_parent: state === "parentlocked" };
     const visible = () => posts.filter((post) => !blocked.has(post.owner.user_id));
     const delay = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -221,6 +222,14 @@ export function createDemoBackend({ getUserId }) {
         if ((match = p.match(/\/saved-sounds\/([^/]+)$/))) {
             if (method === "PUT") savedSounds.add(match[1]); else savedSounds.delete(match[1]);
             return null;
+        }
+        if (p.endsWith("/watched-posts")) {
+            if (method === "DELETE") { watchCleared = true; return null; }
+            const watched = watchCleared ? [] : visible().slice(0, 5);
+            const day = 86_400_000;
+            const offsets = [0, 60_000, day, day + 60_000, 9 * day];
+            return { posts: watched.map((post) => structuredClone(post)), next_cursor: null, retention_days: 180,
+                watched_at: Object.fromEntries(watched.map((post, index) => [post.id, new Date(Date.now() - offsets[index]).toISOString()])) };
         }
         if (p.endsWith("/posting-identity-blocks")) {
             const shown = [...blocked].map((id) => CREATORS.find((creator) => creator.id === id)).filter(Boolean);

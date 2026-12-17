@@ -69,3 +69,13 @@ test("Refresh your For You's refusals (ForYouRefreshModel.message)", () => {
     assert.equal(refreshMessage({ detail: { code: "for_you_refresh_unavailable" } }), "Refresh isn't available right now.");
     assert.equal(refreshMessage({ status: 500 }), "Couldn't refresh. Check your connection and try again.");
 });
+
+test("Watch history's day titles (WatchHistoryModel.title)", async () => {
+    const { dayTitle } = await import("../../app/for-you/watch-history.js");
+    const now = new Date(2026, 11, 17, 12);
+    assert.equal(dayTitle(new Date(2026, 11, 17, 8), now), "Today");
+    assert.equal(dayTitle(new Date(2026, 11, 16, 23), now), "Yesterday");
+    assert.equal(dayTitle(new Date(2026, 11, 14, 9), now), "Monday");
+    assert.equal(dayTitle(new Date(2026, 10, 3, 9), now), "Nov 3");
+    assert.equal(dayTitle(new Date(2025, 10, 3, 9), now), "Nov 3, 2025");
+});

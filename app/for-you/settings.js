@@ -21,6 +21,8 @@ export const SETTINGS_COPY = Object.freeze({
     lockedInfo: "Your parent turned For You off: no For You feed, posts, profiles or For You messages. Only they can turn it back on while they’re linked to your account.",
     saving: "Saving…",
     activity: "Your activity",
+    watchTitle: "Watch history",
+    watchSubtitle: "Videos and photos you watched in For You",
     refreshTitle: "Refresh your For You",
     refreshSubtitle: "Start fresh with new posts",
     refreshConfirmTitle: "Start fresh?",
@@ -38,6 +40,7 @@ export const SETTINGS_COPY = Object.freeze({
 
 const ICON_FEED = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 4h10M10.5 11v5l4-2.5-4-2.5Z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
 const ICON_REFRESH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4.2h-4.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_CLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v3.8h3.8M12 8v4.5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" stroke="currentColor" stroke-width="2.2" fill="none"/></svg>';
 
 export function refreshMessage(error) {
@@ -56,7 +59,7 @@ export function refreshMessage(error) {
  * @param {(enabled: boolean) => void} options.onFeedChanged the switch saved: For You shows or hides
  * @param {() => void} [options.onRefreshed] the feed starts again
  */
-export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRefreshed = () => {} }) {
+export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRefreshed = () => {}, openWatchHistory = null }) {
     let settings = null;
     let saving = false;
     let error = null;
@@ -83,6 +86,11 @@ export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRe
             ${locked ? `<p class="fy-settings-locked">${ICON_LOCK}<span>${SETTINGS_COPY.lockedMessage}</span></p>` : ""}
             ${error ? `<p class="fy-settings-error" role="alert">${error}</p>` : ""}
             ${enabled ? `<h3 class="fy-settings-heading">${SETTINGS_COPY.activity}</h3>
+            ${openWatchHistory ? `<button class="settings-row fy-settings-row" type="button" data-fy-watch-history>
+                <span class="settings-icon fy-settings-row-icon" aria-hidden="true">${ICON_CLOCK}</span>
+                <span><strong>${SETTINGS_COPY.watchTitle}</strong><small>${SETTINGS_COPY.watchSubtitle}</small></span>
+                <span></span>
+            </button>` : ""}
             <button class="settings-row fy-settings-row" type="button" data-fy-refresh${refreshing ? " disabled" : ""}>
                 <span class="settings-icon fy-settings-row-icon" aria-hidden="true">${ICON_REFRESH}</span>
                 <span><strong>${SETTINGS_COPY.refreshTitle}</strong><small>${SETTINGS_COPY.refreshSubtitle}</small></span>
@@ -162,6 +170,7 @@ export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRe
             return void alertSheet({ title: SETTINGS_COPY.feedTitle, message: locked ? `${SETTINGS_COPY.info}\n\n${SETTINGS_COPY.lockedInfo}` : SETTINGS_COPY.info, confirmLabel: SETTINGS_COPY.ok });
         }
         if (event.target.closest("[data-fy-refresh]")) return void refresh();
+        if (event.target.closest("[data-fy-watch-history]")) return void openWatchHistory?.();
     });
 
     return {

@@ -126,6 +126,9 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         sound(soundId) { return call(`/users/${u()}/sounds/${enc(soundId)}`); },
         soundPosts(soundId, { cursor = null } = {}) { return call(`/users/${u()}/sounds/${enc(soundId)}/posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
         saveSound(soundId, saved) { return call(`/users/${u()}/saved-sounds/${enc(soundId)}`, { method: saved ? "PUT" : "DELETE" }); },
+        /** Watch history (watch-history.js): the server's copy, newest first, and Clear. */
+        watchedPosts(cursor = null) { return call(`/users/${u()}/watched-posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
+        clearWatchedPosts() { return call(`/users/${u()}/watched-posts`, { method: "DELETE" }); },
         /** Blocked For You profiles: 40 a page, and an unblock by its block id. */
         identityBlocks(cursor = null) { return call(`/users/${u()}/posting-identity-blocks${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
         unblockIdentity(blockId) { return call(`/users/${u()}/posting-identity-blocks/${enc(blockId)}`, { method: "DELETE" }); },

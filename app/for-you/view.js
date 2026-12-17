@@ -36,6 +36,8 @@ export const ICONS = {
     bellFill: svg('<path d="M12 3.5a5.5 5.5 0 0 0-5.5 5.5v3.6L4.8 15.4c-.4.7.1 1.6.9 1.6h12.6c.8 0 1.3-.9.9-1.6l-1.7-2.8V9A5.5 5.5 0 0 0 12 3.5Z" fill="currentColor"/><path d="M9.8 19.3a2.3 2.3 0 0 0 4.4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
     // SF Symbol wifi.exclamationmark (ProfileLoadErrorCard).
     wifiOff: svg('<path d="M3 9.5a13 13 0 0 1 18 0M6.2 12.8a8.5 8.5 0 0 1 11.6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M12 15v3.2" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="21" r="1.3" fill="currentColor"/>'),
+    // SF Symbol clock.arrow.circlepath (Watch history, Recent).
+    clock: svg('<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v3.8h3.8M12 8v4.5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'),
     search: svg('<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'),
     personMinus: svg('<circle cx="10" cy="8.5" r="4" fill="currentColor"/><path d="M3 20c1.2-3.4 3.8-5.2 7-5.2s5.8 1.8 7 5.2" fill="currentColor"/><path d="M16.5 10h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'),
     lock: svg('<rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" stroke="currentColor" stroke-width="2.2" fill="none"/>'),

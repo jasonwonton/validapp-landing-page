@@ -98,3 +98,28 @@ test("Privacy has Blocked For You profiles: the list, Unblock with its confirm, 
     await page.getByRole("button", { name: "Unblock" }).last().click();
     await expect(screen.getByText("No blocked For You profiles.")).toBeVisible();
 });
+
+test("Watch history (behind its readiness switch): days, the only-you line, a tile plays, Clear asks first, then empty", async ({ page }) => {
+    await signIn(page, "foryou=1&foryouwatch=1");
+    await openSettings(page);
+    await settings(page).getByRole("button", { name: /Watch history/ }).click();
+    const screen = page.locator(".fy-watch-screen:not(.hidden)");
+    await expect(screen.getByText("Only you can see your watch history")).toBeVisible();
+    await expect(screen.getByRole("heading", { name: "Today" })).toBeVisible();
+    await expect(screen.getByRole("heading", { name: "Yesterday" })).toBeVisible();
+    await expect(screen.locator(".fy-tile")).toHaveCount(5);
+    await screen.locator(".fy-tile").first().click();
+    await expect(page.locator(".fy-list-screen:not(.hidden) .fy-page").first()).toBeVisible();
+    await page.locator(".fy-list-screen:not(.hidden) [data-fy-close]").click();
+    await screen.getByRole("button", { name: "Clear", exact: true }).click();
+    await expect(page.getByText("This removes the list. It doesn't change what For You shows you.")).toBeVisible();
+    await page.getByRole("button", { name: "Clear watch history" }).click();
+    await expect(screen.getByText("No watch history yet")).toBeVisible();
+    await expect(screen.getByText("Videos and photos you watch in For You show up here for 180 days. Only you can see them.")).toBeVisible();
+});
+
+test("Watch history is not offered until its server route is ready", async ({ page }) => {
+    await signIn(page);
+    await openSettings(page);
+    await expect(settings(page).getByRole("button", { name: /Watch history/ })).toHaveCount(0);
+});

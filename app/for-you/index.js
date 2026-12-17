@@ -20,6 +20,8 @@ import { createForYouSettings } from "./settings.js";
 import { ICONS, headerRowMarkup, stateMarkup } from "./view.js";
 
 const MODE_KEY = "valid:forYou.mode";
+// Watch history reads GET /watched-posts, which serves a browser only after the backend's PR E.
+const WATCH_HISTORY_READY = false;
 const NEAR_END = 4;
 
 function ensureStylesheet() {
@@ -61,6 +63,9 @@ export async function createForYou(context) {
         host: document.getElementById("forYouSettings"), api, getUserId,
         onFeedChanged: (on) => { if (on) { off = false; renderSwitch(); sync(); } else turnOff(); },
         onRefreshed: () => { list = new FeedList(); if (shown) void loadFirst("feed"); },
+        // Waits on the server's watched-posts route serving a browser (PR E):
+        // off until WATCH_HISTORY_READY flips (a local host can try it with ?foryouwatch=1).
+        openWatchHistory: WATCH_HISTORY_READY || (["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && /[?&]foryouwatch=1/.test(location.search)) ? () => void openWatchHistory() : null,
     });
     const mediaKeys = createMediaKeys();
     const now = () => performance.now();
@@ -71,6 +76,7 @@ export async function createForYou(context) {
     let postRoute = null;
     let blocksScreen = null;
     let discover = null;
+    let watchHistory = null;
     let shown = false;
     let list = new FeedList();
     let loading = null;
@@ -531,6 +537,15 @@ export async function createForYou(context) {
         headerEnd.lastElementChild.addEventListener("click", () => void openDiscover());
     }
 
+    /** Settings → Your activity → Watch history (watch-history.js). */
+    async function openWatchHistory() {
+        if (!getUserId()) return;
+        await ensureSelection();
+        const { createWatchHistory } = await import("./watch-history.js");
+        watchHistory ||= createWatchHistory({ api, getUserId, mediaKeys, outbox: () => outbox, selection: () => selection, sound, hooks, playable, openScreen: context.openScreen, closeScreen: context.closeScreen });
+        return watchHistory.open();
+    }
+
     /** Settings → Privacy → Blocked For You profiles. */
     async function openBlocks() {
         if (!getUserId()) return;
@@ -576,6 +591,7 @@ export async function createForYou(context) {
         openPost,
         openDestination,
         openBlocks,
+        openWatchHistory,
         openDiscover,
         openTag,
         openSound,
