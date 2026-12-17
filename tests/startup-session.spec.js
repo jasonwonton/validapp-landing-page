@@ -63,9 +63,21 @@ async function mockServer(page, server) {
             return json({ user: { id: server.account } });
         }
         if (path === "/config") return json(server.config || {});
+        if (path === "/web-push/config") return json({ enabled: true, vapid_public_key: "BC31fbRg792qbDNr_PaGHMhLlTjBL2VYpOkkhRS85gA1ofvBUbi0Vmixqdr3V7Exm4820s27ZpvNbcTkuTHMDKM" });
         const owner = path.match(/^\/users\/([^/]+)/)?.[1];
         if (owner && owner !== server.account) return json({ detail: "Authentication required" }, 401);
         if (owner && path === `/users/${owner}`) return json({ id: owner, first_name: ACCOUNTS[owner].first });
+        if (owner && path === `/users/${owner}/web-push-subscriptions`) return json({ registered: true });
+        if (owner && path.startsWith(`/users/${owner}/calls/`)) {
+            const now = Date.now();
+            return json({ id: path.split("/").pop(), chat_id: `chat-${owner}`, initiated_by_user_id: `${owner}-c1`, media_type: "audio", state: "ringing",
+                provider: "livekit", caller_name: `${ACCOUNTS[owner].classmate} Caller`, participant_user_ids: [`${owner}-c1`, owner],
+                viewer_invitation_state: "invited", participant_limit: 8, camera_publisher_limit: 8, admitted_participant_count: 1,
+                camera_publisher_count: 0, viewer_has_camera_slot: false, ringing_expires_at: new Date(now + 45_000).toISOString(),
+                answered_at: null, max_ends_at: null, ended_at: null, end_reason: null, created_at: new Date(now).toISOString(),
+                updated_at: new Date(now).toISOString(), display_name: `${ACCOUNTS[owner].classmate} Caller` });
+        }
+        if (owner && path === `/users/${owner}/profile` && server.profileDelayFor?.[owner]) await new Promise((resolve) => setTimeout(resolve, server.profileDelayFor[owner]));
         if (owner && path === `/users/${owner}/profile` && server.profileDelay) await new Promise((resolve) => setTimeout(resolve, server.profileDelay));
         if (owner && path === `/users/${owner}/profile` && server.profileStatus) return json({ detail: "Temporary failure" }, server.profileStatus);
         if (owner && path === `/users/${owner}/stories`) {
@@ -77,6 +89,7 @@ async function mockServer(page, server) {
         if (owner && path === `/users/${owner}/classmates/status`) return json({ is_unlocked: true, lock_reasons: [], votes_cast: 0, required_votes: 0 });
         if (owner && path === `/users/${owner}/chats`) return json({ items: [chatItem(owner)] });
         if (owner && path === `/users/${owner}/chats-unread-count`) return json({ unread_count: owner === "user-alpha" ? 3 : 0 });
+        if (owner && path === `/users/${owner}/questions/unanswered` && server.questionsDelayFor?.[owner]) await new Promise((resolve) => setTimeout(resolve, server.questionsDelayFor[owner]));
         if (owner && path === `/users/${owner}/questions/unanswered`) return json({ questions: [{ id: owner === "user-alpha" ? 301 : 302, question_text: ACCOUNTS[owner].play, image_url: null }] });
         if (owner && path === `/users/${owner}/classmates`) return json(Array.from({ length: 5 }, (_, index) => ({ user_id: `${owner}-c${index}`, first_name: ACCOUNTS[owner].classmate, last_name: `Number${index}`, username: `${owner}${index}`, grade: "Junior" })));
         if (owner && path === `/users/${owner}/feed`) return json(Array.from({ length: 3 }, (_, index) => feedItem(owner, index)));
@@ -402,4 +415,138 @@ test("with Stories on, the first account's Stories read still in flight at sign-
     expect(await page.locator("#storiesRoot").textContent()).not.toContain(ALPHA.classmate);
     expect(await alphaSeen(page)).toEqual([]);
     expect(server.requests.filter((request) => request.path === "/users/user-bravo/stories").length).toBeGreaterThan(0);
+});
+
+
+test("a Profile read dropped for the account that left does not mark the next one's Profile as loaded", async ({ page }) => {
+    await page.addInitScript(CREDENTIAL_STUB);
+    const server = {};
+    await mockServer(page, server);
+    await previousVisit(page, server, "user-alpha");
+    // Alpha opens Profile; its read is slow and still on the way at sign-out.
+    server.profileDelayFor = { "user-alpha": 800 };
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await expect.poll(() => server.requests.some((request) => request.path === "/users/user-alpha/ask-link")).toBe(true);
+    server.account = null;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:session-expired")));
+    // Alpha's late answer lands (and is dropped) before Bravo signs in.
+    await page.waitForTimeout(1_500);
+    server.nextAccount = "user-bravo";
+    await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.getByText(`${ACCOUNTS["user-bravo"].question} 0`)).toBeAttached();
+    await page.locator("dialog[open]").evaluateAll((dialogs) => dialogs.forEach((dialog) => dialog.close()));
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    // Bravo's Profile reads its own details (it was never loaded for Bravo).
+    await expect.poll(() => server.requests.some((request) => request.path === "/users/user-bravo/ask-link"), { timeout: 5_000 }).toBe(true);
+    await expect(page.locator("#profilePanel").getByText(ACCOUNTS["user-bravo"].first).first()).toBeVisible();
+    await expect(page.locator("#profileStatus")).not.toHaveText("Loading your profile...");
+});
+
+test("a Play read dropped for the account that left does not clear the next account's Play load in flight", async ({ page }) => {
+    await page.addInitScript(CREDENTIAL_STUB);
+    const server = {};
+    await mockServer(page, server);
+    await previousVisit(page, server, "user-alpha");
+    // Alpha opens Play; its questions read is slow and still on the way at sign-out.
+    server.questionsDelayFor = { "user-alpha": 1_500, "user-bravo": 3_000 };
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await expect.poll(() => server.requests.some((request) => request.path === "/users/user-alpha/questions/unanswered")).toBe(true);
+    server.account = null;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:session-expired")));
+    server.nextAccount = "user-bravo";
+    await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: /^sign in$/i }).click();
+    // Bravo lands on Play; its questions read starts and is slow.
+    await expect.poll(() => server.requests.some((request) => request.path === "/users/user-bravo/questions/unanswered")).toBe(true);
+    // Alpha's read ends meanwhile; then Play is opened again while Bravo's read is still on the way.
+    await page.waitForTimeout(1_500);
+    await page.locator("dialog[open]").evaluateAll((dialogs) => dialogs.forEach((dialog) => dialog.close()));
+    await page.getByRole("button", { name: "Feed", exact: true }).click();
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await expect(page.locator("#playPanel").getByText(ACCOUNTS["user-bravo"].play)).toBeVisible({ timeout: 8_000 });
+    // One chain for Bravo, not a second started because Alpha's ending cleared Bravo's marker.
+    expect(server.requests.filter((request) => request.path === "/users/user-bravo/questions/unanswered")).toHaveLength(1);
+});
+
+/** navigator.serviceWorker and PushManager stand-ins: subscriptions, and messages the worker would post. */
+const PUSH_STUB = () => {
+    window.__push = { subscribed: 0, unsubscribed: 0, listeners: [] };
+    let current = null;
+    const make = (n) => ({
+        endpoint: `https://web.push.apple.com/test-subscription-${n}`, options: {},
+        toJSON: () => ({ endpoint: `https://web.push.apple.com/test-subscription-${n}`, keys: { p256dh: "browser-public-key-value", auth: "browser-auth-value" } }),
+        unsubscribe: async () => { window.__push.unsubscribed++; current = null; return true; },
+    });
+    current = make(0);
+    const pushManager = { getSubscription: async () => current, subscribe: async () => { window.__push.subscribed++; current = make(window.__push.subscribed); return current; } };
+    const serviceWorker = {
+        ready: Promise.resolve({ pushManager }), register: async () => ({ pushManager, addEventListener() {} }), controller: null,
+        addEventListener: (type, listener) => { if (type === "message") window.__push.listeners.push(listener); },
+        getRegistration: async () => ({ pushManager }),
+    };
+    window.__workerMessage = (data) => { for (const listener of window.__push.listeners) listener({ data }); };
+    window.__hasSubscription = async () => Boolean(await pushManager.getSubscription());
+    Object.defineProperty(window, "PushManager", { configurable: true, value: function PushManager() {} });
+    Object.defineProperty(window, "Notification", { configurable: true, value: { permission: "granted", requestPermission: async () => "granted" } });
+    Object.defineProperty(Navigator.prototype, "serviceWorker", { configurable: true, get: () => serviceWorker });
+    // The chat event stream: the test speaks for the server on every open stream.
+    window.__sources = [];
+    window.EventSource = class {
+        constructor(url) { this.url = url; this.readyState = 1; this.closed = false; window.__sources.push(this); }
+        addEventListener() {}
+        close() { this.closed = true; this.readyState = 2; }
+    };
+    window.__emit = (event) => { for (const source of window.__sources) if (!source.closed) source.onmessage?.({ data: JSON.stringify(event), lastEventId: "" }); };
+};
+const CALLS_ON = { enable_chats: true, enable_web_chats: true, enable_calls: true, enable_web_calls: true };
+
+test("a sign-out in place stops the account's push subscription and its pushes; the next account subscribes", async ({ page }) => {
+    await page.addInitScript(CREDENTIAL_STUB);
+    await page.addInitScript(PUSH_STUB);
+    const server = { config: CALLS_ON };
+    await mockServer(page, server);
+    await previousVisit(page, server, "user-alpha");
+    expect(await page.evaluate(() => window.__hasSubscription())).toBe(true);
+    server.account = null;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:session-expired")));
+    await expect(page.getByRole("dialog", { name: "Welcome Back" })).toBeVisible();
+    // The browser's subscription is gone: the push service has nowhere to deliver Alpha's pushes.
+    await expect.poll(() => page.evaluate(() => window.__hasSubscription())).toBe(false);
+    expect(await page.evaluate(() => window.__push.unsubscribed)).toBe(1);
+    // And what the worker hands an open page for Alpha shows nothing and rings nothing.
+    await page.evaluate(() => {
+        window.__workerMessage({ type: "VALID_PUSH_FOREGROUND", payload: { title: "Alphaclass One", body: "Alpha chat preview", type: "chat_message" } });
+        window.__workerMessage({ type: "VALID_INCOMING_CALL", callId: "call-alpha" });
+    });
+    await page.waitForTimeout(800);
+    await expect(page.locator("#inAppPushBanner")).toBeHidden();
+    await expect(page.locator("dialog.call-overlay[open]")).toHaveCount(0);
+    expect(server.requests.some((request) => request.path.includes("/calls/call-alpha"))).toBe(false);
+    // Bravo signs in: Bravo's own subscription is made and registered for Bravo.
+    server.nextAccount = "user-bravo";
+    await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: /^sign in$/i }).click();
+    await expect.poll(() => page.evaluate(() => window.__hasSubscription()), { timeout: 10_000 }).toBe(true);
+    await expect.poll(() => server.requests.some((request) => request.path === "/users/user-bravo/web-push-subscriptions")).toBe(true);
+    expect(server.requests.some((request) => request.path === "/users/user-alpha/web-push-subscriptions" && request.at > Date.now() - 5_000 && request.account !== "user-alpha")).toBe(false);
+});
+
+test("a ringing call for the account stops when it signs out in place, and a call_started for it no longer rings", async ({ page }) => {
+    await page.addInitScript(CREDENTIAL_STUB);
+    await page.addInitScript(PUSH_STUB);
+    const server = { config: CALLS_ON };
+    await mockServer(page, server);
+    await previousVisit(page, server, "user-alpha");
+    await expect.poll(() => page.evaluate(() => window.__sources.filter((source) => !source.closed).length)).toBeGreaterThan(0);
+    await page.evaluate(() => window.__emit({ type: "call_started", call_id: "call-alpha-1", actor_user_id: "user-alpha-c1" }));
+    const overlay = page.locator("dialog.call-overlay[open]");
+    await expect(overlay).toBeVisible();
+    await expect(overlay.locator("[data-call-accept]")).toBeVisible();
+    server.account = null;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:session-expired")));
+    await expect(overlay).toHaveCount(0);
+    expect(await page.evaluate(() => window.__sources.filter((source) => !source.closed).length)).toBe(0);
+    await page.evaluate(() => window.__emit({ type: "call_started", call_id: "call-alpha-2", actor_user_id: "user-alpha-c1" }));
+    await page.waitForTimeout(800);
+    await expect(page.locator("dialog.call-overlay[open]")).toHaveCount(0);
+    // No call request was sent on Alpha's behalf after the sign-out.
+    expect(server.requests.filter((request) => request.path.includes("/calls/") && request.account === null)).toEqual([]);
 });

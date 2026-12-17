@@ -743,6 +743,8 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     feedView?.resetStories?.();
     lockedUnreadRefreshedAt = 0;
     $("#profileStatus").textContent = "";
+    // Its ring, its notifications and its badge leave this device too.
+    state.deviceRelease = releaseDeviceForAccount();
     // The Feed's search and segment go back to the Inbox (a search can name a classmate).
     $("#feedSearch").value = "";
     $$(".segment").forEach((segment) => segment.classList.toggle("active", segment.dataset.feed === "personal"));
@@ -9663,8 +9665,8 @@ async function logoutAndReset() {
     clearSignupDraft();
     await presenceLifecycle?.stop();
     await preloadRoute("chats").then((route) => route?.beforeSessionEnd?.()).catch(() => null);
-    await stopCallListener();
-    await detachWebPushSubscription().catch(() => null);
+    // While the session still works, so the server's row goes too.
+    await releaseDeviceForAccount({ server: true });
     await api.logout().catch(() => null);
     await import("./chat/outbox.js")
         .then(({ clearChatOutboxes }) => clearChatOutboxes(userId))
@@ -10559,6 +10561,7 @@ function refreshWebPushStatus(options = {}) {
 }
 
 async function readWebPushStatus({ sync = false } = {}) {
+    await state.deviceRelease?.catch?.(() => null);
     if (!webPushSupported()) {
         renderWebPushStatus();
         return;
@@ -10592,8 +10595,11 @@ async function readWebPushStatus({ sync = false } = {}) {
     renderWebPushStatus();
 }
 
-async function detachWebPushSubscription() {
-    if (!webPushSupported() || !api.user?.id) return;
+// `server`: also delete the server's row, which needs the account's session
+// (a sign-out in place has none left: see releaseDeviceForAccount).
+async function detachWebPushSubscription({ server = true } = {}) {
+    const userId = api.user?.id;
+    if (!webPushSupported() || (server && !userId)) return;
     const registration = state.webPushSubscription ? null : await readyServiceWorker(1_500);
     const subscription = state.webPushSubscription || await registration?.pushManager.getSubscription();
     if (!subscription) return;
@@ -10602,8 +10608,26 @@ async function detachWebPushSubscription() {
     state.webPushSubscription = null;
     state.webPushRegistrationState = "off";
     state.webPushRegistrationError = "";
-    await api.deleteWebPushSubscription(api.user.id, endpoint).catch(() => null);
+    if (server) await api.deleteWebPushSubscription(userId, endpoint).catch(() => null);
     renderWebPushStatus();
+}
+
+// An account leaving this device (logout, or a sign-out in place: session
+// expiry, account deletion, "use another account", a start that finds no
+// session, another account signing in): its call listener and any ring stop,
+// the browser's push subscription is removed so its pushes stop arriving (the
+// next account subscribes again at sign-in), private media leaves the
+// worker's cache and the icon badge resets.
+async function releaseDeviceForAccount({ server = false } = {}) {
+    await stopCallListener();
+    if ("serviceWorker" in navigator) {
+        await detachWebPushSubscription({ server }).catch(() => null);
+        const worker = navigator.serviceWorker.controller;
+        worker?.postMessage({ type: "VALID_CLEAR_MEDIA_CACHE" });
+        worker?.postMessage({ type: "VALID_BADGE_SYNC", count: 0 });
+    }
+    state.syncedBadgeCount = null;
+    if ("clearAppBadge" in navigator) await Promise.resolve(navigator.clearAppBadge()).catch(() => null);
 }
 
 async function toggleWebPush() {
@@ -10731,6 +10755,7 @@ function resubscribeWebPushQuietly(source = null) {
     quietResubscribe = attempt;
     attempt.running = (async () => {
         try {
+            await state.deviceRelease?.catch?.(() => null);
             const registration = await readyServiceWorker();
             if (!registration) throw new Error("Notification setup is not ready.");
             const [existing, config] = await Promise.all([registration.pushManager.getSubscription(), api.getWebPushConfig()]);
