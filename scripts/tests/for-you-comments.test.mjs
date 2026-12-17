@@ -243,3 +243,25 @@ test("flagged: Show puts it back for everyone; a missing Show turns it off", asy
     assert.equal(old.canShow, false);
     assert.equal(notices.at(-1), "Show isn't available yet");
 });
+
+test("@ suggestions: the handle being typed at the caret, and the pick in its place", async () => {
+    const { typedHandle, insertMention } = await import("../../app/for-you/comments-model.js");
+    assert.deepEqual(typedHandle("hi @ma"), { handle: "ma", start: 3, end: 6 });
+    assert.equal(typedHandle("maya@x"), null);
+    assert.equal(typedHandle("hi @"), null);
+    assert.equal(typedHandle("hi @mayamakes", 6), null, "inside a word");
+    assert.deepEqual(typedHandle("@ma rest", 3), { handle: "ma", start: 0, end: 3 });
+    assert.deepEqual(insertMention("hi @ma", null, "maya.makes"), { text: "hi @maya.makes ", cursor: 15 });
+    assert.deepEqual(insertMention("hi @ma there", 6, "maya"), { text: "hi @maya there", cursor: 9 });
+});
+
+test("a comment's links: resolved @handles only, #tags the server would store, never inside a web link", async () => {
+    const { commentLinks, normalizeTag } = await import("../../app/for-you/comments-model.js");
+    const mentions = [{ username: "maya", identity_id: "i1" }];
+    assert.deepEqual(commentLinks("yo @Maya. and @nobody", mentions), [{ start: 3, end: 8, kind: "mention", identityId: "i1" }]);
+    assert.deepEqual(commentLinks("me@maya.com", mentions), []);
+    assert.deepEqual(commentLinks("#Skate #fyp site.com/#about #12 #a", [], { tags: true }).map((span) => span.tag), ["skate"]);
+    assert.deepEqual(commentLinks("#skate", [], { tags: false }), []);
+    assert.equal(normalizeTag("#Homecoming"), "homecoming");
+    assert.equal(normalizeTag("viral"), null);
+});

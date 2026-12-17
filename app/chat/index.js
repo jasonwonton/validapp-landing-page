@@ -244,6 +244,10 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
                 </div>
                 <div class="chat-create-bar hidden"></div>
             </section>
+            <section class="chat-draft-screen hidden" data-chat-screen="draft">
+                <header class="chat-room-header"><button class="chat-back" type="button" data-draft-back aria-label="Back to chats">${uiIcon("back")}</button><button class="chat-draft-title" type="button" data-draft-title-button><strong data-draft-title></strong></button><span></span></header>
+                <div class="chat-draft-body"></div>
+            </section>
             <section class="chat-requests-screen hidden" data-chat-screen="requests">
                 <header class="chat-room-header"><button class="chat-back" type="button" data-requests-back aria-label="Back to chats">${uiIcon("back")}</button><strong>Requests</strong><span></span></header>
                 <div class="chat-requests-body"></div>
@@ -335,7 +339,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         <dialog class="chat-sheet" data-chat-settings-dialog aria-label="Chat settings"><div class="chat-settings-content"></div></dialog>
         <dialog class="chat-sheet" data-chat-reactors-dialog aria-label="Message reactions"><div class="chat-reactors-content"></div></dialog>
         <dialog class="chat-sheet" data-chat-readers-dialog aria-label="Read receipts"><div class="chat-readers-content"></div></dialog>
-        <dialog class="chat-media-viewer" data-chat-media-viewer aria-label="Chat media" aria-describedby="chatViewerHint"><span class="visually-hidden" id="chatViewerHint">Drag down to close. Pinch or double-tap to zoom.</span><button type="button" data-close-media aria-label="Close">${uiIcon('close')}</button><div class="chat-viewer-stage"><div class="chat-viewer-media"><img class="chat-viewer-placeholder" alt="" aria-hidden="true" hidden><img alt="" hidden><video playsinline controls hidden></video><div class="chat-viewer-overlay" hidden></div></div></div><progress class="chat-ephemeral-progress" max="1" value="0" aria-label="Media time remaining" hidden></progress><small class="chat-capture-note" hidden>Screenshots aren’t detected on the web</small><button type="button" data-pause-ephemeral aria-label="Pause media" hidden>${uiIcon("pause")}</button><p></p><div class="chat-viewer-actions"><button type="button" data-swap-viewed-memento aria-label="Swap front and back photos" hidden>⇄ Swap views</button><button type="button" data-share-viewed-memento hidden>Share</button><button type="button" data-reply-viewed-media hidden>Reply</button><button type="button" data-react-viewed-media hidden>${uiIcon("heart")} React</button></div></dialog>`;
+        <dialog class="chat-media-viewer" data-chat-media-viewer aria-label="Chat media" aria-describedby="chatViewerHint"><span class="visually-hidden" id="chatViewerHint">Drag down to close. Pinch or double-tap to zoom.</span><button type="button" data-close-media aria-label="Close">${uiIcon('close')}</button><div class="chat-viewer-stage"><div class="chat-viewer-media"><img class="chat-viewer-placeholder" alt="" aria-hidden="true" hidden><img alt="" hidden><video playsinline controls hidden></video><div class="chat-viewer-overlay" hidden></div></div></div><progress class="chat-ephemeral-progress" max="1" value="0" aria-label="Media time remaining" hidden></progress><small class="chat-capture-note" hidden>Screenshots aren’t detected on the web</small><button type="button" data-pause-ephemeral aria-label="Pause media" hidden>${uiIcon("pause")}</button><p></p><div class="chat-viewer-actions"><button type="button" data-swap-viewed-memento aria-label="Swap front and back photos" hidden>⇄ Swap views</button><button type="button" data-share-viewed-memento hidden>Send</button><button type="button" data-reply-viewed-media hidden>Reply</button><button type="button" data-react-viewed-media hidden>${uiIcon("heart")} React</button></div><div class="chat-viewer-memento-share" data-viewer-memento-share></div></dialog>`;
 
     // The camera, Memento and viewer sheets open over any tab (the Camera tab,
     // the Story rail's +), so they live outside the hidden Chats panel.
@@ -1913,6 +1917,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         await mementoDays.open($('[data-memento-gallery-dialog]'), {
             api, userId: userId(), chatId, isCurrent, userMessage,
             alert: async (options) => (await import("../ui-dialogs.js")).alertSheet(options),
+            share: { enabled: getConfig()?.memento_share_card_enabled === true, username: getUser()?.username || null },
             chat: () => store.state.chats.find((chat) => String(chat.id) === chatId) || store.state.detail?.chat || null,
             todayRow: () => store.state.dailyRow,
             rows: store.state.dailyRowsByDate,
@@ -2980,6 +2985,12 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             creation.step = 'details';
             return renderCreation();
         }
+        // Friends v2: one person in a new 1:1 opens what the server says
+        // (NewChatOpener): their room, or a draft until the first send.
+        if (creation.mode === 'direct' && creation.selected.length === 1 && !creation.groups.length && friendsDraftsOn()) {
+            const person = selectedCreationPeople()[0];
+            if (person && await openDirect({ user_id: person.id, first_name: person.first, display_name: person.name, username: person.username, school_name: person.school, profile_picture_url: person.avatar }, { fromCreation: true })) return;
+        }
         if (!await reviewCreationPeople()) return;
         const current = creation;
         current.working = true;
@@ -2997,6 +3008,71 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             current.working = false;
             if (creation === current) renderCreationBar();
             showToast?.(userMessage(error, "Couldn't create chat. Try again."));
+        }
+    }
+
+    // ---- Draft chat (ChatDraftView) -----------------------------------------
+    const friendsDraftsOn = () => getConfig()?.friends_enabled === true;
+    let draftView = null;
+    let draftOpening = false;
+
+    function loadDraftView() {
+        draftView ||= import('./draft.js').then(({ createChatDraft, draftRoute }) => ({
+            route: draftRoute,
+            view: createChatDraft({
+                screen: $('[data-chat-screen="draft"]'), api, getUserId: userId, feedback,
+                onOpened: async (chat) => {
+                    store.upsertChat(chat);
+                    renderChatList();
+                    await openChat(chat.id, { updateHistory: false, force: true });
+                },
+                onBack: () => showChatList(),
+                onOpenProfile: (person) => openProfile?.(person),
+            }),
+        })).catch((error) => { draftView = null; throw error; });
+        return draftView;
+    }
+
+    /**
+     * NewChatOpener.open for someone who may not be a friend: asks the server
+     * (GET /direct-chats/{id}) and opens their room or a draft. False when
+     * the server has no such route or says they are friends: the caller goes
+     * on as before (their 1:1).
+     */
+    async function openDirect(person, { fromCreation = false } = {}) {
+        if (draftOpening || !person?.user_id) return true;
+        draftOpening = true;
+        if (fromCreation && creation) { creation.working = true; renderCreationBar(); }
+        try {
+            let preview;
+            try {
+                preview = await api.request(`/users/${encodeURIComponent(userId())}/direct-chats/${encodeURIComponent(person.user_id)}`);
+            } catch (error) {
+                if (error?.status === 404 && error?.detail?.code !== 'friends_reach_unavailable') return false;
+                throw error;
+            }
+            const { route, view } = await loadDraftView();
+            const next = route(preview);
+            if (next.kind === 'friendChat') return false;
+            if (next.kind === 'room') {
+                creation = null;
+                await openChat(next.chatId, { updateHistory: true, force: true });
+                return true;
+            }
+            if (next.kind === 'unavailable') {
+                showToast?.(next.message);
+                return true;
+            }
+            creation = null;
+            showScreen('draft');
+            view.open(person, next.mode);
+            return true;
+        } catch (error) {
+            showToast?.(userMessage(error, "Couldn't open the chat. Try again."));
+            return true;
+        } finally {
+            draftOpening = false;
+            if (fromCreation && creation) { creation.working = false; renderCreationBar(); }
         }
     }
 
@@ -4282,6 +4358,13 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if (!working) renderChatMediaSave();
     }
 
+    // Post to For You (CaptureSendSheet): the same flattened file chats get;
+    // the camera's text is not carried there, as on the iPhone.
+    function forYouMediaOf(payload, media) {
+        if (!["photo", "video"].includes(payload?.kind) || !payload.file) return null;
+        return { blob: payload.file, kind: payload.kind, durationMs: payload.durationMs, poster: payload.thumbnail || null, cameraFilterId: media?.cameraFilterId || null };
+    }
+
     // Shoot-first "Send" (CameraFirstFlowView): pick in Send to, queue every
     // destination, close the camera. Chats open once unless ∞ was chosen.
     async function sendShootFirst() {
@@ -4303,6 +4386,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const choice = await openSendTo({
             api, userId: userId(), config: getConfig(), mode: "capture", chatsViewOnce: chatViewOnce, showsChatsCaption: true,
             startsWithStory: context.startsWithStory, allowsStory: storiesEnabled(), allowsChats: chatsEnabled(), haptic: feedback,
+            forYouMedia: forYouMediaOf(payload, media),
         });
         if (!choice || media !== selectedChatMedia || shootFirst !== context) return;
         chatMediaPublishing = true;
@@ -4339,6 +4423,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const choice = await openSendTo({
             api, userId: userId(), config: getConfig(), mode: "capture", keptChat: chat, chatsViewOnce: chatViewOnce,
             allowsStory: storiesEnabled(), allowsChats: true, haptic: feedback,
+            forYouMedia: forYouMediaOf(payload, media),
         });
         if (!choice || media !== selectedChatMedia || store.state.activeChatId !== chat.id) return;
         const others = choice.chatIds.filter(chatId => String(chatId) !== String(chat.id));
@@ -4554,9 +4639,34 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         swapButton.textContent = "⇄ Alternate view";
         swapButton.setAttribute("aria-label", "Show alternate Memento view");
         $("[data-share-viewed-memento]").hidden = !viewedMementoEntryId;
+        mountViewedMementoShare(viewedMessageId ? store.messages().find((message) => message.id === viewedMessageId) : null);
         $("[data-reply-viewed-media]").hidden = !viewedMessageId;
         $("[data-react-viewed-media]").hidden = !viewedMessageId;
         void showMediaViewer(url, { label: `${owner || "Memento"} · preserved in this chat` }).catch((error) => showToast?.(userMessage(error, "That Memento could not be opened.")));
+    }
+
+    // ViewerMementoShareBar on a Memento opened from its chat bubble
+    // (MementoShareSource(message:)): memento/share.js draws the row.
+    let viewedMementoShare = null;
+    function mountViewedMementoShare(message) {
+        const host = $("[data-viewer-memento-share]");
+        viewedMementoShare?.then((row) => row?.destroy());
+        viewedMementoShare = null;
+        host.innerHTML = "";
+        const ownerId = message?.sender_user_id || (message?.viewer_is_sender ? userId() : null);
+        if (getConfig()?.memento_share_card_enabled !== true || !message || message.kind !== "memento" || message.view_once || message.status !== "active"
+            || message.delivery_state !== "sent" || !message.memento_ledger_date || !ownerId || !message.memento_image_url) return;
+        const generation = mediaOpenGeneration;
+        const mounting = import("../memento/share.js").then(({ mountShareRow }) => (generation !== mediaOpenGeneration || viewedMementoShare !== mounting ? null : mountShareRow({
+            host, api, userId: userId(), username: getUser()?.username || null,
+            isCurrent: () => generation === mediaOpenGeneration,
+            source: {
+                ownerId: String(ownerId), ledgerDate: message.memento_ledger_date,
+                primaryURL: safeMediaURL(message.memento_image_url, api), swappedURL: safeMediaURL(message.memento_swapped_image_url, api) || null,
+                postedAt: message.created_at || null, tag: null,
+            },
+        }))).catch(() => null);
+        viewedMementoShare = mounting;
     }
 
     async function swapViewedMemento() {
@@ -4626,6 +4736,9 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         $("[data-share-viewed-memento]").hidden = true;
         $("[data-reply-viewed-media]").hidden = true;
         $("[data-react-viewed-media]").hidden = true;
+        viewedMementoShare?.then((row) => row?.destroy());
+        viewedMementoShare = null;
+        $("[data-viewer-memento-share]").innerHTML = "";
     }
 
     function replyToViewedMedia() {
@@ -5695,7 +5808,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         }
     }
 
-    return { activate, refresh, openChat, store, openCaptureFlow, beforeSessionEnd: async () => {
+    return { activate, refresh, openChat, openDirect, store, openCaptureFlow, beforeSessionEnd: async () => {
         closeRowMenus();
         stopTyping();
         if (store.state.activeChatId) leaveRoom();

@@ -38,6 +38,13 @@
 //                        resolve answers 403 people_adding_unavailable
 //   addlink=fail         the first resolve fails (503); Try again answers
 //   addlink=ratelimited  resolve answers 429 people_rate_limited
+// Followers | Following | Friends (follows=):
+//   (none)               a private account: Followers are its friends; it
+//                        follows no public account
+//   follows=public       posts to Everyone: Followers = friends + adds
+//                        waiting + 3 fan adds (Tess, Nina, Leo; 2 a page);
+//                        it follows one public account (Zoe)
+//   follows=old          an older server: /people/followers and /following 404
 // Always: @kai.t's lookup and Add answer 404 (found only by people who know
 // him, out of reach), and his card has no school.
 
@@ -74,6 +81,7 @@ export function createDemo(api) {
     const params = new URLSearchParams(location.search);
     const mode = params.get("friends") || "default";
     const linkMode = params.get("addlink") || "default";
+    const followsMode = params.get("follows") || "default";
     const viewerId = () => api.user?.id || "demo-user";
     const people = new Map();
     for (const classmate of api.classmates || []) people.set(classmate.user_id, { ...classmate, school_name: classmate.school_name || SCHOOL });
@@ -110,6 +118,15 @@ export function createDemo(api) {
         hiddenFromLookup: new Set(["person-kai"]),
         failuresLeft: mode === "fail" ? 1 : 0,
         waveFailuresLeft: params.get("wave") === "fail" ? 1 : 0,
+        // A public account's fan adds (follows=public), newest first, and the public accounts it follows.
+        fans: new Map(followsMode === "public" ? [
+            ["person-tess", { requested_at: minutesAgo(10), source: "video", connection: connection({ known: false, same_school: true, mutual_count: 0 }) }],
+            ["person-nina", { requested_at: minutesAgo(20), source: "link", connection: connection({ known: false, same_school: false, in_contacts: true, mutual_count: 2 }) }],
+            ["person-leo", { requested_at: minutesAgo(30), source: null, connection: connection({ known: false, same_school: false, mutual_count: 0 }) }],
+        ] : []),
+        publicFollowing: new Set(followsMode === "public" ? ["person-zoe"] : []),
+        // Tests set this: the next N later fan pages fail (503).
+        fansPageFailures: 0,
         // Add me links: the viewer's own link (on unless addlink=off).
         linkEnabled: linkMode !== "off",
         linkReads: 0,
@@ -257,7 +274,7 @@ export function createDemo(api) {
                 can_add_people: state.canAddPeople,
                 incoming: [...state.incoming.entries()].sort((a, b) => b[1].requested_at.localeCompare(a[1].requested_at)).map(([id, extra]) => requestCard(id, extra)),
                 outgoing: [...state.outgoing.entries()].map(([id, extra]) => requestCard(id, extra)),
-                fan_count: 0, fans_while_public: false,
+                fan_count: state.fans.size, fans_while_public: false,
             };
         }
         if (route[0] === "friends" && route.length === 1 && method === "GET") {
@@ -310,8 +327,9 @@ export function createDemo(api) {
         }
         if (route[0] === "people" && route[1] === "requests" && route[3] === "accept" && method === "POST") {
             const id = route[2];
-            if (!state.incoming.has(id) && !state.unlisted.has(id)) throw demoError(404, { code: "people_not_found", message: "We couldn't find that person." });
+            if (!state.incoming.has(id) && !state.unlisted.has(id) && !state.fans.has(id)) throw demoError(404, { code: "people_not_found", message: "We couldn't find that person." });
             state.incoming.delete(id);
+            state.fans.delete(id);
             state.unlisted.delete(id);
             const chatId = ensureChat(id);
             state.friends.set(id, { chat_id: chatId, since: new Date().toISOString(), source: "request" });
@@ -319,6 +337,7 @@ export function createDemo(api) {
         }
         if (route[0] === "people" && route[1] === "requests" && route[3] === "ignore" && method === "POST") {
             state.incoming.delete(route[2]);
+            state.fans.delete(route[2]);
             return null;
         }
         if ((route[0] === "friends" && route.length === 2 && method === "DELETE") || (route[0] === "people" && route[1] === "links" && method === "DELETE")) {
@@ -356,6 +375,26 @@ export function createDemo(api) {
                 throw demoError(404, { code: "add_link_not_found", message: "This link isn't active." });
             }
             return lookupCard(match.user_id);
+        }
+        if (route[0] === "people" && ["followers", "following", "fans"].includes(route[1]) && method === "GET") {
+            if (followsMode === "old" && route[1] !== "fans") throw demoError(404, "Not Found");
+            const isPublic = followsMode === "public";
+            if (route[1] === "followers") {
+                const total = state.friends.size + (isPublic ? state.incoming.size + state.fans.size : 0);
+                return { followers: [], total, public: isPublic, next_before: null };
+            }
+            if (route[1] === "following") {
+                const following = [...state.publicFollowing].map((id) => ({ ...personCard(id), followed_at: minutesAgo(60) }));
+                return { following, total: following.length, next_before: null };
+            }
+            const all = [...state.fans.entries()].map(([id, extra]) => requestCard(id, extra));
+            const start = url.searchParams.get("before") ? Number(url.searchParams.get("before")) : 0;
+            if (start > 0 && state.fansPageFailures > 0) {
+                state.fansPageFailures--;
+                throw demoError(503, "Valid is having trouble right now. Please try again in a moment.");
+            }
+            const slice = all.slice(start, start + 2);
+            return { fans: slice, total: all.length, while_public: false, next_before: start + 2 < all.length ? String(start + 2) : null };
         }
         throw demoError(404, "Not Found");
     }

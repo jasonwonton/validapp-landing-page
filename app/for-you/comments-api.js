@@ -71,6 +71,11 @@ export function createCommentsAPI({ request, getUserId, media = () => false }) {
         blockAuthor(identityId, commentId) {
             return request(`/users/${u()}/posting-identities/${enc(identityId)}/from-comment/${enc(commentId)}/block`, { method: "PUT" });
         },
+        /** `@` suggestions (ForYouProfileSearchRoute): For You profiles by handle. */
+        async searchHandles(prefix, limit = 5) {
+            const answer = await request(`/users/${u()}/for-you-profiles/search?${new URLSearchParams({ q: prefix, limit: String(limit) })}`);
+            return Array.isArray(answer?.profiles) ? answer.profiles : [];
+        },
         /** The account's For You profiles (who a comment goes out as). */
         identities() {
             return request(`/users/${u()}/posting-identities`);
