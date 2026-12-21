@@ -14,6 +14,18 @@
 
 export const POLLS_OFF_STORAGE_KEY = "valid.privacy.pollsOffUserIds";
 
+// Privacy → Texts (iOS TextSettingsCopy word for word; server /users/{id}/text-settings, migration 0872).
+// Both switches are off until the account turns them on. Recorded only: nothing texts by them yet.
+export const TEXT_SETTINGS_COPY = Object.freeze({
+    header: "Texts",
+    pickTitle: "Text friends I pick",
+    pickSubtitle: "If you pick a contact who isn’t on Valid, we may text them that someone picked them in a poll. The text won’t include your name.",
+    meTitle: "Text me about votes",
+    meSubtitle: "Get automated texts from Valid when you have votes you haven’t seen.",
+    meTerms: "Message frequency varies. Msg & data rates may apply. Reply STOP to opt out.",
+    saveFailed: "Couldn’t save your change. Try again.",
+});
+
 export const POLL_PARTICIPATION_COPY = Object.freeze({
     title: "Appear in polls",
     onSubtitle: "Classmates and friends can pick you in polls",

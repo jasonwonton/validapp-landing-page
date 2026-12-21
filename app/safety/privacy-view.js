@@ -39,6 +39,8 @@ const ROW_ICONS = {
     activity: svg('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/>'),
     hand: svg('<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V4a1.5 1.5 0 0 1 3 0v7m0-6a1.5 1.5 0 0 1 3 0v7m0-4a1.5 1.5 0 0 1 3 0v5c0 4.4-3.1 8-7.5 8-3 0-4.8-1.4-6.3-3.6L3.4 13a1.6 1.6 0 0 1 2.6-1.8L8 14"/>'),
     blocked: svg('<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 9.6-5.7"/><circle cx="18" cy="17" r="4"/><path d="m15.2 19.8 5.6-5.6"/>'),
+    picks: svg('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8"/><path d="M8 12h5"/>'),
+    reminders: svg('<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>'),
     info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5h.01" stroke-width="2.6"/>'),
     chevron: svg('<path d="m9 6 6 6-6 6"/>'),
     back: svg('<path d="m15 5-7 7 7 7"/>'),
@@ -51,19 +53,34 @@ const TIER_ICONS = {
 };
 const TIER_TITLES = { friends: "Friends", school_contacts: "School & contacts", everyone: "Everyone" };
 
-function toggleMarkup({ id, title, subtitle, checked, disabled }) {
+function toggleMarkup({ id, title, subtitle, checked, disabled, info = true }) {
     return `<div class="privacy-toggle-tile">
         <button class="privacy-toggle" type="button" role="switch" aria-checked="${checked}" data-privacy-toggle="${id}"${disabled ? " disabled" : ""}>
             <span class="privacy-row-icon">${ROW_ICONS[id]}</span>
             <span class="privacy-row-text"><strong>${escapeHTML(title)}</strong><small>${escapeHTML(subtitle)}</small></span>
             <span class="settings-switch" aria-hidden="true"><span></span></span>
         </button>
-        <button class="privacy-info-button" type="button" data-privacy-info="${id}" aria-label="About ${escapeHTML(title)}">${ROW_ICONS.info}</button>
+        ${info ? `<button class="privacy-info-button" type="button" data-privacy-info="${id}" aria-label="About ${escapeHTML(title)}">${ROW_ICONS.info}</button>` : ""}
     </div>`;
 }
 
+/** Privacy → Texts (iOS TextsPrivacySection): two switches and the reminder terms, once the server offers it. */
+function textsMarkup(texts, copy) {
+    const settings = texts?.settings;
+    if (!settings?.available) return "";
+    return `<section class="privacy-section" aria-labelledby="privacyTexts">
+            <h3 id="privacyTexts" class="privacy-section-title">${escapeHTML(copy.header)}</h3>
+            <div class="privacy-card">
+                ${toggleMarkup({ id: "picks", title: copy.pickTitle, subtitle: copy.pickSubtitle, checked: settings.pick_texts === true, disabled: texts.saving, info: false })}
+                ${toggleMarkup({ id: "reminders", title: copy.meTitle, subtitle: copy.meSubtitle, checked: settings.texts_to_me === true, disabled: texts.saving, info: false })}
+                <p class="privacy-card-note">${escapeHTML(copy.meTerms)}</p>
+                ${texts.error ? `<p class="privacy-error" role="alert">${escapeHTML(texts.error)}</p>` : ""}
+            </div>
+        </section>`;
+}
+
 /** The Privacy screen. */
-export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, activity, school = null, forYouBlocks = false }) {
+export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, activity, school = null, forYouBlocks = false, texts = null, textsCopy = null }) {
     const whoCan = rows.length
         ? `<section class="privacy-section" aria-labelledby="privacyWhoCan">
             <h3 id="privacyWhoCan" class="privacy-section-title">${escapeHTML(copy.whoCan)}</h3>
@@ -130,6 +147,7 @@ export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, 
                 </div>
                 <p class="privacy-footer">${escapeHTML(`${copy.schoolSeesYouFooter} ${copy.adultsFooter}`)}</p>
             </section>
+            ${textsCopy ? textsMarkup(texts, textsCopy) : ""}
         </div>
     </div>`;
 }
