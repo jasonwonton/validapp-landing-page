@@ -6,7 +6,7 @@
 
 import { confirmSheet, alertSheet } from "../ui-dialogs.js";
 import {
-    LOCKED_BY_PARENT, POLL_PARTICIPATION_COPY, PRIVACY_COPY, WHO_CAN, audienceDetail, loadPollParticipation,
+    LOCKED_BY_PARENT, POLL_PARTICIPATION_COPY, PRIVACY_COPY, TEXT_SETTINGS_COPY, WHO_CAN, audienceDetail, loadPollParticipation,
     rowSubtitle, saveWhoCan, savePollParticipation, whoCanFooters,
 } from "./privacy-model.js";
 import { ensureSafetyStylesheet } from "./report.js";
@@ -34,6 +34,7 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
     const state = {
         whoCan: Object.fromEntries(KINDS.map((kind) => [kind, { settings: null, answered: false, saving: false, error: "" }])),
         polls: { settings: null, saving: false, error: "" },
+        texts: { settings: null, saving: false, error: "" },
         activity: showsActivityStatus ? { settings: null, saving: false, error: "", failed: false } : null,
     };
     // The card waits for Add me, posts and comments (iOS FriendRequestsCardLayout), so it never grows a row at a time.
@@ -62,6 +63,7 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
         dialog.innerHTML = privacyScreenMarkup({
             copy: PRIVACY_COPY, pollsCopy: POLL_PARTICIPATION_COPY, lockedText: LOCKED_BY_PARENT,
             rows: rows(), polls: state.polls, activity: state.activity, forYouBlocks: typeof openForYouBlocks === "function",
+            texts: state.texts, textsCopy: TEXT_SETTINGS_COPY,
             // SchoolDetailsRow: only once the server has the setting.
             school: schoolDetailsState(userId).settings
                 ? { title: SCHOOL_DETAILS_COPY.title, subtitle: schoolDetailsSubtitle(userId), icon: SCHOOL_DETAILS_ROW_ICON } : null,
@@ -94,6 +96,31 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
             state.activity.failed = true;
             state.activity.error = PRIVACY_COPY.activityLoadFailed;
         }
+        if (current()) draw();
+    }
+
+    async function loadTexts() {
+        // An older server has no such setting: the section stays hidden.
+        state.texts.settings = await api.getTextSettings?.(userId).catch(() => null) ?? null;
+        if (current()) draw();
+    }
+
+    // A change shows at once; a failed save puts the switch back (iOS TextSettingsModel).
+    async function setTexts(changes) {
+        const texts = state.texts;
+        if (texts.saving || !texts.settings?.available) return;
+        const before = texts.settings;
+        texts.settings = { ...before, ...changes };
+        texts.saving = true;
+        texts.error = "";
+        draw();
+        try {
+            texts.settings = await api.setTextSettings(userId, changes);
+        } catch {
+            texts.settings = before;
+            texts.error = TEXT_SETTINGS_COPY.saveFailed;
+        }
+        texts.saving = false;
         if (current()) draw();
     }
 
@@ -213,7 +240,10 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
         const toggle = target.closest("[data-privacy-toggle]");
         if (toggle && !toggle.disabled) {
             const on = toggle.getAttribute("aria-checked") !== "true";
-            return void (toggle.dataset.privacyToggle === "polls" ? setPolls(on) : setActivity(on));
+            const id = toggle.dataset.privacyToggle;
+            if (id === "picks") return void setTexts({ pick_texts: on });
+            if (id === "reminders") return void setTexts({ texts_to_me: on });
+            return void (id === "polls" ? setPolls(on) : setActivity(on));
         }
         if (target.closest("[data-activity-retry]")) return void loadActivity();
         if (target.closest("[data-privacy-blocked]")) return void openBlocked?.();
@@ -235,5 +265,5 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
     document.body.append(dialog);
     dialog.showModal();
     dialog.querySelector("#privacyScreenTitle")?.focus({ preventScroll: true });
-    await Promise.all([loadWhoCan(), loadPolls(), loadActivity(), loadSchoolDetails(api, userId)]);
+    await Promise.all([loadWhoCan(), loadPolls(), loadActivity(), loadTexts(), loadSchoolDetails(api, userId)]);
 }
