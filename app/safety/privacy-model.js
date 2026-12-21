@@ -19,10 +19,10 @@ export const POLLS_OFF_STORAGE_KEY = "valid.privacy.pollsOffUserIds";
 export const TEXT_SETTINGS_COPY = Object.freeze({
     header: "Texts",
     pickTitle: "Text friends I pick",
-    pickSubtitle: "If you pick a contact who isn’t on Valid, we may text them that someone picked them in a poll. The text won’t include your name.",
+    pickSubtitle: "We may text friends who aren’t on Valid about your pick, without naming you.",
     meTitle: "Text me about votes",
-    meSubtitle: "Get automated texts from Valid when you have votes you haven’t seen.",
-    meTerms: "Message frequency varies. Msg & data rates may apply. Reply STOP to opt out.",
+    meSubtitle: "Get a text from Valid when you have votes you haven’t opened.",
+    meTerms: "These texts are automated. Message frequency varies. Msg & data rates may apply. Reply STOP to opt out.",
     saveFailed: "Couldn’t save your change. Try again.",
 });
 
