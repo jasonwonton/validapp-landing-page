@@ -135,8 +135,8 @@ test("a failed save says so under its row and keeps the server's value", async (
 
 test("Texts: both switches start off, each saves on its own, and the reminder terms show", async ({ page }) => {
     const screen = await openPrivacy(page);
-    await expect(screen.getByRole("heading", { name: "Texts", exact: true })).toBeVisible();
-    const picks = screen.getByRole("switch", { name: /Text friends I pick/ });
+    await expect(screen.getByRole("heading", { name: "Give Valid permission to…", exact: true })).toBeVisible();
+    const picks = screen.getByRole("switch", { name: /Text people I pick/ });
     const reminders = screen.getByRole("switch", { name: /Text me about votes/ });
     await expect(picks).toHaveAttribute("aria-checked", "false");
     await expect(reminders).toHaveAttribute("aria-checked", "false");

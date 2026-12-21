@@ -17,11 +17,11 @@ export const POLLS_OFF_STORAGE_KEY = "valid.privacy.pollsOffUserIds";
 // Privacy → Texts (iOS TextSettingsCopy word for word; server /users/{id}/text-settings, migration 0872).
 // Both switches are off until the account turns them on. Recorded only: nothing texts by them yet.
 export const TEXT_SETTINGS_COPY = Object.freeze({
-    header: "Texts",
-    pickTitle: "Text friends I pick",
-    pickSubtitle: "We may text friends who aren’t on Valid about your pick, without naming you.",
+    header: "Give Valid permission to…",
+    pickTitle: "Text people I pick",
+    pickSubtitle: "If they haven’t joined Valid, we may text them about your poll pick without naming you.",
     meTitle: "Text me about votes",
-    meSubtitle: "Get a text from Valid when you have votes you haven’t opened.",
+    meSubtitle: "We’ll text your number when you have votes you haven’t opened yet.",
     meTerms: "These texts are automated. Message frequency varies. Msg & data rates may apply. Reply STOP to opt out.",
     saveFailed: "Couldn’t save your change. Try again.",
 });
