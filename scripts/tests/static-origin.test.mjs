@@ -83,3 +83,17 @@ test("only existing immutable release scripts and styles receive long cache life
     assert.equal(missing.status, 404);
     assert.notEqual(missing.headers.get('cache-control'), 'public, max-age=31536000, immutable');
 });
+
+test("School Quiz opens on both paths and serves its assets from the release build", async t => {
+    if (!process.env.VALID_DIST) return t.skip("Requires the release build");
+    for (const path of ["/quiz", "/quiz/"]) {
+        const page = await fetch(origin + path);
+        assert.equal(page.status, 200);
+        assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+        assert.match(await page.text(), /src="\/quiz\/guest.js"/);
+    }
+    for (const name of ["guest.js", "game.js", "style.css", "brain.svg", "trophy.svg", "bolt.svg"]) {
+        const asset = await fetch(origin + "/quiz/" + name);
+        assert.equal(asset.status, 200, name);
+    }
+});

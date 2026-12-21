@@ -1,0 +1,219 @@
+// Shared by the public link and the authenticated PWA. Only the server grades an answer.
+const esc = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const btn = (id, text, type = '') => `<button type="button" data-action="${id}" class="${type}">${esc(text)}</button>`;
+const flag = (code, label) => `<img class="sq-flag" alt="${esc(label)}" src="/api/v1/school-quiz/flags/${esc(code)}.png">`;
+const mark = (school, fallback) => {
+    const src = school?.logo;
+    return `<span class="sq-mark">${esc(school?.name?.slice(0,1) || fallback)}${src && /^(https:\/\/|\/[^/])/.test(src) ? `<img src="${esc(src)}" alt="">` : ''}</span>`;
+};
+const appLink = '<a class="sq-main" href="/app/?signin=1&quiz=rankings">Open Valid</a>';
+const logo = '<img width="88" height="88" alt="" src="/quiz/brain.svg">';
+const tabs = (items, selected) => `<div class="sq-tabs">${Object.entries(items).map(([id,label]) =>
+    `<button data-action="${id}" aria-pressed="${selected===id}">${label}</button>`).join('')}</div>`;
+
+export function mount(root, {request, member = false, close, profile, destination = 'home'}) {
+    let timer, ticker, generation = 0, last, active, schools = [], scope = 'school', period = 'week', board;
+    const code = !member && new URL(location.href).searchParams.get('c');
+    const challenge = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(code) ? code : null;
+    const endpoint = '/school-quiz/' + (member ? 'play' : 'guest');
+    const post = body => request(endpoint, {method:'POST',body:JSON.stringify(body)});
+    const stop = () => { clearTimeout(timer); clearInterval(ticker); generation++; };
+    const later = (fn, ms) => { timer = setTimeout(fn, ms); };
+    const head = title => `<header>${esc(title)}${member || title !== 'School Quiz' ?
+        '<button type="button" data-action="close" aria-label="Close">×</button>' : ''}</header>`;
+    const screen = (title, body) => {
+        root.innerHTML = head(title) + `<section class="sq-panel">${body}</section>`;
+        root.scrollTop = 0;
+    };
+    const home = () => {
+        stop();
+        screen('School Quiz', `<div class="sq-center">${logo}
+            <h1>${challenge ? 'Beat my score' : 'Which school is the smartest?'}</h1>
+            <p>5 questions · 10 seconds each</p></div>
+            ${btn('join','Play 1v1','sq-main')}
+            ${member ? btn('board','Rankings') : '<small>Faster correct answers earn more points.</small>'}`);
+    };
+    function error(err, retry) {
+        if (err.status === 409) {
+            screen('School Quiz','<div class="sq-center"><h2>Match in progress</h2></div>'+btn('again','Resume match','sq-main'));
+            return;
+        }
+        const missing = err.status === 404;
+        if (missing && retry==='sync') retry='again';
+        screen('School Quiz',`<div class="sq-center"><h2>${missing ? 'Quiz unavailable' :
+            err.status === 403 ? 'Join a school to play' : 'Couldn’t connect'}</h2></div>` +
+            (missing && challenge ? '<a class="sq-main" href="/quiz/">New match</a>' : btn(retry,'Try again','sq-main')));
+    }
+    function scores(data) {
+        const other = data.mode === 'bot' ? (data.rival ? data.rival.name + ' · Bot' : 'Valid bot') :
+            data.mode === 'friend' ? 'Friend' : data.rival?.name || 'Rival';
+        return `<div class="sq-scores"><div>${mark(data.school,'Y')}${esc(data.school?.name || 'You')}</div>
+            <strong>${data.score} – ${data.rival_score}</strong><div>${mark(data.rival,'V')}${esc(other)}</div></div>`;
+    }
+    function round(data) {
+        const q = data.question, reveal = data.phase === 'reveal';
+        const locked = reveal || data.selected != null;
+        const feedback = reveal ? (data.points ? '+' + data.points + ' pts · +' + (data.points - 100) + ' for speed' :
+            (data.selected == null ? 'Time’s up' : 'Incorrect') + ' · ' + data.answer) : locked ? 'Answer locked' : '';
+        const caption = q.category + ' · ' + (data.index + 1) + ' of 5';
+        const options = [0,1,2,3].map(i => {
+            const status = reveal && i === data.key ? 'right' : i === data.selected ? (reveal ? 'wrong' : 'picked') : '';
+            const label = q.flags[i+1] ? flag(q.flags[i+1],'Flag ' + (i+1)) : esc(q.options[i]);
+            return `<button data-pick="${i}" class="${status}" ${locked ? 'disabled' : ''}>${label}</button>`;
+        }).join('');
+        root.innerHTML = head(caption) + scores(data) + `<section class="sq-panel">
+            <div class="sq-clock"><span class="sq-time"></span><progress max="10000"></progress></div>
+            <div class="sq-prompt"><h2>${esc(q.prompt)}</h2>${q.flags[0] ? flag(q.flags[0],'Mystery flag') : ''}</div>
+            <div class="sq-grid">${options}</div><div role="status">${esc(feedback)}</div></section>`;
+        const deadline = performance.now() + data.remaining;
+        const tick = () => {
+            const left = data.locked_remaining ?? (reveal ? 0 : Math.max(0,deadline-performance.now()));
+            root.querySelector('.sq-time').textContent = '0:' + String(Math.ceil(left/1000)).padStart(2,'0');
+            root.querySelector('progress').value = left;
+        };
+        tick();
+        if (!locked) ticker = setInterval(tick, 50);
+        later(() => send('sync'), Math.max(30, Math.min(data.remaining+20, !reveal && locked ? (data.sync_in != null ? data.sync_in+20 : 650) : Infinity)));
+    }
+    function result(data) {
+        last = data;
+        const title = data.score > data.rival_score ? 'You won' : data.score === data.rival_score ? 'Draw' : 'You lost';
+        const rating = data.mode === 'human' ? `${member ? '' : 'Guest '}Elo ${data.rating} (${data.change>0 ? '+' : ''}${data.change})` : 'Unranked';
+        screen('School Quiz',`<div class="sq-center"><h1>${title}</h1>${scores(data)}
+            <p>${data.correct} of 5 correct · ${rating}</p></div>
+            ${btn('again','Play again','sq-main')}${btn('share','Challenge a friend')}
+            ${member ? btn('board','Rankings') : btn('lookup','See rankings in Valid')}
+            <div role="status"></div>`);
+    }
+    async function send(op, extra = {}) {
+        stop();
+        const token = generation;
+        const payload = op === 'join' ? {op,...extra} : {op,match:active.match,...extra};
+        if (op === 'join') {
+            last = active = null;
+            screen('School Quiz','<div class="sq-center"><h2>Finding a rival…</h2></div>');
+        }
+        try {
+            const data = await post(payload);
+            if (token !== generation) return;
+            active = data;
+            if (data.phase === 'waiting') {
+                screen('School Quiz','<div class="sq-center"><h2>Finding a rival…</h2></div>'+btn('cancel','Cancel'));
+                later(() => send('sync'),Math.min(data.remaining+10,250));
+            } else if (data.phase === 'matched') {
+                screen('School Quiz','<div class="sq-center">'+scores(data)+'</div>');
+                later(()=>send('sync'),data.remaining+10);
+            } else if (data.phase === 'cancelled') home();
+            else if (data.phase === 'result') result(data);
+            else round(data);
+        } catch (err) {
+            if (token === generation) error(err,op === 'join' ? 'join' : 'sync');
+        }
+    }
+    function lookup() {
+        screen('Your school',`<h2>Find your school</h2><input type="search" aria-label="School, city or ZIP" placeholder="School, city or ZIP">
+            <div class="sq-list"></div>${appLink}`);
+        const input = root.querySelector('input'), list = root.querySelector('.sq-list');
+        input.focus();
+        input.oninput = () => {
+            stop();
+            const query = input.value.trim(), token = generation;
+            list.replaceChildren();
+            if (query.length < 2) return;
+            later(async () => {
+                try {
+                    const res = await request('/highschools/search?limit=8&q='+encodeURIComponent(query));
+                    if (generation !== token) return;
+                    schools = res.schools;
+                    list.innerHTML = schools.map((s,i)=>btn('select-'+i,[s.name,s.city,s.state].filter(Boolean).join(' · '))).join('') || 'No schools found';
+                } catch { list.textContent = 'Search unavailable'; }
+            },250);
+        };
+    }
+    async function rankings() {
+        stop();
+        const token = generation;
+        const local = scope === 'school';
+        try {
+            const data = await request('/school-quiz/rankings?scope='+scope+'&window='+period);
+            if (token !== generation) return;
+            board = data;
+            const rows = data.entries.map((r,i) => {
+                const tag = local && !r.me ? 'button' : 'div';
+                return `<${tag} class="sq-row${r.me ? ' me' : ''}" data-action="row-${i}">
+                    <span>#${r.rank}</span>${local ? '' : mark(r,'V')}<span>${esc(r.me && local ? 'You' : r.name)}
+                    <small>${r.games} games${local ? '' : ' · ' + r.accuracy + '% correct'}</small></span>
+                    <strong>${r.rating}</strong></${tag}>`;
+            }).join('');
+            screen('Rankings',`<h2>${esc(data.school.name)}</h2><p>Your Elo · ${data.rating}</p>
+                ${tabs({school:'My school',nearby:'Within 50 mi',state:'State'},scope)}
+                ${local ? '' : tabs({week:'This week',month:'This month',all:'All time'},period)}
+                <div class="sq-list">${rows || (data.locked ? 'Unlock Classmates to see your school’s players.' : local ? 'Play a ranked match to join the board.' : 'Schools qualify after 30 matches with 10 players.')}</div>
+                ${!local && data.entries.some(r=>r.me) ? btn('rank-share','Share school rank') : ''}
+                ${btn('again','Play 1v1','sq-main')}<div role="status"></div>`);
+        } catch (err) { if (token === generation) error(err,'board'); }
+    }
+    async function share(rank) {
+        const token = generation;
+        const status = root.querySelector('[role=status]');
+        try {
+            const url = new URL('/quiz/',location.origin);
+            let text;
+            if (rank) {
+                const mine = board.entries.find(r=>r.me);
+                const where = scope === 'state' ? 'in our state' : 'within 50 miles';
+                text = `${mine.name} is #${mine.rank} ${where} ${({week:'this week',month:'this month',all:'all time'})[period]} on Valid!`;
+            } else {
+                const data = await post({op:'share',match:last.match});
+                if (generation !== token) return;
+                url.searchParams.set('c',data.challenge);
+                text = `I scored ${last.score} on School Quiz${last.mode==='bot' ? ' against a bot' : ''}. Can you beat me?`;
+            }
+            if (navigator.share) await navigator.share({text,url:url.href});
+            else {
+                await navigator.clipboard.writeText(text+' '+url.href);
+                status.textContent = 'Link copied';
+            }
+        } catch (err) { if (err.name!=='AbortError') status.textContent = 'Couldn’t share. Try again.'; }
+    }
+    root.addEventListener('error',e=>{ if(e.target.closest?.('.sq-mark')) e.target.remove(); },true);
+    root.onclick = e => {
+        const b = e.target.closest('button');
+        if (!b || b.disabled) return;
+        if (b.dataset.pick !== undefined) {
+            root.querySelectorAll('[data-pick]').forEach(el=>el.disabled=true);
+            b.classList.add('picked');
+            return send('answer',{choice:Number(b.dataset.pick),index:active.index});
+        }
+        const id = b.dataset.action;
+        if (id === 'join' || id === 'again') return send('join',id==='join' && challenge ? {challenge} : {});
+        if (id === 'cancel' || id === 'sync') return send(id);
+        if (id === 'close') {
+            stop();
+            if (active?.phase==='waiting') post({op:'cancel',match:active.match}).catch(()=>{});
+            if (member) close();
+            else if (last) result(last);
+            else home();
+        }
+        if (id === 'lookup') return lookup();
+        if (id.startsWith('select-')) {
+            stop();
+            const school = schools[Number(id.slice(7))];
+            try { sessionStorage.setItem('valid:quiz-school',JSON.stringify({id:school.id,name:school.name})); } catch {}
+            screen('Your school',`<div class="sq-center">${mark({...school,logo:school.logo_url},'V')}
+                <h2>${esc(school.name)}</h2><p>Sign in to see your school’s rankings.</p></div>${appLink}${btn('lookup','Change school')}`);
+        }
+        if (id === 'share' || id === 'rank-share') return share(id==='rank-share');
+        if (!member) return;
+        if (id === 'board') return rankings();
+        if (['nearby','school','state'].includes(id)) { scope=id; return rankings(); }
+        if (['week','month','all'].includes(id)) { period=id; return rankings(); }
+        if (id.startsWith('row-')) {
+            const entry=board.entries[Number(id.slice(4))];
+            if (!entry.me && entry.user_id) { close(); profile(entry.user_id); }
+        }
+    };
+    if (member && destination==='rankings') rankings();
+    else home();
+    return stop;
+}

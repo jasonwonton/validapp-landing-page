@@ -1,0 +1,56 @@
+# School Quiz on the web
+
+The public entry is https://validapp.lol/quiz/. The link with ?c=<uuid> starts
+the same five questions against the sender’s recorded answers and is unranked.
+It does not open a live room. A seven-day challenge contains no name, school,
+login credential or client-supplied score. Personal share text identifies bot
+matches. A school share is an explicit action with school name, geography,
+rank and period in the share text, and the general play link.
+
+The guest credential is 32 random bytes in browser storage. It is sent only
+to the separate guest endpoint. No school or ranking is accepted from it.
+Guest progress stays separate from the account. A school hint can prefill
+the signup picker when the directory confirms the same school. The account
+school always wins. The destination after sign-in is My school. Regular
+Inbox players see Rankings directly. The classmate list honors the Valid
+unlock decision and uses the existing profile viewer.
+
+## Release and rollback
+
+1. Review copy below and the [draft questions](https://github.com/jasonwonton/six7/blob/codex/school-quiz-live/app/services/school_quiz/v1.csv). Coordinate with [backend PR 2435](https://github.com/jasonwonton/six7/pull/2435).
+2. Keep the master flag off until both migrations and APIs are available.
+   Build the web release through the normal release branch, including the
+   new quiz directory in dist. This PR targets the parity integration branch.
+   It does not edit a deployed bundle.
+3. Extend the Valid PWA security headers rule to /quiz and /quiz/* on the
+   existing web hosts. Keep /app/* as-is. See PRODUCTION_DEPLOYMENT.md.
+   The static component ignores the _headers file. Confirm CSP, framing and
+   MIME types on the real edge. The static entry requires no new hostname.
+   Check the existing /api/v1 upstream for the public POST, authenticated
+   POST, directory, rankings and flag image endpoints.
+4. With the approved pilot running, test a new browser, sign-in, an installed
+   PWA, two real accounts, one bot, expiry, long text, rotation and reconnect
+   before broadening it. To stop play and hide the tile, disable
+   SCHOOL_QUIZ_ENABLED. Use the normal previous web release to remove the
+   guest landing page. Keep old static release directories.
+5. One optional quiz tile fits alongside the three existing game slots.
+   Admin → Feature flags → Games sets its position, badge, custom approved
+   artwork filename, fallback icon and featured ring. Target the ring at
+   half of eligible accounts, keeping the same games in both variants.
+   No new paid calls. Static assets use the existing web origin.
+
+## Copy for Jason
+
+- School Quiz · Valid / School Quiz / NEW / Which school is the smartest? / Five questions. Ten seconds each. Beat my score on Valid.
+- Beat my score / 5 questions · 10 seconds each / Play 1v1 / Faster correct answers earn more points. / Rankings / Close
+- Finding a rival… / Cancel / You / Rival / Valid bot / {school} · Bot / Friend / {topic} · {n} of 5 / {score} – {score} / 0:10 through 0:00 / Mystery flag / Flag {n}
+- Answer locked / +{points} pts · +{bonus} for speed / Time’s up · {answer} / Incorrect · {answer}
+- You won / Draw / You lost / {n} of 5 correct · {rating} / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Play again / Challenge a friend / See rankings in Valid
+- Your school / Find your school / School, city or ZIP / No schools found / Search unavailable / Sign in to see your school’s rankings. / Open Valid / Change school
+- My school / Within 50 mi / State / This week / This month / All time / Your Elo · {rating} / #{rank} / {n} games / {percent}% correct / Unlock Classmates to see your school’s players. / Play a ranked match to join the board. / Schools qualify after 30 matches with 10 players. / Share school rank
+- I scored {score} on School Quiz [against a bot]. Can you beat me? / {school} is #{rank} [in our state or within 50 miles] [this week, this month or all time] on Valid! / Link copied / Couldn’t share. Try again.
+- Match in progress / Resume match / Quiz unavailable / Join a school to play / Couldn’t connect / New match / Try again / Could not open School Quiz.
+
+Questions, answer options, school names, first names, dynamic badges and
+numeric scores come from the API. Only an authorized classmate list contains
+names. There is no name in an opponent tile or a personal challenge link.
