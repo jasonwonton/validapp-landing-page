@@ -19,7 +19,7 @@ export function mount(root, {request, member = false, close, profile, destinatio
     const post = body => request(endpoint, {method:'POST',body:JSON.stringify(body)});
     const stop = () => { clearTimeout(timer); clearInterval(ticker); generation++; };
     const later = (fn, ms) => { timer = setTimeout(fn, ms); };
-    const head = title => `<header>${esc(title)}${member || title !== 'School Quiz' ?
+    const head = title => `<header>${esc(title)}${member || title !== 'Smartest School' ?
         '<button type="button" data-action="close" aria-label="Close">×</button>' : ''}</header>`;
     const screen = (title, body) => {
         root.innerHTML = head(title) + `<section class="sq-panel">${body}</section>`;
@@ -27,7 +27,7 @@ export function mount(root, {request, member = false, close, profile, destinatio
     };
     const home = () => {
         stop();
-        screen('School Quiz', `<div class="sq-center">${logo}
+        screen('Smartest School', `<div class="sq-center">${logo}
             <h1>${challenge ? 'Beat my score' : 'Which school is the smartest?'}</h1>
             <p>5 questions · 10 seconds each</p></div>
             ${btn('join','Play 1v1','sq-main')}
@@ -35,12 +35,12 @@ export function mount(root, {request, member = false, close, profile, destinatio
     };
     function error(err, retry) {
         if (err.status === 409) {
-            screen('School Quiz','<div class="sq-center"><h2>Match in progress</h2></div>'+btn('again','Resume match','sq-main'));
+            screen('Smartest School','<div class="sq-center"><h2>Match in progress</h2></div>'+btn('again','Resume match','sq-main'));
             return;
         }
         const missing = err.status === 404;
         if (missing && retry==='sync') retry='again';
-        screen('School Quiz',`<div class="sq-center"><h2>${missing ? 'Quiz unavailable' :
+        screen('Smartest School',`<div class="sq-center"><h2>${missing ? 'Quiz unavailable' :
             err.status === 403 ? 'Join a school to play' : 'Couldn’t connect'}</h2></div>` +
             (missing && challenge ? '<a class="sq-main" href="/quiz/">New match</a>' : btn(retry,'Try again','sq-main')));
     }
@@ -77,9 +77,11 @@ export function mount(root, {request, member = false, close, profile, destinatio
     }
     function result(data) {
         last = data;
-        const title = data.score > data.rival_score ? 'You won' : data.score === data.rival_score ? 'Draw' : 'You lost';
+        const verdict = data.result || (data.score > data.rival_score ? 'win' : data.score === data.rival_score ? 'draw' : 'loss');
+        const title = {win:'You won',loss:'You lost',draw:'Draw'}[verdict];
+        const margin = data.tiebreak_ms ? `<p>${verdict === 'win' ? 'Faster' : 'Slower'} by ${Number(data.tiebreak_ms)} ms on correct answers</p>` : '';
         const rating = data.mode === 'human' ? `${member ? '' : 'Guest '}Elo ${data.rating} (${data.change>0 ? '+' : ''}${data.change})` : 'Unranked';
-        screen('School Quiz',`<div class="sq-center"><h1>${title}</h1>${scores(data)}
+        screen('Smartest School',`<div class="sq-center"><h1>${title}</h1>${scores(data)}${margin}
             <p>${data.correct} of 5 correct · ${rating}</p></div>
             ${btn('again','Play again','sq-main')}${btn('share','Challenge a friend')}
             ${member ? btn('board','Rankings') : btn('lookup','See rankings in Valid')}
@@ -91,17 +93,17 @@ export function mount(root, {request, member = false, close, profile, destinatio
         const payload = op === 'join' ? {op,...extra} : {op,match:active.match,...extra};
         if (op === 'join') {
             last = active = null;
-            screen('School Quiz','<div class="sq-center"><h2>Finding a rival…</h2></div>');
+            screen('Smartest School','<div class="sq-center"><h2>Finding a rival…</h2></div>');
         }
         try {
             const data = await post(payload);
             if (token !== generation) return;
             active = data;
             if (data.phase === 'waiting') {
-                screen('School Quiz','<div class="sq-center"><h2>Finding a rival…</h2></div>'+btn('cancel','Cancel'));
+                screen('Smartest School','<div class="sq-center"><h2>Finding a rival…</h2></div>'+btn('cancel','Cancel'));
                 later(() => send('sync'),Math.min(data.remaining+10,250));
             } else if (data.phase === 'matched') {
-                screen('School Quiz','<div class="sq-center">'+scores(data)+'</div>');
+                screen('Smartest School','<div class="sq-center">'+scores(data)+'</div>');
                 later(()=>send('sync'),data.remaining+10);
             } else if (data.phase === 'cancelled') home();
             else if (data.phase === 'result') result(data);
@@ -167,7 +169,7 @@ export function mount(root, {request, member = false, close, profile, destinatio
                 const data = await post({op:'share',match:last.match});
                 if (generation !== token) return;
                 url.searchParams.set('c',data.challenge);
-                text = `I scored ${last.score} on School Quiz${last.mode==='bot' ? ' against a bot' : ''}. Can you beat me?`;
+                text = `I scored ${last.score} on Smartest School${last.mode==='bot' ? ' against a bot' : ''}. Can you beat me?`;
             }
             if (navigator.share) await navigator.share({text,url:url.href});
             else {

@@ -2486,3 +2486,6 @@ body:not(.play-active) .vote-failure-banner { display: none; }
     .weekly-game-tile-icon.quiz-featured { animation:quiz-glow 1.5s ease-in-out 2; }
     @keyframes quiz-glow { 50%{outline-color:#fa7489;outline-offset:4px} }
 }
+.weekly-game-tile[data-open-quiz] .weekly-game-tile-name {
+    white-space:normal; text-wrap:balance; line-height:1.08; font-size:13px;
+}

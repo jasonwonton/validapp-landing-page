@@ -122,7 +122,7 @@ async function showSchoolQuiz(destination = 'home') {
         if (current() && !quizDialog?.open) {
             quizDialog = openQuiz({api, destination, profile:id=>openClassmateProfile(id)});
         }
-    } catch { showToast('Could not open School Quiz.'); }
+    } catch { showToast('Could not open Smartest School.'); }
 }
 let weeklyGame = null;
 let weeklyGameOpening = false;
@@ -236,7 +236,7 @@ function renderWeeklyGameEntry() {
                     const art = /^[a-zA-Z0-9_-]{1,90}\.(png|webp)$/.test(slot.quiz.art) ?
                         'https://validappcdn.com/games/art/' + slot.quiz.art : '/quiz/' + icon + '.svg';
                     const badge = slot.quiz.badge ? `<span class="weekly-game-pledge">${escapeHTML(slot.quiz.badge)}</span>` : '';
-                    return `<button type="button" class="weekly-game-tile" data-open-quiz><span class="weekly-game-tile-icon${slot.quiz.featured ? ' quiz-featured' : ''}"><img alt="" width="44" height="44" src="${art}">${badge}</span><span class="weekly-game-tile-name">School Quiz</span></button>`;
+                    return `<button type="button" class="weekly-game-tile" data-open-quiz><span class="weekly-game-tile-icon${slot.quiz.featured ? ' quiz-featured' : ''}"><img alt="" width="44" height="44" src="${art}">${badge}</span><span class="weekly-game-tile-name">Smartest School</span></button>`;
                 }
                 const caption = weeklyGameSlotCaption(slot);
                 const pledge = weeklyGamePledge(slot.release);
@@ -291,7 +291,7 @@ async function refreshWeeklyGame({ forceRanks = false } = {}) {
             .slice(0, 3);
         if (result?.school_quiz) {
             if (weeklyGameState.entry && !weeklyGameState.slots.length) weeklyGameState.slots.push({ release:result.release, kind:'weekly' });
-            const position = Math.max(0, (result.school_quiz.position || 2) - 1);
+            const position = Math.max(0, (result.school_quiz.position || 1) - 1);
             weeklyGameState.slots.splice(position, 0, {quiz:result.school_quiz});
         }
         weeklyGameState.loadedAt = Date.now();

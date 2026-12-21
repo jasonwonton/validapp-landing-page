@@ -1,4 +1,4 @@
-# School Quiz on the web
+# Smartest School on the web
 
 The public entry is https://validapp.lol/quiz/. The link with ?c=<uuid> starts
 the same five questions against the sender’s recorded answers and is unranked.
@@ -35,21 +35,21 @@ unlock decision and uses the existing profile viewer.
    guest landing page. Keep old static release directories.
 5. One optional quiz tile fits alongside the three existing game slots.
    Admin → Feature flags → Games sets its position, badge, custom approved
-   artwork filename, fallback icon and featured ring. Target the ring at
-   half of eligible accounts, keeping the same games in both variants.
+   artwork filename, fallback icon and featured ring. Smartest School is featured first by default. If testing the ring later,
+   keep the same games and order in both variants.
    No new paid calls. Static assets use the existing web origin.
 
 ## Copy for Jason
 
-- School Quiz · Valid / School Quiz / NEW / Which school is the smartest? / Five questions. Ten seconds each. Beat my score on Valid.
+- Smartest School · Valid / Smartest School / NEW / Which school is the smartest? / Five questions. Ten seconds each. Beat my score on Valid.
 - Beat my score / 5 questions · 10 seconds each / Play 1v1 / Faster correct answers earn more points. / Rankings / Close
 - Finding a rival… / Cancel / You / Rival / Valid bot / {school} · Bot / Friend / {topic} · {n} of 5 / {score} – {score} / 0:10 through 0:00 / Mystery flag / Flag {n}
 - Answer locked / +{points} pts · +{bonus} for speed / Time’s up · {answer} / Incorrect · {answer}
-- You won / Draw / You lost / {n} of 5 correct · {rating} / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Play again / Challenge a friend / See rankings in Valid
+- You won / Draw / You lost / Faster by {n} ms on correct answers / Slower by {n} ms on correct answers / {n} of 5 correct · {rating} / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Play again / Challenge a friend / See rankings in Valid
 - Your school / Find your school / School, city or ZIP / No schools found / Search unavailable / Sign in to see your school’s rankings. / Open Valid / Change school
 - My school / Within 50 mi / State / This week / This month / All time / Your Elo · {rating} / #{rank} / 1 game / {n} games / {percent}% correct / Unlock Classmates to see your school’s players. / Play a ranked match to join the board. / Schools qualify after 30 matches with 10 players. / Share school rank
-- I scored {score} on School Quiz [against a bot]. Can you beat me? / {school} is #{rank} [in our state or within 50 miles] [this week, this month or all time] on Valid! / Link copied / Couldn’t share. Try again.
-- Match in progress / Resume match / Quiz unavailable / Join a school to play / Couldn’t connect / New match / Try again / Could not open School Quiz.
+- I scored {score} on Smartest School [against a bot]. Can you beat me? / {school} is #{rank} [in our state or within 50 miles] [this week, this month or all time] on Valid! / Link copied / Couldn’t share. Try again.
+- Match in progress / Resume match / Quiz unavailable / Join a school to play / Couldn’t connect / New match / Try again / Could not open Smartest School.
 
 Questions, answer options, school names, first names, dynamic badges and
 numeric scores come from the API. Only an authorized classmate list contains

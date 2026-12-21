@@ -53,7 +53,7 @@ test('Inbox keeps the weekly game and opens the signed-in quiz and school board'
     await page.getByRole('button',{name:/^sign in$/i}).click();
     const tiles=page.locator('#weeklyGameRoot .weekly-game-tile');
     await expect(tiles.first()).toContainText('67 Challenge');
-    await expect(tiles.nth(1)).toContainText('School Quiz');
+    await expect(tiles.nth(1)).toContainText('Smartest School');
     await tiles.nth(1).click();
     await page.getByRole('button',{name:'Rankings'}).click();
     await expect(page.getByText('My school',{exact:true})).toBeVisible();
@@ -62,14 +62,14 @@ test('Inbox keeps the weekly game and opens the signed-in quiz and school board'
     await expect(page.getByText('See rankings in Valid')).toHaveCount(0);
 });
 
-test('a missing weekly release does not hide School Quiz',async({page})=>{
+test('a missing weekly release does not hide Smartest School',async({page})=>{
     await page.goto('/app/?demo=1&signin=1');
     await page.evaluate(async()=>{
         const {DemoAPI}=await import('/app/demo-api.js');
         DemoAPI.prototype.getWeeklyGame=async()=>({release:null,school_quiz:{position:1}});
     });
     await page.getByRole('button',{name:/^sign in$/i}).click();
-    await expect(page.locator('#weeklyGameRoot [data-open-quiz]')).toContainText('School Quiz');
+    await expect(page.locator('#weeklyGameRoot [data-open-quiz]')).toContainText('Smartest School');
 });
 
 test('signed-in handoff after login opens the board for the account school',async({page})=>{
@@ -110,7 +110,7 @@ for (const colorScheme of ['light','dark']) {
             const {DemoAPI}=await import('/app/demo-api.js');
             DemoAPI.prototype.getWeeklyGame=async()=>({release,discovery_required:false,
                 games:[release,{...release,title:'Skyline'},{...release,title:'Hoops'}].map(release=>({release})),
-                school_quiz:{position:2,badge:'NEW',icon:'brain',featured:true}});
+                school_quiz:{position:1,badge:'NEW',icon:'brain',featured:true}});
             DemoAPI.prototype.getWeeklyGameLeaderboard=async()=>({entries:[]});
             DemoAPI.prototype.request=async (path,{body})=>{
                 if(path!=='/school-quiz/play'||JSON.parse(body).op!=='join')throw Error(path);
@@ -123,13 +123,15 @@ for (const colorScheme of ['light','dark']) {
         const root=page.locator('#weeklyGameRoot');
         const tiles=root.locator('.weekly-game-tile');
         await expect(tiles).toHaveCount(4);
-        await expect(tiles.nth(1)).toContainText('School Quiz');
-        await expect(tiles.nth(1)).toBeInViewport({ratio:0.95});
+        await expect(tiles.first()).toContainText('Smartest School');
+        await expect(tiles.first()).toBeInViewport({ratio:0.95});
         await page.evaluate(()=>document.fonts.ready);
+        await expect(tiles.first().locator('.quiz-featured')).toBeVisible();
+        expect(await tiles.first().locator('.weekly-game-tile-name').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
         await root.screenshot({path:info.outputPath('games-'+colorScheme+'.png')});
         await tiles.last().scrollIntoViewIfNeeded();
         await expect(tiles.last()).toBeInViewport({ratio:0.9});
-        await tiles.nth(1).click();
+        await tiles.first().click();
         await page.locator('.sq-main').click();
         await expect(page.locator('dialog.sq')).toContainText('West High · Bot');
         await expect(page.locator('.sq-grid button')).toHaveCount(4);
@@ -139,3 +141,14 @@ for (const colorScheme of ['light','dark']) {
         await expect(root).toBeVisible();
     });
 }
+
+test('server milliseconds decide equal points and explain the result',async({page})=>{
+    await page.route('**/api/v1/school-quiz/guest',route=>route.fulfill({json:{
+        phase:'result',mode:'human',score:560,rival_score:560,correct:5,
+        result:'win',tiebreak_ms:37,change:16,rating:1216
+    }}));
+    await page.goto('/quiz/');
+    await page.getByText('Play 1v1').click();
+    await expect(page.getByText('You won')).toBeVisible();
+    await expect(page.getByText('Faster by 37 ms on correct answers')).toBeVisible();
+});
