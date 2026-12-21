@@ -47,7 +47,7 @@ test('Inbox keeps the weekly game and opens the signed-in quiz and school board'
         DemoAPI.prototype.getWeeklyGameLeaderboard=async()=>({entries:[]});
         DemoAPI.prototype.request=async path=>{
             if(!path.startsWith('/school-quiz/rankings'))throw Error(path);
-            return {school:{name:'East High'},rating:1240,entries:[{name:'Sam',rank:1,rating:1280,games:21,me:true}]};
+            return {school:{name:'East High'},rating:1240,entries:[{name:'Sam',rank:1,rating:1280,games:1,me:true}]};
         };
     },release);
     await page.getByRole('button',{name:/^sign in$/i}).click();
@@ -58,6 +58,7 @@ test('Inbox keeps the weekly game and opens the signed-in quiz and school board'
     await page.getByRole('button',{name:'Rankings'}).click();
     await expect(page.getByText('My school',{exact:true})).toBeVisible();
     await expect(page.locator('.sq-row').first()).toContainText('1280');
+    await expect(page.locator('.sq-row small').first()).toHaveText('1 game');
     await expect(page.getByText('See rankings in Valid')).toHaveCount(0);
 });
 

@@ -47,7 +47,7 @@ unlock decision and uses the existing profile viewer.
 - Answer locked / +{points} pts · +{bonus} for speed / Time’s up · {answer} / Incorrect · {answer}
 - You won / Draw / You lost / {n} of 5 correct · {rating} / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Play again / Challenge a friend / See rankings in Valid
 - Your school / Find your school / School, city or ZIP / No schools found / Search unavailable / Sign in to see your school’s rankings. / Open Valid / Change school
-- My school / Within 50 mi / State / This week / This month / All time / Your Elo · {rating} / #{rank} / {n} games / {percent}% correct / Unlock Classmates to see your school’s players. / Play a ranked match to join the board. / Schools qualify after 30 matches with 10 players. / Share school rank
+- My school / Within 50 mi / State / This week / This month / All time / Your Elo · {rating} / #{rank} / 1 game / {n} games / {percent}% correct / Unlock Classmates to see your school’s players. / Play a ranked match to join the board. / Schools qualify after 30 matches with 10 players. / Share school rank
 - I scored {score} on School Quiz [against a bot]. Can you beat me? / {school} is #{rank} [in our state or within 50 miles] [this week, this month or all time] on Valid! / Link copied / Couldn’t share. Try again.
 - Match in progress / Resume match / Quiz unavailable / Join a school to play / Couldn’t connect / New match / Try again / Could not open School Quiz.
 

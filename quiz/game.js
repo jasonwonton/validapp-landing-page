@@ -142,7 +142,7 @@ export function mount(root, {request, member = false, close, profile, destinatio
                 const tag = local && !r.me ? 'button' : 'div';
                 return `<${tag} class="sq-row${r.me ? ' me' : ''}" data-action="row-${i}">
                     <span>#${r.rank}</span>${local ? '' : mark(r,'V')}<span>${esc(r.me && local ? 'You' : r.name)}
-                    <small>${r.games} games${local ? '' : ' · ' + r.accuracy + '% correct'}</small></span>
+                    <small>${r.games} ${r.games === 1 ? 'game' : 'games'}${local ? '' : ' · ' + r.accuracy + '% correct'}</small></span>
                     <strong>${r.rating}</strong></${tag}>`;
             }).join('');
             screen('Rankings',`<h2>${esc(data.school.name)}</h2><p>Your Elo · ${data.rating}</p>
