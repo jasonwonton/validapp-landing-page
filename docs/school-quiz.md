@@ -3,7 +3,7 @@
 The public entry is https://validapp.lol/quiz/. The link with ?c=<uuid> starts
 the same five questions against the sender’s recorded answers and is unranked.
 It does not open a live room. A seven-day challenge contains no name, school,
-login credential or client-supplied score. Personal share text identifies CPU
+login credential or client-supplied score. Personal share text identifies simulated
 matches. A school share is an explicit action with school name, geography,
 and rank in the share text, and the general play link.
 
@@ -43,19 +43,21 @@ unlock decision and uses the existing profile viewer.
 
 - Smartest School · Valid / Smartest School / NEW / Which school is the smartest? / Five questions. Ten seconds each. Beat my score on Valid.
 - Beat my score / 5 questions · 10 seconds each / Play 1v1 / Faster correct answers earn more points. / Rankings / Close
-- Finding a rival… / Cancel / You / Rival / CPU / Friend / {topic} · {n} of 5 / {score} – {score} / 0:10 through 0:00 / Mystery flag / Flag {n}
+- Finding a rival… / Cancel / You / Rival / Simulated match / Boy / Girl / Non-binary / {gender} · {6th–12th} / Friend / {topic} · {n} of 5 / {score} – {score} / 0:10 through 0:00 / Mystery flag / Flag {n}
 - Answer locked / +{points} pts · +{bonus} for speed / Time’s up · {answer} / Incorrect · {answer}
 - You won / Draw / You lost / Faster by {n} ms on correct answers / Slower by {n} ms on correct answers / {n} of 5 correct · {rating} / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Play again / Challenge a friend / See rankings in Valid
 - Your school / Find your school / School, city or ZIP / No schools found / Search unavailable / Sign in to see your school’s rankings. / Open Valid / Change school
 - My school / Within 50 mi / State / Your Elo · {rating} / #{rank} / 1 game / {n} games / {percent}% correct / Unlock Classmates to see your school’s players. / Play a ranked match to join the board. / Schools qualify after 30 matches with 10 players. / Share school rank
-- I scored {score} on Smartest School [against the CPU]. Can you beat me? / {school} is #{rank} [in our state or within 50 miles] on Valid! / Link copied / Couldn’t share. Try again.
+- I scored {score} on Smartest School [in a simulated match]. Can you beat me? / {school} is #{rank} [in our state or within 50 miles] on Valid! / Link copied / Couldn’t share. Try again.
 - Match in progress / Resume match / Quiz unavailable / Join a school to play / Couldn’t connect / New match / Try again / Could not open Smartest School.
 
 Questions, answer options, school names, first names, dynamic badges and
-numeric scores come from the API. In signed-in matches, the API may return first names and
-profile thumbnails if the viewer can see the school connection. CPU and
-replay opponents always use a mascot. The public game never renders member
-identity. Nearby and state standings show only schools with no time filters.
-My school opens Valid's profile viewer even for a classmate outside the
-currently loaded directory. Existing unavailable-profile messaging applies.
-Turn off SCHOOL_QUIZ_PROFILES to remove player photos and in-match names.
+numeric scores come from the API. Match cards show only school, gender and grade where the
+viewer has permission. Names and photos stay on My school. A simulated
+match gets a stable generated gender and grade and one nearby school or,
+without an eligible campus, a fictional school from Pinecrest, Cedar Ridge,
+Oak Glen and Summit Valley with a Middle or High suffix. No student account
+is created. The score identifies simulated matches. Real guests and replay
+opponents stay anonymous. Nearby and State show only schools with no time
+filters. My school opens Valid's existing profile viewer. Turning off
+SCHOOL_QUIZ_PROFILES removes demographic details and classmate photos.

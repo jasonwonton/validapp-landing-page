@@ -44,22 +44,28 @@ export function mount(root, {request, member = false, photo, close, profile, des
             err.status === 403 ? 'Join a school to play' : 'Couldn’t connect'}</h2></div>` +
             (missing && challenge ? '<a class="sq-main" href="/quiz/">New match</a>' : btn(retry,'Try again','sq-main')));
     }
-    function avatar(person, eager = false) {
+    function avatar(person) {
         const url = person?.profile_picture_url;
         const image = member && photo && /^(https:\/\/|\/[^/])/.test(url) ?
-            photo(url,{initials:person.name?.slice(0,1),loading:eager?'eager':'lazy'}) : '';
+            photo(url,{initials:person.name?.slice(0,1)}) : '';
         return `<span class="sq-avatar" aria-hidden="true">${image}</span>`;
     }
     function contestant(person, school, fallback) {
-        const label = member && person?.name || fallback;
-        const campus = school?.name ? `<small>${mark(school,'V')}${esc(school.name)}</small>` : '';
-        return `<div>${avatar(person,true)}<span>${esc(label)}</span>${campus}</div>`;
+        const gender = {male:'Boy',female:'Girl','non-binary':'Non-binary'}[person?.gender];
+        const grade = person?.grade;
+        const year = Number.isInteger(grade) && grade >= 6 && grade <= 12 ? grade+'th' : '';
+        const label = [gender,year].filter(Boolean).join(' · ') || fallback;
+        const campus = school?.name ? `<small>${esc(school.name)}</small>` : '';
+        return `<div>${school ? mark(school,'V') : avatar()}<span>${esc(label)}</span>${campus}</div>`;
     }
     function scores(data) {
-        const opponent = data.mode === 'human' ? data.opponent : null;
-        const label = data.mode === 'bot' ? 'CPU' : data.mode === 'friend' ? 'Friend' : 'Rival';
-        return `<div class="sq-scores">${contestant(data.player,data.school,'You')}
-            <strong>${data.score} – ${data.rival_score}</strong>${contestant(opponent,data.rival,label)}</div>`;
+        const simulated = data.mode === 'bot';
+        const opponent = simulated || (member && data.mode === 'human') ? data.opponent : null;
+        const label = data.mode === 'friend' ? 'Friend' : 'Rival';
+        return `<div class="sq-scores">${contestant(member ? data.player : null,data.school,'You')}
+            <div class="sq-total"><strong>${data.score} – ${data.rival_score}</strong>
+            ${simulated ? '<small>Simulated match</small>' : ''}</div>
+            ${contestant(opponent,data.rival,label)}</div>`;
     }
     function round(data) {
         const q = data.question, reveal = data.phase === 'reveal';
@@ -179,7 +185,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
                 const data = await post({op:'share',match:last.match});
                 if (generation !== token) return;
                 url.searchParams.set('c',data.challenge);
-                text = `I scored ${last.score} on Smartest School${last.mode==='bot' ? ' against the CPU' : ''}. Can you beat me?`;
+                text = `I scored ${last.score} on Smartest School${last.mode==='bot' ? ' in a simulated match' : ''}. Can you beat me?`;
             }
             if (navigator.share) await navigator.share({text,url:url.href});
             else {

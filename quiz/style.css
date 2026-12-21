@@ -23,7 +23,7 @@
 .sq-panel,.sq-center,.sq-prompt{display:flex;flex-direction:column;flex:1 0 auto;justify-content:center;gap:12px}
 .sq-panel{background:var(--paper);border-radius:30px 30px 0 0;padding:22px clamp(16px,6vw,28px) max(26px,env(safe-area-inset-bottom))}
 .sq-center,.sq-prompt{align-items:center;gap:18px;padding:12px 0}
-.sq-scores{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:7px;align-items:start;padding:4px 10px 16px}
+.sq-scores{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:7px;align-items:center;padding:4px 10px 16px}
 .sq-center .sq-scores{width:100%;padding:8px 0}
 .sq-scores>div{display:grid;justify-items:center;font-size:15px;gap:5px;overflow-wrap:anywhere;min-width:0}
 .sq-scores strong{align-self:center;font-size:clamp(25px,8vw,36px)}
@@ -31,18 +31,16 @@
     border-radius:40% 40% 55% 55%;width:36px;height:36px;font-size:22px;flex:none}
 .sq-scores div:last-child .sq-mark{background:#bba4ff}
 .sq-mark img{position:absolute;width:40px;height:40px;border-radius:10px;object-fit:contain;background:var(--paper)}
-.sq-scores>div>span,.sq-scores small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sq-scores>div>span{font-size:18px}
-.sq-scores small{font-size:14px;line-height:22px}
-.sq-scores .sq-mark,.sq-scores .sq-mark img{height:20px;width:20px;border-radius:50%}
-.sq-scores .sq-mark{vertical-align:middle;margin-right:4px;border-width:1px;font-size:13px}
+.sq-scores>div>span:not(.sq-mark,.sq-avatar){font-size:17px;text-wrap:balance}
+.sq-scores small{font-size:14px;line-height:1.1;max-width:100%;text-wrap:balance}
+.sq-scores>div:not(.sq-total) small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sq-scores .sq-total{gap:2px}
+.sq-scores .sq-total small{font-size:13px}
 .sq-avatar{display:inline-grid;position:relative;place-items:center;flex:none;width:40px;height:40px;
     border-radius:50%;background:#ffb15e;color:#131528;overflow:hidden;font-size:18px}
-.sq-scores .sq-avatar{height:48px;width:48px}
 .sq-scores>div:last-child .sq-avatar,.sq-row:nth-child(even) .sq-avatar{background:#bba4ff}
 .sq-avatar:empty:before{content:"";width:10%;height:15%;position:absolute;top:34%;left:29%;
     background:currentColor;border-radius:50%;box-shadow:13px 0 currentColor}
-.sq-scores .sq-avatar:empty:before{box-shadow:16px 0 currentColor}
 .sq-avatar:empty:after{content:"";position:absolute;top:53%;width:28%;height:11%;border:3px solid currentColor;
     border-top:none;border-radius:0 0 24px 24px}
 .sq-avatar img{width:100%;height:100%;object-fit:cover}
