@@ -11,8 +11,8 @@ const logo = '<img width="88" height="88" alt="" src="/quiz/brain.svg">';
 const tabs = (items, selected) => `<div class="sq-tabs">${Object.entries(items).map(([id,label]) =>
     `<button data-action="${id}" aria-pressed="${selected===id}">${label}</button>`).join('')}</div>`;
 
-export function mount(root, {request, member = false, close, profile, destination = 'home'}) {
-    let timer, ticker, generation = 0, last, active, schools = [], scope = 'school', period = 'week', board;
+export function mount(root, {request, member = false, photo, close, profile, destination = 'home'}) {
+    let timer, ticker, generation = 0, last, active, schools = [], scope = 'school', board;
     const code = !member && new URL(location.href).searchParams.get('c');
     const challenge = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(code) ? code : null;
     const endpoint = '/school-quiz/' + (member ? 'play' : 'guest');
@@ -44,11 +44,22 @@ export function mount(root, {request, member = false, close, profile, destinatio
             err.status === 403 ? 'Join a school to play' : 'Couldn’t connect'}</h2></div>` +
             (missing && challenge ? '<a class="sq-main" href="/quiz/">New match</a>' : btn(retry,'Try again','sq-main')));
     }
+    function avatar(person, eager = false) {
+        const url = person?.profile_picture_url;
+        const image = member && photo && /^(https:\/\/|\/[^/])/.test(url) ?
+            photo(url,{initials:person.name?.slice(0,1),loading:eager?'eager':'lazy'}) : '';
+        return `<span class="sq-avatar" aria-hidden="true">${image}</span>`;
+    }
+    function contestant(person, school, fallback) {
+        const label = member && person?.name || fallback;
+        const campus = school?.name ? `<small>${mark(school,'V')}${esc(school.name)}</small>` : '';
+        return `<div>${avatar(person,true)}<span>${esc(label)}</span>${campus}</div>`;
+    }
     function scores(data) {
-        const other = data.mode === 'bot' ? (data.rival ? data.rival.name + ' · Bot' : 'Valid bot') :
-            data.mode === 'friend' ? 'Friend' : data.rival?.name || 'Rival';
-        return `<div class="sq-scores"><div>${mark(data.school,'Y')}${esc(data.school?.name || 'You')}</div>
-            <strong>${data.score} – ${data.rival_score}</strong><div>${mark(data.rival,'V')}${esc(other)}</div></div>`;
+        const opponent = data.mode === 'human' ? data.opponent : null;
+        const label = data.mode === 'bot' ? 'CPU' : data.mode === 'friend' ? 'Friend' : 'Rival';
+        return `<div class="sq-scores">${contestant(data.player,data.school,'You')}
+            <strong>${data.score} – ${data.rival_score}</strong>${contestant(opponent,data.rival,label)}</div>`;
     }
     function round(data) {
         const q = data.question, reveal = data.phase === 'reveal';
@@ -137,19 +148,18 @@ export function mount(root, {request, member = false, close, profile, destinatio
         const token = generation;
         const local = scope === 'school';
         try {
-            const data = await request('/school-quiz/rankings?scope='+scope+'&window='+period);
+            const data = await request('/school-quiz/rankings?scope='+scope+'&window=all');
             if (token !== generation) return;
             board = data;
             const rows = data.entries.map((r,i) => {
                 const tag = local && !r.me ? 'button' : 'div';
                 return `<${tag} class="sq-row${r.me ? ' me' : ''}" data-action="row-${i}">
-                    <span>#${r.rank}</span>${local ? '' : mark(r,'V')}<span>${esc(r.me && local ? 'You' : r.name)}
+                    <span>#${r.rank}</span>${local ? avatar(r) : mark(r,'V')}<span>${esc(r.me && local ? 'You' : r.name)}
                     <small>${r.games} ${r.games === 1 ? 'game' : 'games'}${local ? '' : ' · ' + r.accuracy + '% correct'}</small></span>
                     <strong>${r.rating}</strong></${tag}>`;
             }).join('');
             screen('Rankings',`<h2>${esc(data.school.name)}</h2><p>Your Elo · ${data.rating}</p>
                 ${tabs({school:'My school',nearby:'Within 50 mi',state:'State'},scope)}
-                ${local ? '' : tabs({week:'This week',month:'This month',all:'All time'},period)}
                 <div class="sq-list">${rows || (data.locked ? 'Unlock Classmates to see your school’s players.' : local ? 'Play a ranked match to join the board.' : 'Schools qualify after 30 matches with 10 players.')}</div>
                 ${!local && data.entries.some(r=>r.me) ? btn('rank-share','Share school rank') : ''}
                 ${btn('again','Play 1v1','sq-main')}<div role="status"></div>`);
@@ -164,12 +174,12 @@ export function mount(root, {request, member = false, close, profile, destinatio
             if (rank) {
                 const mine = board.entries.find(r=>r.me);
                 const where = scope === 'state' ? 'in our state' : 'within 50 miles';
-                text = `${mine.name} is #${mine.rank} ${where} ${({week:'this week',month:'this month',all:'all time'})[period]} on Valid!`;
+                text = `${mine.name} is #${mine.rank} ${where} on Valid!`;
             } else {
                 const data = await post({op:'share',match:last.match});
                 if (generation !== token) return;
                 url.searchParams.set('c',data.challenge);
-                text = `I scored ${last.score} on Smartest School${last.mode==='bot' ? ' against a bot' : ''}. Can you beat me?`;
+                text = `I scored ${last.score} on Smartest School${last.mode==='bot' ? ' against the CPU' : ''}. Can you beat me?`;
             }
             if (navigator.share) await navigator.share({text,url:url.href});
             else {
@@ -209,10 +219,12 @@ export function mount(root, {request, member = false, close, profile, destinatio
         if (!member) return;
         if (id === 'board') return rankings();
         if (['nearby','school','state'].includes(id)) { scope=id; return rankings(); }
-        if (['week','month','all'].includes(id)) { period=id; return rankings(); }
         if (id.startsWith('row-')) {
             const entry=board.entries[Number(id.slice(4))];
-            if (!entry.me && entry.user_id) { close(); profile(entry.user_id); }
+            if (scope==='school' && !entry.me && entry.user_id) {
+                close();
+                profile(entry.user_id,{first_name:entry.name,profile_picture_url:entry.profile_picture_url || null});
+            }
         }
     };
     if (member && destination==='rankings') rankings();

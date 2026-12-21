@@ -120,7 +120,7 @@ async function showSchoolQuiz(destination = 'home') {
     try {
         const { openQuiz } = await import('./school-quiz.js');
         if (current() && !quizDialog?.open) {
-            quizDialog = openQuiz({api, destination, profile:id=>openClassmateProfile(id)});
+            quizDialog = openQuiz({api, destination, profile:openFeedRowProfile});
         }
     } catch { showToast('Could not open Smartest School.'); }
 }

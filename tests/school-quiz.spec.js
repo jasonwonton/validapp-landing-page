@@ -12,7 +12,7 @@ test('guest starts without sign-in, answers once, sees scores and enters Valid a
         expect(req.headers()['x-quiz-guest']).toMatch(/^[a-f0-9]{64}$/);
         const body=req.postDataJSON();
         requests.push(body);
-        const round={match:'ticket',index:0,mode:'bot',score:0,rival_score:0,remaining:10000,selected:null,
+        const round={player:{name:'Hidden',profile_picture_url:'/private.png'},opponent:{name:'Secret'},match:'ticket',index:0,mode:'bot',score:0,rival_score:0,remaining:10000,selected:null,
             question:{category:'Math',prompt:'What’s 15% of 80?',options:['8','10','12','16'],flags:[]}};
         if(body.op==='join')return route.fulfill({json:{...round,phase:'question'}});
         if(body.op==='answer')return route.fulfill({json:{...round,phase:'reveal',remaining:700,score:116,points:116,key:2,answer:'12',selected:2}});
@@ -22,6 +22,10 @@ test('guest starts without sign-in, answers once, sees scores and enters Valid a
     const open=await page.goto('/quiz/');
     expect(open.status()).toBe(200);
     await page.getByRole('button',{name:'Play 1v1'}).click();
+    await expect(page.locator('.sq-avatar')).toHaveCount(2);
+    await expect(page.locator('.sq-scores')).toContainText('CPU');
+    await expect(page.locator('.sq-scores')).not.toContainText(/Secret|Hidden|bot/i);
+    await expect(page.locator('.sq-avatar img')).toHaveCount(0);
     const buttons=page.locator('.sq-grid button');
     await expect(buttons).toHaveCount(4);
     const grid=await buttons.evaluateAll(bs=>bs.map(b=>b.getBoundingClientRect().y));
@@ -133,7 +137,8 @@ for (const colorScheme of ['light','dark']) {
         await expect(tiles.last()).toBeInViewport({ratio:0.9});
         await tiles.first().click();
         await page.locator('.sq-main').click();
-        await expect(page.locator('dialog.sq')).toContainText('West High · Bot');
+        await expect(page.locator('dialog.sq')).toContainText('West High');
+        await expect(page.locator('.sq-scores')).toContainText('CPU');
         await expect(page.locator('.sq-grid button')).toHaveCount(4);
         await page.evaluate(()=>document.fonts.ready);
         await page.screenshot({path:info.outputPath('member-'+colorScheme+'.png')});
@@ -151,4 +156,70 @@ test('server milliseconds decide equal points and explain the result',async({pag
     await page.getByText('Play 1v1').click();
     await expect(page.getByText('You won')).toBeVisible();
     await expect(page.getByText('Faster by 37 ms on correct answers')).toBeVisible();
+});
+
+for (const colorScheme of ['light','dark']) {
+    test('signed-in cards and continuous standings '+colorScheme,async({page},info)=>{
+        await page.emulateMedia({colorScheme});
+        await page.goto('/app/?demo=1&signin=1&quiz=rankings');
+        await page.evaluate(async()=>{
+            const {DemoAPI}=await import('/app/demo-api.js');
+            const home={name:'East High',logo:'/quiz/bolt.svg'};
+            const player={name:'Sam',profile_picture_url:'/quiz/brain.svg'};
+            const opponent={name:'Jordan',profile_picture_url:'/quiz/trophy.svg'};
+            DemoAPI.prototype.request=async(path)=>{
+                if(path==='/school-quiz/play')return {
+                    phase:'result',mode:'human',score:455,rival_score:435,correct:4,rating:1220,change:15,
+                    player,opponent,school:home,rival:{name:'West High',logo:'/quiz/trophy.svg'}
+                };
+                if(!path.endsWith('window=all'))throw Error(path);
+                const local=path.includes('scope=school');
+                return {school:home,rating:1220,entries:[
+                    {...(local?opponent:home),rank:1,rating:1290,games:60,user_id:'id-a',accuracy:79},
+                    {...(local?player:{name:'West High'}),rank:2,rating:1220,games:40,me:true,accuracy:74},
+                ]};
+            };
+        });
+        await page.getByRole('button',{name:/^sign in$/i}).click();
+        const quiz=page.locator('dialog.sq');
+        await expect(quiz.locator('button.sq-row .sq-avatar img')).toHaveCount(1);
+        await expect(quiz.locator('.sq-row.me .sq-avatar img')).toHaveCount(1);
+        await expect(quiz.locator('button.sq-row')).toContainText('Jordan');
+        await page.evaluate(()=>document.fonts.ready);
+        await quiz.screenshot({path:info.outputPath('board-'+colorScheme+'.png')});
+        for (const scope of ['Within 50 mi','State']) {
+            await quiz.getByText(scope,{exact:true}).click();
+            await expect(quiz.locator('.sq-row .sq-mark')).toHaveCount(2);
+            await expect(quiz.locator('.sq-row .sq-avatar, button.sq-row')).toHaveCount(0);
+            await expect(quiz.locator('.sq-tabs')).toHaveCount(1);
+        }
+        await quiz.getByText('Play 1v1').click();
+        await expect(quiz.locator('.sq-scores .sq-avatar img')).toHaveCount(2);
+        await expect(quiz.locator('.sq-scores .sq-mark img')).toHaveCount(2);
+        await expect(quiz.locator('.sq-scores')).toContainText('Jordan');
+        await expect(quiz.locator('.sq-scores')).toContainText('Sam');
+        await quiz.screenshot({path:info.outputPath('duel-'+colorScheme+'.png')});
+    });
+}
+
+test('a ranked classmate outside the loaded directory opens their profile',async({page})=>{
+    await page.goto('/app/?demo=1&signin=1&quiz=rankings');
+    await page.evaluate(async()=>{
+        const {DemoAPI}=await import('/app/demo-api.js');
+        const original=DemoAPI.prototype.getProfile;
+        DemoAPI.prototype.getProfile=async function(id) {
+            if(id==='quiz-peer')return {user_id:id,first_name:'Jordan',username:'quizpeer'};
+            return original.call(this,id);
+        };
+        DemoAPI.prototype.request=async path=>{
+            if(!path.startsWith('/school-quiz/rankings'))throw Error(path);
+            return {school:{name:'East High'},rating:1220,entries:[
+                {name:'Jordan',user_id:'quiz-peer',rating:1280,games:5,rank:1},
+            ]};
+        };
+    });
+    await page.getByRole('button',{name:/^sign in$/i}).click();
+    await page.locator('button.sq-row').click();
+    await expect(page.locator('#classmateProfileDialog')).toBeVisible();
+    await expect(page.locator('#classmateProfileCard')).toContainText('@quizpeer');
 });

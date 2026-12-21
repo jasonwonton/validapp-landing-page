@@ -1,3 +1,4 @@
+import { mediaImageMarkup } from './media-url.js';
 import { mount } from '../quiz/game.js';
 
 export function openQuiz({api, profile, destination}) {
@@ -11,7 +12,7 @@ export function openQuiz({api, profile, destination}) {
         document.head.append(css);
     }
     document.body.append(dialog);
-    const stop = mount(dialog, {member:true, destination, profile, request:api.request.bind(api), close:()=>dialog.close()});
+    const stop = mount(dialog, {member:true, photo:mediaImageMarkup, destination, profile, request:api.request.bind(api), close:()=>dialog.close()});
     dialog.addEventListener('close',()=>{stop(); dialog.remove();},{once:true});
     dialog.showModal();
     return dialog;
