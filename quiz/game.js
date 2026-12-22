@@ -30,12 +30,13 @@ export function mount(root, {request, member = false, photo, close, profile, des
     });
     const cancelRequests = () => { clearTimeout(timer); clearTimeout(rivalTimer); generation++; };
     const stopClock = () => { clearInterval(clock?.ticker); clock = null; };
-    let storyURL;
+    let storyURL, previewingClassmates=false;
     const stop = () => {
         cancelRequests();
         stopClock();
         if(storyURL)URL.revokeObjectURL(storyURL);
         storyURL=null;
+        previewingClassmates=false;
     };
     const later = (fn, ms) => { timer = setTimeout(fn, ms); };
     const head = title => `<header>${esc(title)}${member || title !== 'Smartest School' ?
@@ -242,7 +243,8 @@ export function mount(root, {request, member = false, photo, close, profile, des
             <div role="status"></div>`);
     }
     async function send(op, extra = {}, retries = 0) {
-        cancelRequests();
+        if(op==='join')stop();
+        else cancelRequests();
         const token = generation;
         const payload = op === 'join' ? {op,...extra} : {op,match:active.match,...extra};
         if (op === 'join' && !retries) {
@@ -306,6 +308,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
             },250);
         };
     }
+    const loadBoard=tab=>request('/school-quiz/rankings?scope='+tab+'&average=true&window=all');
     async function rankings() {
         stop();
         const token = generation;
@@ -322,7 +325,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
             }
         } else screen('Rankings',`<div class="sq-center"><span role="status">Loading rankings…</span></div>`);
         try {
-            const data = await request('/school-quiz/rankings?scope='+scope+'&average=true&window=all');
+            const data = await loadBoard(scope);
             if (token !== generation) return;
             board = data;
             const minimum = !local && Number.isInteger(data.minimum_players) && data.minimum_players > 0
@@ -350,14 +353,31 @@ export function mount(root, {request, member = false, photo, close, profile, des
         } catch (err) { if (token === generation) error(err,'board'); }
     }
     async function previewRank(button) {
-        const mine=board.entries.find(r=>r.me);
-        if(!mine || !member)return;
+        if(!member || !board?.entries.some(r=>r.me))return;
+        previewingClassmates=scope==='school';
         const token=generation;
         button.disabled=true;
         try {
-            const {rankStory}=await import('./rank-story.js');
+            // Classmates access or blocks may have changed since the board opened.
+            const [{rankStory}, current]=await Promise.all([
+                import('./rank-story.js'),scope==='school'?loadBoard(scope):board
+            ]);
             if(token!==generation)return;
-            const {file,alt}=await rankStory({school:board.school.name,rank:mine.rank,rating:mine.rating,scope});
+            const index=current.entries.findIndex(r=>r.me);
+            // Different schools can share a name. Older boards may omit both IDs.
+            if(current.locked || index<0 || current.school.id!==board.school.id ||
+                current.school.name!==board.school.name)return rankings();
+            const mine=current.entries[index];
+            const personal=scope==='school';
+            const average=!personal && Number.isInteger(current.minimum_players) && current.minimum_players>0;
+            const visible=current.share_standings===true && (personal?current.locked===false:average);
+            // Keep server ranks, including ties and gaps after the visible leaders.
+            const start=Math.max(0,Math.min(index-2,current.entries.length-5));
+            const lines=current.entries.slice(start,start+5).filter(r=>visible||r.me).map(r=>({
+                rank:r.rank,rating:r.rating,me:r.me,
+                name:personal?(r.me?'Me':r.name.trim().split(/\s+/)[0]):r.name
+            })).filter(r=>r.name);
+            const {file,alt}=await rankStory({school:current.school.name,rank:mine.rank,rating:mine.rating,scope,lines,average,logo:current.school.logo});
             if(token!==generation || !button.isConnected)return;
             const payload={files:[file]};
             const shareable=navigator.share && navigator.canShare?.(payload);
@@ -374,6 +394,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
             };
         } catch {
             if(token===generation && button.isConnected) {
+                previewingClassmates=false;
                 button.disabled=false;
                 root.querySelector('[role=status]').textContent='Couldn’t create image. Try again.';
             }
@@ -469,5 +490,11 @@ export function mount(root, {request, member = false, photo, close, profile, des
     };
     if (member && destination==='rankings') rankings();
     else home();
-    return stop;
+    // Do not keep an export of classmates alive across an account or privacy change.
+    const discardPreview=()=>{ if(document.hidden && previewingClassmates)home(); };
+    if(member)document.addEventListener('visibilitychange',discardPreview);
+    return ()=>{
+        document.removeEventListener('visibilitychange',discardPreview);
+        stop();
+    };
 }
