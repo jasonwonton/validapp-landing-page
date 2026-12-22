@@ -320,27 +320,29 @@ export function mount(root, {request, member = false, photo, close, profile, des
             }
         } else screen('Rankings',`<div class="sq-center"><span role="status">Loading rankings…</span></div>`);
         try {
-            const data = await request('/school-quiz/rankings?scope='+scope+'&window=all');
+            const data = await request('/school-quiz/rankings?scope='+scope+'&average=true&window=all');
             if (token !== generation) return;
             board = data;
+            const minimum = !local && Number.isInteger(data.minimum_players) && data.minimum_players > 0
+                ? data.minimum_players : 0;
             const rows = data.entries.map((r,i) => {
                 const tag = local && !r.me ? 'button' : 'div';
                 return `<${tag} class="sq-row${r.me ? ' me' : ''}" data-action="row-${i}">
                     <span>#${r.rank}</span>${local ? avatar(r) : mark(r,'V')}<span>${esc(r.me && local ? 'You' : r.name)}
-                    ${local ? '' : `<small>${r.games} ${r.games === 1 ? 'game' : 'games'} · ${r.accuracy}% correct</small>`}</span>
+                    ${local || minimum || r.games == null || r.accuracy == null ? '' : `<small>${r.games} ${r.games === 1 ? 'game' : 'games'} · ${r.accuracy}% correct</small>`}</span>
                     <strong>${r.rating}</strong></${tag}>`;
             }).join('');
             const title = data.locked ? 'Classmates' : local ? 'Take the first spot' :
                 scope === 'state' ? 'No schools ranked in your state yet' : 'No schools ranked nearby yet';
             const description = data.locked ? 'Unlock Classmates to see your school’s players.' :
                 local ? 'Play a ranked match to get on your school’s board.' :
-                'To qualify, 10 players from your school need to play 30 matches in total against other schools.';
+                minimum ? `Schools rank by average Elo once ${minimum === 1 ? '1 student plays' : minimum+' students play'}.` : '';
             const empty = `<div class="sq-board-empty"><img src="/quiz/trophy.svg" width="78" height="78" alt="">
                 <h2>${title}</h2><p>${description}</p></div>`;
             screen('Rankings',`<div class="sq-board-home">${mark(data.school,'V')}<h2>${esc(data.school.name)}</h2>
                     <span><small>You</small>${esc(data.rating)} Elo</span></div>
                 ${tabs({school:'My school',nearby:'Within 50 mi',state:'State'},scope)}
-                <div class="sq-list">${rows || empty}</div>
+                <div class="sq-list">${rows && minimum ? '<small class="sq-average">Average Elo</small>' : ''}${rows || empty}</div>
                 ${data.entries.some(r=>r.me) ? btn('rank-share',local?'Share my rank':'Share school rank') : ''}
                 ${btn('again','Play 1v1','sq-main')}<div role="status"></div>`);
         } catch (err) { if (token === generation) error(err,'board'); }

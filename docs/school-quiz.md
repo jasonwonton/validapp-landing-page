@@ -20,7 +20,7 @@ for manual copying. Play again starts an unrelated match.
 The guest credential is 32 random bytes in browser storage. It is sent only
 to guest play and the signed-in signup claim. Completing registration in the
 same tab transfers unexpired guest Elo once, including losses. Existing accounts
-keep their own ratings. Earlier games never count for the school. A school hint can prefill
+keep their own ratings. The current rating counts after a transfer, without creating a historical interschool result. A school hint can prefill
 the signup picker when the directory confirms the same school. The account
 school always wins. The destination after sign-in is My school. Regular
 Inbox players see Rankings directly. The classmate list honors the Valid
@@ -52,7 +52,13 @@ unlock decision and uses the existing profile viewer.
    keep the same games and order in both variants.
    No new paid calls. Static assets use the existing web origin.
 
-For a counted match, show personal Elo and the 50-mile school position in
+Within 50 mi and State request average=true and window=all. Rank schools by
+the mean of current students’ personal Elo after one student completes one
+ranked game. Display the server minimum on empty boards. Omit counts and
+accuracy. An older response or SCHOOL_QUIZ_AVERAGE_MIN_PLAYERS=0 restores
+the interschool standings. Keep individual profiles within My school.
+
+For a legacy counted match, show personal Elo and the 50-mile school position in
 separate rows. The rank opens the nearby board. Hide it for guests, replays,
 simulations, same-school matches and schools that have yet to qualify. Use a
 stable two-letter crest when the school logo is missing. School Story images
@@ -67,7 +73,7 @@ use the local crest so third-party logos cannot break PNG export.
 - {rating} Elo / +{n} Elo / −{n} Elo / 0 Elo / {before} → {after} / Your Elo / Guest Elo / {n} of 5 correct
 - You won! 🎉 / Draw / You lost / Faster by {n} ms on correct answers / Slower by {n} ms on correct answers / {n} of 5 correct · {rating} / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Challenge a friend / Copy link / Play again / Rep my school
 - Your school / Find your school / School, city or ZIP / No schools found / Search unavailable / Keep your {rating} Elo when you sign up. / Future matches can raise your school’s rank. / Open Valid / Change school
-- My school / Within 50 mi / State / You / {rating} Elo / #{rank} / #{before} → #{after} / 1 game / {n} games / {percent}% correct / Unlock Classmates to see your school’s players. / Classmates / Take the first spot / Play a ranked match to get on your school’s board. / No schools ranked nearby yet / No schools ranked in your state yet / To qualify, 10 players from your school need to play 30 matches in total against other schools. / Share school rank
+- My school / Within 50 mi / State / You / {rating} Elo / #{rank} / #{before} → #{after} / 1 game / {n} games / {percent}% correct / Unlock Classmates to see your school’s players. / Classmates / Take the first spot / Play a ranked match to get on your school’s board. / No schools ranked nearby yet / No schools ranked in your state yet / Average Elo / Schools rank by average Elo once 1 student plays. / Schools rank by average Elo once {n} students play. / Share school rank
 - I got {score} in Smartest School 🧠 Think you can beat me? / Link copied! / Challenge link / Game link / Couldn’t share. Try again.
 - Loading rankings… / Share my rank / Share rank / Share image / Save image / Back to rankings / Save the image to share it. / Couldn’t create image. Try again.
 - Smartest School / I’m ranked / We’re ranked / #{rank} / at {school} / in 1v1 trivia / within 50 miles / in the state / {rating} Elo / validapp.lol/quiz
@@ -84,7 +90,7 @@ player, including separate guest ratings. Eligible CPU games use the same person
 rating. Join sends the school-quiz-cpu-elo-v1 capability. The server confirms
 eligibility with starting_rating. SCHOOL_QUIZ_STARTER_BOT defaults on, requires
 SCHOOL_QUIZ_MATCHUP for CPU Elo, and restores unranked games when off.
-Treat 1200 as an estimate. Shared replays remain unranked. Only eligible interschool games move school ratings. Turn off
+Treat 1200 as an estimate. Shared replays remain unranked. Each eligible player’s personal Elo counts once on the average boards. Turn off
 SCHOOL_QUIZ_CLASSMATES to restore cross-school-only matches. A simulated
 match gets a stable generated gender and grade and one nearby school or,
 without an eligible campus, a fictional school from Pinecrest, Cedar Ridge,

@@ -149,6 +149,7 @@
 .sq-board-home{display:flex;align-items:center;gap:12px;text-align:left}
 .sq-board-home h2{font-size:23px;flex:1;min-width:0}
 .sq-board-home>span:last-child{font-size:19px;text-align:right;flex:none}
+.sq-average{display:block;text-align:right;padding-right:4px}
 .sq-list:has(.sq-board-empty){display:grid;place-items:center}
 .sq-board-empty{max-width:290px;margin:18px auto}
 .sq-board-empty img{transform:rotate(-6deg)}
