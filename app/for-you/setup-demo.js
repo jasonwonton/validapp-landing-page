@@ -43,7 +43,7 @@ function ownPosts(kind, count, identityId) {
         created_at: new Date(Date.now() - index * 3_600_000).toISOString(),
         owner: { user_id: identityId, identity_kind: "alt", username: "jules.fy", has_avatar: false, is_mine: kind === "p", follow: null },
         media: [{ url: `${FIXTURES}/photo${(index % 6) + 1}.jpg`, thumbnail_url: `${FIXTURES}/photo${(index % 6) + 1}.jpg`, content_type: "image/jpeg", width: 720, height: 960, variants: [], request_headers: {} }],
-        counts: { views: 100 + index, likes: index, comments: 0, shares: 0, tries: 0, saves: 0 }, liked_by_me: kind === "l", saved_by_me: false,
+        counts: { views: 100 + index, likes: index, comments: 0, shares: 0, tries: 0, saves: Number(kind === "r" || kind === "s") }, liked_by_me: kind === "l", saved_by_me: kind === "r" || kind === "s",
         feed_source: "global", liked_by_friends: [], liked_by_friends_count: 0, recommendation: null, music_credit: null, sound: null,
     }));
 }

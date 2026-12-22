@@ -59,6 +59,7 @@ test("your profile: your counts, Posts · Reposts · Liked, and the views eye", 
 
 test("without saves: only Posts, no eye; an empty Posts says so", async ({ page }) => {
     await signIn(page, "foryou=1&fysetup=noposts");
+    await expect(repost(page)).toBeHidden();
     await openMine(page);
     await expect(mine(page).locator("[data-fy-grid-tab]")).toHaveCount(0);
     await expect(mine(page).getByText("No posts yet.")).toBeVisible();
@@ -120,4 +121,77 @@ test("a report or block removes posts from cached tabs and late pages", async ({
     await expect(screen.locator(".fy-tile")).toHaveCount(1);
     await screen.getByRole("tab", { name: "Posts", exact: true }).click();
     await expect(screen.locator(".fy-tile")).toHaveCount(1);
+});
+
+const repost = (page) => page.locator(".fy-layer [data-fy-action=repost]").first();
+const writes = async (page) => (await debug(page)).requests.filter(({ path }) => /\/save(\?|$)/.test(path));
+
+test("repost a post and undo from your Reposts grid without closing the player", async ({ page }) => {
+    await signIn(page, "foryou=1", SAVES);
+    const button = repost(page);
+    await expect(button).toHaveAccessibleName("Repost");
+    await expect(button).toHaveText("0");
+    await button.click();
+    await expect(button).toHaveAccessibleName("Remove repost");
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect(button).toHaveText("1");
+    await openMine(page);
+    await mine(page).getByRole("tab", { name: "Reposts" }).click();
+    await expect(mine(page).locator(".fy-tile")).toHaveCount(5);
+    await mine(page).locator(".fy-tile").first().click();
+    const list = page.locator(".fy-list-screen:not(.hidden)");
+    const remove = list.locator("[data-fy-action=repost]").first();
+    await expect(remove).toHaveAccessibleName("Remove repost");
+    await remove.click();
+    await expect(remove).toHaveText("0");
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+    await list.locator("[data-fy-close]").click();
+    await expect(mine(page).locator(".fy-tile")).toHaveCount(4);
+    const calls = await writes(page);
+    expect(calls.map(({ method }) => method)).toEqual(["PUT", "DELETE"]);
+    expect(calls[0].path).toMatch(/\/posts\/[^/]+\/save\?public=true$/);
+    expect(calls[1].path).toBe(calls[0].path.split("?")[0]);
+});
+
+test("repost failure restores the count and retry keeps private saves private", async ({ page }) => {
+    await signIn(page, "foryou=1&fysave=fail", { ...SAVES, for_you_reposts_public: false });
+    await repost(page).click();
+    const retry = page.locator(".fy-layer [data-fy-action=retry-repost]").first();
+    await expect(retry).toContainText("Couldn’t repost");
+    await expect(repost(page)).toHaveText("0");
+    await retry.click();
+    await expect(retry).toBeHidden();
+    await expect(repost(page)).toHaveText("1");
+    await expect.poll(async () => (await writes(page)).length).toBe(2);
+    for (const call of await writes(page)) expect(call.path).toMatch(/\/save$/);
+});
+
+test("watch-only reposts are private and never ask for a profile", async ({ page }) => {
+    await signIn(page, "foryou=watch", SAVES);
+    await repost(page).click();
+    await expect.poll(async () => (await writes(page)).length).toBe(1);
+    expect((await writes(page))[0].path).toMatch(/\/save$/);
+    await expect(repost(page)).toHaveAccessibleName("Remove repost");
+});
+
+test("a failed removal keeps the locked repost in the grid until retry succeeds", async ({ page }) => {
+    await signIn(page, "foryou=1&fysave=fail", SAVES);
+    await openMine(page);
+    const profile = mine(page);
+    await profile.getByRole("tab", { name: "Reposts" }).click();
+    await profile.locator(".fy-tile").nth(1).click();
+    const list = page.locator(".fy-list-screen:not(.hidden)");
+    const post = list.locator(".fy-page").nth(1);
+    const button = post.locator("[data-fy-action=repost]");
+    await expect(button).toHaveAccessibleName("Remove repost");
+    await button.click();
+    const retry = post.locator("[data-fy-action=retry-repost]");
+    await expect(retry).toContainText("Couldn’t remove repost");
+    await expect(button).toHaveText("1");
+    await retry.click();
+    await expect(button).toHaveText("0");
+    await list.locator("[data-fy-close]").click();
+    await expect(profile.locator(".fy-tile")).toHaveCount(3);
+    await expect(profile.locator(".fy-tile-lock")).toHaveCount(0);
+    expect((await writes(page)).map(({ method }) => method)).toEqual(["DELETE", "DELETE"]);
 });

@@ -15,7 +15,6 @@ import { PROFILE_MORE_COPY, bellMarkup, bioMarkup, favoriteSongMarkup, loadFaile
 
 // ProfileLoadErrorCard: a read that fails, or runs past 8 s, says so.
 const PROFILE_LOAD_BUDGET_MS = 8000;
-const REPOST_ICON = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 11V9a3 3 0 0 1 3-3h11m0 0-3-3m3 3-3 3M20 13v2a3 3 0 0 1-3 3H6m0 0 3 3m-3-3 3-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 let screenSerial = 0;
 
@@ -380,9 +379,9 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
 
     /** The tabs: yours (with saves) Posts · Reposts · Liked; someone else's Posts · Reposts while reposts are public. */
     function tabsFor(visit) {
-        if (visit.isMine && visit.own?.saves) return [["posts", ICONS.grid, "Posts"], ["reposts", REPOST_ICON, "Reposts"], ["liked", LIKED_ICON, "Liked"]];
+        if (visit.isMine && visit.own?.saves) return [["posts", ICONS.grid, "Posts"], ["reposts", ICONS.repost, "Reposts"], ["liked", LIKED_ICON, "Liked"]];
         if (visit.isMine && visit.own) return [];
-        return config()?.for_you_reposts_public === true ? [["posts", ICONS.grid, "Posts"], ["reposts", REPOST_ICON, "Reposts"]] : [];
+        return config()?.for_you_reposts_public === true ? [["posts", ICONS.grid, "Posts"], ["reposts", ICONS.repost, "Reposts"]] : [];
     }
 
     /** One page of the shown tab: someone else's through the public routes, yours through your own (OwnForYouProfileScreen.list). */
@@ -499,9 +498,9 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         });
     }
 
-    function switchTab(visit, tab) {
-        if (tab === visit.tab) return;
-        visit.byTab[visit.tab] = { posts: visit.posts, cursor: visit.cursor, loaded: visit.loaded };
+    function switchTab(visit, tab, refresh = false) {
+        if (tab === visit.tab && !refresh) return;
+        if (!refresh) visit.byTab[visit.tab] = { posts: visit.posts, cursor: visit.cursor, loaded: visit.loaded };
         visit.loadingPosts = null;
         visit.tab = tab;
         const saved = visit.byTab[tab];
@@ -633,12 +632,33 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         await whenHidden(screen);
         player.destroy();
         listPlayers.delete(player);
+        if (visit.repostsDirty && open.has(visit)) refreshReposts(visit);
         visit.dwell?.move("profile", performance.now());
         screen.remove();
     }
 
+    // Refetch lock badges and membership from the server. Keep the playing
+    // post in place if the viewer removes it from inside the Reposts list.
+    function refreshReposts(visit) {
+        delete visit.byTab.reposts;
+        if (visit.tab !== "reposts") return;
+        visit.repostsDirty = players().some((player) => player.visit === visit);
+        if (visit.repostsDirty) return;
+        visit.privateRepostIds.clear();
+        switchTab(visit, "reposts", true);
+    }
+
     return {
         open: openProfile,
+        repostsChanged(id, state) {
+            for (const visit of open) {
+                for (const grid of [visit, ...Object.values(visit.byTab)]) {
+                    const post = grid.posts.find((item) => item.id === id);
+                    if (post) hooks.reposts.apply(post, state);
+                }
+                if (visit.isMine) refreshReposts(visit);
+            }
+        },
         players,
         isOpen: () => open.size > 0,
         resume() {
