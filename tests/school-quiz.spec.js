@@ -891,3 +891,31 @@ test('fallback matchup shows school, Rival and rating without a student identity
     await expect(cards.locator('.sq-elo')).toHaveText(['1270 Elo','1200 Elo']);
     await page.screenshot({path:info.outputPath('rival-intro.png')});
 });
+
+for(const seconds of [1,60]) {
+    test('member start respects the '+seconds+' second API wait',async({page})=>{
+        await page.goto('/app/?demo=1&signin=1');
+        await page.clock.install();
+        await page.evaluate(async seconds=>{
+            const {openQuiz}=await import('/app/school-quiz.js');
+            const {APIError}=await import('/app/api.js');
+            window.joinAttempts=0;
+            openQuiz({api:{request:async(path,{body})=>{
+                if(JSON.parse(body).op==='rating')return {rating:1200};
+                window.joinAttempts++;
+                throw new APIError('Busy',429,null,seconds);
+            }}});
+        },seconds);
+        const quiz=page.locator('dialog.sq');
+        await quiz.getByRole('button',{name:'Play 1v1'}).click();
+        if(seconds===1){
+            await expect(quiz.getByText('Lots of players. Retrying…')).toBeVisible({timeout:1800});
+            await page.clock.runFor(7000);
+            await expect(quiz.getByText('All matches are full.')).toBeVisible();
+        }else{
+            await expect(quiz.getByText('Try again in a minute.')).toBeVisible({timeout:1800});
+            await page.clock.fastForward(66000);
+        }
+        expect(await page.evaluate(()=>window.joinAttempts)).toBe(seconds===1?3:1);
+    });
+}

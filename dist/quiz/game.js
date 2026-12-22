@@ -265,13 +265,15 @@ export function mount(root, {request, member = false, photo, close, profile, des
         } catch (err) {
             if (token !== generation) return;
             if (op === 'join' && err.status === 429) {
+                // The member API parses Retry-After. Guest requests keep the raw header.
+                const wait = String(err.retryAfterSeconds ?? err.retryAfter);
                 const full = () => screen('Smartest School',
-                    '<div class="sq-center"><h2>' + (err.retryAfter === '60' ?
+                    '<div class="sq-center"><h2>' + (wait === '60' ?
                         'Try again in a minute.' : 'All matches are full.') + '</h2></div>' +
                     btn(extra.challenge ? 'join' : 'again','Try again','sq-main'));
                 // Only retry a refused start. Answers and ambiguous network failures
                 // must never be replayed, and school-wide minute limits need time.
-                if (err.retryAfter !== '1' || retries >= 2) return full();
+                if (wait !== '1' || retries >= 2) return full();
                 screen('Smartest School','<div class="sq-center"><h2 role="status">Lots of players. Retrying…</h2></div>' +
                     btn('leave-queue','Cancel'));
                 later(() => {
