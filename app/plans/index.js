@@ -1,3 +1,4 @@
+import { chooseShot, clearShot, startShot, uploadShot } from "./shot.js";
 import { getFriends } from "../friends/api.js";
 import { timeZone } from "../friends/model.js";
 import { confirmBlock, PERSON_SAFETY_COPY } from "../safety/person-safety.js";
@@ -5,7 +6,7 @@ import { confirmSheet } from "../ui-dialogs.js";
 import { isPlanToken } from "../routes/plan-link.js";
 import { userMessage } from "../user-message.js";
 import { escapeChatHTML as esc } from "../chat/models.js";
-import { actions, appendUnique, canShowHangout, createPayload, mergePage, schoolChoice, selectionLimit, sentNotice, whenPayload } from "./model.js";
+import { activities, actions, appendUnique, canShowHangout, createPayload, mergePage, reviewTitle, schoolChoice, selectionLimit, sentNotice, whenPayload } from "./model.js";
 import { action, album, canAdd, changeView, detail, editor, frame, historyView, home, isMember, linkMessage, media, peopleView, photoView } from "./view.js";
 
 const encode = encodeURIComponent;
@@ -26,9 +27,10 @@ function ensureStyles() {
 export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,closeScreen,demoMode}) {
     let screen, session, opening = 0;
     const enabled = () => canShowHangout(getConfig()) && getConfig().enable_chats && getConfig().enable_web_chats;
+    const cameraEnabled = () => getConfig()?.enable_chat_daily_ledger === true && getConfig()?.enable_web_mementos === true;
     const flags = () => [getConfig()?.plans_whos_down_enabled,getConfig()?.plans_memento_enabled].join(",");
     const valid = s => s && s === session && s.user === getUserId() && s.api === getAPI() && s.flags === flags()
-        && (!s.draft?.open || !!s.draft.schoolChoice === (getConfig()?.plans_school_post_enabled === true))
+        && (!s.draft?.open || (s.draft.camera === cameraEnabled() && !!s.draft.schoolChoice === (getConfig()?.plans_school_post_enabled === true)))
         && enabled() && !s.abort.signal.aborted && !screen.classList.contains("hidden");
     function releasePreview(s) {
         if (s.preview) URL.revokeObjectURL(s.preview);
@@ -38,6 +40,8 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         ++opening;
         if (!session) return;
         session.abort.abort();
+        session.stopCamera?.();
+        clearShot(session.draft);
         releasePreview(session);
         session = null;
         if (!screen.classList.contains("hidden")) closeScreen(screen,{leaving});
@@ -80,6 +84,7 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
             const message = userMessage(error,"Couldn't load. Try again.");
             if (s.loading || [403,404,409,410].includes(error?.status)) {
                 releasePreview(s);
+                clearShot(s.draft);
                 const retry = s.loading || (() => list(s));
                 s.retry = retry;
                 paint(s,"Plans",action("retry","Try again","pl-bordered"),null);
@@ -151,6 +156,8 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         catch (error) { if (error.status === 404) return null; throw error; }
     }
     async function list(s) {
+        stopCamera(s);
+        clearShot(s.draft);
         s.linkPlanId = null;
         s.loading = () => list(s);
         const [response,strip] = await Promise.all([
@@ -262,12 +269,42 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
     // Read at most one eligibility batch per page. Chat shortcuts start with
     // that room alone and can then page through the viewer's other friends.
     async function compose(s,{chatId,userId,planId,open = false} = {}) {
-        const d = s.draft = {chatId,userId,planId,open,activity:"hang_out",kind:"after_school",people:[],picked:[],unavailable:[]};
+        if (open && getConfig().plans_whos_down_enabled !== true) return list(s);
+        const d = s.draft = {chatId,userId,planId,open,camera:open && cameraEnabled(),activity:"hang_out",kind:open ? "later_today" : "after_school",people:[],picked:[],unavailable:[]};
         if (open && getConfig().plans_school_post_enabled === true) {
             d.schoolChoice = {enabled:false,detail:"Checking School access…"};
             void checkSchool(s,d);
         }
+        if (open) return d.camera ? shoot(s) : edit(s);
         await people(s,d);
+    }
+    function stopCamera(s) {
+        s.stopCamera?.();
+        s.stopCamera = null;
+        screen.classList.remove("pl-capturing");
+    }
+    function shoot(s) {
+        const d = s.draft;
+        if (!d?.open || !d.camera || getConfig().plans_whos_down_enabled !== true) return;
+        stopCamera(s);
+        const back = () => {
+            stopCamera(s);
+            return d.reviewed ? edit(s) : list(s);
+        };
+        paint(s,"Who's down?",`<section hidden class="live-camera" aria-label="Memento camera"></section>`,back,
+            action("plan-later","Plan for later","pl-bordered"));
+        screen.classList.add("pl-capturing");
+        s.stopCamera = startShot(screen.querySelector(".live-camera"), files => {
+            if (!valid(s) || d !== s.draft) return;
+            stopCamera(s);
+            chooseShot(d,files);
+            edit(s);
+        }, message => {
+            if (!valid(s) || d !== s.draft) return;
+            stopCamera(s);
+            edit(s);
+            notice(s,message);
+        });
     }
     async function checkSchool(s,d) {
         let answer;
@@ -285,7 +322,7 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
             screen.querySelector("#planSchoolHint").textContent = d.schoolChoice.detail;
         }
     }
-    async function people(s,d,more = false) {
+    async function people(s,d,more = false,forAudience = false) {
         const direct = !more && (d.chatId || d.userId);
         let user_ids = d.userId ? [d.userId] : [];
         let next = direct ? "start" : null;
@@ -301,6 +338,11 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
             d.picked = [d.people[0].user_id];
         }
         await fit(s,d,d.picked);
+        d.peopleLoaded = true;
+        if (forAudience) {
+            d.showAudience = true;
+            return edit(s,true);
+        }
         drawPeople(s,more);
     }
     async function fit(s,d,picked) {
@@ -315,10 +357,11 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
     }
     function drawPeople(s,keep = false) {
         const d = s.draft;
-        const button = d.planId ? "Invite" : "Next";
+        const button = d.open ? "Done" : d.planId ? "Invite" : "Next";
         const label = button + (d.picked.length ? " · "+d.picked.length : "");
         paint(s,d.open ? "Who's down?" : d.planId ? "Invite friends" : "Make a plan",peopleView(d,s.api),
             async () => {
+                if (d.open) return edit(s);
                 if (d.picked.length && !await confirmSheet({title:"Discard this plan?",confirmLabel:"Discard",destructive:true})) return;
                 if (!valid(s)) return;
                 s.draft = null;
@@ -339,10 +382,11 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         await fit(s,d,picked ? d.picked.filter(value => value !== id) : [...d.picked,id]);
         drawPeople(s,true);
     }
-    function edit(s) {
+    function edit(s,keep = false) {
         const d = s.draft;
-        paint(s,d.open ? "Who's down?" : "Make a plan",editor(d),() => drawPeople(s),
-            action("send",d.open ? "Post" : "Send invite","pl-primary"));
+        d.reviewed = true;
+        paint(s,d.open ? "Who's down?" : "Make a plan",editor(d),() => !d.open ? drawPeople(s) : d.camera ? shoot(s) : list(s),
+            action("send",d.open ? "Send" : "Send invite","pl-primary"),keep);
     }
     function change(s,type,another = false) {
         const p = s.plan;
@@ -355,13 +399,19 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         const d = s.change || s.draft;
         if (!d || !field.name) return;
         d[field.name] = field.type === "checkbox" ? field.checked : field.value;
+        if (field.name === "custom" && d.open) screen.querySelector(".pl-review-title").textContent = reviewTitle(d);
         if (field.name === "search") {
             for (const row of screen.querySelectorAll(".pl-people button")) row.hidden = !row.textContent.toLowerCase().includes(field.value.trim().toLowerCase());
         }
     }
     function select(s,key,id) {
         const d = s.change || s.draft;
+        if (key === "kind") d.whenTouched = true;
         d[key] = id;
+        if (key === "activity" && d.open) {
+            screen.querySelector(".pl-review-title").textContent = reviewTitle(d);
+            if (!d.shot) screen.querySelector(".pl-shot span").textContent = activities[id][0];
+        }
         for (const chip of screen.querySelectorAll(`[data-plan="${key}"]`)) chip.setAttribute("aria-pressed",String(chip.dataset.id === id));
         const field = screen.querySelector(key === "activity" ? "[name=custom]" : "[name=exact]");
         field.hidden = id !== "other" && id !== "exact";
@@ -382,6 +432,7 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         return showPlanResult(s,plan);
     }
     function showPlanResult(s,p) {
+        clearShot(s.draft);
         s.plan = p;
         s.room = p.chat_id;
         s.planId = p.id;
@@ -406,12 +457,29 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         if (!body.when) return notice(s,"Pick a time in the next two months.");
         if (d.activity === "other" && !body.activity_text) return notice(s,"Say what you want to do.");
         if (d.open && !getConfig().plans_whos_down_enabled) return;
-        const fingerprint = JSON.stringify(body);
-        if (fingerprint !== d.fingerprint) {
-            d.requestId = crypto.randomUUID();
-            d.fingerprint = fingerprint;
+        const form = screen.querySelector(".pl-main");
+        const buttons = screen.querySelectorAll(".pl-top button,.pl-dock button");
+        s.writing = true;
+        form.inert = true;
+        for (const button of buttons) button.disabled = true;
+        notice(s,"Sending…");
+        let p;
+        try {
+            if (d.open && d.shot) {
+                body.shot_media_asset_id = await uploadShot(s,d.shot);
+                if (!valid(s) || d !== s.draft) return;
+            }
+            const fingerprint = JSON.stringify(body);
+            if (fingerprint !== d.fingerprint) {
+                d.requestId = crypto.randomUUID();
+                d.fingerprint = fingerprint;
+            }
+            p = await write(s,"plans","POST",{...body,client_request_id:d.requestId});
+        } finally {
+            s.writing = false;
+            form.inert = false;
+            for (const button of buttons) button.disabled = false;
         }
-        const p = await write(s,"plans","POST",{...body,client_request_id:d.requestId});
         showPlanResult(s,p);
         notice(s,sentNotice(body,p));
     }
@@ -493,6 +561,17 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         case "more-album": return showAlbum(s,s.album.plan_id,true);
         case "photo": return viewPic(s,media(s.album).findIndex(pic => pic.item_id === id));
         case "prev": case "next": return viewPic(s,s.index+(key === "prev" ? -1 : 1));
+        case "plan-later":
+            stopCamera(s);
+            chooseShot(s.draft,null);
+            return edit(s);
+        case "shot": return shoot(s);
+        case "audience":
+            if (!s.draft.peopleLoaded) return people(s,s.draft,false,true);
+            s.draft.showAudience = !s.draft.showAudience;
+            return edit(s,true);
+        case "more-audience": return people(s,s.draft,true,true);
+        case "ping": return s.draft.peopleLoaded ? drawPeople(s) : people(s,s.draft);
         case "take": case "library": return screen.querySelector(`[name="${key}"]`).click();
         case "send-media": return sendMedia(s);
         case "share-school":

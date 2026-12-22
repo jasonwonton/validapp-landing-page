@@ -1,3 +1,4 @@
+import { cameraStreamRequest, releaseStreamRequest } from "../camera/stream-request.js";
 import { planTokenFromURL } from "../routes/plan-link.js";
 import { bindMessageActions, messageActionsMarkup } from './actions.js';
 import { HISTORY_MODES, canSaveMessage, historyVisible, createHistoryReceipts } from './history.js';
@@ -70,18 +71,6 @@ export async function deliverMementoRecord(api, userId, record, { onProgress } =
 
 // Camera, review editing and uploads load on first use (outside the app shell).
 const loadLiveCamera = () => import("../live-camera.js");
-// Ask for the camera inside the tap itself. iOS (notably an installed web app)
-// can refuse a getUserMedia made after awaiting the camera module; the camera
-// then adopts this stream. Constraints match live-camera.js cameraConstraints.
-function cameraStreamRequest(facing) {
-    if (!navigator.mediaDevices?.getUserMedia) return null;
-    const request = navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
-    request.catch(() => null);
-    return request;
-}
-function releaseStreamRequest(request) {
-    request?.then((stream) => stream?.getTracks().forEach((track) => track.stop())).catch(() => null);
-}
 const cameraHaptic = (kind) => window.ValidPreferences?.haptic?.(kind);
 
 // Voice notes are only ever recorded in the app, never picked from files.

@@ -1,3 +1,4 @@
+import { releaseStreamRequest } from './camera/stream-request.js';
 import { uiIcon } from './ui-icons.js';
 import { setRuntimeStyles } from './runtime-style.js';
 import { centerCrop, drawScaled } from './camera/photo-pipeline.js';
@@ -97,7 +98,7 @@ function stillRegion(width, height, videoWidth, videoHeight, aspect) {
 // `memento: true` is the Memento camera (MementoSequentialCameraView): the
 // back camera first, then the front one on a second shutter tap, with no
 // lenses, flip or library.
-export function createLiveCamera({ container, onCapture, onFallback, singlePhoto = false, initialFacing = 'environment', maxDimension = 2560, aspect = 3 / 4, haptic = null, recording = null, memento = false }) {
+export function createLiveCamera({ container, onCapture, onFallback, singlePhoto = false, initialFacing = 'environment', maxDimension = 2560, aspect = 3 / 4, haptic = null, recording = null, memento = false, signal }) {
     container.innerHTML = `<div class="live-camera-stage"><video autoplay muted playsinline aria-label="Live camera preview"></video><canvas class="live-camera-overlay" aria-hidden="true" hidden></canvas><img class="live-camera-inset" alt="Memento preview" hidden><span class="live-camera-focus" aria-hidden="true" hidden></span><button type="button" class="live-camera-flash" data-camera-flash hidden></button><button type="button" class="live-camera-flip" data-camera-flip aria-label="Switch front and rear camera" disabled>${uiIcon('flip')}</button><button type="button" class="live-camera-zoom" data-camera-zoom hidden>1×</button><div class="live-camera-zoom-stops" role="group" aria-description="Pinch the preview to zoom between them" hidden></div><button type="button" class="live-camera-wide" data-camera-wide aria-label="Wide selfie" aria-description="Shows more of the scene around you" hidden></button><span class="live-camera-timer" role="timer" aria-live="off" hidden></span><div class="live-camera-message" role="status"></div></div><div class="live-camera-controls"><button type="button" data-camera-library aria-label="Choose a photo instead">${uiIcon('photo')}</button><div class="live-camera-shutter-wrap"><span class="live-camera-lock" aria-hidden="true" hidden>${uiIcon('lock')}</span><span class="live-camera-mic-off" aria-hidden="true" hidden>${icons.micOff}</span><button type="button" class="camera-shutter" data-camera-shutter aria-label="Take photo" disabled><span></span></button></div><span aria-hidden="true"></span></div><p class="live-camera-hint">Tap to capture</p><div class="live-camera-alternatives"><button type="button" data-camera-retry hidden>Try camera again</button><button type="button" data-camera-single hidden>Use one photo</button></div><div class="live-camera-screen-flash" hidden></div>${memento ? `<span class="live-camera-step" aria-live="polite"></span><span class="live-camera-next" aria-label="Your photo goes here next">${uiIcon('person')}<small>You're next</small></span><button type="button" class="live-camera-retake-back" data-camera-retake-back aria-label="Retake the back photo" hidden>${uiIcon('retake')}<span>Retake back</span></button>` : ''}`;
     if (memento) container.classList.add('is-memento');
     const $ = selector => container.querySelector(selector);
@@ -107,7 +108,6 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     let stream = null, generation = 0, pending = false, busy = false, opened = false;
     let facing = initialFacing, photos = [], insetURL = null, permissionTimer = null;
     let mirrored = false, capabilities = {}, zoom = 1, frameHook = null, overlayFrame = 0;
-    let prefetchedStream = null;
     let flashMode = 'auto', lowLight = false, lightTimer = null, screenFlashTimer = null;
     let lastTap = null, pinch = null;
     // Zoom stops: the cameras the browser names (labelledOptics), the one open
@@ -368,7 +368,9 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         await track()?.applyConstraints({ advanced: [{ torch: on }] }).catch(() => {});
     }
 
-    async function start() {
+    async function start(prefetched) {
+        // Permission may resolve after the page has hidden or another request has begun.
+        if (!opened || document.hidden || pending || !navigator.mediaDevices?.getUserMedia) releaseStreamRequest(prefetched);
         if (!opened) return;
         if (document.hidden) return failure('Camera paused. Tap Try camera again when you return.');
         if (pending) return failure('Respond to the camera permission prompt first, then try again.');
@@ -378,7 +380,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         $('[data-camera-retry]').hidden = true;
         $('[data-camera-library]').hidden = !singlePhoto || memento;
         refreshHint();
-        if (!navigator.mediaDevices?.getUserMedia) return failure('Live capture is unavailable here. Open in a supported browser or choose a photo.');
+        if (!navigator.mediaDevices?.getUserMedia) return failure(memento ? 'Live capture is unavailable here. Open in a supported browser.' : 'Live capture is unavailable here. Open in a supported browser or choose a photo.');
         pending = true;
         permissionTimer = setTimeout(() => {
             if (generation === requestGeneration && opened) failure('Allow camera access in your browser to take a photo.');
@@ -390,8 +392,6 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
             // A stream requested inside the opening tap (see cameraStreamRequest)
             // is used first: iOS may refuse a request made after awaiting the
             // lazily loaded camera module.
-            const prefetched = prefetchedStream;
-            prefetchedStream = null;
             const acquired = await (prefetched || navigator.mediaDevices.getUserMedia(cameraConstraints(facing, lensDeviceId)));
             if (requestGeneration !== generation || !opened || document.hidden) { acquired.getTracks().forEach(item => item.stop()); return; }
             stream = acquired;
@@ -503,7 +503,12 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
             if (captureGeneration !== generation || !opened) { bitmap.close(); return; }
             photos.push(bitmap);
             if (singlePhoto || photos.length === 2) return finish();
-            insetURL = await insetPreview(photos[0]);
+            const preview = await insetPreview(photos[0]);
+            if (captureGeneration !== generation || !opened) {
+                if (preview) URL.revokeObjectURL(preview);
+                return;
+            }
+            insetURL = preview;
             if (insetURL) { $('img').src = insetURL; $('img').hidden = false; }
             facing = facing === 'environment' ? 'user' : 'environment';
             // Back first, then "Now you": the second photo is its own shutter
@@ -878,10 +883,11 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     document.addEventListener('visibilitychange', () => {
         if (!opened || !document.hidden) return;
         stop(); failure('Camera paused while you were away. Tap Try camera again to resume.');
-    });
-    window.addEventListener('pagehide', () => { if (opened) { stop(); failure('Camera paused. Tap Try camera again to resume.'); } });
+    }, { signal });
+    window.addEventListener('pagehide', () => { if (opened) { stop(); failure('Camera paused. Tap Try camera again to resume.'); } }, { signal });
+    signal?.addEventListener('abort', close, { once: true });
     return {
-        open({ stream = null } = {}) { close(); facing = initialFacing; lensDeviceId = null; frontWide = false; opened = true; container.hidden = false; prefetchedStream = stream; refreshHint(); renderMementoStep(); void renderMicrophone(); void start(); if (!memento) attachLenses(); },
+        open({ stream = null } = {}) { close(); facing = initialFacing; lensDeviceId = null; frontWide = false; opened = true; container.hidden = false; refreshHint(); renderMementoStep(); void renderMicrophone(); void start(stream); if (!memento) attachLenses(); },
         close,
         setFrameHook(hook) { frameHook = typeof hook === 'function' ? hook : null; if (frameHook) startOverlay(); else stopOverlay(); },
         get mirrored() { return mirrored; },
