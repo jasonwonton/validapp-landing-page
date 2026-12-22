@@ -18,16 +18,37 @@ function installed(browserType) {
 
 // Playwright's bundled Chromium when it is installed, else the installed
 // Google Chrome (`npx playwright install` isn't run on every machine).
-const chromiumChannel = installed(chromium) ? "chromium" : "chrome";
+const chromiumChannel = process.env.CI || installed(chromium) ? "chromium" : "chrome";
+const engines = new Map([
+    ["android", chromium], ["desktop", chromium],
+    ["desktop-firefox", firefox], ["desktop-webkit", webkit],
+]);
 
-// Firefox and WebKit have no installed-browser channel: they run only where
-// Playwright's own builds are installed. Say so loudly; CI must have them.
-const missingProjects = [["desktop-firefox", firefox], ["desktop-webkit", webkit]]
-    .filter(([, browserType]) => !installed(browserType)).map(([name]) => name);
-if (missingProjects.length) {
-    const message = `Playwright: skipping ${missingProjects.join(" and ")}: browser not installed (npx playwright install firefox webkit).`;
-    if (process.env.CI) throw new Error(`${message} CI must run every project.`);
-    console.warn(`\n*** ${message} This run has no ${missingProjects.join("/")} coverage. ***\n`);
+// webapp.yml installs one engine per job. Narrow preflight only for one
+// exact project. --project accepts multiple names and glob patterns too.
+function singleProject(args) {
+    const flags = args.filter(arg => /^--project(?:=|$)/.test(arg));
+    if (flags.length !== 1) return;
+    const flag = flags[0];
+    if (flag !== "--project") return flag.slice("--project=".length);
+    const index = args.indexOf(flag);
+    if (args[index + 2] && !args[index + 2].startsWith("-")) return;
+    return args[index + 1];
+}
+
+// Workers reload this config without the runner's CLI arguments. Validate
+// once in the runner, keeping identical project definitions in its workers.
+if (process.env.CI && process.env.TEST_WORKER_INDEX === undefined) {
+    const selected = singleProject(process.argv.slice(2));
+    const required = engines.has(selected) ? [selected] : [...engines.keys()];
+    const missing = required.filter(name => !installed(engines.get(name)));
+    if (missing.length) throw new Error(`Playwright: browser not installed for ${missing.join(" and ")}. Run npx playwright install.`);
+} else if (!process.env.CI) {
+    const missing = ["desktop-firefox", "desktop-webkit"].filter(name => !installed(engines.get(name)));
+    if (missing.length) {
+        const message = `Playwright: skipping ${missing.join(" and ")}: browser not installed (npx playwright install firefox webkit).`;
+        console.warn(`\n*** ${message} This run has no ${missing.join("/")} coverage. ***\n`);
+    }
 }
 
 export default defineConfig({
