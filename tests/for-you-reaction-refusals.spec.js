@@ -104,3 +104,31 @@ test("a switch elsewhere clears the old profile’s refusal", async ({ page }) =
     await expect(sheet(page)).toHaveCount(0);
     expect((await writes(page)).filter(r => r.path.endsWith("/like"))).toHaveLength(1);
 });
+
+test("a slow accepted video heart stays pink until I undo it", async ({ page }) => {
+    await open(page, "fysetup=two");
+    await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        const like = api.like;
+        api.like = async post => {
+            const reply = await like(post);
+            await new Promise(resolve => setTimeout(resolve, 2100));
+            window.videoLikeAccepted = true;
+            return reply;
+        };
+    }, modulePath("for-you/profile-gate.js"));
+    const button = heart(page);
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await page.waitForFunction(() => window.videoLikeAccepted);
+    await expect.poll(async () => (await read(page)).sent.filter(e => e.type === "like").length).toBe(1);
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    const [put] = await writes(page);
+    expect(put.method).toBe("PUT");
+    expect(put.path).toMatch(/\/posting-identities\/[^/]+\/posts\/[^/]+\/like$/);
+    await button.click();
+    await expect.poll(async () => (await writes(page)).map(r => [r.method, r.path]))
+        .toEqual([["PUT", put.path], ["DELETE", put.path]]);
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+});

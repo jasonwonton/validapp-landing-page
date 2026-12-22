@@ -2365,17 +2365,20 @@ function renderProfileInviteCard() {
     const invites = godModeInviteProgress();
     const creator = state.config?.enable_god_mode_ugc_program === true;
     const compact = profileRedesign() && invites && Number.isInteger(invites.goal) && !hasActiveGodMode();
+    const earning = invites && !invites.reached && state.inviteStatus?.god_mode_invite_goal > 0;
+    const shareLabel = isAndroidDevice() ? "Share invite link" : "Invite via iMessage";
     const reward = compact ? profileInviteTracker(invites) : invites
         ? `<p class="profile-invite-reward">${invites.reached ? "God Mode invite goal reached " : `Get ${invites.goal} verified friends to join for `}<strong>\u{1F451} GOD MODE</strong></p>
         <div class="profile-invite-progress"><progress max="${invites.goal}" value="${invites.progress}" aria-label="${invites.progress} of ${invites.goal} qualifying invites"></progress><small>Qualifying invites: ${invites.progress} / ${invites.goal}</small></div>`
         : `<p class="profile-invite-reward">Bring your friends in to unlock more polls and see more classmates</p>`;
-    container.innerHTML = `<article class="profile-invite-card">
+    container.innerHTML = `<article class="profile-invite-card"${earning ? " data-earn-invites" : ""}>
         ${reward}
         ${compact ? `<div class="invite-share">
-            <button type="button" class="messages" data-profile-invite="imessage">${uiIcon("message-fill")}Invite via iMessage</button>
+            <button type="button" class="messages" data-profile-invite="imessage">${uiIcon("message-fill")}${shareLabel}</button>
             <button type="button" class="snapchat" aria-label="Invite via Snapchat" data-profile-invite="snapchat">${shareIconMarkup("snapchat")}Snapchat</button>
             <button type="button" data-profile-invite="web">${appSymbolMarkup("link")}Copy link</button>
-        </div>` : `<div class="profile-invite-actions"><button class="profile-share-button snapchat" type="button" data-profile-invite="snapchat"><img loading="lazy" decoding="async" src="../assets/app/snapchat-logo.webp" alt=""><span>Invite via Snapchat</span></button><button class="profile-share-button messages" type="button" data-profile-invite="imessage"><svg class="profile-imessage-icon" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#fff"/><path d="M13.25 23.1c0-6.15 4.72-10.35 10.75-10.35s10.75 4.2 10.75 10.35S30.03 33.45 24 33.45c-1.45 0-2.82-.24-4.06-.7-1.95 1.18-4.32 1.8-7.1 1.84 1.23-1.25 2.14-2.68 2.73-4.27-1.47-1.82-2.32-4.3-2.32-7.22Z" fill="#00e02d"/></svg><span>Invite via iMessage</span></button></div>`}
+        </div>` : `<div class="profile-invite-actions"><button class="profile-share-button snapchat" type="button" data-profile-invite="snapchat"><img loading="lazy" decoding="async" src="../assets/app/snapchat-logo.webp" alt=""><span>Invite via Snapchat</span></button><button class="profile-share-button messages" type="button" data-profile-invite="imessage"><svg class="profile-imessage-icon" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#fff"/><path d="M13.25 23.1c0-6.15 4.72-10.35 10.75-10.35s10.75 4.2 10.75 10.35S30.03 33.45 24 33.45c-1.45 0-2.82-.24-4.06-.7-1.95 1.18-4.32 1.8-7.1 1.84 1.23-1.25 2.14-2.68 2.73-4.27-1.47-1.82-2.32-4.3-2.32-7.22Z" fill="#00e02d"/></svg><span>${shareLabel}</span></button></div>`}
+        ${!compact && earning ? `<button type="button" class="secondary-button" data-profile-invite="web">Copy link</button>` : ""}
         ${creator ? `<button class="profile-creator-link" type="button" data-open-creator-program><span>Or earn God Mode through our Creator program</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>` : ""}
         <p id="profileInviteStatus" class="status-message" role="status"></p>
     </article>`;
@@ -2389,9 +2392,11 @@ function renderProfileInviteCard() {
 // One send event id, so a retry never counts twice; a failure stays silent.
 async function reportInviteSent(invite) {
     if (!invite?.id || !api.user?.id || typeof api.recordInviteSent !== "function") return;
+    const current = accountScope();
     const sendEventId = crypto.randomUUID();
     for (const waitMs of [0, 2000, 8000]) {
         if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
+        if (!current()) return;
         try {
             await api.recordInviteSent(api.user.id, invite.id, { sendEventId });
             return;
@@ -2402,7 +2407,27 @@ async function reportInviteSent(invite) {
     }
 }
 
+// A sent link only becomes eligible for credit after a verified signup.
+// A cancelled native share must never fall through to copying the link.
+async function shareRewardLink(channel, surface, current, visible) {
+    const share = channel !== "web" && typeof navigator.share === "function";
+    const source = channel === "imessage" && isAndroidDevice() ? "other" : channel;
+    const invite = await api.createInvite(api.user.id, share ? source : "web", { godMode:true, surface });
+    if (!current() || !visible()) return;
+    if (share) {
+        await navigator.share({ title:"Join me on Valid", text:"Join me on Valid — it’s more fun with classmates.", url:invite.share_url });
+    } else {
+        await navigator.clipboard.writeText(invite.share_url);
+    }
+    if (!current()) return;
+    void reportInviteSent(invite);
+    return share ? "" : "Invite link copied.";
+}
+
+let profileInviteVisit = 0;
 async function shareProfileInvite(button, channel) {
+    const visit = profileInviteVisit;
+    const visible = () => visit === profileInviteVisit && state.activePanel === "profile" && !document.querySelector("dialog[open]");
     const current = accountScope();
     const card = button.closest("#profileInviteCard");
     if (card?.inert) return;
@@ -2411,6 +2436,11 @@ async function shareProfileInvite(button, channel) {
     const status = $("#profileInviteStatus");
     status.textContent = "";
     try {
+        if (button.closest("[data-earn-invites]")) {
+            const receipt = await shareRewardLink(channel, "profile_invite", current, visible);
+            if (receipt && visible()) showToast(receipt);
+            return;
+        }
         const invite = await api.createInvite(api.user.id, channel);
         if (!current()) return;
         const copy = `Join me on Valid — it’s more fun with classmates. ${invite.share_url}`;
@@ -3273,23 +3303,35 @@ function renderGodModeEarnChooser() {
     $("#godModeEarnCreator").classList.toggle("hidden", !creator);
 }
 
+// A delayed link or status read belongs only to the visit that started it.
+let earnVisit = 0;
 async function openEarnGodModeDialog() {
+    const visit = ++earnVisit;
     const dialog = $("#godModeEarnChooserDialog");
+    const current = accountScope();
     renderGodModeEarnChooser();
     if (!dialog.open) dialog.showModal();
     try {
-        state.inviteStatus = await api.getInviteStatus(api.user.id);
+        const latest = await api.getInviteStatus(api.user.id);
+        if (!current() || !dialog.open || visit !== earnVisit) return;
+        state.inviteStatus = latest;
         renderGodModeEarnChooser();
     } catch (_) { /* The chooser still works without fresh progress. */ }
 }
 
 async function openInviteFriendsDialog() {
+    const visit = ++earnVisit;
     const dialog = $("#earnGodModeDialog");
+    const current = accountScope();
+    dialog.querySelector(".earn-god-mode-actions").inert = false;
+    dialog.querySelector("[data-share-god-mode-invite][aria-busy]")?.removeAttribute("aria-busy");
     $("#earnGodModeStatus").textContent = "";
     renderEarnGodModeProgress();
     if (!dialog.open) dialog.showModal();
     try {
-        state.inviteStatus = await api.getInviteStatus(api.user.id);
+        const latest = await api.getInviteStatus(api.user.id);
+        if (!current() || !dialog.open || visit !== earnVisit) return;
+        state.inviteStatus = latest;
         renderEarnGodModeProgress();
     } catch (_) { /* Sharing still works when progress is temporarily unavailable. */ }
 }
@@ -3308,34 +3350,34 @@ function openCreatorProgram() {
 }
 
 async function shareGodModeInvite(button, channel) {
+    const current = accountScope();
+    const dialog = $("#earnGodModeDialog");
+    const visit = earnVisit;
+    const visible = () => visit === earnVisit && dialog.open;
+    const actions = button.closest(".earn-god-mode-actions");
+    if (!current() || !dialog.open || actions.inert) return;
     const status = $("#earnGodModeStatus");
-    const label = button.querySelector(".earn-share-label");
-    const originalLabel = label?.textContent;
-    button.disabled = true;
+    actions.inert = true;
     button.setAttribute("aria-busy", "true");
-    if (channel === "snapchat" && label) label.textContent = "Opening…";
-    status.textContent = "";
+    status.textContent = "Opening…";
     try {
-        const invite = await api.createInvite(api.user.id, channel);
-        const shareText = "Join me on Valid — it’s more fun with classmates.";
-        if (channel === "imessage" && /iPhone|iPad|iPod/i.test(navigator.userAgent)) {
-            location.href = `sms:&body=${encodeURIComponent(`${shareText} ${invite.share_url}`)}`;
-        } else if (navigator.share) {
-            await navigator.share({ title: "Join me on Valid", text: shareText, url: invite.share_url });
-            void reportInviteSent(invite);
-        } else {
-            await navigator.clipboard.writeText(invite.share_url);
-            void reportInviteSent(invite);
-            status.textContent = channel === "snapchat" ? "Invite copied — paste it into Snapchat." : "Invite link copied.";
-        }
+        const receipt = await shareRewardLink(channel, "god_mode_earn", current, visible);
+        if (current() && visible()) status.textContent = receipt || "";
     } catch (error) {
-        if (error.name !== "AbortError") status.textContent = userMessage(error, "Could not create an invite.");
+        if (current() && visible()) status.textContent = error.name === "AbortError" ? ""
+            : userMessage(error, "Could not create an invite.");
     } finally {
-        button.disabled = false;
-        button.removeAttribute("aria-busy");
-        if (label && originalLabel) label.textContent = originalLabel;
-        state.inviteStatus = await api.getInviteStatus(api.user.id).catch(() => state.inviteStatus);
-        renderEarnGodModeProgress();
+        if (visit === earnVisit) {
+            actions.inert = false;
+            button.removeAttribute("aria-busy");
+        }
+        if (current() && visible()) {
+            const latest = await api.getInviteStatus(api.user.id).catch(() => null);
+            if (current() && visible() && latest) {
+                state.inviteStatus = latest;
+                renderEarnGodModeProgress();
+            }
+        }
     }
 }
 
@@ -11169,6 +11211,7 @@ function switchPanel(panel, { historyMode = "push", restoreScroll = true } = {})
     const previousPanel = state.activePanel;
     if (previousPanel !== panel) state.tabScrollPositions[previousPanel] = window.scrollY;
     else if (historyMode !== "none") state.tabScrollPositions[panel] = 0;
+    if (previousPanel === "profile" && panel !== "profile") profileInviteVisit++;
     state.activePanel = panel;
     if (panel !== "chats") chatPresence?.setWatched([]);
     document.body.classList.toggle("play-active", panel === "play");

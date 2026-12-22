@@ -170,7 +170,9 @@ test("Invite Friends, Purchases and the School card use iOS copy", async ({ page
     await expect(invite).toContainText("Get 5 verified friends to join for \u{1F451} GOD MODE");
     await expect(invite).toContainText("Qualifying invites: 1 / 5");
     await expect(invite.getByRole("button", { name: "Invite via Snapchat" })).toBeVisible();
-    await expect(invite.getByRole("button", { name: "Invite via iMessage" })).toBeVisible();
+    const shareLabel = test.info().project.name === "android" ? "Share invite link" : "Invite via iMessage";
+    await expect(invite.getByRole("button", { name: shareLabel })).toBeVisible();
+    await expect(invite.getByRole("button", { name: "Copy link" })).toBeVisible();
     await expect(invite.getByRole("button", { name: /Or earn God Mode through our Creator program/ })).toBeVisible();
     const purchases = page.locator("#auraPurchases");
     await expect(purchases).toContainText("Guaranteed to find out what your classmates think of you \u{1F4AC}");
