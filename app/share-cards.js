@@ -458,17 +458,18 @@ function drawAskStoryArrow(context, x, y, direction, color, rotation = 0) {
 }
 
 /** `prompt`: the Story card's headline (iOS AskPromptTheme.headline). */
-export async function createAskStoryFile(platform, prompt = "send me anonymous messages") {
+export async function askStoryCanvas(platform, prompt = "send me anonymous messages", scale = 1) {
     await document.fonts?.ready;
     const canvas = document.createElement("canvas");
-    canvas.width = 1080;
-    canvas.height = 1920;
+    canvas.width = 1080 * scale;
+    canvas.height = 1920 * scale;
     const context = canvas.getContext("2d");
-    const centerX = canvas.width / 2;
+    context.scale(scale, scale);
+    const centerX = 540;
     const username = state.profile?.username || api.user?.username || "valid";
 
     context.fillStyle = "#ccf7f4";
-    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillRect(0, 0, 1080, 1920);
     context.fillStyle = "rgba(255,184,214,.5)";
     context.beginPath();
     context.arc(970, -40, 310, 0, Math.PI * 2);
@@ -525,7 +526,7 @@ export async function createAskStoryFile(platform, prompt = "send me anonymous m
         context.font = '35px "Jua", sans-serif';
         context.textAlign = "center";
         context.textBaseline = "middle";
-        context.fillText("ADD LINK STICKER HERE", centerX, targetY + targetHeight / 2 + 2);
+        context.fillText(platform === "tiktok" ? "ASK ME ON VALID" : "ADD LINK STICKER HERE", centerX, targetY + targetHeight / 2 + 2);
     }
 
     const logo = await loadShareArtwork(new URL("/assets/valid_logo.png", import.meta.url).href);
@@ -541,6 +542,11 @@ export async function createAskStoryFile(platform, prompt = "send me anonymous m
         context.fillText("Valid", centerX, 1550);
     }
 
+    return canvas;
+}
+
+export async function createAskStoryFile(platform, prompt) {
+    const canvas = await askStoryCanvas(platform, prompt);
     const blob = await canvasBlob(canvas);
     return new File([blob], `valid-ask-${platform}.png`, { type: "image/png" });
 }

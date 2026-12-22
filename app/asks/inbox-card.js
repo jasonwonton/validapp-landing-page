@@ -18,7 +18,7 @@ import { nextTheme } from "./prompt-model.js";
 const DICE = '<svg class="ask-card-dice" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="5" fill="currentColor"/><g fill="var(--white)"><circle cx="8.2" cy="8.2" r="1.7"/><circle cx="15.8" cy="8.2" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="8.2" cy="15.8" r="1.7"/><circle cx="15.8" cy="15.8" r="1.7"/></g></svg>';
 /** SF Symbol link (the web's appSymbolMarkup("link") path). */
 const LINK = '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.5 14.5 14.5 9M8 17H6.5a4.5 4.5 0 0 1 0-9H10M16 7h1.5a4.5 4.5 0 0 1 0 9H14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const GEAR = '<svg class="ask-card-gear" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M10.3 2h3.4l.5 2.6c.6.2 1.2.5 1.7.9l2.5-.9 1.7 2.9-2 1.7c.1.6.1 1.3 0 1.9l2 1.7-1.7 2.9-2.5-.9c-.5.4-1.1.7-1.7.9l-.5 2.6h-3.4l-.5-2.6c-.6-.2-1.2-.5-1.7-.9l-2.5.9-1.7-2.9 2-1.7a6 6 0 0 1 0-1.9l-2-1.7 1.7-2.9 2.5.9c.5-.4 1.1-.7 1.7-.9L10.3 2Zm1.7 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" transform="translate(0 1.5)"/></svg>';
+const GEAR = uiIcon("gear");
 
 /**
  * @param {object} options
@@ -27,7 +27,7 @@ const GEAR = '<svg class="ask-card-gear" viewBox="0 0 24 24" aria-hidden="true" 
  * @param {() => object|null} options.getConfig
  * @param {(value: unknown) => string} options.escapeHTML
  * @param {(platform: string) => string} options.shareIconMarkup
- * @param {(platform: "instagram"|"snapchat", share: { prompt: string, link: object }) => Promise<void>} options.shareStory
+ * @param {(platform: "instagram"|"snapchat"|"tiktok", share: { prompt: string, link: object }) => Promise<void>} options.shareStory
  * @param {(text: string) => Promise<boolean>} options.copyText
  * @param {(link: object) => void} options.onLinkChange app.js keeps state.askLink
  * @param {() => void} options.openSettings the Ask Me card in its own sheet (AskLinkSheet)
@@ -77,7 +77,7 @@ export function createAskCard({
     function storyRow(platform) {
         const working = card.busy === platform;
         const icon = working ? '<span class="ask-card-spinner" aria-hidden="true"></span>' : `<span class="ask-card-platform ${platform}" aria-hidden="true">${shareIconMarkup(platform)}</span>`;
-        const label = `${platform === "instagram" ? "Instagram" : "Snapchat"} Story`;
+        const label = `${platform === "instagram" ? "Instagram" : platform === "tiktok" ? "TikTok" : "Snapchat"} Story`;
         return `<button class="ask-card-story" type="button" data-ask-card-story="${platform}" aria-label="${label}" ${canStartStoryShare(card) ? "" : "disabled"} ${working ? 'aria-busy="true"' : ""}>${icon}<span>${label}</span></button>`;
     }
 
@@ -90,7 +90,7 @@ export function createAskCard({
             return `<div class="ask-card-legacy">${copy.replace("ask-card-copy", "ask-card-copy ask-card-pill")}<button class="ask-card-pill filled" type="button" data-ask-card-share>${uiIcon("forward")}<span>${COPY.share}</span></button>${gear.replace("ask-card-settings", "ask-card-settings ask-card-pill")}</div>`;
         }
         return `<button class="ask-card-theme" type="button" data-ask-card-theme ${share ? "" : "disabled"}>${DICE}<span class="ask-card-theme-label">${escapeHTML(PILL_LABELS[card.theme])}</span><small>${COPY.switchLabel}</small></button>
-            <div class="ask-card-stories">${storyRow("instagram")}${storyRow("snapchat")}</div>
+            <div class="ask-card-stories">${storyRow("instagram")}${storyRow("snapchat")}${getConfig()?.enable_share_on_tiktok === true && getConfig()?.enable_web_for_you === true ? storyRow("tiktok") : ""}</div>
             <div class="ask-card-row">${copy}${gear}</div>`;
     }
 
@@ -189,4 +189,48 @@ export function createAskCard({
     }
 
     return { markup, onClick, syncLink, reset };
+}
+
+// ProfileAskMeCard shares the Inbox's prompt order and the actual Story artwork.
+// Keep the previous picture visible until the next one is ready.
+export function mountProfileAsk(host, { active, theme, onTheme, shareIconMarkup, preview, busy, tikTok }) {
+    const story = (platform, label) => `<button type="button" data-share-link="${platform}" aria-label="${label} Story" ${busy ? "disabled" : ""}>
+        <span class="ask-card-platform ${platform}" aria-hidden="true">${shareIconMarkup(platform)}</span>${platform === "tiktok" ? "TikTok Story" : "Story"}</button>`;
+    host.innerHTML = `<article class="profile-ask">
+        <header>
+            <span class="ask-card-badge" aria-hidden="true">?<i class="ask-card-dot ${active ? "on" : ""}"></i></span>
+            <h3>${COPY.title}</h3>
+            <button type="button" data-copy-link aria-label="${COPY.copyLink}" ${active && !busy ? "" : "disabled"}>${LINK}</button>
+            <button type="button" data-profile-ask-settings aria-label="${COPY.settings}" ${busy ? "disabled" : ""}>${GEAR}</button>
+            <button type="button" role="switch" aria-label="${COPY.toggle}" aria-checked="${active}" data-toggle-link ${busy ? "disabled" : ""}><span class="settings-switch" aria-hidden="true"><span></span></span></button>
+        </header>
+        <p>${COPY.subtitle(active)}</p>
+        <div class="profile-ask-story">
+            <div data-ask-preview role="img" aria-live="polite"></div>
+            <div class="profile-ask-actions">
+                <span class="profile-ask-headline" aria-hidden="true"></span>
+                <button type="button" data-profile-prompt>${DICE}Switch prompt</button>
+                ${story("instagram", "Instagram")}${story("snapchat", "Snapchat")}${tikTok ? story("tiktok", "TikTok") : ""}
+            </div>
+        </div>
+    </article>`;
+    const picture = host.querySelector("[data-ask-preview]");
+    const draw = async () => {
+        const text = THEMES[theme].headline;
+        picture.setAttribute("aria-label", text);
+        host.querySelector(".profile-ask-headline").textContent = text;
+        if (!picture.firstChild) picture.textContent = text;
+        try {
+            const canvas = await preview(text);
+            if (picture.isConnected && picture.getAttribute("aria-label") === text) picture.replaceChildren(canvas);
+        } catch {
+            if (picture.getAttribute("aria-label") === text) picture.textContent = text;
+        }
+    };
+    host.querySelector("[data-profile-prompt]").addEventListener("click", () => {
+        theme = nextTheme(theme);
+        onTheme(theme);
+        void draw();
+    });
+    void draw();
 }

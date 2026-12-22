@@ -17,7 +17,7 @@ import {
     COPY, PAGE_SIZE, appendPage, emptyMessage, hiddenAskerBlocks, hiddenAskerRow,
     normalizeInbox, pageHasMore, sentItems, sentTimestamp, sortSent, upsertAnswer,
 } from "./model.js";
-import { createAskCard } from "./inbox-card.js";
+import { createAskCard, mountProfileAsk } from "./inbox-card.js";
 import { cardShown } from "./inbox-card-model.js";
 import { askClassmateMarkup, hiddenAskersMarkup, loadMoreMarkup, segmentMarkup, sentDetailMarkup, sentRowMarkup } from "./view.js";
 
@@ -483,6 +483,7 @@ export function createAsks({
         openReplyFromPush,
         openComposer,
         openDirectory,
+        mountProfileAsk,
         syncAskLink: (link) => askCard.syncLink(link),
         mountHiddenAskers,
         reset,

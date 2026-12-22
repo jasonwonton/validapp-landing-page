@@ -162,8 +162,8 @@ test.describe("large text on a narrow phone", () => {
         await expect(page.locator(".chat-recent")).toBeVisible();
         const tabTop = await page.locator("#bottomNav").evaluate((el) => el.getBoundingClientRect().top);
         await expect.poll(() => rows.nth(1).evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(tabTop);
-        // The line under the name may take two lines instead of cutting off "Tap to wave back".
-        const status = rows.first().locator(".chat-status-text");
+        // The first row can show a plain line or a delivery state such as "2 new".
+        const status = rows.first().locator(".chat-status-visual :is(.chat-status-text, .chat-status-word)");
         expect(await status.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
     });
 });

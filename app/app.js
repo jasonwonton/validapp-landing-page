@@ -78,6 +78,9 @@ function forYouMayShow() {
     return ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && /[?&]foryou=(?!0)/.test(location.search);
 }
 function syncForYou() {
+    const refreshed = Boolean(api?.user?.id && profileRedesign());
+    $("#bottomNav").classList.toggle("floating-tabs", refreshed);
+    if (refreshed) ensureProfileStyles();
     if (!forYouPromise && !(forYouMayShow() && api?.user?.id)) return;
     forYouPromise ||= import("./for-you/index.js").then(({ createForYou }) => createForYou({
         getAPI: () => api,
@@ -477,6 +480,9 @@ const state = {
     askSafetyNoticeHistory: [],
     pendingAskStoryPlatform: null,
     profilePrompt: 0,
+    askLinkBusy: false,
+    pendingAskActivation: false,
+    askShareRevision: 0,
     pendingAskPrompt: null,
     askStoryFile: null,
     askStoryShareURL: null,
@@ -587,7 +593,7 @@ const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults"
     "profilePanelLoadedAt", "feedbackHistory", "feedLoadedAt", "personalFeedItems", "personalFeedHasMore",
     "personalFeedLoaded", "tabScrollPositions", "feedSearch", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
     "pendingQuestionDraft", "questionArtworkFile", "questionArtworkSourceFile", "questionArtworkPreviewURL", "questionArtworkProcessing",
-    "pendingProfilePhoto", "askStoryFile", "askStoryShareURL", "profilePrompt", "pendingAskPrompt", "pendingAuraPurchase", "selectedAnonymousQuestionId", "anonymousInbox",
+    "pendingProfilePhoto", "askStoryFile", "askStoryShareURL", "profilePrompt", "pendingAskPrompt", "askLinkBusy", "pendingAskActivation", "pendingAuraPurchase", "selectedAnonymousQuestionId", "anonymousInbox",
     "blockedPeopleLoadedFor", "blockedPeopleAccount"];
 const ACCOUNT_STATE_DEFAULTS = structuredClone(Object.fromEntries(ACCOUNT_STATE_KEYS.map((key) => [key, state[key]])));
 const ACCOUNT_STATE_GENERATIONS = ["feedGeneration", "tbhGeneration", "questionSubmissionsGeneration", "classmateProfileGeneration",
@@ -631,10 +637,13 @@ async function refreshConfig({ force = false } = {}) {
             const before = state.config || {};
             const previousLayout = profileRedesign();
             state.config = { ...before, ...fresh };
-            if (state.activePanel === "profile" && previousLayout !== profileRedesign()) renderProfilePanel();
+            if (previousLayout !== profileRedesign()) {
+                if (state.activePanel === "profile") renderProfilePanel();
+                if (state.askLink) renderAskLink();
+            }
             const changed = ["enable_web_comments", "enable_stories", "enable_web_stories", "enable_tbh_requests", "enable_web_media_ingest"]
                 .some((key) => before[key] !== state.config[key]);
-            if (before.enable_web_for_you !== state.config.enable_web_for_you || before.for_you_enabled !== state.config.for_you_enabled
+            if (previousLayout !== profileRedesign() || before.enable_web_for_you !== state.config.enable_web_for_you || before.for_you_enabled !== state.config.for_you_enabled
                 || before.for_you_saves_enabled !== state.config.for_you_saves_enabled) syncForYou();
             if (changed && document.body.classList.contains("authenticated")) {
                 if (state.activePanel === "feed") renderFeed();
@@ -864,6 +873,8 @@ function hidePendingSessionFrame({ signedIn = false } = {}) {
 // cached profile, feed and classmates and what the app drew from them.
 function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserId()) {
     renderProfileHighlights(false);
+    $("#askLinkCard").replaceChildren();
+    $("#askLinkCard").inert = false;
     // The next account signing in on this page waits in the frame until its first render.
     if (state.signedInUserId) state.accountLeftThisPage = true;
     // A shared link waiting for the account that left never opens for the next one.
@@ -2007,7 +2018,7 @@ function loadProfileSchoolDetails() {
 }
 
 // The iPhone defaults to the new layout. Older web servers may omit the switch.
-const profileRedesign = () => state.config?.profile_redesign_enabled ?? forYouMayShow();
+function profileRedesign() { return state.config?.profile_redesign_enabled ?? forYouMayShow(); }
 function ensureProfileStyles() {
     if (!document.querySelector("link[data-profile-style]")) {
         const style = document.createElement("link");
@@ -2053,7 +2064,7 @@ function renderProfilePanel() {
         <button class="profile-bio-button ${profile.bio ? "" : "empty"}" type="button" data-edit-bio>${profile.bio ? escapeHTML(profile.bio) : '<span>Add bio</span><span class="profile-add-bio-icon" aria-hidden="true">+</span>'}</button>
         ${(schoolName || grade) ? `<div class="profile-school-meta">${schoolName ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolName)}</span></span>` : ""}${grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(grade)}</span></span>` : ""}</div>` : ""}
         ${redesigned ? `<button type="button" data-edit-profile aria-label="Profile information">${uiIcon("edit")}</button>
-        <button type="button" data-profile-settings aria-label="Settings"><img decoding="async" src="../assets/app/setting-gear.webp" alt=""></button>
+        <button type="button" data-profile-settings aria-label="Settings">${uiIcon("gear")}</button>
         <div class="profile-type" hidden><span>Main</span><button type="button" data-profile-fy>For You</button></div>` : `<button class="profile-information-inline" type="button" data-edit-profile>
             <span class="profile-information-icon">${profileInformationIcon(canChangeInformation)}</span>
             <span class="profile-information-copy"><strong>Profile information</strong></span>
@@ -2062,13 +2073,13 @@ function renderProfilePanel() {
         <div class="profile-stats-grid">
             <div class="profile-stat-card" data-profile-stat="aura"><strong><img loading="lazy" decoding="async" class="profile-aura-icon" src="../assets/app/aura.webp" alt="">${Number(profile.aura_points || 0).toLocaleString()}</strong><span>Aura</span></div>
             <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart")}</span>${Number(profile.vote_count || 0).toLocaleString()}</strong><span>${redesigned ? "Picks" : "Votes Received"}</span></div>
-            ${redesigned && friendsMayShow() ? '<button type="button" class="profile-stat-card" data-profile-friends><strong>–</strong><span>Friends</span></button>' : ""}
+            ${redesigned && friendsMayShow() ? `<button type="button" class="profile-stat-card" data-profile-friends><strong>${uiIcon("person-2-fill")}<span>–</span></strong><span>Friends</span></button>` : ""}
         </div>
     </article>`;
     const card = $("#profileCard .full-profile-card");
     if (redesigned && friendsMayShow() && state.activePanel === "profile") {
         void friends().then((people) => card.isConnected ? people.count() : null).then((count) => {
-            if (card.isConnected && Number.isFinite(count)) card.querySelector("[data-profile-friends] strong").textContent = count.toLocaleString();
+            if (card.isConnected && Number.isFinite(count)) card.querySelector("[data-profile-friends] strong span").textContent = count.toLocaleString();
         }).catch(() => null);
     }
     if (redesigned && forYouMayShow() && state.activePanel === "profile") {
@@ -2184,19 +2195,35 @@ function renderSchoolCard() {
     </article>`;
 }
 
+function profileInviteTracker({ goal, progress, reached }) {
+    const left = Math.max(0, goal - progress);
+    // For a large server goal show the current group of six, keeping the full total above it.
+    const offset = Math.floor(Math.min(progress, goal - 1) / 6) * 6;
+    const slots = Array.from({ length: Math.min(6, goal - offset) }, (_, index) => offset + index < progress
+        ? `<span class="invite-counted">${uiIcon("check")}Joined</span>`
+        : '<button type="button" data-profile-invite="imessage"><span aria-hidden="true">+</span>Invite</button>');
+    return `<div class="invite-counts"><strong>${progress} of ${goal} friends</strong>
+        <small>${reached ? "God Mode invite goal reached" : `${left} more to earn God Mode`}</small></div>
+        <div class="invite-slots">${slots.join("")}</div>`;
+}
+
 // SettingsView+InviteAndPurchases.inviteFriendsSection.
 function renderProfileInviteCard() {
     const container = $("#profileInviteCard");
     const invites = godModeInviteProgress();
     const creator = state.config?.enable_god_mode_ugc_program === true;
-    const reward = invites
+    const compact = profileRedesign() && invites && Number.isInteger(invites.goal) && !hasActiveGodMode();
+    const reward = compact ? profileInviteTracker(invites) : invites
         ? `<p class="profile-invite-reward">${invites.reached ? "God Mode invite goal reached " : `Get ${invites.goal} verified friends to join for `}<strong>\u{1F451} GOD MODE</strong></p>
         <div class="profile-invite-progress"><progress max="${invites.goal}" value="${invites.progress}" aria-label="${invites.progress} of ${invites.goal} qualifying invites"></progress><small>Qualifying invites: ${invites.progress} / ${invites.goal}</small></div>`
         : `<p class="profile-invite-reward">Bring your friends in to unlock more polls and see more classmates</p>`;
     container.innerHTML = `<article class="profile-invite-card">
         ${reward}
-        <div class="profile-invite-actions"><button class="profile-share-button snapchat" type="button" data-profile-invite="snapchat"><img loading="lazy" decoding="async" src="../assets/app/snapchat-logo.webp" alt=""><span>Invite via Snapchat</span></button><button class="profile-share-button messages" type="button" data-profile-invite="imessage"><svg class="profile-imessage-icon" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#fff"/><path d="M13.25 23.1c0-6.15 4.72-10.35 10.75-10.35s10.75 4.2 10.75 10.35S30.03 33.45 24 33.45c-1.45 0-2.82-.24-4.06-.7-1.95 1.18-4.32 1.8-7.1 1.84 1.23-1.25 2.14-2.68 2.73-4.27-1.47-1.82-2.32-4.3-2.32-7.22Z" fill="#00e02d"/></svg><span>Invite via iMessage</span></button></div>
-        ${profileRedesign() ? '<button type="button" class="secondary-button" data-profile-invite="web">Copy invite link</button>' : ""}
+        ${compact ? `<div class="invite-share">
+            <button type="button" class="messages" data-profile-invite="imessage">${uiIcon("message-fill")}Invite via iMessage</button>
+            <button type="button" class="snapchat" aria-label="Invite via Snapchat" data-profile-invite="snapchat">${shareIconMarkup("snapchat")}Snapchat</button>
+            <button type="button" data-profile-invite="web">${appSymbolMarkup("link")}Copy link</button>
+        </div>` : `<div class="profile-invite-actions"><button class="profile-share-button snapchat" type="button" data-profile-invite="snapchat"><img loading="lazy" decoding="async" src="../assets/app/snapchat-logo.webp" alt=""><span>Invite via Snapchat</span></button><button class="profile-share-button messages" type="button" data-profile-invite="imessage"><svg class="profile-imessage-icon" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#fff"/><path d="M13.25 23.1c0-6.15 4.72-10.35 10.75-10.35s10.75 4.2 10.75 10.35S30.03 33.45 24 33.45c-1.45 0-2.82-.24-4.06-.7-1.95 1.18-4.32 1.8-7.1 1.84 1.23-1.25 2.14-2.68 2.73-4.27-1.47-1.82-2.32-4.3-2.32-7.22Z" fill="#00e02d"/></svg><span>Invite via iMessage</span></button></div>`}
         ${creator ? `<button class="profile-creator-link" type="button" data-open-creator-program><span>Or earn God Mode through our Creator program</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>` : ""}
         <p id="profileInviteStatus" class="status-message" role="status"></p>
     </article>`;
@@ -2224,27 +2251,40 @@ async function reportInviteSent(invite) {
 }
 
 async function shareProfileInvite(button, channel) {
-    setButtonLoading(button, true, "Opening…");
+    const current = accountScope();
+    const card = button.closest("#profileInviteCard");
+    if (card?.inert) return;
+    if (card) card.inert = true;
+    else setButtonLoading(button, true, "Opening…");
     const status = $("#profileInviteStatus");
     status.textContent = "";
     try {
         const invite = await api.createInvite(api.user.id, channel);
+        if (!current()) return;
         const copy = `Join me on Valid — it’s more fun with classmates. ${invite.share_url}`;
         if (channel === "imessage" && /iPhone|iPad|iPod/i.test(navigator.userAgent)) location.href = `sms:&body=${encodeURIComponent(copy)}`;
         else if (channel !== "web" && navigator.share) {
             await navigator.share({ title: "Join me on Valid", text: "Join me on Valid — it’s more fun with classmates.", url: invite.share_url });
+            if (!current()) return;
             void reportInviteSent(invite);
         } else {
             await navigator.clipboard.writeText(invite.share_url);
+            if (!current()) return;
             void reportInviteSent(invite);
             showToast("Invite link copied.");
         }
     } catch (error) {
-        if (error.name !== "AbortError") status.textContent = friendlyErrorMessage(error, "Could not create an invite.");
+        if (current() && error.name !== "AbortError") showToast(friendlyErrorMessage(error, "Could not create an invite."));
     } finally {
-        setButtonLoading(button, false);
-        state.inviteStatus = await api.getInviteStatus(api.user.id).catch(() => state.inviteStatus);
-        renderProfileInviteCard();
+        if (card) card.inert = false;
+        else setButtonLoading(button, false);
+        if (current()) {
+            const latest = await api.getInviteStatus(api.user.id).catch(() => null);
+            if (latest && current()) {
+                state.inviteStatus = latest;
+                renderProfileInviteCard();
+            }
+        }
     }
 }
 
@@ -2696,6 +2736,7 @@ function renderGodModeCard() {
     const active = api.user?.subscribed_user === true;
     const userId = api.user?.id;
     const valueProps = godModeCardLines(userId);
+    const compact = profileRedesign() && !active;
     const plans = godModeWebPlans();
     const loading = state.config?.god_mode_yearly_plan_enabled && state.godModeBilling?.userId !== userId;
     const price = plans ? `${formatCents(plans.yearly.price_cents)}/year` : loading ? "" : `$${godModeConfigPrice().toFixed(2)}/week`;
@@ -2703,8 +2744,10 @@ function renderGodModeCard() {
     refreshGodModeMemify(userId);
     $("#godModeCard").innerHTML = `<article class="god-mode-card ${active ? "active" : ""}">
         <div class="god-mode-title"><span>${GOD_MODE_CROWN_ICON}</span><div><strong>${active ? "God Mode Active" : "God Mode"}</strong><small>${active ? "Your benefits are active" : price}</small></div>${active ? `<span class="god-mode-active">\u2728 Active</span>` : ""}</div>
-        <p class="god-mode-benefits-heading">${active ? "You\u2019re enjoying:" : "Go legendary with:"}</p>
-        <ul>${valueProps.map((prop) => `<li>${escapeHTML(prop)}</li>`).join("")}</ul>
+        ${compact ? `<div class="profile-benefits"><strong>See who picked you in polls.</strong>
+            <span>${godModeRevealsPerWeek()} reveals a week · first-letter hints</span>
+            <span>2x aura · boosted in polls</span></div>` : `<p class="god-mode-benefits-heading">${active ? "You\u2019re enjoying:" : "Go legendary with:"}</p>
+        <ul>${valueProps.map((prop) => `<li>${escapeHTML(prop)}</li>`).join("")}</ul>`}
         ${active ? "" : `<button class="god-mode-start-button" type="button" data-open-god-mode><span><strong>Start God Mode</strong></span></button>`}
     </article>`;
 }
@@ -3754,21 +3797,32 @@ function renderClassmateProfile() {
     // A feed row's name and photo until the profile answers: no stand-in handle or counts.
     const loading = profile.rowPreview === true;
     const stat = (value) => loading ? "" : Number(value || 0).toLocaleString();
+    const token = state.selectedClassmateAskTarget?.public_token;
+    const askURL = token && "../a/" + encodeURIComponent(token);
+    const firstName = escapeHTML(profile.first_name || displayName(profile));
     $("#classmateProfileCard").innerHTML = `<article class="full-profile-card classmate-profile-card">
         <span class="full-profile-avatar">${profileImageMarkup(profile, [profile.profile_picture_url_medium, profile.profile_picture_url])}</span>
         <h3>${escapeHTML(displayName(profile))}</h3>
         <div class="profile-handle">${profile.username ? `@${escapeHTML(profile.username)}` : loading ? "" : "Valid classmate"}</div>
         ${profile.bio ? `<p class="profile-bio">${escapeHTML(profile.bio)}</p>` : ""}
         ${(schoolLine || profile.grade) ? `<div class="profile-school-meta">${schoolLine ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolLine)}</span></span>` : ""}${profile.grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(formatGrade(profile.grade))}</span></span>` : ""}</div>` : ""}
-        <div class="friend-profile-slot" data-friend-profile-slot hidden></div>
-        ${state.selectedClassmateAskTarget?.public_token ? `<a class="primary-button classmate-ask-button" href="../a/${encodeURIComponent(state.selectedClassmateAskTarget.public_token)}">${appSymbolMarkup("ask", "ask-me-symbol")}<span>Ask anonymously</span></a>` : ""}
-        <div class="poke-profile-slot" data-poke-profile-slot hidden></div>
-        ${offerTbh ? '<button type="button" class="secondary-button" data-classmate-tbh>Request a TBH</button>' : ""}
+        ${redesigned ? "" : `<div class="friend-profile-slot" data-friend-profile-slot hidden></div>
+            ${token ? `<a class="primary-button classmate-ask-button" href="${askURL}">${appSymbolMarkup("ask", "ask-me-symbol")}<span>Ask anonymously</span></a>` : ""}
+            <div class="poke-profile-slot" data-poke-profile-slot hidden></div>`}
         <div class="profile-stats-grid ${tbhRequestsEnabled() ? "" : "single"}">
             <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart")}</span>${stat(profile.vote_count)}</strong><span>${redesigned ? "Picks" : "Votes Received"}</span></div>
             ${redesigned && !loading && Number.isFinite(profile.aura_points) ? `<div class="profile-stat-card"><strong><img decoding="async" class="profile-aura-icon" src="../assets/app/aura.webp" alt="">${stat(profile.aura_points)}</strong><span>Aura</span></div>` : tbhRequestsEnabled() ? `<div class="profile-stat-card"><strong>${appSymbolMarkup("tbh", "profile-stat-symbol tbh-stat-symbol")}${stat(profile.tbh_unique_requester_count)}</strong><span>TBH Requests</span></div>` : ""}
         </div>
-    </article>`;
+        </article>${redesigned ? `<div class="visitor-actions">
+            <div class="friend-profile-slot" data-friend-profile-slot hidden></div>
+            <div class="poke-profile-slot" data-poke-profile-slot hidden></div>
+            <div class="visitor-cards">
+                ${token ? `<a class="classmate-ask-button" href="${askURL}"><span class="ask-question" aria-hidden="true">?</span>
+                    <strong>Ask anonymously</strong><small>A question for ${firstName}</small><span>Grade and gender shown</span></a>` : ""}
+                ${offerTbh ? `<button type="button" data-classmate-tbh><img alt="" decoding="async" src="../assets/app/aura.webp">
+                    <strong>Request a TBH</strong><small>An honest note about you</small><span>${tbhAuraCost().toLocaleString()} aura</span></button>` : ""}
+            </div>
+        </div>` : ""}`;
     if (state.selectedClassmateTopQuestionsWeekly === null) {
         $("#classmateWeeklyPolls").innerHTML = '<div class="profile-poll-empty">Loading...</div>';
     } else {
@@ -6501,52 +6555,116 @@ function downloadShareFile(file) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-async function shareFeedItem(platform = "other") {
+function shareFeedItem(platform = "other") {
     const item = selectedFeedItem();
-    if (!item) return;
-    const button = $(`[data-share-feed-platform="${platform}"]`);
-    const platformLabel = platform === "other" ? "your app" : `${platform[0].toUpperCase()}${platform.slice(1)}`;
-    if (button) {
-        button.disabled = true;
-        button.setAttribute("aria-busy", "true");
-    }
-    // iOS copies the validapp.lol link before handing the photo to Instagram
-    // (link sticker) or TikTok (caption), since the share can't carry it.
-    // Copy inside the tap, before any await can spend the user activation.
-    const linkCopy = POLL_SHARE_COPIES_LINK.has(platform) ? copyShareLink(POLL_SHARE_URL) : null;
-    $("#feedDetailStatus").textContent = `Creating poll photo for ${platformLabel}…`;
+    if (item) return shareDetailImage(platform, item, false);
+}
+
+// Instagram and TikTok accept the PNG alone. A slow artwork fetch can outlive
+// Safari's user activation, so a retry must hand off the same File on the tap.
+async function shareDetailImage(platform, item, reply) {
+    const label = { snapchat: "Snapchat", instagram: "Instagram", tiktok: "TikTok" }[platform] || "your app";
+    const imageOnly = POLL_SHARE_COPIES_LINK.has(platform);
+    const button = $(reply ? `[data-share-anonymous="${platform}"]` : `[data-share-feed-platform="${platform}"]`);
+    const status = $(reply ? "#anonymousAnswerStatus" : "#feedDetailStatus");
+    const screen = status.closest(".detail-screen");
+    const account = accountScope();
+    const profileId = state.profile?.user_id;
+    const answer = item.answer_text;
+    const message = document.createElement("span");
+    message.className = "ui-sheet-message";
+    // A new share or a detail re-render replaces the marker. An old image
+    // must never leave the page after a close, profile change or reply edit.
+    const current = () => account() && profileId === state.profile?.user_id && status.contains(message)
+        && !screen.classList.contains("hidden")
+        && (reply ? selectedAnonymousQuestion() === item && item.answer_text === answer : selectedFeedItem() === item);
+    const busy = (on) => {
+        if (!button) return;
+        button.disabled = on;
+        if (on) button.setAttribute("aria-busy", "true");
+        else button.removeAttribute("aria-busy");
+    };
+    const finish = (text = "") => {
+        status.classList.remove("share-progress");
+        status.textContent = text;
+    };
+    status.classList.toggle("share-progress", reply);
+    status.replaceChildren(message);
+    message.textContent = reply ? `Creating your reply image for ${label}…` : `Creating poll photo for ${label}…`;
+    busy(true);
+    // Clipboard access must start within the original tap.
+    const linkCopy = !reply && imageOnly ? copyShareLink(POLL_SHARE_URL) : null;
     try {
-        const file = await (await shareCards()).createPollShareFile(item);
-        if (navigator.share && navigator.canShare?.({ files: [file] })) {
-            const copied = await linkCopy;
-            if (copied) showToast("Link copied");
-            $("#feedDetailStatus").textContent = copied
-                ? `Link copied. Choose ${platformLabel} in the share sheet, then paste it.`
-                : `Choose ${platformLabel} in the share sheet.`;
-            await navigator.share({
-                files: [file],
-                title: `Share to ${platformLabel}`,
-                text: `A poll on Valid · ${POLL_SHARE_URL}`,
-            });
-            $("#feedDetailStatus").textContent = "";
-            showToast(copied ? "Poll photo shared • Link copied" : "Poll photo shared");
-        } else {
-            // No Web Share (most desktops): save the photo and keep the link on the clipboard.
-            const copied = await (linkCopy || copyShareLink(POLL_SHARE_URL));
+        const cards = await shareCards();
+        if (!current()) return;
+        const file = await (reply ? cards.createAnonymousAnswerShareFile(item) : cards.createPollShareFile(item));
+        if (!current()) return;
+        const payload = { files: [file] };
+        const supported = navigator.share && navigator.canShare?.(payload);
+        const copied = await (linkCopy || (!reply && !supported && copyShareLink(POLL_SHARE_URL)));
+        if (!current()) return;
+        if (!imageOnly) {
+            payload.title = reply ? `Share your Valid reply to ${label}` : `Share to ${label}`;
+            if (!reply) payload.text = `A poll on Valid · ${POLL_SHARE_URL}`;
+        }
+
+        function download() {
+            if (!current()) return;
             downloadShareFile(file);
-            showToast(copied ? "Image saved • Link copied" : "Image saved");
-            $("#feedDetailStatus").textContent = copied
-                ? `Poll photo saved and link copied. Open ${platformLabel} to post it.`
-                : `Poll photo saved. Open ${platformLabel} to post it.`;
+            if (!reply && !imageOnly) {
+                showToast(copied ? "Image saved • Link copied" : "Image saved");
+                finish(copied ? `Poll photo saved and link copied. Open ${label} to post it.` : `Poll photo saved. Open ${label} to post it.`);
+                return;
+            }
+            message.textContent = `Download started. Choose the image in ${label}.`;
+            status.replaceChildren(message);
         }
+
+        function offerImage(retry) {
+            message.textContent = retry ? "Your image is ready." : `Download the image and open it in ${label}.`;
+            const actions = document.createElement("span");
+            actions.className = "ui-sheet-actions";
+            actions.innerHTML = '<button type="button" class="secondary-button">Download image</button><button type="button" class="primary-button">Share image</button>';
+            const [save, share] = actions.children;
+            save.addEventListener("click", download);
+            if (retry) share.addEventListener("click", () => void handoff(false));
+            else {
+                share.textContent = "Cancel";
+                share.addEventListener("click", () => finish());
+            }
+            status.replaceChildren(message, actions);
+            status.scrollIntoView({ block: "center" });
+        }
+
+        async function handoff(first) {
+            if (!current()) return;
+            status.replaceChildren(message);
+            message.textContent = copied ? `Link copied. Choose ${label} in the share sheet, then paste it.` : `Choose ${label} in the share sheet.`;
+            if (!first) busy(true);
+            try {
+                await navigator.share(payload);
+            } catch (error) {
+                if (!current()) return;
+                if (error.name === "AbortError") finish();
+                else offerImage(first && error.name === "NotAllowedError");
+                return;
+            } finally {
+                if (!first) busy(false);
+            }
+            if (!current()) return;
+            finish();
+            if (reply) api.trackAskShare(api.user.id, platform).catch(() => null);
+            else showToast(copied ? "Poll photo shared • Link copied" : "Poll photo shared");
+        }
+
+        if (supported) await handoff(true);
+        else download();
     } catch (error) {
-        if (error.name === "AbortError") $("#feedDetailStatus").textContent = "";
-        else $("#feedDetailStatus").textContent = "Could not create the poll photo. Please try again.";
+        if (current()) finish(error.name === "AbortError" ? "" : reply
+            ? "Could not create the reply image. Please try again."
+            : "Could not create the poll photo. Please try again.");
     } finally {
-        if (button) {
-            button.disabled = false;
-            button.removeAttribute("aria-busy");
-        }
+        busy(false);
     }
 }
 
@@ -6855,7 +6973,7 @@ function asks() {
         getConfig: () => state.config,
         shareStory: startAskStoryShare,
         copyText: copyShareLink,
-        onLinkChange: (link) => { state.askLink = link; },
+        onLinkChange: (link) => { state.askLink = link; renderAskLink(); },
         openLinkSettings: openAskLinkSettings,
         shareIconMarkup,
     }))).catch((error) => {
@@ -7003,51 +7121,9 @@ function updateAnonymousAnswerButton() {
     button.disabled = !$("#anonymousAnswerText").value.trim();
 }
 
-async function shareAnonymousAnswer(platform) {
+function shareAnonymousAnswer(platform) {
     const question = selectedAnonymousQuestion();
-    if (!question?.answer_text) return;
-    const button = $(`[data-share-anonymous="${platform}"]`);
-    const platformLabels = { snapchat: "Snapchat", instagram: "Instagram", tiktok: "TikTok" };
-    const platformLabel = platformLabels[platform] || "your app";
-    if (button) {
-        button.disabled = true;
-        button.setAttribute("aria-busy", "true");
-    }
-    const status = $("#anonymousAnswerStatus");
-    status.classList.add("share-progress");
-    status.textContent = `Creating your reply image for ${platformLabel}…`;
-    try {
-        const file = await (await shareCards()).createAnonymousAnswerShareFile(question);
-        if (navigator.share && navigator.canShare?.({ files: [file] })) {
-            status.textContent = `Choose ${platformLabel} in the share sheet.`;
-            await navigator.share({
-                files: [file],
-                title: `Share your Valid reply to ${platformLabel}`,
-            });
-            status.textContent = "";
-            status.classList.remove("share-progress");
-        } else {
-            downloadShareFile(file);
-            status.textContent = `Reply image saved. Opening ${platformLabel}…`;
-            const platformURLs = {
-                snapchat: "snapchat://",
-                instagram: "instagram://story-camera",
-                tiktok: "snssdk1233://",
-            };
-            if (platformURLs[platform]) setTimeout(() => { window.location.href = platformURLs[platform]; }, 220);
-        }
-        api.trackAskShare(api.user.id, platform).catch(() => null);
-    } catch (error) {
-        status.classList.remove("share-progress");
-        status.textContent = error.name === "AbortError"
-            ? ""
-            : "Could not create the reply image. Please try again.";
-    } finally {
-        if (button) {
-            button.disabled = false;
-            button.removeAttribute("aria-busy");
-        }
-    }
+    if (question?.answer_text) return shareDetailImage(platform, question, true);
 }
 
 async function openAnonymousQuestionDialog(questionId) {
@@ -8828,28 +8904,35 @@ async function openAskSafetyHistory() {
     }
 }
 
-async function mountProfilePrompt(button) {
-    const current = accountScope();
-    const { THEMES, nextTheme, askMeCardShown } = await import("./asks/prompt-model.js");
-    const { showsStories, COPY } = await import("./asks/inbox-card-model.js");
-    if (!current() || !askMeCardShown(state.config) || !await showsStories(api.user.id, state.config)) return;
-    if (!current() || !button.isConnected) return;
-    const draw = () => {
-        button.querySelector("strong").textContent = THEMES[state.profilePrompt].headline;
-        button.querySelector("small").textContent = COPY.switchLabel;
-    };
-    button.addEventListener("click", () => {
-        state.profilePrompt = nextTheme(state.profilePrompt);
-        draw();
-    });
-    draw();
-    button.hidden = false;
-}
-
 function renderAskLink() {
     const link = state.askLink;
     if (!link) return;
     const restricted = askAccessRestricted();
+    const host = $("#askLinkCard");
+    if (profileRedesign() && !restricted && !askLinkSectionHome.parentNode && state.config?.enable_ngl_link !== false) {
+        const draw = (module) => module.mountProfileAsk(host, {
+            active: Boolean(link.is_active), busy: state.askLinkBusy, theme: state.profilePrompt,
+            tikTok: state.config?.enable_share_on_tiktok === true,
+            onTheme: (theme) => { state.profilePrompt = theme; }, shareIconMarkup,
+            preview: async (prompt) => (await shareCards()).askStoryCanvas("instagram", prompt, 0.25),
+        });
+        if (asksView) return draw(asksView);
+        const current = accountScope();
+        const placeholder = document.createElement("article");
+        placeholder.className = "profile-ask";
+        placeholder.setAttribute("aria-busy", "true");
+        host.replaceChildren(placeholder);
+        void asks().then((module) => {
+            if (current() && placeholder.isConnected) draw(module);
+        }).catch(() => {
+            if (current() && placeholder.isConnected) renderAskSettings(link, restricted);
+        });
+        return;
+    }
+    renderAskSettings(link, restricted);
+}
+
+function renderAskSettings(link, restricted) {
     const inactiveCopy = restricted
         ? "Your link is off while your Ask Me access is restricted."
         : "Turn this on when you are ready. You can switch it off again anytime.";
@@ -8864,18 +8947,15 @@ function renderAskLink() {
             <span class="settings-switch" aria-hidden="true"><span></span></span>
         </button>
         ${link.is_active && !restricted ? `<button class="ask-url" type="button" data-copy-link aria-label="Copy ask link"><span class="ask-url-icon">${appSymbolMarkup("link")}</span><span>${escapeHTML(link.share_url.replace(/^https:\/\//, ""))}</span><strong>Copy</strong></button>` : ""}
-        ${profileRedesign() && link.is_active && !restricted ? '<button type="button" class="secondary-button" data-profile-prompt hidden><strong></strong><small></small></button>' : ""}
         ${link.is_active && !restricted ? `<div class="share-platform-row"><span class="share-platform-label">Open On:</span><button class="share-platform-button snapchat" type="button" data-share-link="snapchat" aria-label="Share ask link to Snapchat">${shareIconMarkup("snapchat")}</button><button class="share-platform-button instagram" type="button" data-share-link="instagram" aria-label="Share ask link to Instagram">${shareIconMarkup("instagram")}</button></div>` : ""}
         ${!link.is_active || restricted ? `<p class="ask-link-paused">${escapeHTML(inactiveCopy)}</p>` : ""}
         <div class="ask-link-controls"><button class="text-button icon-text-button" type="button" data-rotate-link>${appSymbolMarkup("reset")}<span>Reset ask link</span></button></div>
         ${state.askSafetyNoticeHistory.length ? `<button class="text-button ask-safety-history-button icon-text-button" type="button" data-ask-safety-history>${appSymbolMarkup("shield")}<span>Ask Me safety notices</span></button>` : ""}
     </article>`;
-    const prompt = $("#askLinkCard [data-profile-prompt]");
-    if (prompt) void mountProfilePrompt(prompt).catch(() => null);
 }
 
 function askStoryPlatformLabel(platform) {
-    return platform === "instagram" ? "Instagram" : "Snapchat";
+    return platform === "instagram" ? "Instagram" : platform === "tiktok" ? "TikTok" : "Snapchat";
 }
 
 function requestAskStoryShare(platform) {
@@ -8887,26 +8967,45 @@ function requestAskStoryShare(platform) {
     $("#askStoryConfirmTitle").textContent = `Share on ${label}?`;
     $("#askStoryConfirmMessage").textContent = "Valid will create a story image and copy your ask link. On iPhone, choose Save Image in the next share sheet.";
     $("#askStoryConfirmStatus").textContent = "";
-    state.pendingAskPrompt = $("#askLinkCard [data-profile-prompt]:not([hidden]) strong")?.textContent;
+    state.pendingAskPrompt = $("#askLinkCard [data-ask-preview]")?.getAttribute("aria-label") || undefined;
+    state.askShareRevision++;
+    state.pendingAskActivation = !state.askLink?.is_active;
+    if (state.pendingAskActivation) {
+        $("#askStoryConfirmTitle").textContent = `Turn on Ask Me and share on ${label}?`;
+        $("#askStoryConfirmMessage").textContent = "People with your link will be able to ask you anonymous questions. " + $("#askStoryConfirmMessage").textContent;
+    }
     if (state.pendingAskPrompt) $("#askStoryConfirmMessage").textContent += ` “${state.pendingAskPrompt}”`;
     const button = $("#confirmAskStoryShare");
-    button.dataset.label = "Continue";
-    button.textContent = "Continue";
+    button.dataset.label = state.pendingAskActivation ? "Turn on and continue" : "Continue";
+    button.textContent = button.dataset.label;
     button.disabled = false;
     $("#askStoryConfirmDialog").showModal();
 }
 
 function renderAskStoryInstructions(platform, copied, imageHandled) {
     const label = askStoryPlatformLabel(platform);
-    const steps = platform === "instagram"
+    const steps = platform === "tiktok"
+        ? ["Choose TikTok or save the image", "Upload the photo in TikTok", "Paste your link and choose Your Story"]
+        : platform === "instagram"
         ? ["Open Instagram", "Choose the saved photo", "Add a Link sticker"]
         : ["Open Snapchat", "Go to Camera Roll", "Edit Photo + Add Link", "Tap the blue “Attach to Snap” button at the bottom"];
+    $("#askStoryInstructionsTitle").textContent = platform === "tiktok" ? "Share your photo on TikTok" : "Add your link to the story";
     $("#askStoryInstructionsPlatformIcon").innerHTML = shareIconMarkup(platform);
     $("#askStoryInstructionsStatus").textContent = `${imageHandled ? "Image ready" : "Save the image below"} • ${copied ? "Link copied" : "Tap Copy link below"}`;
     $("#askStoryInstructionsSteps").innerHTML = steps.map((step, index) => `<li><span>${index + 1}</span><strong>${escapeHTML(step)}</strong></li>`).join("");
     $("#openAskStoryApp").textContent = `Open ${label}`;
     $("#openAskStoryApp").dataset.platform = platform;
-    $("#saveAskStoryImage").textContent = imageHandled ? "Save image again" : "Save image";
+    const save = $("#saveAskStoryImage");
+    const shareable = canShareStoryImage(state.askStoryFile);
+    save.dataset.label = shareable ? "Share image" : "Download image";
+    save.textContent = save.dataset.label;
+    $("#downloadAskStoryImage").hidden = !shareable;
+    $("#openAskStoryApp").classList.toggle("primary-button", imageHandled);
+    $("#openAskStoryApp").classList.toggle("secondary-button", !imageHandled);
+    save.classList.toggle("primary-button", !imageHandled);
+    save.classList.toggle("secondary-button", imageHandled);
+    if (!imageHandled) $("#openAskStoryApp").before(save);
+    else $("#openAskStoryApp").after(save);
     $("#copyAskStoryLink").classList.toggle("hidden", copied);
 }
 
@@ -8916,45 +9015,56 @@ function openAskStoryInstructions(platform, copied, imageHandled) {
     if (!dialog.open) dialog.showModal();
 }
 
-async function presentAskStoryFile(file, platform) {
-    if (navigator.share && navigator.canShare?.({ files: [file] })) {
-        await navigator.share({
-            files: [file],
-            title: `Valid story for ${askStoryPlatformLabel(platform)}`,
-        });
-        return true;
-    }
-    downloadShareFile(file);
+function canShareStoryImage(file) {
+    try { return Boolean(file && navigator.share && navigator.canShare?.({ files: [file] })); }
+    catch { return false; }
+}
+
+async function presentAskStoryFile(file) {
+    // iOS filters destinations by payload type. Keep the link on the
+    // clipboard and the share sheet image-only, including on a fresh tap.
+    if (canShareStoryImage(file)) await navigator.share({ files: [file] });
+    else downloadShareFile(file);
     return true;
 }
 
 async function prepareAskStoryShare() {
     const platform = state.pendingAskStoryPlatform;
-    if (!state.askLink?.is_active || !platform || askAccessRestricted()) return;
+    if (!state.askLink || !platform || askAccessRestricted() || state.askLinkBusy) return;
     const current = accountScope();
+    const revision = state.askShareRevision;
+    const sameRequest = () => current() && state.askShareRevision === revision;
+    const confirmed = () => sameRequest() && $("#askStoryConfirmDialog").open;
     const prompt = state.pendingAskPrompt;
     const button = $("#confirmAskStoryShare");
     setButtonLoading(button, true, "Creating story…");
     $("#askStoryConfirmStatus").textContent = "";
     try {
+        if (!state.askLink.is_active && state.pendingAskActivation) await toggleAskLink();
+        if (!confirmed()) return;
+        if (!state.askLink?.is_active || askAccessRestricted()) {
+            $("#askStoryConfirmStatus").textContent = "Ask Me is off. Turn it on to share.";
+            return;
+        }
         const share = await api.trackAskShare(api.user.id, platform);
+        if (!confirmed()) return;
         const shareURL = share?.share_url || state.askLink.share_url;
-        if (!current()) return;
         const file = await (await shareCards()).createAskStoryFile(platform, prompt);
-        if (!current()) return;
+        if (!confirmed()) return;
         const copied = await copyShareLink(shareURL);
+        if (!confirmed()) return;
         state.askStoryFile = file;
         state.askStoryShareURL = shareURL;
         $("#askStoryConfirmDialog").close();
         let imageHandled = false;
         try {
-            imageHandled = await presentAskStoryFile(file, platform);
+            imageHandled = await presentAskStoryFile(file);
         } catch (_) { /* A direct Save image tap preserves Safari's user gesture. */ }
-        openAskStoryInstructions(platform, copied, imageHandled);
+        if (sameRequest()) openAskStoryInstructions(platform, copied, imageHandled);
     } catch (error) {
-        $("#askStoryConfirmStatus").textContent = userMessage(error, "Could not create the story image.");
+        if (confirmed()) $("#askStoryConfirmStatus").textContent = userMessage(error, "Could not create the story image.");
     } finally {
-        setButtonLoading(button, false);
+        if (sameRequest()) setButtonLoading(button, false);
     }
 }
 
@@ -8966,7 +9076,7 @@ async function saveAskStoryImageAgain() {
     setButtonLoading(button, true, "Opening…");
     try {
         const copied = $("#copyAskStoryLink").classList.contains("hidden");
-        await presentAskStoryFile(file, platform);
+        await presentAskStoryFile(file);
         renderAskStoryInstructions(platform, copied, true);
     } catch (error) {
         if (error.name !== "AbortError") $("#askStoryInstructionsStatus").textContent = "Could not save the image. Please try again.";
@@ -8979,7 +9089,7 @@ function openAskStoryApp() {
     const platform = state.pendingAskStoryPlatform;
     if (!platform) return;
     if (state.askStoryShareURL) copyShareLink(state.askStoryShareURL);
-    window.location.href = platform === "instagram" ? "instagram://" : "snapchat://";
+    window.location.href = platform === "instagram" ? "instagram://" : platform === "tiktok" ? "snssdk1233://" : "snapchat://";
 }
 
 /**
@@ -9005,6 +9115,7 @@ function openAskLinkSettings() {
         new MutationObserver(() => {
             if (!askLinkSettingsScreen.classList.contains("hidden") || !askLinkSectionHome.parentNode) return;
             askLinkSectionHome.replaceWith(section);
+            if (state.askLink) renderAskLink();
             asksView?.syncAskLink(state.askLink);
         }).observe(askLinkSettingsScreen, { attributes: true, attributeFilter: ["class"] });
         document.body.append(askLinkSettingsScreen);
@@ -9023,21 +9134,27 @@ function openAskLinkSettings() {
  * steps. Throws for the caller's alert.
  */
 async function startAskStoryShare(platform, { prompt, link } = {}) {
+    const current = accountScope();
+    const revision = ++state.askShareRevision;
+    const valid = () => current() && revision === state.askShareRevision;
     if (link) state.askLink = link;
     state.pendingAskStoryPlatform = platform;
     state.askStoryFile = null;
     state.askStoryShareURL = null;
     const share = await api.trackAskShare(api.user.id, platform);
+    if (!valid()) return;
     const shareURL = share?.share_url || state.askLink?.share_url;
     const file = await (await shareCards()).createAskStoryFile(platform, prompt);
+    if (!valid()) return;
     const copied = await copyShareLink(shareURL);
+    if (!valid()) return;
     state.askStoryFile = file;
     state.askStoryShareURL = shareURL;
     let imageHandled = false;
     try {
-        imageHandled = await presentAskStoryFile(file, platform);
+        imageHandled = await presentAskStoryFile(file);
     } catch (_) { /* A direct Save image tap preserves Safari's user gesture. */ }
-    openAskStoryInstructions(platform, copied, imageHandled);
+    if (valid()) openAskStoryInstructions(platform, copied, imageHandled);
 }
 
 async function shareAskLink(forceCopy, platform = "other") {
@@ -9046,13 +9163,27 @@ async function shareAskLink(forceCopy, platform = "other") {
         showToast(state.askAccess.message || "Your Ask Me access is restricted.");
         return;
     }
-    if (!forceCopy && ["snapchat", "instagram"].includes(platform)) {
+    if (!forceCopy && (["snapchat", "instagram"].includes(platform) || (platform === "tiktok" && state.config?.enable_share_on_tiktok === true))) {
         requestAskStoryShare(platform);
         return;
     }
     try {
         const copied = await copyShareLink(state.askLink.share_url);
         if (!copied) throw new Error("Copy failed");
+        const copy = $("#askLinkCard .profile-ask [data-copy-link]");
+        if (copy) {
+            const previous = copy.innerHTML;
+            copy.innerHTML = uiIcon("check");
+            copy.disabled = true;
+            copy.setAttribute("aria-label", "Copied");
+            haptic("success");
+            setTimeout(() => {
+                if (!copy.isConnected) return;
+                copy.innerHTML = previous;
+                copy.disabled = false;
+                copy.setAttribute("aria-label", "Copy link");
+            }, 2000);
+        }
         showToast("Ask me link copied");
         api.trackAskShare(api.user.id, "copy").catch(() => null);
     } catch (_) {
@@ -9065,11 +9196,25 @@ async function toggleAskLink() {
         showToast(state.askAccess.message || "Your Ask Me access is restricted.");
         return;
     }
+    if (state.askLinkBusy || !state.askLink) return;
+    const current = accountScope();
+    state.askLinkBusy = true;
+    const card = $("#askLinkCard");
+    card.inert = true;
     try {
-        state.askLink = await api.setAskLinkActive(api.user.id, !state.askLink.is_active);
-        renderAskLink();
-        asksView?.syncAskLink(state.askLink);
-    } catch (error) { showToast(userMessage(error, "Could not update your link.")); }
+        const link = await api.setAskLinkActive(api.user.id, !state.askLink.is_active);
+        if (!current()) return;
+        state.askLink = link;
+        asksView?.syncAskLink(link);
+    } catch (error) {
+        if (current()) showToast(userMessage(error, "Could not update your link."));
+    } finally {
+        if (current()) {
+            card.inert = false;
+            state.askLinkBusy = false;
+            renderAskLink();
+        }
+    }
 }
 
 async function rotateAskLink() {
@@ -12492,6 +12637,7 @@ function bindEvents() {
         if (candidate) nominateClassmate(candidate.dataset.nomination);
     });
     $("#askLinkCard").addEventListener("click", (event) => {
+        if (event.target.closest("[data-profile-ask-settings]")) return openAskLinkSettings();
         const share = event.target.closest("[data-share-link]");
         if (share) shareAskLink(false, share.dataset.shareLink || "other");
         if (event.target.closest("[data-copy-link]")) shareAskLink(true);
@@ -12501,6 +12647,9 @@ function bindEvents() {
     });
     $("#confirmAskStoryShare").addEventListener("click", prepareAskStoryShare);
     $("#saveAskStoryImage").addEventListener("click", saveAskStoryImageAgain);
+    $("#downloadAskStoryImage").addEventListener("click", () => {
+        if (state.askStoryFile) downloadShareFile(state.askStoryFile);
+    });
     $("#openAskStoryApp").addEventListener("click", openAskStoryApp);
     $("#copyAskStoryLink").addEventListener("click", async () => {
         if (!state.askStoryShareURL) return;

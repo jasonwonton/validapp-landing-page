@@ -7,6 +7,7 @@ const CACHE_NAME = `${CACHE_PREFIX}v129`;
 const APP_SHELL = [
     "./",
     "./styles.css",
+    "./feed-play-polish.css",
     "./preferences.js",
     "./app.js",
     "./api.js",

@@ -86,12 +86,12 @@ test.describe("poll share copies the validapp.lol link like iOS", () => {
     test("Instagram copies the link before the share sheet and says so", async ({ page }) => {
         await page.addInitScript(() => {
             Object.defineProperty(navigator, "canShare", { configurable: true, value: () => true });
-            Object.defineProperty(navigator, "share", { configurable: true, value: async ({ title }) => { window.__shareLog.push(["share", title]); } });
+            Object.defineProperty(navigator, "share", { configurable: true, value: async payload => { window.__shareLog.push(["share", Object.keys(payload), payload.files[0].type]); } });
         });
         const dialog = await openSharablePoll(page);
         await dialog.getByRole("button", { name: "Share poll to Instagram" }).click();
         await expect(page.locator("#toast")).toContainText("Poll photo shared • Link copied");
-        expect(await page.evaluate(() => window.__shareLog)).toEqual([["copy", "https://validapp.lol"], ["share", "Share to Instagram"]]);
+        expect(await page.evaluate(() => window.__shareLog)).toEqual([["copy", "https://validapp.lol"], ["share", ["files"], "image/png"]]);
     });
 
     test("Snapchat hands off the photo without touching the clipboard, as on iOS", async ({ page }) => {

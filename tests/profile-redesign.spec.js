@@ -17,6 +17,7 @@ async function profile(page, mode = "1", enabled = true) {
 test("main profile switches to the viewer's For You page and opens Known for", async ({ page }) => {
     await profile(page);
     await expect(page.locator("#profileCard h3")).toHaveText("Jules Rivera");
+    await expect(page.locator("[data-profile-friends] strong")).toHaveText("4");
     await page.locator("#profileCard [data-profile-fy]").click({timeout:4000});
     const screen = page.locator(".fy-profile-screen:not(.hidden)");
     await expect(screen.getByRole("button", { name: "Edit profile" })).toBeVisible();
@@ -60,10 +61,69 @@ test("Request a TBH opens the eligible classmate's prompt before any spending", 
 test("the Ask Me prompt cycles and keeps the Story confirmation", async ({ page }) => {
     await profile(page);
     const prompt = page.locator("#askLinkCard [data-profile-prompt]");
-    await expect(prompt).toContainText("send me anonymous messages", { timeout: 2500 });
+    const preview = page.locator("#askLinkCard [data-ask-preview]");
+    await expect(prompt).toHaveText("Switch prompt");
+    await expect(preview).toHaveAccessibleName("send me anonymous messages");
+    await expect(preview.locator("canvas")).toHaveCount(1);
+    const image = await preview.locator("canvas").evaluate(el => el.toDataURL());
     await prompt.click();
-    await expect(prompt).toContainText("be honest, first impression of me?");
+    await expect(preview).toHaveAccessibleName("be honest, first impression of me?");
+    await expect.poll(() => preview.locator("canvas").evaluate((el, previous) => el.toDataURL() !== previous, image)).toBe(true);
     await page.locator('#askLinkCard [data-share-link="instagram"]').click();
     await expect(page.locator("#askStoryConfirmDialog")).toBeVisible();
     await expect(page.locator("#askStoryConfirmMessage")).toContainText("be honest, first impression of me?");
+});
+
+test("Ask Me settings keep reset separate and cancel leaves the link off", async ({ page }) => {
+    await profile(page);
+    const card = page.locator("#askLinkCard");
+    await card.getByRole("button", { name: "Ask Me settings" }).click({timeout:4000});
+    const settings = page.locator("#askLinkSettingsScreen");
+    await expect(settings.getByText("Reset ask link")).toBeVisible();
+    await settings.getByRole("button", { name: "Done" }).click();
+    await expect(card.getByText("Reset ask link")).toHaveCount(0);
+    const toggle = card.getByRole("switch");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await expect(card.getByRole("button", { name: "Copy link" })).toBeDisabled();
+    await card.getByRole("button", { name: "Snapchat Story" }).click();
+    const confirm = page.locator("#askStoryConfirmDialog");
+    await expect(confirm).toContainText("Turn on Ask Me");
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+});
+
+for (const width of [320, 390]) test(`profile and navigation fit ${width}px with reachable Ask Me actions`, async ({ page }) => {
+    await page.setViewportSize({width, height:720});
+    await profile(page);
+    await expect(page.locator("#askLinkCard canvas")).toBeVisible();
+    const targets = page.locator("#askLinkCard button, #bottomNav .nav-item:visible");
+    await expect(page.locator("#askLinkCard button")).toHaveCount(7);
+    expect(await targets.evaluateAll(nodes => nodes.filter(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.width < 44 || rect.height < 44 || rect.left < 0 || rect.right > innerWidth;
+    }).map(node => node.outerHTML.slice(0,120)))).toEqual([]);
+    await expect(page.locator("#bottomNav [data-panel=profile]")).toHaveAttribute("aria-current", "page");
+    await expect(page.locator("#bottomNav")).toHaveClass(/floating-tabs/);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.locator("#profileCard [data-profile-settings]").click();
+    await expect(page.locator("#devicePreferencesHeading")).toBeInViewport();
+});
+
+test("TikTok Story hands off one image file, no text or URL, and retries with a fresh tap", async ({ page }) => {
+    await page.addInitScript(() => {
+        window.attempts = [];
+        Object.defineProperty(navigator, "canShare", {value: ({files}) => files.length === 1});
+        Object.defineProperty(navigator, "share", {value: async (payload) => {
+            window.attempts.push([Object.keys(payload), payload.files[0].name, payload.files[0].type]);
+            if (window.attempts.length === 1) throw new DOMException("Gesture expired", "NotAllowedError");
+        }});
+    });
+    await profile(page);
+    await page.locator("#askLinkCard").getByRole("button", {name:"TikTok Story"}).click({timeout:2500});
+    await page.locator("#confirmAskStoryShare").click();
+    await expect(page.locator("#askStoryInstructionsDialog")).toBeVisible();
+    await page.locator("#saveAskStoryImage").click();
+    const image = [["files"], "valid-ask-tiktok.png", "image/png"];
+    await expect.poll(() => page.evaluate(() => window.attempts)).toEqual([image, image]);
 });

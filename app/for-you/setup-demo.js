@@ -61,6 +61,7 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
         const more = mode === "two" ? 1 : 4;
         for (let n = 1; n <= more; n += 1) identities.push({ id: `d4000000-0000-4000-8000-0000000000${20 + n}`, username: ["jules.plays", "jules.cooks", "jules.runs", "jules.reads"][n - 1], bio: "", slot: n, has_avatar: false, is_private: false, private_locked: false, show_follow_lists: true, follow_lists_available: true });
     }
+    if (mode === "auto" && identities[0]) Object.assign(identities[0], { username: "user4829103746", auto_named: true });
     const requests = new Map();
     const blocks = [{ id: "b1", shown_username: "not.nice" }, { id: "b2", shown_username: "spam.acct" }];
     const uploads = [];
@@ -189,6 +190,7 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
             if (!identity) throw error(404, "Not found");
             if (body.username !== undefined) {
                 if (mode === "taken" && body.username !== identity.username) throw error(409, { code: "username_taken", message: "That username is already taken." });
+                if (body.username !== identity.username) identity.auto_named = false;
                 Object.assign(identity, { username: body.username, bio: body.bio });
             }
             if (body.is_private !== undefined) identity.is_private = body.is_private;

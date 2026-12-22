@@ -10,7 +10,7 @@
 
 import { ICONS, esc } from "./view.js";
 import {
-    PROFILES_CHANGED, currentForYouSelection, forYouScreens, forYouSetupAPI, profilesChanged, requireForYouProfile,
+    PROFILES_CHANGED, forYouConfig, currentForYouSelection, forYouScreens, forYouSetupAPI, profilesChanged, requireForYouProfile,
 } from "./profile-gate.js";
 import { MAX_PROFILES, hasForYouProfile, isWatchOnly, refusalMessage } from "./setup-model.js";
 
@@ -106,8 +106,56 @@ const store = {
 
 export function switcherStore() { return store; }
 
+// A dismissal is a device preference, like ForYouAutoProfileCardStore.
+// Never infer an automatic name from its spelling or create an identity here.
+const dismissed = new Set();
+const dismissalKey = id => "valid:forYou.autoProfileCard.dismissed:" + id;
+function dismissedHere(id) {
+    if (dismissed.has(id)) return true;
+    try { return localStorage.getItem(dismissalKey(id)) === "1"; } catch { return false; }
+}
+
+function autoProfileBanner(layer, api, enabled, identity) {
+    if (!identity?.auto_named || dismissedHere(identity.id) || !enabled()) return null;
+    const owner = api.userId();
+    const card = document.createElement("div");
+    card.className = "fy-auto-profile";
+    card.dataset.fyAutoProfile = "";
+    const allowImport = () => forYouConfig().for_you_tiktok_import_enabled === true;
+    card.innerHTML = `<span class="fy-auto-avatar">${ICONS.person}</span>
+        <span class="fy-auto-name">You’re <strong>@${esc(identity.username)}</strong></span>
+        <button type="button" aria-label="Edit" data-auto-edit>Edit</button>
+        ${allowImport() ? '<button type="button" aria-label="Use my TikTok" data-auto-import>Use my TikTok</button>' : ""}
+        <button type="button" data-auto-dismiss aria-label="Dismiss">×</button>`;
+    layer.querySelector(".fy-header").append(card);
+    const current = () => card.isConnected && enabled() && owner === api.userId() && identity.id === store.active()?.id;
+    card.addEventListener("click", async event => {
+        const action = event.target.closest("button");
+        if (!action || !current() || card.inert) return;
+        if (action.hasAttribute("data-auto-dismiss")) {
+            dismissed.add(identity.id);
+            try { localStorage.setItem(dismissalKey(identity.id), "1"); } catch { /* Session-only in private browsing. */ }
+            card.remove();
+            return;
+        }
+        card.inert = true;
+        try {
+            if (action.hasAttribute("data-auto-edit")) {
+                const { openProfileEditor } = await import("./profile-edit.js");
+                const setupAPI = await forYouSetupAPI();
+                if (current() && setupAPI && await openProfileEditor({ identity, setupAPI }) && current()) profilesChanged();
+            } else {
+                const { importTikTok } = await import("./tiktok-import.js");
+                const available = () => current() && allowImport();
+                if (available() && await importTikTok({ api, identity, current: available }) && available()) profilesChanged();
+            }
+        } finally { card.inert = false; }
+    });
+    return card;
+}
+
 /** The header's profile slot: first in the For You layer's `[data-fy-header-end]`. */
-export async function mountHeaderProfile(layer) {
+export async function mountHeaderProfile(layer, api, enabled) {
     await ensureStyles();
     const slot = layer.querySelector("[data-fy-header-end]");
     if (!slot) return;
@@ -131,6 +179,7 @@ export async function mountHeaderProfile(layer) {
 
     async function draw() {
         const mine = ++drawn;
+        layer.querySelector("[data-fy-auto-profile]")?.remove();
         await store.load();
         if (mine !== drawn) return;
         if (!store.selection || isWatchOnly(store.selection)) {
@@ -145,8 +194,10 @@ export async function mountHeaderProfile(layer) {
             return;
         }
         if (!button.querySelector(".fy-header-profile-photo")) button.innerHTML = `<span class="fy-header-profile-photo" aria-hidden="true">${ICONS.person}</span>`;
+        const card = autoProfileBanner(layer, api, enabled, active);
         const url = await store.avatar(active);
         if (mine !== drawn) return;
+        if (card && url) card.querySelector(".fy-auto-avatar").innerHTML = `<img src="${esc(url)}" alt="" decoding="async">`;
         button.querySelector(".fy-header-profile-photo").innerHTML = url ? `<img src="${esc(url)}" alt="" decoding="async">` : ICONS.person;
     }
 

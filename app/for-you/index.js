@@ -315,7 +315,7 @@ export async function createForYou(context) {
         },
     });
     // Your For You profile in the header (the profile slot before Search).
-    void import("./profile-switcher.js").then(({ mountHeaderProfile }) => mountHeaderProfile(layer)).catch(() => null);
+    void import("./profile-switcher.js").then(({ mountHeaderProfile }) => mountHeaderProfile(layer, api, enabled)).catch(() => null);
     async function ensureSelection() {
         if (selection !== undefined) return selection;
         const owner = getUserId();
