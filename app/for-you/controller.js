@@ -11,7 +11,7 @@ import { COPY, canFollow, followBadge, formatShort, isAltOwner, isVideoPost, own
 import { createPager } from "./player.js";
 import { shareSheet } from "./share.js";
 import { endPageMarkup, followBadgeMarkup, railLikeMarkup } from "./view.js";
-import { requireForYouProfile } from "./profile-gate.js";
+import { profileRequired, requireForYouProfile } from "./profile-gate.js";
 import { showToast } from "../toast.js";
 import { errorCode, hasForYouProfile } from "./setup-model.js";
 
@@ -268,10 +268,24 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         return carousel ? Number(carousel.dataset.index || 0) : 0;
     }
 
+    // Photos leave the overlay transparent to touches for native swiping.
+    // A drag, cancelled pointer or scroll separates taps, even on one post.
+    let photoDown = null;
+    function cancelTapPair() {
+        photoDown = null;
+        lastTap = null;
+    }
+    root.addEventListener("pointerdown", event => {
+        photoDown = event.isPrimary && event.target.closest("[data-fy-carousel]")
+            ? { x: event.clientX, y: event.clientY } : null;
+    }, { passive: true });
+    root.addEventListener("pointercancel", cancelTapPair, { passive: true });
+
     let carouselTimer = null;
     root.addEventListener("scroll", (event) => {
         const carousel = event.target;
         if (!(carousel instanceof HTMLElement) || !carousel.matches("[data-fy-carousel]")) return;
+        cancelTapPair();
         clearTimeout(carouselTimer);
         carouselTimer = setTimeout(() => settleCarousel(carousel), 90);
     }, { capture: true, passive: true });
@@ -416,6 +430,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const promise = entry.promise.then(async () => {
             // Skip superseded taps that haven't left the device.
             if (!valid() || entry.promise !== promise) return;
+            let missingProfile = false;
             try {
                 if (entry.liked !== like) {
                     await (like ? api.like(post) : api.unlike(post));
@@ -429,6 +444,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 if (!valid()) return;
                 if (isWebOff(error)) return hooks.turnOff();
                 if (entry.promise === promise && current?.post.id === post.id) {
+                    missingProfile = error?.status === 403 && errorCode(error) === "for_you_profile_required";
                     showToast(errorCode(error) === "for_you_profile_not_follower"
                         ? "Only followers can like this post." : "Couldn't update your like. Try again.");
                 }
@@ -443,6 +459,9 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                     if (entry.changed) hooks.likeChanged(post);
                 }
             }
+            // Undo the optimistic heart before clearing the stale selection.
+            // A new profile needs a new tap, never replay another profile's like.
+            if (missingProfile) await profileRequired("like").catch(() => false);
         });
         entry.promise = promise;
         likeQueues.set(post.id, entry);
@@ -608,6 +627,13 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const post = posts.find((item) => item.id === id);
         if (!post) return;
         const page = pager.page(post.id);
+        if (event.target.closest("[data-fy-carousel]")) {
+            if (event.detail && (!photoDown || Math.hypot(event.clientX - photoDown.x, event.clientY - photoDown.y) > 10)) {
+                return cancelTapPair();
+            }
+            photoDown = null;
+            return handleTap(event, page, post);
+        }
         if (event.target.closest("[data-fy-tap]")) return handleTap(event, page, post);
         // The same delegated click covers newly filled pages and a badge
         // replaced after a follow. The server-confirmed follow has its own
@@ -685,6 +711,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         openComments,
         paintLike,
         selectionChanged(wasActive) {
+            cancelTapPair();
             likeQueues.clear();
             readingHearts = new WeakMap();
             staleHearts = new WeakSet(wasActive ? posts : []);
@@ -720,6 +747,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             pager.setPosts(posts, end === undefined ? {} : { end });
         },
         reset() {
+            cancelTapPair();
             likeQueues.clear();
             readingHearts = new WeakMap();
             retried.clear();
