@@ -36,10 +36,10 @@ test('guest starts without sign-in, answers once, sees scores and enters Valid a
     await expect(page.getByText(/\+116 pts/)).toBeVisible();
     await expect(page.getByText('You won')).toBeVisible();
     expect(requests[1]).toEqual({op:'answer',match:'ticket',index:0,choice:2});
-    await page.getByText('Where does your school rank?').click();
+    await page.getByText('Rep my school').click();
     await page.getByRole('searchbox').fill('East');
     await page.getByRole('button',{name:/East High/}).click();
-    await expect(page.getByText('Create an account or sign in to see your school’s rankings.')).toBeVisible();
+    await expect(page.getByText('Join Valid to represent your school. Wins against other schools can raise its rank.')).toBeVisible();
     expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('valid:quiz-school')))).toEqual({id:1,name:'East High'});
     await expect(page.getByRole('link',{name:'Open Valid'})).toHaveAttribute('href',/\/app\/\?.*quiz=rankings/);
 });
@@ -65,7 +65,7 @@ test('Inbox keeps the weekly game and opens the signed-in quiz and school board'
     await expect(page.getByText('My school',{exact:true})).toBeVisible();
     await expect(page.locator('.sq-row').first()).toContainText('1280');
     await expect(page.locator('.sq-row small').first()).toHaveText('1 game');
-    await expect(page.getByText('Where does your school rank?')).toHaveCount(0);
+    await expect(page.getByText('Rep my school')).toHaveCount(0);
 });
 
 test('a missing weekly release does not hide Smartest School',async({page})=>{
@@ -239,12 +239,13 @@ for (const colorScheme of ['light','dark']) {
             DemoAPI.prototype.request=async(path,options)=>{
                 if(path.startsWith('/school-quiz/rankings'))return {school,rating:1200,entries:[]};
                 const match={match:'classmates',mode:'human',school,rival:school,score:0,rival_score:0};
-                if(JSON.parse(options.body).op==='join')return {...match,
-                    phase:'question',index:0,remaining:10000,
+                const op=JSON.parse(options.body).op;
+                const round={...match,phase:'question',index:0,remaining:10000,
+                    question:{category:'Math',prompt:'What’s 15% of 80?',flags:[],options:['8','10','12','16']}};
+                if(op==='join')return {...round,
                     player:{name:'Sam',profile_picture_url:'/quiz/brain.svg'},
-                    opponent:{name:'Jordan',profile_picture_url:'/quiz/trophy.svg'},
-                    question:{category:'Math',prompt:'What’s 15% of 80?',flags:[],options:['8','10','12','16']}
-                };
+                    opponent:{name:'Jordan',profile_picture_url:'/quiz/trophy.svg'}};
+                if(op==='answer')return {...round,selected:2,remaining:8100,locked_remaining:8200};
                 return {...match,phase:'result',score:120,correct:1,rating:1216,change:16};
             };
         });
@@ -259,7 +260,13 @@ for (const colorScheme of ['light','dark']) {
         await page.evaluate(()=>document.fonts.ready);
         await quiz.screenshot({path:info.outputPath('classmates-'+colorScheme+'.png')});
         await quiz.getByText('12',{exact:true}).click();
+        await expect(quiz.getByRole('status')).toHaveText('Answer locked');
+        await expect(scores.locator('.sq-avatar img')).toHaveCount(0);
+        await expect(scores).not.toContainText(/Jordan|Sam/);
         await expect(quiz).toContainText('Elo 1216 (+16)');
+        await expect(quiz.locator('.sq-main')).toHaveText('Challenge a friend');
+        await expect(quiz.getByText('Rep my school')).toHaveCount(0);
+        await quiz.screenshot({path:info.outputPath('member-result-'+colorScheme+'.png')});
         await expect(scores.locator('.sq-avatar img')).toHaveCount(0);
         await expect(scores).not.toContainText(/Jordan|Sam/);
     });
@@ -361,7 +368,10 @@ for(const method of ['native','clipboard','cancel','manual','copy']){
         await page.getByRole('button',{name:'Play 1v1'}).click();
         const invite=page.getByRole('button',{name:'Challenge a friend'});
         await expect(invite).toBeVisible();
-        expect(await invite.evaluate(b=>b.matches('.sq-main'))).toBe(true);
+        await expect(page.getByRole('heading',{name:'Which school is the smartest?'})).toBeVisible();
+        await expect(page.locator('.sq-main')).toHaveText('Rep my school');
+        await expect(page.getByRole('button',{name:'Copy link'})).toBeVisible();
+        await expect(page.getByRole('searchbox')).toHaveCount(0);
         await expect(page.getByRole('button',{name:'Play again'})).toBeInViewport();
         expect(requests).toEqual([{op:'join'}]);
         expect(await page.evaluate(()=>window.sent)).toEqual([]);
@@ -417,3 +427,60 @@ test('leaving a quiz cancels late clipboard fallback',async({page})=>{
     });
     expect(await page.evaluate(()=>window.writes)).toBe(0);
 });
+
+for (const mode of ['bot','human','friend']) {
+    test('countdown stays live after lock against '+mode,async({page},info)=>{
+        await page.emulateMedia({colorScheme:mode==='bot'?'dark':'light'});
+        await page.clock.install({time:new Date('2026-12-21T20:00:00Z')});
+        await page.goto('/quiz/');
+        await page.clock.pauseAt(new Date('2026-12-21T20:00:30Z'));
+        const responses=[];
+        const base={phase:'question',match:'duel',mode,index:0,score:0,rival_score:0,
+            question:{category:'Math',prompt:'What’s 15% of 80?',options:['8','10','12','16'],flags:[]}};
+        const locked={...base,selected:2,locked_remaining:9000};
+        await page.route('**/api/v1/school-quiz/guest',route=>{
+            const op=route.request().postDataJSON().op;
+            if(op==='join')return route.fulfill({json:{...base,remaining:10000}});
+            responses.push({op,reply:json=>route.fulfill({json})});
+        });
+        const reply=async(op,data)=>{
+            await expect.poll(()=>responses.length).toBe(1);
+            const next=responses.shift();
+            expect(next.op).toBe(op);
+            await next.reply(data);
+        };
+        await page.getByRole('button',{name:'Play 1v1'}).click();
+        const time=page.locator('.sq-time'),pick=page.locator('[data-pick="2"]');
+        await expect(time).toHaveText('0:10');
+        await page.evaluate(()=>{window.grid=document.querySelector('.sq-grid');window.cards=document.querySelector('.sq-scores');});
+        await page.clock.runFor(1000);
+        await pick.click();
+        await expect(pick).toHaveClass('picked');
+        await expect(page.locator('[data-pick]:disabled')).toHaveCount(4);
+        if(mode==='human'){
+            await page.clock.runFor(1100);
+            expect(await time.textContent()).toBe('0:08');
+        }
+        await reply('answer',{...locked,remaining:9000,...(mode==='human'?{}:{sync_in:3500})});
+        await expect(page.getByRole('status')).toHaveText('Answer locked');
+        await page.clock.runFor(1200);
+        expect(await time.textContent()).toBe(mode==='human'?'0:07':'0:08');
+        expect(await page.locator('progress').evaluate(p=>p.value)).toBeLessThan(8000);
+        expect(await page.evaluate(()=>window.grid.isConnected&&window.cards.isConnected)).toBe(true);
+        await expect(page.locator('.sq-pick,.right')).toHaveCount(0);
+        await page.screenshot({path:info.outputPath('waiting-'+mode+'.png')});
+        if(mode==='human'){
+            await reply('sync',{...locked,remaining:7200});
+            await expect.poll(()=>page.evaluate(()=>window.grid.isConnected)).toBe(true);
+            await page.clock.runFor(1300);
+        }else await page.clock.runFor(2400);
+        await reply('sync',{...locked,phase:'reveal',remaining:1800,score:118,points:118,key:2,answer:'12',rival_selected:1});
+        await expect(pick).toHaveClass('right');
+        await expect(page.getByRole('status')).toContainText('+118 pts · +18 for speed');
+        await expect(time).toHaveText('0:00');
+        await page.clock.runFor(1900);
+        await reply('sync',{...base,index:1,remaining:10000});
+        await expect(time).toHaveText('0:10');
+        await expect(pick).toBeEnabled();
+    });
+}

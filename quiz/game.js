@@ -12,16 +12,19 @@ const tabs = (items, selected) => `<div class="sq-tabs">${Object.entries(items).
     `<button data-action="${id}" aria-pressed="${selected===id}">${label}</button>`).join('')}</div>`;
 
 export function mount(root, {request, member = false, photo, close, profile, destination = 'home'}) {
-    let timer, ticker, rivalTimer, generation = 0, last, active, schools = [], scope = 'school', board;
+    let timer, clock, rivalTimer, generation = 0, last, active, schools = [], scope = 'school', board;
     const code = !member && new URL(location.href).searchParams.get('c');
     const challenge = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(code) ? code : null;
     const endpoint = '/school-quiz/' + (member ? 'play' : 'guest');
     const post = body => request(endpoint, {method:'POST',body:JSON.stringify(body)});
-    const stop = () => { clearTimeout(timer); clearTimeout(rivalTimer); clearInterval(ticker); generation++; };
+    const cancelRequests = () => { clearTimeout(timer); clearTimeout(rivalTimer); generation++; };
+    const stopClock = () => { clearInterval(clock?.ticker); clock = null; };
+    const stop = () => { cancelRequests(); stopClock(); };
     const later = (fn, ms) => { timer = setTimeout(fn, ms); };
     const head = title => `<header>${esc(title)}${member || title !== 'Smartest School' ?
         '<button type="button" data-action="close" aria-label="Close">×</button>' : ''}</header>`;
     const screen = (title, body) => {
+        stopClock();
         root.innerHTML = head(title) + `<section class="sq-panel">${body}</section>`;
         root.scrollTop = 0;
     };
@@ -103,36 +106,63 @@ export function mount(root, {request, member = false, photo, close, profile, des
         };
         schedule();
     }
+    function startClock(data) {
+        const time = root.querySelector('.sq-time'), progress = root.querySelector('progress');
+        clock = {match:data.match, index:data.index, deadline:performance.now()+data.remaining};
+        const tick = () => {
+            const left = Math.max(0,clock.deadline-performance.now());
+            const label = '0:' + String(Math.ceil(left/1000)).padStart(2,'0');
+            if (time.textContent !== label) time.textContent = label;
+            progress.value = left;
+            if (!left) clearInterval(clock.ticker);
+        };
+        clock.ticker = setInterval(tick,50);
+        tick();
+    }
     function round(data) {
         const q = data.question, reveal = data.phase === 'reveal';
         const locked = reveal || data.selected != null;
         const feedback = reveal ? (data.points ? '+' + data.points + ' pts · +' + (data.points - 100) + ' for speed' :
             (data.selected == null ? 'Time’s up' : 'Incorrect') + ' · ' + data.answer) : locked ? 'Answer locked' : '';
-        const caption = q.category + ' · ' + (data.index + 1) + ' of 5';
-        const options = [0,1,2,3].map(i => {
-            const status = reveal && i === data.key ? 'right' : i === data.selected ? (reveal ? 'wrong' : 'picked') : '';
-            const label = q.flags[i+1] ? flag(q.flags[i+1],'Flag ' + (i+1)) : esc(q.options[i]);
-            const mine = i === data.selected, theirs = i === data.rival_selected;
-            const picked = mine && theirs ? 'Both' : mine ? 'You' : theirs ? 'Rival' : '';
-            const tag = reveal && 'rival_selected' in data && picked ?
-                `<span class="sq-pick">${picked}</span>` : '';
-            return `<button data-pick="${i}" class="${status}" ${locked ? 'disabled' : ''}>${label}${tag}</button>`;
-        }).join('');
-        root.innerHTML = head(caption) + scores(data) + `<section class="sq-panel">
-            <div class="sq-clock"><span class="sq-time"></span><progress max="10000"></progress></div>
-            <div class="sq-prompt"><h2>${esc(q.prompt)}</h2>${q.flags[0] ? flag(q.flags[0],'Mystery flag') : ''}</div>
-            <div class="sq-grid">${options}</div><div role="status">${esc(feedback)}</div></section>`;
-        const deadline = performance.now() + data.remaining;
-        const tick = () => {
-            const left = data.locked_remaining ?? (reveal ? 0 : Math.max(0,deadline-performance.now()));
-            root.querySelector('.sq-time').textContent = '0:' + String(Math.ceil(left/1000)).padStart(2,'0');
-            root.querySelector('progress').value = left;
-        };
-        tick();
-        if (!locked) {
-            ticker = setInterval(tick, 50);
-            if ('rival_locked' in data) watchRival(data, deadline);
+        const cards = scores(data);
+        if (!clock || clock.match !== data.match || clock.index !== data.index) {
+            stopClock();
+            const caption = q.category + ' · ' + (data.index + 1) + ' of 5';
+            const options = [0,1,2,3].map(i => {
+                const label = q.flags[i+1] ? flag(q.flags[i+1],'Flag ' + (i+1)) : esc(q.options[i]);
+                return `<button data-pick="${i}">${label}</button>`;
+            }).join('');
+            root.innerHTML = head(caption) + cards + `<section class="sq-panel">
+                <div class="sq-clock"><span class="sq-time"></span><progress max="10000"></progress></div>
+                <div class="sq-prompt"><h2>${esc(q.prompt)}</h2>${q.flags[0] ? flag(q.flags[0],'Mystery flag') : ''}</div>
+                <div class="sq-grid">${options}</div><div role="status"></div></section>`;
+            startClock(data);
+            clock.cards = cards;
+        } else {
+            // A late acknowledgement cannot give back time. Scoring uses the server's recorded pick.
+            clock.deadline = Math.min(clock.deadline,performance.now()+data.remaining);
+            if (cards !== clock.cards) {
+                root.querySelector('.sq-scores').outerHTML = cards;
+                clock.cards = cards;
+            }
         }
+        if (reveal) {
+            stopClock();
+            root.querySelector('.sq-time').textContent = '0:00';
+            root.querySelector('progress').value = 0;
+            root.querySelector('.sq-locked')?.remove();
+        } else if (!locked && 'rival_locked' in data) watchRival(data,clock.deadline);
+        const status = root.querySelector('[role=status]');
+        if (status.textContent !== feedback) status.textContent = feedback;
+        root.querySelectorAll('[data-pick]').forEach((button,i) => {
+            const mine = i === data.selected, theirs = i === data.rival_selected;
+            button.disabled = locked;
+            button.className = reveal && i === data.key ? 'right' : mine ? (reveal ? 'wrong' : 'picked') : '';
+            if (reveal && 'rival_selected' in data && (mine || theirs)) {
+                const label = mine && theirs ? 'Both' : mine ? 'You' : 'Rival';
+                button.insertAdjacentHTML('beforeend',`<span class="sq-pick">${label}</span>`);
+            }
+        });
         later(() => send('sync'), Math.max(30, Math.min(data.remaining+20, !reveal && locked ? (data.sync_in != null ? data.sync_in+20 : 650) : Infinity)));
     }
     function result(data) {
@@ -143,13 +173,20 @@ export function mount(root, {request, member = false, photo, close, profile, des
         const rating = data.mode === 'human' ? `${member ? '' : 'Guest '}Elo ${data.rating} (${data.change>0 ? '+' : ''}${data.change})` : 'Unranked';
         screen('Smartest School',`<div class="sq-center"><h1>${title}</h1>${scores(data)}${margin}
             <p>${data.correct} of 5 correct · ${rating}</p></div>
-            ${btn('share','Challenge a friend','sq-main')}
-            <div class="sq-secondary">${btn('copy','Copy link')}${btn('again','Play again')}</div>
-            ${member ? btn('board','Rankings') : btn('lookup','Where does your school rank?')}
+            ${member ? '' : `<h2 class="sq-stakes">Which school is the smartest?</h2>${btn('lookup','Rep my school','sq-main')}`}
+            <div class="sq-share">
+                ${btn('share','Challenge a friend',member ? 'sq-main' : '')}
+                <button type="button" data-action="copy" aria-label="Copy link" title="Copy link">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
+                        <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="sq-other">${btn('again','Play again')}${member ? btn('board','Rankings') : ''}</div>
             <div role="status"></div>`);
     }
     async function send(op, extra = {}) {
-        stop();
+        cancelRequests();
         const token = generation;
         const payload = op === 'join' ? {op,...extra} : {op,match:active.match,...extra};
         if (op === 'join') {
@@ -296,7 +333,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
             const school = schools[Number(id.slice(7))];
             try { sessionStorage.setItem('valid:quiz-school',JSON.stringify({id:school.id,name:school.name})); } catch {}
             screen('Your school',`<div class="sq-center">${mark({...school,logo:school.logo_url},'V')}
-                <h2>${esc(school.name)}</h2><p>Create an account or sign in to see your school’s rankings.</p></div>${appLink}${btn('lookup','Change school')}`);
+                <h2>${esc(school.name)}</h2><p>Join Valid to represent your school. Wins against other schools can raise its rank.</p></div>${appLink}${btn('lookup','Change school')}`);
         }
         if (['share','copy','rank-share'].includes(id)) return share(b,id);
         if (!member) return;
