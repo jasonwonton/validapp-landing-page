@@ -21,7 +21,7 @@ function guestKey(readOnly) {
 async function request(path, options = {}) {
     const headers = options.body ? {'X-Quiz-Guest': guestKey(JSON.parse(options.body).op === 'rating'), 'Content-Type': 'application/json'} : {};
     const response = await fetch('/api/v1' + path, {...options, credentials:'omit', headers});
-    if (!response.ok) throw Object.assign(new Error(), {status:response.status});
+    if (!response.ok) throw Object.assign(new Error(), {status:response.status,retryAfter:response.headers.get('Retry-After')});
     return response.json();
 }
 // Bind the handoff to this tab's player, even if another tab replaces the stored credential.
