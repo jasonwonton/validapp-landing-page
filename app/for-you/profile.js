@@ -269,7 +269,21 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const existing = body.querySelector(".fy-profile-header");
         const template = document.createElement("template");
         template.innerHTML = header.trim();
-        existing.replaceWith(template.content.firstElementChild);
+        const next = template.content.firstElementChild;
+        const actionsRow = existing.querySelector(".fy-own-actions");
+        const newRow = next.querySelector(".fy-own-actions");
+        // Keep the actual buttons connected through avatar, song, bio and
+        // stats reads. Removing one between pointerdown and click loses taps.
+        if (actionsRow && newRow && existing.dataset.identity === visit.identityId) {
+            const children = [...next.children];
+            const split = children.indexOf(newRow);
+            for (const child of [...existing.children]) if (child !== actionsRow) child.remove();
+            actionsRow.before(...children.slice(0, split));
+            actionsRow.after(...children.slice(split + 1));
+        } else {
+            next.dataset.identity = visit.identityId;
+            existing.replaceWith(next);
+        }
     }
 
     async function openLists(visit, list) {
@@ -627,9 +641,13 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             const list = event.target.closest("[data-fy-follow-list]");
             if (list) return openLists(visit, list.dataset.fyFollowList);
             if (event.target.closest("[data-fy-import]")) return importVideos(visit);
-            if (event.target.closest("[data-fy-edit-profile]")) return editProfile(visit);
+            if (event.target.closest("[data-fy-edit-profile]")) {
+                if (visit.editing || visit.switching) return;
+                visit.editing = true;
+                try { return await editProfile(visit); } finally { visit.editing = false; }
+            }
             if (event.target.closest("[data-fy-switcher]")) {
-                if (visit.switching) return;
+                if (visit.switching || visit.editing) return;
                 visit.switching = true;
                 // A switch shows the new profile here (ForYouMyProfileScreen follows the gate).
                 return import("./profile-switcher.js").then(async ({ openSwitcher, switcherStore }) => {
@@ -644,8 +662,9 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                         // without selecting a different one. Dismissal alone
                         // must leave the current tab and scroll position intact.
                         const previous = visit.own?.identity;
-                        if (previous && ["username", "bio", "avatar_version", "has_avatar", "is_private"]
-                            .some((field) => previous[field] !== active[field])) void loadProfile(visit);
+                        if (previous && (previous.favorite_song?.track_id !== active.favorite_song?.track_id
+                            || ["username", "bio", "avatar_version", "has_avatar", "is_private"]
+                                .some(field => previous[field] !== active[field]))) void loadProfile(visit);
                         return;
                     }
                     // The same page, now the new profile (iOS redraws it in place: .id(active.id)).

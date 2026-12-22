@@ -93,3 +93,20 @@ for (const colorScheme of ["light", "dark"]) test.describe(colorScheme, () => {
         expect((await edits())[1].body).toMatchObject({favorite_song_track_id:null, favorite_song_expected_track_id:first.favorite_song_track_id});
     });
 });
+
+test("the same Edit control survives a profile refresh and a rapid second tap opens only one editor", async ({page}) => {
+    const profile = await mine(page);
+    const edit = profile.locator("[data-fy-edit-profile]");
+    await expect(profile.locator(".fy-tile").first()).toBeVisible();
+    const original = await edit.elementHandle();
+    await edit.click();
+    const editor = page.locator("[data-for-you-edit]");
+    await editor.getByPlaceholder("Add a bio").fill("Updated bio");
+    await editor.locator("[data-edit=save]").click();
+    await expect(profile.getByText("Updated bio")).toBeVisible();
+    expect(await original.evaluate(button => button.isConnected)).toBe(true);
+    await edit.evaluate(button => { button.click(); button.click(); });
+    await expect(editor).toHaveCount(1);
+    await editor.locator("[data-edit=cancel]").click();
+    await expect(editor).toHaveCount(0);
+});
