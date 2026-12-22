@@ -121,3 +121,57 @@ test("closing a linked post before its delayed answer starts no detached playbac
     expect(await page.evaluate(() => window.detachedPlays)).toBe(0);
     await expect.poll(() => playing(active(page))).toBe(1);
 });
+
+test("a late carousel settle ignores artwork retired by a vertical swipe", async ({ page }) => {
+    await open(page);
+    await swipe(page, 3);
+    await swipe(page, 6);
+    const photo = page.locator(pager + " .fy-page").nth(6).locator("[data-fy-carousel]");
+    await photo.evaluate(carousel => {
+        // The previous photo was the second. After removal the browser reports
+        // zero width and scroll position, even on a scroll back to the first.
+        carousel.dataset.index = "1";
+        const timer = window.setTimeout;
+        window.setTimeout = (callback, ms, ...args) => {
+            if (ms === 90) {
+                window.lateSettle = () => {
+                    if (carousel.isConnected) throw new Error("Card still mounted");
+                    callback();
+                };
+                return 0;
+            }
+            return timer(callback, ms, ...args);
+        };
+        carousel.dispatchEvent(new Event("scroll"));
+        window.setTimeout = timer;
+    });
+    await swipe(page, 0);
+    await page.evaluate(() => window.lateSettle());
+    await expect.poll(() => playing(active(page))).toBe(1);
+});
+
+for (const surface of ["Discover", "Watch history"]) test(surface+" resumes when hidden between its opening frames", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1&foryouwatch=1&foryoudiscover=on");
+    await page.getByRole("button", { name: /^sign in$/i }).first().click();
+    await expect.poll(() => playing(active(page))).toBe(1);
+    await page.evaluate(surface => {
+        if (surface === "Discover") void window.__validForYou.openTag("piano");
+        else void window.__validForYou.openWatchHistory();
+    }, surface);
+    const tile = page.locator(".fy-tag-screen .fy-tile, .fy-watch-screen .fy-tile").first();
+    await tile.evaluate(button => new Promise(resolve => {
+        button.click();
+        requestAnimationFrame(() => {
+            Object.defineProperty(document, "hidden", { configurable: true, value: true });
+            Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+            document.dispatchEvent(new Event("visibilitychange"));
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        });
+    }));
+    const list = page.locator(".fy-list-screen:not(.hidden)").last();
+    await expect(list.locator(".fy-page").first()).toBeVisible();
+    expect(await playing(list)).toBe(0);
+    await hide(page, false);
+    await expect.poll(() => playing(list), {timeout: 2000}).toBe(1);
+    expect(await playing(page.locator(pager))).toBe(0);
+});
