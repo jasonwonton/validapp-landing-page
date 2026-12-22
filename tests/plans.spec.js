@@ -7,7 +7,8 @@ async function chats(page,mode = "") {
         const {DemoAPI} = await import(path);
         window.cameraTracks = [];
         window.shotLog = [];
-        Object.defineProperty(navigator.mediaDevices, "getUserMedia", {configurable:true,value:async ({video})=>{
+        // Keep a stable fixture across style loads and GC, including WebKit.
+        Object.defineProperty(navigator, "mediaDevices", {configurable:true,value:{getUserMedia:async ({video})=>{
             if (!mode.startsWith("shot-")) throw new DOMException("Off","NotAllowedError");
             if (mode === "shot-hide") {
                 Object.defineProperty(document,"hidden",{configurable:true,value:true});
@@ -29,7 +30,7 @@ async function chats(page,mode = "") {
                 ctx.fillRect(0,0,360,480);
             },60);
             return stream;
-        }});
+        }}});
         if (mode.startsWith("shot-")) {
             DemoAPI.prototype.createDailyHighlightUpload = async function (user,bytes,id,secondary) {
                 shotLog.push({step:"create",user,bytes,id,secondary});
@@ -396,8 +397,7 @@ test("camera-first open plan can skip a denied camera without exposing Now",asyn
     expect(created(await calls(page))[0].body).toMatchObject({source:"whos_down",shot_media_asset_id:null,when:{kind:"later_today"}});
 });
 
-for (const theme of ["light","dark"]) test("camera-first open plan sends only the confirmed shot and preserves it on retry in "+theme,async ({page,browserName},info)=>{
-    test.skip(browserName!=="chromium","The two-camera fixture uses canvas captureStream");
+for (const theme of ["light","dark"]) test("camera-first open plan sends only the confirmed shot and preserves it on retry in "+theme,async ({page},info)=>{
     await page.setViewportSize({width:320,height:640});
     await page.emulateMedia({colorScheme:theme});
     const screen = await chats(page,"shot-retry");
@@ -435,7 +435,7 @@ test("skipping a pending permission request releases the late camera",async ({pa
     await page.waitForFunction(()=>!!window.allowShot);
     await tap(screen,"plan-later");
     await page.evaluate(()=>window.allowShot());
-    await page.waitForFunction(()=>cameraTracks.length===1 && cameraTracks[0].readyState==="ended");
+    await page.waitForFunction(()=>cameraTracks.length===1 && cameraTracks[0].readyState==="ended",null,{timeout:2800});
     await expect(screen.locator(".live-camera")).toHaveCount(0);
     expect(await page.evaluate(()=>shotLog)).toEqual([]);
 });
@@ -461,8 +461,7 @@ test("Recent audience and optional pings remain distinct and keep the draft",asy
     expect(created(callsMade)[0].body).toMatchObject({recipient_user_ids:[id],activity_key:"boba",where:"Rink"});
 });
 
-test("retake then plan for later never sends a discarded photo or Now",async ({page,browserName})=>{
-    test.skip(browserName!=="chromium","The two-camera fixture uses canvas captureStream");
+test("retake then plan for later never sends a discarded photo or Now",async ({page})=>{
     const screen = await chats(page,"shot-discard");
     await page.locator("[data-plans]").click();
     await tap(screen,"open-plan");
@@ -491,8 +490,7 @@ for (const mode of ["ledger-off","shot-off"]) test("text-only Who's Down with "+
     expect(await page.evaluate(()=>cameraTracks.length)).toBe(0);
 });
 
-test("hiding during camera startup releases even a late grant",async ({page,browserName})=>{
-    test.skip(browserName!=="chromium","Uses canvas captureStream");
+test("hiding during camera startup releases even a late grant",async ({page})=>{
     const screen = await chats(page,"shot-hide");
     await page.locator("[data-plans]").click();
     await tap(screen,"open-plan");
@@ -502,8 +500,7 @@ test("hiding during camera startup releases even a late grant",async ({page,brow
     expect(await page.evaluate(()=>shotLog)).toEqual([]);
 });
 
-for (const mode of ["shot-delay","shot-expired"]) test("cover upload lifecycle "+mode,async ({page,browserName})=>{
-    test.skip(browserName!=="chromium","Uses canvas captureStream");
+for (const mode of ["shot-delay","shot-expired"]) test("cover upload lifecycle "+mode,async ({page})=>{
     const screen = await chats(page,mode);
     await page.locator("[data-plans]").click();
     await tap(screen,"open-plan");
@@ -529,8 +526,7 @@ for (const mode of ["shot-delay","shot-expired"]) test("cover upload lifecycle "
     expect(created(await calls(page))).toHaveLength(1);
 });
 
-test("from Chats Recent the camera links to Your plans and releases the camera",async ({page,browserName})=>{
-    test.skip(browserName!=="chromium","Uses canvas captureStream");
+test("from Chats Recent the camera links to Your plans and releases the camera",async ({page})=>{
     await page.setViewportSize({width:320,height:640});
     const screen = await chats(page,"shot-strip");
     await page.locator(".chat-recent-rail [data-down=start]").click();
@@ -542,8 +538,7 @@ test("from Chats Recent the camera links to Your plans and releases the camera",
     expect(await page.evaluate(()=>shotLog)).toEqual([]);
 });
 
-test("closing the session during a cover upload cannot create a plan",async ({page,browserName})=>{
-    test.skip(browserName!=="chromium","Uses canvas captureStream");
+test("closing the session during a cover upload cannot create a plan",async ({page})=>{
     const screen = await chats(page,"shot-delay");
     await page.locator(".chat-recent-rail [data-down=start]").click();
     const shutter = screen.locator(".camera-shutter");
