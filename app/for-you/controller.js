@@ -305,6 +305,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }, { capture: true, passive: true, signal });
 
     function settleCarousel(carousel) {
+        // A vertical swipe can retire the photo strip during the settle delay.
+        if (!root.contains(carousel)) return;
         const index = Math.round(carousel.scrollLeft / (carousel.clientWidth || 1));
         if (Number(carousel.dataset.index || 0) === index) return;
         carousel.dataset.index = String(index);
