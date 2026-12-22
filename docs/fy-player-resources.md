@@ -30,3 +30,15 @@ Six delayed-response tests in `tests/fy-actor-sync.spec.js` cover those cases pl
 A second pass reproduced three failures. A photo strip retired before its 90 ms settle callback caused a null element error. Backgrounding between the two frames that open a Discover tile or a watch history tile left that player empty after foregrounding. The callback now checks that the carousel still belongs to the pager, and both lists let the shared player defer playback until visible.
 
 The tests in `tests/fy-resources.spec.js` hold the pending carousel callback or send visibility events between frames. Each resumed list must have exactly one playing video and the feed underneath must stay paused. The production-config test in `tests/for-you-own-profile.spec.js` now opens Profile → Settings before Watch history, matching the current UI. These synthetic cases do not exercise physical OS suspension.
+
+## Repost retries after switching profiles
+
+A failed public repost on profile A left its Retry on screen after switching to B. Tapping it sent no request, briefly showed the optimistic count and rolled back silently. The real queue reproduced this in Node and the first Android Chromium check failed on the stale visible button. The browser run was then interrupted for Mac memory pressure. Use the command below to verify the updated browser code and capture both themes.
+
+A public retry now expires when its actor changes. The active post can show one new toast, “Profile changed. Tap Repost again.” Only a new tap can submit as the new profile. The last retry survives card recycling for the same viewer, holding the post ID and requested action without any media or DOM. A private retry stays private. A retry expires on sign-out or when saves are disabled. Existing unavailable-post and rate-limit messages still take precedence for ordinary refusals.
+
+```sh
+PLAYWRIGHT_PORT=4683 npx playwright test --project=android --workers=1 --retries=0 --output=/tmp/fy-repost-final tests/fy-actor-sync.spec.js tests/for-you-reaction-refusals.spec.js tests/for-you-own-profile.spec.js -g 'repost|reposts|fysave=|offline selection'
+```
+
+The light and dark cases save `repost-switch-light.png` and `repost-switch-dark.png` under Playwright's test output directories. The focused queue tests are in `scripts/tests/for-you-reposts.test.mjs`.

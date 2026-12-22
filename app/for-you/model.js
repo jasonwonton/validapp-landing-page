@@ -34,6 +34,7 @@ export const COPY = Object.freeze({
     repostFailed: "Couldn’t repost",
     removeRepostFailed: "Couldn’t remove repost",
     retryRepost: "Retry",
+    repostProfileChanged: "Profile changed. Tap Repost again.",
     share: "Share",
     close: "Close",
     // ForYouPageLabels.swift (ForYouCarouselSoundFailedLabel): the browser refused sound.

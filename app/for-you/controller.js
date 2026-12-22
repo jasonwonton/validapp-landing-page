@@ -382,8 +382,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (!button) return;
         const retry = page.querySelector("[data-fy-action=retry-repost]");
         button.hidden = !hooks.reposts.enabled();
-        retry.hidden = button.hidden || !state?.retry;
-        retry.repostRequest = state?.retry;
+        retry.repostRequest = hooks.reposts.retryFor(post);
+        retry.hidden = !retry.repostRequest;
         if (button.hidden) return;
         const saved = Boolean(post.saved_by_me);
         button.setAttribute("aria-label", saved ? COPY.removeRepost : COPY.repost);
@@ -393,9 +393,9 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (!retry.hidden) retry.querySelector("span").textContent = saved ? COPY.removeRepostFailed : COPY.repostFailed;
     }
 
-    const unsubscribeReposts = hooks.reposts.subscribe((id, state) => {
+    const unsubscribeReposts = hooks.reposts.subscribe((id, state, notice = state?.notice) => {
         for (const post of posts) if (!id || post.id === id) paintRepost(post, state);
-        if (state?.notice && current?.post.id === id && !document.hidden) showToast(state.notice);
+        if (notice && current?.post.id === id && !document.hidden) showToast(notice);
     });
 
     // A heart belongs to the acting profile. On a switch, recheck only
@@ -658,12 +658,14 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (selectionTap) selectionTap.dataset.haptic = "selection";
         if (action === "like") return void (post.liked_by_me ? toggleLike(post, false) : likeAsProfile(post));
         if (action === "repost" || action === "retry-repost") {
+            const retry = action === "retry-repost" ? event.target.closest("button").repostRequest : undefined;
+            // A stale Retry click can never become a fresh repost as another actor.
+            if (action === "retry-repost" && !retry) return;
             const button = page.querySelector("[data-fy-action=repost]");
             if (action === "retry-repost") button.focus({ preventScroll: true });
             if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
                 button.querySelector("svg").animate({ transform: ["scale(1)", "scale(1.2)", "scale(1)"] }, 220);
             }
-            const retry = action === "retry-repost" ? event.target.closest("button").repostRequest : undefined;
             return void hooks.reposts.toggle(post, retry);
         }
         if (action === "follow") return void followFromPost(post);
