@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
+const activate = locator => test.info().project.use.hasTouch ? locator.tap() : locator.click();
 const state = page => page.evaluate(() => window.__validForYou.debug());
 const writes = async page => (await state(page)).requests.filter(r => /\/(like|save)(\?|$)/.test(r.path));
 const reads = async page => (await state(page)).requests.filter(r => r.method === "GET" && r.path.endsWith("/for-you-profile-selection")).length;
@@ -247,7 +248,7 @@ async function holdProfileLike(page, { refused = false, lostReply = false } = {}
     await page.locator(".fy-layer .fy-avatar-button").first().click();
     await reopen(page);
     await pressed(gridHeart(page), false);
-    await gridHeart(page).tap();
+    await activate(gridHeart(page));
     await expect.poll(async () => (await writes(page)).map(r => r.method)).toEqual(["PUT"]);
     await pressed(gridHeart(page), true);
 }
@@ -282,7 +283,7 @@ test("Undo in the feed reaches the server after a committed profile like loses i
     await backToGrid(page);
     await page.locator(".fy-profile-screen [data-fy-close]").click();
     await pressed(feedHeart(page), true);
-    await feedHeart(page).tap();
+    await activate(feedHeart(page));
     await pressed(feedHeart(page), false);
     expect((await writes(page)).map(r => r.method)).toEqual(["PUT"]);
     await page.evaluate(() => window.respond());
@@ -298,7 +299,7 @@ test("Undo in the feed reaches the server after a committed profile like loses i
 
 test("a delayed profile heart preserves undo across closing and reopening the player", async ({ page }) => {
     await holdProfileLike(page);
-    await gridHeart(page).tap();
+    await activate(gridHeart(page));
     await backToGrid(page);
     await reopen(page);
     await pressed(gridHeart(page), false);
@@ -321,7 +322,7 @@ test("a delayed profile heart response between press and release preserves the u
 
 test("a delayed profile heart cannot cross a profile change or run a queued undo under a new actor", async ({ page }) => {
     await holdProfileLike(page);
-    await gridHeart(page).tap();
+    await activate(gridHeart(page));
     await backToGrid(page);
     await switchOnServer(page, true);
     await page.evaluate(async () => { window.respond(); await window.reply; });
@@ -333,7 +334,7 @@ test("a delayed profile heart cannot cross a profile change or run a queued undo
 
 test("a delayed profile heart drops queued writes and events on sign-out", async ({ page }) => {
     await holdProfileLike(page);
-    await gridHeart(page).tap();
+    await activate(gridHeart(page));
     await page.evaluate(async () => { window.__validForYou.reset(); window.respond(); await window.reply; });
     expect((await writes(page)).map(r => r.method)).toEqual(["PUT"]);
     expect((await state(page)).pending).toEqual([]);
@@ -347,7 +348,7 @@ for (const colorScheme of ["light", "dark"]) test("a public repost retry expires
     await page.emulateMedia({ colorScheme });
     await open(page, "&fysave=fail");
     const button = repostButton(page);
-    await button.tap();
+    await activate(button);
     await expect(retryButton(page)).toContainText("Couldn’t repost");
     await pressed(button, false);
     const before = await writes(page);
@@ -361,7 +362,7 @@ for (const colorScheme of ["light", "dark"]) test("a public repost retry expires
     expect(await writes(page)).toEqual(before);
     await pressed(button, false);
     expect((await state(page)).selection.identity_id).toBe(other);
-    await button.tap();
+    await activate(button);
     await expect.poll(async () => (await writes(page)).length).toBe(2);
     await pressed(button, true);
     await expect(button).toHaveText("1");
@@ -370,7 +371,7 @@ for (const colorScheme of ["light", "dark"]) test("a public repost retry expires
 
 test("a public repost retry interrupted by a server-side profile switch needs a fresh tap", async ({ page }) => {
     await open(page, "&fysave=fail");
-    await repostButton(page).tap();
+    await activate(repostButton(page));
     await expect(retryButton(page)).toBeVisible();
     const other = await switchOnServer(page);
     await retryButton(page).evaluate(button => {
@@ -386,7 +387,7 @@ test("a public repost retry interrupted by a server-side profile switch needs a 
 
 test("a failed repost retry survives a return swipe to a recycled card for the same actor", async ({ page }) => {
     await open(page, "&fysave=fail");
-    await repostButton(page).tap();
+    await activate(repostButton(page));
     await expect(retryButton(page)).toBeVisible();
     const scroll = at => page.locator(".fy-layer [data-fy-pager]").evaluate((root, index) => {
         root.scrollTo({ top: root.clientHeight * index, behavior: "instant" });
@@ -395,7 +396,7 @@ test("a failed repost retry survives a return swipe to a recycled card for the s
     await expect(repostButton(page)).toHaveCount(0);
     await scroll(0);
     await expect(retryButton(page)).toBeVisible({ timeout: 1500 });
-    await retryButton(page).tap();
+    await activate(retryButton(page));
     await expect.poll(async () => (await writes(page)).length).toBe(2);
     await pressed(repostButton(page), true);
     await expect(retryButton(page)).toBeHidden();
