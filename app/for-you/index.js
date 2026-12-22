@@ -12,6 +12,7 @@ import { createForYouAPI } from "./api.js";
 import { createMediaKeys, forYouEnabled, isOffAnswer, isWebOff, needsMediaKey, pickVideo } from "./contract.js";
 import { ProfileDwell, Visits } from "./measure.js";
 import { COPY, FeedList, isAltOwner, isVideoPost, ownerLine, watchOnlyLine } from "./model.js";
+import { createHearts } from "./hearts.js";
 import { createReposts } from "./reposts.js";
 import { createOutbox } from "./outbox.js";
 import { createPostPlayer } from "./controller.js";
@@ -130,8 +131,20 @@ export async function createForYou(context) {
         api, ensureSelection, actorCheck, config: () => enabled() ? getConfig() : null, selection: () => selection, turnOff,
         onChange: (id, state) => profiles?.repostsChanged(id, state),
     });
+    const hearts = createHearts({
+        api, selection: () => selection, actorCheck, enabled,
+        onChange(id, state, changed) {
+            for (const player of players()) {
+                const copy = player.posts.find(item => item.id === id);
+                if (!copy) continue;
+                hearts.apply(copy, state);
+                player.paintLike(copy);
+            }
+            if (changed) profiles?.likeChanged(id, state, selection?.identity_id);
+        },
+    });
     const hooks = {
-        reposts, actorCheck, refreshActor: () => recheckSelection(true),
+        hearts, reposts, actorCheck, refreshActor: () => recheckSelection(true),
         // Posting (post.js), for the comments' Reply with video.
         loadPostFlow: () => import("./post.js"),
         removePost,
@@ -148,16 +161,6 @@ export async function createForYou(context) {
                 if (copy) Object.assign(copy, change);
             }
             profiles?.ownerChanged(post, change);
-        },
-        likeChanged(post) {
-            for (const player of players()) {
-                const copy = player.posts.find(item => item.id === post.id);
-                if (!copy || copy === post) continue;
-                copy.liked_by_me = post.liked_by_me;
-                copy.counts = { ...copy.counts, likes: post.counts.likes };
-                player.paintLike(copy);
-            }
-            profiles?.likeChanged(post, selection?.identity_id);
         },
         blockOwner,
         follow,
@@ -391,6 +394,7 @@ export async function createForYou(context) {
         selectionDirty = false;
         if (previous?.identity_id === next?.identity_id && previous?.for_you_mode === next?.for_you_mode
             && (previous?.for_you_mode_reason ?? null) === (next?.for_you_mode_reason ?? null)) return false;
+        hearts.reset();
         selection = next;
         for (const player of players()) player.selectionChanged(previous);
         return true;
@@ -839,6 +843,7 @@ export async function createForYou(context) {
             failures = 0;
             retryAt = 0;
             // Its queued events go with it: never sent under another account.
+            hearts.reset();
             reposts.reset();
             outbox?.clear();
             outbox = null;

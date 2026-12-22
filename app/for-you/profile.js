@@ -884,13 +884,11 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                 if (visit.isMine && visit.identityId === post.owner.user_id) refreshOwnPosts(visit);
             }
         },
-        likeChanged(post, actor) {
+        likeChanged(id, state, actor) {
             for (const visit of open) {
                 for (const grid of [visit, ...Object.values(visit.byTab)]) {
-                    const copy = grid.posts.find(item => item.id === post.id);
-                    if (!copy || copy === post) continue;
-                    copy.liked_by_me = post.liked_by_me;
-                    copy.counts = { ...copy.counts, likes: post.counts.likes };
+                    const copy = grid.posts.find(item => item.id === id);
+                    if (copy) hooks.hearts.apply(copy, state);
                 }
                 if (visit.isMine && visit.identityId === actor) refreshLikes(visit);
             }
