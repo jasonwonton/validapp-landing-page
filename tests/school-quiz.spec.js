@@ -144,8 +144,11 @@ for (const colorScheme of ['light','dark']) {
         await expect(tiles.first().locator('.quiz-featured')).toBeVisible();
         expect(await tiles.first().locator('.weekly-game-tile-name').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
         await root.screenshot({path:info.outputPath('games-'+colorScheme+'.png')});
-        await tiles.last().scrollIntoViewIfNeeded();
+        await root.getByRole('button',{name:'More games'}).click();
+        await expect(root.getByRole('button',{name:'Back to first game'})).toBeVisible();
         await expect(tiles.last()).toBeInViewport({ratio:0.9});
+        await root.getByRole('button',{name:'Back to first game'}).click();
+        await expect(tiles.first()).toBeInViewport({ratio:0.95});
         await tiles.first().click();
         await page.locator('.sq-main').click();
         await expect(page.locator('dialog.sq')).toContainText('West High');
@@ -626,6 +629,7 @@ for(const enabled of [true,false]){
         },{release,enabled});
         await page.getByRole('button',{name:/^sign in$/i}).click();
         const tiles=page.locator('#weeklyGameRoot .weekly-game-tile-name');
+        await expect(page.getByRole('button',{name:'More games'})).toHaveCount(0);
         await expect(tiles).toHaveText(enabled?['Smartest School',release.title,'Hoops']:[release.title,'Hand Ninja','Hoops']);
     });
 }
@@ -1077,7 +1081,18 @@ test('ten Games slots show the next icon and scroll to the last playable game', 
     await expect(games.nth(3)).toBeInViewport({ratio:0.35});
     await expect(games.last()).not.toBeInViewport();
     expect(await page.evaluate(() => window.rankRequests.length)).toBeLessThanOrEqual(3);
+    await page.emulateMedia({reducedMotion:'reduce'});
+    const more = page.getByRole('button',{name:'More games'});
+    await expect(more).toBeVisible({timeout:2000});
+    for (const index of [3,6,9]) {
+        await more.click();
+        await expect(games.nth(index)).toBeInViewport({ratio:0.95});
+    }
+    const back = page.getByRole('button',{name:'Back to first game'});
+    await back.click();
+    await expect(games.first()).toBeInViewport({ratio:0.95});
     await row.evaluate(el => el.scrollLeft = el.scrollWidth);
+    await expect(back).toBeVisible();
     await expect(games.last()).toBeInViewport({ratio:0.95});
     await games.last().focus();
     await page.evaluate(() => window.finishRanks({entries:[], me:{rank:4}}));

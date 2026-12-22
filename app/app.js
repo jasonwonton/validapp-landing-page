@@ -219,6 +219,25 @@ function weeklyGameSlotLabel(slot) {
     return [slot.release.title, weeklyGamePledge(slot.release), tag === "Play" ? "" : tag].filter(Boolean).join(", ");
 }
 
+function wireGameAdvance(row, button) {
+    const atEnd = () => row.scrollLeft + row.clientWidth >= row.scrollWidth - 1;
+    const update = () => {
+        const back = atEnd();
+        if (button.classList.contains('at-end') === back) return;
+        button.classList.toggle('at-end', back);
+        button.setAttribute('aria-label', back ? 'Back to first game' : 'More games');
+    };
+    row.addEventListener('scroll', update, {passive:true});
+    update();
+    button.addEventListener('click', () => {
+        // Start with the partially visible tile, including after a manual swipe.
+        const viewport = row.getBoundingClientRect();
+        const next = Array.from(row.children).find(tile => tile.getBoundingClientRect().right > viewport.right + 1);
+        const left = atEnd() || !next ? 0 : row.scrollLeft + next.getBoundingClientRect().left - viewport.left;
+        row.scrollTo({left, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+    });
+}
+
 function renderWeeklyGameEntry() {
     const root = document.querySelector("#weeklyGameRoot");
     if (!root) return;
@@ -252,9 +271,14 @@ function renderWeeklyGameEntry() {
                 const label = weeklyGameSlotLabel(slot);
                 return `<button class="weekly-game-tile" type="button" data-weekly-game-tile="${index}" aria-label="${escapeHTML(label)}"><span class="weekly-game-tile-icon">${weeklyGameArtMarkup(slot.release, 44)}${pledge ? `<span class="weekly-game-pledge">${escapeHTML(pledge)}</span>` : ""}</span><span class="weekly-game-tile-name">${escapeHTML(slot.release.title || "Game")}</span>${caption ? `<small>${escapeHTML(caption)}</small>` : ""}</button>`;
             }).join("")}</div>
-            ${hideButton("Hide games")}
+            ${slots.length > 3 ? `<div class="weekly-game-controls">
+                ${hideButton("Hide games")}
+                <button type="button" class="weekly-game-advance" aria-label="More games">${uiIcon('next')}</button>
+            </div>` : hideButton("Hide games")}
         </div>`;
-        if (offset) root.querySelector('.weekly-game-tile-row').scrollLeft = offset;
+        const row = root.querySelector('.weekly-game-tile-row');
+        if (offset) row.scrollLeft = offset;
+        if (slots.length > 3) wireGameAdvance(row, root.querySelector('.weekly-game-advance'));
         return;
     }
     const home = weeklyGameHome(release);
