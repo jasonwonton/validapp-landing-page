@@ -267,11 +267,11 @@ export function openMyProfile(identity) {
 }
 
 /** The switcher sheet (ForYouProfileSwitcherSheet). */
-export async function openSwitcher({ onImport = null } = {}) {
+export async function openSwitcher({ onImport = null, isCurrent = null } = {}) {
     const userId = forYouUserId();
     const { avatarImage, ensureSetupStyles, noticeMarkup } = await import("./setup.js");
     await Promise.all([ensureStyles(), ensureSetupStyles(), store.load()]);
-    if (userId !== forYouUserId() || !store.selection || isWatchOnly(store.selection)
+    if (isCurrent?.() === false || userId !== forYouUserId() || !store.selection || isWatchOnly(store.selection)
         || document.querySelector("dialog[data-for-you-switcher][open]")) return false;
     const state = { activating: null, editing: false, error: null };
     const dialog = document.createElement("dialog");
@@ -282,6 +282,17 @@ export async function openSwitcher({ onImport = null } = {}) {
     body.className = "fy-sheet-body fy-switcher-body";
     dialog.append(body);
 
+    let unread, revision = 0;
+    function updateBadges() {
+        const turn = ++revision;
+        unread?.stop();
+        if (!dialog.open || !store.active() || !forYouScreens()?.chatEnabled?.()) return;
+        void import("../for-you-chat/unread.js").then(({ watchProfiles }) => {
+            if (turn !== revision || !dialog.open || userId !== forYouUserId() || !store.active()) return;
+            const targets = new Map([...body.querySelectorAll("[data-switcher-use]")].map(el => [el.dataset.switcherUse, el]));
+            unread = watchProfiles(targets, () => dialog.open && !body.inert);
+        }).catch(() => {});
+    }
     function render() {
         const active = store.active();
         const rows = store.profiles.map((identity) => {
@@ -302,6 +313,7 @@ export async function openSwitcher({ onImport = null } = {}) {
             ${noticeMarkup(state.error)}
             ${store.profiles.length < MAX_PROFILES ? `<button class="fy-switcher-action" type="button" data-switcher="create"><span class="fy-switcher-action-icon">${SWITCHER_ICONS.plus}</span><span>${esc(SWITCHER_COPY.create)}</span></button>` : ""}
             <button class="fy-switcher-action" type="button" data-switcher="manage"><span class="fy-switcher-action-icon">${SWITCHER_ICONS.sliders}</span><span>${esc(SWITCHER_COPY.manage)}</span></button>`;
+        updateBadges();
         // A late avatar must not replace the button under a finger, reset the
         // scroll position, or take keyboard focus away from another row.
         for (const identity of store.profiles) {
@@ -404,8 +416,10 @@ export async function openSwitcher({ onImport = null } = {}) {
     document.body.append(dialog);
     render();
     dialog.showModal();
+    updateBadges();
     dialog.querySelector("[data-switcher=done]").focus({ preventScroll: true });
     await closed;
+    unread?.stop();
     if (next?.manage && userId === forYouUserId()) {
         const { openManageProfiles } = await import("./profiles-manage.js");
         await openManageProfiles({ startsCreating: next.create, onImport });

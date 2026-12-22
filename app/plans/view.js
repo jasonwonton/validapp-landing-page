@@ -25,6 +25,10 @@ export function frame(title, body, back, footer = "") {
         <h2 tabindex="-1">${esc(title)}</h2>${back ? `<button type="button" aria-label="Close" data-plan="exit">${uiIcon("close")}</button>` : ""}</header>
         <main class="pl-main">${body}</main><div class="pl-dock"><p role="status" hidden></p>${footer}</div>`;
 }
+export function linkMessage(message,retry = false) {
+    return `<div class="pl-link-message" aria-live="polite">${uiIcon("clock")}<p>${esc(message)}</p>
+        ${retry ? action("retry","Try again","pl-bordered") : ""}</div>`;
+}
 function tabs(which, history) {
     if (!history) return "";
     return `<div class="pl-tabs">${["Plans","Hangouts"].map(label => `<button type="button" data-plan="${label.toLowerCase()}" aria-pressed="${which === label}">${label}</button>`).join("")}</div>`;
@@ -107,10 +111,34 @@ export function changeView(d) {
     return d.type === "where" ? place(d) : (d.another ? tip(d.name + " sees you're in for another time.") : "") + chooseWhen(d);
 }
 
-export function detail(p,strip,history,api) {
+const shortName = person => person.first_name?.trim() || person.username || "Someone";
+function inviteGroup(plan,viewer) {
+    if (plan.kind !== "group") return "";
+    const others = (plan.invitees || []).filter(person => person.user_id !== viewer && person.user_id !== plan.organizer.user_id);
+    const names = [shortName(plan.organizer), ...others.map(shortName)];
+    if (names.length === 1) return "With " + names[0];
+    if (names.length === 2) return "With " + names.join(" and ");
+    return "With " + names.slice(0,2).join(", ") + " and " + (names.length === 3 ? names[2] : (names.length-2) + " others");
+}
+function inviteHeader(plan,api,viewer) {
+    const name = shortName(plan.organizer);
+    const url = src(plan.organizer.profile_picture_url,api);
+    const avatar = url ? `<img src="${url}" alt="">` : esc([...name][0]);
+    const fact = (icon,text) => text ? `<p><span aria-hidden="true">${icon}</span>${esc(text)}</p>` : "";
+    return `<header class="pl-organizer"><span class="pl-face" aria-hidden="true">${avatar}</span>
+        <h3>${esc(name)} wants to hang out</h3></header>
+        <section class="pl-card pl-facts">
+        ${fact(plan.activity?.emoji ? esc(plan.activity.emoji) : uiIcon("sparkles"),activity(plan))}
+        ${fact(uiIcon("clock"),whenText(plan.when))}
+        ${tip(plan.where)}${fact(uiIcon("person-2-fill"),inviteGroup(plan,viewer))}
+        ${fact(uiIcon("chat"),plan.note && "“"+plan.note+"”")}</section>
+        ${tip("Tap I'm in and you'll add your pics to one Hangout together.")}`;
+}
+
+export function detail(p,strip,history,api,viewer) {
     const {manage,cancel,leave,invite,answer} = actions(p);
     if (!strip && !manage && !answer) return tip("This plan isn't available anymore.");
-    const who = cancel ? "Your plan" : (p.invited_by || p.organizer)?.first_name;
+    const who = cancel ? "Your plan" : shortName(p.invited_by || p.organizer);
     const shot = strip ? p.shot : p.whos_down?.shot;
     const joined = names(strip ? p.in : p.participants);
     const invited = cancel ? names((p.invitees || []).filter(i => i.state === "pending")) : "";
@@ -118,10 +146,10 @@ export function detail(p,strip,history,api) {
         ${tip(strip ? p.headline : who)}<h3>${esc(activity(p))}</h3><p>${esc(whenText(p.when))}</p>
         ${!strip ? tip(p.where) + tip(p.note) : ""}</section>`;
     const people = (joined ? tip("In · " + joined) : "") + (invited ? tip("Invited · " + invited) : "");
-    let body = hero + people;
+    let body = answer && !strip ? inviteHeader(p,api,viewer) : hero + people;
     if (answer || strip) {
         if (p.copy?.chat_shared_with_later_joiners || strip) body += tip("Friends who join later can see the chat from when they join.");
-        body += action("accept","I'm in","pl-primary") + action("another","Another time","pl-bordered") + action("pass","Not now") + tip(who + " won't be told.");
+        body += action("accept","I'm in","pl-primary") + action("another","Another time","pl-bordered") + action("pass","Not now",strip ? "" : "pl-bordered") + tip(who + " won't be told.");
     }
     if (manage) {
         if (p.chat_id) body += action("chat","Open chat","pl-primary") + (history ? action("hangout","Hangout","pl-bordered",p.id) : "");

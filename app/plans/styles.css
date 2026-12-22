@@ -61,3 +61,13 @@
 .pl-viewer { display:grid; gap:10px; }
 .pl-viewer :is(img,video) { width:100%; max-height:62vh; object-fit:contain; background:var(--white); border:var(--line); border-radius:20px; }
 @media (min-width:440px) { .pl-album { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+.plans-screen:has(.pl-link-message) { display:grid; grid-template-rows:auto 1fr auto; }
+.pl-link-message { place-self:center; display:grid; justify-items:center; gap:16px; text-align:center; font-size:1.25rem; max-width:300px; }
+.pl-link-message .ui-icon { width:44px; height:44px; color:var(--muted); }
+.pl-organizer { display:grid; justify-items:center; gap:10px; text-align:center; }
+.pl-organizer .pl-face { width:clamp(64px,12dvh,96px); aspect-ratio:1; height:auto; border:var(--line); background:var(--white); font-size:2rem; }
+.pl-organizer h3 { margin:0; font-size:clamp(1.45rem,6vw,1.75rem); }
+.pl-facts { justify-items:start; text-align:start; padding:14px 16px; font-size:1.15rem; }
+.pl-facts p { display:flex; align-items:center; gap:12px; }
+.pl-facts span { width:24px; flex:none; text-align:center; }
+.pl-main:has(.pl-organizer) > .pl-tip { text-align:center; }

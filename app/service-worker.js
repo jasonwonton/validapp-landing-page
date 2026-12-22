@@ -43,6 +43,7 @@ const APP_SHELL = [
     "./banner.js",
     "./feed-sender.js",
     "./routes/route-loader.js",
+    "./routes/plan-link.js",
     "./routes/feed.js",
     "./routes/play.js",
     "./routes/chats.js",

@@ -1,3 +1,4 @@
+import { isPlanToken } from "./routes/plan-link.js";
 import { BLOCK_CHANGE_EVENT, ValidAPI } from "./api.js";
 import { deviceInstallationId } from "./installation-id.js";
 import { uiIcon } from "./ui-icons.js";
@@ -16,8 +17,28 @@ import { showToast } from "./toast.js";
 import { isContentRefusal, userMessage } from "./user-message.js";
 import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, playFriendsVoteFields, selectPlayChoices, summarizeContactSync } from "./play-choices.js";
 import { ANONYMOUS_SUBMITTER_NAME, AUTHOR_ANONYMITY_HINT, feedQuestionAttribution, playQuestionAttribution } from "./question-attribution.js";
-import { askForNotifications, configureNotificationSoftPrompt } from "./notification-soft-prompt.js";
 import { cameraTabHint, createMementoDay } from "./camera/memento-day.js";
+
+// A private invite travels in the fragment so it never reaches the web
+// server. Remove it before starting diagnostics or constructing a return URL.
+// Keep it only until this page signs in, never in the shared link cache.
+let pendingPlanInvite = null;
+function capturePlanInvite() {
+    if (!location.hash.startsWith("#hangout=")) return;
+    const token = location.hash.slice("#hangout=".length);
+    history.replaceState(history.state, "", location.pathname + location.search);
+    pendingPlanInvite = isPlanToken(token) ? token : null;
+    return pendingPlanInvite;
+}
+capturePlanInvite();
+addEventListener("hashchange", () => {
+    if (!capturePlanInvite() || !state.navigationInitialized) return;
+    if (!chatsOn() || state.config?.plans_enabled !== true) {
+        pendingPlanInvite = null;
+        return;
+    }
+    switchPanel("chats", { historyMode: "replace", restoreScroll: false });
+});
 
 // The localhost-only demo fixtures load on demand so they never join the
 // production module graph or the service-worker shell.
@@ -502,9 +523,8 @@ const state = {
     passkeyStatus: null,
     pendingAuraPurchase: null,
     targetedBoostClassmates: null,
-    stripeCheckoutSessionId: null,
+    stripeCheckout: null,
     stripeCheckoutPollTimer: null,
-    stripeCheckoutPollInFlight: false,
     godModeCancellation: null,
     godModeBilling: null,
     godModeCheckoutBusy: false,
@@ -590,7 +610,7 @@ const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults"
     "askSafetyNotices", "askSafetyNoticeHistory", "topQuestionsWeekly", "topQuestionsAllTime", "classmateDirectory",
     "selectedClassmateProfile", "selectedClassmateAskTarget", "selectedClassmateTopQuestionsWeekly",
     "selectedClassmateTopQuestionsAllTime", "passkeyStatus", "targetedBoostClassmates", "godModeCancellation",
-    "godModeBilling", "godModeCheckoutBusy", "godModePlan", "contactClassmateIds", "optimisticEarnedProfile", "pendingProfileInformation", "profileDraft",
+    "godModeBilling", "godModeCheckoutBusy", "godModePlan", "stripeCheckout", "contactClassmateIds", "optimisticEarnedProfile", "pendingProfileInformation", "profileDraft",
     "profilePanelLoadedAt", "feedbackHistory", "feedLoadedAt", "personalFeedItems", "personalFeedHasMore",
     "personalFeedLoaded", "tabScrollPositions", "feedSearch", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
     "pendingQuestionDraft", "questionArtworkFile", "questionArtworkSourceFile", "questionArtworkPreviewURL", "questionArtworkProcessing",
@@ -976,7 +996,8 @@ function writeNavigationState(mode, detail = null) {
 function initializeAppNavigation() {
     if (state.navigationInitialized) return;
     state.navigationInitialized = true;
-    const requested = new URLSearchParams(location.search).get("tab");
+    if (!chatsOn() || state.config?.plans_enabled !== true) pendingPlanInvite = null;
+    const requested = pendingPlanInvite ? "chats" : new URLSearchParams(location.search).get("tab");
     // A new account or a fresh sign-in starts on Play, as on iOS.
     const panel = ["feed", "play", "chats", "profile"].includes(requested) ? requested : (state.postAuthLanding || "feed");
     switchPanel(panel, { historyMode: "replace", restoreScroll: false });
@@ -2845,10 +2866,11 @@ function hasStripeGodMode() {
 
 async function refreshGodModeBilling() {
     const userId = api.user?.id;
+    const current = accountScope();
     if (!userId || typeof api.getGodModeBilling !== "function") return;
     try {
         const billing = await api.getGodModeBilling(userId);
-        if (api.user?.id !== userId) return;
+        if (!current()) return;
         state.godModeBilling = {
             userId,
             provider: billing?.provider || null,
@@ -3050,7 +3072,9 @@ function openGodModePitch() {
     renderGodModePitch();
     const dialog = $("#godModePitchDialog");
     if (!dialog.open) dialog.showModal();
+    const current = accountScope();
     api.getInviteStatus(api.user.id).then((inviteStatus) => {
+        if (!current()) return;
         state.inviteStatus = inviteStatus;
         const progress = $("#godModeInviteProgress");
         if (progress) progress.textContent = godModeEarnNote();
@@ -3070,22 +3094,34 @@ function stopStripeCheckoutPolling() {
     state.stripeCheckoutPollTimer = null;
 }
 
+addEventListener("valid:signed-out", () => {
+    for (const dialog of $$("#godModePitchDialog, #godModePlanDialog, dialog.billing-choice")) dialog.close();
+    for (const row of $$("#godModeBillingRow, #godModeUnsubscribeButton")) {
+        row.disabled = false;
+        row.removeAttribute("aria-busy");
+    }
+});
+
 async function checkStripeCheckout() {
-    if (!state.stripeCheckoutSessionId || state.stripeCheckoutPollInFlight || !api.user?.id) return;
-    state.stripeCheckoutPollInFlight = true;
+    // Starting another checkout supersedes this poll even within one login.
+    const checkout = state.stripeCheckout;
+    if (!checkout || checkout.busy || !checkout.current()) return;
+    const current = () => checkout === state.stripeCheckout && checkout.current();
+    checkout.busy = true;
     try {
-        const result = await api.confirmGodModeCheckout(api.user.id, state.stripeCheckoutSessionId);
-        if (!result.completed || !result.subscribed) return;
+        const result = await api.confirmGodModeCheckout(api.user.id, checkout.id);
+        if (!current() || !result.completed || !result.subscribed) return;
         stopStripeCheckoutPolling();
-        state.stripeCheckoutSessionId = null;
         api.user.subscribed_user = true;
         await refreshProfile();
+        if (!current()) return;
+        state.stripeCheckout = null;
         if ($("#godModePitchDialog").open) $("#godModePitchDialog").close();
         showToast("God Mode is active");
     } catch (error) {
-        if (error.status >= 400 && error.status < 500) stopStripeCheckoutPolling();
+        if (current() && error.status >= 400 && error.status < 500) stopStripeCheckoutPolling();
     } finally {
-        state.stripeCheckoutPollInFlight = false;
+        checkout.busy = false;
     }
 }
 
@@ -3124,7 +3160,7 @@ async function startGodModeCheckout(button) {
 
         const checkout = await api.createGodModeCheckout(api.user.id, plan);
         if (!current()) { checkoutWindow?.close(); return; }
-        state.stripeCheckoutSessionId = checkout.id;
+        state.stripeCheckout = { id: checkout.id, current };
         if (checkoutWindow) checkoutWindow.location.replace(checkout.url);
         else window.location.href = checkout.url;
         stopStripeCheckoutPolling();
@@ -3825,6 +3861,7 @@ function sharedLinkWaiting() {
     try { return Boolean(localStorage.getItem("valid:sharedLink.pending.v1")); } catch (_) { return false; }
 }
 function forgetSharedLink() {
+    pendingPlanInvite = null;
     try { localStorage.removeItem("valid:sharedLink.pending.v1"); } catch (_) { /* Nothing kept. */ }
 }
 // RootModel.openPendingSharedContent, once the tabs are up.
@@ -5844,16 +5881,18 @@ function resetSignupForm() {
     resetSignupPhotoPreview();
 }
 
-// The notification soft prompt (NotificationSoftPromptView) is built by the
-// Play flow as ./notification-soft-prompt.js. Until it ships, fall back to
-// asking the browser directly.
+// Warm the optional notification sheet on eligible surfaces. Its Allow
+// button still calls the browser synchronously inside the user's tap.
 let notificationSoftPrompt = null;
 let notificationSoftPromptLoad = null;
 
 function preloadNotificationSoftPrompt() {
     if (notificationSoftPrompt !== null) return Promise.resolve(notificationSoftPrompt);
     notificationSoftPromptLoad ||= import("./notification-soft-prompt.js")
-        .then((module) => { notificationSoftPrompt = typeof module?.askForNotifications === "function" ? module : false; })
+        .then(module => {
+            module.configureNotificationSoftPrompt((demoMode && demoNotificationBridge()) || chatNotificationBridge);
+            notificationSoftPrompt = module;
+        })
         // A failed import is forgotten: this ask goes straight to the browser,
         // and the next one fetches the module again.
         .catch(() => { notificationSoftPromptLoad = null; })
@@ -8202,6 +8241,7 @@ async function openMementoFromPlay() {
 // PlayCongratsView: "Congrats", the aura (with the crown and 2× for God
 // Mode), "you just earned N aura", "w aura", then "Play ‹game›".
 function renderPlayCongrats() {
+    void preloadNotificationSoftPrompt();
     setPlayHeaderVisible(false);
     const godMode = api.user?.subscribed_user === true;
     const game = postPlayWeeklyGame();
@@ -8771,7 +8811,11 @@ async function finishPlaySet(button = null) {
     state.playFinishing = true;
     if (button) button.disabled = true;
     try {
-        await askForNotifications({ reason: "play_congrats" });
+        const current = accountScope();
+        const prompt = await preloadNotificationSoftPrompt();
+        if (!current() || !state.playComplete) return;
+        if (prompt) await prompt.askForNotifications({ reason: "play_congrats" });
+        if (!current()) return;
         if (api.user?.id && state.playComplete && invitablePlayContacts().length) await openPlayInviteDialog({ mode: "congrats" });
     } catch (_) { /* The lock still starts. */ }
     finally { state.playFinishing = false; }
@@ -9522,21 +9566,25 @@ async function openGodModeBillingPortal() {
     row.setAttribute("aria-busy", "true");
     status.classList.remove("is-neutral");
     status.textContent = "";
+    const current = accountScope();
     const portalWindow = window.open(STRIPE_WAIT_PAGE, "_blank");
     try {
         const { url } = await api.createGodModeBillingPortal(api.user.id);
+        if (!current()) return portalWindow?.close();
         if (portalWindow) portalWindow.location.replace(url);
         else window.location.href = url;
     } catch (error) {
         portalWindow?.close();
-        status.textContent = friendlyErrorMessage(error, "Could not open billing. Try again.");
+        if (current()) status.textContent = friendlyErrorMessage(error, "Could not open billing. Try again.");
     } finally {
-        row.disabled = false;
-        row.removeAttribute("aria-busy");
+        if (current()) {
+            row.disabled = false;
+            row.removeAttribute("aria-busy");
+        }
     }
 }
 
-async function godModeRetentionOffer() {
+async function godModeRetentionOffer(current) {
     if (typeof api.getGodModeRetentionOffer !== "function") return null;
     const button = $("#godModeUnsubscribeButton");
     button.disabled = true;
@@ -9546,8 +9594,10 @@ async function godModeRetentionOffer() {
     } catch {
         return null;
     } finally {
-        button.disabled = false;
-        button.removeAttribute("aria-busy");
+        if (current()) {
+            button.disabled = false;
+            button.removeAttribute("aria-busy");
+        }
     }
 }
 
@@ -9560,7 +9610,7 @@ function formatBillingShortDate(value) {
 
 // One free week, offered once, before the cancel goes through.
 // Returns true when the subscriber kept God Mode or backed out.
-async function offerGodModeFreeWeek(offer) {
+async function offerGodModeFreeWeek(offer, current) {
     const from = formatBillingShortDate(offer.next_charge_at);
     const to = formatBillingShortDate(offer.offer_next_charge_at);
     const first = formatBillingShortDate(offer.first_reveal_at);
@@ -9573,13 +9623,14 @@ async function offerGodModeFreeWeek(offer) {
         ? `${offer.price_label ? `Then ${offer.price_label}. ` : ""}Cancel before ${to} and you'll lose your free week (God Mode ends ${from}).`
         : "";
     const choice = await choiceSheet({
+        className: "billing-choice",
         title: "Stay for a free week?",
         message: first && second ? "Your next week is on us, with 2 reveals." : "Your next week is on us.",
         finePrint: terms,
         confirmLabel: "Get my free week",
         secondaryLabel: "Unsubscribe anyway",
     });
-    if (choice === null) return true;
+    if (!current() || choice === null) return true;
     if (choice === "secondary") {
         // The offer is shown once: turning it down uses it up. Never block
         // the cancel on this.
@@ -9594,6 +9645,7 @@ async function offerGodModeFreeWeek(offer) {
     status.textContent = "Adding your free week...";
     try {
         const result = await api.acceptGodModeRetentionOffer(api.user.id);
+        if (!current()) return true;
         const next = formatBillingShortDate(result.next_charge_at);
         const weekStarts = formatBillingShortDate(result.free_week_starts_at);
         const firstReveal = formatBillingShortDate(result.first_reveal_at);
@@ -9603,26 +9655,32 @@ async function offerGodModeFreeWeek(offer) {
             : next ? `Free week added. Your next charge is ${next}.` : "Free week added.";
         showToast("Free week of God Mode added");
     } catch (error) {
+        if (!current()) return true;
         status.classList.remove("is-neutral");
         status.textContent = friendlyErrorMessage(error, "Could not add your free week.");
     } finally {
-        button.disabled = false;
-        button.removeAttribute("aria-busy");
+        if (current()) {
+            button.disabled = false;
+            button.removeAttribute("aria-busy");
+        }
     }
     return true;
 }
 
 async function unsubscribeFromGodMode() {
     if (!hasStripeGodMode()) return;
-    const offer = await godModeRetentionOffer();
+    const current = accountScope();
+    const offer = await godModeRetentionOffer(current);
+    if (!current()) return;
     if (offer?.available === true) {
-        if (await offerGodModeFreeWeek(offer)) return;
+        if (await offerGodModeFreeWeek(offer, current)) return;
     } else {
         // Cancelling during the free week takes it back (server-enforced).
         const inFreeWeek = offer?.reason === "in_free_week";
         // Keeping is the primary action; unsubscribing stays a full,
         // clearly labeled button right below it.
         const choice = await choiceSheet({
+            className: "billing-choice",
             title: "Unsubscribe from God Mode?",
             message: inFreeWeek
                 ? "You'll lose your free week."
@@ -9632,6 +9690,7 @@ async function unsubscribeFromGodMode() {
         });
         if (choice !== "secondary") return;
     }
+    if (!current()) return;
     const button = $("#godModeUnsubscribeButton");
     const status = $("#profileGodModeStatus");
     button.disabled = true;
@@ -9640,6 +9699,7 @@ async function unsubscribeFromGodMode() {
     status.textContent = "Updating your God Mode subscription...";
     try {
         const result = await api.unsubscribeFromGodMode(api.user.id);
+        if (!current()) return;
         state.godModeCancellation = result;
         const ending = formatBillingShortDate(result.subscription_expires_at);
         status.textContent = ending
@@ -9648,11 +9708,12 @@ async function unsubscribeFromGodMode() {
         showToast("God Mode renewal canceled");
         renderProfileEditorHub();
     } catch (error) {
+        if (!current()) return;
         status.classList.remove("is-neutral");
         status.textContent = friendlyErrorMessage(error, "Could not unsubscribe from God Mode.");
         button.disabled = false;
     } finally {
-        button.removeAttribute("aria-busy");
+        if (current()) button.removeAttribute("aria-busy");
     }
 }
 
@@ -11154,7 +11215,18 @@ function activatePanelRoute(panel) {
         load: loadFeed,
     });
     if (panel === "play") context.load = loadPlay;
-    if (panel === "chats") Object.assign(context, chatsRouteContext());
+    if (panel === "chats") {
+        Object.assign(context, chatsRouteContext());
+        if (pendingPlanInvite) {
+            const viewer = api.user.id;
+            context.takePlanInvite = () => {
+                if (viewer !== api.user?.id) return null;
+                const token = pendingPlanInvite;
+                pendingPlanInvite = null;
+                return token;
+            };
+        }
+    } else pendingPlanInvite = null;
     if (panel === "profile") context.load = loadProfilePanel;
     if (panel === "chats" && friendsMayShow()) void friends().then((people) => people.mountChats($("#chatsRoot"))).catch(() => null);
     if (panel === "chats") void activityInbox().then((inbox) => inbox.mountBell($("#chatsRoot"))).catch(() => null);
@@ -12297,7 +12369,6 @@ function demoNotificationBridge() {
         record: () => Promise.resolve(null),
     };
 }
-configureNotificationSoftPrompt((demoMode && demoNotificationBridge()) || chatNotificationBridge);
 
 function bindEvents() {
     $("#passkeyButton").addEventListener("click", handlePasskeySignIn);

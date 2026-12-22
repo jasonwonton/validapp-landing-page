@@ -41,6 +41,13 @@ export async function demoPlansRequest(api,path,options = {}) {
     const p = s.plans.find(row => row.id === id);
     const open = s.strip.find(row=>row.plan_id === id);
     const album = s.albums.get(id);
+    if (route === "plan-contact-invites" && id === "claim" && method === "POST") return {plan_ids:["invite"]};
+    if (route === "plan-links" && id === "resolve" && method === "POST") {
+        if (b.token === "pl.abcdefghijklmnopqrstuv") return {plan_id:"invite"};
+        const linked = s.plans.find(plan => plan.link === "https://validapp.lol/hangout/" + b.token);
+        if (!linked) throw demoError(404,"This plan isn't available");
+        return {plan_id:linked.id};
+    }
     if (route === "chats" && sub === "clip-messages") {
         const messages = [];
         for (const segment of b.segments) messages.push(await api.sendChatMessage(s.me.user_id,id,{...segment,plan_id:b.plan_id}));
@@ -93,7 +100,7 @@ export async function demoPlansRequest(api,path,options = {}) {
     }
     if (!p) throw demoError(404,"That plan isn't available anymore.");
     if (sub === "invite-link") {
-        if (b.reset || !p.link) p.link = "https://validapp.lol/hangout/pl.demo-" + crypto.randomUUID();
+        if (b.reset || !p.link) p.link = "https://validapp.lol/hangout/pl." + crypto.randomUUID().replaceAll("-","").slice(0,22);
         return {text:"You got invited to a plan",url:p.link};
     }
     if (sub === "hangout") {

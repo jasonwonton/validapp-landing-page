@@ -6,6 +6,11 @@ export function createChatDemo(people, params, error) {
     return (url, method, body, actor) => {
         if (url.pathname.endsWith("/for-you-messaging-pause")) return { paused: false };
         const query = url.searchParams;
+        if (url.pathname.endsWith("/for-you-profiles/search")) {
+            const prefix = query.get("q").toLowerCase();
+            const profiles = people.filter(p => p.username.startsWith(prefix)).slice(0, Number(query.get("limit")));
+            return { profiles };
+        }
         if (!actor || (body?.identity_id ?? query.get("identity_id")) !== actor) throw error(403, {});
         const [, id, action, messageId, sub] = url.pathname.split("/for-you-chats")[1].split("/");
         if (!threads.has(actor)) {
@@ -25,7 +30,7 @@ export function createChatDemo(people, params, error) {
             const rows = query.get("folder") === "requests" ? requests : data.filter(t => !requests.includes(t));
             const offset = Number(query.get("cursor"));
             return { chats: rows.slice(offset, offset + 2).map(({ room, messages }) => ({ ...room, last_message: messages.at(-1)?.body })),
-                next_cursor: offset + 2 < rows.length ? "2" : null, requests: { count: requests.length } };
+                next_cursor: offset + 2 < rows.length ? "2" : null, requests: { count: requests.length, unread: requests.filter(t => t.room.unread_count > 0).length } };
         }
         const thread = data.find(t => id ? t.room.id === id : t.room.peer_identity_id === body?.peer_identity_id);
         if (!thread) throw error(404, { code: "chat_unavailable" });
