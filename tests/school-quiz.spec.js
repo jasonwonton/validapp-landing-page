@@ -919,3 +919,137 @@ for(const seconds of [1,60]) {
         expect(await page.evaluate(()=>window.joinAttempts)).toBe(seconds===1?3:1);
     });
 }
+
+test('Story uses only the current visible standings and refreshes classmates before rendering',async({page})=>{
+    await page.goto('/app/?demo=1&signin=1&quiz=rankings');
+    await page.evaluate(async()=>{
+        const {DemoAPI}=await import('/app/demo-api.js');
+        window.fresh=false;
+        window.drawn=[];
+        const draw=CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText=function(...args){
+            window.drawn.push(String(args[0]));
+            return draw.apply(this,args);
+        };
+        DemoAPI.prototype.request=async path=>{
+            const local=path.includes('scope=school');
+            return {school:{name:'East High'},rating:1218,minimum_players:1,locked:false,share_standings:true,
+                entries:(local?['Hidden','Maya','Jordan','Private','Avery','Drew','Other']:
+                ['Hidden','North High','West High','East High','Hill Prep','Lakeside','Other'])
+                .map((name,i)=>({name:local&&i===1?window.fresh?'Maya Lastname':'Stale':name,rank:i+1,rating:1221-i,
+                    me:i===3,user_id:'never-export',profile_picture_url:null}))};
+        };
+    });
+    await page.getByRole('button',{name:/^sign in$/i}).click();
+    const quiz=page.locator('dialog.sq');
+    await expect(quiz.getByText('Stale')).toBeVisible();
+    await page.evaluate(()=>{window.fresh=true;});
+    for(const tab of ['My school','Within 50 mi','State']){
+        if(tab!=='My school')await quiz.getByText(tab,{exact:true}).click();
+        await page.evaluate(()=>{window.drawn=[];});
+        await quiz.getByRole('button',{name:tab==='My school'?'Share my rank':'Share school rank'}).click();
+        await expect(quiz.locator('.sq-story img')).toBeVisible();
+        const drawn=await page.evaluate(()=>window.drawn);
+        expect(drawn).toEqual(expect.arrayContaining(tab==='My school'?
+            ['Maya','Jordan','Me','Avery','Drew']:['North High','West High','East High','Hill Prep','Lakeside']));
+        expect(drawn.join(' ')).not.toMatch(/Hidden|Other|Private|Stale|Lastname|never-export/);
+        expect(drawn).toContain('1218');
+        expect(drawn).toContain(tab==='My school'?'Elo':'Average Elo');
+        if(process.env.QUIZ_RENDER_DIR && test.info().project.name==='android'){
+            for(const colorScheme of ['light','dark']){
+                await page.emulateMedia({colorScheme});
+                await page.screenshot({path:process.env.QUIZ_RENDER_DIR+'/rank-'+tab.replaceAll(' ','-')+'-'+colorScheme+'.png'});
+            }
+        }
+        await quiz.getByRole('button',{name:'Back to rankings'}).click();
+    }
+});
+
+test('Story accepts an exportable school logo and falls back when unavailable',async({page})=>{
+    await page.goto('/app/?demo=1&signin=1');
+    const cases=await page.evaluate(async()=>{
+        const {rankStory}=await import('/quiz/rank-story.js');
+        const drawn=[];
+        const draw=CanvasRenderingContext2D.prototype.drawImage;
+        CanvasRenderingContext2D.prototype.drawImage=function(img,...args){
+            drawn.push(img.src);
+            return draw.call(this,img,...args);
+        };
+        const results=[];
+        for(const logo of ['/quiz/brain.svg','/quiz/missing.png',undefined]){
+            const {file}=await rankStory({school:'East High',rank:4,rating:1218,scope:'nearby',logo});
+            results.push([file.type,file.size>0,drawn.splice(0).length]);
+        }
+        return results;
+    });
+    expect(cases).toEqual([['image/png',true,1],['image/png',true,0],['image/png',true,0]]);
+});
+
+test('a pending Story must not dismiss a new match when the app backgrounds',async({page})=>{
+    await page.goto('/app/?demo=1&signin=1&quiz=rankings');
+    await page.evaluate(async()=>{
+        const {DemoAPI}=await import('/app/demo-api.js');
+        let opened=false;
+        DemoAPI.prototype.request=async path=>{
+            if(path.includes('rankings')){
+                if(opened)await new Promise(resolve=>{window.finishShare=resolve;});
+                opened=true;
+                return {school:{name:'East High'},rating:1200,locked:false,share_standings:true,
+                    entries:[{me:true,name:'Player',rank:1,rating:1200}]};
+            }
+            return {phase:'question',match:'test',mode:'human',remaining:9900,index:0,score:0,rival_score:0,
+                    question:{category:'Math',prompt:'2 + 2?',options:['2','3','4','5'],flags:[]}};
+        };
+    });
+    await page.getByRole('button',{name:/^sign in$/i}).click();
+    const quiz=page.locator('dialog.sq');
+    await quiz.getByText('Share my rank').click();
+    await quiz.getByText('Play 1v1').click();
+    await expect(quiz.getByText('2 + 2?')).toBeVisible();
+    await page.evaluate(()=>{
+        window.finishShare();
+        Object.defineProperty(document,'hidden',{value:true,configurable:true});
+        document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(quiz.getByText('2 + 2?')).toBeVisible({timeout:1000});
+});
+
+test('a rank preview cannot switch to another school with the same name',async({page})=>{
+    await page.goto('/app/?demo=1&signin=1&quiz=rankings');
+    await page.evaluate(async()=>{
+        const {DemoAPI}=await import('/app/demo-api.js');
+        let reads=0;
+        DemoAPI.prototype.request=async()=>({
+            school:{id:++reads===1?1:2,name:'East High'},rating:1234,locked:false,share_standings:true,
+            entries:[{me:true,name:'Self',rank:1,rating:1234},{me:false,name:'Maya',rank:2,rating:1200}]
+        });
+    });
+    await page.getByRole('button',{name:/^sign in$/i}).click();
+    const quiz=page.locator('dialog.sq');
+    await quiz.getByText('Share my rank').click();
+    await expect(quiz.locator('.sq-story img, [data-action=rank-share]:enabled')).toHaveCount(1);
+    await expect(quiz.locator('.sq-story img')).toHaveCount(0,{timeout:1000});
+    await expect(quiz.getByText('Share my rank')).toBeEnabled();
+});
+
+test('rank export honors disabled sharing and a fresh classmates lock',async({page})=>{
+    await page.goto('/app/?demo=1&signin=1&quiz=rankings');
+    await page.evaluate(async()=>{
+        const {DemoAPI}=await import('/app/demo-api.js');
+        window.locked=false;
+        DemoAPI.prototype.request=async()=>({
+            school:{id:1,name:'East High'},rating:1234,locked:window.locked,share_standings:false,
+            entries:window.locked?[]:[{me:true,name:'Self',rank:1,rating:1234},{me:false,name:'Maya',rank:2,rating:1200}]
+        });
+    });
+    await page.getByRole('button',{name:/^sign in$/i}).click();
+    const quiz=page.locator('dialog.sq');
+    await quiz.getByText('Share my rank').click();
+    await expect(quiz.locator('.sq-story img')).toHaveAttribute('alt','I’m #1 at East High · 1234 Elo');
+    await quiz.getByText('Back to rankings').click();
+    await expect(quiz.getByText('Maya')).toBeVisible();
+    await page.evaluate(()=>{window.locked=true;});
+    await quiz.getByText('Share my rank').click();
+    await expect(quiz.getByText('Unlock Classmates to see your school’s players.')).toBeVisible();
+    await expect(quiz.locator('.sq-story img')).toHaveCount(0);
+});
