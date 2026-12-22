@@ -55,16 +55,22 @@ test("an installed worker gets the new policy before playing a viewer-bound vide
         await page.evaluate(async () => { await navigator.serviceWorker.register("/app/service-worker.js", { updateViaCache: "none" }); });
         await page.waitForFunction(() => !!navigator.serviceWorker.controller);
         const play = (part) => page.evaluate(async ({ origin, part }) => {
-            const { createMediaKeys } = await import("/app/for-you/contract.js");
+            const { createMediaKeys, setVideoSource } = await import("/app/for-you/contract.js");
             const url = origin + "/media.mp4?v=fixture&part=" + part;
             const keys = createMediaKeys();
-            keys.hand({ media: [{ url, request_headers: { "x-valid-media-key": "fixture" } }] });
+            const media = { url, request_headers: { "x-valid-media-key": "fixture" } };
+            keys.hand({ media: [media] });
             await keys.ready();
             const video = document.createElement("video");
             video.muted = video.playsInline = true;
             document.body.replaceChildren(video);
-            video.src = url;
-            return video.play().then(() => true, () => false);
+            setVideoSource(video, url, media);
+            const played = await video.play().then(() => true, () => false);
+            if (played) {
+                setVideoSource(video, "/unkeyed.mp4", {});
+                if (video.hasAttribute("crossorigin")) throw new Error("Reused player kept its prior CORS mode");
+            }
+            return played;
         }, { origin: edge.origin, part });
         expect(await play(1)).toBe(false);
         expect(requests).toEqual([]);
