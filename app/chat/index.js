@@ -5249,7 +5249,7 @@ export function createChatsView({ demoMode, openChatFromElsewhere, openDetailScr
         const through = Math.floor(Math.max(0, Number(store.state.detail?.chat?.last_room_sequence || 0), ...store.messages(chatId).map((message) => Number(message.room_sequence) || 0)));
         if (!hiddenChats.hide(uid, chatId, through)) return void showToast?.("Couldn't hide chat. Try again.");
         $("[data-chat-settings-dialog]").close();
-        showChatList();
+        showChatList({ forgetRoom: true });
         renderChatList();
     }
 
@@ -5585,14 +5585,18 @@ export function createChatsView({ demoMode, openChatFromElsewhere, openDetailScr
         return showChatList();
     }
 
-    function showChatList() {
+    function showChatList({ forgetRoom = false } = {}) {
         // Only this view pushes entries with a chatId: pop that entry instead of
         // stacking a second list entry on top of it.
+        // The confirmation may still own the top entry when its close
+        // promise resolves. Traverse it together with the room.
+        const popConfirmation = forgetRoom && history.state?.sheet;
         const popRoomEntry = history.state?.validApp === true && history.state.chatId != null && String(history.state.chatId) === String(store.state.activeChatId);
         const chatId = leaveRoom();
         showScreen("list");
-        if (popRoomEntry) history.back();
-        else {
+        // Back is asynchronous. Reload or Forward must not reopen a hidden
+        // room from the old URL and immediately reverse the privacy action.
+        if (!popRoomEntry || forgetRoom) {
             const url = new URL(location.href);
             url.searchParams.set("tab", "chats");
             url.searchParams.delete("chat");
@@ -5600,6 +5604,7 @@ export function createChatsView({ demoMode, openChatFromElsewhere, openDetailScr
             url.searchParams.delete("call");
             history.replaceState({ validApp: true, panel: "chats" }, "", `${url.pathname}${url.search}`);
         }
+        if (popRoomEntry) history.go(popConfirmation ? -2 : -1);
         if (chatId) scheduleChatRowRefresh(chatId, 0);
         else void loadChats({ quiet: true });
     }
