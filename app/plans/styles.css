@@ -72,3 +72,31 @@
 .pl-facts p { display:flex; align-items:center; gap:12px; }
 .pl-facts span { width:24px; flex:none; text-align:center; }
 .pl-main:has(.pl-organizer) > .pl-tip { text-align:center; }
+
+/* Keep camera controls and the photo-free route on screen together. */
+.plans-screen.pl-capturing:not(.hidden) {
+    background:#000; color:white; display:grid;
+    grid-template-rows:auto minmax(0,1fr) auto; overflow:hidden;
+}
+.pl-capturing :is(.pl-top,.pl-dock) { background:#000; color:white; }
+.pl-capturing .pl-main { min-height:0; padding:0; grid-template-rows:minmax(0,1fr); }
+.pl-capturing .live-camera { padding-bottom:0; }
+.pl-capturing .pl-dock { display:flex; justify-content:center; }
+.pl-capturing .pl-dock .pl-bordered { background:#282828; color:white; border:1px solid #999; min-height:44px; padding-inline:24px; }
+.pl-shot {
+    display:grid; place-items:center; position:relative; isolation:isolate;
+    aspect-ratio:4/3; overflow:hidden; border:var(--line); border-radius:24px;
+    background:var(--tab-selection);
+}
+.pl-shot:has(img) { width:min(100%,32vh); aspect-ratio:3/4; justify-self:center; }
+.pl-shot img { width:100%; height:100%; position:absolute; inset:0; object-fit:contain; }
+.pl-shot span { font-size:4rem; padding-bottom:22px; }
+.pl-shot .pl-bordered { position:absolute; right:10px; bottom:10px; font-size:1rem; min-height:44px; }
+.pl-capturing .live-camera-shutter-wrap { grid-column:2; }
+.pl-capturing .live-camera-next small { color:#fff; font:inherit; }
+.pl-capturing .live-camera.is-memento .live-camera-next { background:rgba(0,0,0,.65); }
+.pl-capturing .pl-dock .pl-button,.pl-shot .pl-button { width:auto; }
+.pl-shot .pl-button { right:8px; bottom:8px; min-height:44px; padding:6px 16px; }
+.pl-main .pl-review-title { font-size:1.6rem; line-height:1.12; }
+.pl-audience { display:flex; flex-wrap:wrap; gap:6px; }
+.pl-audience li { background:var(--white); padding:8px 12px; border-radius:18px; }
