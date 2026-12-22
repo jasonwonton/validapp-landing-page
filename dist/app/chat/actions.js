@@ -3,17 +3,24 @@ import { canSaveMessage } from './history.js';
 import { uiIcon } from '../ui-icons.js';
 import { setRuntimeStyles } from '../runtime-style.js';
 
-export function messageActionsMarkup(message, { mine, olderReaders }) {
+export function messageActionsMarkup(message, { mine, olderReaders, hasLink }) {
     const id = escapeChatHTML(message.id);
     const sent = message.delivery_state === 'sent';
     const copy = message.kind === 'text' && message.body?.trim();
     const button = (action, label, icon, extra = '') => `<button type="button" data-${action}-message="${id}" ${extra}>${uiIcon(icon)} ${label}</button>`;
+    // ChatMessageActionMenu gives tappable media and links their own Save row.
+    const prominent = hasLink || ["photo", "video", "audio"].includes(message.kind);
+    const saved = message.saved_in_chat;
+    const save = canSaveMessage(message) ? button('save', saved ? 'Unsave' : prominent ? 'Save in chat' : 'Save',
+        saved ? 'bookmark-slash' : 'bookmark',
+        `class="chat-save-action" aria-label="${saved ? 'Unsave' : 'Save in chat'}" aria-description="${saved ? 'Use this chat’s clearing setting' : 'Keep for everyone in this chat'}"`) : '';
     return `<dialog class="chat-message-actions" aria-label="Message actions">
         ${sent ? `<div class="chat-reaction-picker">${CHAT_REACTIONS.map(([type, emoji]) => `<button type="button" aria-label="React ${type}" aria-pressed="${message.current_user_reaction === type}" data-react-message="${id}" data-reaction="${type}" class="${message.current_user_reaction === type ? 'active' : ''}">${emoji}</button>`).join('')}</div>` : ''}
         ${sent ? '<hr>' : ''}
-        ${copy || sent ? `<div class="chat-action-pair">${copy ? button('copy', 'Copy', 'copy') : ''}${sent ? button('reply', 'Reply', 'reply') : ''}</div>` : ''}
+        ${prominent ? save : ''}
+        ${copy || sent ? `<div class="chat-action-pair">${copy ? button('copy', 'Copy', 'copy') : ''}${sent ? button('reply', 'Reply', 'reply') : ''}${prominent ? '' : save}</div>` : ''}
+        ${save ? `<small class="chat-save-caption">${saved ? `Saved by ${escapeChatHTML(message.saved_by?.first_name || "a member")}` : "Keep for everyone in this chat"}</small>` : ''}
         ${sent ? `<hr>${button('delete', 'Delete for me', 'trash', 'class="danger"')}` : ''}
-        ${canSaveMessage(message) ? `<button type="button" class="chat-save-action" data-save-message="${id}" aria-label="${message.saved_in_chat ? 'Unsave' : 'Save in chat'}"><span>${uiIcon(message.saved_in_chat ? 'bookmark-slash' : 'bookmark')} ${message.saved_in_chat ? 'Unsave' : 'Save in chat'}</span><small>${message.saved_in_chat ? 'Use this chat’s clearing setting' : 'Keep for everyone in this chat'}</small></button>` : ''}
         ${mine && sent && message.kind !== 'memento' ? button('unsend', 'Unsend for everyone', 'trash-filled', 'class="danger"') : ''}
         ${message.delivery_state === 'failed' && message.refused_reason && message.client_request_id ? `<button type="button" class="danger" data-discard-message="${escapeChatHTML(message.client_request_id)}">${uiIcon('trash')} Remove</button>` : ''}
         <footer class="chat-action-footer"><time class="chat-action-time" datetime="${escapeChatHTML(message.created_at || '')}">${escapeChatHTML(messageDateTime(message.created_at))}</time>${olderReaders ? `<button type="button" data-view-readers="${id}">Read receipts</button>` : ''}</footer>

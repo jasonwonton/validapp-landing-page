@@ -538,6 +538,9 @@ export class DemoAPI {
         };
         this.chatMediaAssets = {};
         this.dailyMediaAssets = {};
+        if (new URLSearchParams(location.search).get("plancard") === "1") {
+            Object.assign(this.chatMessages["chat-noah"][0], { kind: "system", body: "Movie", plan_id: "movie", plan_message_role: "card" });
+        }
         this.chatViewSessions = {};
         this.dailyRows = {
             "chat-mateo": { chat_id: "chat-mateo", ledger_date: ledgerDate, viewer_has_posted_today: false, viewer_has_shared: false, viewer_is_eligible: true, view_gate_locked: true, posted_count: 0, eligible_count: 2, entries: [
@@ -652,6 +655,12 @@ export class DemoAPI {
         } catch (_) {
             return new URL(path, window.location.origin).href;
         }
+    }
+
+    async getAppTheme() { return { app_theme: this.appTheme ?? null }; }
+    async saveAppTheme(_userId, choice) {
+        this.appTheme = choice;
+        return this.getAppTheme();
     }
 
     async getProfile(userId = "demo-user") {
@@ -1033,7 +1042,16 @@ export class DemoAPI {
         return null;
     }
     // Media routes without a named method (the ingest) go to the demo media fixtures.
-    async request(path, options = {}) { return (await import("./demo-media.js")).demoMediaRequest(this, path, options); }
+    async request(path, options = {}) {
+        if (/^\/users\/[^/]+\/(plans|whos-down|hangouts|plan-mutes)(\/|\?|$)/.test(path)
+            || (/^\/users\/[^/]+\/chats\/[^/]+\/clip-messages$/.test(path) && JSON.parse(options.body || "{}").plan_id))
+            return (await import("./plans/demo.js")).demoPlansRequest(this, path, options);
+        if (path.includes("/repeat-picks/")) {
+            this.repeatDemo ||= (await import("./repeat-picks/demo.js")).createRepeatPickDemo();
+            return this.repeatDemo(path, options);
+        }
+        return (await import("./demo-media.js")).demoMediaRequest(this, path, options);
+    }
     // Named ingest methods (media-ingest.js prefers them) share the same fixtures.
     createMediaIngest(userId, payload) { return this.request(`/users/${userId}/media-ingests`, { method: "POST", body: JSON.stringify(payload) }); }
     finalizeMediaIngest(userId, ingestId) { return this.request(`/users/${userId}/media-ingests/${ingestId}/finalize`, { method: "POST" }); }
@@ -1067,6 +1085,11 @@ export class DemoAPI {
             enable_report_photos: query.get("reportphotos") !== "0",
             enable_chats: true,
             enable_web_chats: true,
+            ...(query.get("social") === "1" && { repeat_pick_connect_enabled: true }),
+            ...(["social", "hangouts"].some(k => query.get(k) === "1") &&
+                { plans_enabled: true, plans_whos_down_enabled: true, plans_memento_enabled: true }),
+            ...(["social", "fychat"].some(k => query.get(k) === "1") &&
+                { enable_web_for_you: true, for_you_enabled: true, for_you_chat_enabled: true }),
             enable_chat_daily_ledger: true,
             enable_web_mementos: true,
             day1_memento_step_enabled: true,
@@ -1164,6 +1187,12 @@ export class DemoAPI {
         });
         return { story_id: id, published_at: new Date().toISOString(), expires_at: new Date(Date.now() + 86_400_000).toISOString() };
     }
+    async recordStoryViews(userId, ids) {
+        const visible = new Set(this.storyAuthors().flatMap(author => author.items.map(item => item.id)));
+        const views = await Promise.all(ids.filter(id => visible.has(id)).map(id => this.recordStoryView(userId, id)));
+        return { views };
+    }
+
     async recordStoryView(_userId, storyId) { const story = this.storyAuthors().flatMap((author) => author.items).find((item) => item.id === storyId); const created = !story.viewer_has_viewed; story.viewer_has_viewed = true; if (created) story.view_count += 1; const author = this.storyAuthors().find((item) => item.items.includes(story)); if (author) author.has_unviewed = author.items.some((item) => !item.viewer_has_viewed); return { story_id: storyId, created }; }
     async getStoryViewers(_userId, storyId) { return { story_id: storyId, viewers: [{ user_id: "classmate-2", first_name: "Noah", last_name: "Williams", username: "noah", profile_picture_url: "../assets/app/lock.webp", viewed_at: ago(2), screenshot_count: 1, last_screenshot_at: ago(1), screen_capture_count: 0, last_screen_capture_at: null }], next_cursor: null }; }
     async deleteStory(_userId, storyId) { for (const author of this.storyAuthors()) author.items = author.items.filter((item) => item.id !== storyId); }

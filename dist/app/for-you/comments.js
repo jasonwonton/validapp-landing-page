@@ -23,7 +23,7 @@ import {
 import { compactTime, formatShort } from "./model.js";
 import { requireForYouProfile } from "./profile-gate.js";
 import { showSupportCard } from "./support.js";
-import { ICONS, avatarMarkup, esc } from "./view.js";
+import { CREATOR_MARK, ICONS, avatarMarkup, esc } from "./view.js";
 
 /** ForYouMentionSuggestions: the pause before asking, and how many come back. */
 const MENTION_DEBOUNCE_MS = 250;
@@ -59,8 +59,6 @@ const GLYPHS = {
     xmarkCircle: SVG('<circle cx="12" cy="12" r="10" fill="rgba(0,0,0,.6)"/><path d="m8.5 8.5 7 7m0-7-7 7" stroke="#fff" stroke-width="2" stroke-linecap="round"/>'),
     search: SVG('<circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15 15 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
 };
-/** CreatorBadgeMark: checkmark.seal.fill, white on the fixed verified blue. */
-const CREATOR_MARK = `<span class="fy-c-creator-mark" role="img" aria-label="Verified">${SVG('<path d="M12 2.2l2.3 1.7 2.8-.3 1.1 2.6 2.6 1.1-.3 2.8 1.7 2.3-1.7 2.3.3 2.8-2.6 1.1-1.1 2.6-2.8-.3L12 21.8l-2.3-1.7-2.8.3-1.1-2.6-2.6-1.1.3-2.8L1.8 12l1.7-2.3-.3-2.8 2.6-1.1 1.1-2.6 2.8.3L12 2.2Z" fill="#0095f6"/><path d="m8 12.2 2.7 2.7L16.2 9.4" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>')}</span>`;
 /** SchoolEmailBadgeMark (.verified): a book with mint pages and a check, in dark teal. */
 const SCHOOL_MARK = `<span class="fy-c-school-mark" role="img" aria-label="School email verified"><svg class="fy-icon" viewBox="0 0 25 20" aria-hidden="true" focusable="false"><path d="M12.5 4Q7.5 .4 1.5 2V16Q7.5 14.4 12.5 18ZM12.5 4Q17.5 .4 23.5 2V16Q17.5 14.4 12.5 18Z" fill="var(--fy-c-school-pages)" stroke="var(--dark-teal)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/><path d="M15 10 17.25 12 21.25 7.2" fill="none" stroke="var(--dark-teal)" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
 
@@ -180,7 +178,7 @@ export async function openForYouComments({
                     <button class="fy-c-cancel-reply" type="button" data-c-cancel-reply aria-label="Cancel reply">${ICONS.close}</button>
                 </div>
                 <div class="fy-c-trays" data-c-trays></div>
-                <div class="fy-c-reactions" data-c-reactions>${QUICK_REACTIONS.map((emoji) => `<button type="button" data-c-emoji="${emoji}" aria-label="Add ${emoji}">${emoji}</button>`).join("")}</div>
+                <div class="fy-c-reactions" data-c-reactions>${QUICK_REACTIONS.map((emoji) => `<button type="button" data-haptic="selection" data-c-emoji="${emoji}" aria-label="Add ${emoji}">${emoji}</button>`).join("")}</div>
                 <form class="fy-c-field-row" data-c-form>
                     <span class="fy-c-tools" data-c-tools></span>
                     <div class="fy-c-field">
@@ -207,6 +205,7 @@ export async function openForYouComments({
 
     const model = new CommentsModel({
         userId, post, data, onCountChange, onBlocked,
+        canWriteLike: () => String(api.userId()) === userId && canInteract() && (selection()?.identity_id || userId),
         onChange: () => schedule(),
     });
 
@@ -354,10 +353,10 @@ export async function openForYouComments({
             const words = esc(body.slice(span.start, span.end));
             if (span.kind === "mention") {
                 html += canInteract() && openProfile
-                    ? `<button class="fy-c-link" type="button" data-c-mention="${esc(span.identityId)}" data-c-handle="${esc(body.slice(span.start + 1, span.end))}">${words}</button>`
+                    ? `<button class="fy-c-link" type="button" data-haptic="selection" data-c-mention="${esc(span.identityId)}" data-c-handle="${esc(body.slice(span.start + 1, span.end))}">${words}</button>`
                     : `<strong class="fy-c-link">${words}</strong>`;
             } else {
-                html += `<button class="fy-c-link" type="button" data-c-tag="${esc(span.tag)}">${words}</button>`;
+                html += `<button class="fy-c-link" type="button" data-haptic="selection" data-c-tag="${esc(span.tag)}">${words}</button>`;
             }
             at = span.end;
         }
@@ -554,7 +553,7 @@ export async function openForYouComments({
         const images = model.images, gifs = model.gifs;
         const replyComment = model.replyTarget ? model.find(model.replyTarget.id) : null;
         const camera = replyComment && videoReplyOn(replyComment)
-            ? `<button class="fy-c-tool" type="button" data-c-video-reply="${esc(replyComment.id)}" aria-label="Reply with video">${GLYPHS.videoPlus}</button>` : "";
+            ? `<button class="fy-c-tool" type="button" data-haptic="selection" data-c-video-reply="${esc(replyComment.id)}" aria-label="Reply with video">${GLYPHS.videoPlus}</button>` : "";
         const html = `${camera}${imagesOn() && !images.paused ? `<button class="fy-c-tool" type="button" data-c-add-photo aria-label="Add a photo"${images.preparing ? " disabled" : ""}>${GLYPHS.photo}</button>` : ""}${stickersOn() && !images.paused ? `<button class="fy-c-tool" type="button" data-c-stickers aria-label="${images.showsStickers ? "Hide stickers" : "Add a sticker"}"${images.preparing ? " disabled" : ""}>${images.showsStickers ? GLYPHS.smileFilled : GLYPHS.smile}</button>` : ""}${gifsOn() && !gifs.blocked ? `<button class="fy-c-tool fy-c-gif-button${gifs.picking ? " is-on" : ""}" type="button" data-c-gif-toggle aria-label="${gifs.picking ? "Hide GIFs" : "Add a GIF"}"><span>GIF</span></button>` : ""}`;
         const host = $("[data-c-tools]");
         if (host.dataset.html !== html) { host.innerHTML = html; host.dataset.html = html; }
@@ -1076,7 +1075,7 @@ export async function openForYouComments({
         const selected = gifPicker.chips.find((chip) => chip.toLowerCase() === typed.toLowerCase());
         const showsChips = gifPicker.chips.length && !gifPicker.nothing && (!typed || selected);
         host.querySelector("[data-c-gif-chips]").innerHTML = showsChips
-            ? gifPicker.chips.map((chip) => `<button type="button" data-c-gif-term="${esc(chip)}" aria-label="Suggested search: ${esc(chip)}" aria-pressed="${String(chip === selected)}">${esc(chip)}</button>`).join("") : "";
+            ? gifPicker.chips.map((chip) => `<button type="button" data-haptic="selection" data-c-gif-term="${esc(chip)}" aria-label="Suggested search: ${esc(chip)}" aria-pressed="${String(chip === selected)}">${esc(chip)}</button>`).join("") : "";
         const notice = host.querySelector("[data-c-gif-notice]");
         notice.hidden = !gifPicker.notice;
         notice.textContent = gifPicker.notice || "";
@@ -1085,7 +1084,7 @@ export async function openForYouComments({
         else if (gifPicker.failed) results = `<div class="fy-c-gif-state"><strong>Couldn't load GIFs</strong><button type="button" data-c-gif-retry>Try again</button></div>`;
         else if (gifPicker.nothing) {
             const terms = gifPicker.chips.filter((term) => term.toLowerCase() !== (gifPicker.shown || "").toLowerCase());
-            results = `<div class="fy-c-gif-state"><strong>No results</strong><span>${terms.length ? "Try one of these" : "Try another search"}</span>${terms.length ? `<div class="fy-c-gif-chips">${terms.map((term) => `<button type="button" data-c-gif-term="${esc(term)}" aria-label="Suggested search: ${esc(term)}">${esc(term)}</button>`).join("")}</div>` : ""}</div>`;
+            results = `<div class="fy-c-gif-state"><strong>No results</strong><span>${terms.length ? "Try one of these" : "Try another search"}</span>${terms.length ? `<div class="fy-c-gif-chips">${terms.map((term) => `<button type="button" data-haptic="selection" data-c-gif-term="${esc(term)}" aria-label="Suggested search: ${esc(term)}">${esc(term)}</button>`).join("")}</div>` : ""}</div>`;
         } else {
             results = `<div class="fy-c-gif-grid">${gifPicker.gifs.map((gif) => `<button class="fy-c-gif-cell" type="button" data-c-gif-pick="${esc(gif.id)}" aria-label="${esc(gif.title || "GIF")}" aria-description="${esc(gif.username ? `By ${gif.username} on GIPHY` : "")}">
                 <img src="${esc(safeSrc(gif.still_url))}" alt="" loading="lazy" decoding="async"></button>`).join("")}</div>${gifPicker.loadingMore ? `<span class="fy-spinner fy-spinner-dark fy-c-gif-more" aria-hidden="true"></span>` : ""}`;
@@ -1207,7 +1206,7 @@ export async function openForYouComments({
         const fits = Math.max(1, Math.min(3, Math.floor(($(".fy-c-body").clientHeight - 12) / MENTION_ROW)));
         const rows = mention.rows.slice(0, fits);
         host.hidden = !rows.length;
-        host.innerHTML = rows.map((profile) => `<button class="fy-c-suggestion" type="button" data-c-suggest="${esc(profile.username)}" aria-label="Mention @${esc(profile.username)}">
+        host.innerHTML = rows.map((profile) => `<button class="fy-c-suggestion" type="button" data-haptic="selection" data-c-suggest="${esc(profile.username)}" aria-label="Mention @${esc(profile.username)}">
             <span class="fy-c-at" aria-hidden="true">@</span><span class="fy-c-suggestion-name">${esc(profile.username)}</span>${profile.bio ? `<span class="fy-c-suggestion-bio">${esc(profile.bio)}</span>` : ""}
         </button>`).join("");
     }

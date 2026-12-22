@@ -314,6 +314,12 @@
     position: fixed; z-index: 75; left: 0; right: 0; top: 0; display: flex; justify-content: center;
     padding: calc(env(safe-area-inset-top) + 6px) 14px 0; pointer-events: none;
 }
+/* A retained upload can stay here indefinitely. Keep the profile gear
+   reachable and leave settings and their sign-out control unobstructed. */
+body:has(#profilePanel.profile-v4:not(.hidden)) .fy-post-status-host {
+    top: auto; bottom: calc(76px + var(--safe-bottom) - var(--layout-viewport-gap, 0px));
+}
+body.detail-screen-open:has(#profilePanel.profile-v4:not(.hidden)) .fy-post-status-host { visibility: hidden; }
 .fy-post-status {
     display: flex; align-items: center; gap: 10px; max-width: min(100%, 520px); padding: 6px 6px 6px 10px; border-radius: 20px;
     background: color-mix(in srgb, var(--white) 88%, transparent); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);

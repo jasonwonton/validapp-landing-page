@@ -8,7 +8,7 @@ import { startPerformanceMonitoring } from "./performance.js";
 import { createRealtimeList } from "./realtime-list.js";
 import { activateRoute, preloadRoute } from "./routes/route-loader.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "./runtime-style.js";
-import { configureMediaFallback, imageCandidates, installMediaImageFallback, mediaImageMarkup, setMediaImageSource } from "./media-url.js";
+import { configureMediaFallback, imageCandidates, installMediaImageFallback, isEligiblePublicMediaURL, mediaImageMarkup, setMediaImageSource } from "./media-url.js";
 import { alertSheet, choiceSheet, confirmSheet } from "./ui-dialogs.js";
 import { forgetPollParticipation, isPollsOffRefusal, pollsOff, privacyRowSubtitle, recordPollParticipation } from "./safety/privacy-model.js";
 import { PERSON_SAFETY_COPY, SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "./safety/person-safety.js";
@@ -81,6 +81,7 @@ function syncForYou() {
     const refreshed = Boolean(api?.user?.id && profileRedesign());
     $("#bottomNav").classList.toggle("floating-tabs", refreshed);
     if (refreshed) ensureProfileStyles();
+    syncAppearance(refreshed ? api.user.id : null);
     if (!forYouPromise && !(forYouMayShow() && api?.user?.id)) return;
     forYouPromise ||= import("./for-you/index.js").then(({ createForYou }) => createForYou({
         getAPI: () => api,
@@ -217,6 +218,30 @@ function weeklyGamePledge(release) {
     return home.mode === "campaign" && home.title && home.cta && Array.isArray(home.chips) ? home.chips[0] || "" : "";
 }
 
+function weeklyGameSlotLabel(slot) {
+    const tag = weeklyGameSlotTag(slot);
+    return [slot.release.title, weeklyGamePledge(slot.release), tag === "Play" ? "" : tag].filter(Boolean).join(", ");
+}
+
+function wireGameAdvance(row, button) {
+    const atEnd = () => row.scrollLeft + row.clientWidth >= row.scrollWidth - 1;
+    const update = () => {
+        const back = atEnd();
+        if (button.classList.contains('at-end') === back) return;
+        button.classList.toggle('at-end', back);
+        button.setAttribute('aria-label', back ? 'Back to first game' : 'More games');
+    };
+    row.addEventListener('scroll', update, {passive:true});
+    update();
+    button.addEventListener('click', () => {
+        // Start with the partially visible tile, including after a manual swipe.
+        const viewport = row.getBoundingClientRect();
+        const next = Array.from(row.children).find(tile => tile.getBoundingClientRect().right > viewport.right + 1);
+        const left = atEnd() || !next ? 0 : row.scrollLeft + next.getBoundingClientRect().left - viewport.left;
+        row.scrollTo({left, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+    });
+}
+
 function renderWeeklyGameEntry() {
     const root = document.querySelector("#weeklyGameRoot");
     if (!root) return;
@@ -235,6 +260,7 @@ function renderWeeklyGameEntry() {
     }
     const slots = weeklyGameState.slots;
     if (slots.length >= 2 || hasQuiz) {
+        const offset = root.querySelector('.weekly-game-tile-row')?.scrollLeft;
         root.innerHTML = `<div class="weekly-game-row weekly-game-tiles">
             <div class="weekly-game-tile-row">${slots.map((slot, index) => {
                 if (slot.quiz) {
@@ -246,12 +272,17 @@ function renderWeeklyGameEntry() {
                 }
                 const caption = weeklyGameSlotCaption(slot);
                 const pledge = weeklyGamePledge(slot.release);
-                const tag = weeklyGameSlotTag(slot);
-                const label = [slot.release.title, pledge, tag === "Play" ? "" : tag].filter(Boolean).join(", ");
+                const label = weeklyGameSlotLabel(slot);
                 return `<button class="weekly-game-tile" type="button" data-weekly-game-tile="${index}" aria-label="${escapeHTML(label)}"><span class="weekly-game-tile-icon">${weeklyGameArtMarkup(slot.release, 44)}${pledge ? `<span class="weekly-game-pledge">${escapeHTML(pledge)}</span>` : ""}</span><span class="weekly-game-tile-name">${escapeHTML(slot.release.title || "Game")}</span>${caption ? `<small>${escapeHTML(caption)}</small>` : ""}</button>`;
             }).join("")}</div>
-            ${hideButton("Hide games")}
+            ${slots.length > 3 ? `<div class="weekly-game-controls">
+                ${hideButton("Hide games")}
+                <button type="button" class="weekly-game-advance" aria-label="More games">${uiIcon('next')}</button>
+            </div>` : hideButton("Hide games")}
         </div>`;
+        const row = root.querySelector('.weekly-game-tile-row');
+        if (offset) row.scrollLeft = offset;
+        if (slots.length > 3) wireGameAdvance(row, root.querySelector('.weekly-game-advance'));
         return;
     }
     const home = weeklyGameHome(release);
@@ -268,6 +299,8 @@ function renderWeeklyGameEntry() {
 async function refreshWeeklyGameRanks(generation, { force = false } = {}) {
     const releases = (weeklyGameState.slots.length >= 2 || weeklyGameState.slots[0]?.quiz ? weeklyGameState.slots.map((slot) => slot.release) : [weeklyGameState.featured?.release])
         .filter((release) => release?.id && weeklyGameShowsScore(release))
+        // Leave offscreen leaderboards to the game home. Keep the existing Inbox request budget.
+        .slice(0, 3)
         .filter((release) => force || Date.now() - (weeklyGameState.ranks.get(release.id)?.at || 0) > WEEKLY_GAME_RANK_MAX_AGE_MS);
     if (!releases.length || !api.getWeeklyGameLeaderboard) return;
     await Promise.all(releases.map(async (release) => {
@@ -275,7 +308,17 @@ async function refreshWeeklyGameRanks(generation, { force = false } = {}) {
         if (generation !== weeklyGameGeneration || !board) return;
         weeklyGameState.ranks.set(release.id, { rank: board.unlocked === false ? null : board.me?.rank || null, at: Date.now() });
     }));
-    if (generation === weeklyGameGeneration) renderWeeklyGameEntry();
+    if (generation !== weeklyGameGeneration) return;
+    // On a scrolling row only the accessibility labels use ranks. Updating them
+    // in place keeps focus and momentum when a slow rank request completes.
+    if (weeklyGameState.slots.length > 3) {
+        document.querySelectorAll('#weeklyGameRoot [data-weekly-game-tile]').forEach(button => {
+            const slot = weeklyGameState.slots[Number(button.dataset.weeklyGameTile)];
+            if (slot?.release) button.setAttribute('aria-label', weeklyGameSlotLabel(slot));
+        });
+    } else {
+        renderWeeklyGameEntry();
+    }
 }
 
 async function refreshWeeklyGame({ forceRanks = false } = {}) {
@@ -294,7 +337,7 @@ async function refreshWeeklyGame({ forceRanks = false } = {}) {
         weeklyGameState.entry = weeklyGameEntry(result?.release);
         weeklyGameState.slots = (Array.isArray(result?.games) ? result.games : [])
             .filter((slot) => slot?.release && weeklyGameEntry(slot.release))
-            .slice(0, 3);
+            .slice(0, 10);
         if (result?.school_quiz) {
             if (weeklyGameState.entry && !weeklyGameState.slots.length) weeklyGameState.slots.push({ release:result.release, kind:'weekly' });
             weeklyGameState.slots = weeklyGameState.slots.filter(slot => slot.release.game_id !== "hand-ninja");
@@ -602,7 +645,9 @@ async function refreshConfig({ force = false } = {}) {
             const changed = ["enable_web_comments", "enable_stories", "enable_web_stories", "enable_tbh_requests", "enable_web_media_ingest"]
                 .some((key) => before[key] !== state.config[key]);
             if (previousLayout !== profileRedesign() || before.enable_web_for_you !== state.config.enable_web_for_you || before.for_you_enabled !== state.config.for_you_enabled
+                || before.for_you_chat_enabled !== state.config.for_you_chat_enabled
                 || before.for_you_saves_enabled !== state.config.for_you_saves_enabled) syncForYou();
+            window.dispatchEvent(new Event("valid:config-refreshed"));
             if (changed && document.body.classList.contains("authenticated")) {
                 if (state.activePanel === "feed") renderFeed();
                 void feedView?.refreshStories?.();
@@ -922,6 +967,9 @@ function writeNavigationState(mode, detail = null) {
         : mode === "replace" ? history.state?.tabOverFeed === true && state.activePanel !== "feed"
         : state.activePanel !== "feed";
     const payload = { validApp: true, panel: state.activePanel, detail, tabOverFeed };
+    // A third screen (e.g. Profile → Manage → Find friends) must leave
+    // both underlying screens mounted when Back returns to the second.
+    if (detail) payload.parents = [...$$(".detail-screen:not(.hidden)")].map(el => el.id).filter(id => id && id !== detail);
     history[mode === "replace" ? "replaceState" : "pushState"](payload, "", navigationURL(state.activePanel, detail));
 }
 
@@ -954,10 +1002,15 @@ function handleAppPopState(event) {
     }
     if (state.ignoreSheetPopState) {
         state.ignoreSheetPopState = false;
+        const pending = state.deferredDetail;
+        state.deferredDetail = null;
+        if (pending?.isConnected && !pending.classList.contains("hidden")) writeNavigationState("push", pending.id);
     } else if (!closeTopSheetFromHistory(event.state)) {
         state.handlingPopState = true;
         const keepDetail = event.state?.detail ? document.getElementById(event.state.detail) : null;
-        for (const screen of $$(".detail-screen:not(.hidden)")) if (screen !== keepDetail) closeDetailScreen(screen, { fromHistory: true });
+        for (const screen of $$(".detail-screen:not(.hidden)")) {
+            if (screen !== keepDetail && !(keepDetail && event.state?.parents?.includes(screen.id))) closeDetailScreen(screen, { fromHistory: true });
+        }
         const requestedPanel = event.state?.panel || new URLSearchParams(location.search).get("tab");
         const panel = ["feed", "play", "chats", "profile"].includes(requestedPanel) ? requestedPanel : "feed";
         // Closing a detail screen or sheet returns to the same tab: keep its live
@@ -1246,7 +1299,10 @@ function openDetailScreen(screen, { historyMode = "push" } = {}) {
     screen.classList.add("detail-screen-opening");
     screen.scrollTop = 0;
     document.body.classList.add("detail-screen-open");
-    if (historyMode !== "none" && history.state?.detail !== screen.id) writeNavigationState(historyMode, screen.id);
+    // The switcher's close has queued Back. A push now would be popped
+    // instead of its sheet entry on browsers with a slower traversal.
+    if (historyMode === "push" && state.ignoreSheetPopState && state.historyTraversalPending) state.deferredDetail = screen;
+    else if (historyMode !== "none" && history.state?.detail !== screen.id) writeNavigationState(historyMode, screen.id);
     requestAnimationFrame(() => screen.classList.remove("detail-screen-opening"));
     screen.querySelector("[aria-label='Close'], [data-focus-on-open]")?.focus({ preventScroll: true, focusVisible: false });
 }
@@ -1292,6 +1348,10 @@ function toggleDetailActionMenu(button) {
 }
 
 function showSignedOut(message = "") {
+    window.dispatchEvent(new Event("valid:signed-out"));
+    syncAppearance(null);
+    const settings = $("#profileSettingsScreen");
+    if (!settings.classList.contains("hidden")) closeDetailScreen(settings, { fromHistory: true });
     weeklyGameGeneration++;
     quizDialog?.close();
     weeklyGame?.close();
@@ -1931,10 +1991,11 @@ function renderProfilePolls(container, questions, emptyMessage) {
         container.innerHTML = `<div class="profile-poll-empty">${escapeHTML(emptyMessage)}</div>`;
         return;
     }
+    const tiles = container.classList.contains("known-tiles");
     container.innerHTML = questions.map((question, index) => {
         const pollKey = `${question.question_id || question.id || index}`;
         return `<button class="profile-poll-row" type="button" data-top-poll="${escapeHTML(pollKey)}" aria-label="Open poll: ${escapeHTML(question.question_text)}">
-            <div class="profile-poll-art">${publicImageMarkup(question.image_url) || `<span>${index + 1}</span>`}</div>
+            <div class="profile-poll-art">${tiles ? `<b class="known-rank" aria-hidden="true">#${index + 1}</b>` : ""}${publicImageMarkup(question.image_url) || `<span>${tiles ? escapeHTML(Array.from(question.question_text?.trim() || "?")[0].toUpperCase()) : index + 1}</span>`}</div>
             <div class="profile-poll-copy"><strong>${escapeHTML(question.question_text)}</strong><span>${uiIcon("heart")} ${Number(question.vote_count || 0).toLocaleString()} votes</span></div>
             <span class="profile-poll-chevron" aria-hidden="true">›</span>
         </button>`;
@@ -1987,6 +2048,52 @@ function ensureProfileStyles() {
     }
 }
 
+let appearanceOwner;
+let appearanceGeneration = 0;
+let appearanceModule;
+function syncAppearance(owner) {
+    if (owner === appearanceOwner) return;
+    const generation = ++appearanceGeneration;
+    appearanceOwner = owner;
+    appearanceModule?.reset();
+    if (!owner) return;
+    import("./settings/appearance.js").then(module => {
+        if (generation !== appearanceGeneration || owner !== api.user?.id) return;
+        appearanceModule = module;
+        module.start(api, owner);
+    }).catch(() => { if (generation === appearanceGeneration) appearanceOwner = null; });
+}
+
+// Keep the original controls and their listeners, even when live config
+// changes the presentation while the profile is open.
+function arrangeSettings(redesigned, editable) {
+    const screen = $("#profileSettingsScreen");
+    const content = screen.querySelector(".detail-screen-content");
+    if (redesigned && !content.children.length) {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "settings-row";
+        row.dataset.editProfile = "";
+        row.setAttribute("aria-label", "Account");
+        row.innerHTML = '<span class="settings-icon"></span><span><strong>Account</strong><small></small></span><span aria-hidden="true">›</span>';
+        $("#privacyButton").before(row);
+        $("#notificationButton").before($("#privacyButton"));
+        content.append($("#devicePreferencesHeading").parentElement, $("#privacySettings"), $("#forYouSettings"),
+            $("#installAppButton"), $("#feedbackButton"), $("#addPasskeyButton"), $("#profileSignOutButton"));
+    } else if (!redesigned && content.children.length) {
+        if (!screen.classList.contains("hidden")) closeDetailScreen(screen);
+        content.querySelector("[data-edit-profile]").remove();
+        $("#privacyButton").before($("#notificationButton"));
+        screen.after($("#devicePreferencesHeading").parentElement, $("#forYouSettings"), $("#privacySettings"),
+            $("#installAppButton"), $("#feedbackButton"), $("#addPasskeyButton"), $("#profileSignOutButton"));
+    }
+    if (!redesigned) return;
+    const account = content.querySelector("[data-edit-profile]");
+    account.querySelector(".settings-icon").innerHTML = profileInformationIcon(editable);
+    account.querySelector("small").textContent = !editable ? "Name, username, grade (locked for now)"
+        : state.config?.enable_delete_account === false ? "Name, username, grade" : "Name, username, grade, delete account";
+}
+
 function renderProfilePanel() {
     const profile = state.profile;
     if (!profile) return;
@@ -2002,6 +2109,7 @@ function renderProfilePanel() {
     const redesigned = profileRedesign();
     const panel = $("#profilePanel");
     panel.classList.toggle("profile-v4", redesigned);
+    arrangeSettings(redesigned, canChangeInformation);
     if (redesigned) ensureProfileStyles();
     if (redesigned && $("#godModeCard").parentElement !== panel) {
         $("#schoolCard").before($("#godModeCard"), $("#inviteFriendsSection"));
@@ -2133,23 +2241,29 @@ function renderSchoolCard() {
         })
         .map(({ classmate }) => classmate)
         .slice(0, 20);
+    const compact = profileRedesign();
+    const activity = [
+        !locked && classmates.length > 1 && `${classmates.length.toLocaleString()} classmates on Valid`,
+        activeClassmatesLabel && `${activeClassmates.toLocaleString()} active this week`,
+    ].filter(Boolean).join(" · ");
     container.innerHTML = `<article class="school-card">
-        <div class="school-card-heading"><strong>School</strong>${activeClassmatesLabel}</div>
-        ${currentProfileSchoolName() ? `<div class="school-card-name">${escapeHTML(currentProfileSchoolName())}</div>` : ""}
-        <p>Spotlight on classmates with the most votes this week.</p>
+        <div class="school-card-heading"><strong>School</strong>${compact ? (activity ? `<small>${activity}</small>` : "") : activeClassmatesLabel}</div>
+        ${!compact && currentProfileSchoolName() ? `<div class="school-card-name">${escapeHTML(currentProfileSchoolName())}</div>` : ""}
+        ${compact ? "" : "<p>Spotlight on classmates with the most votes this week.</p>"}
         ${ranked.length ? `<div class="school-leaderboard-wrap ${locked ? "locked" : ""}"><div class="school-leaderboard" role="list" aria-label="Classmates ranked by weekly votes" ${locked ? 'inert aria-hidden="true"' : ""}>${ranked.map((classmate, index) => {
             const isCurrentUser = String(classmate.user_id) === String(state.profile?.user_id);
             return `<button class="school-rank-card" type="button" role="listitem" ${isCurrentUser ? `disabled aria-current="true"` : `data-school-classmate="${escapeHTML(classmate.user_id)}"`} aria-label="#${index + 1} ${escapeHTML(displayName(classmate))}, ${Number(classmate.weekly_vote_count || 0).toLocaleString()} votes this week">
                 <span class="school-rank-number">#${index + 1}</span>
                 ${avatarMarkup(classmate, "school-rank-avatar")}
-                <strong>${escapeHTML(isCurrentUser ? `${displayName(classmate)} (You)` : displayName(classmate))}</strong>
-                <small><span aria-hidden="true">${uiIcon("heart")}</span> ${Number(classmate.weekly_vote_count || 0).toLocaleString()} this week</small>
+                <strong>${escapeHTML(compact ? (isCurrentUser ? "You" : classmate.first_name || displayName(classmate))
+                    : isCurrentUser ? `${displayName(classmate)} (You)` : displayName(classmate))}</strong>
+                <small><span aria-hidden="true">${uiIcon("heart")}</span> ${Number(classmate.weekly_vote_count || 0).toLocaleString()}${compact ? "<br>" : " "}this week</small>
             </button>`;
         }).join("")}</div>${lockOverlay}</div>` : locked
             ? `<div class="school-leaderboard-wrap locked"><div class="school-placeholder-strip" aria-hidden="true">${"<span><i></i><b></b><em></em></span>".repeat(3)}</div>${lockOverlay}</div>`
             : `<p>No classmates on Valid yet. Invite a friend to unlock this feed!</p>`}
-        ${profileRedesign() && state.profile?.school_id ? '<button class="primary-button" type="button" data-profile-ask>Ask a classmate</button>' : ""}
-        <div class="school-card-actions"><button id="findContactsButton" class="secondary-button" type="button">Contacts</button><button id="viewClassmatesButton" class="secondary-button" type="button">Classmates</button></div>
+        ${compact && state.profile?.school_id ? `<button class="primary-button" type="button" data-profile-ask>${uiIcon("paperplane")}Ask a classmate</button>` : ""}
+        <div class="school-card-actions"><button id="findContactsButton" class="secondary-button" type="button">${compact ? uiIcon("person-2-fill") : ""}Contacts</button><button id="viewClassmatesButton" class="secondary-button" type="button">${compact ? '<img alt="" decoding="async" width="18" height="18" src="../assets/app/profile-graduation-cap.svg">' : ""}Classmates</button></div>
     </article>`;
 }
 
@@ -3776,9 +3890,9 @@ function renderClassmateProfile() {
             <div class="poke-profile-slot" data-poke-profile-slot hidden></div>
             <div class="visitor-cards">
                 ${token ? `<a class="classmate-ask-button" href="${askURL}"><span class="ask-question" aria-hidden="true">?</span>
-                    <strong>Ask anonymously</strong><small>A question for ${firstName}</small><span>Grade and gender shown</span></a>` : ""}
+                    <strong>Ask anonymously</strong><small>A question for ${firstName}</small><span>0 aura</span><small>Grade and gender shown</small></a>` : ""}
                 ${offerTbh ? `<button type="button" data-classmate-tbh><img alt="" decoding="async" src="../assets/app/aura.webp">
-                    <strong>Request a TBH</strong><small>An honest note about you</small><span>${tbhAuraCost().toLocaleString()} aura</span></button>` : ""}
+                    <strong>Request a TBH</strong><small>An honest note about you</small><span>${tbhAuraCost().toLocaleString()} aura</span><small>${firstName} sees your name</small></button>` : ""}
             </div>
         </div>` : ""}`;
     if (state.selectedClassmateTopQuestionsWeekly === null) {
@@ -6404,7 +6518,7 @@ function renderFeedDetail() {
             const name = option.name || option.contact_name || "Someone";
             const explicit = options.findIndex(candidate => candidate.is_selected === true);
             const selected = index === (explicit >= 0 ? explicit : options.findIndex(candidate => (candidate.name || candidate.contact_name) === selectedName));
-            return `<div class="feed-detail-option ${selected ? "selected" : ""}"><strong>${escapeHTML(name)}</strong>${selected ? `<span class="feed-detail-selection-indicator" aria-label="Picked">👆</span>` : ""}</div>`;
+            return `<div class="feed-detail-option ${selected ? "selected" : ""}">${pollChoiceAvatar(option, name, selected ? item.voted_for_profile_picture_url : null)}<strong>${escapeHTML(name)}</strong>${selected ? `<span class="feed-detail-selection-indicator" aria-label="Picked">👆</span>` : ""}</div>`;
         }).join("")}</div>` : `<div class="feed-detail-legacy-selection"><strong>Selected: ${escapeHTML(selectedName)}</strong><small>Options not available for this older vote</small></div>`}
     </article>`;
     $("#feedDetailEngagement").innerHTML = `<div class="detail-engagement-row">${feedView?.reactionControlMarkup(item, "poll", item.question_answer_id) || ""}${commentDetailButtonMarkup(item, "poll", item.question_answer_id, "feed-detail-comment-button")}${detailSendButton("poll", item.question_answer_id)}</div>`;
@@ -7614,8 +7728,26 @@ function choicesForQuestion(question) {
     return state.choicesByQuestion.get(question.id);
 }
 
+// PollChoiceAvatar uses only the current option. Never resolve a name against
+// the viewer's contacts or carry a voter's picture onto a poll option.
+function pollChoiceAvatar(choice, name, selectedPhoto = null) {
+    const sources = [choice.profile_picture_url_thumb, choice.profile_picture_url, selectedPhoto].flatMap(path => {
+        if (!path || /profile-pictures\/default(?:_thumb|_medium)?\.png/i.test(path)) return [];
+        try {
+            const url = new URL(api.assetURL(path));
+            if (demoMode && url.origin === location.origin && url.pathname.startsWith("/assets/")) return [url.href];
+            if (!url.pathname.startsWith("/profile-pictures/")) return [];
+            return isEligiblePublicMediaURL(url.href) || url.origin === new URL(api.baseURL).origin ? [url.href] : [];
+        } catch { return []; }
+    });
+    const letters = /^\p{L}/u.test(name) ? name.split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join("").toUpperCase() : "";
+    const image = mediaImageMarkup(sources);
+    return `<span class="choice-avatar" aria-hidden="true" data-initials="${escapeHTML(letters)}">${letters ? "" : uiIcon("person")}${image}</span>`;
+}
+
 function choiceMarkup(choice) {
-    return `<button class="choice-button" type="button" data-choice="${escapeHTML(choice.id)}"><span>${escapeHTML(cleanDisplayName(choice.name) || choice.name)}</span></button>`;
+    const name = cleanDisplayName(choice.name) || choice.name;
+    return `<button class="choice-button" type="button" data-choice="${escapeHTML(choice.id)}">${pollChoiceAvatar(choice, name)}<span>${escapeHTML(name)}</span></button>`;
 }
 
 // Contacts the server matched to accounts sort first in the classmate directory.
@@ -10909,6 +11041,8 @@ function chatsRouteContext() {
         installSwipeBack: edgeSwipeBackSupported() ? installEdgeSwipeBack : null,
         onUnreadChange: renderChatUnreadBadge,
         notifications: chatNotificationBridge,
+        demoMode, openChatFromElsewhere, openDetailScreen, closeDetailScreen,
+        getForYou: () => forYouPromise,
         onChatsLoaded: (chats) => mementoDay.setChats(chats),
         // Chats → Requests: the Friends store's add requests beside the invitations.
         getFriends: () => (friendsMayShow() ? friends() : null),
@@ -12616,11 +12750,8 @@ function bindEvents() {
         }
     });
     $("#profilePanel").addEventListener("click", (event) => {
-        if (event.target.closest("[data-profile-settings]")) {
-            const settings = $("#profilePanel .device-preferences");
-            settings.scrollIntoView({ block: "start" });
-            settings.querySelector("button")?.focus({ preventScroll: true });
-        }
+        if (event.target.closest("[data-profile-settings]")) openDetailScreen($("#profileSettingsScreen"));
+        if (event.target.closest("[data-close-settings]")) closeDetailScreen($("#profileSettingsScreen"));
         if (event.target.closest("[data-profile-friends]")) void friends().then((people) => people.open());
         if (event.target.closest("[data-profile-inbox]")) {
             void forYouPromise?.then((fy) => fy.showFeed());

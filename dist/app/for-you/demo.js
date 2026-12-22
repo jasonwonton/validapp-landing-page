@@ -10,6 +10,8 @@
 
 import { NOT_MINE, createSetupDemo } from "./setup-demo.js";
 
+import { createChatDemo } from "../for-you-chat/demo.js";
+import { createOwnerDemo } from "./owner-actions-demo.js";
 import { createCommentsDemo } from "./comments-demo.js";
 
 const FIXTURES = "/tests/fixtures/for-you";
@@ -105,12 +107,21 @@ export function createDemoBackend({ getUserId }) {
         ? { identity_id: null, for_you_mode: "watch_only", for_you_mode_reason: "age" }
         : state === "noprofile" ? { identity_id: null, for_you_mode: "profile" }
             : { identity_id: "d4000000-0000-4000-8000-000000000001", for_you_mode: "profile" };
+    let failRefresh = params.get("fyrefresh") === "failonce";
+    const hearts = new Map([[selection.identity_id, new Set(posts.filter(p => p.liked_by_me).map(p => p.id))]]);
     const setupDemo = createSetupDemo({
-        params, getSelection: () => selection, setSelection: (next) => { selection = next; },
+        params, getSelection: () => selection, setSelection: (next) => {
+            selection = next;
+            if (!hearts.has(next.identity_id)) hearts.set(next.identity_id, new Set());
+            for (const post of posts) post.liked_by_me = hearts.get(next.identity_id).has(post.id);
+        },
         owns: (id, identities) => identities.some((item) => item.id === id),
     });
     if (["mine", "private"].includes(params.get("fysetup")) && selection.identity_id) {
         posts[0].owner = { user_id: selection.identity_id, identity_kind: "alt", username: "jules.fy", has_avatar: true, avatar_url: `${FIXTURES}/photo2.jpg`, avatar_request_headers: {}, is_mine: true, creator_badge: false, follow: null };
+    }
+    if (params.get("fysetup") === "mainowner") {
+        posts[0].owner = { ...MAIN_OWNER, user_id: getUserId(), is_mine: false, follow: null };
     }
     let failedOnce = false;
     // The switch turned off on the server while this tab is open: the reads
@@ -121,17 +132,22 @@ export function createDemoBackend({ getUserId }) {
     const savedSounds = new Set();
     const removedSaves = new Set();
     let failSave = params.get("fysave") === "fail";
+    let searchFailed = false;
     let watchCleared = false;
     const feedSettings = { enabled: true, available: true, locked_by_parent: state === "parentlocked" };
-    const visible = () => posts.filter((post) => !blocked.has(post.owner.user_id));
+    const visible = () => posts.filter((post) => !post.deleted && !blocked.has(post.owner.user_id));
     const delay = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
+    const chatDemo = createChatDemo(CREATORS, params, error);
     const commentsDemo = createCommentsDemo({ posts, selection: () => selection, error });
+    const ownerDemo = createOwnerDemo({ posts, params, commentsDemo, error });
 
     async function request(path, { method = "GET", body, headers = {} } = {}) {
         const url = new URL(path, location.origin);
         requests.push({ method, path, body: body ?? null, version: headers["X-Client-Version"] || null });
         await delay(Number(params.get("foryoudelay") || 60));
         const p = url.pathname;
+        if (p.includes("/for-you-chats") || p.includes("/for-you-messaging-pause")) return chatDemo(url, method, body, selection.identity_id);
+        if (p === "/for-you/chats/opener-rules") return null;
         let match;
         if (switchedOff && (p.endsWith("/for-you") || p.endsWith("/for-you-profile-posts/refresh") || (method === "GET" && /\/posting-identities\/|\/posts\/[^/]+$|\/hashtags\/|\/sounds\/|\/discover/.test(p)))) {
             throw error(404, { code: "for_you_web_off", message: "Not found" });
@@ -147,8 +163,15 @@ export function createDemoBackend({ getUserId }) {
             else if (tiktok) tiktok.state = tiktok.state === "resolving" ? "ready" : tiktok.state;
             return structuredClone(tiktok);
         }
+        if (p.endsWith("/for-you-friend-suggestions")) {
+            const suggestions = [CREATORS[0], CREATORS[3]].map(({id, username, is_private, creator_badge}, i) =>
+                ({id, username, is_private, creator_badge, friend_first_name: i ? "Priya" : "Maya"}));
+            return { suggestions, next_cursor: null };
+        }
+        if (ownerDemo.write(p, method, body)) return null;
         const answered = await setupDemo.request(p, url, { method, body });
         if (answered !== NOT_MINE) {
+            if (answered?.posts && p.endsWith("/posts") && !url.searchParams.get("tab")) ownerDemo.grid(answered);
             if (url.searchParams.get("tab") === "reposts" || p.endsWith("/saved-posts")) {
                 const saved = posts.filter((post) => post.saved_by_me).map((post) => structuredClone(post));
                 answered.posts = [...saved, ...answered.posts.filter((post) => !removedSaves.has(post.id))];
@@ -177,11 +200,14 @@ export function createDemoBackend({ getUserId }) {
             const all = visible();
             const size = state === "short" ? all.length : PAGE_SIZE;
             const page = all.slice(start, start + size).map((post) => structuredClone(post));
+            // The live owner.follow describes the viewer at page-read time.
+            for (const post of page) if (post.owner.follow) post.owner.follow.follower_identity_id = selection.identity_id;
             const next = start + size < all.length && state !== "short" ? String(start + size) : null;
             return { posts: page, next_cursor: next };
         }
         if (p.endsWith("/for-you-profile-posts/refresh")) {
-            return { posts: visible().filter((post) => body?.post_ids?.includes(post.id)).map((post) => structuredClone(post)) };
+            if (failRefresh) { failRefresh = false; throw error(503, "Unavailable"); }
+            return { posts: visible().filter((post) => post.owner.identity_kind === "alt" && body?.post_ids?.includes(post.id)).map((post) => structuredClone(post)) };
         }
         if (p.endsWith("/post-shares")) {
             shares.push(...(body?.shares || []));
@@ -193,7 +219,15 @@ export function createDemoBackend({ getUserId }) {
         }
         if ((match = p.match(/\/posts\/([^/]+)\/like$/))) {
             const post = posts.find((item) => item.id === match[1]);
-            if (post) post.liked_by_me = method === "PUT";
+            if (post) {
+                const author = post.owner.identity_kind === "alt" ? post.owner.user_id : null;
+                if ((p.match(/\/posting-identities\/([^/]+)\//)?.[1] ?? null) !== author) throw error(404, "Post not found");
+                if (method === "PUT" && params.get("fylike") === "followers") throw error(403, { code: "for_you_profile_not_follower" });
+                const liked = method === "PUT";
+                post.counts.likes += Number(liked) - Number(post.liked_by_me);
+                post.liked_by_me = liked;
+                hearts.get(selection.identity_id)?.[liked ? "add" : "delete"](post.id);
+            }
             return null;
         }
         if (/\/posts\/[^/]+\/reports$/.test(p)) return { post_id: p.split("/").at(-2), reported: true };
@@ -228,6 +262,22 @@ export function createDemoBackend({ getUserId }) {
             const tags = ["skate", "sunset", "piano"].filter((tag) => tag.includes(q)).map((tag) => ({ tag, posts_count: 3 }));
             const found = sounds.filter((item) => `${item.title} ${item.owner_username}`.toLowerCase().includes(q));
             const videos = visible().filter((post) => String(post.caption).toLowerCase().includes(q)).map((post) => structuredClone(post));
+            const scenario = params.get("fysearch");
+            if (scenario && q === "late") {
+                const cursor = url.searchParams.get("cursor");
+                const top = { accounts, tags, sounds: found };
+                if (!cursor) return { search_id: "s-1", query: q, top, videos: videos.slice(0, 3),
+                    videos_next_cursor: scenario === "expired" && searchFailed ? "new" : "next" };
+                if (!searchFailed && (scenario === "retry" || scenario === "expired")) {
+                    searchFailed = true;
+                    if (scenario === "expired") throw error(400, { code: "invalid_cursor" });
+                    throw error(503, "Try again");
+                }
+                if (scenario === "slow") await delay(750);
+                if (scenario === "support" || scenario === "slow") return { support: { kind: "self_harm" } };
+                return { search_id: "s-2", query: q, top, videos: [videos[2], ...videos.slice(3, 6), videos[4], { ...videos[6], media: [] }],
+                    videos_next_cursor: cursor };
+            }
             return { search_id: "s-1", query: q, mode: "serve", top: { accounts, tags, sounds: found }, videos, videos_next_cursor: null };
         }
         if ((match = p.match(/\/hashtags\/([^/]+)\/posts$/))) {
@@ -293,7 +343,7 @@ export function createDemoBackend({ getUserId }) {
             }
             return {
                 id: creator.id, username: creator.username, bio: creator.bio, followers: creator.followers, following: creator.following,
-                likes: creator.likes, posts: creator.posts, is_following: following, is_mutual_follow: false, follows_you: false, can_follow: true,
+                likes: creator.likes, posts: creator.posts, is_following: following, is_mutual_follow: false, follows_you: false, can_follow: true, messages_everyone: true,
                 is_private: Boolean(creator.is_private), can_view_posts: !creator.is_private || following, requested: false,
                 post_notifications: following ? (bells.get(creator.id) ?? false) : null,
                 bio_mentions: creator.bio_mentions || [], favorite_song: creator.favorite_song || null,

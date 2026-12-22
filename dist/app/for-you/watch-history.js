@@ -42,7 +42,9 @@ export function dayTitle(day, now = new Date()) {
     return day.toLocaleDateString("en-US", sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
 }
 
-export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selection, sound, hooks, playable, openScreen, closeScreen }) {
+export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selection, sound, hooks, playable, openScreen, closeScreen, denies }) {
+    const players = new Set();
+    const grids = new Set();
     async function openPlayer(posts, index) {
         const screen = screenElement("fy-list-screen", WATCH_COPY.title);
         screen.innerHTML = `<div class="fy-pager" data-fy-pager role="feed" aria-label="${WATCH_COPY.title}" tabindex="-1"></div>
@@ -51,9 +53,12 @@ export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selectio
         const player = createPostPlayer({ root, api, mediaKeys, outbox, selection, visits: null, sound, hooks: { ...hooks, nearEnd: () => null, retryEnd: () => null } });
         screen.addEventListener("click", (event) => { if (event.target.closest("[data-fy-close]")) closeScreen(screen); });
         openScreen(screen);
+        players.add(player);
+        player.screen = screen;
         player.setPosts(posts.slice(), { end: null });
-        requestAnimationFrame(() => { player.pager.scrollToIndex(index, { smooth: false }); requestAnimationFrame(() => { if (!document.hidden) player.show(); }); });
+        requestAnimationFrame(() => { if (!players.has(player)) return; player.pager.scrollToIndex(index, { smooth: false }); requestAnimationFrame(() => { if (players.has(player) && !document.hidden) player.show(); }); });
         await whenHidden(screen);
+        players.delete(player);
         player.destroy();
         screen.remove();
     }
@@ -66,7 +71,15 @@ export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selectio
             <span class="fy-screen-bar-end"><button class="fy-sheet-text-button" type="button" data-fy-watch-clear hidden>${WATCH_COPY.clear}</button></span></header>
             <div class="fy-watch-body" data-fy-watch></div>`;
         const host = screen.querySelector("[data-fy-watch]");
+        let observer, generation = 0;
+        const current = () => owner === getUserId() && screen.isConnected && !screen.classList.contains("hidden");
+        function prune() {
+            if (!current()) return;
+            state.items = state.items.filter(item => !denies(item.post));
+            render();
+        }
         function render() {
+            observer?.disconnect();
             screen.querySelector("[data-fy-watch-clear]").hidden = !state.items.length;
             if (!state.items.length) {
                 host.innerHTML = state.loaded && !state.failed
@@ -89,32 +102,42 @@ export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selectio
                     : state.failed ? `<button class="fy-sheet-text-button fy-watch-older" type="button" data-fy-watch-retry>${WATCH_COPY.loadFailed}</button>`
                     : state.cursor ? `<span class="fy-more-spinner" data-fy-watch-more></span>` : ""}`;
             const more = host.querySelector("[data-fy-watch-more]");
-            if (more) new IntersectionObserver((entries, observer) => { if (entries.some((entry) => entry.isIntersecting)) { observer.disconnect(); void load(); } }, { root: screen }).observe(more);
+            if (more) {
+                observer = new IntersectionObserver((entries, source) => {
+                    if (source !== observer || !current() || !entries.some(entry => entry.isIntersecting)) return;
+                    source.disconnect();
+                    void load();
+                }, { root: screen });
+                observer.observe(more);
+            }
         }
         async function load() {
             if (state.loading || (state.loaded && !state.cursor)) return;
+            const read = generation;
             state.loading = true;
             state.failed = false;
             render();
             try {
                 const page = await api.watchedPosts(state.cursor);
-                if (getUserId() !== owner) return;
+                if (read !== generation || !current()) return;
                 const keep = await playable(page);
-                if (getUserId() !== owner) return;
+                if (read !== generation || !current()) return;
                 const times = page?.watched_at || {};
                 const seen = new Set(state.items.map((item) => item.post.id));
                 for (const post of (page?.posts || []).filter(keep)) {
                     const at = new Date(times[post.id] || Date.now());
-                    if (!seen.has(post.id) && !Number.isNaN(at.getTime())) state.items.push({ post, at });
+                    if (seen.has(post.id) || denies(post) || Number.isNaN(at.getTime())) continue;
+                    seen.add(post.id);
+                    state.items.push({ post, at });
                 }
-                state.cursor = page?.next_cursor || null;
+                state.cursor = page?.next_cursor === state.cursor ? null : page?.next_cursor || null;
                 if (Number(page?.retention_days) > 0) state.days = Number(page.retention_days);
                 state.loaded = true;
             } catch (_) {
-                state.failed = true;
+                if (read === generation) state.failed = true;
             } finally {
                 state.loading = false;
-                render();
+                if (read === generation && current()) render();
             }
         }
         screen.addEventListener("click", async (event) => {
@@ -124,18 +147,29 @@ export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selectio
             if (tile) return void openPlayer(state.items.map((item) => item.post), Number(tile.dataset.fyWatchTile));
             if (event.target.closest("[data-fy-watch-clear]")) {
                 const ok = await confirmSheet({ title: WATCH_COPY.confirmTitle, message: WATCH_COPY.confirmMessage, confirmLabel: WATCH_COPY.confirmAction, cancelLabel: COPY.cancel, destructive: true });
-                if (!ok) return;
+                if (!ok || !current()) return;
                 try {
                     await api.clearWatchedPosts();
+                    if (!current()) return;
+                    generation++;
                     Object.assign(state, { items: [], cursor: null, loaded: true, failed: false });
                     render();
                 } catch (_) { /* the list stays */ }
             }
         });
         openScreen(screen);
+        grids.add(prune);
         void load();
         await whenHidden(screen);
+        grids.delete(prune);
+        observer?.disconnect();
         screen.remove();
     }
-    return { open };
+    return {
+        open, players: () => [...players],
+        applyRemovals() {
+            for (const prune of grids) prune();
+            for (const player of players) if (!player.posts.length) closeScreen(player.screen);
+        },
+    };
 }

@@ -3,7 +3,7 @@ import { hasForYouProfile } from "./setup-model.js";
 
 // One queue per post across the feed, profile lists and linked posts. A save
 // belongs to the viewer, even when the selected profile can't repost publicly.
-export function createReposts({ api, config, selection, onChange, turnOff }) {
+export function createReposts({ api, config, selection, ensureSelection, onChange, turnOff }) {
     const pending = new Map();
     const listeners = new Set();
     const enabled = () => config()?.for_you_saves_enabled === true;
@@ -31,7 +31,10 @@ export function createReposts({ api, config, selection, onChange, turnOff }) {
         };
         const saved = !(entry.preview?.saved ?? entry.saved);
         if (retry && retry.saved !== saved) return;
-        const profile = retry ? retry.profile : saved && publicProfile();
+        // null means a confirmed private save. An unresolved selection must
+        // not turn a public tap into a bookmark, including on a retry.
+        let profile = retry ? retry.profile : !saved || !config()?.for_you_reposts_public
+            ? null : selection() == null ? undefined : publicProfile();
         const count = () => Math.max(0, entry.count + Number(saved) - Number(entry.saved));
         const preview = { saved, count: count() };
         entry.preview = preview;
@@ -47,6 +50,12 @@ export function createReposts({ api, config, selection, onChange, turnOff }) {
             if (!current()) return;
             let failed = false;
             try {
+                if (profile === undefined) {
+                    await ensureSelection();
+                    if (!current()) return;
+                    if (!selection() || !config()?.for_you_reposts_public) throw new Error("Repost unavailable");
+                    profile = publicProfile();
+                }
                 // A queued tap must never publish under a different profile.
                 if (!enabled() || (profile && profile !== publicProfile())) throw new Error("Repost unavailable");
                 await api.setRepost(id, saved, Boolean(profile));

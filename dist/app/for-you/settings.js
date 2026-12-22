@@ -10,7 +10,9 @@
 
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { showToast } from "../toast.js";
-import { esc } from "./view.js";
+import { currentForYouSelection } from "./profile-gate.js";
+import { isWatchOnly } from "./setup-model.js";
+import { ICONS, esc } from "./view.js";
 
 export const SETTINGS_COPY = Object.freeze({
     feedTitle: "For You feed",
@@ -65,6 +67,7 @@ export function refreshMessage(error) {
  */
 export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRefreshed = () => {}, openWatchHistory = null }) {
     let settings = null;
+    let canManage = false;
     let saving = false;
     let error = null;
     let owner = null;
@@ -87,6 +90,11 @@ export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRe
                 </button>
                 <button class="fy-settings-info" type="button" data-fy-feed-info aria-label="${SETTINGS_COPY.moreInfo}">i</button>
             </div>
+            ${canManage && !locked ? `<button class="settings-row fy-settings-row" type="button" data-fy-manage-profiles>
+                <span class="settings-icon fy-settings-row-icon" aria-hidden="true">${ICONS.person}</span>
+                <span><strong>For You profiles</strong><small>Manage profiles</small></span>
+                <span aria-hidden="true">›</span>
+            </button>` : ""}
             ${locked ? `<p class="fy-settings-locked">${ICON_LOCK}<span>${SETTINGS_COPY.lockedMessage}</span></p>` : ""}
             ${error ? `<p class="fy-settings-error" role="alert">${esc(error)}</p>` : ""}
             ${enabled ? `<h3 class="fy-settings-heading">${SETTINGS_COPY.activity}</h3>
@@ -105,6 +113,7 @@ export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRe
     async function load() {
         const userId = getUserId();
         owner = userId;
+        canManage = false;
         try {
             const answer = await api.feedSettings();
             if (getUserId() !== userId) return;
@@ -114,6 +123,30 @@ export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRe
             settings = null;
         }
         render();
+        if (!settings || settings.available === false || settings.locked_by_parent) return;
+        const selection = await currentForYouSelection();
+        if (owner === userId && userId === getUserId() && selection && !isWatchOnly(selection)) {
+            canManage = true;
+            render();
+        }
+    }
+
+    async function manage(button) {
+        const userId = owner;
+        button.disabled = true;
+        try {
+            const [{ openManageProfiles }, { ensureSwitcherStyles }] = await Promise.all([
+                import("./profiles-manage.js"), import("./profile-switcher.js"),
+            ]);
+            await ensureSwitcherStyles();
+            if (button.isConnected && owner === userId && getUserId() === userId && canManage && !settings?.locked_by_parent) {
+                await openManageProfiles();
+            }
+        } catch {
+            if (owner === userId) showToast("Couldn't load your For You profiles.");
+        } finally {
+            button.disabled = false;
+        }
     }
 
     async function save(value) {
@@ -168,6 +201,8 @@ export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRe
     }
 
     host?.addEventListener("click", (event) => {
+        const profiles = event.target.closest("[data-fy-manage-profiles]");
+        if (profiles) return void manage(profiles);
         const toggle = event.target.closest("[data-fy-feed-switch]");
         if (toggle && !toggle.disabled) return void save(toggle.getAttribute("aria-checked") !== "true");
         if (event.target.closest("[data-fy-feed-info]")) {
@@ -183,6 +218,7 @@ export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRe
         /** Sign-out: nothing of the account stays drawn. */
         reset() {
             owner = null;
+            canManage = false;
             settings = null;
             error = null;
             saving = false;

@@ -229,7 +229,10 @@ export class ValidAPI {
     getWeeklyGame(options = {}) {
         return this.request('/easter-egg/featured', {
             // Keep in sync with CAMERA_MODES in weekly-game/compat.js.
-            ...options, headers: { 'X-Easter-Egg-Camera-Modes': 'hand-package-v1,hand-package-v2' },
+            ...options, headers: {
+                'X-Easter-Egg-Camera-Modes': 'hand-package-v1,hand-package-v2',
+                'X-Easter-Egg-Features': 'games-row-10-v1',
+            },
         });
     }
 
@@ -372,6 +375,14 @@ export class ValidAPI {
 
     restoreSession() {
         return this.request("/auth/session", { auth: false, silentAuthFailure: true });
+    }
+
+    getAppTheme(userId) {
+        return this.request(`/users/${userId}/app-theme`, { silentAuthFailure: true });
+    }
+
+    saveAppTheme(userId, choice) {
+        return this.request(`/users/${userId}/app-theme`, { method: "PUT", body: JSON.stringify({ app_theme: choice }) });
     }
 
     getProfile(userId) {
@@ -1202,6 +1213,12 @@ export class ValidAPI {
         });
     }
 
+    recordStoryViews(userId, storyIds) {
+        return this.request(`/users/${userId}/stories/views`, {
+            method: "POST", body: JSON.stringify({ story_ids: storyIds }),
+        });
+    }
+
     recordStoryView(userId, storyId) {
         return this.request(`/users/${userId}/stories/${storyId}/views`, { method: "POST" });
     }
@@ -1648,6 +1665,10 @@ export class ValidAPI {
     chatEventsURL(userId, activeChatId = null) {
         const url = new URL(`${this.baseURL}/users/${userId}/chat-events`);
         if (activeChatId) url.searchParams.set("active_chat_id", activeChatId);
+        const c = this.config;
+        if (c?.enable_web_for_you === true && c.for_you_enabled === true && c.for_you_chat_enabled === true) {
+            url.searchParams.set("features", "for_you_chat,for_you_chat_v2,for_you_chat_v3");
+        }
         return url.href;
     }
 

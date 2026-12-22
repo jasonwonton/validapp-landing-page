@@ -146,10 +146,15 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
     window.addEventListener(STORY_QUEUE_EVENT, () => void refreshPostStatus());
     window.addEventListener("valid:capture-sent", (event) => { if (event.detail?.kind === "story") void activate({ force: true }); });
 
+    // Chats open Stories while the Feed panel is display:none. A modal
+    // under that panel can play and record a view without ever appearing.
+    const viewerRoot = document.createElement("div");
+    document.body.append(viewerRoot);
+
     // The viewer, its sheets, and their gestures load on first use.
     function loadViewer() {
         viewerPromise ||= import("./viewer.js").then(({ createStoryViewer }) => createStoryViewer({
-            root, api, getUser, getConfig, escapeHTML, showToast, displayName,
+            root: viewerRoot, api, getUser, getConfig, escapeHTML, showToast, displayName,
             safeURL: (value) => safeURL(value, api),
             onViewed: () => renderRail(),
             onChanged: () => activate({ force: true }),
@@ -253,7 +258,7 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
         lastLoaded = 0;
         authors = [];
         postStatus = null;
-        void viewerPromise?.then((viewer) => viewer.close()).catch(() => null);
+        void viewerPromise?.then((viewer) => viewer.resetForAccount()).catch(() => null);
         void sequencePromise?.then((opener) => opener.close()).catch(() => null);
         $(".story-failed-sheet")?.close?.();
         renderRail();
@@ -316,10 +321,13 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
 
     // A Story message tapped in a chat (ChatStoryViewer): the Story in its person's run.
     async function openStoryMessage(message) {
-        sequencePromise ||= import("./sequence.js").then(({ createStorySequenceOpener }) => createStorySequenceOpener({ root, api, getUser, loadViewer, loadBlockedUserIds }))
+        const owner = getUser()?.id;
+        const revision = api.sessionRevision;
+        sequencePromise ||= import("./sequence.js").then(({ createStorySequenceOpener }) => createStorySequenceOpener({ root: viewerRoot, api, getUser, loadViewer, loadBlockedUserIds }))
             .catch((error) => { sequencePromise = null; throw error; });
         try {
             const opener = await sequencePromise;
+            if (getUser()?.id !== owner || revision !== api.sessionRevision) return;
             await opener.open(message);
         } catch (error) {
             // The module itself failed to load: the placeholder's words (StorySequenceViewer).
@@ -336,7 +344,8 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
     // Chats open a Story message here: `valid:open-story-message` with `{ message }`,
     // cancelable; a handled event is cancelled so the sender knows it opened.
     window.addEventListener("valid:open-story-message", (event) => {
-        if (!event.detail?.message || !getUser()?.id) return;
+        const config = getConfig();
+        if (!event.detail?.message || !getUser()?.id || config?.enable_web_stories === false || config?.enable_stories === false) return;
         event.preventDefault();
         void openStoryMessage(event.detail.message);
     });

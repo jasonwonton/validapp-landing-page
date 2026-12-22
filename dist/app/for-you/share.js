@@ -11,6 +11,7 @@
 // the creator's handle on the iPhone (ForYouBrandedVideoExport), which a
 // browser can't re-encode; Reply with video needs posting.
 
+import { showToast } from "../toast.js";
 import { COPY } from "./model.js";
 import { ICONS, esc } from "./view.js";
 import { openSheet } from "./sheets.js";
@@ -110,9 +111,15 @@ const ICON_GROUP = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" 
  * @param {object} options.api the For You API (chats, sendToChat, reportShares, linkStyle)
  * @param {boolean} options.chatsEnabled the web has chats for this account
  * @param {boolean} options.canNotInterested
+ * @param {(change: object) => void} [options.onOwnerChange] confirmed changes to your post
  * @param {(shares: object[]) => void} [options.onShared] a finished share (report sent through `api`)
  */
-export function shareSheet({ post = null, profile = null, api, chatsEnabled, canNotInterested = false, onShared = () => {} }) {
+export function shareSheet({ post = null, profile = null, api, chatsEnabled, canNotInterested = false, onShared = () => {}, onOwnerChange }) {
+    const owner = api.account();
+    if (post?.owner?.is_mine && onOwnerChange) {
+        return import("./owner-actions.js").then(({ ownerActions }) => ownerActions({ api, owner, post, onOwnerChange }),
+            () => { if (owner === api.account()) showToast("Couldn't open post options. Try again."); });
+    }
     const style = api.linkStyle();
     // A profile's link carries no token and its shares are not reported (ForYouShareSheet.shared).
     const linkFor = (token) => (post ? postLink(post.id, { ...style, token }) : profileLink(profile.identityId, style));
@@ -167,7 +174,8 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
             const statusOf = (id) => (sends.sending.has(id) ? "sending" : sends.sent.has(id) ? "sent" : sends.failed.has(id) ? "failed" : sends.selected.has(id) ? "selected" : "idle");
 
             function report(destination, extra = {}) {
-                if (!post) return;
+                // A system share or clipboard prompt can outlive this session.
+                if (!post || !owner || api.account() !== owner) return;
                 const share = {
                     client_share_id: crypto.randomUUID(), post_id: post.id, destination,
                     ...(post.recommendation?.token ? { impression_token: post.recommendation.token } : {}), ...extra,
@@ -211,8 +219,10 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                     const found = [];
                     for (let offset = 0; offset < MAX_CHATS; offset += CHAT_PAGE) {
                         const page = await api.chats(offset);
+                        if (!dialog.open || api.account() !== owner) return;
+                        const before = seen.size;
                         for (const chat of page) if (chat?.id && !seen.has(chat.id)) { seen.add(chat.id); found.push(chat); }
-                        if (page.length < CHAT_PAGE) break;
+                        if (page.length < CHAT_PAGE || seen.size === before) break;
                         // A long list: the newest chats show while the rest load.
                         chats = sendableChats(found);
                         loadState = "ready";
@@ -250,7 +260,6 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                 const queue = round.slice();
                 // The round belongs to the account it started for: a sign-out (or another
                 // account signing in) stops what is still queued, and nothing more is reported.
-                const owner = api.account();
                 async function worker() {
                     while (queue.length) {
                         if (api.account() !== owner) { queue.length = 0; return; }

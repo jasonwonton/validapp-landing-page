@@ -1,0 +1,470 @@
+import { getFriends } from "../friends/api.js";
+import { timeZone } from "../friends/model.js";
+import { confirmBlock, PERSON_SAFETY_COPY } from "../safety/person-safety.js";
+import { confirmSheet } from "../ui-dialogs.js";
+import { userMessage } from "../user-message.js";
+import { escapeChatHTML as esc } from "../chat/models.js";
+import { actions, appendUnique, canShowHangout, createPayload, mergePage, selectionLimit, whenPayload } from "./model.js";
+import { action, album, canAdd, changeView, detail, editor, frame, historyView, home, isMember, media, peopleView, photoView } from "./view.js";
+
+const encode = encodeURIComponent;
+const cursor = value => value ? "?cursor=" + encode(value) : "";
+const haptic = () => window.ValidPreferences?.haptic?.("success");
+let styles;
+function ensureStyles() {
+    return styles ||= new Promise((resolve,reject) => {
+        const link = document.createElement("link");
+        link.href = new URL("./styles.css", import.meta.url).href;
+        link.rel = "stylesheet";
+        link.onload = resolve;
+        link.onerror = () => { styles = null; link.remove(); reject(new Error()); };
+        document.head.append(link);
+    });
+}
+
+export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,closeScreen,demoMode}) {
+    let screen, session, opening = 0;
+    const enabled = () => canShowHangout(getConfig()) && getConfig().enable_chats && getConfig().enable_web_chats;
+    const flags = () => [getConfig()?.plans_whos_down_enabled,getConfig()?.plans_memento_enabled].join(",");
+    const valid = s => s && s === session && s.user === getUserId() && s.api === getAPI() && s.flags === flags()
+        && enabled() && !s.abort.signal.aborted && !screen.classList.contains("hidden");
+    function releasePreview(s) {
+        if (s.preview) URL.revokeObjectURL(s.preview);
+        s.preview = s.attachment = null;
+    }
+    function reset(leaving = true) {
+        ++opening;
+        if (!session) return;
+        session.abort.abort();
+        releasePreview(session);
+        session = null;
+        if (!screen.classList.contains("hidden")) closeScreen(screen,{leaving});
+        screen.remove();
+        screen = null;
+    }
+    function sync() { if (session && !valid(session)) reset(); }
+    const request = (s,path,method = "GET",body) => {
+        if (!valid(s)) throw new DOMException("Closed","AbortError");
+        return s.api.request("/users/"+encode(s.user)+"/"+path,{
+            method, signal:s.abort.signal, ...(body ? {body:JSON.stringify(body)} : {}),
+        });
+    };
+    const planPath = (id,sub = "") => "plans/"+encode(id)+sub;
+
+    function paint(s,title,body,back,footer,keepScroll = false) {
+        if (!valid(s)) return;
+        const scroll = screen.scrollTop;
+        s.back = back;
+        screen.setAttribute("aria-label",title);
+        screen.innerHTML = frame(title,body,!!back,footer);
+        screen.scrollTop = keepScroll ? scroll : 0;
+        if (!keepScroll) screen.querySelector("h2").focus({preventScroll:true});
+    }
+    function notice(s,message) {
+        if (!valid(s)) return;
+        const target = screen.querySelector("[role=status]");
+        target.textContent = message;
+        target.hidden = !message;
+    }
+    async function run(s,task) {
+        if (!valid(s) || s.busy) return;
+        s.busy = true;
+        screen.setAttribute("aria-busy","true");
+        try {
+            notice(s,"");
+            await task();
+        } catch (error) {
+            if (!valid(s)) return;
+            const message = userMessage(error,"Couldn't load. Try again.");
+            if (s.loading || [403,404,409,410].includes(error?.status)) {
+                releasePreview(s);
+                const retry = s.loading || (() => list(s));
+                s.retry = retry;
+                paint(s,"Plans",action("retry","Try again","pl-bordered"),null);
+            }
+            notice(s,message);
+        } finally {
+            if (valid(s)) {
+                s.busy = false;
+                s.loading = null;
+                screen.removeAttribute("aria-busy");
+            }
+        }
+    }
+    async function open(options = {}) {
+        reset();
+        const key = opening, user = getUserId();
+        if (!user || !enabled()) return;
+        await ensureStyles();
+        if (key !== opening || user !== getUserId() || !enabled()) return;
+        const s = session = { api:getAPI(),user,flags:flags(),abort:new AbortController(),history:true };
+        screen = document.createElement("section");
+        screen.id = "plansScreen";
+        screen.className = "detail-screen plans-screen hidden";
+        screen.setAttribute("role","dialog");
+        screen.setAttribute("aria-modal","true");
+        screen.innerHTML = frame("Plans","Loading…",false);
+        screen.addEventListener("click", event => {
+            const button = event.target.closest("[data-plan]");
+            if (!button || button.disabled || !valid(s)) return;
+            const {plan,id} = button.dataset;
+            if (plan === "exit" || (plan === "back" && !s.back)) return void exit(s);
+            void run(s,() => click(s,plan,id));
+        });
+        screen.addEventListener("input", event => input(s,event.target));
+        screen.addEventListener("change", event => {
+            const field = event.target;
+            if (field.type !== "file" || !field.files?.length) return;
+            const file = field.files[0];
+            field.value = "";
+            void run(s,() => review(s,file,field.name));
+        });
+        document.body.append(screen);
+        openScreen(screen);
+        const observer = new MutationObserver(() => {
+            if (s === session && screen.classList.contains("hidden")) reset();
+        });
+        observer.observe(screen,{attributes:true,attributeFilter:["class"]});
+        s.abort.signal.addEventListener("abort",() => observer.disconnect(),{once:true});
+        const first = () => options.hangoutId ? showAlbum(s,options.hangoutId)
+            : options.planId ? showPlan(s,options.planId)
+            : options.history ? history(s)
+            : options.compose || options.chatId || options.userId ? compose(s,options)
+            : list(s);
+        s.loading = first;
+        await run(s,first);
+    }
+    async function exit(s) {
+        if (s.busy && s.writing) return;
+        if (s.draft?.picked?.length || s.draft?.open || s.preview) {
+            if (!await confirmSheet({title:s.preview ? "Discard this pic?" : "Discard this plan?",confirmLabel:"Discard",destructive:true})) return;
+        }
+        if (valid(s)) reset(false);
+    }
+    async function optional(s,path) {
+        try { return await request(s,path); }
+        catch (error) { if (error.status === 404) return null; throw error; }
+    }
+    async function list(s) {
+        s.loading = () => list(s);
+        const [response,strip] = await Promise.all([
+            request(s,"plans"), getConfig().plans_whos_down_enabled ? optional(s,"whos-down").catch(() => null) : null,
+        ]);
+        s.strip = strip;
+        s.draft = s.change = s.plan = null;
+        paint(s,"Plans",home({plans:response.plans,strip,history:s.history},s.api),null);
+    }
+    async function history(s,more = false) {
+        const page = await optional(s,"hangouts"+cursor(more && s.historyData.next_cursor));
+        if (!page) { s.history = false; return list(s); }
+        if (more) page.hangouts = appendUnique(s.historyData.hangouts,page.hangouts,"plan_id");
+        s.historyData = page;
+        paint(s,"Hangouts",historyView(page,s.api),null,"",more);
+    }
+    async function showPlan(s,id,card) {
+        const p = card || await request(s,planPath(id));
+        if (!card) return showPlanResult(s,p);
+        s.plan = p;
+        s.room = p.chat_id;
+        s.planId = id;
+        s.fromStrip = true;
+        s.draft = s.change = null;
+        paint(s,"Who's down?",detail(p,true,s.history,s.api),() => list(s));
+    }
+    function returnToPlan(s) {
+        return showPlan(s,s.planId,s.fromStrip ? s.plan : null);
+    }
+    async function showAlbum(s,id,more = false) {
+        const page = await request(s,planPath(id,"/hangout")+cursor(more && s.album.next_cursor));
+        s.room = page.view === "member" ? page.chat_id : null;
+        s.album = mergePage(more ? s.album : null,page);
+        drawAlbum(s,more);
+    }
+    function drawAlbum(s,keep = false) {
+        releasePreview(s);
+        paint(s,"Hangout",album(s.album,s.api,getConfig()),s.plan && s.planId === s.album.plan_id ? () => returnToPlan(s) : () => history(s),"",keep);
+    }
+    function viewPic(s,index) {
+        if (!media(s.album)[index]) return;
+        s.index = index;
+        paint(s,"Hangout",photoView(s.album,index,s.api),() => drawAlbum(s));
+    }
+    async function review(s,file,source) {
+        const a = s.album;
+        if (!canAdd(a,getConfig()) || (source === "library" && !a.can_add_from_library)) return;
+        const {prepareAttachment} = await import("./media.js");
+        const record = await prepareAttachment(file,a,getConfig());
+        if (!valid(s)) return;
+        s.preview = URL.createObjectURL(record.file);
+        s.attachment = record;
+        const video = record.content_type.startsWith("video/");
+        const copy = a.show_on_school ? "This goes to the chat and Hangout. Your school can see it once it's checked." : "This goes to the chat and Hangout. Your pics are off School.";
+        paint(s,"Add to the Hangout",`<section class="pl-viewer">${video ? `<video playsinline controls src="${esc(s.preview)}"></video>` : `<img alt="Preview" src="${esc(s.preview)}">`}</section><p>${esc(copy)}</p>`,
+            () => drawAlbum(s),action("send-media","Add to the Hangout","pl-primary"));
+    }
+    async function sendMedia(s) {
+        const {sendAttachment} = await import("./media.js");
+        if (!valid(s) || !canAdd(s.album,getConfig())) return;
+        const record = s.attachment;
+        notice(s,"Sending…");
+        s.writing = true;
+        try {
+            await sendAttachment(s.api,s.user,record,s.abort.signal,message => notice(s,message));
+            if (!valid(s)) return;
+            if (demoMode) (await import("./demo.js")).addDemoAttachment(s.api,record);
+            releasePreview(s);
+            s.loading = () => showAlbum(s,record.plan_id);
+            haptic();
+            await s.loading();
+        } finally { s.writing = false; }
+    }
+
+    // Read at most one eligibility batch per page. Chat shortcuts start with
+    // that room alone and can then page through the viewer's other friends.
+    async function compose(s,{chatId,userId,planId,open = false} = {}) {
+        const d = s.draft = {chatId,userId,planId,open,activity:"hang_out",kind:"after_school",people:[],picked:[],unavailable:[]};
+        await people(s,d);
+    }
+    async function people(s,d,more = false) {
+        const direct = !more && (d.chatId || d.userId);
+        let user_ids = d.userId ? [d.userId] : [];
+        let next = direct ? "start" : null;
+        if (!direct) {
+            const friends = demoMode ? {friends:s.api.classmates} : await getFriends((path,options) =>
+                s.api.request(path,{...options,signal:s.abort.signal}),s.user,{limit:50,cursor:d.cursor === "start" ? null : d.cursor});
+            user_ids = friends.friends.map(p => p.user_id).filter(id => id && id !== s.user);
+            next = friends.next_cursor;
+        }
+        const data = await request(s,"plans/eligibility","POST",{user_ids,chat_id:direct ? d.chatId : undefined,plan_id:d.planId});
+        Object.assign(d,{...data,people:appendUnique(d.people,data.people,"user_id"),cursor:next});
+        if (!more && d.people.length === 1 && d.people[0].eligible && !d.people[0].needs_known_check && direct && selectionLimit(d)) {
+            d.picked = [d.people[0].user_id];
+        }
+        await fit(s,d,d.picked);
+        drawPeople(s,more);
+    }
+    async function fit(s,d,picked) {
+        const others = d.people.filter(p => p.eligible && !picked.includes(p.user_id)).map(p => p.user_id);
+        const unavailable = [];
+        if (picked.length) for (let i = 0; i < others.length; i += 500) {
+            const result = await request(s,"plans/fit","POST",{picked_user_ids:picked,user_ids:others.slice(i,i+500)});
+            unavailable.push(...result.unavailable_user_ids);
+        }
+        d.unavailable = unavailable;
+        d.picked = picked;
+    }
+    function drawPeople(s,keep = false) {
+        const d = s.draft;
+        const button = d.planId ? "Invite" : "Next";
+        const label = button + (d.picked.length ? " · "+d.picked.length : "");
+        paint(s,d.open ? "Who's down?" : d.planId ? "Invite friends" : "Make a plan",peopleView(d,s.api),
+            async () => {
+                if (d.picked.length && !await confirmSheet({title:"Discard this plan?",confirmLabel:"Discard",destructive:true})) return;
+                if (!valid(s)) return;
+                s.draft = null;
+                return d.planId ? returnToPlan(s) : list(s);
+            }, action(d.planId ? "send-invite" : "edit",label,"pl-primary","",!d.open && !d.picked.length || d.picked.length > selectionLimit(d)),keep);
+        if (valid(s) && d.search) {
+            const field = screen.querySelector("[name=search]");
+            if (field) { field.value = d.search; input(s,field); }
+        }
+    }
+    async function pick(s,id) {
+        const d = s.draft;
+        const p = d.people.find(person => person.user_id === id);
+        if (!p?.eligible || d.unavailable.includes(id)) return;
+        const picked = d.picked.includes(id);
+        if (!picked && d.picked.length >= selectionLimit(d)) return;
+        if (!picked && p.needs_known_check && !await confirmSheet({title:"Do you know "+p.first_name+"?",confirmLabel:"Yes"})) return;
+        await fit(s,d,picked ? d.picked.filter(value => value !== id) : [...d.picked,id]);
+        drawPeople(s,true);
+    }
+    function edit(s) {
+        const d = s.draft;
+        paint(s,d.open ? "Who's down?" : "Make a plan",editor(d),() => drawPeople(s),
+            action("send",d.open ? "Post" : "Send invite","pl-primary"));
+    }
+    function change(s,type,another = false) {
+        const p = s.plan;
+        s.change = {type,another,name:(p.invited_by || p.organizer).first_name,kind:"this_weekend",where:p.where || ""};
+        const title = another ? "Another time" : type === "time" ? "When" : "Where";
+        paint(s,title,changeView(s.change),() => returnToPlan(s),action("save",another ? "Send this time" : "Save","pl-primary"));
+    }
+    function input(s,field) {
+        if (!valid(s) || field.type === "file") return;
+        const d = s.change || s.draft;
+        if (!d || !field.name) return;
+        d[field.name] = field.type === "checkbox" ? field.checked : field.value;
+        if (field.name === "search") {
+            for (const row of screen.querySelectorAll(".pl-people button")) row.hidden = !row.textContent.toLowerCase().includes(field.value.trim().toLowerCase());
+        }
+    }
+    function select(s,key,id) {
+        const d = s.change || s.draft;
+        d[key] = id;
+        for (const chip of screen.querySelectorAll(`[data-plan="${key}"]`)) chip.setAttribute("aria-pressed",String(chip.dataset.id === id));
+        const field = screen.querySelector(key === "activity" ? "[name=custom]" : "[name=exact]");
+        field.hidden = id !== "other" && id !== "exact";
+        if (!field.hidden) field.focus();
+    }
+    async function save(s) {
+        const d = s.change;
+        const when = whenPayload(d.kind,d.exact);
+        if (!when) return notice(s,"Pick a time in the next two months.");
+        if (d.another) return answer(s,when);
+        const organizer = actions(s.plan).cancel;
+        const where = d.where.trim() || null;
+        if (d.type === "where" && !organizer && !where) return notice(s,"Add a place.");
+        return update(s,d.type+(organizer ? "" : "-suggestions"),organizer ? "PUT" : "POST",d.type === "where" ? {where} : {when});
+    }
+    async function update(s,path,method,body) {
+        const plan = await write(s,planPath(s.planId,"/"+path),method,body);
+        return showPlanResult(s,plan);
+    }
+    function showPlanResult(s,p) {
+        s.plan = p;
+        s.room = p.chat_id;
+        s.planId = p.id;
+        s.fromStrip = false;
+        s.draft = s.change = null;
+        paint(s,"Plan",detail(p,false,s.history,s.api),() => list(s));
+    }
+    async function write(s,path,method = "POST",body) {
+        s.writing = true;
+        notice(s,"Sending…");
+        try {
+            const result = await request(s,path,method,body);
+            if (!valid(s)) throw new DOMException("Closed","AbortError");
+            haptic();
+            return result;
+        } finally { s.writing = false; }
+    }
+    async function send(s) {
+        const d = s.draft;
+        if (d.planId) return update(s,"invites","POST",{recipient_user_ids:d.picked});
+        const body = createPayload(d);
+        if (!body.when) return notice(s,"Pick a time in the next two months.");
+        if (d.activity === "other" && !body.activity_text) return notice(s,"Say what you want to do.");
+        if (d.open && !getConfig().plans_whos_down_enabled) return;
+        const fingerprint = JSON.stringify(body);
+        if (fingerprint !== d.fingerprint) {
+            d.requestId = crypto.randomUUID();
+            d.fingerprint = fingerprint;
+        }
+        const p = await write(s,"plans","POST",{...body,client_request_id:d.requestId});
+        showPlanResult(s,p);
+        notice(s,"Sent! We'll ping you when someone's in.");
+    }
+    async function answer(s,suggested_when) {
+        if (!s.fromStrip && !actions(s.plan).answer) return returnToPlan(s);
+        const result = await write(s,planPath(s.planId,"/accept"),"POST",{timezone:timeZone(),suggested_when});
+        showPlanResult(s,result.plan);
+    }
+    async function end(s,key) {
+        const p = s.plan;
+        const pass = key === "pass";
+        const title = pass ? "Not now?" : key === "leave" ? "Can't make it?" : "Cancel this plan?";
+        const message = pass ? (p.invited_by || p.organizer).first_name + " won't be told." : key === "leave" ? "You stay in the chat."
+            : p.status === "pending" ? "It just ends. Nobody's told why." : "Everyone in the chat sees it was cancelled. The chat stays.";
+        const label = pass ? "Not now" : key === "leave" ? "I can't make it" : "Cancel plan";
+        if (!await confirmSheet({title,message,confirmLabel:label,destructive:!pass})) return;
+        await write(s,s.fromStrip ? "whos-down/"+encode(s.planId)+"/hide" : planPath(s.planId,"/"+key));
+        return list(s);
+    }
+    async function school(s,remove) {
+        const a = s.album;
+        if (!isMember(a) || (remove && !(a.role === "organizer" && a.school_card_post_id))) return;
+        const show = !a.show_on_school;
+        const title = remove ? "Take this Hangout off School?" : show ? "Show my pics on School?" : "Take my pics off School?";
+        const message = remove ? "This can't be undone. The Hangout stays in the chat." : show
+            ? "Your school sees them on the Hangout card once they're checked. Where stays private." : "Your pics stay in the Hangout.";
+        if (!await confirmSheet({title,message,confirmLabel:remove ? "Take down" : show ? "Show" : "Take off",destructive:remove})) return;
+        await write(s,planPath(a.plan_id,remove ? "/school-card" : "/school-choice"),remove ? "DELETE" : "PUT",remove ? undefined : {show});
+        s.loading = () => showAlbum(s,a.plan_id);
+        return s.loading();
+    }
+    async function safetyMenu(s,who) {
+        const safety = await import("../safety/index.js");
+        if (!valid(s) || !who?.user_id || who.user_id === s.user) return;
+        const choice = await safety.actionSheet({title:who.first_name,actions:[
+            {value:"report",label:PERSON_SAFETY_COPY.report,icon:"flag"},
+            {value:"block",label:PERSON_SAFETY_COPY.block,icon:"block",destructive:true},
+        ]});
+        if (!valid(s)) return;
+        if (choice === "report") {
+            if (!await safety.reportPerson({api:s.api,viewerId:s.user,reportedUserId:who.user_id,firstName:who.first_name,
+                photosEnabled:getConfig()?.enable_report_photos === true,userMessage})) return;
+        } else if (choice === "block") {
+            if (!await confirmBlock(who.first_name) || !valid(s)) return;
+            await s.api.blockUser(s.user,who.user_id);
+        } else return;
+        if (valid(s)) reset(false);
+    }
+
+    // A separate share tap keeps the user gesture alive on iPhone Safari.
+    // The server authors the share payload and omits place, names and note.
+    async function link(s,revoke) {
+        if (revoke && !await confirmSheet({title:"Reset link?",message:"The old link will stop working.",confirmLabel:"Reset link",destructive:true})) return;
+        const result = await write(s,planPath(s.planId,"/invite-link"),"POST",{reset:revoke});
+        if (!valid(s)) return;
+        s.link = result;
+        paint(s,"Invite with a link",`<section class="pl-card"><h3>${esc(result.text)}</h3>
+            <p>Friends of anyone in the plan can join from it.</p></section>
+            ${navigator.share ? action("share","Share link","pl-primary") : ""}
+            ${navigator.clipboard?.writeText ? action("copy","Copy link","pl-bordered") : ""}
+            <input readonly aria-label="Invite link" value="${esc(result.url)}">
+            ${action("revoke","Reset link","pl-danger")}`,() => returnToPlan(s));
+    }
+    async function click(s,key,id) {
+        switch (key) {
+        case "back": return s.back();
+        case "retry": s.loading = s.retry; return s.retry();
+        case "plans": return list(s);
+        case "hangouts": return history(s);
+        case "more-history": return history(s,true);
+        case "plan": return showPlan(s,id);
+        case "friend": return showPlan(s,id,s.strip.plans.find(p => p.plan_id === id));
+        case "hangout": return showAlbum(s,id);
+        case "more-album": return showAlbum(s,s.album.plan_id,true);
+        case "photo": return viewPic(s,media(s.album).findIndex(pic => pic.item_id === id));
+        case "prev": case "next": return viewPic(s,s.index+(key === "prev" ? -1 : 1));
+        case "take": case "library": return screen.querySelector(`[name="${key}"]`).click();
+        case "send-media": return sendMedia(s);
+        case "school": case "remove": return school(s,key === "remove");
+        case "compose": case "open-plan": return compose(s,{open:key === "open-plan"});
+        case "safety": return safetyMenu(s,s.plan.invited_by || s.plan.organizer);
+        case "photo-safety": return safetyMenu(s,media(s.album)[s.index]);
+        case "link": case "revoke": return link(s,key === "revoke");
+        case "copy": await navigator.clipboard.writeText(s.link.url); return notice(s,"Link copied");
+        case "share":
+            try { await navigator.share({text:s.link.text,url:s.link.url}); }
+            catch (error) { if (error?.name !== "AbortError") throw error; }
+            return;
+        case "invite": return compose(s,{planId:s.planId});
+        case "more-people": return people(s,s.draft,true);
+        case "pick": return pick(s,id);
+        case "edit": return edit(s);
+        case "activity": case "kind": return select(s,key,id);
+        case "send": case "send-invite": return send(s);
+        case "accept": return answer(s);
+        case "pass": case "cancel": case "leave": return end(s,key);
+        case "another": return change(s,"time",true);
+        case "time": case "where": return change(s,key);
+        case "save": return save(s);
+        case "use-time": case "use-where": return update(s,key.slice(4),"PUT",{suggestion_id:id});
+        case "mute": {
+            const p = s.plan;
+            const muted = s.fromStrip ? p.organizer_muted : p.asker_muted;
+            await write(s,"plan-mutes/"+encode((p.invited_by || p.organizer).user_id),muted ? "DELETE" : "PUT");
+            return list(s);
+        }
+        case "chat": {
+            const room = s.room;
+            if (!room) return;
+            reset();
+            return openChat(room);
+        }
+        }
+    }
+    return {open,reset,sync};
+}
