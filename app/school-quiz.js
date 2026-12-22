@@ -1,7 +1,7 @@
 import { mediaImageMarkup } from './media-url.js';
 import { mount } from '../quiz/game.js';
 
-export function openQuiz({api, profile, destination}) {
+export function openQuiz({api, profile, destination, challenge}) {
     const dialog = document.createElement('dialog');
     dialog.className = 'sq';
     dialog.setAttribute('aria-label','Smartest School');
@@ -12,7 +12,7 @@ export function openQuiz({api, profile, destination}) {
         document.head.append(css);
     }
     document.body.append(dialog);
-    const stop = mount(dialog, {member:true, photo:mediaImageMarkup, destination, profile, request:api.request.bind(api), close:()=>dialog.close()});
+    const stop = mount(dialog, {member:true, photo:mediaImageMarkup, destination, challenge, profile, request:api.request.bind(api), close:()=>dialog.close()});
     dialog.addEventListener('close',()=>{stop(); dialog.remove();},{once:true});
     dialog.showModal();
     return dialog;
@@ -40,6 +40,7 @@ export async function claimGuestElo(api, created = false) {
             silentAuthFailure:true, timeoutMs:4000
         });
         if (result.claimed && localStorage.getItem('valid:quiz-guest') === pending.key) {
+            localStorage.removeItem('valid:quiz-return');
             localStorage.removeItem('valid:quiz-guest');
         }
         if (sessionStorage.getItem(slot) === JSON.stringify(pending)) sessionStorage.removeItem(slot);

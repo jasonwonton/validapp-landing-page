@@ -456,7 +456,7 @@ for(const method of ['native','clipboard','cancel','manual','copy']){
         }
         await page.goto(url);
         await expect(page.getByRole('heading',{name:'Beat my score'})).toBeVisible();
-        await page.getByRole('button',{name:'Play 1v1'}).click();
+        await page.getByRole('button',{name:'Play challenge'}).click();
         await expect(invite).toBeVisible();
         expect(requests[2]).toEqual({op:'join',challenge:code});
     });
@@ -596,7 +596,7 @@ test('friend challenge skips the personal rating lookup',async({page})=>{
     });
     await page.goto('/quiz/?c=f301ddc1-f58c-4869-937b-42db879f3321');
     await expect(page.locator('.sq-current')).toHaveCount(0);
-    await page.getByRole('button',{name:'Play 1v1'}).click();
+    await page.getByRole('button',{name:'Play challenge'}).click();
     await expect(page.getByText(/Unranked/)).toBeVisible();
     expect(calls).toEqual(['join']);
 });
@@ -723,7 +723,7 @@ test('busy guest retries a start, keeps the challenge and stops on cancel',async
     });
     await page.goto('/app/quiz/?c='+challenge);
     await page.clock.install();
-    await page.getByRole('button',{name:'Play 1v1'}).click();
+    await page.getByRole('button',{name:'Play challenge'}).click();
     const busy=page.getByText('Lots of players. Retrying…');
     await expect(busy).toBeVisible({timeout:2500});
     await page.clock.fastForward(2500);
@@ -731,7 +731,7 @@ test('busy guest retries a start, keeps the challenge and stops on cancel',async
     await expect(busy).toBeVisible();
     await page.getByRole('button',{name:'Cancel'}).click();
     await page.clock.fastForward(12000);
-    await expect(page.getByRole('button',{name:'Play 1v1'})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Play challenge'})).toBeVisible();
     expect(joins).toEqual([{op:'join',challenge},{op:'join',challenge}]);
 });
 
@@ -1101,4 +1101,88 @@ test('ten Games slots show the next icon and scroll to the last playable game', 
     await expect(games.last()).toBeInViewport({ratio:0.95});
     await games.last().click();
     await expect(page.getByRole('dialog',{name:'Game of the Week'})).toContainText('Game 10');
+});
+
+test.describe('iPhone Universal Links',()=>{
+    test.use({userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'});
+    const button='https://api.validappcdn.com/api/v1/school-quiz/open';
+    const code='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+    test('a Safari challenge can open in Valid before playing and the browser return never loops',async({page})=>{
+        await page.route('**/school-quiz/guest',route=>route.fulfill({json:{
+            rating:1245,app_links:true,challenger:{name:'Hidden',profile_picture_url:'/private.png'}
+        }}));
+        await page.goto('/quiz/?c='+code,{waitUntil:'commit'});
+        await expect(page.getByRole('link',{name:'Open Valid'})).toHaveAttribute('href',button+'?c='+code);
+        await expect(page.getByText('Beat my score')).toBeVisible();
+        await expect(page.locator('img[src*="private.png"]')).toHaveCount(0);
+        await page.goto('/quiz/index.html?web=1&c='+code,{waitUntil:'commit'});
+        await expect(page.getByText('Beat my score')).toBeVisible();
+        await expect(page.getByRole('link',{name:'Open Valid'})).toHaveCount(0);
+    });
+
+    test('school selection opens rankings, with a one-time browser return for signup',async({page,context})=>{
+        await page.route('**/school-quiz/guest',route=>route.fulfill({json:
+            route.request().postDataJSON().op==='rating'?{rating:1245,app_links:true}:
+            {phase:'result',mode:'bot',match:'ticket',score:500,rival_score:320,correct:5,change:10,rating:1255,app_links:true}}));
+        await page.route('**/highschools/search?*',route=>route.fulfill({json:{schools:[school]}}));
+        await visitGuest(page);
+        await page.getByRole('button',{name:'Play 1v1'}).click();
+        await page.getByText('Rep my school').click();
+        await page.getByRole('searchbox').fill('East');
+        await page.getByRole('button',{name:/East High/}).click();
+        const open=page.getByRole('link',{name:'Open Valid'});
+        await expect(open).toHaveAttribute('href',button+'-rankings');
+        await open.evaluate(a=>a.addEventListener('click',event=>event.preventDefault()));
+        await open.click();
+        const url=new URL(await open.getAttribute('href'));
+        expect(url.hash).toMatch(/^#[a-f0-9-]{36}$/);
+        expect(url.search).toBe('');
+        const returned=await context.newPage();
+        await returned.goto('/app/?signup=1&quiz=rankings'+url.hash);
+        await expect.poll(()=>returned.evaluate(()=>JSON.parse(sessionStorage.getItem('valid:quiz-school')))).toEqual(school);
+        expect(await returned.evaluate(()=>JSON.parse(sessionStorage.getItem('valid:quiz-claim')).key===localStorage.getItem('valid:quiz-guest'))).toBeTruthy();
+        expect(await returned.evaluate(()=>location.hash)).toBe('');
+        expect(await returned.evaluate(()=>localStorage.getItem('valid:quiz-return'))).toBeNull();
+        await returned.close();
+    });
+});
+
+test('Valid chat opens a challenge inside the signed-in game and returns to the conversation',async({page,context})=>{
+    await page.goto('/app/?demo=1&signin=1');
+    await page.getByRole('button',{name:/^sign in$/i}).click();
+    await page.getByRole('button',{name:'Chats',exact:true}).click();
+    await page.getByRole('button',{name:/Noah Williams/}).click();
+    const code='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+    const url='https://validapp.lol/quiz/?c='+code;
+    await page.locator('.chat-composer textarea').fill('Beat me '+url);
+    await page.getByRole('button',{name:'Send message',exact:true}).click();
+    await page.evaluate(async()=>{
+        const {DemoAPI}=await import('/app/demo-api.js');
+        const original=DemoAPI.prototype.request;
+        DemoAPI.prototype.request=async function(path,options) {
+            if(path!=='/school-quiz/play')return original.call(this,path,options);
+            const action=JSON.parse(options.body);
+            if (action.op==='rating') {
+                window.quizPreview=action;
+                return {rating:1288,challenger:{name:'Maya',profile_picture_url:'/quiz/brain.svg'}};
+            }
+            window.quizJoin=action;
+            return {phase:'result',mode:'friend',match:'ticket',score:410,rival_score:320,correct:4};
+        };
+    });
+    const game=page.getByRole('dialog',{name:'Smartest School'});
+    await page.getByRole('link',{name:url}).click();
+    await expect(game.getByText('Beat Maya’s score')).toBeVisible();
+    await expect(game.locator('.sq-hero .sq-avatar img')).toHaveAttribute('src',/brain.svg/);
+    expect(await page.evaluate(()=>window.quizPreview)).toEqual({op:'rating',challenge:code});
+    expect(await page.evaluate(()=>window.quizJoin)).toBeUndefined();
+    await game.getByRole('button',{name:'Play challenge'}).click();
+    await expect.poll(()=>page.evaluate(()=>window.quizJoin)).toEqual({op:'join',challenge:code});
+    await game.getByRole('button',{name:'Close'}).click();
+    await expect(page.locator('.chat-room-title strong')).toHaveText('Noah Williams');
+    await page.locator('.chat-composer textarea').fill('validapp.lol/quiz');
+    await page.getByRole('button',{name:'Send message',exact:true}).click();
+    await page.getByRole('link',{name:'validapp.lol/quiz',exact:true}).click();
+    await expect(game.getByText('Which school is the smartest?')).toBeVisible();
+    expect(context.pages()).toHaveLength(1);
 });

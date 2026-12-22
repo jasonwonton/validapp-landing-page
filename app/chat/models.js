@@ -327,7 +327,7 @@ export function messageDateTime(value, now = new Date()) {
     return day && time ? `${day} at ${time}` : time;
 }
 
-const LINK_PATTERN = /\b(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
+const LINK_PATTERN = /\b(?:https?:\/\/|www\.|validapp\.lol(?=\/quiz(?:[\/?#]|\s|$)))[^\s<>"'`]+/gi;
 
 function trimLinkTail(text) {
     let value = text;
@@ -345,10 +345,11 @@ export function linkifyChatText(text) {
     let last = 0;
     for (const match of value.matchAll(LINK_PATTERN)) {
         const raw = trimLinkTail(match[0]);
+        if (/^validapp\.lol/i.test(raw) && match.index && /[.@/-]/.test(value[match.index-1])) continue;
         if (!raw || /^www\.$/i.test(raw)) continue;
         let href;
         try {
-            const url = new URL(/^www\./i.test(raw) ? `https://${raw}` : raw);
+            const url = new URL(/^(?:www\.|validapp\.lol\/quiz)/i.test(raw) ? `https://${raw}` : raw);
             if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) continue;
             href = url.href;
         } catch (_) { continue; }

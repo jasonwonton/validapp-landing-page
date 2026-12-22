@@ -23,6 +23,7 @@ async function protectGuestNavigation(url) {
 if (window.top === window) {
     const play = new URL('/app/quiz/', location.origin);
     const code = new URL(location.href).searchParams.get('c');
+    if (new URL(location.href).searchParams.get('web') === '1') play.searchParams.set('web','1');
     if (code) play.searchParams.set('c', code);
     // A blocked registration must never strand a player on the handoff page.
     await Promise.race([protectGuestNavigation(play.href).catch(() => {}),

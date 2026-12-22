@@ -14,15 +14,21 @@ const mark = (school, fallback) => {
         <text x="50" y="60" font-size="39" fill="${trim}" text-anchor="middle">${esc(letters)}</text></svg>
         ${src && /^(https:\/\/|\/[^/])/.test(src) ? `<img src="${esc(src)}" alt="">` : ''}</span>`;
 };
-const appLink = '<a class="sq-main" href="/app/?signup=1&quiz=rankings">Open Valid</a>';
+const nativeEntry = 'https://api.validappcdn.com/api/v1/school-quiz/open';
 const logo = '<img width="88" height="88" alt="" src="/quiz/brain.svg">';
 const tabs = (items, selected) => `<div class="sq-tabs segmented-control">${Object.entries(items).map(([id,label]) =>
     `<button class="segment${selected===id?' active':''}" data-action="${id}" aria-pressed="${selected===id}">${label}</button>`).join('')}</div>`;
 
-export function mount(root, {request, member = false, photo, close, profile, destination = 'home'}) {
+export function mount(root, {request, member = false, photo, close, profile, destination = 'home', challenge: memberChallenge}) {
     let timer, clock, rivalTimer, generation = 0, last, active, schools = [], scope = 'school', board;
-    const code = !member && new URL(location.href).searchParams.get('c');
+    const code = member ? memberChallenge : new URL(location.href).searchParams.get('c');
     const challenge = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(code) ? code : null;
+    const offerApp = !member && /iPhone|iPad|iPod/i.test(navigator.userAgent) &&
+        new URL(location.href).searchParams.get('web') !== '1';
+    const appLink = () => {
+        const url = offerApp && last?.app_links ? nativeEntry + '-rankings' : '/app/?signup=1&quiz=rankings';
+        return `<a class="sq-main" data-quiz-rankings href="${url}">Open Valid</a>`;
+    };
     const endpoint = '/school-quiz/' + (member ? 'play' : 'guest');
     const post = body => request(endpoint, {
         method:'POST',body:JSON.stringify(body),
@@ -53,13 +59,27 @@ export function mount(root, {request, member = false, photo, close, profile, des
             ${challenge ? '' : `<p class="sq-pitch">Represent your school in Trivia!</p>`}</div>
             ${challenge ? '' : '<div class="sq-current"></div>'}
             <small>5 questions · 10 seconds each</small>
-            ${btn('join','Play 1v1','sq-main')}
-            ${member ? btn('board','Rankings') : ''}`);
-        if (challenge) return;
+            ${btn('join',challenge ? 'Play challenge' : 'Play 1v1','sq-main')}
+            ${member && !challenge ? btn('board','Rankings') : ''}`);
+        if (challenge && !offerApp && !member) return;
         const token = generation;
         const current = root.querySelector('.sq-current');
-        post({op:'rating'}).then(data=>{
-            if (generation !== token || !Number.isInteger(data.rating)) return;
+        post(member && challenge ? {op:'rating',challenge} : {op:'rating'}).then(data=>{
+            if (generation !== token) return;
+            if (member && challenge && data.challenger?.name?.trim()) {
+                const hero = root.querySelector('.sq-hero');
+                hero.querySelector('h1').textContent = 'Beat ' + data.challenger.name.trim() + '’s score';
+                if (data.challenger.profile_picture_url) {
+                    hero.querySelector('.sq-emblem').outerHTML = avatar(data.challenger);
+                }
+            }
+            if (offerApp && data.app_links) {
+                const link = document.createElement('a');
+                link.href = nativeEntry + (challenge ? '?c=' + challenge : '');
+                link.textContent = 'Open Valid';
+                root.querySelector('.sq-panel').append(link);
+            }
+            if (!current || !Number.isInteger(data.rating)) return;
             current.textContent = (member ? 'Your Elo ' : 'Guest Elo ') + data.rating;
         }).catch(()=>{ /* Play remains available if the optional rating read fails. */ });
     };
@@ -72,7 +92,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
         if (missing && retry==='sync') retry='again';
         screen('Smartest School',`<div class="sq-center"><h2>${missing ? 'Quiz unavailable' :
             err.status === 403 ? 'Join a school to play' : 'Couldn’t connect'}</h2></div>` +
-            (missing && challenge ? '<a class="sq-main" href="/quiz/">New match</a>' : btn(retry,'Try again','sq-main')));
+            (missing && challenge ? btn('again','New match','sq-main') : btn(retry,'Try again','sq-main')));
     }
     function avatar(person) {
         const url = person?.profile_picture_url;
@@ -290,7 +310,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
     function lookup() {
         stop();
         screen('Your school',`<h2>Find your school</h2><input type="search" aria-label="School, city or ZIP" placeholder="School, city or ZIP">
-            <div class="sq-list"></div>${appLink}`);
+            <div class="sq-list"></div>${appLink()}`);
         const input = root.querySelector('input'), list = root.querySelector('.sq-list');
         input.focus();
         input.oninput = () => {
@@ -472,7 +492,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
             const school = schools[Number(id.slice(7))];
             try { sessionStorage.setItem('valid:quiz-school',JSON.stringify({id:school.id,name:school.name})); } catch {}
             screen('Your school',`<div class="sq-center sq-selected">${mark({...school,logo:school.logo_url},'V')}
-                <h2>${esc(school.name)}</h2><p>${last?.can_transfer && Number.isInteger(last.rating) ? `Keep your ${last.rating} Elo when you sign up. ` : ''}Future matches can raise your school’s rank.</p></div>${appLink}${btn('lookup','Change school')}`);
+                <h2>${esc(school.name)}</h2><p>${last?.can_transfer && Number.isInteger(last.rating) ? `Keep your ${last.rating} Elo when you sign up. ` : ''}Future matches can raise your school’s rank.</p></div>${appLink()}${btn('lookup','Change school')}`);
         }
         if (['share','copy'].includes(id)) return share(b,id);
         if (!member) return;
