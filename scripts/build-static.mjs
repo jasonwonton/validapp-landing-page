@@ -12,7 +12,7 @@ await import('./lenses/build-face-tracker.mjs');
 
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 const outputRoot = path.join(repositoryRoot, "dist");
-const staticDirectories = [".well-known", "app", "assets"];
+const staticDirectories = [".well-known", "app", "assets", "quiz"];
 const staticFiles = [
     "founding-creators.html",
     "_headers",

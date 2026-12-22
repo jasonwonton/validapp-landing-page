@@ -81,3 +81,39 @@ test("only existing immutable release scripts and styles receive long cache life
     assert.equal(missing.status, 404);
     assert.notEqual(missing.headers.get('cache-control'), 'public, max-age=31536000, immutable');
 });
+
+test("Smartest School opens on both paths and serves its assets from the release build", async t => {
+    if (!process.env.VALID_DIST) return t.skip("Requires the release build");
+    for (const path of ["/quiz", "/quiz/"]) {
+        const page = await fetch(origin + path);
+        assert.equal(page.status, 200);
+        assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+        assert.match(await page.text(), /src="\/quiz\/open.js"/);
+    }
+    for (const name of ["open.js", "guest.js", "game.js", "style.css", "brain.svg", "trophy.svg", "bolt.svg"]) {
+        const asset = await fetch(origin + "/quiz/" + name);
+        assert.equal(asset.status, 200, name);
+    }
+});
+
+test("the versioned app can load the shared Smartest School game", async () => {
+    const app = await (await fetch(origin + "/app/")).text();
+    const release = app.match(/_static\/[a-f0-9]+\//)?.[0];
+    assert.ok(release);
+    const adapter = await fetch(origin + "/app/" + release + "school-quiz.js");
+    assert.equal(adapter.status, 200);
+    const dependency = (await adapter.text()).match(/from ['"]([^'"]*quiz\/game\.js)['"]/)?.[1];
+    assert.ok(dependency);
+    const game = await fetch(new URL(dependency, adapter.url));
+    assert.equal(game.status, 200);
+    assert.match(game.headers.get("content-type"), /javascript/);
+});
+
+test("shared links hand off to the route protected by the existing app headers", async () => {
+    const publicPage = await (await fetch(origin + "/quiz/")).text();
+    assert.doesNotMatch(publicPage, /guest\.js/);
+    const play = await fetch(origin + "/app/quiz/");
+    assert.equal(play.status, 200);
+    assert.match(play.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+    assert.match(await play.text(), /src="\/quiz\/guest.js"/);
+});

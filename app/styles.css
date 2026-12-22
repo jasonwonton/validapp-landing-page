@@ -2344,3 +2344,17 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .settings-row small.settings-row-warning { color: var(--danger-text); }
 #profileEditorHub:has(> .profile-delete-account-button:not(.hidden)) { padding-bottom: 4px; }
 #profileEditorHub > .profile-delete-account-button { margin-top: -16px; }
+
+/* A promoted quiz is additive. Keep the dismiss button outside the swipe area. */
+.weekly-game-tile-row:has(> :nth-child(4)) {
+    display:flex; overflow-x:auto; scroll-snap-type:x mandatory; padding:6px 0; scrollbar-width:none;
+}
+.weekly-game-tile-row:has(> :nth-child(4)) .weekly-game-tile { flex:0 0 29%; scroll-snap-align:start; }
+.weekly-game-tile-icon.quiz-featured { outline:3px solid var(--peach,#ffb15e); outline-offset:2px; }
+@media(prefers-reduced-motion:no-preference) {
+    .weekly-game-tile-icon.quiz-featured { animation:quiz-glow 1.5s ease-in-out 2; }
+    @keyframes quiz-glow { 50%{outline-color:#fa7489;outline-offset:4px} }
+}
+.weekly-game-tile[data-open-quiz] .weekly-game-tile-name {
+    white-space:normal; text-wrap:balance; line-height:1.08; font-size:13px;
+}
