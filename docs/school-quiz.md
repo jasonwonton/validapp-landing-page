@@ -62,7 +62,7 @@ use the local crest so third-party logos cannot break PNG export.
 
 - Smartest School · Valid / Smartest School / NEW / Which school is the smartest? / Represent your school in Trivia!
 - Your Elo {rating} / Guest Elo {rating} / Beat my score / 5 questions · 10 seconds each / Play 1v1 / Rankings / Close
-- Finding a rival… / Cancel / VS / Rival answered / You / Rival / CPU / {gender} · {grade} · CPU / ~1200 Elo / Boy / Girl / Non-binary / {gender} · {6th–12th} / Friend / {topic} · {n} of 5 / {score} – {score} / 0:10 through 0:00 / Mystery flag / Flag {n}
+- Finding a rival… / Cancel / VS / Rival answered / You / Rival / Boy / Girl / Non-binary / {gender} · {6th–12th} / Friend / {topic} · {n} of 5 / {score} – {score} / 0:10 through 0:00 / Mystery flag / Flag {n}
 - Answer locked / +{points} pts / 100 base + {bonus} speed / Time’s up · {answer} / Incorrect · {answer}
 - {rating} Elo / +{n} Elo / −{n} Elo / 0 Elo / {before} → {after} / Your Elo / Guest Elo / {n} of 5 correct
 - You won! 🎉 / Draw / You lost / Faster by {n} ms on correct answers / Slower by {n} ms on correct answers / {n} of 5 correct · {rating} / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Challenge a friend / Copy link / Play again / Rep my school
@@ -89,7 +89,7 @@ SCHOOL_QUIZ_CLASSMATES to restore cross-school-only matches. A simulated
 match gets a stable generated gender and grade and one nearby school or,
 without an eligible campus, a fictional school from Pinecrest, Cedar Ridge,
 Oak Glen and Summit Valley with a Middle or High suffix. No student account
-is created. The CPU label stays with the rival. Real guests and replay
+is created. Show the school, “Rival” and the fixed rating. Only live players may show student details. Real guests and replay
 opponents stay anonymous. Nearby and State show only schools with no time
 filters. My school opens Valid's existing profile viewer. Turning off
 SCHOOL_QUIZ_PROFILES removes demographic details and classmate photos.

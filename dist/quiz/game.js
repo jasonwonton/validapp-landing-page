@@ -79,11 +79,11 @@ export function mount(root, {request, member = false, photo, close, profile, des
             photo(url,{initials:person.name?.slice(0,1)}) : '';
         return `<span class="sq-avatar" aria-hidden="true">${image}</span>`;
     }
-    function contestant(person, school, fallback, elo, award, cpu=false) {
+    function contestant(person, school, fallback, elo, award) {
         const gender = {male:'Boy',female:'Girl','non-binary':'Non-binary'}[person?.gender];
         const grade = person?.grade;
         const year = Number.isInteger(grade) && grade >= 6 && grade <= 12 ? grade+'th' : '';
-        const label = fallback === 'You' ? fallback : [gender,year,cpu?'CPU':''].filter(Boolean).join(' · ') || fallback;
+        const label = fallback === 'You' ? fallback : [gender,year].filter(Boolean).join(' · ') || fallback;
         const detail = school?.name ? `<small>${esc(label)}</small>` : '';
         return `<div>${award || (school ? mark(school,'V') : avatar())}<span>${esc(school?.name || label)}</span>${detail}${elo}</div>`;
     }
@@ -96,9 +96,8 @@ export function mount(root, {request, member = false, photo, close, profile, des
         const elo = n => (data.mode === 'human' || simulated) && data.phase !== 'result' && Number.isInteger(n)
             ? `<small class="sq-elo">${n} Elo</small>` : '';
         const mine = elo(data.starting_rating);
-        const theirs = simulated && data.phase !== 'result' && Number.isInteger(data.bot_level)
-            ? `<small class="sq-elo">~${data.bot_level} Elo</small>` : elo(data.rival_rating);
-        const opponent = simulated || (member && data.mode === 'human') ? data.opponent : null;
+        const theirs = elo(simulated ? data.bot_level : data.rival_rating);
+        const opponent = member && data.mode === 'human' ? data.opponent : null;
         const label = data.mode === 'friend' ? 'Friend' : 'Rival';
         const classmates = member && data.mode === 'human' && data.school?.id != null &&
             data.school.id === data.rival?.id && data.player && opponent;
@@ -107,7 +106,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
         const left = classmates ? classmate(data.player,'You',mine,award(data.points))
             : contestant(member ? data.player : null,data.school,'You',mine,award(data.points));
         const right = classmates ? classmate(opponent,label,theirs,award(data.rival_points))
-            : contestant(opponent,data.rival,label,theirs,award(data.rival_points),simulated);
+            : contestant(opponent,data.rival,label,theirs,award(data.rival_points));
         return `<div class="sq-scores${intro ? ' sq-matchup' : ''}">${left}
             <div class="sq-total"><strong>${intro ? 'VS' : `${data.score} – ${data.rival_score}`}</strong></div>
             ${right}</div>`;
