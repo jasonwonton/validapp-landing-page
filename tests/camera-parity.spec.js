@@ -69,12 +69,17 @@ async function recordUploads(page) {
     });
 }
 
-async function openChatCamera(page, query = "") {
+async function openChatRoom(page, query = "") {
     await page.goto(`/app/?demo=1&signin=1${query}`);
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await recordUploads(page);
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await page.getByRole("button", { name: /Noah Williams/ }).click();
+    await expect(page.getByRole("button", { name: "Open camera" })).toBeVisible();
+}
+
+async function openChatCamera(page, query = "") {
+    await openChatRoom(page, query);
     await page.getByRole("button", { name: "Open camera" }).click();
     return page.locator("[data-chat-media-dialog]");
 }
@@ -440,14 +445,17 @@ test.describe("chat camera capture", () => {
 
     test("the lens frame hook draws into the preview and the captured photo in output space", async ({ page }) => {
         await syntheticCamera(page);
-        await page.goto("/app/?demo=1");
-        const result = await page.evaluate(async () => {
+        // A camera appended behind the sign-in sheet is offscreen. WebKit
+        // can suspend that video, so mount the hook in the visible chat sheet.
+        await openChatRoom(page);
+        const dialog = page.locator("[data-chat-media-dialog]");
+        await dialog.evaluate(async (sheet) => {
             const { createLiveCamera, ensureCameraStyles } = await import("/app/live-camera.js");
             await ensureCameraStyles();
-            const container = document.createElement("section");
-            container.className = "live-camera";
-            document.body.append(container);
-            const captured = new Promise((resolve) => {
+            sheet.classList.add("is-capturing");
+            sheet.showModal();
+            const container = sheet.querySelector("[data-chat-camera]");
+            window.capturedLensShot = new Promise((resolve) => {
                 const camera = createLiveCamera({ container, singlePhoto: true, initialFacing: "user", onCapture: ([bitmap]) => resolve(bitmap), onFallback() {} });
                 const targets = new Set();
                 camera.setFrameHook((context, width, height, info) => {
@@ -459,14 +467,19 @@ test.describe("chat camera capture", () => {
                     window.hookTargets = targets;
                 });
                 camera.open();
-                const shutter = container.querySelector("[data-camera-shutter]");
-                const wait = () => shutter.disabled || !window.hookTargets?.has("preview") ? setTimeout(wait, 50) : shutter.click();
-                wait();
             });
-            const bitmap = await captured;
+        });
+        const shutter = dialog.locator("[data-camera-shutter]");
+        await expect(dialog.locator("[data-chat-camera] .live-camera-stage video")).toBeInViewport();
+        await expect(shutter).toBeEnabled();
+        await page.waitForFunction(() => window.hookTargets?.has("preview"), null, {timeout:5000});
+        await shutter.click();
+        const result = await page.evaluate(async () => {
+            const bitmap = await window.capturedLensShot;
             const canvas = document.createElement("canvas"); canvas.width = bitmap.width; canvas.height = bitmap.height;
             const context = canvas.getContext("2d"); context.drawImage(bitmap, 0, 0);
-            return { targets: [...window.hookTargets], corner: [...context.getImageData(bitmap.width - 5, 5, 1, 1).data].slice(0, 3), size: [bitmap.width, bitmap.height] };
+            bitmap.close();
+            return { targets: [...window.hookTargets], corner: [...context.getImageData(canvas.width - 5, 5, 1, 1).data].slice(0, 3), size: [canvas.width, canvas.height] };
         });
         expect(result.targets).toEqual(expect.arrayContaining(["preview", "photo"]));
         expect(result.corner).toEqual([0, 255, 0]);
