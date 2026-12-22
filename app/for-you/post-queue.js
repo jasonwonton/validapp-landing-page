@@ -276,6 +276,7 @@ async function run(job, mark) {
         if (mark !== generation) return true;
         jobs = jobs.filter((item) => item !== job);
         void removeJob(job.id);
+        if (job.userId === host?.getUserId()) window.ValidPreferences?.haptic?.("success");
         showPosted(postedNote(job.pickedAudience, post?.audience, job.setting), false);
         return false;
     } catch (error) {

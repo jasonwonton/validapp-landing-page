@@ -390,3 +390,38 @@ test("a push tapped while the app is open: the address bar names the destination
     await expect(page.locator(".fy-profile-screen:not(.hidden) .fy-profile-handle")).toContainText("@maya.makes");
     expect(new URL(page.url()).searchParams.has("open")).toBe(false);
 });
+
+test("auto-named profiles offer Edit and Use my TikTok under the header, with persistent dismissal", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const flags = { for_you_tiktok_import_enabled: true };
+    await signIn(page, "foryou=1&fysetup=auto", flags);
+    const banner = page.locator("[data-fy-auto-profile]");
+    await expect(banner).toContainText("You’re @user4829103746", {timeout:1800});
+    expect(await banner.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().top >= document.querySelector(".fy-layer .fy-header-row").getBoundingClientRect().bottom)).toBe(true);
+    await banner.getByRole("button", { name:"Use my TikTok" }).click();
+    const sheet = page.getByRole("dialog", { name:"Import from TikTok" });
+    await expect(sheet).toBeVisible();
+    await sheet.evaluate(d => d.close());
+    await banner.getByRole("button", { name:"Edit", exact:true }).click();
+    await expect(page.locator("[data-edit-input=username]")).toHaveValue("user4829103746");
+    await page.locator("dialog[data-for-you-edit]").evaluate(d => d.close());
+    await banner.getByRole("button", {name:"Dismiss"}).click();
+    await expect(banner).toHaveCount(0);
+    await signIn(page, "foryou=1&fysetup=auto", flags);
+    await expect(page.locator("[data-fy-header-profile]")).toBeVisible();
+    await expect(banner).toHaveCount(0);
+    await noAutoCreate(page);
+});
+
+test("the import switch hides only the TikTok action and changing the auto name retires the banner", async ({page}) => {
+    await signIn(page, "foryou=1&fysetup=auto", {for_you_tiktok_import_enabled:false});
+    const banner = page.locator("[data-fy-auto-profile]");
+    await expect(banner).toBeVisible({timeout:1800});
+    await expect(banner.getByText("Use my TikTok")).toHaveCount(0);
+    await banner.getByRole("button", {name:"Edit", exact:true}).click();
+    const editor = page.locator("dialog[data-for-you-edit]");
+    await editor.locator("[data-edit-input=username]").fill("jules.draws");
+    await editor.locator("[data-edit=save]").click();
+    await expect(editor).toBeHidden();
+    await expect(banner).toHaveCount(0);
+});

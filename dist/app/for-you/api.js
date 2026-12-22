@@ -69,6 +69,10 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         },
         like(post) { return call(`/users/${u()}/posts/${enc(post.id)}/like`, { method: "PUT" }); },
         unlike(post) { return call(`/users/${u()}/posts/${enc(post.id)}/like`, { method: "DELETE" }); },
+        setRepost(postId, saved, publicRepost) {
+            const query = saved && publicRepost ? "?public=true" : "";
+            return call(`/users/${u()}/posts/${enc(postId)}/save${query}`, { method: saved ? "PUT" : "DELETE" });
+        },
         report(post, reason, details = "") {
             const body = { reason };
             const trimmed = String(details || "").trim().slice(0, 500);

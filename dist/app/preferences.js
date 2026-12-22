@@ -111,7 +111,9 @@
             const button = event.target.closest?.('button');
             // One light tick per real tap. Handlers that call a stronger kind run first
             // (target before document), so the throttle drops this duplicate.
-            if (event.isTrusted && button && !button.disabled && !['testHaptics', 'hapticsToggle'].includes(button.id)) haptic('light');
+            // Gesture surfaces and asynchronous sends give feedback on the actual outcome.
+            if (!event.isTrusted || !button || button.disabled || ['testHaptics', 'hapticsToggle'].includes(button.id)) return;
+            if (button.dataset.haptic !== 'manual') haptic(button.dataset.haptic === 'selection' ? 'selection' : 'light');
         });
     }, { once: true });
     window.ValidPreferences = Object.freeze({ haptic, hapticsSupported: supported, HAPTIC_KINDS: Object.freeze(Object.keys(KINDS)) });

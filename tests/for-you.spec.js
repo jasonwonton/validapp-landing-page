@@ -545,3 +545,19 @@ test("the header row: a slot each side of the switch; with all three buttons in 
     const feed = await page.locator(".fy-switch-host .fy-mode-switch").boundingBox();
     expect(Math.abs(feed.x - after.x)).toBeLessThan(1.5);
 });
+
+test("double-tap to like gives one medium pulse, never a generic pair or a watch-only like pulse", async ({ page }) => {
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Android test browser" });
+        window.pulses = [];
+        Object.defineProperty(navigator, "vibrate", { configurable: true, value: (pattern) => { window.pulses.push(pattern); return true; } });
+    });
+    for (const mode of ["1", "watch"]) {
+        await openForYou(page, "foryou=" + mode);
+        const post = pageOf(page, await currentId(page));
+        await page.waitForTimeout(100);
+        await page.evaluate(() => { window.pulses = []; });
+        await post.locator("[data-fy-tap]").dblclick();
+        expect(await page.evaluate(() => window.pulses)).toEqual(mode === "1" ? [[22]] : []);
+    }
+});

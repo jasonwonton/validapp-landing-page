@@ -1,0 +1,194 @@
+/* Main profile, matching OwnProfileRedesignPage. Existing actions stay in
+   their original slots so upload progress, share and privacy controls work. */
+.profile-v4 #profileCard .full-profile-card {
+    display: grid; grid-template-columns: 84px minmax(0,1fr); align-items: center; justify-items: start;
+    position: relative; gap: 1px 14px; border: 0; background: none; padding: 0; box-shadow: none;
+}
+.profile-v4 :is(.profile-identity-line,.profile-type,.profile-stats-grid,.profile-photo-warning) { grid-column: 1/-1; justify-self: center; }
+.profile-v4 .profile-identity-line { grid-row: 1; min-height: 44px; max-width: calc(100% - 170px); }
+.profile-v4 .profile-handle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 17px; }
+.profile-v4 #profileCard :is([data-edit-profile],[data-profile-settings],.add-link-share) {
+    position: absolute; top: 0; width: 44px; height: 44px; display: grid; place-items: center;
+    padding: 0; border: 0; background: none; box-shadow: none; color: var(--ink);
+}
+.profile-v4 #profileCard .add-link-share { left: 0; right: auto; }
+.profile-v4 [data-edit-profile] { right: 44px; }
+.profile-v4 [data-profile-settings] { right: 0; }
+.profile-v4 [data-edit-profile] svg,.profile-v4 [data-profile-settings] svg { width: 22px; height: 22px; }
+.profile-v4 .profile-type:not([hidden]) {
+    display: flex; align-items: center; grid-row: 2; border: var(--line); border-radius: 32px; overflow: hidden;
+    margin: 0 auto 12px; background: var(--white);
+}
+.profile-v4 .profile-type :is(span,button) { padding: 0 18px; min-height: 36px; display: grid; place-items: center; font-size: 15px; }
+.profile-v4 .profile-type span { min-width: 70px; color: #fff; background: var(--dark-teal); }
+.profile-v4 .profile-type button { border: 0; background: transparent; color: var(--ink); cursor: pointer; }
+.profile-v4 .profile-type button[aria-haspopup] { display: flex; gap: 6px; }
+.profile-v4 .profile-type button[aria-haspopup]::after { content: ""; border: 4px solid transparent; border-top-color: currentColor; margin-top: 5px; }
+.profile-v4 .profile-photo-button { grid-column: 1; grid-row: 3/6; align-self: center; }
+.profile-v4 .full-profile-avatar { width: 84px; height: 84px; font-size: 28px; }
+.profile-v4 .photo-edit-badge { width: 26px; height: 26px; background: var(--white); color: var(--ink); }
+.profile-v4 #profileCard h3 { grid-column: 2; grid-row: 3; font-size: 24px; overflow-wrap: anywhere; text-align: left; }
+.profile-v4 .profile-school-meta { grid-column: 2; grid-row: 4; justify-items: start; text-align: left; gap: 0; font-size: 14px; }
+.profile-v4 .profile-bio-button { grid-column: 2; grid-row: 5; min-width: 0; text-align: left; overflow-wrap: anywhere; padding: 4px 0; min-height: 36px; }
+.profile-v4 .profile-stats-grid, .visitor-v4 .profile-stats-grid {
+    display: flex; gap: 0; border: 2px solid var(--outline); border-radius: 20px; padding: 8px 0;
+    background: var(--white); box-shadow: 2px 3px 0 var(--outline); width: 100%; grid-row: 7;
+}
+:is(.profile-v4,.visitor-v4) .profile-stat-card {
+    flex: 1; min-width: 0; border: 0; padding: 0 4px; border-radius: 0; background: none; box-shadow: none; gap: 2px; color: var(--ink);
+}
+.profile-v4 .profile-stat-card[data-profile-stat] { order: 1; }
+.profile-v4 [data-profile-friends] { order: 2; }
+.profile-v4 [data-profile-stat], .profile-v4 [data-profile-friends],.visitor-v4 .profile-stat-card + .profile-stat-card { border-left: 1px solid var(--muted); }
+:is(.profile-v4,.visitor-v4) .profile-stat-card strong { font-size: clamp(16px,4.5vw,21px); justify-content: center; gap: 4px; }
+.profile-v4 :is(#profileNew,#profileKnownFor,.profile-polls-section,#godModeCard) { margin-top: 14px; }
+.profile-v4 :is(#profileNew,#profileKnownFor,.school-card,.ask-link-card,.profile-invite-card,.god-mode-card) {
+    background: var(--white); padding: 14px; border: var(--line); border-radius: 18px; box-shadow: none;
+}
+.profile-v4 :is(#profileNew,#profileKnownFor) h3 { margin: 0 0 8px; font-size: 20px; }
+.profile-v4 #profileNew p { margin: 0; }
+.profile-v4 #profileNew progress { width: 100%; margin: 10px 0; accent-color: var(--dark-teal); }
+.profile-v4 .profile-unread { display: flex; gap: 10px; align-items: center; border: none; width: 100%; min-height: 44px; background: transparent; color: var(--ink); }
+.profile-unread span { margin-left: auto; font-size: 26px; }
+.profile-unread svg { width: 20px; height: 20px; }
+.profile-v4 #inviteFriendsSection { margin-top: 0; }
+.profile-v4 #inviteFriendsHeading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.profile-v4 #inviteFriendsSection .settings-section-heading { margin: 0; padding: 0; min-height: 0; }
+.profile-v4 .school-card-actions #viewClassmatesButton { order: -1; background: var(--peach); color: var(--on-peach); }
+.known-tiles { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+.known-tiles .profile-poll-row { display: grid; grid-template-columns: 1fr; align-content: start; padding: 0; overflow: hidden; border: var(--line); border-radius: 14px; gap: 4px; }
+.known-tiles .profile-poll-art { width: 100%; height: 64px; border-radius: 0; border: none; background: var(--aqua); }
+.known-tiles .profile-poll-copy { text-align: center; padding: 4px; }
+.known-tiles .profile-poll-copy strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; font-size: 13px; }
+.known-tiles .profile-poll-copy span { justify-content: center; }
+.known-tiles .profile-poll-chevron { display: none; }
+#profileKnownFor summary { min-height: 44px; padding-top: 14px; cursor: pointer; }
+:is(.profile-v4,.visitor-v4) .profile-stat-card strong :is(svg,img,.heart) { height: 20px; width: 20px; }
+:is(.profile-v4,.visitor-v4) .profile-stat-card strong .heart { display: grid; place-items: center; line-height: 1; }
+.profile-v4 #godModeCard .god-mode-card { border-radius: 18px 18px 0 0; }
+.profile-v4 #godModeCard .god-mode-title > div { display: flex; flex: 1; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
+.profile-v4 .profile-invite-progress { box-shadow: none; padding: 0; border: 0; }
+.visitor-v4 .classmate-profile-page-content { display: flex; flex-direction: column; }
+.visitor-v4 .classmate-profile-polls:has(#classmateWeeklyPolls) { order: 1; }
+.visitor-v4 #classmateAllTimePolls.known-tiles { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
+
+.profile-ask {
+    border: 2px solid var(--outline); border-radius: 20px; background: var(--white);
+    padding: 10px 14px 14px; display: grid; gap: 9px; color: var(--ink);
+    container-type: inline-size;
+}
+.profile-ask[aria-busy] { min-height: 278px; }
+.profile-ask header { display: flex; align-items: center; min-width: 0; }
+.profile-ask h3 { margin: 0 auto 0 9px; font-size: 20px; }
+.profile-ask p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.3; }
+.profile-ask .ask-card-badge { width: 32px; height: 32px; font-size: 19px; background: var(--mint); }
+.profile-ask button { display: flex; align-items: center; justify-content: center; border: 0; background: none; color: var(--ink); padding: 0; min-height: 44px; font: inherit; cursor: pointer; }
+.profile-ask button:disabled { opacity: .42; cursor: default; }
+.profile-ask header button { flex: none; width: 45px; min-height: 45px; color: var(--dark-teal); }
+:root[data-theme="dark"] .profile-ask header button { color: var(--ink); }
+.profile-ask header svg { width: 23px; height: 23px; }
+.profile-ask header [role=switch] { width: 54px; justify-content: flex-end; }
+.profile-ask [aria-checked=true] .settings-switch { background: #00464a; }
+:root[data-theme="dark"] .profile-ask [aria-checked=true] .settings-switch { background: #109d83; }
+.profile-ask [aria-checked=true] .settings-switch > span { transform: translateX(18px); }
+.profile-ask-story { display: grid; grid-template-columns: min(35%,120px) minmax(0,1fr); gap: 12px; align-items: start; }
+.profile-ask [data-ask-preview] {
+    display: grid; place-items: center; min-width: 0; aspect-ratio: 9/16; border: 2px solid var(--outline);
+    border-radius: 12px; overflow: hidden; color: var(--ink); background: var(--mint); text-align: center; font-size: 14px;
+}
+.profile-ask canvas { display: block; width: 100%; height: auto; }
+.profile-ask-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 13px 8px; align-items: start; padding: 0 2px 4px 0; }
+.profile-ask-actions button {
+    font-size: 15px; gap: 5px; min-height: 46px; color: var(--ink); background: var(--white);
+    border: 2.5px solid var(--outline); border-radius: 40px; box-shadow: 2px 3px 0 var(--outline);
+}
+.profile-ask-actions [data-profile-prompt] { grid-column: 1/-1; justify-self: center; min-height: 44px; padding: 0 14px; box-shadow: none; border-width: 2px; }
+.profile-ask-actions .ask-card-dice { width: 17px; height: 17px; color: #ef8b35; }
+.profile-ask-actions .ask-card-platform, .profile-ask-actions .ask-card-platform .share-platform-art { width: 21px; height: 21px; border-radius: 6px; display: grid; place-items: center; }
+.profile-ask-actions .snapchat { background: #fffc00; }
+.profile-ask-actions button:active { transform: translate(1px,2px); box-shadow: none; }
+@container (max-width: 290px) {
+    .profile-ask-story { gap: 8px; }
+    .profile-ask-actions { gap: 8px; grid-template-columns: 1fr; }
+    .profile-ask-actions button { min-height: 44px; font-size: 14px; }
+    .profile-ask-actions [data-profile-prompt] { width: 100%; padding: 0 4px; }
+    .profile-ask h3 { font-size: 17px; margin-left: 5px; }
+    .profile-ask .ask-card-badge { width: 26px; height: 26px; }
+}
+
+.profile-v4 .profile-stat-card strong > span { font-size: inherit; }
+.profile-v4 .profile-stat-card { min-height: 48px; display: grid; align-content: center; justify-items: center; }
+.profile-v4 [data-profile-friends] svg { color: var(--dark-teal); }
+:root[data-theme="dark"] .profile-v4 .profile-type span { color: #042f31; }
+.profile-v4 .profile-school-meta-item { overflow-wrap: anywhere; }
+.profile-v4 .profile-bio-button { line-height: 1.25; font-size: 14px; }
+.profile-v4 .profile-benefits { display: grid; gap: 1px; font-size: 14px; color: var(--muted); }
+.profile-v4 .profile-benefits strong { font-size: 16px; color: var(--ink); }
+.profile-v4 #godModeCard .god-mode-card:not(.active) { background: color-mix(in srgb,var(--mint) 48%,var(--white)); gap: 10px; border: 2px solid var(--outline); border-bottom: 0; border-radius: 18px 18px 0 0; }
+.profile-v4 #godModeCard .god-mode-title { gap: 6px; }
+.profile-v4 #godModeCard .god-mode-start-button { border-radius: 30px; border: 2px solid var(--outline); box-shadow: 2px 3px 0 var(--outline); min-height: 48px; }
+.profile-v4 #profileInviteCard .profile-invite-card { border-radius: 0 0 18px 18px; gap: 12px; padding: 14px; border: 2px solid var(--outline); }
+.profile-v4 .invite-counts { display: grid; gap: 2px; }
+.profile-v4 .invite-counts small { font-size: 14px; color: var(--muted); }
+.profile-v4 .invite-slots { display: flex; justify-content: space-between; position: relative; }
+.profile-v4 .invite-slots::before { content: ""; position: absolute; left: 8%; right: 8%; top: 19px; height: 2px; background: var(--muted); opacity: .45; }
+.profile-v4 .invite-slots > * { position: relative; display: grid; justify-items: center; align-content: start; gap: 4px; border: 0; padding: 0; min-width: min(44px,16%); background: transparent; font: inherit; color: var(--muted); font-size: 12px; }
+.profile-v4 .invite-slots button { cursor: pointer; }
+.profile-v4 .invite-slots :is(button span,svg) { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; border: 2px dashed var(--muted); background: var(--white); color: var(--ink); font-size: 24px; }
+.profile-v4 .invite-share { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.profile-v4 .invite-share button { min-height: 46px; display: flex; justify-content: center; align-items: center; gap: 6px; border-radius: 32px; background: var(--white); color: var(--ink); font-size: 16px; cursor: pointer; border: 2px solid var(--outline); }
+.profile-v4 .invite-share :is(img,svg) { width: 21px; height: 21px; }
+.profile-v4 .invite-share button.messages { grid-column: 1/-1; background: #00dd39; border: none; font-size: 17px; color: #001b0a; }
+.profile-v4 .invite-share button.messages svg { color: #fff; }
+.profile-v4 .invite-share button.snapchat { background: #fffc00; color: #111; border: none; }
+.profile-v4 #profileInviteCard .profile-creator-link { min-height: 44px; font-size: 14px; }
+.profile-v4 .school-card { gap: 10px; }
+.profile-v4 .school-card-actions { order: 1; }
+.profile-v4 [data-profile-ask] { order: 2; min-height: 46px; font-size: 16px; justify-self: center; background: var(--white); border: 2px solid var(--outline); color: var(--ink); box-shadow: none; width: auto; }
+.visitor-v4 .classmate-profile-card { display: grid; grid-template-columns: 1fr; justify-items: center; align-content: start; gap: 5px; padding: 14px; border: 2px solid var(--outline); border-radius: 20px; box-shadow: none; background: color-mix(in srgb,var(--white) 64%,var(--mint)); }
+.visitor-v4 .classmate-profile-card .full-profile-avatar { width: 84px; height: 84px; }
+.visitor-v4 .classmate-profile-card h3 { font-size: 24px; overflow-wrap: anywhere; }
+.visitor-v4 .classmate-profile-card :is(.profile-handle,.profile-bio,.profile-school-meta) { text-align: center; overflow-wrap: anywhere; font-size: 14px; }
+.visitor-v4 .classmate-profile-card .profile-school-meta { grid-row: 4; }
+.visitor-v4 .classmate-profile-card .profile-stats-grid { grid-row: auto; margin: 6px 0 1px; }
+.visitor-v4 .visitor-actions { display: grid; gap: 12px; margin-top: 14px; }
+.visitor-v4 .visitor-actions .poke-profile-row { display: flex; align-items: center; justify-content: space-between; }
+.visitor-v4 .visitor-actions .friend-profile-slot { flex: 1; }
+.visitor-v4 .visitor-actions .poke-round-button { min-width: 98px; height: 48px; border-radius: 25px; gap: 5px; }
+.visitor-v4 .visitor-actions .poke-round-button:not(.is-waiting) { display: flex; justify-content: center; align-items: center; }
+.visitor-v4 .visitor-actions .friend-profile-button { min-height: 48px; box-shadow: 2px 3px 0 var(--outline); background: var(--white); color: var(--ink); }
+.visitor-v4 .visitor-cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit,minmax(min(115px,100%),1fr)); }
+.visitor-v4 .visitor-cards > * { display: grid; gap: 6px; padding: 12px 6px; grid-template-rows: 28px auto 1fr auto; align-items: start; justify-items: center; justify-content: stretch; margin: 0; background: var(--white); border: 2px solid var(--outline); border-radius: 18px; box-shadow: 2px 3px 0 var(--outline); font: inherit; color: var(--ink); cursor: pointer; text-align: center; }
+.visitor-v4 .visitor-cards > button { background: color-mix(in srgb,var(--white) 78%,var(--peach)); }
+.visitor-v4 .visitor-cards :is(.ask-question,img) { width: 28px; height: 28px; }
+.visitor-v4 .visitor-cards .ask-question { display: grid; place-items: center; border-radius: 50%; color: #f08326; background: var(--mint); }
+.visitor-v4 .visitor-cards :is(small,span:last-child) { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.visitor-v4 .visitor-cards button span:last-child { background: var(--white); padding: 3px 12px; border: 1px solid var(--outline); border-radius: 20px; color: var(--ink); }
+.visitor-v4 .classmate-profile-polls { margin-top: 14px; padding: 14px; background: var(--white); border-radius: 20px; border: 2px solid var(--outline); }
+.profile-ask-actions { align-self: center; }
+.profile-ask-headline { grid-column: 1/-1; color: var(--ink); text-align: center; text-wrap: balance; font-size: 17px; line-height: 1.2; }
+.profile-ask p { font-size: 13px; text-wrap: pretty; }
+.profile-v4 .profile-bio-button { text-wrap: pretty; }
+.profile-v4 .invite-slots .invite-counted svg { background: #005457; padding: 7px; border: 0; color: #fff; }
+.profile-v4 #profileInviteStatus:empty { display: none; }
+.visitor-v4 .visitor-cards:empty { display: none; }
+@container (max-width: 290px) { .profile-ask-headline { display: none; } }
+
+/* Keep the nav hit area and safe-area math intact under the floating bar. */
+.bottom-nav.floating-tabs { background: transparent; isolation: isolate; }
+.bottom-nav.floating-tabs::before {
+    content: ""; position: absolute; z-index: -1; pointer-events: none;
+    inset: 2px max(7px,env(safe-area-inset-right)) calc(2px + var(--safe-bottom)) max(7px,env(safe-area-inset-left));
+    border-radius: 40px; background: var(--aqua); border: 1px solid color-mix(in srgb,var(--ink) 14%,transparent);
+    box-shadow: inset 0 1px 1px rgba(255,255,255,.5), 0 3px 16px rgba(0,40,44,.17);
+}
+@supports ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+    .bottom-nav.floating-tabs::before {
+        background: color-mix(in srgb, var(--aqua) 97%, transparent);
+        -webkit-backdrop-filter: blur(16px) saturate(140%); backdrop-filter: blur(16px) saturate(140%);
+    }
+}
+.floating-tabs .nav-item { border-radius: 28px; }
+.floating-tabs .nav-item.active { background: color-mix(in srgb,var(--ink) 8%,transparent); }
+.floating-tabs .nav-item:active { background: color-mix(in srgb,var(--ink) 14%,transparent); }
+@media (prefers-reduced-transparency: reduce) { .bottom-nav.floating-tabs::before { background: var(--aqua); } }

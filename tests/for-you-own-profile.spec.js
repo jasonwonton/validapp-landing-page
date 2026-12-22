@@ -59,6 +59,7 @@ test("your profile: your counts, Posts · Reposts · Liked, and the views eye", 
 
 test("without saves: only Posts, no eye; an empty Posts says so", async ({ page }) => {
     await signIn(page, "foryou=1&fysetup=noposts");
+    await expect(repost(page)).toBeHidden();
     await openMine(page);
     await expect(mine(page).locator("[data-fy-grid-tab]")).toHaveCount(0);
     await expect(mine(page).getByText("No posts yet.")).toBeVisible();
@@ -120,4 +121,218 @@ test("a report or block removes posts from cached tabs and late pages", async ({
     await expect(screen.locator(".fy-tile")).toHaveCount(1);
     await screen.getByRole("tab", { name: "Posts", exact: true }).click();
     await expect(screen.locator(".fy-tile")).toHaveCount(1);
+});
+
+const repost = (page) => page.locator(".fy-layer [data-fy-action=repost]").first();
+const writes = async (page) => (await debug(page)).requests.filter(({ path }) => /\/save(\?|$)/.test(path));
+
+test("repost a post and undo from your Reposts grid without closing the player", async ({ page }) => {
+    await signIn(page, "foryou=1", SAVES);
+    const button = repost(page);
+    await expect(button).toHaveAccessibleName("Repost");
+    await expect(button).toHaveText("0");
+    await button.click();
+    await expect(button).toHaveAccessibleName("Remove repost");
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect(button).toHaveText("1");
+    await openMine(page);
+    await mine(page).getByRole("tab", { name: "Reposts" }).click();
+    await expect(mine(page).locator(".fy-tile")).toHaveCount(5);
+    await mine(page).locator(".fy-tile").first().click();
+    const list = page.locator(".fy-list-screen:not(.hidden)");
+    const remove = list.locator("[data-fy-action=repost]").first();
+    await expect(remove).toHaveAccessibleName("Remove repost");
+    await remove.click();
+    await expect(remove).toHaveText("0");
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+    await list.locator("[data-fy-close]").click();
+    await expect(mine(page).locator(".fy-tile")).toHaveCount(4);
+    const calls = await writes(page);
+    expect(calls.map(({ method }) => method)).toEqual(["PUT", "DELETE"]);
+    expect(calls[0].path).toMatch(/\/posts\/[^/]+\/save\?public=true$/);
+    expect(calls[1].path).toBe(calls[0].path.split("?")[0]);
+});
+
+test("repost failure restores the count and retry keeps private saves private", async ({ page }) => {
+    await signIn(page, "foryou=1&fysave=fail", { ...SAVES, for_you_reposts_public: false });
+    await repost(page).click();
+    const retry = page.locator(".fy-layer [data-fy-action=retry-repost]").first();
+    await expect(retry).toContainText("Couldn’t repost");
+    await expect(repost(page)).toHaveText("0");
+    await retry.click();
+    await expect(retry).toBeHidden();
+    await expect(repost(page)).toHaveText("1");
+    await expect.poll(async () => (await writes(page)).length).toBe(2);
+    for (const call of await writes(page)) expect(call.path).toMatch(/\/save$/);
+});
+
+test("watch-only reposts are private and never ask for a profile", async ({ page }) => {
+    await signIn(page, "foryou=watch", SAVES);
+    await repost(page).click();
+    await expect.poll(async () => (await writes(page)).length).toBe(1);
+    expect((await writes(page))[0].path).toMatch(/\/save$/);
+    await expect(repost(page)).toHaveAccessibleName("Remove repost");
+});
+
+test("a failed removal keeps the locked repost in the grid until retry succeeds", async ({ page }) => {
+    await signIn(page, "foryou=1&fysave=fail", SAVES);
+    await openMine(page);
+    const profile = mine(page);
+    await profile.getByRole("tab", { name: "Reposts" }).click();
+    await profile.locator(".fy-tile").nth(1).click();
+    const list = page.locator(".fy-list-screen:not(.hidden)");
+    const post = list.locator(".fy-page").nth(1);
+    const button = post.locator("[data-fy-action=repost]");
+    await expect(button).toHaveAccessibleName("Remove repost");
+    await button.click();
+    const retry = post.locator("[data-fy-action=retry-repost]");
+    await expect(retry).toContainText("Couldn’t remove repost");
+    await expect(button).toHaveText("1");
+    await retry.click();
+    await expect(button).toHaveText("0");
+    await list.locator("[data-fy-close]").click();
+    await expect(profile.locator(".fy-tile")).toHaveCount(3);
+    await expect(profile.locator(".fy-tile-lock")).toHaveCount(0);
+    expect((await writes(page)).map(({ method }) => method)).toEqual(["DELETE", "DELETE"]);
+});
+
+const IMPORT = { ...SAVES, for_you_tiktok_import_enabled: true };
+
+test("TikTok import previews the selection first and only publishes on confirmation", async ({ page }) => {
+    await signIn(page, "foryou=1", IMPORT);
+    await openMine(page);
+    await mine(page).getByRole("button", { name: "Import from TikTok" }).click({ timeout: 4000 });
+    const sheet = page.getByRole("dialog", { name: "Import from TikTok" });
+    await sheet.getByRole("textbox").fill("@test.demo");
+    await sheet.getByRole("button", { name: "Find my TikToks" }).click();
+    await expect(sheet.getByText("First clip")).toBeVisible();
+    await sheet.getByLabel("First clip").uncheck();
+    await sheet.getByLabel("Match my name, photo and bio").uncheck();
+    await sheet.getByLabel("Who sees these videos").selectOption("followers");
+    const starts = async () => (await debug(page)).requests.filter((r) => r.path.endsWith("/start"));
+    expect(await starts()).toHaveLength(0);
+    await sheet.getByRole("button", { name: "Import 1 video" }).click();
+    await expect(sheet.getByText("1 posted")).toBeVisible();
+    expect((await starts()).map((r) => r.body)).toEqual([{ source_video_ids: ["2"], use_profile: false, audience: "followers" }]);
+    await sheet.getByRole("button", { name: "Remove imported posts" }).click();
+    await sheet.getByRole("button", { name: "Remove 1 post" }).click();
+    await expect(sheet.getByText("Removed 1 post")).toBeVisible();
+});
+
+test("TikTok import on a private profile never offers Everyone or starts on dismiss", async ({ page }) => {
+    await signIn(page, "foryou=1&fysetup=private", IMPORT);
+    await openMine(page);
+    await mine(page).getByRole("button", { name: "Import from TikTok" }).click({ timeout: 4000 });
+    const sheet = page.getByRole("dialog", { name: "Import from TikTok" });
+    await sheet.getByRole("textbox").fill("@test.demo");
+    await sheet.getByRole("button", { name: "Find my TikToks" }).click();
+    await expect(sheet.getByText("First clip")).toBeVisible();
+    await expect(sheet.locator("option[value=everyone]")).toHaveCount(0);
+    await sheet.getByRole("button", { name: "Close" }).click();
+    expect((await debug(page)).requests.some((r) => r.path.endsWith("/start"))).toBe(false);
+});
+
+test("production config unlocks Search and watch history without local preview switches", async ({ page }) => {
+    await signIn(page, "foryou=1", { ...SAVES, for_you_watch_history_enabled: true });
+    await page.locator("[data-fy-discover]").click({ timeout: 4000 });
+    const screen = page.locator(".fy-discover-screen:not(.hidden)");
+    await expect(screen).toBeVisible();
+    await screen.locator("[data-fy-close]").first().click({ timeout: 3000 });
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("[data-fy-watch-history]").click({ timeout: 4000 });
+    await expect(page.locator(".fy-watch-screen:not(.hidden)")).toBeVisible();
+});
+
+test("a changed For You profile cancels TikTok posting before start", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1");
+    await page.evaluate(async (path) => {
+        const { importTikTok } = await import(path);
+        let checks = 0;
+        window.importWrites = [];
+        const api = {
+            userId: () => "u1",
+            profileSelection: async () => ({ identity_id: ++checks === 1 ? "p1" : "p2", for_you_mode: "profile" }),
+            request: async (url, opts = {}) => {
+                if (url.endsWith("/current")) return null;
+                if (opts.method === "POST") window.importWrites.push(url);
+                return { import_id: "i1", state: "ready", kind: "videos", can_import: true, preselected_ids: ["v1"],
+                    items: [{ state: "listed", caption: "Check destination", source_video_id: "v1" }] };
+            },
+        };
+        void importTikTok({ api, current: () => true, identity: { id: "p1", username: "original", allowed_post_audiences: ["followers"] } });
+    }, modulePath("for-you/tiktok-import.js"));
+    const dialog = page.getByRole("dialog", { name: "Import from TikTok" });
+    await dialog.getByRole("textbox").fill("@test.demo");
+    await dialog.getByRole("button", { name: "Find my TikToks" }).click();
+    await dialog.getByRole("button", { name: "Import 1 video" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(await page.evaluate(() => window.importWrites)).toEqual(["/users/u1/tiktok-imports"]);
+});
+
+test("dismissing TikTok without posting preserves the selected Reposts grid", async ({ page }) => {
+    await signIn(page, "foryou=1", IMPORT);
+    await openMine(page);
+    const profile = mine(page);
+    const tab = profile.getByRole("tab", { name: "Reposts" });
+    await tab.click();
+    await expect(profile.locator(".fy-tile")).toHaveCount(4);
+    await profile.locator("[data-fy-import]").click();
+    const sheet = page.getByRole("dialog", { name: "Import from TikTok" });
+    await expect(sheet.getByRole("textbox")).toBeVisible();
+    await sheet.getByRole("button", { name: "Cancel" }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(tab).toHaveAttribute("aria-selected", "true", { timeout: 2000 });
+    await expect(profile.locator(".fy-tile")).toHaveCount(4, { timeout: 2000 });
+});
+
+test("TikTok audience and close targets fit a narrow phone", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await signIn(page, "foryou=1", IMPORT);
+    await openMine(page);
+    await mine(page).locator("[data-fy-import]").click();
+    const sheet = page.getByRole("dialog", { name: "Import from TikTok" });
+    await sheet.getByRole("textbox").fill("@test.demo");
+    await sheet.getByRole("button", { name: "Find my TikToks" }).click();
+    await expect(sheet.getByText("First clip")).toBeVisible();
+    for (const control of [sheet.getByRole("combobox"), sheet.getByRole("button", { name: "Close" })]) {
+        const rect = await control.boundingBox();
+        expect(rect.height).toBeGreaterThanOrEqual(44);
+        expect(rect.width).toBeGreaterThanOrEqual(44);
+        expect(rect.x + rect.width).toBeLessThanOrEqual(320);
+    }
+    await sheet.getByRole("button", { name: "Try a different TikTok" }).scrollIntoViewIfNeeded();
+    await expect(sheet.getByRole("button", { name: "Close" })).toBeInViewport();
+    await expect(sheet).toHaveJSProperty("scrollLeft", 0);
+});
+
+test("rapid taps on Import open one sheet and dismiss back to the same profile", async ({ page }) => {
+    await signIn(page, "foryou=1", IMPORT);
+    await openMine(page);
+    await mine(page).locator("[data-fy-import]").evaluate(button => { button.click(); button.click(); });
+    await expect(page.locator("dialog.fy-import input[type=text]").first()).toBeVisible();
+    await expect(page.locator("dialog.fy-import[open]")).toHaveCount(1, { timeout: 1000 });
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog.fy-import")).toHaveCount(0);
+    await expect(mine(page)).toBeVisible();
+});
+
+test("TikTok can resume the same profile’s preview in this tab without publishing", async ({ page }) => {
+    await signIn(page, "foryou=1", IMPORT);
+    await openMine(page);
+    const entry = mine(page).locator("[data-fy-import]");
+    const sheet = page.getByRole("dialog", { name: "Import from TikTok" });
+    await entry.click();
+    await expect(sheet.getByRole("button", { name: "Find my TikToks" })).toBeDisabled({ timeout: 1200 });
+    await sheet.getByRole("textbox").fill("@test.demo");
+    await sheet.getByRole("textbox").press("Enter");
+    await sheet.getByLabel("First clip").uncheck();
+    await sheet.getByLabel("Match my name, photo and bio").uncheck();
+    await sheet.getByLabel("Who sees these videos").selectOption("followers");
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await entry.click();
+    await expect(sheet.getByRole("button", { name: "Import 1 video" })).toBeVisible();
+    await expect(sheet.getByLabel("First clip")).not.toBeChecked();
+    await expect(sheet.getByLabel("Match my name, photo and bio")).not.toBeChecked();
+    await expect(sheet.getByLabel("Who sees these videos")).toHaveValue("followers");
+    expect((await debug(page)).requests.some(r => r.path.endsWith("/start"))).toBe(false);
 });

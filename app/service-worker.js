@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "valid-web-";
-const CACHE_NAME = `${CACHE_PREFIX}v129`;
+const CACHE_NAME = `${CACHE_PREFIX}v130`;
 // Every module the startup graph imports statically must be listed here, or the
 // installed app cannot start offline; scripts/tests/service-worker-shell.test.mjs
 // walks the import graph and enforces it. Dynamic imports that need the network
@@ -7,6 +7,7 @@ const CACHE_NAME = `${CACHE_PREFIX}v129`;
 const APP_SHELL = [
     "./",
     "./styles.css",
+    "./feed-play-polish.css",
     "./preferences.js",
     "./app.js",
     "./api.js",

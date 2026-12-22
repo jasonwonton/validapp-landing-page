@@ -104,8 +104,18 @@ test("search narrows the chats; no match says so", async ({ page }) => {
     await expect(sheet(page).locator("[data-fy-chat]")).toHaveCount(3);
 });
 
+async function clipboard(page, context, browserName) {
+    if (browserName === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    else await page.addInitScript(() => {
+        let text;
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+            writeText: async (value) => { text = value; }, readText: async () => text,
+        } });
+    });
+}
+
 test("Copy link copies the post's link with a share token, says Copied, and reports it", async ({ page, context, browserName }) => {
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await clipboard(page, context, browserName);
     await openForYou(page);
     const postId = await openShare(page);
     await sheet(page).getByRole("button", { name: "Copy link" }).click();
@@ -119,8 +129,8 @@ test("Copy link copies the post's link with a share token, says Copied, and repo
     expect(share).toMatchObject({ destination: "copy_link", post_id: postId, share_token: url.searchParams.get("s") });
 });
 
-test("short and descriptive links follow /config", async ({ page, context }) => {
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+test("short and descriptive links follow /config", async ({ page, context, browserName }) => {
+    await clipboard(page, context, browserName);
     await openForYou(page, { config: { for_you_short_post_links_enabled: true, web_links_descriptive: true } });
     await openShare(page);
     await sheet(page).getByRole("button", { name: "Copy link" }).click();

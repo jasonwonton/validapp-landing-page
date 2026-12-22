@@ -1,0 +1,92 @@
+import { isWebOff } from "./contract.js";
+import { hasForYouProfile } from "./setup-model.js";
+
+// One queue per post across the feed, profile lists and linked posts. A save
+// belongs to the viewer, even when the selected profile can't repost publicly.
+export function createReposts({ api, config, selection, onChange, turnOff }) {
+    const pending = new Map();
+    const listeners = new Set();
+    const enabled = () => config()?.for_you_saves_enabled === true;
+    const publicProfile = () => config()?.for_you_reposts_public === true && hasForYouProfile(selection())
+        ? selection().identity_id : null;
+    const publish = (id, state) => {
+        for (const listener of listeners) listener(id, state);
+    };
+
+    // A player can close before a response arrives. Its grid still holds the
+    // same post, so retain each affected copy only until the queue finishes.
+    function apply(post, state) {
+        pending.get(post.id)?.copies.add(post);
+        post.saved_by_me = state.saved;
+        post.counts = { ...post.counts, saves: state.count };
+    }
+
+    function toggle(post, retry) {
+        const owner = api.userId();
+        if (!owner || !enabled()) return;
+        const id = post.id;
+        const existing = pending.get(id);
+        const entry = existing?.owner === owner ? existing : {
+            owner, copies: new Set(), saved: Boolean(post.saved_by_me), count: Number(post.counts?.saves) || 0, tail: Promise.resolve(),
+        };
+        const saved = !(entry.preview?.saved ?? entry.saved);
+        if (retry && retry.saved !== saved) return;
+        const profile = retry ? retry.profile : saved && publicProfile();
+        const count = () => Math.max(0, entry.count + Number(saved) - Number(entry.saved));
+        const preview = { saved, count: count() };
+        entry.preview = preview;
+        pending.set(id, entry);
+        publish(id, preview);
+        const current = () => {
+            if (pending.get(id) !== entry) return false;
+            if (api.userId() === owner) return true;
+            pending.delete(id);
+            return false;
+        };
+        entry.tail = entry.tail.then(async () => {
+            if (!current()) return;
+            let failed = false;
+            try {
+                // A queued tap must never publish under a different profile.
+                if (!enabled() || (profile && profile !== publicProfile())) throw new Error("Repost unavailable");
+                await api.setRepost(id, saved, Boolean(profile));
+            } catch (error) {
+                if (current() && isWebOff(error)) turnOff();
+                failed = true;
+            }
+            if (!current()) return;
+            if (!failed) {
+                entry.count = count();
+                entry.saved = saved;
+                onChange(id, entry.preview);
+            }
+            // Earlier failures can't roll back a more recent tap.
+            if (entry.preview !== preview) return;
+            pending.delete(id);
+            const state = { saved: entry.saved, count: entry.count, failed: failed && saved !== entry.saved };
+            if (state.failed) state.retry = { saved, profile };
+            for (const copy of entry.copies) apply(copy, state);
+            publish(id, state);
+        });
+        return entry.tail;
+    }
+
+    let showing = enabled();
+    return {
+        toggle, enabled, apply,
+        preview(id) {
+            const entry = pending.get(id);
+            return entry?.owner === api.userId() ? entry?.preview : undefined;
+        },
+        subscribe(listener) {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+        },
+        sync() {
+            if (showing === enabled()) return;
+            showing = enabled();
+            publish(null);
+        },
+        reset: () => pending.clear(),
+    };
+}

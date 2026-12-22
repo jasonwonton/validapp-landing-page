@@ -366,7 +366,7 @@ export function createCarousel(flow, { files = [], notice = null, onClose, model
             hold.dragging = true;
             tile.classList.add("is-lifted");
             tile.setPointerCapture?.(hold.pointerId);
-            navigator.vibrate?.(10);
+            window.ValidPreferences?.haptic?.("light");
         }, LONG_PRESS_MS) };
     }
     function tileMove(event) {

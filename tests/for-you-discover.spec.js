@@ -88,7 +88,7 @@ test("a sound's page: title, owner, Save sound then Saved", async ({ page }) => 
     await page.evaluate(() => void window.__validForYou.openSound("e1000000-0000-4000-8000-000000000001"));
     const screen = page.locator(".fy-sound-screen:not(.hidden)");
     await expect(screen.getByRole("heading", { name: "late night keys" })).toBeVisible();
-    await expect(screen.getByRole("button", { name: "@leo_on_keys" })).toBeVisible();
+    await expect(screen.getByRole("button", { name: "@leo_on_keys", exact: true })).toBeVisible();
     await screen.getByRole("button", { name: "Save sound" }).click();
     await expect(screen.getByRole("button", { name: "Saved" })).toBeVisible();
     await expect(screen.locator(".fy-tile").first()).toBeVisible();

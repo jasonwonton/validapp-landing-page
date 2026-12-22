@@ -31,14 +31,16 @@ const switchMarkup = (key, title, icon, on, disabled) => `<label class="fy-edit-
  * Opens the editor for `identity` (an owner's PostingIdentity). Resolves
  * with the saved identity, or null on Cancel.
  */
-export async function openProfileEditor({ identity, setupAPI }) {
+export async function openProfileEditor({ identity, setupAPI, onImport = null }) {
     await ensureSetupStyles();
+    const bioOf = (profile) => profile.bio ?? profile.bio_review?.hidden_bio ?? "";
     const state = {
         username: identity.username || "",
-        bio: identity.bio ?? identity.bio_review?.hidden_bio ?? "",
+        bio: bioOf(identity),
         working: false,
         saving: false,
         preparingPhoto: false,
+        refreshFailed: false,
         error: null,
         avatar: null,
         isPrivate: Boolean(identity.is_private),
@@ -83,13 +85,13 @@ export async function openProfileEditor({ identity, setupAPI }) {
     function renderSave() {
         saveSlot.innerHTML = state.saving
             ? '<span class="fy-setup-spinner" aria-hidden="true"></span>'
-            : `<button class="fy-setup-text-button is-bold" type="button" data-edit="save"${state.working || state.preparingPhoto || !state.username ? " disabled" : ""}>${esc(EDIT_COPY.save)}</button>`;
+            : `<button class="fy-setup-text-button is-bold" type="button" data-edit="save"${state.working || state.preparingPhoto || state.refreshFailed || !state.username ? " disabled" : ""}>${esc(EDIT_COPY.save)}</button>`;
         dialog.querySelector("[data-edit=cancel]").disabled = state.working || state.preparingPhoto;
     }
 
     function render() {
         const busy = state.working || state.preparingPhoto;
-        const bioReview = latest.bio_review?.message || identity.bio_review?.message;
+        const bioReview = latest.bio_review?.message;
         const focused = document.activeElement?.dataset?.editInput;
         const caret = focused ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
         body.innerHTML = `<div class="fy-setup-card fy-edit-card">
@@ -106,7 +108,15 @@ export async function openProfileEditor({ identity, setupAPI }) {
                 <p class="fy-setup-hint" aria-hidden="true">${esc(SETUP_COPY.bioSafety)}</p>
                 ${bioReview ? `<p class="fy-edit-review" role="status">${esc(bioReview)}</p>` : ""}
                 ${noticeMarkup(state.error)}
+                ${state.refreshFailed ? `<button type="button" class="fy-setup-secondary" data-edit="refresh"${busy ? " disabled" : ""}>${esc(SETUP_COPY.tryAgain)}</button>` : ""}
             </div>
+            ${onImport ? `<button type="button" class="fy-setup-card fy-edit-import" data-edit="import"${busy || state.privacySaving ? " disabled" : ""}>
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M11 5H9a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M14 1v11m-3-3 3 3 3-3M3 9v10a2 2 0 0 0 2 2h10"/>
+                </svg>
+                <span>Import from TikTok<span class="fy-setup-detail">Bring over your videos, and your name, photo and bio if you want.</span></span>
+                <svg aria-hidden="true" viewBox="0 0 14 14"><path d="m5 2 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>` : ""}
             <div class="fy-setup-card fy-edit-setting">
                 ${switchMarkup("private", EDIT_COPY.privateTitle, SETUP_ICONS.lock, state.isPrivate, state.locked || state.privacySaving)}
                 <p class="fy-setup-detail">${esc(state.locked ? EDIT_COPY.privateLocked : EDIT_COPY.privateExplainer)}</p>
@@ -136,13 +146,46 @@ export async function openProfileEditor({ identity, setupAPI }) {
     }
 
     async function loadAvatar() {
-        if (identity.has_avatar === false && !state.avatar) return;
+        if (latest.has_avatar === false && !state.avatar) return;
         try {
             const url = await setupAPI.avatar(identity.id);
             if (url?.startsWith("blob:")) urls.add(url);
             if (url) state.avatar = url;
         } catch (_) { /* keep what shows */ }
         render();
+    }
+
+    async function importVideos(retry = false) {
+        if (!onImport || state.working || state.preparingPhoto || state.privacySaving) return;
+        state.working = true;
+        render();
+        try {
+            let fresh;
+            if (retry) {
+                const list = await setupAPI.profiles().catch(() => null);
+                fresh = (Array.isArray(list) ? list : list?.identities || []).find((item) => item.id === identity.id);
+            } else {
+                const result = await onImport({ ...latest, is_private: state.isPrivate, private_locked: state.locked });
+                if (!result) return;
+                fresh = result.identity;
+            }
+            // Preserve drafts, and never save the pre-import defaults over newly matched fields.
+            if (!fresh || fresh.id !== identity.id) {
+                state.refreshFailed = true;
+                state.error = SETUP_COPY.loadFailed;
+                return;
+            }
+            if (state.username === latest.username) state.username = fresh.username;
+            if (state.bio === bioOf(latest)) state.bio = bioOf(fresh);
+            latest = fresh;
+            state.refreshFailed = false;
+            state.error = null;
+            state.avatar = null;
+            await loadAvatar();
+        } finally {
+            state.working = false;
+            render();
+        }
     }
 
     async function save() {
@@ -293,6 +336,8 @@ export async function openProfileEditor({ identity, setupAPI }) {
         switch (button.dataset.edit) {
             case "cancel": return finish(null);
             case "save": return save();
+            case "import": return importVideos();
+            case "refresh": return importVideos(true);
             case "load-suggest": return loadSuggest();
             case "photo":
                 fileInput.value = "";

@@ -43,7 +43,7 @@ function ownPosts(kind, count, identityId) {
         created_at: new Date(Date.now() - index * 3_600_000).toISOString(),
         owner: { user_id: identityId, identity_kind: "alt", username: "jules.fy", has_avatar: false, is_mine: kind === "p", follow: null },
         media: [{ url: `${FIXTURES}/photo${(index % 6) + 1}.jpg`, thumbnail_url: `${FIXTURES}/photo${(index % 6) + 1}.jpg`, content_type: "image/jpeg", width: 720, height: 960, variants: [], request_headers: {} }],
-        counts: { views: 100 + index, likes: index, comments: 0, shares: 0, tries: 0, saves: 0 }, liked_by_me: kind === "l", saved_by_me: false,
+        counts: { views: 100 + index, likes: index, comments: 0, shares: 0, tries: 0, saves: Number(kind === "r" || kind === "s") }, liked_by_me: kind === "l", saved_by_me: kind === "r" || kind === "s",
         feed_source: "global", liked_by_friends: [], liked_by_friends_count: 0, recommendation: null, music_credit: null, sound: null,
     }));
 }
@@ -61,6 +61,7 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
         const more = mode === "two" ? 1 : 4;
         for (let n = 1; n <= more; n += 1) identities.push({ id: `d4000000-0000-4000-8000-0000000000${20 + n}`, username: ["jules.plays", "jules.cooks", "jules.runs", "jules.reads"][n - 1], bio: "", slot: n, has_avatar: false, is_private: false, private_locked: false, show_follow_lists: true, follow_lists_available: true });
     }
+    if (mode === "auto" && identities[0]) Object.assign(identities[0], { username: "user4829103746", auto_named: true });
     const requests = new Map();
     const blocks = [{ id: "b1", shown_username: "not.nice" }, { id: "b2", shown_username: "spam.acct" }];
     const uploads = [];
@@ -68,6 +69,7 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
     let consent = true;
     const requestsList = people("q", 3, { offset: 6 }).map((row) => ({ ...row, requested_at: new Date().toISOString() }));
     if (mode === "private") for (const item of identities) item.is_private = true;
+    for (const item of identities) item.allowed_post_audiences = item.is_private ? ["followers", "only_me"] : ["everyone", "followers", "only_me"];
     const followers = people("f", 45);
     const following = people("g", 8, { offset: 4 });
 
@@ -188,6 +190,7 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
             if (!identity) throw error(404, "Not found");
             if (body.username !== undefined) {
                 if (mode === "taken" && body.username !== identity.username) throw error(409, { code: "username_taken", message: "That username is already taken." });
+                if (body.username !== identity.username) identity.auto_named = false;
                 Object.assign(identity, { username: body.username, bio: body.bio });
             }
             if (body.is_private !== undefined) identity.is_private = body.is_private;
