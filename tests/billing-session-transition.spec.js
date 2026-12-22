@@ -144,6 +144,10 @@ test("a retention lookup cannot leave the next account busy or present another a
     await page.locator("#godModeUnsubscribeButton").click();
     await page.locator("#godModePlanUnsubscribe").click();
     await pending(page, "getGodModeRetentionOffer");
+    // Closed dialogs move their contents into a detached fragment. Keep the
+    // actual row to check its state even after the editor is retired.
+    const row = await page.locator("#godModeUnsubscribeButton").elementHandle();
+    expect(await row.getAttribute("aria-busy")).toBe("true");
     await page.evaluate(() => {
         billing.clearSession();
         window.dispatchEvent(new Event("valid:session-expired"));
@@ -151,7 +155,8 @@ test("a retention lookup cannot leave the next account busy or present another a
         pendingBilling.resolve({ available: true });
     });
     await expect(page.locator("dialog[open]").filter({ hasText: "Get my free week" })).toHaveCount(0);
-    await expect(page.locator("#godModeUnsubscribeButton")).not.toHaveAttribute("aria-busy", "true");
+    await expect(page.locator("#profileDialog")).toHaveJSProperty("open", false);
+    expect(await row.evaluate(button => [button.disabled, button.hasAttribute("aria-busy")])).toEqual([false, false]);
 });
 
 test("confirmation stays single-flight and updates the same account", async ({ page }) => {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { actions, createPayload, selectionLimit, mergePage, whenPayload, canShowHangout } from "../../app/plans/model.js";
+import { actions, createPayload, selectionLimit, mergePage, schoolChoice, whenPayload, canShowHangout } from "../../app/plans/model.js";
 
 test("no stale invite, passed invite, or expired plan can be accepted", () => {
     const pending = { viewer_role: "invitee", viewer_invite_state: "pending", status: "active" };
@@ -85,4 +85,16 @@ test("ordinary multi-clip messages retain individual delivery and cancelled plan
     abort.abort();
     await assert.rejects(deliverChatMedia(api,"u",{plan_id:"plan",chat_id:"room",finalized_asset_id:"media"},{signal:abort.signal}),{name:"AbortError"});
     assert.equal(calls.length,2);
+});
+
+test("School posting requires an enabled choice and explicit consent on an open plan", () => {
+    const draft = {open:true,school:true,kind:"after_school",picked:[]};
+    for (const choice of [undefined, {enabled:false}, schoolChoice({available:false,code:"school_post_restricted"})]) {
+        assert.equal(createPayload({...draft,schoolChoice:choice}).post_hangout_to_school,false);
+    }
+    const ready = schoolChoice({available:true});
+    assert.equal(createPayload({...draft,schoolChoice:ready}).post_hangout_to_school,true);
+    assert.equal(createPayload({...draft,schoolChoice:ready,school:false}).post_hangout_to_school,false);
+    assert.equal(createPayload({...draft,schoolChoice:ready,open:false}).post_hangout_to_school,false);
+    assert.equal(schoolChoice({available:false,code:"school_post_no_school",message:"  "}).detail,"Add your school to post to School.");
 });

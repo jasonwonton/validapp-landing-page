@@ -356,7 +356,7 @@ test("after an account change, a failed profile load still shows a tab, not a bl
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:session-expired")));
     await expect(page.getByRole("dialog", { name: "Welcome Back" })).toBeVisible();
     server.profileStatus = 503;
-    // The Feed read fails too: only the error text can be on the Feed.
+    // The Feed read fails too. A failed first page opens the Feed error alert.
     server.feedStatus = 503;
     server.nextAccount = "user-bravo";
     await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: /^sign in$/i }).click();
@@ -367,8 +367,10 @@ test("after an account change, a failed profile load still shows a tab, not a bl
     await expect(page.locator("#appView > .panel:not(.hidden)")).toHaveCount(1);
     await page.locator("dialog[open]").evaluateAll((dialogs) => dialogs.forEach((dialog) => dialog.close()));
     await page.getByRole("button", { name: "Feed", exact: true }).click();
-    await expect(page.locator("#feedStatus")).toBeVisible();
-    await expect(page.locator("#feedStatus")).not.toBeEmpty();
+    const failure = page.getByRole("dialog", { name: "Error", exact: true });
+    await expect(failure).toBeVisible();
+    await expect(failure).toContainText("Valid is having trouble right now.");
+    await expect(page.locator("#feedStatus")).toBeEmpty();
     await expect(page.locator("#feedList > [data-list-key]")).toHaveCount(0);
 });
 
@@ -843,4 +845,290 @@ test("a ringing call for the account stops when it signs out in place, and a cal
     await expect(page.locator("dialog.call-overlay[open]")).toHaveCount(0);
     // No call request was sent on Alpha's behalf after the sign-out.
     expect(server.requests.filter((request) => request.path.includes("/calls/") && request.account === null)).toEqual([]);
+});
+
+test("a lost sign-out response cannot silently restore the old account on restart", async ({page}) => {
+    const {server} = await pushSetup(page);
+    await page.route("**/api/v1/auth/logout", route => route.fulfill({status:503,json:{detail:"Unavailable"}}));
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("#profileSignOutButton").click();
+    const anyway = page.getByRole("button", { name: "Sign Out Anyway" });
+    if (await anyway.isVisible().catch(() => false)) await anyway.click();
+    const welcome = page.getByRole("dialog",{name:"Welcome Back"});
+    await expect(welcome).toBeVisible({timeout:6000});
+    expect(server.account).toBe("user-alpha");
+    await page.reload();
+    await expect(welcome).toBeVisible();
+    await expect(page.getByText(ALPHA.question + " 0")).not.toBeVisible();
+    await signInAs(page,server,"user-bravo");
+    await page.reload();
+    await expect(page.getByText(ACCOUNTS["user-bravo"].question + " 0")).toBeVisible();
+});
+
+test("another tab cannot replace the cookie during a pending sign-out", async ({page,context}) => {
+    const {server} = await pushSetup(page);
+    let release, started;
+    const waiting = new Promise(resolve => { release = resolve; });
+    const logout = new Promise(resolve => { started = resolve; });
+    await page.route("**/api/v1/auth/logout", async route => {
+        started();
+        await waiting;
+        server.account = null;
+        await route.fulfill({status:204});
+    });
+    await page.getByRole("button", {name:"Profile",exact:true}).click();
+    await page.locator("#profileSignOutButton").click();
+    const anyway = page.getByRole("button", { name: "Sign Out Anyway" });
+    if (await anyway.isVisible().catch(() => false)) await anyway.click();
+    await logout;
+    const tab = await context.newPage();
+    await tab.addInitScript(CREDENTIAL_STUB);
+    await mockServer(tab, server);
+    try {
+        await tab.goto("/app/?signin=1");
+        await expect(tab.locator("#sessionRecoveryCard")).toBeVisible({timeout:2500});
+        await expect(tab.locator("#passkeyButton")).toBeHidden();
+        await expect(tab.locator("#useAnotherAccountButton")).toBeDisabled();
+    } finally { release(); }
+    await expect(tab.locator("#passkeyButton")).toBeVisible();
+    await signInAs(tab,server,"user-bravo");
+});
+
+test("unavailable local storage cannot restore the cookie after a rejected sign-out", async ({page}) => {
+    const {server} = await pushSetup(page);
+    const deny = () => { for (const key of ["localStorage","sessionStorage"]) Object.defineProperty(window,key,{get(){ throw new DOMException("Unavailable", "SecurityError"); }}); };
+    await page.addInitScript(deny);
+    await page.route("**/api/v1/auth/logout", route => route.abort());
+    await page.getByRole("button", {name:"Profile",exact:true}).click();
+    await page.evaluate(deny);
+    await page.locator("#profileSignOutButton").click();
+    const anyway = page.getByRole("button", { name: "Sign Out Anyway" });
+    if (await anyway.isVisible().catch(() => false)) await anyway.click();
+    await expect(page.locator("#signInDialog")).toBeVisible();
+    expect(server.account).toBe("user-alpha");
+    await page.reload();
+    await expect(page.locator("#signInDialog")).toBeVisible();
+    await expect(page.getByText(ALPHA.question + " 0")).not.toBeVisible();
+});
+
+async function requestLogout(page) {
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("#profileSignOutButton").click();
+    const anyway = page.getByRole("button", { name: "Sign Out Anyway" });
+    if (await anyway.isVisible().catch(() => false)) await anyway.click();
+}
+
+test("a rejected Web Lock still signs out exactly once", async ({ page }) => {
+    const { server } = await pushSetup(page);
+    let writes = 0;
+    await page.route("**/api/v1/auth/logout", async route => {
+        writes++;
+        server.account = null;
+        await route.fulfill({ status: 204 });
+    });
+    await page.evaluate(() => Object.defineProperty(navigator, "locks", { value: {
+        request: () => Promise.reject(new DOMException("Unavailable", "SecurityError")),
+    } }));
+    await requestLogout(page);
+    await expect(page.locator("#signInDialog")).toBeVisible({ timeout: 3500 });
+    expect(writes).toBe(1);
+});
+
+test("the cookie fallback clears an already open tab without storage events", async ({ page, context }) => {
+    const { server } = await pushSetup(page);
+    const other = await context.newPage();
+    await mockServer(other, server);
+    await other.goto("/app/");
+    await expect(other.getByText(ALPHA.question + " 0")).toBeVisible();
+    await page.route("**/api/v1/auth/logout", route => route.fulfill({ status: 503, json: { detail: "Unavailable" } }));
+    await page.evaluate(() => Object.defineProperty(window, "localStorage", { get() { throw new DOMException("Unavailable", "SecurityError"); } }));
+    await requestLogout(page);
+    await expect(other.locator("#appView")).toBeHidden({ timeout: 3500 });
+    await expect(other.locator("#signInDialog")).toBeVisible();
+    await expect(other.getByText(ALPHA.question + " 0")).not.toBeVisible();
+});
+
+async function signedOutTab(context, server) {
+    const other = await context.newPage();
+    await other.addInitScript(CREDENTIAL_STUB);
+    await mockServer(other, server);
+    await other.route("**/api/v1/auth/session", route => route.fulfill({ status: 401,
+        headers: { "WWW-Authenticate": "Bearer" }, json: { detail: "Authentication required" } }));
+    await other.goto("/app/?signin=1");
+    await expect(other.locator("#signInDialog")).toBeVisible();
+    server.nextAccount = "user-bravo";
+    return other;
+}
+
+test("a passkey prompt finished after another tab signs out cannot submit an assertion", async ({ page, context }) => {
+    const { server } = await pushSetup(page);
+    const other = await signedOutTab(context, server);
+    await other.evaluate(() => {
+        const creds = navigator.credentials;
+        Object.defineProperty(navigator, "credentials", { value: {
+            create: creds.create, get: () => new Promise(resolve => { window.finishPrompt = () => resolve(creds.get()); }),
+        } });
+    });
+    await other.locator("#passkeyButton").click();
+    await other.waitForFunction(() => !!window.finishPrompt, null, { timeout: 3000 });
+    await page.route("**/api/v1/auth/logout", route => route.fulfill({ status: 503, json: { detail: "Unavailable" } }));
+    await requestLogout(page);
+    await expect(page.locator("#signInDialog")).toBeVisible();
+    await other.evaluate(() => window.finishPrompt());
+    await expect(other.locator("#passkeyButton")).toBeEnabled();
+    expect(server.requests.filter(r => r.path === "/auth/passkey/authenticate")).toHaveLength(0);
+    expect(server.account).toBe("user-alpha");
+});
+
+test("sign-out waits for an in-flight cookie write before revoking the session", async ({ page, context }) => {
+    const { server } = await pushSetup(page);
+    const other = await signedOutTab(context, server);
+    let release, revocations = 0;
+    const pending = new Promise(resolve => { release = resolve; });
+    await other.route("**/api/v1/auth/passkey/authenticate", async route => {
+        await pending;
+        server.account = "user-bravo";
+        await route.fulfill({ json: { user: { id: server.account } } });
+    });
+    await page.route("**/api/v1/auth/logout", async route => {
+        revocations++;
+        server.account = null;
+        await route.fulfill({ status: 204 });
+    });
+    const started = other.waitForRequest("**/api/v1/auth/passkey/authenticate");
+    await other.locator("#passkeyButton").click();
+    await started;
+    try {
+        await requestLogout(page);
+        await expect(other.locator("#sessionRecoveryCard")).toBeVisible({ timeout: 3000 });
+        await expect.poll(() => page.evaluate(async () => {
+            const locks = await navigator.locks.query();
+            return locks.pending.filter(lock => lock.name === "valid:signing-out").length;
+        })).toBeGreaterThan(0);
+        expect(revocations).toBe(0);
+    } finally { release(); }
+    await expect(page.locator("#signInDialog")).toBeVisible();
+    expect(server.account).toBeNull();
+    expect(revocations).toBe(1);
+    await expect(other.locator("#appView")).toBeHidden();
+});
+
+test("a rejected sign-in inside an acquired lock never resends the credential", async ({ page, context }) => {
+    const { server } = await pushSetup(page);
+    const other = await signedOutTab(context, server);
+    let writes = 0;
+    await other.route("**/api/v1/auth/passkey/authenticate", route => {
+        writes++;
+        return route.fulfill({ status: 403, json: { detail: "Authentication failed" } });
+    });
+    await other.locator("#passkeyButton").click();
+    await expect(other.locator("#authStatus")).not.toHaveText("");
+    await expect(other.locator("#passkeyButton")).toBeEnabled();
+    expect(writes).toBe(1);
+    expect(server.account).toBe("user-alpha");
+});
+
+test("without Web Locks a late login cookie stays quarantined on reload", async ({ page, context }) => {
+    await context.addInitScript(() => Object.defineProperty(navigator, "locks", { value: undefined }));
+    const { server } = await pushSetup(page);
+    const other = await signedOutTab(context, server);
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    await other.route("**/api/v1/auth/passkey/authenticate", async route => {
+        await pending;
+        server.account = "user-bravo";
+        await route.fulfill({ json: { user: { id: server.account } } });
+    });
+    await page.route("**/api/v1/auth/logout", route => {
+        server.account = null;
+        return route.fulfill({ status: 204 });
+    });
+    const started = other.waitForRequest("**/api/v1/auth/passkey/authenticate");
+    await other.locator("#passkeyButton").click();
+    await started;
+    try {
+        await requestLogout(page);
+        await expect(page.locator("#signInDialog")).toBeVisible();
+    } finally { release(); }
+    await expect(other.locator("#passkeyButton")).toBeEnabled();
+    expect(server.account).toBe("user-bravo");
+    await page.reload();
+    await expect(page.locator("#signInDialog")).toBeVisible({ timeout: 3500 });
+    await expect(page.locator("#appView")).toBeHidden();
+});
+
+for (const editor of ["bio","profile"]) test("cross-tab sign-out retires the previous " + editor + " editor before account switch", async ({page,context}) => {
+    const {server} = await pushSetup(page);
+    const other = await context.newPage();
+    await other.addInitScript(CREDENTIAL_STUB);
+    await mockServer(other,server);
+    await other.goto("/app/");
+    await other.getByRole("button", {name:"Profile", exact:true}).click();
+    await other.locator("[data-edit-" + editor + "]").first().click();
+    const dialog = other.locator("#" + editor + "Dialog");
+    await expect(dialog).toBeVisible();
+    if (editor === "bio") await other.locator("#profileBio").fill("Private draft for Alpha");
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    await page.route("**/api/v1/auth/logout", async route => {
+        await pending;
+        server.account = null;
+        await route.fulfill({status:204});
+    });
+    try {
+        await requestLogout(page);
+        await expect(other.locator("#appView")).toBeHidden();
+        await expect.soft(dialog).not.toHaveAttribute("open","", { timeout: 1500 });
+    } finally { release(); }
+    await signInAs(other,server,"user-bravo");
+    await expect(dialog).toBeHidden({timeout:1500});
+    if (editor === "bio") {
+        await other.getByRole("button", {name:"Profile",exact:true}).click();
+        await other.locator("[data-edit-bio]").first().click();
+        await expect(other.locator("#profileBio")).not.toHaveValue("Private draft for Alpha");
+    }
+    expect(server.requests.filter(r => r.path === "/users/user-bravo/bio")).toHaveLength(0);
+});
+
+test("an old bio save cannot overwrite the next account's open editor", async ({ page, context }) => {
+    const { server } = await pushSetup(page);
+    const other = await context.newPage();
+    await other.addInitScript(CREDENTIAL_STUB);
+    await mockServer(other, server);
+    await other.goto("/app/");
+    const openBio = async () => {
+        await other.getByRole("button", { name: "Profile", exact: true }).click();
+        await other.locator("[data-edit-bio]").first().click();
+    };
+    await openBio();
+    await other.locator("#profileBio").fill("Alpha submitted bio");
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    const path = "**/api/v1/users/user-alpha/bio";
+    await other.route(path, async route => {
+        await pending;
+        await route.fulfill({ json: { user_id: "user-alpha", first_name: "Alpha", bio: "Alpha submitted bio" } });
+    });
+    const submitted = other.waitForRequest(path);
+    await other.locator("#saveBioButton").click();
+    await submitted;
+    const answered = other.waitForResponse(path);
+    try {
+        await page.route("**/api/v1/auth/logout", route => {
+            server.account = null;
+            return route.fulfill({ status: 204 });
+        });
+        await requestLogout(page);
+        await signInAs(other, server, "user-bravo");
+        // Isolate the in-flight response even on a base that left the sheet open.
+        await other.locator("#bioDialog").evaluate(dialog => dialog.close());
+        await openBio();
+        await other.locator("#profileBio").fill("Bravo unsaved bio");
+    } finally { release(); }
+    await (await answered).finished();
+    await other.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(other.locator("#bioDialog")).toBeVisible({ timeout: 1500 });
+    await expect(other.locator("#profileBio")).toHaveValue("Bravo unsaved bio");
+    await expect(other.locator("#saveBioButton")).toBeEnabled();
+    await expect(other.locator("[data-edit-bio]").first()).not.toContainText("Alpha submitted bio");
 });

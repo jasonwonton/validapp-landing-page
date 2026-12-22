@@ -105,7 +105,9 @@ export function editor(d) {
         + `<input name="custom" maxlength="40" aria-label="What do you want to do?" placeholder="What do you want to do?" value="${esc(d.custom)}" ${d.activity === "other" ? "" : "hidden"}>`
         + chooseWhen(d) + place(d)
         + `<label>Note<input name="note" maxlength="140" value="${esc(d.note)}" placeholder="Add a note" autocomplete="off"></label>`
-        + (d.open ? `<label class="pl-check"><input name="school" type="checkbox" ${d.school ? "checked" : ""}>Post the Hangout to School</label>${tip("Your school sees the Hangout card. Only checked pics from people who chose School are on it. Where stays private.")}` : "");
+        + (d.open && d.schoolChoice ? `<section class="pl-school-choice">
+            <button type="button" class="pl-school" name="school" data-plan="share-school" role="switch" aria-checked="${d.school === true}" aria-describedby="planSchoolHint"${disabled(!d.schoolChoice.enabled)}>Post the Hangout to School<span></span></button>
+            <p class="pl-tip" id="planSchoolHint" aria-live="polite">${esc(d.schoolChoice.detail)}</p></section>` : "");
 }
 export function changeView(d) {
     return d.type === "where" ? place(d) : (d.another ? tip(d.name + " sees you're in for another time.") : "") + chooseWhen(d);

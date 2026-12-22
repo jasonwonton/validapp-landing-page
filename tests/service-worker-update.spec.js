@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { createServer } from "node:http";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -194,5 +195,40 @@ test("offline startup still loads same-origin shell modules when the CDN varies 
         await context.setOffline(false);
         await close(server);
         if (ownsSource) await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("install bypasses a warm HTTP cache entry for the previous app shell", async ({ browserName, page, context }) => {
+    test.skip(browserName !== "chromium", "Exercise Chromium's HTTP cache without Playwright routing.");
+    const worker = await readFile(path.join(repositoryRoot, "app/service-worker.js"));
+    let shell = "previous";
+    const server = createServer((req, res) => {
+        if (req.url === "/app/service-worker.js") {
+            res.writeHead(200, { "Content-Type": "text/javascript" });
+            return res.end(worker);
+        }
+        if (req.url === "/app/") {
+            res.writeHead(200, { "Content-Type": "text/html", "Cache-Control": "max-age=3600" });
+            return res.end(shell);
+        }
+        res.end("asset");
+    });
+    const origin = await listen(server);
+    try {
+        await page.goto(origin + "/app/");
+        shell = "current";
+        // A routed request disables the HTTP cache and conceals mixed builds.
+        const cached = await page.evaluate(async () => {
+            await navigator.serviceWorker.register("/app/service-worker.js");
+            await navigator.serviceWorker.ready;
+            return (await caches.match("/app/")).text();
+        });
+        expect(cached).toBe("current");
+        await context.setOffline(true);
+        await page.reload();
+        await expect(page.locator("body")).toHaveText("current");
+    } finally {
+        await context.setOffline(false);
+        await close(server);
     }
 });

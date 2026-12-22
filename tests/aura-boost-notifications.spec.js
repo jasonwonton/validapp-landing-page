@@ -91,15 +91,18 @@ for (const layout of ["classic", "redesign"]) test(`notification targets show th
     expect(purchases.shadow).toMatch(/0px 0px 0px 5px$/);
 });
 
+function hint(page, userId) {
+    return page.evaluate(async ([id, path]) => (await import(path)).recipientHint(id), [userId, modulePath("push-recipient.js")]);
+}
+
 // PushTapRoute.isForAnotherAccount: a push whose `r` names another account opens nothing.
 test("a secret-admirer push for another account (its r hint) opens nothing; for this one it opens", async ({ page }) => {
-    const hint = async (userId) => page.evaluate(async ([id, path]) => (await import(path)).recipientHint(id), [userId, modulePath("push-recipient.js")]);
     await page.goto("/app/?demo=1");
-    const other = await hint("someone-else");
-    const mine = await hint("demo-user");
+    const other = await hint(page, "someone-else");
+    const mine = await hint(page, "demo-user");
     await openNotification(page, `notification=targeted_by_boost&r=${other}`);
     await expect(page.getByRole("button", { name: "Feed", exact: true })).toBeVisible();
-    await page.waitForTimeout(500);
+    await expect(page).not.toHaveURL(/notification=/);
     await expect(page.locator("#targetedBoostDialog")).toBeHidden();
     await openNotification(page, `notification=targeted_by_boost&r=${mine}`);
     await expect(page.locator("#targetedBoostDialog")).toBeVisible();
@@ -133,4 +136,51 @@ for (const theme of ["light", "dark"]) test(`a late privacy read keeps Aura focu
     // macOS Safari uses Option-Tab to include buttons in keyboard navigation.
     await page.keyboard.press(browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab");
     await expect(page.locator("[data-profile-friends]")).toBeFocused();
+});
+
+for (const route of ["aura_gifted", "boost_expired&boost_type=targeted", "target_voted&target_user_id=classmate-1"]) {
+    test(`a stale recipient cannot open the ${route} destination`, async ({ page }) => {
+        await page.goto("/app/?demo=1");
+        const other = await hint(page, "someone-else");
+        await openNotification(page, `tab=feed&notification=${route}&r=${other}`);
+        await expect(page).not.toHaveURL(/notification=/);
+        await expect(page.getByRole("button", { name: "Feed", exact: true })).toHaveAttribute("aria-current", "page");
+        await expect(page.locator("#classmateProfileDialog")).toBeHidden();
+        await expect(page.locator("#profileStatus")).toBeEmpty();
+        await expect(page).not.toHaveURL(/[?&](r|boost_type|target_user_id)=/);
+    });
+}
+
+test("a matching Aura push opens the updated balance and discards its recipient hint", async ({ page }) => {
+    await page.goto("/app/?demo=1");
+    await openNotification(page, `notification=aura_gifted&r=${await hint(page, "demo-user")}`);
+    await expect(page.locator("[data-profile-stat='aura']")).toBeFocused();
+    await expect(page).not.toHaveURL(/[?&](notification|r)=/);
+});
+
+test("a running app ignores a stale boost tap before adding a history entry", async ({ page }) => {
+    await openNotification(page, "tab=feed");
+    await expect(page.getByRole("button", { name: "Feed", exact: true })).toHaveAttribute("aria-current", "page");
+    const other = await hint(page, "someone-else");
+    const mine = await hint(page, "demo-user");
+    await page.evaluate(({ other, mine }) => {
+        const push = history.pushState;
+        window.pushedNotifications = [];
+        history.pushState = function (...args) {
+            const value = new URL(args[2], location.href).searchParams.get("notification");
+            if (value) window.pushedNotifications.push(value);
+            return push.apply(this, args);
+        };
+        const tap = url => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", {
+            data: { type: "VALID_NOTIFICATION_CLICK", url },
+        }));
+        tap(`/app/?notification=target_voted&target_user_id=classmate-1&r=${other}`);
+        tap(`/app/?notification=boost_expired&boost_type=targeted&r=${mine}`);
+    }, { other, mine });
+    await expect(page.locator("#purchasesSection")).toBeFocused();
+    await expect(page.locator("#classmateProfileDialog")).toBeHidden();
+    const pushed = await page.evaluate(() => window.pushedNotifications);
+    expect(pushed).toContain("boost_expired");
+    expect(pushed).not.toContain("target_voted");
+    await expect(page).not.toHaveURL(/[?&](notification|r|boost_type|target_user_id)=/);
 });
