@@ -1,0 +1,83 @@
+// A tap belongs to the signed-in viewer's selected profile. Its server reply
+// can arrive after the originating player is gone or another player opens.
+// Share only outstanding writes, never a history of posts or a retry queue.
+export function createHearts({ api, selection, actorCheck, enabled, onChange }) {
+    const pending = new Map();
+    const stale = new WeakSet();
+
+    function apply(post, state) {
+        const entry = pending.get(post.id);
+        if (!state) state = entry?.preview;
+        if (!state) return;
+        entry?.copies.add(post);
+        stale.delete(post);
+        post.liked_by_me = state.liked;
+        post.counts = { ...post.counts, likes: state.likes };
+    }
+
+    function toggle(post, like, confirmed, refused) {
+        if (!enabled()) return;
+        const viewer = api.userId();
+        const actor = selection()?.identity_id;
+        const entry = pending.get(post.id) || {
+            liked: Boolean(post.liked_by_me), likes: Number(post.counts?.likes) || 0,
+            copies: new Set(), tail: Promise.resolve(),
+        };
+        const valid = () => pending.get(post.id) === entry && api.userId() === viewer && selection()?.identity_id === actor;
+        const count = () => Math.max(0, entry.likes + Number(like) - Number(entry.liked));
+        const preview = entry.preview = { liked: like, likes: count() };
+        pending.set(post.id, entry);
+        entry.copies.add(post);
+        onChange(post.id, preview);
+        // Coalesce superseded taps until a request leaves the device. After
+        // that, undo must wait for the outcome of the preceding write.
+        entry.tail = entry.tail.then(async () => {
+            if (!valid() || entry.preview !== preview) return;
+            let failure, writing = false;
+            try {
+                if (entry.liked !== like || entry.uncertain) {
+                    const check = actorCheck();
+                    if (check && !await check) throw new Error("Profile changed");
+                    if (!valid() || entry.preview !== preview) return;
+                    if (!enabled()) throw new Error("For You unavailable");
+                    writing = true;
+                    await (like ? api.like(post) : api.unlike(post));
+                    writing = false;
+                    if (!valid()) return;
+                    entry.uncertain = false;
+                    entry.likes = count();
+                    entry.liked = like;
+                    entry.changed = true;
+                    if (like) confirmed();
+                }
+            } catch (error) {
+                // A lost reply can follow a committed write. Honor an explicit
+                // queued Undo even when it matches the last confirmed state.
+                const status = error?.status;
+                if (writing && (status === 0 || status === 408 || status >= 500)) entry.uncertain = true;
+                failure = error;
+            }
+            if (!valid() || entry.preview !== preview) return;
+            pending.delete(post.id);
+            // Grids retain their cards after a player closes. Roll them back
+            // too, before any refusal can prompt for a different profile.
+            for (const copy of entry.copies) apply(copy, entry);
+            onChange(post.id, entry, entry.changed);
+            if (failure) await refused(failure);
+        });
+        return entry.tail;
+    }
+
+    function reset() {
+        for (const entry of pending.values()) {
+            for (const copy of entry.copies) {
+                copy.liked_by_me = false;
+                copy.counts.likes = entry.likes;
+                stale.add(copy);
+            }
+        }
+        pending.clear();
+    }
+
+    return { apply, toggle, stale, reset };
+}

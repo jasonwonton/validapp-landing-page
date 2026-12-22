@@ -64,3 +64,13 @@ An untouched offer stays below the next poll for 12 seconds. Short screens use a
 ### Play verification
 
 Use synthetic votes and intercepted chat writes in `tests/play-repeat-picks.spec.js`. Run with the inbox regression file on one Android Chromium worker. The 320 by 568 and 390 by 844 cases save light and dark PNGs, check the button sizes and verify the poll actions fit above the banner. Real users, production settings, physical devices and backend data remain untouched.
+
+## A match after a direct invitation
+
+A Play wave or another direct invitation can open a room between the original anonymous offer and the second yes. The chat row can already say `active` while a member is still `invited`. The server keeps the pair's room and accepts the outstanding invitation during the mutual match. A previous Chats response can still list the invitation.
+
+On either a match read or an answer response, a conflicting cached invitation triggers one detail read for that room. The PWA updates the row only when the response confirms the same active room with exactly the viewer and their partner accepted and unblocked. An intervening block, logout, changed session, disabled switch or newer row takes precedence. An unresolved or unavailable invitation stays hidden. This path neither accepts an invitation nor sends a wave. Ordinary matches and anonymous prompts add no room reads. A successful answer takes its state from the same server match ID, so an earlier answer on another device still stands.
+
+The contracts live in `app/repositories/postgres/chat_rooms.py` (room creation), `app/repositories/postgres/repeat_picks.py` (first answer and mutual consent), `app/repositories/postgres/people_requests.py` (existing room), `app/api/repeat_picks.py` (responses) and iOS `MutualMatchModel.answer`. Existing rollout and copy apply unchanged.
+
+Run `PLAYWRIGHT_PORT=4682 ./node_modules/.bin/playwright test tests/repeat-match-reconcile.spec.js tests/play-repeat-picks.spec.js tests/repeat-picks.spec.js --project=android --workers=1` for the synthetic room, navigation, no-extra-message and safety cases.

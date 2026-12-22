@@ -52,20 +52,26 @@ export function createPostRoute({ api, mediaKeys, outbox, selection, sound, hook
         player.screen = screen;
         live.add(player);
         const owner = getUserId();
+        const read = new AbortController();
         async function load() {
             state.innerHTML = `<span class="fy-spinner" role="status" aria-label="${POST_ROUTE_COPY.loading}"></span>`;
             try {
-                const post = await api.post(postId);
-                if (getUserId() !== owner) return;
-                const keep = await playable({ posts: [post] });
-                if (getUserId() !== owner) return;
+                const post = await api.post(postId, { signal: read.signal });
+                if (!live.has(player) || getUserId() !== owner) return;
+                const keep = await playable({ posts: [post] }, read.signal);
+                if (!live.has(player) || getUserId() !== owner) return;
                 state.innerHTML = "";
                 // A post whose video has no web file yet stays as its poster; a tap retries (the page's own label).
                 if (!keep(post) && !(post?.media?.length)) throw Object.assign(new Error("gone"), { status: 404 });
                 player.setPosts([post], { end: null });
-                requestAnimationFrame(() => { if (!document.hidden) player.show(); root.focus({ preventScroll: true }); onShown(post); });
+                requestAnimationFrame(() => {
+                    if (!live.has(player)) return;
+                    player.show();
+                    root.focus({ preventScroll: true });
+                    onShown(post);
+                });
             } catch (error) {
-                if (error?.staleAccount || getUserId() !== owner) return;
+                if (!live.has(player) || error?.staleAccount || getUserId() !== owner) return;
                 if (isWebOff(error)) { hooks.turnOff(); closeScreen(screen); return; }
                 const missing = postMissing(error);
                 state.innerHTML = `<div class="fy-post-route-message" role="status">
@@ -84,6 +90,7 @@ export function createPostRoute({ api, mediaKeys, outbox, selection, sound, hook
         void load();
         await whenHidden(screen);
         live.delete(player);
+        read.abort();
         player.destroy();
         screen.remove();
     }

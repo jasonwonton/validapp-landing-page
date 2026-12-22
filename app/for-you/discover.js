@@ -197,7 +197,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             player.pager.scrollToIndex(index, { smooth: false });
             requestAnimationFrame(() => {
                 if (!players.has(player)) return;
-                if (!document.hidden) player.show();
+                player.show();
                 root.focus({ preventScroll: true });
             });
         });

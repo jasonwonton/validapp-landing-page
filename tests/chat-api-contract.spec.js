@@ -11,8 +11,6 @@ test('signed chat storage PUT is allowed by both CSPs and sends no app credentia
     // production R2 CORS, which has a separate live preflight release gate.
     const host = 'https://9472d27fa2e1a3762bd91728bb7d9437.r2.cloudflarestorage.com';
     const policy = (await readFile(new URL('../_headers', import.meta.url), 'utf8')).split('\n').find(line => line.trim().startsWith('Content-Security-Policy:')).trim().slice('Content-Security-Policy:'.length).trim();
-    const html = await readFile(new URL('../app/index.html', import.meta.url), 'utf8');
-    expect(html).toContain(`connect-src 'self' ${host}`);
     await page.route('**/app/', async route => {
         const response = await route.fetch();
         await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': policy } });
@@ -22,7 +20,13 @@ test('signed chat storage PUT is allowed by both CSPs and sends no app credentia
         uploads.push({ method: route.request().method(), headers: await route.request().allHeaders() });
         await route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' } });
     });
-    await page.goto('/app/');
+    const response = await page.goto('/app/');
+    const meta = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
+    for (const csp of [meta, await response.headerValue('content-security-policy')]) {
+        const sources = csp.split(';').map(value => value.trim().split(/\s+/))
+            .find(([name]) => name === 'connect-src');
+        expect(sources).toContain(host);
+    }
     const result = await page.evaluate(async host => {
         const { ValidAPI } = await import('/app/api.js');
         const bytes = [], credentials = [], violations = [];
