@@ -5,7 +5,7 @@ import { confirmSheet } from "../ui-dialogs.js";
 import { isPlanToken } from "../routes/plan-link.js";
 import { userMessage } from "../user-message.js";
 import { escapeChatHTML as esc } from "../chat/models.js";
-import { actions, appendUnique, canShowHangout, createPayload, mergePage, selectionLimit, whenPayload } from "./model.js";
+import { actions, appendUnique, canShowHangout, createPayload, mergePage, schoolChoice, selectionLimit, sentNotice, whenPayload } from "./model.js";
 import { action, album, canAdd, changeView, detail, editor, frame, historyView, home, isMember, linkMessage, media, peopleView, photoView } from "./view.js";
 
 const encode = encodeURIComponent;
@@ -28,6 +28,7 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
     const enabled = () => canShowHangout(getConfig()) && getConfig().enable_chats && getConfig().enable_web_chats;
     const flags = () => [getConfig()?.plans_whos_down_enabled,getConfig()?.plans_memento_enabled].join(",");
     const valid = s => s && s === session && s.user === getUserId() && s.api === getAPI() && s.flags === flags()
+        && (!s.draft?.open || !!s.draft.schoolChoice === (getConfig()?.plans_school_post_enabled === true))
         && enabled() && !s.abort.signal.aborted && !screen.classList.contains("hidden");
     function releasePreview(s) {
         if (s.preview) URL.revokeObjectURL(s.preview);
@@ -262,7 +263,27 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
     // that room alone and can then page through the viewer's other friends.
     async function compose(s,{chatId,userId,planId,open = false} = {}) {
         const d = s.draft = {chatId,userId,planId,open,activity:"hang_out",kind:"after_school",people:[],picked:[],unavailable:[]};
+        if (open && getConfig().plans_school_post_enabled === true) {
+            d.schoolChoice = {enabled:false,detail:"Checking School access…"};
+            void checkSchool(s,d);
+        }
         await people(s,d);
+    }
+    async function checkSchool(s,d) {
+        let answer;
+        try {
+            answer = await request(s,"memento-school-posts/eligibility?account_only=true");
+        } catch (error) {
+            if ([401,403,404].includes(error.status)) answer = {available:false};
+        }
+        if (!valid(s) || s.draft !== d) return;
+        d.schoolChoice = schoolChoice(answer);
+        // The organizer can already be typing. Only update the School row.
+        const field = screen.querySelector("[name=school]");
+        if (field) {
+            field.disabled = !d.schoolChoice.enabled;
+            screen.querySelector("#planSchoolHint").textContent = d.schoolChoice.detail;
+        }
     }
     async function people(s,d,more = false) {
         const direct = !more && (d.chatId || d.userId);
@@ -392,7 +413,7 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         }
         const p = await write(s,"plans","POST",{...body,client_request_id:d.requestId});
         showPlanResult(s,p);
-        notice(s,"Sent! We'll ping you when someone's in.");
+        notice(s,sentNotice(body,p));
     }
     async function answer(s,suggested_when) {
         if (!s.fromStrip && !actions(s.plan).answer) return returnToPlan(s);
@@ -474,6 +495,12 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         case "prev": case "next": return viewPic(s,s.index+(key === "prev" ? -1 : 1));
         case "take": case "library": return screen.querySelector(`[name="${key}"]`).click();
         case "send-media": return sendMedia(s);
+        case "share-school":
+            if (s.draft?.schoolChoice?.enabled) {
+                s.draft.school = !s.draft.school;
+                screen.querySelector("[name=school]").setAttribute("aria-checked",String(s.draft.school));
+            }
+            return;
         case "school": case "remove": return school(s,key === "remove");
         case "compose": case "open-plan": return compose(s,{open:key === "open-plan"});
         case "safety": return safetyMenu(s,s.plan.invited_by || s.plan.organizer);

@@ -6,10 +6,28 @@ async function chats(page,mode = "") {
     await page.evaluate(async ([path,mode]) => {
         const {DemoAPI} = await import(path);
         const original = DemoAPI.prototype.request;
+        const config = DemoAPI.prototype.getConfig;
+        DemoAPI.prototype.getConfig = async function () {
+            return {...await config.call(this), plans_school_post_enabled:mode !== "school-off"};
+        };
         window.planRequests = [];
         DemoAPI.prototype.request = async function (route,options = {}) {
+            if (route.includes("/memento-school-posts/eligibility")) {
+                window.planRequests.push({route, method:options.method});
+                if (mode === "school-slow") await new Promise(resolve=>window.finishSchool = resolve);
+                if (mode === "school-missing") throw Object.assign(new Error(),{status:404});
+                if (mode === "school-restricted") return {available:false,code:"school_post_audience"};
+                if (mode === "school-slow") return {available:false,message:"School posting is paused."};
+                if (mode === "school-unreachable") throw new TypeError("Failed to fetch");
+                return {available:true};
+            }
             if (/\/(plans|whos-down|hangouts|plan-mutes)\b/.test(route)) {
                 window.planRequests.push({route,method:options.method,body:JSON.parse(options.body || "{}")});
+                if (route.endsWith("/plans") && options.method === "POST" && mode.startsWith("school-")) {
+                    const plan = await original.call(this,route,options);
+                    if (mode === "school-unreachable") return plan;
+                    return {...plan,whos_down:{post_hangout_to_school:mode === "school-ready"}};
+                }
                 if (mode === "conflict" && route.endsWith("/accept")) throw Object.assign(new Error(),{status:409});
                 if (mode === "slow" && route.endsWith("/hangout")) await new Promise(resolve=>window.finishPlanRead = resolve);
                 if (mode === "retry" && route.endsWith("/plans") && options.method === "POST") {
@@ -90,6 +108,7 @@ test("room creation uses only chosen people, and a lost reply reuses the request
     await tap(screen,"send");
     await expect(screen).toContainText("Sent!");
     const requests = await calls(page);
+    expect(schoolChecks(requests)).toEqual([]);
     expect(requests.find(r=>r.route.endsWith("/eligibility")).body.chat_id).toBe("chat-friends");
     const creates = requests.filter(r=>r.route.endsWith("/plans") && r.method === "POST");
     expect(creates).toHaveLength(2);
@@ -234,4 +253,83 @@ test("closing a slow album releases it and ignores the late reply",async ({page}
     await page.locator("[data-plans]").click();
     await expect(screen.locator("[data-plan=compose]")).toBeVisible();
     await expect(screen.locator(".pl-album")).toHaveCount(0);
+});
+
+async function reviewOpenPlan(page, mode) {
+    const screen = await chats(page, mode);
+    await page.locator("[data-plans]").click();
+    await tap(screen,"open-plan");
+    await tap(screen,"edit");
+    await expect(screen.locator("[data-plan=send]")).toBeVisible();
+    return screen;
+}
+const schoolChecks = requests => requests.filter(r=>r.route.includes("/memento-school-posts/"));
+const created = requests => requests.filter(r=>r.route.endsWith("/plans") && r.method === "POST");
+
+for (const theme of ["light","dark"]) test(`School eligibility explains a restriction at 320px ${theme}`, async ({page},info)=>{
+    await page.setViewportSize({width:320,height:640});
+    await page.emulateMedia({colorScheme:theme});
+    const screen = await reviewOpenPlan(page, "school-restricted");
+    const choice = screen.locator("[name=school]");
+    await expect(choice).toBeDisabled();
+    await expect(choice).not.toBeChecked();
+    await expect(choice).toHaveAccessibleDescription("Your posts are set to a smaller audience, so this can't go to School.");
+    await screen.evaluate(node=>node.scrollTop = node.scrollHeight);
+    expect(await screen.evaluate(node=>node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({path:info.outputPath("school-"+theme+".png"),scale:"css"});
+    await tap(screen,"send");
+    await expect(screen).toContainText("Sent!");
+    const requests = await calls(page);
+    expect(schoolChecks(requests)).toEqual([{method:"GET",route:"/users/demo-user/memento-school-posts/eligibility?account_only=true"}]);
+    expect(created(requests)[0].body.post_hangout_to_school).toBe(false);
+});
+
+test("School eligibility leaves the form usable and respects a late restriction", async ({page})=>{
+    const screen = await reviewOpenPlan(page,"school-slow");
+    const choice = screen.locator("[name=school]");
+    await expect(choice).toBeDisabled();
+    await screen.locator("[name=note]").fill("Bring snacks");
+    await page.waitForFunction(()=>typeof window.finishSchool === "function");
+    await page.evaluate(()=>window.finishSchool());
+    await expect(choice).toHaveAccessibleDescription("School posting is paused.");
+    await expect(choice).toBeDisabled();
+    await expect(screen.locator("[name=note]")).toHaveValue("Bring snacks");
+});
+
+test("School eligibility off skips the route and always sends false", async ({page})=>{
+    const screen = await reviewOpenPlan(page,"school-off");
+    await expect(screen.locator("[name=school]")).toHaveCount(0);
+    await tap(screen,"send");
+    await expect(screen).toContainText("Sent!");
+    const requests = await calls(page);
+    expect(schoolChecks(requests)).toEqual([]);
+    expect(created(requests)[0].body.post_hangout_to_school).toBe(false);
+});
+
+for (const [mode, message] of [
+    ["school-ready","Sent! School sharing is on for you."],
+    ["school-changed","Sent! School sharing is off for you."],
+    ["school-unreachable","Sent! We couldn't confirm your School sharing setting."],
+]) test(`School sharing receipt uses the server decision in ${mode}`, async ({page})=>{
+    const screen = await reviewOpenPlan(page,mode);
+    const choice = screen.locator("[name=school]");
+    await expect(choice).toBeEnabled();
+    await expect(choice).not.toBeChecked();
+    await choice.click();
+    await expect(choice).toBeChecked();
+    await tap(screen,"send");
+    await expect(screen.getByRole("status")).toHaveText(message);
+    const requests = await calls(page);
+    expect(created(requests)).toHaveLength(1);
+    expect(created(requests)[0].body.post_hangout_to_school).toBe(true);
+});
+
+test("School eligibility route missing leaves posting to friends available", async ({page})=>{
+    const screen = await reviewOpenPlan(page,"school-missing");
+    const choice = screen.getByRole("switch",{name:"Post the Hangout to School"});
+    await expect(choice).toBeDisabled();
+    await expect(choice).toHaveAccessibleDescription("Posting to School isn't available right now.");
+    await tap(screen,"send");
+    await expect(screen).toContainText("Sent!");
+    expect(created(await calls(page))[0].body.post_hangout_to_school).toBe(false);
 });
