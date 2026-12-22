@@ -83,3 +83,26 @@ test("only existing immutable release scripts and styles receive long cache life
     assert.equal(missing.status, 404);
     assert.notEqual(missing.headers.get('cache-control'), 'public, max-age=31536000, immutable');
 });
+
+test("Smartest School opens on both paths and serves its assets from the release build", async t => {
+    if (!process.env.VALID_DIST) return t.skip("Requires the release build");
+    for (const path of ["/quiz", "/quiz/"]) {
+        const page = await fetch(origin + path);
+        assert.equal(page.status, 200);
+        assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+        assert.match(await page.text(), /src="\/quiz\/open.js"/);
+    }
+    for (const name of ["open.js", "guest.js", "game.js", "style.css", "brain.svg", "trophy.svg", "bolt.svg"]) {
+        const asset = await fetch(origin + "/quiz/" + name);
+        assert.equal(asset.status, 200, name);
+    }
+});
+
+test("shared links hand off to the route protected by the existing app headers", async () => {
+    const publicPage = await (await fetch(origin + "/quiz/")).text();
+    assert.doesNotMatch(publicPage, /guest\.js/);
+    const play = await fetch(origin + "/app/quiz/");
+    assert.equal(play.status, 200);
+    assert.match(play.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+    assert.match(await play.text(), /src="\/quiz\/guest.js"/);
+});
