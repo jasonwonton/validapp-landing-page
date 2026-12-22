@@ -176,6 +176,8 @@
 
 /* Keep the nav hit area and safe-area math intact under the floating bar. */
 .bottom-nav.floating-tabs { background: transparent; isolation: isolate; }
+/* The player ends at the bar. Cover the paused Feed below it. */
+body.fy-showing .bottom-nav.floating-tabs { background: #000; }
 .bottom-nav.floating-tabs::before {
     content: ""; position: absolute; z-index: -1; pointer-events: none;
     inset: 2px max(7px,env(safe-area-inset-right)) calc(2px + var(--safe-bottom)) max(7px,env(safe-area-inset-left));
