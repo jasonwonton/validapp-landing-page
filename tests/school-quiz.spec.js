@@ -1053,3 +1053,37 @@ test('rank export honors disabled sharing and a fresh classmates lock',async({pa
     await expect(quiz.getByText('Unlock Classmates to see your school’s players.')).toBeVisible();
     await expect(quiz.locator('.sq-story img')).toHaveCount(0);
 });
+
+test('ten Games slots show the next icon and scroll to the last playable game', async ({page}) => {
+    await page.goto('/app/?demo=1&signin=1');
+    await page.evaluate(async release => {
+        const {DemoAPI} = await import('/app/demo-api.js');
+        const games = Array.from({length: 11}, (_, i) => ({
+            release: {...release, id:i.toString(16).repeat(64), title:'Game ' + (i+1)}
+        }));
+        DemoAPI.prototype.getWeeklyGame = async () => ({release, discovery_required:false, games});
+        window.rankRequests = [];
+        const ranks = new Promise(resolve => { window.finishRanks = resolve; });
+        DemoAPI.prototype.getWeeklyGameLeaderboard = async id => {
+            window.rankRequests.push(id);
+            return ranks;
+        };
+    }, release);
+    await page.getByRole('button',{name:/^sign in$/i}).click();
+    const row = page.locator('#weeklyGameRoot .weekly-game-tile-row');
+    const games = row.locator('.weekly-game-tile');
+    await expect(games).toHaveCount(10, {timeout:4000});
+    await expect(games.nth(2)).toBeInViewport({ratio:0.95});
+    await expect(games.nth(3)).toBeInViewport({ratio:0.35});
+    await expect(games.last()).not.toBeInViewport();
+    expect(await page.evaluate(() => window.rankRequests.length)).toBeLessThanOrEqual(3);
+    await row.evaluate(el => el.scrollLeft = el.scrollWidth);
+    await expect(games.last()).toBeInViewport({ratio:0.95});
+    await games.last().focus();
+    await page.evaluate(() => window.finishRanks({entries:[], me:{rank:4}}));
+    await expect(games.first()).toHaveAccessibleName(/#4/);
+    await expect(games.last()).toBeFocused();
+    await expect(games.last()).toBeInViewport({ratio:0.95});
+    await games.last().click();
+    await expect(page.getByRole('dialog',{name:'Game of the Week'})).toContainText('Game 10');
+});
