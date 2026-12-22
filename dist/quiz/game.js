@@ -16,15 +16,18 @@ const mark = (school, fallback) => {
 };
 const appLink = '<a class="sq-main" href="/app/?signup=1&quiz=rankings">Open Valid</a>';
 const logo = '<img width="88" height="88" alt="" src="/quiz/brain.svg">';
-const tabs = (items, selected) => `<div class="sq-tabs">${Object.entries(items).map(([id,label]) =>
-    `<button data-action="${id}" aria-pressed="${selected===id}">${label}</button>`).join('')}</div>`;
+const tabs = (items, selected) => `<div class="sq-tabs segmented-control">${Object.entries(items).map(([id,label]) =>
+    `<button class="segment${selected===id?' active':''}" data-action="${id}" aria-pressed="${selected===id}">${label}</button>`).join('')}</div>`;
 
 export function mount(root, {request, member = false, photo, close, profile, destination = 'home'}) {
     let timer, clock, rivalTimer, generation = 0, last, active, schools = [], scope = 'school', board;
     const code = !member && new URL(location.href).searchParams.get('c');
     const challenge = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(code) ? code : null;
     const endpoint = '/school-quiz/' + (member ? 'play' : 'guest');
-    const post = body => request(endpoint, {method:'POST',body:JSON.stringify(body)});
+    const post = body => request(endpoint, {
+        method:'POST',body:JSON.stringify(body),
+        headers:body.op==='join'?{'X-Easter-Egg-Features':'school-quiz-cpu-elo-v1'}:{}
+    });
     const cancelRequests = () => { clearTimeout(timer); clearTimeout(rivalTimer); generation++; };
     const stopClock = () => { clearInterval(clock?.ticker); clock = null; };
     let storyURL;
@@ -76,32 +79,38 @@ export function mount(root, {request, member = false, photo, close, profile, des
             photo(url,{initials:person.name?.slice(0,1)}) : '';
         return `<span class="sq-avatar" aria-hidden="true">${image}</span>`;
     }
-    function contestant(person, school, fallback, elo) {
+    function contestant(person, school, fallback, elo, award, cpu=false) {
         const gender = {male:'Boy',female:'Girl','non-binary':'Non-binary'}[person?.gender];
         const grade = person?.grade;
         const year = Number.isInteger(grade) && grade >= 6 && grade <= 12 ? grade+'th' : '';
-        const label = fallback === 'You' ? fallback : [gender,year].filter(Boolean).join(' · ') || fallback;
+        const label = fallback === 'You' ? fallback : [gender,year,cpu?'CPU':''].filter(Boolean).join(' · ') || fallback;
         const detail = school?.name ? `<small>${esc(label)}</small>` : '';
-        return `<div>${school ? mark(school,'V') : avatar()}<span>${esc(school?.name || label)}</span>${detail}${elo}</div>`;
+        return `<div>${award || (school ? mark(school,'V') : avatar())}<span>${esc(school?.name || label)}</span>${detail}${elo}</div>`;
     }
-    function classmate(person, fallback, elo) {
-        return `<div>${avatar(person)}<span>${esc(person.name || fallback)}</span>${elo}</div>`;
+    function classmate(person, fallback, elo, award) {
+        return `<div>${award || avatar(person)}<span>${esc(person.name || fallback)}</span>${elo}</div>`;
     }
     function scores(data) {
         const intro = data.phase === 'matched' && data.matchup;
         const simulated = data.mode === 'bot';
-        const elo = n => data.mode === 'human' && data.phase !== 'result' && Number.isInteger(n)
+        const elo = n => (data.mode === 'human' || simulated) && data.phase !== 'result' && Number.isInteger(n)
             ? `<small class="sq-elo">${n} Elo</small>` : '';
-        const mine = elo(data.starting_rating), theirs = elo(data.rival_rating);
+        const mine = elo(data.starting_rating);
+        const theirs = simulated && data.phase !== 'result' && Number.isInteger(data.bot_level)
+            ? `<small class="sq-elo">~${data.bot_level} Elo</small>` : elo(data.rival_rating);
         const opponent = simulated || (member && data.mode === 'human') ? data.opponent : null;
         const label = data.mode === 'friend' ? 'Friend' : 'Rival';
         const classmates = member && data.mode === 'human' && data.school?.id != null &&
             data.school.id === data.rival?.id && data.player && opponent;
-        return `<div class="sq-scores${intro ? ' sq-matchup' : ''}">${classmates ? classmate(data.player,'You',mine) : contestant(member ? data.player : null,data.school,'You',mine)}
-            <div class="sq-total"><strong>${intro ? 'VS' : `${data.score} – ${data.rival_score}`}</strong>
-            ${simulated && !intro ? '<small>Simulated match</small>' : ''}</div>
-            ${classmates ? classmate(opponent,label,theirs) : contestant(opponent,data.rival,label,theirs)}</div>
-            ${simulated && intro ? '<small>Simulated match</small>' : ''}`;
+        const award = n => data.phase === 'reveal' && Number.isInteger(n)
+            ? `<div class="sq-award">+${n} pts</div>` : '';
+        const left = classmates ? classmate(data.player,'You',mine,award(data.points))
+            : contestant(member ? data.player : null,data.school,'You',mine,award(data.points));
+        const right = classmates ? classmate(opponent,label,theirs,award(data.rival_points))
+            : contestant(opponent,data.rival,label,theirs,award(data.rival_points),simulated);
+        return `<div class="sq-scores${intro ? ' sq-matchup' : ''}">${left}
+            <div class="sq-total"><strong>${intro ? 'VS' : `${data.score} – ${data.rival_score}`}</strong></div>
+            ${right}</div>`;
     }
     function watchRival(data, deadline) {
         const token = generation;
@@ -145,7 +154,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
     function round(data) {
         const q = data.question, reveal = data.phase === 'reveal';
         const locked = reveal || data.selected != null;
-        const feedback = reveal ? (data.points ? '+' + data.points + ' pts · +' + (data.points - 100) + ' for speed' :
+        const feedback = reveal ? (data.points ? '100 base + ' + (data.points - 100) + ' speed' :
             (data.selected == null ? 'Time’s up' : 'Incorrect') + ' · ' + data.answer) : locked ? 'Answer locked' : '';
         const cards = scores(data);
         if (!clock || clock.match !== data.match || clock.index !== data.index) {
@@ -183,8 +192,9 @@ export function mount(root, {request, member = false, photo, close, profile, des
             button.disabled = locked;
             button.className = reveal && i === data.key ? 'right' : mine ? (reveal ? 'wrong' : 'picked') : '';
             if (reveal && 'rival_selected' in data && (mine || theirs)) {
-                const label = mine && theirs ? 'Both' : mine ? 'You' : 'Rival';
-                button.insertAdjacentHTML('beforeend',`<span class="sq-pick">${label}</span>`);
+                const you = mine ? '<span class="sq-pick sq-you">You</span>' : '';
+                const rival = theirs ? '<span class="sq-pick">Rival</span>' : '';
+                button.insertAdjacentHTML('beforeend',`<span class="sq-picks">${you}${rival}</span>`);
             }
         });
         later(() => send('sync'), Math.max(30, Math.min(data.remaining+20, !reveal && locked ? (data.sync_in != null ? data.sync_in+20 : 650) : Infinity)));
@@ -194,7 +204,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
         const verdict = data.result || (data.score > data.rival_score ? 'win' : data.score === data.rival_score ? 'draw' : 'loss');
         const title = {win:'You won! 🎉',loss:'You lost',draw:'Draw'}[verdict];
         const margin = data.tiebreak_ms ? `<p>${verdict === 'win' ? 'Faster' : 'Slower'} by ${Number(data.tiebreak_ms)} ms on correct answers</p>` : '';
-        const rated = data.mode === 'human' && Number.isInteger(data.starting_rating) &&
+        const rated = ['human','bot'].includes(data.mode) && Number.isInteger(data.starting_rating) &&
             Number.isInteger(data.rating) && Number.isInteger(data.change);
         const rating = data.mode === 'human' ? `${member ? '' : 'Guest '}Elo ${data.rating} (${data.change>0 ? '+' : ''}${data.change})` : 'Unranked';
         const direction = data.change > 0 ? 'gain' : data.change < 0 ? 'loss' : '';
@@ -292,7 +302,15 @@ export function mount(root, {request, member = false, photo, close, profile, des
         const local = scope === 'school';
         // Never combine a previous board's rank with a newly selected comparison group.
         board = null;
-        screen('Rankings',`<div class="sq-center"><span role="status">Loading rankings…</span></div>`);
+        const list = root.querySelector('.sq-panel .sq-board-home ~ .sq-list');
+        if (list) {
+            list.textContent = 'Loading rankings…';
+            root.querySelector('[data-action="rank-share"]')?.remove();
+            for (const tab of root.querySelectorAll('.sq-tabs button')) {
+                tab.classList.toggle('active', tab.dataset.action === scope);
+                tab.setAttribute('aria-pressed', String(tab.dataset.action === scope));
+            }
+        } else screen('Rankings',`<div class="sq-center"><span role="status">Loading rankings…</span></div>`);
         try {
             const data = await request('/school-quiz/rankings?scope='+scope+'&window=all');
             if (token !== generation) return;
@@ -304,9 +322,17 @@ export function mount(root, {request, member = false, photo, close, profile, des
                     ${local ? '' : `<small>${r.games} ${r.games === 1 ? 'game' : 'games'} · ${r.accuracy}% correct</small>`}</span>
                     <strong>${r.rating}</strong></${tag}>`;
             }).join('');
-            screen('Rankings',`<h2>${esc(data.school.name)}</h2><p>Your Elo · ${data.rating}</p>
+            const title = data.locked ? 'Classmates' : local ? 'Take the first spot' :
+                scope === 'state' ? 'No schools ranked in your state yet' : 'No schools ranked nearby yet';
+            const description = data.locked ? 'Unlock Classmates to see your school’s players.' :
+                local ? 'Play a ranked match to get on your school’s board.' :
+                'To qualify, 10 players from your school need to play 30 matches in total against other schools.';
+            const empty = `<div class="sq-board-empty"><img src="/quiz/trophy.svg" width="78" height="78" alt="">
+                <h2>${title}</h2><p>${description}</p></div>`;
+            screen('Rankings',`<div class="sq-board-home">${mark(data.school,'V')}<h2>${esc(data.school.name)}</h2>
+                    <span><small>You</small>${esc(data.rating)} Elo</span></div>
                 ${tabs({school:'My school',nearby:'Within 50 mi',state:'State'},scope)}
-                <div class="sq-list">${rows || (data.locked ? 'Unlock Classmates to see your school’s players.' : local ? 'Play a ranked match to join the board.' : 'Schools qualify after 30 matches with 10 players.')}</div>
+                <div class="sq-list">${rows || empty}</div>
                 ${data.entries.some(r=>r.me) ? btn('rank-share',local?'Share my rank':'Share school rank') : ''}
                 ${btn('again','Play 1v1','sq-main')}<div role="status"></div>`);
         } catch (err) { if (token === generation) error(err,'board'); }
@@ -382,7 +408,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
                 last.challenge = data.challenge;
             }
             url.searchParams.set('c',last.challenge);
-            const text = `I got ${last.score} in Smartest School${last.mode==='bot' ? ' (simulated match)' : ''} 🧠 Think you can beat me?`;
+            const text = `I got ${last.score} in Smartest School 🧠 Think you can beat me?`;
             await deliver(button,text,url.href,action,token);
         } catch { status.textContent = 'Couldn’t share. Try again.'; }
         finally { buttons.forEach(b=>b.disabled=false); }
@@ -413,7 +439,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
             const school = schools[Number(id.slice(7))];
             try { sessionStorage.setItem('valid:quiz-school',JSON.stringify({id:school.id,name:school.name})); } catch {}
             screen('Your school',`<div class="sq-center sq-selected">${mark({...school,logo:school.logo_url},'V')}
-                <h2>${esc(school.name)}</h2><p>${last?.mode==='human' && Number.isInteger(last.rating) && last.can_transfer ? `Keep your ${last.rating} Elo when you sign up. ` : ''}Future matches can raise your school’s rank.</p></div>${appLink}${btn('lookup','Change school')}`);
+                <h2>${esc(school.name)}</h2><p>${last?.can_transfer && Number.isInteger(last.rating) ? `Keep your ${last.rating} Elo when you sign up. ` : ''}Future matches can raise your school’s rank.</p></div>${appLink}${btn('lookup','Change school')}`);
         }
         if (['share','copy'].includes(id)) return share(b,id);
         if (!member) return;
