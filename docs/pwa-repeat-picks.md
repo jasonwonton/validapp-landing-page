@@ -43,3 +43,24 @@ All text follows the iOS card.
 ## Verification
 
 Use `/app/?demo=1&signin=1&recap=off&social=1` and open Chats. The synthetic mutual answer opens the existing Noah demo room. Run `PLAYWRIGHT_PORT=5813 npx playwright test tests/repeat-picks.spec.js --workers=1` for 320 and 390 px light and dark renders plus privacy, expiry, retry, storage, session and request checks. No production vote, match or message is needed.
+
+## Play and the private Say hi prompt
+
+iOS `RepeatPickPlayLayer` and `RepeatPickPromptModel` use a separate, voter-only offer. The live answer in `app/api/questions.py` can include `repeat_pick` after a server-approved vote. Only that response and the same three switches above can load the Play module. The PWA never calculates eligibility, reads another voter’s choices or offers this on a queued vote replay. Turning off the existing switch removes the offer and blocks new sends. The school experiment and existing chat safety checks remain authoritative.
+
+An untouched offer stays below the next poll for 12 seconds. Short screens use a compact single row so choices and actions stay visible. Dismissal sends nothing. A tap gives light haptic feedback and starts or reuses a direct chat with source `repeat_pick_play`. Only an accepted membership sends the single 👋 text. A pending invitation opens for review without a wave. A failed attempt keeps the same two request IDs for an explicit retry. No pick data enters the message or browser storage. A session change, a known block or an eligibility change prevents a late room response from sending the wave. An already submitted request cannot be recalled.
+
+### Play copy for review
+
+- “You've picked {first name} {count} times this week”
+- “They won't see your picks”
+- “👋 Say hi”
+- “Didn't send. Try again”
+- “You said hi to {first name} 👋”
+- “{first name} invited you to chat”
+- “Open”
+- “Close” for screen readers
+
+### Play verification
+
+Use synthetic votes and intercepted chat writes in `tests/play-repeat-picks.spec.js`. Run with the inbox regression file on one Android Chromium worker. The 320 by 568 and 390 by 844 cases save light and dark PNGs, check the button sizes and verify the poll actions fit above the banner. Real users, production settings, physical devices and backend data remain untouched.

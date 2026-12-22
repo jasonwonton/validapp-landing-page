@@ -126,7 +126,10 @@ export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceW
     }
     return {
         /** False when the post's media can't be loaded in this browser. */
-        hand(post) {
+        hand(post, recover = false) {
+            // An installed page can outlive the worker's stored key (eviction or
+            // expiry). Re-hand fresh grants once on playback failure only.
+            if (recover) sent.clear();
             let ok = true;
             for (const item of post?.media || []) ok = handHeaders(item?.url || item?.thumbnail_url, item?.request_headers) && ok;
             const owner = post?.owner;

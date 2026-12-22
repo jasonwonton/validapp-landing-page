@@ -1,0 +1,225 @@
+import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
+
+const state = page => page.evaluate(() => window.__validForYou.debug());
+const writes = async page => (await state(page)).requests.filter(r => /\/(like|save)(\?|$)/.test(r.path));
+const reads = async page => (await state(page)).requests.filter(r => r.method === "GET" && r.path.endsWith("/for-you-profile-selection")).length;
+
+async function open(page, query = "") {
+    await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1&fysetup=two" + query);
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const base = DemoAPI.prototype.getConfig;
+        DemoAPI.prototype.getConfig = async function (...args) {
+            return { ...await base.apply(this, args), for_you_saves_enabled: true, for_you_reposts_public: true };
+        };
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: /^sign in$/i }).first().click();
+    await expect(page.locator(".fy-layer .fy-page").first()).toBeVisible();
+}
+
+async function switchOnServer(page, notify = false) {
+    return page.evaluate(async ({ path, notify }) => {
+        const { forYouSetupAPI, profilesChanged } = await import(path);
+        const setup = await forYouSetupAPI();
+        const selection = await setup.select((await setup.profiles())[1].id);
+        if (notify) profilesChanged({ selection });
+        return selection.identity_id;
+    }, { path: modulePath("for-you/profile-gate.js"), notify });
+}
+
+test("a restored page cannot send a stale like or public repost as another profile", async ({ page }) => {
+    await open(page);
+    const other = await switchOnServer(page);
+    expect((await state(page)).selection.identity_id).not.toBe(other);
+    await page.evaluate(() => {
+        window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+        for (const action of ["like", "repost"]) document.querySelector(`.fy-layer [data-fy-action=${action}]`).click();
+    });
+    await expect.poll(async () => (await state(page)).selection.identity_id, { timeout: 2000 }).toBe(other);
+    expect(await writes(page)).toEqual([]);
+    const first = page.locator(".fy-layer .fy-page").first();
+    const before = await reads(page);
+    for (const action of ["like", "repost"]) {
+        const button = first.locator(`[data-fy-action=${action}]`);
+        await expect(button).toHaveAttribute("aria-pressed", "false");
+        await button.click();
+        await expect(button).toHaveAttribute("aria-pressed", "true");
+    }
+    await expect.poll(async () => (await writes(page)).length).toBe(2);
+    expect(await reads(page)).toBe(before);
+});
+
+test("cross-tab switch invalidates a visible player and never echoes another tab's profile", async ({ page, context }) => {
+    await open(page);
+    const other = await switchOnServer(page);
+    const peer = await context.newPage();
+    await open(peer);
+    const before = await reads(page);
+    await switchOnServer(peer, true);
+    await expect.poll(async () => (await state(page)).selection.identity_id, { timeout: 2000 }).toBe(other);
+    expect(await reads(page)).toBe(before + 1);
+    expect(await writes(page)).toEqual([]);
+});
+
+test("foreground refresh coalesces immediate taps and allows the same actor without reading per action", async ({ page }) => {
+    await open(page);
+    const before = await reads(page);
+    await page.evaluate(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        for (const action of ["like", "repost"]) document.querySelector(`.fy-layer [data-fy-action=${action}]`).click();
+    });
+    await expect.poll(async () => (await writes(page)).length).toBe(2);
+    expect(await reads(page)).toBe(before + 1);
+});
+
+test("a playback retry restores an evicted worker key once and logout invalidates a late refresh", async ({ page }) => {
+    await page.addInitScript(() => {
+        // A worker can restart while the same page and controller object survive.
+        window.keyTransfers = 0;
+        Object.defineProperty(navigator.serviceWorker, "controller", { value: {
+            postMessage(message, ports) {
+                if (message.type !== "VALID_MEDIA_KEY") return;
+                window.keyTransfers++;
+                ports[0].postMessage(true);
+            },
+        } });
+        const clone = window.structuredClone;
+        window.structuredClone = (...args) => {
+            const value = clone(...args);
+            if (value?.owner && value.kind === "video") {
+                for (const media of value.media) {
+                    media.url = new URL(media.url, location.href).href;
+                    media.request_headers = { "x-valid-media-key": "demo" };
+                }
+            }
+            return value;
+        };
+    });
+    await open(page, "&fyrefresh=failonce");
+    const count = () => page.evaluate(() => window.keyTransfers);
+    expect(await count()).toBe(1);
+    const first = page.locator(".fy-layer .fy-page").first();
+    const fail = () => first.locator("video").evaluate(video => {
+        video.pause();
+        video.dispatchEvent(new Event("error"));
+    });
+    await fail();
+    await expect(first.locator("[data-fy-pill]")).toBeVisible();
+    await first.locator("[data-fy-tap]").click();
+    await expect.poll(count, { timeout: 2000 }).toBe(2);
+    await page.evaluate(() => {
+        const video = document.querySelectorAll(".fy-layer video")[1];
+        video.dispatchEvent(new Event("error"));
+        window.__validForYou.reset();
+    });
+    await page.waitForTimeout(200);
+    expect(await count()).toBe(2);
+});
+
+test("an offline selection check cannot write until a fresh read confirms the actor", async ({ page }) => {
+    await open(page);
+    const before = await reads(page);
+    await page.evaluate(() => {
+        const clone = window.structuredClone;
+        window.structuredClone = (value, ...args) => {
+            if (value?.for_you_mode) throw new Error("Offline");
+            return clone(value, ...args);
+        };
+        window.restoreNetwork = () => { window.structuredClone = clone; };
+        document.dispatchEvent(new Event("visibilitychange"));
+        for (const action of ["like", "repost"]) document.querySelector(`.fy-layer [data-fy-action=${action}]`).click();
+    });
+    const first = page.locator(".fy-layer .fy-page").first();
+    await expect(first.locator("[data-fy-action=retry-repost]")).toBeVisible();
+    await expect(first.locator("[data-fy-action=like]")).toHaveAttribute("aria-pressed", "false");
+    expect(await writes(page)).toEqual([]);
+    expect(await reads(page)).toBe(before + 1);
+    await page.evaluate(() => window.restoreNetwork());
+    await first.locator("[data-fy-action=retry-repost]").click();
+    await expect.poll(async () => (await writes(page)).length).toBe(1);
+    expect(await reads(page)).toBe(before + 2);
+});
+
+for (const colorScheme of ["light", "dark"]) test(`foreground parent restriction repaints the visible player in ${colorScheme}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 320, height: 600 });
+    await page.emulateMedia({ colorScheme });
+    await open(page);
+    const first = page.locator(".fy-layer .fy-page").first();
+    const like = first.locator("[data-fy-action=like]");
+    await expect(like).toBeEnabled();
+    await page.evaluate(() => {
+        const clone = window.structuredClone;
+        window.structuredClone = (value, ...args) => value?.for_you_mode
+            ? { identity_id: null, for_you_mode: "watch_only", for_you_mode_reason: "parent" }
+            : clone(value, ...args);
+        document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(like).toBeDisabled();
+    await expect(first.locator(".fy-watch-only")).toBeVisible();
+    await expect(first.locator("[data-fy-action=follow]")).toHaveCount(0);
+    expect(await writes(page)).toEqual([]);
+    await page.screenshot({ path: info.outputPath(`watch-only-${colorScheme}.png`) });
+});
+
+for (const mode of ["watch_only", "profile"]) test(`restoring a previously used profile from ${mode} without an actor refreshes its heart before unlike`, async ({ page }) => {
+    await open(page);
+    const heart = page.locator(".fy-layer .fy-page").first().locator("[data-fy-action=like]");
+    await page.evaluate(async ({ path, mode }) => {
+        const { forYouScreens } = await import(path);
+        const { api } = forYouScreens();
+        const like = api.like;
+        api.like = post => window.likeFinished = like(post);
+        const refresh = api.refreshPosts;
+        const selection = api.profileSelection;
+        window.clearActor = () => {
+            api.profileSelection = async () => ({ identity_id: null, for_you_mode: mode, for_you_mode_reason: mode === "watch_only" ? "parent" : null });
+            api.refreshPosts = async ids => {
+                const page = await refresh(ids);
+                return { posts: page.posts.map(card => ({ ...card, liked_by_me: false })) };
+            };
+            document.dispatchEvent(new Event("visibilitychange"));
+        };
+        window.restoreActor = () => {
+            api.profileSelection = selection;
+            api.refreshPosts = refresh;
+            document.dispatchEvent(new Event("visibilitychange"));
+        };
+    }, { path: modulePath("for-you/profile-gate.js"), mode });
+    await heart.click();
+    await page.evaluate(async () => { await window.likeFinished; window.clearActor(); });
+    await expect(heart).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(async () => (await state(page)).selection?.identity_id).toBeNull();
+    await page.evaluate(() => window.restoreActor());
+    await expect(heart).toHaveAttribute("aria-pressed", "true", { timeout: 2200 });
+    await heart.click();
+    await expect.poll(async () => (await writes(page)).map(row => row.method)).toEqual(["PUT", "DELETE"]);
+});
+
+test("a previous profile's heart read cannot overwrite the new actor", async ({ page }) => {
+    await open(page);
+    const first = (await state(page)).selection;
+    await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        const refresh = api.refreshPosts;
+        api.refreshPosts = async ids => {
+            const cards = await refresh(ids);
+            api.refreshPosts = refresh;
+            return new Promise(resolve => {
+                window.finishOldRead = () => resolve({ posts: cards.posts.map(card => ({ ...card, liked_by_me: true })) });
+            });
+        };
+    }, modulePath("for-you/profile-gate.js"));
+    await switchOnServer(page, true);
+    await page.waitForFunction(() => Boolean(window.finishOldRead));
+    await page.evaluate(async ({ path, first }) => {
+        const { forYouSetupAPI, profilesChanged } = await import(path);
+        const setup = await forYouSetupAPI();
+        profilesChanged({ selection: await setup.select(first.identity_id) });
+        window.finishOldRead();
+    }, { path: modulePath("for-you/profile-gate.js"), first });
+    const heart = page.locator(".fy-layer .fy-page").first().locator("[data-fy-action=like]");
+    await expect(heart).toHaveAttribute("aria-pressed", "false");
+    await heart.click();
+    await expect.poll(async () => (await writes(page)).map(row => row.method)).toEqual(["PUT"]);
+});

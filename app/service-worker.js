@@ -17,6 +17,7 @@ const APP_SHELL = [
     "./session-recovery.js",
     "./passkeys.js",
     "./auth-reliability.js",
+    "./auth-guard.js",
     "./auth-route-recovery.js",
     "./auth-diagnostics.js",
     "./performance.js",
@@ -43,6 +44,7 @@ const APP_SHELL = [
     "./banner.js",
     "./feed-sender.js",
     "./routes/route-loader.js",
+    "./routes/plan-link.js",
     "./routes/feed.js",
     "./routes/play.js",
     "./routes/chats.js",
@@ -99,7 +101,10 @@ const APP_SHELL = [
 ];
 
 self.addEventListener("install", (event) => {
-    event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)));
+    // The shell URL stays constant across releases. A warm HTTP cache can
+    // otherwise pair yesterday's HTML with today's versioned scripts.
+    const files = APP_SHELL.map(path => path === "./" ? new Request(path, { cache: "reload" }) : path);
+    event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(files)));
 });
 
 self.addEventListener("message", (event) => {

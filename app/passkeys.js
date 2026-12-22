@@ -132,11 +132,11 @@ async function createRegistrationCredential(options) {
     };
 }
 
-export async function signInWithPasskey(api) {
-    return retryPasskeySetup(() => signInWithPasskeyOnce(api));
+export async function signInWithPasskey(api, complete = action => action()) {
+    return retryPasskeySetup(() => signInWithPasskeyOnce(api, complete));
 }
 
-async function signInWithPasskeyOnce(api) {
+async function signInWithPasskeyOnce(api, complete) {
     await checkPasskeyEnvironment();
     if (!passkeysSupported()) {
         throw new Error("This browser does not support passkeys. Try Chrome or Safari on a recent device.");
@@ -181,14 +181,14 @@ async function signInWithPasskeyOnce(api) {
         throw new Error("The browser did not return a passkey response.");
     }
 
-    return completePasskeySignInSafely(api, {
+    return complete(() => completePasskeySignInSafely(api, {
         credentialId: bytesToBase64(credential.rawId),
         authenticatorData: bytesToBase64(credential.response.authenticatorData),
         signature: bytesToBase64(credential.response.signature),
         clientDataJSON: bytesToBase64(credential.response.clientDataJSON),
         userHandle: bytesToBase64(credential.response.userHandle),
         correlationId: challenge.correlationId || null,
-    }, credential.response.userHandle ? new TextDecoder().decode(credential.response.userHandle) : null);
+    }, credential.response.userHandle ? new TextDecoder().decode(credential.response.userHandle) : null));
 }
 
 export async function createSignupPasskey(api, username) {

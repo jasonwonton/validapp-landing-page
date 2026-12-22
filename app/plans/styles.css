@@ -48,8 +48,9 @@
 .pl-main input::placeholder { color:var(--muted); }
 .pl-chips { display:flex; flex-wrap:wrap; gap:8px; }
 .pl-chips button { background:var(--white); border:2px solid var(--control-border); font-size:1rem; }
-.pl-main .pl-check,.pl-main .pl-school { display:flex; align-items:center; gap:10px; min-height:46px; text-align:left; font-size:1.1rem; }
-.pl-check input { width:24px; height:24px; accent-color:var(--peach); margin:0; }
+.pl-main .pl-school { display:flex; align-items:center; gap:10px; min-height:46px; text-align:left; font-size:1.1rem; }
+.pl-school-choice { background:var(--white); border:2px solid var(--control-border); border-radius:18px; padding:8px 14px 14px; }
+.pl-school-choice .pl-school { width:100%; margin-bottom:6px; }
 .pl-school span { flex:0 0 48px; margin-left:auto; background:var(--tab-selection); border:2px solid var(--control-border); padding:3px; border-radius:18px; }
 .pl-school span::before { content:""; display:block; width:20px; height:20px; border-radius:50%; background:var(--ink); }
 .pl-school[aria-checked=true] span { background:var(--peach); color:var(--on-peach); }
@@ -61,3 +62,13 @@
 .pl-viewer { display:grid; gap:10px; }
 .pl-viewer :is(img,video) { width:100%; max-height:62vh; object-fit:contain; background:var(--white); border:var(--line); border-radius:20px; }
 @media (min-width:440px) { .pl-album { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+.plans-screen:has(.pl-link-message) { display:grid; grid-template-rows:auto 1fr auto; }
+.pl-link-message { place-self:center; display:grid; justify-items:center; gap:16px; text-align:center; font-size:1.25rem; max-width:300px; }
+.pl-link-message .ui-icon { width:44px; height:44px; color:var(--muted); }
+.pl-organizer { display:grid; justify-items:center; gap:10px; text-align:center; }
+.pl-organizer .pl-face { width:clamp(64px,12dvh,96px); aspect-ratio:1; height:auto; border:var(--line); background:var(--white); font-size:2rem; }
+.pl-organizer h3 { margin:0; font-size:clamp(1.45rem,6vw,1.75rem); }
+.pl-facts { justify-items:start; text-align:start; padding:14px 16px; font-size:1.15rem; }
+.pl-facts p { display:flex; align-items:center; gap:12px; }
+.pl-facts span { width:24px; flex:none; text-align:center; }
+.pl-main:has(.pl-organizer) > .pl-tip { text-align:center; }

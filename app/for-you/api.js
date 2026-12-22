@@ -14,8 +14,9 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         return version ? { "X-Client-Version": version } : {};
     };
 
-    async function call(path, { method = "GET", body, keepalive = false } = {}) {
+    async function call(path, { method = "GET", body, keepalive = false, signal } = {}) {
         const options = { method, headers: headers() };
+        if (signal) options.signal = signal;
         // A FormData body (a comment's photo) goes as it is: the browser writes its multipart boundary.
         if (body !== undefined) options.body = body instanceof FormData ? body : JSON.stringify(body);
         if (keepalive && !demo) return beacon(path, options);

@@ -15,7 +15,7 @@ const reactions = CHAT_REACTIONS.map(([, emoji]) => emoji);
 const enc = encodeURIComponent;
 const action = (name, label, extra = "") => `<button type="button" data-do="${name}" ${extra}>${label}</button>`;
 
-export function openRoom({ actor, host, valid, screen, read, write, back }, options) {
+export function openRoom({ actor, host, valid, screen, read, write, back }, options, preview) {
     const pane = screen.querySelector(".dm-pane");
     pane.innerHTML = `<div class="dm-scroll" tabindex="0" aria-label="Messages">
         <div data-messages></div></div>
@@ -109,9 +109,12 @@ export function openRoom({ actor, host, valid, screen, read, write, back }, opti
         loading = true;
         clearTimeout(timer);
         try {
-            const next = older ? room : !path && options.peerId
-                ? await write("", { peer_identity_id: options.peerId, client_request_id: openId })
-                : await read(path || "/" + enc(options.chatId));
+            let next = room;
+            if (!older) {
+                if (!path && preview) next = preview;
+                else if (!path && options.peerId) next = await write("", { peer_identity_id: options.peerId, client_request_id: openId });
+                else next = await read(path || "/" + enc(options.chatId));
+            }
             if (!valid() || document.hidden || current !== version) return;
             if (!next.id || next.identity_id !== actor || (room && room.id !== next.id) || (options.chatId && options.chatId !== next.id)
                 || (options.peerId && options.peerId !== next.peer_identity_id)) return back();

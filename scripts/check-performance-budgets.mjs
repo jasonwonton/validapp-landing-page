@@ -108,6 +108,12 @@ try {
     };
     const builtIndex = await readFile(path.join(distRoot, "app/index.html"), "utf8");
     const builtWorker = await readFile(path.join(distRoot, "app/service-worker.js"), "utf8");
+    // A dynamic import may re-export a shared startup chunk. Check the
+    // implementation, not just the import target in the manifest.
+    for (const url of manifest.startup) {
+        assert.ok(!(await readFile(builtFile(url), "utf8")).includes("valid:notification-soft-prompt:declined-at"),
+            "Defer the notification prompt until an eligible surface needs it");
+    }
     const classicScripts = [...builtIndex.matchAll(/<script src="([^"]+)"/g)].map(([, src]) => src);
     const firstLoadJS = await measure([...classicScripts, ...manifest.startup]);
     const firstLoadCSS = await measure([manifest.stylesheet]);

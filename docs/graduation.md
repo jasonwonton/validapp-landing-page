@@ -1,0 +1,33 @@
+# Moving to college on the PWA
+
+This client follows iOS `GraduationPromptPolicy`, `GraduationPromptLeaf`, `InformationEditSheet`, `CollegeMoveFlowModel`, `CollegeMoveFlowView`, and `APIClient+Graduation` at `1723752cd`. API contracts are in `app/api/profiles.py`, `app/api/people.py` and `app/config/school_move_rules.py`. The implementation uses the existing Profile information sheet, authenticated account scope, server school kind, signup year and major catalog, Friends request, and browser sheet-history behavior.
+
+## Scope
+
+- Prompt once a fresh profile says this account graduated and its school is known to be a non-college. Wait for other sheets, navigation and Chats. Remember “Not now” per account on this browser. A dismissal by other means only defers the prompt for this page lifetime. The manual entry remains available.
+- Permit the explicit move to seniors and graduates without a past school, even during the ordinary information cooldown. Disable while unrelated edits are pending. Check the target and source before permitting a change. Search a school by name, city or ZIP, or use the existing school request API. Hide the current high school and explicit non-college results. Rank likely colleges first when the search omits their kind, as on iOS. Only a confirmed server kind can advance to a year. A normal school correction must route an eligible move through the same confirmation. The ordinary PUT can otherwise consume a graduate's one transition.
+- Use the server’s college kind and eight graduation years. A major is optional. Show the destination, grade, selected major and the effect on the old school. Confirm once, and reconcile an uncertain response against the owner profile before permitting another deliberate attempt. Preserve the draft on a refusal. The server serializes changes and refuses repeat moves.
+- On success, apply the owner profile, invalidate the old roster and feed caches, and discard late profile reads. Keep the blocked-person, participation and session preferences. Closing the completed move reloads the PWA to rebuild all school-bound surfaces, including Play and Stories. No chat data is deleted.
+- Offer the past-classmate list again from Profile if interrupted. Only show the server's allowed people, at most 50. Follow and Follow back use the existing People endpoint. Keep a failed row available. Reconcile requests and refresh active Chats when a chat is returned. Existing college accounts can update or clear a major without a school correction. Show the major and alum line only with visible school details.
+
+## Rollout and impact
+
+The PWA uses `profileRedesign()` and `friendsMayShow()`. The existing PWA profile override `profile_redesign_enabled: false` disables graduation entry and blocks one-time graduation through the ordinary editor. Turning Friends off closes the list and drops pending replies. An authenticated move already in flight still refreshes the school even when rollout ends. No dedicated server-side switch is exposed at this backend revision. The release branch is the independent rollback. Add a server-controlled account assignment before an independently randomized rollout. No user assignments, prices, permissions, flags, jobs, production writes, migrations, caches on the server or new services are part of this change. Never undo a completed move on rollback. Older clients continue to receive the optional profile fields.
+
+A school kind uses one public GET per selected school, with at most eight lookups retained per in-memory viewer. Each explicit search reads up to 50 nearby or 20 matching schools. Adding a school uses one existing resolution request. The major catalog uses its existing HTTP cache. A move uses one POST and an additional owner profile GET only after uncertain delivery. The old-school list uses one GET per opening or explicit retry. Following uses one POST plus existing Friends and Chats refreshes. No new paid AI or media processing. Existing profile photos load on the old-classmate list. The only new persistent client setting is one dismissal bit per account.
+
+## Copy for review
+
+- “Congrats, grad”, “Heading to college?”, “Pick my college”, “Not now”, “Moving to college?”, “Pick your college and keep your chats.”
+- “School, city, or ZIP”, “Show schools”, “Can't find your school?”, “School name”, “City”, “State”, “Add school”, “College year”, “When do you graduate?”, “Class of [year]”, “Continue”, “Major”, “What are you studying?”, “Search majors”, “Skip”, “Not set”, “Review”, “Cancel”, “Back”, “Done”
+- “Move to [college]?”, “You'll leave [school]'s Play, Stories and feed. Your chats stay. You'll show as a [school] alum.”, “Move to college”, “[major] · ’[year]”, “[school] alum”
+- “Add old classmates”, “Stay close with people from [school].”, “No old classmates on Valid yet.”, “Follow”, “Follow back”, “Friends”, “Requested”
+- “Loading…”, “Checking your school…”, “Check again”, “Try again”, “Couldn't load. Try again.”, “Couldn't check that school. Please try again.”, “Pick a college or university”, “Enter at least 2 characters.”, “No schools found.”, “Couldn't load schools.”, “Enter the school name, city, and 2-letter state.”, “Could not use that school.”, “Moving to college is unavailable.”
+- “Save or discard your other edits before moving to college.”, “Graduates can only change to a college.”, “Couldn't load majors.”, “No match. Try "Other".”, “Couldn't save your major.”, “Couldn't move you to that school. Please try again.”, “Couldn't check your move. Check your connection and try again.”, “Couldn't load your old classmates.”, “Couldn't send that request. Please try again.”
+- Existing server-provided refusal copy, names, school names and the signup major catalog are reused.
+
+## Verification and limits
+
+The first browser regression failed on `6ac03c3` because Profile lacked the move action during cooldown. A second regression caught logout-style cache clearing, and now checks blocked preferences after a move. `tests/graduation.spec.js` exercises synthetic accounts, profile gates, the ordinary correction guard, grade and major edits, an uncertain and offline response, late account change, duplicate clicks, old classmates, and 320-pixel light and dark renders. The unload checks cover Done, Android Back and rollout ending during the move. They assert the new profile was cached before leaving the old page. Related tests cover existing correction, icon and school-privacy behavior.
+
+The browser never alters graduation status through a debug endpoint. School changes and follows were simulated locally. No physical Android device, iOS screenshot diff, live school change, real contact request, or independently configured server rollout was exercised.
