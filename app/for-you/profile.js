@@ -842,8 +842,13 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         visit.dwell?.openedPost();
         player.setPosts(visit.posts.slice(), { end: null });
         requestAnimationFrame(() => {
+            if (!listPlayers.has(player)) return;
             player.pager.scrollToIndex(index, { smooth: false });
-            requestAnimationFrame(() => { if (!document.hidden) player.show(); root.focus({ preventScroll: true }); });
+            requestAnimationFrame(() => {
+                if (!listPlayers.has(player)) return;
+                player.show();
+                root.focus({ preventScroll: true });
+            });
         });
         await whenHidden(screen);
         player.destroy();
@@ -913,7 +918,6 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         players,
         isOpen: () => open.size > 0,
         resume() {
-            for (const player of listPlayers) if (player.wasShown) { player.wasShown = false; player.show(); }
             for (const visit of open) visit.dwell?.setActive(true, performance.now());
         },
         ownerBlocked(identityId) {

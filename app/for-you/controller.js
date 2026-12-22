@@ -47,6 +47,9 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     const retried = new Set();
     let sheetsOpen = 0;
     const likeQueues = new Map();
+    const lifetime = new AbortController();
+    const { signal } = lifetime;
+    let reads = new AbortController();
 
     const pager = createPager({
         root,
@@ -64,6 +67,10 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             hooks.nearEnd?.(index, posts.length);
         },
         onVideoEvent: handleVideoEvent,
+        onUnfilled: page => {
+            const caption = page.querySelector("[data-fy-caption]");
+            if (caption) clampObserver.unobserve(caption);
+        },
         onFilled: (page, post) => {
             paintRepost(post, hooks.reposts.preview(post.id), page);
             const caption = page.querySelector("[data-fy-caption]");
@@ -159,9 +166,13 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }
 
     function markFirstFrame(postId, video) {
-        const done = () => { if (current?.post.id === postId) current.session?.firstFrame(now()); };
-        if (typeof video.requestVideoFrameCallback === "function") video.requestVideoFrameCallback(done);
-        else done();
+        const done = () => { if (current?.post.id === postId && video.dataset.postId === postId) current.session?.firstFrame(now()); };
+        if (typeof video.requestVideoFrameCallback !== "function") return done();
+        if (video.__frame != null) video.cancelVideoFrameCallback?.(video.__frame);
+        video.__frame = video.requestVideoFrameCallback(() => {
+            video.__frame = null;
+            done();
+        });
     }
 
     function handleVideoEvent(type, postId, video) {
@@ -193,9 +204,10 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     async function readCards(items) {
         const ids = items.filter(isAltOwner).map(item => item.id);
         const main = items.filter(item => !isAltOwner(item));
+        const { signal } = reads;
         const [page, ...singles] = await Promise.all([
-            ids.length ? api.refreshPosts(ids) : { posts: [] },
-            ...main.map(post => api.post(post.id)),
+            ids.length ? api.refreshPosts(ids, { signal }) : { posts: [] },
+            ...main.map(post => api.post(post.id, { signal })),
         ]);
         return new Map([...page.posts, ...singles].map(post => [post.id, post]));
     }
@@ -224,7 +236,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             }
             return updated;
         } catch (error) {
-            if (viewer === api.userId() && isWebOff(error)) hooks.turnOff();
+            if (!signal.aborted && viewer === api.userId() && wanted.some(post => posts.includes(post)) && isWebOff(error)) hooks.turnOff();
             return [];
         } finally {
             wanted.forEach(item => refreshing.delete(item));
@@ -281,8 +293,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     root.addEventListener("pointerdown", event => {
         photoDown = event.isPrimary && event.target.closest("[data-fy-carousel]")
             ? { x: event.clientX, y: event.clientY } : null;
-    }, { passive: true });
-    root.addEventListener("pointercancel", cancelTapPair, { passive: true });
+    }, { passive: true, signal });
+    root.addEventListener("pointercancel", cancelTapPair, { passive: true, signal });
 
     let carouselTimer = null;
     root.addEventListener("scroll", (event) => {
@@ -291,7 +303,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         cancelTapPair();
         clearTimeout(carouselTimer);
         carouselTimer = setTimeout(() => settleCarousel(carousel), 90);
-    }, { capture: true, passive: true });
+    }, { capture: true, passive: true, signal });
 
     function settleCarousel(carousel) {
         const index = Math.round(carousel.scrollLeft / (carousel.clientWidth || 1));
@@ -698,18 +710,19 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             return void hooks.openProfileById?.({ identityId: mention.dataset.fyCaptionMention });
         }
         if (action === "caption" || event.target.closest("[data-fy-caption-text]")) return toggleCaption(page, post);
-    });
+    }, { signal });
 
     root.addEventListener("keydown", (event) => {
         if (event.target.closest?.("input, textarea")) return;
         if (["ArrowDown", "PageDown", "j"].includes(event.key)) { event.preventDefault(); pager.next(); }
         else if (["ArrowUp", "PageUp", "k"].includes(event.key)) { event.preventDefault(); pager.previous(); }
-    });
+    }, { signal });
 
     const instance = {
         pager,
         get posts() { return posts; },
         setPosts(next, { end = null } = {}) {
+            if (signal.aborted) return;
             posts = next.slice();
             // Profile ownership is server-only. Main posts carry the account id.
             const viewer = api.userId();
@@ -723,6 +736,9 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         current: () => current?.post || null,
         /** Starts (or resumes) playing and measuring. */
         show() {
+            // A profile can close before its nested animation frame runs.
+            if (signal.aborted) return;
+            if (document.hidden) { this.wasShown = true; return; }
             shown = true;
             startTicks();
             pager.resume();
@@ -731,6 +747,9 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         },
         /** Stops; the current showing sends its final checkpoint. */
         hide({ leftApp = false } = {}) {
+            clearTimeout(carouselTimer);
+            clearTimeout(lastTap?.commit);
+            cancelTapPair();
             endShowing({ leftApp });
             pager.pause();
             stopTicks();
@@ -784,7 +803,11 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             pager.setPosts(posts, end === undefined ? {} : { end });
         },
         reset() {
-            cancelTapPair();
+            this.hide();
+            this.wasShown = false;
+            reads.abort();
+            reads = new AbortController();
+            refreshing.clear();
             likeQueues.clear();
             readingHearts = new WeakMap();
             retried.clear();
@@ -795,7 +818,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             pager.setPosts([], { end: null });
         },
         destroy() {
-            this.hide();
+            this.reset();
+            lifetime.abort();
             unsubscribeReposts();
             clampObserver.disconnect();
             pager.destroy();
