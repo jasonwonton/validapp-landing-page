@@ -239,7 +239,7 @@ function renderWeeklyGameEntry() {
                     const art = /^[a-zA-Z0-9_-]{1,90}\.(png|webp)$/.test(slot.quiz.art) ?
                         'https://validappcdn.com/games/art/' + slot.quiz.art : '/quiz/' + icon + '.svg';
                     const badge = slot.quiz.badge ? `<span class="weekly-game-pledge">${escapeHTML(slot.quiz.badge)}</span>` : '';
-                    return `<button type="button" class="weekly-game-tile" data-open-quiz><span class="weekly-game-tile-icon${slot.quiz.featured ? ' quiz-featured' : ''}"><img alt="" width="44" height="44" src="${art}">${badge}</span><span class="weekly-game-tile-name">Smartest School</span></button>`;
+                    return `<button type="button" class="weekly-game-tile" data-open-quiz><span class="weekly-game-tile-icon${slot.quiz.featured ? ' quiz-featured' : ''}"><img alt="" decoding="async" width="44" height="44" src="${art}">${badge}</span><span class="weekly-game-tile-name">Smartest School</span></button>`;
                 }
                 const caption = weeklyGameSlotCaption(slot);
                 const pledge = weeklyGamePledge(slot.release);
