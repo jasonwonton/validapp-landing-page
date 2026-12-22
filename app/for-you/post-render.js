@@ -89,6 +89,19 @@ export function drawPreview(target, photo, edit = photo.edit) {
     compose(target, previewSource(photo), photo.size, edit);
 }
 
+/** A photo saved in a draft, ready for the composer again (its kept JPEG, size and edits). */
+export async function restorePhoto(saved) {
+    const decoded = await decodePhoto(saved.data);
+    try {
+        const preview = scaledCopy(decoded.image, PREVIEW_EDGE);
+        const photo = { id: saved.id, data: saved.data, size: saved.size, preview, looks: new Map(), edit: { ...saved.edit } };
+        photo.thumb = thumbnail(photo);
+        return photo;
+    } finally {
+        decoded.release();
+    }
+}
+
 function thumbnail(photo) {
     const target = canvas(THUMB.width, THUMB.height);
     const context = target.getContext("2d");

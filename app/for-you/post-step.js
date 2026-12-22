@@ -70,7 +70,7 @@ export function createPostStep(flow, { model, back }) {
     let loading = true;
     let validating = false;
     let posting = false;
-    let message = null;
+    let message = model.draftError || null;
     let askedForCaption = false;
     let asking = false;
     let editing = null;
@@ -186,7 +186,10 @@ export function createPostStep(flow, { model, back }) {
                 <div class="fy-step-top">
                     <button type="button" class="fy-round is-over-media" data-fy-step-back aria-label="${POST_COPY.back}">${POST_ICONS.back}</button>
                     <div class="fy-step-identity" data-fy-step-identity-host></div>
-                    ${video && model.videoPath !== "ingest" ? `<button type="button" class="fy-step-capsule" data-fy-step-cover aria-label="${POST_COPY.cover}">${POST_ICONS.photo}<span>${POST_COPY.cover}</span></button>` : `<span class="fy-step-top-gap"></span>`}
+                    <div class="fy-step-top-end">
+                        <button type="button" class="fy-step-capsule" data-fy-step-save aria-label="Save draft">${POST_ICONS.save}<span>Save</span></button>
+                        ${video && model.videoPath !== "ingest" ? `<button type="button" class="fy-step-capsule" data-fy-step-cover aria-label="${POST_COPY.cover}">${POST_ICONS.photo}<span>${POST_COPY.cover}</span></button>` : ""}
+                    </div>
                 </div>
                 <div class="fy-step-dots" data-fy-step-dots aria-hidden="true"></div>
                 <div class="fy-step-body">
@@ -221,6 +224,7 @@ export function createPostStep(flow, { model, back }) {
         const current = state();
         root.querySelector("[data-fy-step-identity-host]").innerHTML = pillMarkup();
         root.querySelector("[data-fy-step-back]").disabled = busy();
+        root.querySelector("[data-fy-step-save]").disabled = busy();
         root.querySelector("[data-fy-step-handle]").textContent = current.identity ? `@${current.identity.username}` : POST_COPY.yourPost;
         const caption = model.caption;
         root.querySelector("[data-fy-step-caption-host]").innerHTML = caption
@@ -561,6 +565,22 @@ export function createPostStep(flow, { model, back }) {
         render();
     }
 
+    // ---- Save draft (TikTok's Drafts beside Post: saved, the composer closes) ----------------------
+    async function saveAsDraft() {
+        if (busy()) return;
+        validating = true;
+        render();
+        try {
+            const { saveDraft } = await import("./post-drafts.js");
+            await saveDraft(userId, model);
+        } catch (error) {
+            validating = false;
+            message = error.userMessage || POST_COPY.couldntPost;
+            return render();
+        }
+        flow.close();
+    }
+
     // ---- Post -----------------------------------------------------------------------------------
     function tapPost() {
         if (busy()) return;
@@ -618,7 +638,7 @@ export function createPostStep(flow, { model, back }) {
             // A video reply (ForYouReplyRecorderTarget): to a comment, or to a post.
             if (video && model.reply?.target === "comment" && model.reply.comment_id) body.reply_to_comment_id = model.reply.comment_id;
             if (video && model.reply?.target === "post" && model.reply.post_id) body.reply_to_post_id = model.reply.post_id;
-            await flow.post({ identityId: current.id, kind: video ? "video" : "carousel", media, body, pickedAudience: picked, setting });
+            await flow.post({ draftId: model.draftId, identityId: current.id, kind: video ? "video" : "carousel", media, body, pickedAudience: picked, setting });
             recordRecentTags(userId, model.caption);
         } catch (error) {
             posting = false;
@@ -655,6 +675,7 @@ export function createPostStep(flow, { model, back }) {
         if (editing || commentsOpen || root.classList.contains("is-covering")) return;
         if (target.closest("[data-fy-step-back]")) return busy() ? null : back();
         if (target.closest("[data-fy-step-caption]")) return openEditor();
+        if (target.closest("[data-fy-step-save]")) return void saveAsDraft();
         if (target.closest("[data-fy-step-cover]")) return void openCover();
         if (target.closest("[data-fy-step-identity]")) return void openPicker();
         if (target.closest("[data-fy-step-audience]")) return void openAudience();

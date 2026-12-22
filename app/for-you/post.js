@@ -89,6 +89,8 @@ let appContext = null;
 export async function openPostFlow(context, { entry = null } = {}) {
     const app = typeof context?.openScreen === "function" ? context : appContext;
     if (flow || !app) return { posted: false };
+    const owner = app.getUserId();
+    if (!owner || (entry?.kind === "draft" && entry.userId !== owner)) return { posted: false };
     // A reply needs the server's conversion; without it nothing opens.
     if (entry?.kind === "reply" && (!replyEntry(entry) || !conversionAvailable(app))) return { posted: false };
     // Posting needs a For You profile: with none, setup first, then the
@@ -97,6 +99,7 @@ export async function openPostFlow(context, { entry = null } = {}) {
     if (gate?.requireForYouProfile && !(await gate.requireForYouProfile("post"))) return { posted: false };
     if (flow) return { posted: false };
     await ensureStylesheet();
+    if (flow || app.getUserId() !== owner) return { posted: false };
     postAPI ||= createPostAPI(app);
     const screen = document.createElement("section");
     screen.id = `forYouPostScreen${++screenSerial}`;
@@ -105,7 +108,6 @@ export async function openPostFlow(context, { entry = null } = {}) {
     screen.setAttribute("aria-modal", "true");
     screen.setAttribute("aria-label", POST_COPY.postToForYou);
     document.body.append(screen);
-    const owner = app.getUserId();
     let stage = null;
     let closing = false;
     let posted = false;
@@ -124,6 +126,7 @@ export async function openPostFlow(context, { entry = null } = {}) {
         getAPI: app.getAPI,
         /** Replaces the stage on the screen (the old one is torn down). */
         async show(next) {
+            if (flow !== current || closing || app.getUserId() !== owner) return;
             const previous = stage;
             stage = next;
             await previous?.leave?.();
@@ -159,6 +162,19 @@ export async function openPostFlow(context, { entry = null } = {}) {
 
     app.openScreen(screen);
     observer.observe(screen, { attributes: true, attributeFilter: ["class"] });
+    if (entry?.kind === "draft") {
+        const { editDraft, openDraft, DRAFT_COPY } = await import("./post-drafts.js");
+        const model = await openDraft(owner, entry.id);
+        if (flow !== current || app.getUserId() !== owner) return closed;
+        if (model && (!model.reply || (replyEntry(model.reply) && conversionAvailable(app)))) {
+            await editDraft(current, model, current.close);
+        } else {
+            const { alertSheet } = await import("../ui-dialogs.js");
+            await alertSheet({ title: DRAFT_COPY.cantOpen });
+            current.close();
+        }
+        return closed;
+    }
     const { createRecorder } = await import("./post-recorder.js");
     if (flow === current && app.getUserId() === owner) await current.show(createRecorder(current, { entry: current.entry }));
     else current.close();

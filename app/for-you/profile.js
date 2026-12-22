@@ -112,6 +112,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         visit.loadingPosts = null;
         visit.read = null;
         visit.tileObserver?.disconnect();
+        if (visit.cover) URL.revokeObjectURL(visit.cover);
         open.delete(visit);
         dwell?.settle(performance.now());
         screen.remove();
@@ -283,6 +284,36 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         if (visit.profile && stats) Object.assign(visit.profile, { posts: stats.posts, followers: stats.followers, following: stats.following, likes: stats.likes ?? visit.profile.likes });
         if (visit.profile) renderHeader(visit);
         renderViews(visit);
+        void refreshDrafts(visit);
+    }
+
+    async function refreshDrafts(visit) {
+        const owner = api.userId();
+        const read = visit.read;
+        const { listDrafts } = await import("./post-drafts.js");
+        const drafts = await listDrafts(owner).catch(() => []);
+        if (!read || visit.read !== read || api.userId() !== owner) return;
+        if (visit.cover) URL.revokeObjectURL(visit.cover);
+        visit.cover = drafts[0]?.cover ? URL.createObjectURL(drafts[0].cover) : null;
+        visit.draftCount = drafts.length;
+        if (visit.tab === "posts" && visit.loaded) {
+            visit.tileObserver?.disconnect();
+            visit.screen.querySelector("[data-fy-grid-host]").replaceChildren();
+            renderGrid(visit);
+        }
+    }
+
+    async function showDrafts(visit) {
+        const userId = api.userId();
+        const { draftsSheet } = await import("./post-drafts.js");
+        if (!open.has(visit) || api.userId() !== userId) return;
+        const picked = await draftsSheet(userId);
+        if (!open.has(visit) || api.userId() !== userId) return;
+        if (picked) {
+            const { openPostFlow } = await import("./post.js");
+            await openPostFlow(null, { entry: { kind: "draft", userId, id: picked.id } });
+        }
+        if (open.has(visit) && api.userId() === userId) await refreshDrafts(visit);
     }
 
     /**
@@ -375,7 +406,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const note = !own ? null : visit.tab === "liked" ? OWN_COPY.onlyYouLiked
             : visit.tab === "reposts" && visit.posts.some((post) => visit.privateRepostIds.has(post.id)) ? OWN_COPY.onlyYouReposts : null;
         const noteMarkup = note ? `<p class="fy-only-you">${ICONS.lock}<span>${esc(note)}</span></p>` : "";
-        if (!visit.posts.length) {
+        const showDraftsTile = own && visit.tab === "posts" && visit.draftCount > 0;
+        if (!visit.posts.length && !showDraftsTile) {
             const empty = own ? OWN_COPY.empty[visit.tab] : visit.tab === "reposts" ? "No reposts yet." : COPY.gridEmpty;
             host.innerHTML = `${tabs}${noteMarkup}<p class="fy-grid-empty">${esc(empty)}</p>`;
             return;
@@ -394,9 +426,15 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             visit.tileObserver.observe(host.querySelector("[data-fy-grid-sentinel]"));
         }
         if (note && !host.querySelector(".fy-only-you")) grid.insertAdjacentHTML("beforebegin", noteMarkup);
-        const have = grid.childElementCount;
+        if (showDraftsTile && !grid.querySelector("[data-fy-drafts-tile]")) {
+            grid.insertAdjacentHTML("afterbegin", `<button class="fy-tile" type="button" data-fy-drafts-tile>
+                ${visit.cover ? `<img src="${esc(visit.cover)}" alt="">` : ""}
+                <span class="fy-tile-views">Drafts: ${visit.draftCount}</span>
+            </button>`);
+        }
+        const have = grid.querySelectorAll("[data-fy-tile]").length;
         grid.insertAdjacentHTML("beforeend", visit.posts.slice(have).map((post, offset) => tileMarkup(post, have + offset, handle, Boolean(own) && visit.tab === "reposts" && visit.privateRepostIds.has(post.id))).join(""));
-        [...grid.children].slice(have).forEach((tile) => visit.tileObserver.observe(tile));
+        [...grid.querySelectorAll("[data-fy-tile]")].slice(have).forEach((tile) => visit.tileObserver.observe(tile));
     }
 
     function visible(visit, post) {
@@ -421,6 +459,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (event.target.closest("[data-fy-retry-profile]")) return loadProfile(visit);
             if (event.target.closest("[data-fy-retry-grid]")) return loadPosts(visit, true);
             if (event.target.closest("[data-fy-profile-menu]")) return profileMenu(visit);
+            if (event.target.closest("[data-fy-drafts-tile]")) return showDrafts(visit);
             if (event.target.closest("[data-fy-views]")) return toggleViewsNote(visit);
             if (!event.target.closest("[data-fy-views-note]")) visit.screen.querySelector("[data-fy-views-note]")?.remove();
             if (event.target.closest("[data-fy-photo]")) return void openPhoto(visit.profile);
