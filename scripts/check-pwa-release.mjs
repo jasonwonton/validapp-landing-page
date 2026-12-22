@@ -27,6 +27,16 @@ assert.match(app.headers.get('cache-control') || '', /no-cache/);
 assert.equal(app.headers.get('x-content-type-options'), 'nosniff');
 assert.match(app.headers.get('permissions-policy') || '', /camera=\(self\)/);
 const worker = await get('/app/service-worker.js');
+// The worker enforces the policy it received at installation, independently
+// of the page. A subsequent header correction alone cannot update it.
+for (const response of [app, worker]) {
+    const policies = (response.headers.get('content-security-policy') || '').split(',');
+    for (const policy of policies) {
+        const origins = policy.match(/(?:^|;)\s*connect-src\s+([^;]+)/i)?.[1].trim().split(/\s+/) || [];
+        assert(origins.includes('https://stories.validappcdn.com'),
+            response.url + ' blocks For You media. Correct the policy and publish a new worker.');
+    }
+}
 const workerText = await worker.text();
 assert.equal(workerText, await readFile(new URL('../dist/app/service-worker.js', import.meta.url), 'utf8'));
 assert.match(worker.headers.get('content-type') || '', /javascript/);

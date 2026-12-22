@@ -440,6 +440,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                 if (answer?.support) { supportPrompt(answer); results = { query: text, top: {}, videos: [] }; }
                 else {
                     const keep = await playable({ posts: answer?.videos || [] });
+                    if (serial !== searchSerial || getUserId() !== owner) return;
                     results = { ...answer, videos: (answer?.videos || []).filter(keep) };
                 }
             } catch (error) {

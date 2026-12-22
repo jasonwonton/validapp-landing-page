@@ -80,9 +80,9 @@ function harness({ db = fakeIndexedDB(), now = () => Date.now() } = {}) {
         if (responded) await responded;
         return { intercepted: Boolean(responded) };
     }
-    async function message(data, source = { type: "window", url: `${ORIGIN}/app/?tab=feed` }) {
+    async function message(data, source = { type: "window", url: `${ORIGIN}/app/?tab=feed` }, ports = []) {
         const waits = [];
-        for (const listener of listeners.message) listener({ data, source, waitUntil: (promise) => waits.push(promise) });
+        for (const listener of listeners.message) listener({ data, source, ports, waitUntil: (promise) => waits.push(promise) });
         await Promise.all(waits);
     }
     const keyed = () => fetched.filter((item) => item.headers?.get?.("x-valid-media-key"));
@@ -172,4 +172,18 @@ test("a stored key lives 24 hours, and a sign-out drops it", async () => {
     assert.equal(db.data.has("mediaKeys"), false);
     await signedIn.get(profileVideo);
     assert.equal(signedIn.keyed().length, 0);
+});
+
+test("the worker confirms the key only once the first range request can use it", async () => {
+    const worker = harness();
+    worker.db.hold();
+    const acknowledgements = [];
+    const port = { postMessage: value => acknowledgements.push(value) };
+    const storing = worker.message({ type: "VALID_MEDIA_KEY", origin: EDGE, headers: KEY }, undefined, [port]);
+    assert.deepEqual(acknowledgements, []);
+    worker.db.release();
+    await storing;
+    assert.deepEqual(acknowledgements, [true]);
+    await worker.get(profileVideo, { range: "bytes=0-1" });
+    assert.equal(worker.keyed().length, 1);
 });

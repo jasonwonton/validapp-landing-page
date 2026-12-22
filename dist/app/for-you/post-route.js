@@ -58,6 +58,7 @@ export function createPostRoute({ api, mediaKeys, outbox, selection, sound, hook
                 const post = await api.post(postId);
                 if (getUserId() !== owner) return;
                 const keep = await playable({ posts: [post] });
+                if (getUserId() !== owner) return;
                 state.innerHTML = "";
                 // A post whose video has no web file yet stays as its poster; a tap retries (the page's own label).
                 if (!keep(post) && !(post?.media?.length)) throw Object.assign(new Error("gone"), { status: 404 });

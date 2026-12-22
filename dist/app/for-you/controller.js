@@ -190,9 +190,13 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             for (const id of wanted) {
                 const post = fresh.get(id);
                 if (!post) { hooks.removePost(id); continue; }
-                mediaKeys.hand(post);
                 const target = posts.find((item) => item.id === id);
                 if (!target) continue;
+                if (needsMediaKey(post)) {
+                    mediaKeys.hand(post);
+                    await mediaKeys.ready();
+                    if (!posts.includes(target)) continue;
+                }
                 target.media = post.media;
                 if (post.owner?.avatar_url) target.owner = { ...target.owner, avatar_url: post.owner.avatar_url };
                 // A showing already on screen keeps its first token (§2).

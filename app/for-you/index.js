@@ -332,11 +332,15 @@ export async function createForYou(context) {
 
     /** Posts this browser can show: profile media needs a controlling worker (§3). */
     async function playable(page) {
-        if ((page?.posts || []).some(needsMediaKey) && !mediaKeys.controlled()) await waitForWorker();
-        const controlled = mediaKeys.controlled();
+        const owner = getUserId();
+        const keyed = (page?.posts || []).filter(needsMediaKey);
+        if (keyed.length && await waitForWorker() && sameAccount(owner)) {
+            for (const post of keyed) mediaKeys.hand(post);
+            await mediaKeys.ready();
+        }
         return (post) => Boolean(post?.media?.length)
             && (!isVideoPost(post) || Boolean(pickVideo(post.media[0])))
-            && (!needsMediaKey(post) || (controlled && mediaKeys.hand(post)));
+            && (!needsMediaKey(post) || (sameAccount(owner) && mediaKeys.controlled()));
     }
 
     function turnOff() {
