@@ -132,3 +132,17 @@ test("a failed save says so under its row and keeps the server's value", async (
     await sheet.getByRole("button", { name: "Done" }).click();
     await expect(screen.getByRole("alert")).toHaveText("Couldn’t save your change. Try again.");
 });
+
+test("Texts: both switches start off, each saves on its own, and the reminder terms show", async ({ page }) => {
+    const screen = await openPrivacy(page);
+    await expect(screen.getByRole("heading", { name: "Give Valid permission to…", exact: true })).toBeVisible();
+    const picks = screen.getByRole("switch", { name: /Text people I pick/ });
+    const reminders = screen.getByRole("switch", { name: /Text me about votes/ });
+    await expect(picks).toHaveAttribute("aria-checked", "false");
+    await expect(reminders).toHaveAttribute("aria-checked", "false");
+    await expect(screen).toContainText("Message frequency varies. Msg & data rates may apply. Reply STOP to opt out.");
+    await reminders.click();
+    await expect(reminders).toHaveAttribute("aria-checked", "true");
+    await expect(picks).toHaveAttribute("aria-checked", "false");
+    expect((await calls(page)).filter((call) => call.kind === "setTextSettings")).toEqual([{ kind: "setTextSettings", texts_to_me: true }]);
+});

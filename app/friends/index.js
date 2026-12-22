@@ -118,6 +118,9 @@ export function createFriends({
     // MARK: - Changes
 
     store.events.addEventListener("change", () => {
+        // Cancelled, removed, blocked or reported while their toast is up: it goes.
+        const waving = wave.nudge?.request.personId;
+        if (waving && store.relation(waving) !== "requested") wave.dismissFor(waving);
         renderHeader();
         pages.refresh();
         renderQuickAdd();

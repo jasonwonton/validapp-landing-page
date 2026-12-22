@@ -59,6 +59,14 @@ export async function startPosting({ getAPI, getUserId, getConfig }) {
             // As another feature calls it: a caller's own object, not the app's context.
             open: (entry) => openPostFlow({ api: {}, mediaKeys: null, selection: () => null, hooks: {} }, { entry }),
             canReply: () => canReplyWithVideo({ api: {}, mediaKeys: null, selection: () => null, hooks: {} }),
+            // The camera send sheet's row, mounted in a test host.
+            mountSend: async (kind = "photo") => {
+                const host = Object.assign(document.createElement("div"), { id: "fy-send-test" });
+                host.style.cssText = "position:fixed;z-index:80;inset:auto 0 0;max-height:80vh;overflow:auto;padding:12px;background:var(--aqua)";
+                document.body.append(host);
+                window.__fySend = await mountSendSheetForYou(host, null, { kind });
+                return Boolean(window.__fySend);
+            },
         };
     }
 }
@@ -89,6 +97,8 @@ let appContext = null;
 export async function openPostFlow(context, { entry = null } = {}) {
     const app = typeof context?.openScreen === "function" ? context : appContext;
     if (flow || !app) return { posted: false };
+    const owner = app.getUserId();
+    if (!owner || (entry?.kind === "draft" && entry.userId !== owner)) return { posted: false };
     // A reply needs the server's conversion; without it nothing opens.
     if (entry?.kind === "reply" && (!replyEntry(entry) || !conversionAvailable(app))) return { posted: false };
     // Posting needs a For You profile: with none, setup first, then the
@@ -97,6 +107,7 @@ export async function openPostFlow(context, { entry = null } = {}) {
     if (gate?.requireForYouProfile && !(await gate.requireForYouProfile("post"))) return { posted: false };
     if (flow) return { posted: false };
     await ensureStylesheet();
+    if (flow || app.getUserId() !== owner) return { posted: false };
     postAPI ||= createPostAPI(app);
     const screen = document.createElement("section");
     screen.id = `forYouPostScreen${++screenSerial}`;
@@ -105,7 +116,6 @@ export async function openPostFlow(context, { entry = null } = {}) {
     screen.setAttribute("aria-modal", "true");
     screen.setAttribute("aria-label", POST_COPY.postToForYou);
     document.body.append(screen);
-    const owner = app.getUserId();
     let stage = null;
     let closing = false;
     let posted = false;
@@ -124,6 +134,7 @@ export async function openPostFlow(context, { entry = null } = {}) {
         getAPI: app.getAPI,
         /** Replaces the stage on the screen (the old one is torn down). */
         async show(next) {
+            if (flow !== current || closing || app.getUserId() !== owner) return;
             const previous = stage;
             stage = next;
             await previous?.leave?.();
@@ -159,6 +170,19 @@ export async function openPostFlow(context, { entry = null } = {}) {
 
     app.openScreen(screen);
     observer.observe(screen, { attributes: true, attributeFilter: ["class"] });
+    if (entry?.kind === "draft") {
+        const { editDraft, openDraft, DRAFT_COPY } = await import("./post-drafts.js");
+        const model = await openDraft(owner, entry.id);
+        if (flow !== current || app.getUserId() !== owner) return closed;
+        if (model && (!model.reply || (replyEntry(model.reply) && conversionAvailable(app)))) {
+            await editDraft(current, model, current.close);
+        } else {
+            const { alertSheet } = await import("../ui-dialogs.js");
+            await alertSheet({ title: DRAFT_COPY.cantOpen });
+            current.close();
+        }
+        return closed;
+    }
     const { createRecorder } = await import("./post-recorder.js");
     if (flow === current && app.getUserId() === owner) await current.show(createRecorder(current, { entry: current.entry }));
     else current.close();
@@ -230,7 +254,28 @@ export function connectPosting({ layer, context, ensureSelection }) {
 
 /**
  * The camera send sheet's "Post to For You" row (CaptureSendSheet.swift):
- * slice 4 makes it real (`mountSendSheetForYou(host, context, { kind })`).
- * Null until then, so a caller that finds no function keeps its row hidden.
+ * `const row = await mountSendSheetForYou(host, context, { kind })` draws the
+ * row and its options into `host` and returns
+ * `{ selected(), ready(), setSelected(on), post({ blob, kind, durationMs, poster, cameraFilterId }), destroy() }`,
+ * or null when For You isn't on for this account (the caller hides the row).
  */
-export const mountSendSheetForYou = null;
+export async function mountSendSheetForYou(host, context, { kind = "photo" } = {}) {
+    // The app's context, else the camera's own `{ api, userId, config }`.
+    const app = typeof context?.openScreen === "function" ? context : appContext || (context?.api ? {
+        getAPI: () => context.api,
+        getUserId: () => context.api?.user?.id || context.userId || null,
+        getConfig: () => context.config || {},
+    } : null);
+    if (!app || !host || !app.getUserId?.()) return null;
+    const owner = app.getUserId();
+    await startPosting(app);
+    const { createSendSheetRow } = await import("./post-send-sheet.js");
+    if (startedFor !== owner || app.getUserId() !== owner || !postAPI) return null;
+    return createSendSheetRow(host, {
+        api: postAPI,
+        userId: owner,
+        gate: await profileGate(),
+        config: () => app.getConfig?.() || {},
+        enqueue: (job) => startedFor === owner && app.getUserId() === owner && enqueuePost({ ...job, userId: owner }),
+    }, { kind });
+}

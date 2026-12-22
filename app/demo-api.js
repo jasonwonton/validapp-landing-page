@@ -1409,6 +1409,7 @@ export class DemoAPI {
         this.privacy = {
             locks, under13,
             pollParticipation: { in_polls: query.get("pollsoff") !== "1", available: true, locked_by_parent: locks.has("polls") },
+            textSettings: { available: true, pick_texts: false, texts_to_me: false },
             friendReach: { school_contacts_only: under13 || locks.has("add"), available: !under13, forced: under13, locked_by_parent: locks.has("add") },
             messageRequests: { from_anyone: false, available: !under13, age_band: "teen", locked_by_parent: locks.has("message"), audience: "school_contacts" },
             contentAudience: { audience: "school_contacts", available: true, everyone_allowed: !under13, locked_by_parent: locks.has("posts"), per_post_everyone_enabled: false, friends_count: 62, school_count: 1243, school_name: "Lincoln High School" },
@@ -1427,6 +1428,14 @@ export class DemoAPI {
         if (state.pollParticipation.locked_by_parent) this.privacyRefusal("polls_off_locked_by_parent");
         state.pollParticipation.in_polls = inPolls;
         return structuredClone(state.pollParticipation);
+    }
+
+    async getTextSettings() { return structuredClone(this.privacyState().textSettings); }
+    async setTextSettings(_userId, changes) {
+        const state = this.privacyState();
+        this.recordSafetyCall("setTextSettings", changes);
+        Object.assign(state.textSettings, changes);
+        return structuredClone(state.textSettings);
     }
 
     async privacyPut(kind, key, lockCode, update) {

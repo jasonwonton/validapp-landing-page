@@ -45,7 +45,8 @@ test("Suggested Add: Requested Lena · 👋 Wave, then one 👋 into the request
     expect(sent[0].path).toBe("/users/demo-user/chats/chat-request-person-lena/messages");
     expect(sent[0].body).toMatchObject({ body: "👋" });
     expect(sent[0].body.client_request_id).toMatch(/^[0-9a-f-]{36}$/);
-    // "Waved" goes after 1.6 s.
+    // "Waved" goes 1.6 s after the pointer leaves it.
+    await page.mouse.move(5, 5);
     await expect(toast(page)).toHaveCount(0, { timeout: 3_000 });
 });
 
@@ -135,5 +136,51 @@ test("session expiry takes the toast away", async ({ page }) => {
     await screen.locator("[data-friends-row='person-lena'] [data-friends-act=follow]").click();
     await expect(toast(page)).toBeVisible();
     await page.evaluate(() => window.dispatchEvent(new Event("valid:session-expired")));
+    await expect(toast(page)).toHaveCount(0);
+});
+
+test("it stays while the pointer is on it, and goes 4 s after it leaves", async ({ page }) => {
+    const screen = await openSuggested(page);
+    await screen.locator("[data-friends-row='person-lena'] [data-friends-act=follow]").click();
+    await expect(toast(page)).toBeVisible();
+    await toast(page).hover();
+    await page.waitForTimeout(5_000);
+    await expect(toast(page)).toBeVisible();
+    await page.mouse.move(5, 5);
+    await page.waitForTimeout(2_000);
+    await expect(toast(page)).toBeVisible();
+    await expect(toast(page)).toHaveCount(0, { timeout: 4_000 });
+});
+
+test("an Add from the keyboard puts focus on Wave; it stays while focused; Escape dismisses", async ({ page }) => {
+    const screen = await openSuggested(page);
+    await screen.locator("[data-friends-row='person-lena'] [data-friends-act=follow]").press("Enter");
+    const wave = toast(page).locator("[data-wave-send]");
+    await expect(wave).toBeFocused();
+    await page.waitForTimeout(5_000);
+    await expect(toast(page)).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(toast(page).locator("[data-wave-title]")).toHaveText("Waved 👋");
+    // Focus stays on the toast after Wave goes; it waits for the reader.
+    await expect(page.locator("[data-wave-toast]")).toBeFocused();
+    await page.waitForTimeout(2_000);
+    await expect(toast(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(toast(page)).toHaveCount(0);
+    // Escape was the toast's: the Friends page is still open.
+    await expect(screen).toBeVisible();
+});
+
+test("cancelling the request while the toast shows takes it away", async ({ page }) => {
+    const screen = await openSuggested(page);
+    await screen.locator("[data-friends-row='person-iris'] [data-friends-person]").click();
+    await profile(page).locator("[data-friend-profile-act=add]").click();
+    await expect(toast(page)).toBeVisible();
+    await profile(page).locator("[data-friend-profile-act=cancel]").focus();
+    await page.keyboard.press("Enter");
+    await expect(sheet(page)).toBeVisible();
+    await sheet(page).getByRole("button", { name: "Cancel request" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(profile(page).locator("[data-friend-profile-act=add]")).toBeVisible();
     await expect(toast(page)).toHaveCount(0);
 });

@@ -89,6 +89,19 @@ export function drawPreview(target, photo, edit = photo.edit) {
     compose(target, previewSource(photo), photo.size, edit);
 }
 
+/** A photo saved in a draft, ready for the composer again (its kept JPEG, size and edits). */
+export async function restorePhoto(saved) {
+    const decoded = await decodePhoto(saved.data);
+    try {
+        const preview = scaledCopy(decoded.image, PREVIEW_EDGE);
+        const photo = { id: saved.id, data: saved.data, size: saved.size, preview, looks: new Map(), edit: { ...saved.edit } };
+        photo.thumb = thumbnail(photo);
+        return photo;
+    } finally {
+        decoded.release();
+    }
+}
+
 function thumbnail(photo) {
     const target = canvas(THUMB.width, THUMB.height);
     const context = target.getContext("2d");
@@ -125,5 +138,26 @@ export async function renderPosted(photo, config) {
         decoded.release();
         if (source) source.width = source.height = 0;
         target.width = target.height = 0;
+    }
+}
+
+/**
+ * A photo from the camera's send sheet, as the iPhone posts it (sized as a
+ * Story is, not re-framed): redrawn through a canvas (no metadata) and
+ * encoded as a JPEG within the photo budget.
+ */
+export async function renderCapturedPhoto(file, config) {
+    const profile = chatPhotoProfile(config);
+    const decoded = await decodePhoto(file);
+    try {
+        const canvas = renderPhoto(decoded.image, { maxDimension: profile.maxDimension });
+        try {
+            const encoded = await encodeWithBudget(canvas, profile);
+            return encoded.blob.type === "image/jpeg" ? encoded.blob : new Blob([encoded.blob], { type: "image/jpeg" });
+        } finally {
+            canvas.width = canvas.height = 0;
+        }
+    } finally {
+        decoded.release();
     }
 }

@@ -600,7 +600,7 @@ export function openSendTo({
                     const post = { blob: forYouMedia.blob, kind: forYouMedia.kind };
                     if (forYouMedia.kind === "video") Object.assign(post, { durationMs: forYouMedia.durationMs, poster: forYouMedia.poster });
                     if (forYouMedia.cameraFilterId) post.cameraFilterId = forYouMedia.cameraFilterId;
-                    await state.forYou.post(post);
+                    if (!(await state.forYou.post(post))) throw new Error("post_declined");
                     state.forYouPosted = true;
                 } catch (error) {
                     state.working = false;

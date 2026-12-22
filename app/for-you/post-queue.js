@@ -26,6 +26,7 @@ import { esc } from "./view.js";
 
 const DB_NAME = "valid-for-you-posts";
 const STORE = "jobs";
+const DRAFTS = "drafts";
 const PAUSES_MS = [2000, 5000, 10_000, 20_000, 40_000];
 const POSTED_VISIBLE_MS = 4000;
 
@@ -39,8 +40,15 @@ function db() {
     if (dbPromise) return dbPromise;
     dbPromise = new Promise((resolve) => {
         try {
-            const request = indexedDB.open(DB_NAME, 1);
-            request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: "id" });
+            // v2 adds Drafts (post-drafts.js), kept beside the queue so sign-out deletes both.
+            const request = indexedDB.open(DB_NAME, 2);
+            request.onupgradeneeded = () => {
+                const database = request.result;
+                if (!database.objectStoreNames.contains(STORE)) database.createObjectStore(STORE, { keyPath: "id" });
+                if (!database.objectStoreNames.contains(DRAFTS)) {
+                    database.createObjectStore(DRAFTS, { keyPath: "id" }).createIndex("byOwner", ["userId", "updatedAt"]);
+                }
+            };
             request.onsuccess = () => {
                 // Sign-out deletes the database (app.js): let it go at once.
                 request.result.onversionchange = () => { closed = true; request.result.close(); dbPromise = null; };
@@ -53,24 +61,75 @@ function db() {
     return dbPromise;
 }
 
-async function store(mode, run) {
+async function store(mode, run, name = STORE) {
     const database = await db();
     if (!database) return null;
     return new Promise((resolve, reject) => {
+        let transaction;
         try {
-            const transaction = database.transaction(STORE, mode);
-            const result = run(transaction.objectStore(STORE));
+            transaction = database.transaction(name, mode);
+            const result = run(transaction.objectStore(Array.isArray(name) ? name[0] : name), transaction);
             transaction.oncomplete = () => resolve(result?.result ?? null);
             transaction.onerror = () => reject(transaction.error);
             transaction.onabort = () => reject(transaction.error || new Error("aborted"));
-        } catch (error) { reject(error); }
+        } catch (error) {
+            // A synchronous exception on the second write must not commit the first.
+            transaction?.abort();
+            reject(error);
+        }
     });
 }
 
-const saveJob = (job) => store("readwrite", (jobs) => jobs.put(serializable(job)));
+// Moving a draft into the outbox must either commit both writes or keep the draft.
+const saveJob = (job, draftId = null) => store("readwrite", (jobs, transaction) => {
+    const saved = jobs.put(serializable(job));
+    if (draftId) transaction.objectStore(DRAFTS).delete(draftId);
+    return saved;
+}, draftId ? [STORE, DRAFTS] : STORE);
 const removeJob = (id) => store("readwrite", (jobs) => jobs.delete(id)).catch(() => null);
 const loadJobs = () => store("readonly", (jobs) => jobs.getAll()).catch(() => []);
-const clearJobs = () => store("readwrite", (jobs) => jobs.clear()).catch(() => null);
+const clearJobs = () => Promise.all([
+    store("readwrite", (jobs) => jobs.clear()).catch(() => null),
+    store("readwrite", (drafts) => drafts.clear(), DRAFTS).catch(() => null),
+]);
+
+/**
+ * Drafts (ForYouDrafts): the signed-in account's own, on this browser only.
+ * A write that can't be kept rejects (the iPhone says so); with no browser
+ * storage at all, nothing is kept.
+ */
+export const drafts = {
+    async list(userId) {
+        if (!userId || host?.getUserId() !== userId) return [];
+        // Read only this account. Keep the media blobs in IndexedDB until the draft opens.
+        const result = [];
+        await store("readonly", (items) => {
+            const range = IDBKeyRange.bound([userId, 0], [userId, Number.MAX_SAFE_INTEGER]);
+            const read = items.index("byOwner").openCursor(range, "prev");
+            read.onsuccess = () => {
+                const cursor = read.result;
+                if (!cursor) return;
+                const { id, kind, updatedAt, photos, video, cover } = cursor.value;
+                result.push({ id, kind, updatedAt, photoCount: photos?.length, durationMs: video?.durationMs, cover });
+                cursor.continue();
+            };
+        }, DRAFTS);
+        return host?.getUserId() === userId ? result : [];
+    },
+    async get(userId, id) {
+        const draft = await store("readonly", (items) => items.get(id), DRAFTS).catch(() => null);
+        return draft?.userId === userId ? draft : null;
+    },
+    async save(draft) {
+        if (!host || host.getUserId() !== draft.userId) throw new Error("account changed");
+        if (!(await db())) throw new Error("no storage");
+        if (!await store("readwrite", (items) => items.put(draft), DRAFTS)) throw new Error("draft not stored");
+    },
+    async remove(ids) {
+        if (!(await db())) throw new Error("no storage");
+        await store("readwrite", (items) => { for (const id of ids) items.delete(id); }, DRAFTS);
+    },
+};
 
 function serializable(job) {
     const { running, controller, ...kept } = job;
@@ -135,7 +194,9 @@ export async function resetPostQueue() {
  * Written before anything is sent; false when it couldn't be kept (the
  * post isn't started). With no browser storage at all it is kept in memory.
  */
-export async function enqueuePost({ userId, identityId, kind, media, body, pickedAudience, setting = null }) {
+export async function enqueuePost({ userId, identityId, kind, media, body, pickedAudience, setting = null, draftId = null }) {
+    const current = generation;
+    if (!host || userId !== host.getUserId()) return false;
     const job = {
         id: crypto.randomUUID(), userId, identityId, kind,
         media: media.map((item) => ({ ...item, assetId: null })),
@@ -143,7 +204,11 @@ export async function enqueuePost({ userId, identityId, kind, media, body, picke
     };
     // Kept on this device before anything is sent; if it can't be (storage
     // full), the post isn't started (ForYouPostQueue+Job.swift:118-121).
-    try { await saveJob(job); } catch (_) { return false; }
+    try {
+        const saved = await saveJob(job, draftId);
+        if (draftId && !saved) return false;
+    } catch (_) { return false; }
+    if (current !== generation || userId !== host?.getUserId()) return false;
     jobs.push(job);
     posted = null;
     render();

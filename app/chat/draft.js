@@ -96,6 +96,8 @@ export function createChatDraft({ screen, api, getUserId, onOpened, onBack, onOp
         const current = draft;
         const body = current?.text.trim();
         if (!current || current.mode !== "message" || current.sending || !body) return;
+        // Never another account's text (a sign-out left this tab open).
+        if (String(getUserId() || "") !== current.owner) return void close();
         current.sending = true; current.error = null; render();
         try {
             const chat = await api.request(`/users/${encodeURIComponent(getUserId())}/chats`, {
@@ -105,7 +107,8 @@ export function createChatDraft({ screen, api, getUserId, onOpened, onBack, onOp
                     name: null,
                     client_request_id: current.chatRequestId,
                     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-                    created_from: "new_chat",
+                    // ChatDraftDataSource.openWithMessage: drafts count as drafts.
+                    created_from: "new_chat_draft",
                     initial_message: { body, client_request_id: current.messageRequestId },
                 }),
             });
@@ -135,6 +138,7 @@ export function createChatDraft({ screen, api, getUserId, onOpened, onBack, onOp
     async function sendFriendRequest() {
         const current = draft;
         if (!current || current.mode !== "requestOnly" || current.sending) return;
+        if (String(getUserId() || "") !== current.owner) return void close();
         current.sending = true; current.error = null; render();
         try {
             const outcome = await api.request(`/users/${encodeURIComponent(getUserId())}/people/requests`, {

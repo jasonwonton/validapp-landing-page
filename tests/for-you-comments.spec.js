@@ -501,12 +501,19 @@ test("@ suggestions: after a pause, five at most; a tap puts @handle and a space
     const field = sheet.locator("[data-c-draft]");
     await expect(field).toHaveAttribute("placeholder", /^Comment as @[a-z0-9._]+…$/);
     await field.pressSequentially("so good @ma");
-    const suggestion = sheet.getByRole("option", { name: "Mention @maya.makes" });
+    const suggestion = sheet.getByRole("button", { name: "Mention @maya.makes" });
     await expect(suggestion).toBeVisible();
     await expect(suggestion).toContainText("Sketchbook, skate and too much matcha.");
     const searches = (await commentRequests(page)).filter((request) => request.path.includes("/for-you-profiles/search"));
     expect(searches.at(-1).path).toContain("q=ma");
     expect(searches.at(-1).path).toContain("limit=5");
+    // Escape puts the suggestions away first; the sheet stays.
+    await field.press("Escape");
+    await expect(sheet.locator("[data-c-mentions]")).toBeHidden();
+    await expect(sheet).toBeVisible();
+    await field.press("Backspace");
+    await field.pressSequentially("a");
+    await expect(suggestion).toBeVisible();
     await suggestion.click();
     await expect(field).toHaveValue("so good @maya.makes ");
     await expect(sheet.locator("[data-c-mentions]")).toBeHidden();
@@ -524,11 +531,11 @@ test("@ suggestions only as a For You profile", async ({ page }) => {
     expect((await commentRequests(page)).some((request) => request.path.includes("/for-you-profiles/search"))).toBe(false);
 });
 
-test("a resolved @handle in a comment opens its profile over the comments; #tags stay text without a tag page", async ({ page }) => {
+test("a resolved @handle in a comment opens its profile over the comments; #tags link to Discover", async ({ page }) => {
     await openComments(page, { count: 11 });
     const row = rowByText(page, "you have to see this");
     const mention = row.getByRole("button", { name: "@maya.makes" }).last();
-    await expect(row.locator(".fy-c-text button[data-c-tag]")).toHaveCount(0);
+    await expect(row.locator(".fy-c-text button[data-c-tag]")).toHaveText("#skate");
     await expect(row.locator(".fy-c-text")).toContainText("#skate");
     await mention.click();
     await expect(page.locator(".fy-profile-screen")).toBeVisible();
@@ -543,4 +550,259 @@ test("a sent comment's @handle links once the server resolves it", async ({ page
     await send(page, "look @leo_on_keys");
     await expect(rowByText(page, "look @leo_on_keys").locator("time")).toHaveText("now");
     await expect(rowByText(page, "look @leo_on_keys").getByRole("button", { name: "@leo_on_keys" })).toBeVisible();
+});
+
+// ---- Step 3: photos, stickers, GIFs, Reply with video ------------------------------
+
+/** For You comments with the server's image and GIF switches (/config) as given. */
+async function openWithMedia(page, scenarioOptions, config = { for_you_comment_images_enabled: true, for_you_giphy_gifs_enabled: true }) {
+    await page.goto(`/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1`);
+    await page.evaluate(async ({ demoModule, extra }) => {
+        const { DemoAPI } = await import(demoModule);
+        const getConfig = DemoAPI.prototype.getConfig;
+        DemoAPI.prototype.getConfig = async function (...args) { return Object.assign(await getConfig.apply(this, args), extra); };
+    }, { demoModule: modulePath("demo-api.js"), extra: config });
+    const dialog = page.locator("#signInDialog[open]");
+    await page.waitForTimeout(300);
+    await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
+    await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+    const id = await currentId(page);
+    await scenario(page, id, scenarioOptions);
+    await page.locator(`[data-fy-page="${id}"] [data-fy-action=comments]`).click();
+    await expect(sheetOf(page)).toBeVisible();
+    await expect(sheetOf(page).locator("[data-c-draft]")).toHaveAttribute("placeholder", /^Comment as @[a-z0-9._]+…$/);
+    return id;
+}
+
+const PHOTO = new URL("./fixtures/for-you/photo1.jpg", import.meta.url).pathname;
+
+test("comments draw their photo, GIF, and the iPhone's lines for ones not shown; a photo opens full screen", async ({ page }) => {
+    await openWithMedia(page, { count: 5, media: true });
+    const sheet = sheetOf(page);
+    await expect(sheet.getByRole("button", { name: "Photo", exact: true })).toBeVisible();
+    await expect(sheet.locator("video[data-c-gif]")).toHaveCount(1);
+    await expect(sheet.getByText("Image unavailable")).toBeVisible();
+    await expect(sheet.getByText("GIF unavailable")).toBeVisible();
+    // Reads ask for images and GIFs.
+    const read = (await commentRequests(page)).find((request) => /\/posts\/[^/]+\/comments\?/.test(request.path));
+    expect(read.path).toContain("images=true");
+    expect(read.path).toContain("gifs=true");
+    await sheet.getByRole("button", { name: "Photo", exact: true }).click();
+    const viewer = page.locator("dialog.fy-c-viewer[open]");
+    await expect(viewer.locator("img")).toBeVisible();
+    await viewer.getByRole("button", { name: "Close" }).click();
+    await expect(viewer).toHaveCount(0);
+    await expect(sheet).toBeVisible();
+});
+
+test("a photo: re-encoded on the device, Posting… with it, checked, then the comment carries its image_id", async ({ page }) => {
+    await openWithMedia(page, { count: 1 });
+    const sheet = sheetOf(page);
+    await sheet.locator("[data-c-photo-input]").setInputFiles(PHOTO);
+    const localPhoto = await sheet.locator(".fy-c-attachment img").getAttribute("src");
+    await expect(sheet.getByRole("button", { name: "Send comment" })).toBeVisible();
+    await sheet.getByRole("button", { name: "Send comment" }).click();
+    await expect(sheet.locator(".fy-c-row").first().locator("img.fy-c-image")).toBeVisible();
+    await expect.poll(async () => (await commentRequests(page)).filter((request) => request.method === "POST" && /\/posts\/[^/]+\/comments/.test(request.path)).length).toBe(1);
+    const upload = (await commentRequests(page)).find((request) => request.path.endsWith("/post-comment-images"));
+    expect(upload.body.image).toMatch(/^file:image\/jpeg:\d+$/);
+    const post = (await commentRequests(page)).find((request) => request.method === "POST" && /\/comments/.test(request.path) && request.body?.image_id);
+    expect(post.body.image_id).toBeTruthy();
+    await expect.poll(() => canLoadImage(page, localPhoto)).toBe(false);
+    await expect(sheet.locator(".fy-c-attachment")).toHaveCount(0);
+});
+
+test("a blocked photo: Can't post this image; the words come back without it", async ({ page }) => {
+    await openWithMedia(page, { count: 1 });
+    await page.evaluate(() => window.__validForYouComments.images({ next: "blocked" }));
+    const sheet = sheetOf(page);
+    await sheet.locator("[data-c-photo-input]").setInputFiles(PHOTO);
+    await sheet.locator("[data-c-draft]").fill("look");
+    await sheet.getByRole("button", { name: "Send comment" }).click();
+    const alert = page.locator("dialog[open]").filter({ hasText: "Can't post this image" });
+    await expect(alert).toContainText("This image can't be posted.");
+    await alert.getByRole("button", { name: "OK" }).click();
+    await expect(sheet.locator("[data-c-draft]")).toHaveValue("look");
+    await expect(sheet.locator(".fy-c-attachment")).toHaveCount(0);
+});
+
+test("a check that failed: Couldn't check this image; Send again checks the same upload", async ({ page }) => {
+    await openWithMedia(page, { count: 1 });
+    await page.evaluate(() => window.__validForYouComments.images({ next: "failed" }));
+    const sheet = sheetOf(page);
+    await sheet.locator("[data-c-photo-input]").setInputFiles(PHOTO);
+    await sheet.getByRole("button", { name: "Send comment" }).click();
+    const alert = page.locator("dialog[open]").filter({ hasText: "Couldn't check this image" });
+    await expect(alert).toContainText("Try again.");
+    await alert.getByRole("button", { name: "OK" }).click();
+    await expect(sheet.locator(".fy-c-attachment")).toHaveCount(1);
+    await sheet.getByRole("button", { name: "Send comment" }).click();
+    await expect.poll(async () => (await commentRequests(page)).some((request) => request.path.endsWith("/check"))).toBe(true);
+    expect(await page.evaluate(() => window.__validForYouComments.imageUploads().length)).toBe(1);
+});
+
+test("image comments paused: the iPhone's line in place of the photo and sticker buttons", async ({ page }) => {
+    await openWithMedia(page, { count: 1 });
+    // The upload refusal pauses image comments on the open sheet.
+    await page.evaluate(() => window.__validForYouComments.images({ paused: true }));
+    const sheet = sheetOf(page);
+    await sheet.locator("[data-c-photo-input]").setInputFiles(PHOTO);
+    await sheet.getByRole("button", { name: "Send comment" }).click();
+    await expect(sheet.locator("[data-c-trays]")).toContainText("Photo comments are paused for your account");
+    await expect(sheet.getByRole("button", { name: "Add a photo" })).toHaveCount(0);
+    await expect(sheet.getByRole("button", { name: "Add a sticker" })).toHaveCount(0);
+});
+
+test("a sticker from the tray goes out as the comment's image", async ({ page }) => {
+    await openWithMedia(page, { count: 1 });
+    const sheet = sheetOf(page);
+    await sheet.getByRole("button", { name: "Add a sticker" }).click();
+    await sheet.locator(".fy-c-stickers").getByRole("button", { name: "Sticker" }).click();
+    await sheet.getByRole("button", { name: "Send comment" }).click();
+    await expect.poll(async () => (await page.evaluate(() => window.__validForYouComments.imageUploads())).at(-1)?.sticker).toBe("f7000000-0000-4000-8000-000000000001");
+});
+
+test("GIFs: the picker in the list's place, trending then a search; a tap sends the GIF at once", async ({ page }) => {
+    await openWithMedia(page, { count: 1 });
+    const sheet = sheetOf(page);
+    await sheet.getByRole("button", { name: "Add a GIF" }).click();
+    const picker = sheet.locator("[data-c-gif-picker]");
+    await expect(picker.getByRole("searchbox", { name: "Search GIPHY" })).toBeVisible();
+    await expect(picker.getByText("Powered by GIPHY")).toBeVisible();
+    await expect(picker.locator(".fy-c-gif-cell")).toHaveCount(24);
+    await expect(picker.getByRole("button", { name: "Suggested search: dance" })).toBeVisible();
+    await picker.getByRole("searchbox", { name: "Search GIPHY" }).fill("wow");
+    await expect(picker.locator(".fy-c-gif-cell")).toHaveCount(6);
+    await picker.getByRole("searchbox", { name: "Search GIPHY" }).fill("zzz");
+    await expect(picker.getByText("No results")).toBeVisible();
+    await expect(picker.getByText("Try one of these")).toBeVisible();
+    await picker.getByRole("button", { name: "Clear search" }).click();
+    await expect(picker.locator(".fy-c-gif-cell")).toHaveCount(24);
+    await sheet.locator("[data-c-draft]").evaluate(() => {});
+    await picker.locator(".fy-c-gif-cell").first().click();
+    await expect(picker).toBeHidden();
+    await expect.poll(async () => (await commentRequests(page)).find((request) => request.method === "POST" && request.body?.gif_id)?.body.gif_id).toBe("gif1");
+    await expect(sheet.locator(".fy-c-row").first().locator("video[data-c-gif]")).toBeVisible();
+});
+
+test("a GIF refused: the iPhone's line under the composer; off for the account hides the button", async ({ page }) => {
+    await openWithMedia(page, { count: 1, gifGone: true });
+    const sheet = sheetOf(page);
+    await sheet.getByRole("button", { name: "Add a GIF" }).click();
+    await sheet.locator(".fy-c-gif-cell").first().click();
+    await expect(sheet.locator("[data-c-trays]")).toContainText("That GIF isn't available anymore. Pick another one.");
+    await expect(sheet.locator(".fy-c-attachment")).toHaveCount(0);
+    await page.evaluate(() => window.__validForYouComments.gifs({ reason: "age" }));
+    await sheet.getByRole("button", { name: "Add a GIF" }).click();
+    await expect(sheet.getByRole("button", { name: "Add a GIF" })).toHaveCount(0);
+});
+
+test("switches off: no photo, sticker or GIF buttons", async ({ page }) => {
+    await openWithMedia(page, { count: 1 }, { for_you_comment_images_enabled: false, for_you_giphy_gifs_enabled: false });
+    const sheet = sheetOf(page);
+    for (const name of ["Add a photo", "Add a sticker", "Add a GIF"]) await expect(sheet.getByRole("button", { name })).toHaveCount(0);
+});
+
+test("Reply with video stays hidden until the browser can upload a reply", async ({ page }) => {
+    await openWithMedia(page, { count: 2, canVideoReply: true });
+    const row = rowByText(page, "this is so good");
+    const options = await menu(page, row);
+    await expect(options.getByRole("button", { name: "Reply with video" })).toHaveCount(0);
+});
+
+test("the GIF grid pages as it scrolls; Powered by GIPHY stays in view", async ({ page }) => {
+    await openWithMedia(page, { count: 1 });
+    const sheet = sheetOf(page);
+    await sheet.getByRole("button", { name: "Add a GIF" }).click();
+    const picker = sheet.locator("[data-c-gif-picker]");
+    await expect(picker.locator(".fy-c-gif-cell")).toHaveCount(24);
+    const pickerBox = await picker.boundingBox();
+    const attribution = await picker.getByText("Powered by GIPHY").boundingBox();
+    expect(attribution.y + attribution.height).toBeLessThanOrEqual(pickerBox.y + pickerBox.height + 0.5);
+    await picker.locator("[data-c-gif-results]").evaluate((node) => node.scrollTo({ top: node.scrollHeight }));
+    await expect(picker.locator(".fy-c-gif-cell")).toHaveCount(30);
+});
+
+test("at 320 px the GIF picker fits: nothing wider than the screen", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await openWithMedia(page, { count: 1 });
+    const sheet = sheetOf(page);
+    await sheet.getByRole("button", { name: "Add a GIF" }).click();
+    await expect(sheet.locator(".fy-c-gif-cell").first()).toBeVisible();
+    const box = await sheet.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(-0.5);
+    expect(box.x + box.width).toBeLessThanOrEqual(320.5);
+    for (const name of ["Close comments", "Close GIFs"]) {
+        const target = await sheet.getByRole("button", { name }).boundingBox();
+        expect(target.x + target.width, name).toBeLessThanOrEqual(320.5);
+    }
+});
+
+/** The session ends in place (as for-you.spec.js switchAccount does), optionally signing in as another account. */
+async function endSession(page, nextUser = null) {
+    await page.evaluate(async ([demoModule, next]) => {
+        if (next) {
+            const { DemoAPI } = await import(demoModule);
+            const login = DemoAPI.prototype.demoLogin;
+            DemoAPI.prototype.demoLogin = async function (...args) {
+                const answer = await login.apply(this, args);
+                return { ...answer, user: { ...answer.user, id: next } };
+            };
+        }
+        window.dispatchEvent(new Event("valid:session-expired"));
+    }, [modulePath("demo-api.js"), nextUser]);
+}
+
+for (const [label, next] of [["session end", null], ["account switch", "demo-user-b"]]) {
+    test(`a full-screen comment photo closes with the comments at ${label}`, async ({ page }) => {
+        await openWithMedia(page, { count: 3, media: true });
+        await sheetOf(page).getByRole("button", { name: "Photo", exact: true }).click();
+        await expect(page.locator("dialog.fy-c-viewer[open]")).toBeVisible();
+        await endSession(page, next);
+        await expect(page.locator("dialog.fy-c-viewer")).toHaveCount(0);
+        await expect(sheetOf(page)).toHaveCount(0);
+        if (next) {
+            const dialog = page.locator("#signInDialog[open]");
+            await page.waitForTimeout(300);
+            await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
+            await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+            await expect(page.locator("dialog.fy-c-viewer")).toHaveCount(0);
+        }
+    });
+}
+
+// The CSP permits blob: for images but forbids fetch(blob:).
+function canLoadImage(page, url) {
+    return page.evaluate((src) => {
+        const image = new Image();
+        image.src = src;
+        return image.decode().then(() => true, () => false);
+    }, url);
+}
+
+test("the sticker switch can turn off just stickers", async ({ page }) => {
+    await openWithMedia(page, { count: 1 }, { for_you_comment_images_enabled: true, for_you_comment_user_stickers_enabled: false });
+    await expect(sheetOf(page).getByRole("button", { name: "Add a photo" })).toBeVisible();
+    await expect(sheetOf(page).getByRole("button", { name: "Add a sticker" })).toHaveCount(0);
+});
+
+test("an unsent photo's local copy is let go when the comments close", async ({ page }) => {
+    await openWithMedia(page, { count: 1 });
+    const sheet = sheetOf(page);
+    await sheet.locator("[data-c-photo-input]").setInputFiles(PHOTO);
+    const url = await sheet.locator(".fy-c-attachment img").getAttribute("src");
+    expect(url).toMatch(/^blob:/);
+    expect(await canLoadImage(page, url)).toBe(true);
+    await sheet.getByRole("button", { name: "Close comments" }).click();
+    await expect(sheet).toHaveCount(0);
+    expect(await canLoadImage(page, url)).toBe(false);
+});
+
+test("media that isn't https (or this app's own) never reaches src", async ({ page }) => {
+    await openWithMedia(page, { count: 3, insecureMedia: true });
+    const sheet = sheetOf(page);
+    await expect(sheet.locator(".fy-c-row")).toHaveCount(3);
+    const sources = await sheet.locator("img, video").evaluateAll((nodes) => nodes.flatMap((node) => [node.getAttribute("src"), node.getAttribute("poster")]).filter(Boolean));
+    expect(sources.some((src) => /^(http:\/\/media\.example|javascript:|data:)/.test(src))).toBe(false);
+    await expect(sheet.locator("video[data-c-gif]")).toHaveCount(0);
 });
