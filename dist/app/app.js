@@ -28,6 +28,25 @@ installMediaImageFallback();
 let chatPresence = null;
 let presenceLifecycle = null;
 let callListenerStarted = false;
+function accountScope() {
+    const userId = api.user?.id;
+    const revision = api.sessionRevision;
+    return () => Boolean(userId) && api.user?.id === userId && api.sessionRevision === revision;
+}
+let quizDialog = null;
+let quizSignupClaim = null;
+async function showSchoolQuiz(destination = 'home') {
+    if (quizDialog?.open || !api.user?.id) return;
+    const current = accountScope();
+    try {
+        const { openQuiz, claimGuestElo } = await import('./school-quiz.js');
+        if (quizSignupClaim) await quizSignupClaim;
+        if (current()) await claimGuestElo(api);
+        if (current() && !quizDialog?.open) {
+            quizDialog = openQuiz({api, destination, profile:openClassmateProfile});
+        }
+    } catch { showToast('Could not open Smartest School.'); }
+}
 let weeklyGame = null;
 let weeklyGameOpening = false;
 let weeklyGameGeneration = 0;
@@ -119,7 +138,8 @@ function renderWeeklyGameEntry() {
     const root = document.querySelector("#weeklyGameRoot");
     if (!root) return;
     const release = weeklyGameState.featured?.release;
-    if (!state.profile?.school_id || !weeklyGameState.entry || !release) {
+    const hasQuiz = weeklyGameState.slots.some(slot=>slot.quiz);
+    if (!state.profile?.school_id || (!hasQuiz && (!weeklyGameState.entry || !release))) {
         root.replaceChildren();
         root.hidden = true;
         return;
@@ -131,9 +151,16 @@ function renderWeeklyGameEntry() {
         return;
     }
     const slots = weeklyGameState.slots;
-    if (slots.length >= 2) {
+    if (slots.length >= 2 || hasQuiz) {
         root.innerHTML = `<div class="weekly-game-row weekly-game-tiles">
-            <div class="weekly-game-tile-row">${slots.slice(0, 3).map((slot, index) => {
+            <div class="weekly-game-tile-row">${slots.map((slot, index) => {
+                if (slot.quiz) {
+                    const icon = ['brain','trophy','bolt'].includes(slot.quiz.icon) ? slot.quiz.icon : 'brain';
+                    const art = /^[a-zA-Z0-9_-]{1,90}\.(png|webp)$/.test(slot.quiz.art) ?
+                        'https://validappcdn.com/games/art/' + slot.quiz.art : '/quiz/' + icon + '.svg';
+                    const badge = slot.quiz.badge ? `<span class="weekly-game-pledge">${escapeHTML(slot.quiz.badge)}</span>` : '';
+                    return `<button type="button" class="weekly-game-tile" data-open-quiz><span class="weekly-game-tile-icon${slot.quiz.featured ? ' quiz-featured' : ''}"><img alt="" decoding="async" width="44" height="44" src="${art}">${badge}</span><span class="weekly-game-tile-name">Smartest School</span></button>`;
+                }
                 const caption = weeklyGameSlotCaption(slot);
                 const pledge = weeklyGamePledge(slot.release);
                 const tag = weeklyGameSlotTag(slot);
@@ -156,7 +183,7 @@ function renderWeeklyGameEntry() {
 // The school rank under each game (GamesModel.board.me). Reading a board
 // never records discovery or starts a run.
 async function refreshWeeklyGameRanks(generation, { force = false } = {}) {
-    const releases = (weeklyGameState.slots.length >= 2 ? weeklyGameState.slots.map((slot) => slot.release) : [weeklyGameState.featured?.release])
+    const releases = (weeklyGameState.slots.length >= 2 || weeklyGameState.slots[0]?.quiz ? weeklyGameState.slots.map((slot) => slot.release) : [weeklyGameState.featured?.release])
         .filter((release) => release?.id && weeklyGameShowsScore(release))
         .filter((release) => force || Date.now() - (weeklyGameState.ranks.get(release.id)?.at || 0) > WEEKLY_GAME_RANK_MAX_AGE_MS);
     if (!releases.length || !api.getWeeklyGameLeaderboard) return;
@@ -185,6 +212,12 @@ async function refreshWeeklyGame({ forceRanks = false } = {}) {
         weeklyGameState.slots = (Array.isArray(result?.games) ? result.games : [])
             .filter((slot) => slot?.release && weeklyGameEntry(slot.release))
             .slice(0, 3);
+        if (result?.school_quiz) {
+            if (weeklyGameState.entry && !weeklyGameState.slots.length) weeklyGameState.slots.push({ release:result.release, kind:'weekly' });
+            weeklyGameState.slots = weeklyGameState.slots.filter(slot => slot.release.game_id !== "hand-ninja");
+            const position = Math.max(0, (result.school_quiz.position || 1) - 1);
+            weeklyGameState.slots.splice(position, 0, {quiz:result.school_quiz});
+        }
         weeklyGameState.loadedAt = Date.now();
         renderWeeklyGameEntry();
         void refreshWeeklyGameRanks(generation, { force: forceRanks });
@@ -1010,6 +1043,7 @@ function toggleDetailActionMenu(button) {
 
 function showSignedOut(message = "") {
     weeklyGameGeneration++;
+    quizDialog?.close();
     weeklyGame?.close();
     resetWeeklyGameEntry();
     stopPlayInviteRefresh();
@@ -1144,6 +1178,14 @@ async function showSignedIn() {
         if (!isFeedVoteLocked()) await loadFeed(true);
         await handleNotificationRoute();
         await handleGodModeManagementRoute();
+        if (launchURL.searchParams.get('quiz') === 'rankings') {
+            const clean = new URL(location.href);
+            clean.searchParams.delete('quiz');
+            clean.searchParams.delete('signup');
+            history.replaceState(history.state, '', clean);
+            try { sessionStorage.removeItem('valid:quiz-school'); } catch {}
+            void showSchoolQuiz('rankings');
+        }
         if (api.user?.deletion_requested_at) showPendingDeletion();
         void deferredAccountState.then(([askAccess, askSafetyNotices, askSafetyNoticeHistory, passkeyStatus]) => {
             state.askAccess = askAccess;
@@ -2817,9 +2859,10 @@ function renderClassmateProfile() {
     }
 }
 
-async function openClassmateProfile(userId) {
+async function openClassmateProfile(userId, rankedClassmate = null) {
     const preview = [...(state.classmateDirectory || []), ...(state.classmates || [])]
-        .find((classmate) => String(classmate.user_id) === String(userId));
+        .find((classmate) => String(classmate.user_id) === String(userId))
+        ?? (rankedClassmate && { ...rankedClassmate, user_id: userId });
     if (!preview) return;
     const generation = ++state.classmateProfileGeneration;
     state.classmateProfileReturnToDirectory = $("#classmateDirectoryDialog").open;
@@ -3402,6 +3445,22 @@ function openSignupDialog() {
     $("#signupStatus").textContent = "";
     resetSignupPhotoPreview();
     resetSignupSchoolPicker();
+    if (new URL(location.href).searchParams.get('quiz') === 'rankings') {
+        // Fetch the directory record again. The guest choice is a suggestion only.
+        const generation = state.signupSchoolLookupGeneration;
+        try {
+            const hint = JSON.parse(sessionStorage.getItem('valid:quiz-school'));
+            if (hint?.id && hint.name) {
+                void api.request('/highschools/search?q='+encodeURIComponent(hint.name),{auth:false}).then(result=>{
+                    if (generation !== state.signupSchoolLookupGeneration || state.signupSelectedSchool) return;
+                    const match = result.schools?.find(s=>s.id===hint.id);
+                    if (!match) return;
+                    state.signupNearbySchools = [match];
+                    renderSignupSchoolStep();
+                }).catch(()=>{});
+            }
+        } catch {}
+    }
     state.signupPhoneVerified = false;
     state.signupVerifiedPhone = null;
     resetSignupTurnstile({ remove: true });
@@ -4210,6 +4269,15 @@ async function createAccount(event) {
         }
         api.saveSession(login);
         state.signupAccountCreated = true;
+        if (new URL(location.href).searchParams.get('quiz') === 'rankings') {
+            // Keep the signup confirmation immediate. Only the quiz waits for its rating.
+            const current = accountScope();
+            const claim = import('./school-quiz.js')
+                .then(({claimGuestElo}) => current() && claimGuestElo(api, true))
+                .catch(() => {})
+                .finally(() => { if (quizSignupClaim === claim) quizSignupClaim = null; });
+            quizSignupClaim = claim;
+        }
         state.inviteToken = null;
         try { sessionStorage.removeItem(INVITE_TOKEN_KEY); } catch (_) { /* Nothing stored. */ }
         state.signupPhotoUpload = profilePicture
@@ -10211,10 +10279,16 @@ function bindEvents() {
             softHaptic();
             return renderWeeklyGameEntry();
         }
+        if (event.target.closest("[data-open-quiz]")) return void showSchoolQuiz();
         const tile = event.target.closest("[data-weekly-game-tile]");
         if (tile) return void openWeeklyGame({ release: weeklyGameState.slots[Number(tile.dataset.weeklyGameTile)]?.release || null });
         if (event.target.closest("[data-weekly-game-open]")) void openWeeklyGame();
     });
+    $("#weeklyGameRoot").addEventListener("error", event => {
+        if (event.target.matches?.("[data-open-quiz] img") && !event.target.src.endsWith("/quiz/brain.svg")) {
+            event.target.src = "/quiz/brain.svg";
+        }
+    }, true);
     $("#nominationSearch").addEventListener("input", renderNominationList);
     $("#nominationTabs").addEventListener("click", (event) => {
         const tab = event.target.closest("[data-nomination-tab]");
