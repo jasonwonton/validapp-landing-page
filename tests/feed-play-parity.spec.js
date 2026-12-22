@@ -274,10 +274,14 @@ test('feed controls answer to 44px hit areas without changing their drawing', as
             const hit = document.elementFromPoint(box.left + box.width / 2 + dx, box.top + box.height / 2 + dy);
             return { size: [Math.round(box.width), Math.round(box.height)], hit: hit === element || element.contains(hit) };
         };
+        // On short screens the Ask Me card puts the first reaction below
+        // the fold. Probe each target while it is actually in the viewport.
+        const inboxChipBelow = probe('[data-inbox-filter="polls"]', 0, 21);
+        document.querySelector('#feedList .reaction-count-button').scrollIntoView({ block: 'center', behavior: 'instant' });
         return {
             reactionCountAbove: probe('#feedList .reaction-count-button', 0, -21),
             reactionPickerBelow: probe('#feedList .reaction-picker-button', 0, 21),
-            inboxChipBelow: probe('[data-inbox-filter="polls"]', 0, 21),
+            inboxChipBelow,
         };
     });
     for (const [name, result] of Object.entries(hits)) expect(result.hit, name).toBe(true);

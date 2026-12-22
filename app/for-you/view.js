@@ -44,6 +44,9 @@ export const ICONS = {
     lock: svg('<rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" stroke="currentColor" stroke-width="2.2" fill="none"/>'),
 };
 
+// CreatorBadgeMark is the same fixed blue on surfaces and over media.
+export const CREATOR_MARK = `<span class="fy-creator-star" role="img" aria-label="Verified">${ICONS.seal}</span>`;
+
 export function avatarMarkup(owner, { size = "rail", className = "" } = {}) {
     const url = owner?.avatar_url || owner?.profile_picture_url;
     const inner = url
@@ -133,6 +136,7 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, d
             ${likedBy ? `<p class="fy-liked-by">${ICONS.heart}<span>${esc(likedBy)}</span></p>` : ""}
             <div class="fy-owner-row">
                 <button class="fy-owner" type="button" data-fy-action="profile">${esc(handle)}</button>
+                ${owner.identity_kind === "alt" && owner.creator_badge ? CREATOR_MARK : ""}
                 ${tag ? `<span class="fy-relation">${esc(tag)}</span>` : ""}
             </div>
             ${captionMarkup(post, { tags: discover })}
@@ -147,7 +151,8 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, d
             ${railLikeMarkup(post, { watchOnly: Boolean(watchOnlyLine) })}
             <button class="fy-rail-button" type="button" data-fy-action="comments" aria-label="${COPY.comments}" aria-description="${esc(spokenCount(post.counts?.comments, "comment"))}">${ICONS.comment}<span class="fy-rail-count">${formatShort(post.counts?.comments)}</span></button>
             <button class="fy-rail-button fy-repost" type="button" data-fy-action="repost" hidden>${ICONS.repost}<span class="fy-rail-count"></span></button>
-            ${owner.is_mine ? "" : `<button class="fy-rail-button fy-share" type="button" data-fy-action="share" aria-label="${COPY.share}">${ICONS.share}<span class="fy-rail-count">${Number(post.counts?.shares) > 0 ? formatShort(post.counts.shares) : COPY.share}</span></button>`}
+            ${owner.is_mine ? `<button class="fy-rail-button" type="button" data-fy-action="share" aria-label="Post options">${ICONS.more}</button>`
+                : `<button class="fy-rail-button fy-share" type="button" data-fy-action="share" aria-label="${COPY.share}">${ICONS.share}<span class="fy-rail-count">${Number(post.counts?.shares) > 0 ? formatShort(post.counts.shares) : COPY.share}</span></button>`}
             ${discover && post.sound?.id ? `<button class="fy-sound-disc" type="button" data-fy-action="sound" aria-label="${esc(`Sound: ${soundRowText(post.sound)}`)}"><span class="fy-sound-disc-art">${post.sound.artwork_url ? `<img src="${esc(post.sound.artwork_url)}" alt="" decoding="async" loading="lazy">` : ICONS.music}</span></button>` : ""}
         </div>
         ${isVideoPost(post) ? '<div class="fy-progress" aria-hidden="true"><span data-fy-progress></span></div>' : ""}

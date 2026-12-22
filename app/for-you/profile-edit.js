@@ -8,6 +8,7 @@
 // and following; Suggest this profile to my friends.
 
 import { SETUP_COPY, errorCode, errorDetail, refusalMessage } from "./setup-model.js";
+import { createPrivacyCards } from "./profile-edit-privacy.js";
 import { EDIT_COPY, checkEdit } from "./profile-edit-model.js";
 import { SETUP_ICONS, avatarImage, ensureSetupStyles, noticeMarkup, pickPhoto } from "./setup.js";
 
@@ -36,6 +37,7 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
     const bioOf = (profile) => profile.bio ?? profile.bio_review?.hidden_bio ?? "";
     const state = {
         username: identity.username || "",
+        song: identity.favorite_song ?? null,
         bio: bioOf(identity),
         working: false,
         saving: false,
@@ -50,9 +52,6 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
         showLists: identity.show_follow_lists !== false,
         listsSaving: false,
         listsError: null,
-        suggest: null,
-        suggestWorking: false,
-        suggestError: null,
     };
     const urls = new Set();
     let latest = identity;
@@ -72,6 +71,8 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
     const saveSlot = dialog.querySelector("[data-edit-save-slot]");
     const fileInput = dialog.querySelector("[data-edit-file]");
 
+    const consent = suggestionConsentCard(identity, setupAPI, () => dialog.open);
+    let privacyCards;
     let settle;
     const done = new Promise((resolve) => { settle = resolve; });
     let finished = false;
@@ -81,6 +82,22 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
         dialog.close();
         settle(result);
     };
+
+    const changedSong = () => state.song?.track_id !== identity.favorite_song?.track_id;
+    function songRow(busy) {
+        if (identity.favorite_song_available !== true) return "";
+        const song = state.song;
+        const title = !song ? "Add your favorite song" : song.title || (song.status === "retry"
+            ? "Couldn't load this song right now." : "Song unavailable — choose another");
+        const detail = song?.artist || (identity.favorite_song_search_provider === "apple" ? "Songs on Apple Music" : "Powered by Spotify");
+        return `<section class="fy-setup-card fy-privacy-card">
+            <h3>Favorite song</h3>
+            <button type="button" class="fy-privacy-link" data-edit="song" ${busy ? "disabled" : ""}>
+                <span>${esc(title)}<small>${esc(detail)}</small></span>${song ? "Change" : "+"}
+            </button>
+            ${song ? `<button type="button" class="fy-setup-text-button" data-edit="remove-song" ${busy ? "disabled" : ""}>Remove song</button>` : ""}
+        </section>`;
+    }
 
     function renderSave() {
         saveSlot.innerHTML = state.saving
@@ -103,13 +120,14 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
                     <span class="fy-setup-input-wrap"><span aria-hidden="true">@</span><input data-edit-input="username" type="text" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" maxlength="80" placeholder="${esc(EDIT_COPY.handlePlaceholder)}" value="${esc(state.username)}"${state.working ? " disabled" : ""}></span>
                 </label>
                 <label class="fy-setup-field"><span class="fy-setup-label">${esc(EDIT_COPY.bio)}</span>
-                    <textarea data-edit-input="bio" rows="3" maxlength="400" placeholder="${esc(EDIT_COPY.bioPlaceholder)}" aria-description="${esc(SETUP_COPY.bioSafety)}"${state.working ? " disabled" : ""}>${esc(state.bio)}</textarea>
+                    <textarea data-edit-input="bio" rows="2" maxlength="400" placeholder="${esc(EDIT_COPY.bioPlaceholder)}" aria-description="${esc(SETUP_COPY.bioSafety)}"${state.working ? " disabled" : ""}>${esc(state.bio)}</textarea>
                 </label>
                 <p class="fy-setup-hint" aria-hidden="true">${esc(SETUP_COPY.bioSafety)}</p>
                 ${bioReview ? `<p class="fy-edit-review" role="status">${esc(bioReview)}</p>` : ""}
                 ${noticeMarkup(state.error)}
                 ${state.refreshFailed ? `<button type="button" class="fy-setup-secondary" data-edit="refresh"${busy ? " disabled" : ""}>${esc(SETUP_COPY.tryAgain)}</button>` : ""}
             </div>
+            ${songRow(busy)}
             ${onImport ? `<button type="button" class="fy-setup-card fy-edit-import" data-edit="import"${busy || state.privacySaving ? " disabled" : ""}>
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M11 5H9a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M14 1v11m-3-3 3 3 3-3M3 9v10a2 2 0 0 0 2 2h10"/>
@@ -127,14 +145,10 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
                 <p class="fy-setup-detail">${esc(EDIT_COPY.listsExplainer)}</p>
                 ${noticeMarkup(state.listsError)}
             </div>` : ""}
-            <div class="fy-setup-card fy-edit-setting">
-                ${state.suggest !== null
-                    ? switchMarkup("suggest", EDIT_COPY.suggestTitle, "", state.suggest, state.suggestWorking)
-                    : state.suggestWorking ? '<div class="fy-setup-loading"><span class="fy-setup-spinner" aria-hidden="true"></span></div>'
-                        : `<button class="fy-setup-secondary fy-edit-load" type="button" data-edit="load-suggest">${esc(EDIT_COPY.loadSetting)}</button>`}
-                <p class="fy-setup-detail fy-edit-small">${esc(EDIT_COPY.suggestDetail)}</p>
-                ${noticeMarkup(state.suggestError)}
-            </div>`;
+            <div data-edit-privacy></div>
+            <div data-edit-consent></div>`;
+        body.querySelector("[data-edit-consent]").replaceWith(consent);
+        if (privacyCards) body.querySelector("[data-edit-privacy]").replaceWith(privacyCards);
         if (focused) {
             const input = body.querySelector(`[data-edit-input="${focused}"]`);
             if (input && !input.disabled) {
@@ -152,7 +166,14 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
             if (url?.startsWith("blob:")) urls.add(url);
             if (url) state.avatar = url;
         } catch (_) { /* keep what shows */ }
-        render();
+        // A late photo should never replace a field or button under a finger.
+        if (dialog.open) body.querySelector(".fy-setup-avatar")?.replaceWith(avatarNode());
+    }
+
+    function avatarNode() {
+        const template = document.createElement("template");
+        template.innerHTML = avatarImage(state.avatar, 72);
+        return template.content.firstElementChild;
     }
 
     async function importVideos(retry = false) {
@@ -199,7 +220,8 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
         state.error = null;
         render();
         try {
-            const edited = await setupAPI.edit(identity.id, { username: checked.username, bio: state.bio });
+            const song = identity.favorite_song_available === true && changedSong() ? state.song : undefined;
+            const edited = await setupAPI.edit(identity.id, { username: checked.username, bio: state.bio, song, expectedSong: identity.favorite_song });
             latest = edited || latest;
             return finish(latest);
         } catch (error) {
@@ -254,7 +276,7 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
                 state.locked = true;
                 state.isPrivate = true;
             } else {
-                state.privacyError = privacyFailure(error);
+                state.privacyError = error?.unconfirmed ? EDIT_COPY.settingUnconfirmed : privacyFailure(error);
             }
         } finally {
             state.privacySaving = false;
@@ -272,48 +294,11 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
         try {
             const updated = await setupAPI.setShowFollowLists(identity.id, value);
             state.showLists = updated?.show_follow_lists ?? value;
-        } catch (_) {
+        } catch (error) {
             state.showLists = before;
-            state.listsError = EDIT_COPY.changeFailed;
+            state.listsError = error?.unconfirmed ? EDIT_COPY.settingUnconfirmed : EDIT_COPY.changeFailed;
         } finally {
             state.listsSaving = false;
-        }
-        render();
-    }
-
-    const readConsent = (answer) => (typeof answer === "boolean" ? answer : typeof answer?.enabled === "boolean" ? answer.enabled : null);
-
-    async function loadSuggest() {
-        if (state.suggestWorking) return;
-        state.suggestWorking = true;
-        render();
-        try {
-            state.suggest = readConsent(await setupAPI.friendSuggestionConsent(identity.id));
-            state.suggestError = state.suggest === null ? EDIT_COPY.settingLoadFailed : null;
-        } catch (_) {
-            state.suggest = null;
-            state.suggestError = EDIT_COPY.settingLoadFailed;
-        } finally {
-            state.suggestWorking = false;
-        }
-        render();
-    }
-
-    async function setSuggest(value) {
-        if (state.suggestWorking) return;
-        state.suggestWorking = true;
-        render();
-        try {
-            await setupAPI.setFriendSuggestionConsent(identity.id, value);
-            state.suggest = value;
-            state.suggestError = null;
-        } catch (_) {
-            // A request can succeed even when its answer is lost.
-            const confirmed = readConsent(await setupAPI.friendSuggestionConsent(identity.id).catch(() => null));
-            state.suggest = confirmed;
-            state.suggestError = confirmed === value ? null : confirmed === null ? EDIT_COPY.settingUnconfirmed : EDIT_COPY.settingFailed;
-        } finally {
-            state.suggestWorking = false;
         }
         render();
     }
@@ -328,7 +313,6 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
         const key = event.target.dataset.editSwitch;
         if (key === "private") void setPrivate(event.target.checked);
         else if (key === "lists") void setShowLists(event.target.checked);
-        else if (key === "suggest") void setSuggest(event.target.checked);
     });
     dialog.addEventListener("click", (event) => {
         const button = event.target.closest("[data-edit]");
@@ -336,9 +320,16 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
         switch (button.dataset.edit) {
             case "cancel": return finish(null);
             case "save": return save();
+            case "remove-song": state.song = null; return render();
+            case "song":
+                return import("./profile-song.js").then(({ pickSong }) => {
+                    if (dialog.open && !state.working) pickSong(dialog, setupAPI, identity, state.song, song => {
+                        state.song = song;
+                        render();
+                    });
+                });
             case "import": return importVideos();
             case "refresh": return importVideos(true);
-            case "load-suggest": return loadSuggest();
             case "photo":
                 fileInput.value = "";
                 return fileInput.click();
@@ -369,8 +360,69 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
     document.body.append(dialog);
     render();
     dialog.showModal();
+    privacyCards = createPrivacyCards(dialog, identity, setupAPI);
+    body.querySelector("[data-edit-privacy]").replaceWith(privacyCards);
     dialog.querySelector("[data-edit=cancel]").focus({ preventScroll: true });
     void loadAvatar();
-    void loadSuggest();
     return done;
+}
+
+// Edit and Find friends share one opt-in control. A lost response must
+// never be displayed as a confirmed change.
+export function suggestionConsentCard(identity, setupAPI, current) {
+    const card = document.createElement("div");
+    card.className = "fy-setup-card fy-edit-setting";
+    const state = { suggest: null, suggestWorking: false, suggestError: null };
+    function render() {
+        card.innerHTML = `${state.suggest !== null
+                    ? switchMarkup("suggest", EDIT_COPY.suggestTitle, "", state.suggest, state.suggestWorking)
+                    : state.suggestWorking ? '<div class="fy-setup-loading"><span class="fy-setup-spinner" aria-hidden="true"></span></div>'
+                        : `<button class="fy-setup-secondary fy-edit-load" type="button" data-edit="load-suggest">${esc(EDIT_COPY.loadSetting)}</button>`}
+                <p class="fy-setup-detail fy-edit-small">${esc(EDIT_COPY.suggestDetail)}</p>
+                ${noticeMarkup(state.suggestError)}`;
+    }
+    const readConsent = (answer) => (typeof answer === "boolean" ? answer : typeof answer?.enabled === "boolean" ? answer.enabled : null);
+
+    async function loadSuggest() {
+        if (state.suggestWorking) return;
+        state.suggestWorking = true;
+        render();
+        try {
+            state.suggest = readConsent(await setupAPI.friendSuggestionConsent(identity.id));
+            state.suggestError = state.suggest === null ? EDIT_COPY.settingLoadFailed : null;
+        } catch (_) {
+            state.suggest = null;
+            state.suggestError = EDIT_COPY.settingLoadFailed;
+        } finally {
+            state.suggestWorking = false;
+        }
+        render();
+    }
+
+    async function setSuggest(value) {
+        if (!current() || state.suggestWorking) return;
+        state.suggestWorking = true;
+        render();
+        try {
+            await setupAPI.setFriendSuggestionConsent(identity.id, value);
+            state.suggest = value;
+            state.suggestError = null;
+        } catch (_) {
+            // A request can succeed even when its answer is lost.
+            if (!current()) return;
+            const confirmed = readConsent(await setupAPI.friendSuggestionConsent(identity.id).catch(() => null));
+            state.suggest = confirmed;
+            state.suggestError = confirmed === value ? null : confirmed === null ? EDIT_COPY.settingUnconfirmed : EDIT_COPY.settingFailed;
+        } finally {
+            state.suggestWorking = false;
+        }
+        render();
+    }
+
+    card.addEventListener("click", event => {
+        if (current() && event.target.closest("[data-edit=load-suggest]")) void loadSuggest();
+    });
+    card.addEventListener("change", event => void setSuggest(event.target.checked));
+    void loadSuggest();
+    return card;
 }

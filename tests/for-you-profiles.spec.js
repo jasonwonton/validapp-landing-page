@@ -276,3 +276,84 @@ test("an in-place sign-out closes the switcher and Manage profiles", async ({ pa
     await expect(switcher(page)).toHaveCount(0);
     await expect(page.locator(".fy-manage-screen:not(.hidden), .fy-profile-screen:not(.hidden)")).toHaveCount(0);
 });
+
+test("Find friends uses only opted-in suggestions for the selected profile, including private requests", async ({page}) => {
+    await page.setViewportSize({width:320,height:640});
+    await signIn(page, "foryou=1&fysetup=two");
+    await openSwitcher(page);
+    await switcher(page).getByRole("button", {name:"Manage profiles"}).click();
+    const screen = manage(page);
+    await screen.getByRole("button", {name:/Make @jules.plays active/}).click();
+    const find = screen.getByRole("button", {name:/Find friends/});
+    await expect(find).toContainText("@jules.plays", {timeout:2500});
+    await expect.poll(() => page.evaluate(() => history.state.detail)).toBe(await screen.getAttribute("id"));
+    await find.click();
+    const friends = page.getByRole("dialog", {name:"Find friends"});
+    await expect(friends).toContainText("Only friends who chose to be suggested");
+    await expect(friends).toContainText("Your friend Maya");
+    await expect(friends.getByRole("switch")).not.toBeChecked();
+    const first = friends.locator(".fy-blocks-row").first();
+    await expect(first).toHaveCSS("display","flex");
+    await expect.poll(() => first.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight < 100)).toBe(true);
+    const writes = () => requestsTo(page, r => r.method !== "GET" && !r.path.includes("profile-selection") && /posting-identities/.test(r.path));
+    expect(await writes()).toEqual([]);
+    await friends.getByRole("button", {name:"Follow @maya.makes",exact:true}).click();
+    await expect(friends.getByRole("button",{name:"Following @maya.makes"})).toBeVisible();
+    expect((await writes())[0].body).toEqual({follower_identity_id:"d4000000-0000-4000-8000-000000000021"});
+    await friends.getByRole("button",{name:"Follow @private.priya", exact:true}).click();
+    await friends.getByRole("button",{name:"Requested @private.priya"}).click();
+    await page.getByRole("button",{name:"Cancel request", exact:true}).click();
+    await expect(friends.getByRole("button",{name:"Follow @private.priya",exact:true})).toBeVisible();
+    expect(await friends.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await friends.getByRole("button",{name:"Done"}).click();
+    await expect.poll(() => page.evaluate(() => history.state.detail)).toBe(await screen.getAttribute("id"));
+    await expect(screen).toBeVisible();
+    await page.goBack();
+    await expect(screen).toHaveCount(0);
+    await expect(myProfile(page).getByRole("button",{name:"For You, @jules.plays"})).toBeVisible();
+});
+
+test("Settings offers Manage profiles directly, without exposing it to watch-only accounts", async ({page}) => {
+    for (const mode of ["1","watch"]) {
+        await signIn(page, "foryou=" + mode);
+        await page.getByRole("button",{name:"Profile",exact:true}).click();
+        await page.locator("[data-profile-settings]").click();
+        await expect(page.locator("[data-fy-feed-switch]")).toBeVisible();
+        const button = page.locator("#forYouSettings [data-fy-manage-profiles]");
+        if (mode === "watch") { await expect(button).toHaveCount(0); continue; }
+        await expect(button).toBeVisible({timeout:2500});
+        await button.click();
+        await expect(manage(page)).toContainText("@jules.fy");
+        await manage(page).getByRole("button",{name:"Back"}).click();
+        await expect(page.locator("#profileSettingsScreen")).toBeVisible();
+    }
+});
+
+test("Follow on a previously loaded post uses the new active profile after a switch", async ({page}) => {
+    await signIn(page, "foryou=1&fysetup=two");
+    await openSwitcher(page);
+    await switcher(page).getByRole("button", { name: "@jules.plays", exact:true }).click();
+    await expect(myProfile(page).getByRole("button", { name: "For You, @jules.plays" })).toBeVisible();
+    await myProfile(page).locator("[data-fy-close]").click();
+    await page.locator(".fy-page").first().locator("[data-fy-action=follow]").click();
+    const follows = () => requestsTo(page, request => request.method === "PUT" && request.path.endsWith("/follow"));
+    await expect.poll(async () => (await follows()).length).toBe(1);
+    expect((await follows())[0].body.follower_identity_id).toBe("d4000000-0000-4000-8000-000000000021");
+});
+
+test("a lost switch response reconciles the active profile and refreshes hearts without replaying a write", async ({ page }) => {
+    await signIn(page, "foryou=1&fysetup=two&fyswitch=lost");
+    const heart = page.locator(".fy-page").first().locator("[data-fy-action=like]");
+    await heart.click();
+    await expect.poll(async () => (await debug(page)).sent.filter(e => e.type === "like").length).toBe(1);
+    await openSwitcher(page);
+    await switcher(page).getByRole("button", { name: "@jules.plays", exact: true }).click();
+    await expect(myProfile(page).getByRole("button", { name: "For You, @jules.plays" })).toBeVisible({timeout: 3500});
+    await myProfile(page).locator("[data-fy-close]").click();
+    await expect(heart).toHaveAttribute("aria-pressed", "false", {timeout: 3500});
+    await heart.click();
+    await expect.poll(async () => (await debug(page)).sent.filter(e => e.type === "like").length).toBe(2);
+    expect((await requestsTo(page, r => r.path.endsWith("/like"))).map(r => r.method)).toEqual(["PUT", "PUT"]);
+    expect(await requestsTo(page, r => r.method === "PUT" && r.path.endsWith("/for-you-profile-selection"))).toHaveLength(1);
+    expect(await requestsTo(page, r => r.path.endsWith("/for-you-profile-posts/refresh"))).toHaveLength(1);
+});

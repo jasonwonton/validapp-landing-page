@@ -42,17 +42,16 @@
 #feedPanel .feed-search input::placeholder { color: var(--muted); opacity: 1; }
 #feedPanel .feed-search:focus-within { outline: 2px solid var(--muted); outline-offset: 2px; }
 #feedPanel .ask-card-last .ask-classmates-pill { min-height: 44px; }
-#feedPanel .ask-card { padding: 12px; gap: 8px; }
+#feedPanel .ask-card { margin-inline: -6px; padding: 14px; gap: 8px; }
 #feedPanel .ask-card-actions { gap: 8px; }
-#feedPanel .ask-card-story { font-size: .9rem; padding-inline: 6px; gap: 4px; }
+#feedPanel .ask-card-story { font-size: .9375rem; padding-inline: 6px; gap: 6px; }
 #feedPanel .ask-card-top { gap: 8px; }
-#feedPanel .ask-card-platform { width: 21px; height: 21px; }
 @media (max-width: 375px) {
     #feedPanel .personal-inbox-filter-rail { column-gap: 4px; }
     #feedPanel .personal-inbox-filter-rail button { font-size: .9rem; gap: 3px; padding-inline: 5px; }
     #feedPanel .personal-inbox-filter-rail button small { min-width: 18px; padding-inline: 3px; }
     #feedPanel .school-feed-controls > div { flex-basis: 100%; }
-    #feedPanel .ask-card-story { font-size: .85rem; padding-inline: 4px; }
+    #feedPanel .ask-card-story { padding-inline: 4px; }
 }
 
 /* Let artwork give way to a longer question before Play actions fall under
@@ -75,4 +74,80 @@ body.play-active .play-question-copy h3 { text-wrap: balance; overflow-wrap: any
 @media (max-width: 350px) {
     .detail-share-row .share-platform-button.expanded { grid-template-columns: 1fr; padding-inline: 0; justify-items: center; }
     .detail-share-row .share-platform-button.expanded > span { display: none; }
+}
+
+/* FeedView+Header keeps the same outline on the active filter. */
+#feedPanel :is(.personal-inbox-filter-rail, .school-feed-controls) button {
+    font-size: .875rem;
+    box-shadow: inset 0 0 0 2px var(--outline);
+}
+#feedPanel .personal-inbox-filter-rail button small {
+    font: inherit;
+    font-size: .75rem;
+    line-height: 16px;
+}
+#feedPanel .personal-inbox-filter-rail button.active small {
+    background: var(--white);
+    color: var(--ink);
+}
+
+/* FeedCardListRow uses an 8pt outer gutter. Return room to the question
+   and school name, keeping the reaction rail in its own column. */
+#feedList > .feed-card {
+    margin-inline: -6px;
+    padding: 10px 8px;
+}
+#feedList .vote-feed-row:has([data-feed-profile]) .feed-meta { font-size: 1rem; }
+#feedList .vote-feed-row .feed-meta { margin-bottom: 6px; }
+#feedList .reaction-control {
+    border-color: color-mix(in srgb, var(--ink) 25%, transparent);
+}
+#feedList .reaction-control.selected { border-color: var(--peach); }
+#feedList .reaction-divider { background: color-mix(in srgb, var(--ink) 25%, transparent); }
+
+/* As in PollChoiceAvatar, the picture is decorative. Keep the name as the
+   choice's only text, including while a thumbnail loads or fails. */
+:is(.choice-button, .feed-detail-option) .choice-avatar {
+    width: 40px;
+    height: 40px;
+    position: relative;
+    background: var(--mint);
+    color: var(--ink);
+    font-size: 1rem;
+    line-height: 1;
+}
+:is(.choice-button, .feed-detail-option) .choice-avatar[data-initials]::before {
+    content: attr(data-initials);
+    grid-area: 1 / 1;
+}
+:is(.choice-button, .feed-detail-option) .choice-avatar .ui-icon { grid-area: 1 / 1; }
+:is(.choice-button, .feed-detail-option) .choice-avatar img {
+    position: absolute;
+    inset: 0;
+    background: var(--mint);
+}
+:is(.choice-button, .feed-detail-option) .choice-avatar img.media-placeholder { display: none; }
+.feed-detail-option {
+    align-content: center;
+    /* The selected hand reaches 15px into the option, below the name. */
+    padding: 6px 6px 16px;
+    gap: 6px;
+}
+.feed-detail-option .choice-avatar { width: 36px; height: 36px; }
+body.play-active .choice-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+body.play-active .choice-button {
+    grid-template-columns: 40px minmax(0, 1fr);
+    justify-items: start;
+    gap: 8px;
+    padding: 4px 10px;
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+body.play-active .play-progress { font-size: clamp(.875rem, 4.6vw, 1.125rem); white-space: normal; text-wrap: balance; }
+@media (max-width: 375px) {
+    body.play-active .choice-button { gap: 5px; padding-inline: 5px; font-size: 1rem; }
+    .feed-detail-option { font-size: 1.125rem; }
+}
+@media (max-height: 669px) {
+    .feed-detail-option { padding-top: 4px; gap: 3px; font-size: 1rem; }
 }

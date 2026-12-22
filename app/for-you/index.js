@@ -87,6 +87,7 @@ export async function createForYou(context) {
     let failures = 0;
     let retryAt = 0;
     let selection;
+    let selectionRead;
     let outbox = null;
     let visits = new Visits();
     let profiles = null;
@@ -131,6 +132,30 @@ export async function createForYou(context) {
         // Posting (post.js), for the comments' Reply with video.
         loadPostFlow: () => import("./post.js"),
         removePost,
+        ownerChanged(post, change) {
+            if (change.deleted) {
+                for (const player of postRoute?.players() || []) {
+                    if (player.posts.length === 1 && player.posts[0].id === post.id) context.closeScreen(player.screen);
+                }
+                return removePost(post.id);
+            }
+            Object.assign(post, change);
+            for (const player of players()) {
+                const copy = player.posts.find(item => item.id === post.id);
+                if (copy) Object.assign(copy, change);
+            }
+            profiles?.ownerChanged(post, change);
+        },
+        likeChanged(post) {
+            for (const player of players()) {
+                const copy = player.posts.find(item => item.id === post.id);
+                if (!copy || copy === post) continue;
+                copy.liked_by_me = post.liked_by_me;
+                copy.counts = { ...copy.counts, likes: post.counts.likes };
+                player.paintLike(copy);
+            }
+            profiles?.likeChanged(post, selection?.identity_id);
+        },
         blockOwner,
         follow,
         report,
@@ -161,7 +186,7 @@ export async function createForYou(context) {
     const feed = createPostPlayer({
         root: pagerRoot, api, mediaKeys, outbox: () => outbox, selection: () => selection, visits, hooks, sound,
     });
-    const players = () => [feed, ...(profiles?.players() || []), ...(postRoute?.players() || [])];
+    const players = () => [feed, ...(profiles?.players() || []), ...(postRoute?.players() || []), ...(discover?.players() || []), ...(watchHistory?.players() || [])];
 
     // ---- mode and visibility --------------------------------------------------
     function readMode() {
@@ -300,7 +325,13 @@ export async function createForYou(context) {
     let setupAPI = null;
     connectProfileGate({
         ensureSelection: () => ensureSelection(),
-        setSelection: (next) => { selection = next; },
+        setSelection: (next) => {
+            const wasActive = Boolean(selection?.identity_id);
+            const changed = selection?.identity_id !== next?.identity_id;
+            selectionRead = null;
+            selection = next;
+            if (changed) for (const player of players()) player.selectionChanged(wasActive);
+        },
         setupAPI: async () => (setupAPI ||= await import("./setup-api.js").then(({ createSetupAPI }) => createSetupAPI({ forYouAPI: api, getAPI, getUserId }))),
         // The main profile (username, bio, photo), as the iPhone's userProfile.
         getUser: async () => {
@@ -310,6 +341,11 @@ export async function createForYou(context) {
         getAPI,
         getConfig,
         screens: {
+            followChanged,
+            importVideos: async (identity, current) => {
+                const { importTikTok } = await import("./tiktok-import.js");
+                if (current()) return importTikTok({ api, identity, current });
+            },
             openProfile: async (owner) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null }),
             openScreen: context.openScreen, closeScreen: context.closeScreen, mediaKeys,
         },
@@ -319,10 +355,16 @@ export async function createForYou(context) {
     async function ensureSelection() {
         if (selection !== undefined) return selection;
         const owner = getUserId();
-        let read = null;
-        try { read = await api.profileSelection(); } catch (_) { read = null; }
-        if (sameAccount(owner)) selection = read;
-        return selection;
+        // Feed, header and Settings share one read. A late response must
+        // never overwrite an explicit selection or cross a session reset.
+        const pending = selectionRead ||= api.profileSelection().catch(() => null);
+        const read = await pending;
+        if (!sameAccount(owner)) return null;
+        if (selectionRead === pending) {
+            selectionRead = null;
+            if (read) selection = read;
+        }
+        return selection ?? null;
     }
 
     async function waitForWorker() {
@@ -442,17 +484,26 @@ export async function createForYou(context) {
     // ---- what reaches every list on screen ------------------------------------
     function removePost(id) {
         list.removePost(id);
+        discover?.applyRemovals();
         for (const player of players()) player.remove((post) => post.id === id);
+        watchHistory?.applyRemovals();
         profiles?.postRemoved(id);
         if (!list.posts.length && list.loadedOnce) render();
     }
 
     function blockOwner(ownerId, { alt = true } = {}) {
         list.blockOwner(ownerId, { alt });
+        discover?.applyRemovals();
         const owned = (post) => post.owner?.user_id === ownerId && (alt ? isAltOwner(post) : !isAltOwner(post));
         for (const player of players()) player.remove(owned);
+        watchHistory?.applyRemovals();
         profiles?.ownerBlocked(ownerId);
         if (!list.posts.length && list.loadedOnce) render();
+    }
+
+    function followChanged(identityId, next) {
+        for (const player of players()) player.followChanged(identityId, next);
+        profiles?.followChanged(identityId, next);
     }
 
     /**
@@ -461,10 +512,11 @@ export async function createForYou(context) {
      * once a profile exists; a 403 "profile required" asks the same way and
      * tries again. The web never makes a profile by itself.
      */
-    async function follow(identityId, { sourcePostId = null, followerIdentityId = null, unfollow = false } = {}) {
+    async function follow(identityId, { sourcePostId = null, unfollow = false } = {}) {
         if (!unfollow && !(await requireForYouProfile("follow"))) return null;
         try {
-            let mine = followerIdentityId || (await ensureSelection())?.identity_id || null;
+            let mine = (await ensureSelection())?.identity_id;
+            if (!mine || mine !== selection?.identity_id) return null;
             let state;
             if (unfollow) state = await api.unfollow(identityId, { followerIdentityId: mine });
             else {
@@ -472,15 +524,17 @@ export async function createForYou(context) {
                     state = await api.follow(identityId, { sourcePostId, followerIdentityId: mine });
                 } catch (error) {
                     const code = error?.detail?.code || error?.detail?.detail?.code;
+                    if (mine !== selection?.identity_id) return null;
                     if (code !== "for_you_profile_required") throw error;
                     if (!(await profileRequired("follow"))) return null;
-                    mine = (await ensureSelection())?.identity_id || null;
+                    mine = (await ensureSelection())?.identity_id;
+                    if (!mine || mine !== selection?.identity_id) return null;
                     state = await api.follow(identityId, { sourcePostId, followerIdentityId: mine });
                 }
             }
+            if (mine !== selection?.identity_id) return null;
             const next = { following: Boolean(state?.following), requested: Boolean(state?.requested) };
-            for (const player of players()) player.followChanged(identityId, next);
-            profiles?.followChanged(identityId, next);
+            followChanged(identityId, next);
             if (!unfollow && next.following) window.ValidPreferences?.haptic?.("success");
             return next;
         } catch (error) {
@@ -572,6 +626,7 @@ export async function createForYou(context) {
         await ensureSelection();
         const { createDiscover } = await import("./discover.js");
         discover ||= createDiscover({
+            denies: post => list.denies(post),
             api, getUserId, getSchoolName: () => context.getSchoolName?.() || null, selection: () => selection, sound, mediaKeys,
             outbox: () => outbox, hooks, playable, openScreen: context.openScreen, closeScreen: context.closeScreen,
             profilesEnabled: () => selection?.for_you_mode !== "watch_only",
@@ -598,7 +653,7 @@ export async function createForYou(context) {
         if (!enabled() || !historyOn()) return;
         await ensureSelection();
         const { createWatchHistory } = await import("./watch-history.js");
-        watchHistory ||= createWatchHistory({ api, getUserId, mediaKeys, outbox: () => outbox, selection: () => selection, sound, hooks, playable, openScreen: context.openScreen, closeScreen: context.closeScreen });
+        watchHistory ||= createWatchHistory({ api, getUserId, denies: post => list.denies(post), mediaKeys, outbox: () => outbox, selection: () => selection, sound, hooks, playable, openScreen: context.openScreen, closeScreen: context.closeScreen });
         return watchHistory.open();
     }
 
@@ -709,6 +764,7 @@ export async function createForYou(context) {
             outbox = null;
             list = new FeedList();
             feed.reset();
+            selectionRead = null;
             selection = undefined;
             off = false;
             sound.set(true);

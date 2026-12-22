@@ -3,6 +3,7 @@
 // (cookie session, timeouts, friendly errors); on the localhost demo they go
 // to for-you/demo.js instead. Nothing here touches api.js.
 
+import { isAltOwner } from "./model.js";
 import { clientVersion } from "./contract.js";
 
 const enc = encodeURIComponent;
@@ -42,6 +43,13 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
 
     const u = () => enc(getUserId());
 
+    // As on iOS, likes and reports on a profile post address its author.
+    // The server resolves the actor from the signed-in viewer's selection.
+    function actionPath(post) {
+        const profile = isAltOwner(post) ? `/posting-identities/${enc(post.owner.user_id)}` : "";
+        return `/users/${u()}${profile}/posts/${enc(post.id)}`;
+    }
+
     return {
         /** A call on this API's terms (comments-api.js). */
         request: call,
@@ -67,8 +75,8 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         postEvents(body, { keepalive = false } = {}) {
             return call(`/users/${u()}/post-events`, { method: "POST", body, keepalive });
         },
-        like(post) { return call(`/users/${u()}/posts/${enc(post.id)}/like`, { method: "PUT" }); },
-        unlike(post) { return call(`/users/${u()}/posts/${enc(post.id)}/like`, { method: "DELETE" }); },
+        like(post) { return call(`${actionPath(post)}/like`, { method: "PUT" }); },
+        unlike(post) { return call(`${actionPath(post)}/like`, { method: "DELETE" }); },
         setRepost(postId, saved, publicRepost) {
             const query = saved && publicRepost ? "?public=true" : "";
             return call(`/users/${u()}/posts/${enc(postId)}/save${query}`, { method: saved ? "PUT" : "DELETE" });
@@ -77,7 +85,7 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
             const body = { reason };
             const trimmed = String(details || "").trim().slice(0, 500);
             if (trimmed) body.details = trimmed;
-            return call(`/users/${u()}/posts/${enc(post.id)}/reports`, { method: "POST", body });
+            return call(`${actionPath(post)}/reports`, { method: "POST", body });
         },
         comments(post, { cursor = null } = {}) {
             const query = new URLSearchParams(cursor ? { cursor } : { offset: "0" });

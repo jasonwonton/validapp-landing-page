@@ -10,9 +10,9 @@
 
 import { ICONS, esc } from "./view.js";
 import {
-    PROFILES_CHANGED, forYouConfig, currentForYouSelection, forYouScreens, forYouSetupAPI, profilesChanged, requireForYouProfile,
+    PROFILES_CHANGED, forYouConfig, forYouUserId, currentForYouSelection, forYouScreens, forYouSetupAPI, profilesChanged, requireForYouProfile,
 } from "./profile-gate.js";
-import { MAX_PROFILES, hasForYouProfile, isWatchOnly, refusalMessage } from "./setup-model.js";
+import { MAX_PROFILES, SETUP_COPY, hasForYouProfile, isWatchOnly, refusalMessage } from "./setup-model.js";
 
 export const SWITCHER_COPY = {
     title: "For You profiles",
@@ -30,7 +30,7 @@ const SWITCHER_ICONS = {
     createProfile: svg('<circle cx="10.5" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10.5" cy="10" r="3" fill="currentColor"/><path d="M5.2 17.8c1.3-2.1 3.1-3.1 5.3-3.1s4 1 5.3 3.1" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18.5" cy="5.5" r="4.6" fill="currentColor"/><path d="M18.5 3.3v4.4M16.3 5.5h4.4" stroke="var(--fy-badge-ink, #fff)" stroke-width="1.8" stroke-linecap="round"/>'),
     pencil: svg('<path d="m4 20 1-4.2L15.6 5.2a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.2 19 4 20Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="m13.8 7 3.2 3.2" stroke="currentColor" stroke-width="2"/>'),
     plus: svg('<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/>'),
-    sliders: svg('<path d="M4 7h9m4 0h3M4 17h3m4 0h9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="15" cy="7" r="2.4" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="9" cy="17" r="2.4" fill="none" stroke="currentColor" stroke-width="2.2"/>'),
+    sliders: svg('<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5h10m4 0h4M3 12h3m4 0h11M3 19h10m4 0h4"/><circle cx="15" cy="5" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="15" cy="19" r="2"/></g>'),
 };
 
 let stylesheet = null;
@@ -46,6 +46,8 @@ function ensureStyles() {
     });
     return stylesheet;
 }
+
+export { ensureStyles as ensureSwitcherStyles };
 
 const listOf = (value) => (Array.isArray(value) ? value : value?.identities || []).slice().sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0));
 
@@ -89,8 +91,14 @@ const store = {
         const key = `${identity.id}|${identity.avatar_version || ""}`;
         const kept = store.avatars.get(identity.id);
         if (kept?.key === key) return kept.url;
+        const generation = store.generation;
         const setupAPI = await forYouSetupAPI();
+        if (generation !== store.generation) return null;
         const url = await setupAPI?.avatar(identity.id).catch(() => null);
+        if (generation !== store.generation) {
+            if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
+            return null;
+        }
         if (kept?.url?.startsWith("blob:")) URL.revokeObjectURL(kept.url);
         store.avatars.set(identity.id, { key, url });
         return url;
@@ -163,8 +171,16 @@ export async function mountHeaderProfile(layer, api, enabled) {
     // (profile-switcher.css): the posts under it move down by what it grew.
     const row = layer.querySelector(".fy-header-row");
     if (row && typeof ResizeObserver === "function") {
-        new ResizeObserver(() => {
-            const extra = Math.max(0, Math.round(row.getBoundingClientRect().height - 44));
+        new ResizeObserver(([{ contentRect }]) => {
+            // Both dimensions must be in layout pixels. At 150% zoom Firefox
+            // reports a 44px button as 66px in getBoundingClientRect().
+            const compact = contentRect.width < 300;
+            if (compact !== row.classList.contains("is-compact")) {
+                // Changing the row's height inside the observer would cause a
+                // resize loop. Measure the resulting height on the next pass.
+                requestAnimationFrame(() => row.classList.toggle("is-compact", compact));
+            }
+            const extra = Math.max(0, Math.round(contentRect.height - 44));
             if (extra > 1) layer.style.setProperty("--fy-header-extra", `${extra}px`);
             else layer.style.removeProperty("--fy-header-extra");
         }).observe(row);
@@ -251,11 +267,13 @@ export function openMyProfile(identity) {
 }
 
 /** The switcher sheet (ForYouProfileSwitcherSheet). */
-export async function openSwitcher() {
-    // The rows use setup.css's avatar and text button.
-    await Promise.all([ensureStyles(), import("./setup.js").then(({ ensureSetupStyles }) => ensureSetupStyles())]);
-    await store.load();
-    const state = { activating: null, error: null };
+export async function openSwitcher({ onImport = null } = {}) {
+    const userId = forYouUserId();
+    const { avatarImage, ensureSetupStyles, noticeMarkup } = await import("./setup.js");
+    await Promise.all([ensureStyles(), ensureSetupStyles(), store.load()]);
+    if (userId !== forYouUserId() || !store.selection || isWatchOnly(store.selection)
+        || document.querySelector("dialog[data-for-you-switcher][open]")) return false;
+    const state = { activating: null, editing: false, error: null };
     const dialog = document.createElement("dialog");
     dialog.className = "ui-sheet fy-sheet fy-switcher";
     dialog.setAttribute("aria-labelledby", "fySwitcherTitle");
@@ -268,10 +286,9 @@ export async function openSwitcher() {
         const active = store.active();
         const rows = store.profiles.map((identity) => {
             const isActive = active?.id === identity.id;
-            const photo = store.avatars.get(identity.id)?.url;
             return `<li class="fy-switcher-row">
-                <button class="fy-switcher-use" type="button" data-switcher-use="${esc(identity.id)}" aria-pressed="${isActive}"${state.activating ? " disabled" : ""}>
-                    <span class="fy-setup-avatar" data-size="44" aria-hidden="true">${photo ? `<img src="${esc(photo)}" alt="" decoding="async">` : ICONS.person}</span>
+                <button class="fy-switcher-use" type="button" data-switcher-use="${esc(identity.id)}" data-haptic="${isActive ? "manual" : "selection"}" aria-pressed="${isActive}"${state.activating ? " disabled" : ""}>
+                    ${avatarImage(null, 44)}
                     <span class="fy-switcher-handle">@${esc(identity.username)}</span>
                     ${state.activating === identity.id ? '<span class="fy-setup-spinner" aria-hidden="true"></span>' : isActive ? `<span class="fy-switcher-check">${ICONS.check}</span>` : ""}
                 </button>
@@ -282,9 +299,49 @@ export async function openSwitcher() {
             <div class="fy-switcher-bar"><button class="fy-setup-text-button" type="button" data-switcher="done">${esc(SWITCHER_COPY.done)}</button></div>
             <h2 id="fySwitcherTitle" class="fy-switcher-title">${esc(SWITCHER_COPY.title)}</h2>
             <ul class="fy-switcher-list">${rows}</ul>
-            ${state.error ? `<p class="fy-switcher-error" role="alert">${esc(state.error)}</p>` : ""}
+            ${noticeMarkup(state.error)}
             ${store.profiles.length < MAX_PROFILES ? `<button class="fy-switcher-action" type="button" data-switcher="create"><span class="fy-switcher-action-icon">${SWITCHER_ICONS.plus}</span><span>${esc(SWITCHER_COPY.create)}</span></button>` : ""}
             <button class="fy-switcher-action" type="button" data-switcher="manage"><span class="fy-switcher-action-icon">${SWITCHER_ICONS.sliders}</span><span>${esc(SWITCHER_COPY.manage)}</span></button>`;
+        // A late avatar must not replace the button under a finger, reset the
+        // scroll position, or take keyboard focus away from another row.
+        for (const identity of store.profiles) {
+            const slot = body.querySelector(`[data-switcher-use="${CSS.escape(identity.id)}"] .fy-setup-avatar`);
+            void store.avatar(identity).then((url) => {
+                if (url && slot?.isConnected && dialog.open) slot.outerHTML = avatarImage(url, 44);
+            });
+        }
+    }
+
+    async function editProfile(id) {
+        if (state.editing || state.activating) return;
+        state.editing = true;
+        body.inert = true;
+        state.error = null;
+        try {
+            const { openProfileEditor } = await import("./profile-edit.js");
+            const setupAPI = await forYouSetupAPI();
+            const identity = store.profiles.find((item) => item.id === id);
+            if (!dialog.open || userId !== forYouUserId() || !setupAPI || !identity) return;
+            const saved = await openProfileEditor({
+                identity, setupAPI, onImport: store.active()?.id === id ? onImport : null,
+            });
+            if (!dialog.open || userId !== forYouUserId()) return;
+            // Photo and privacy changes save independently of the text fields.
+            // The header may already be refreshing the store after a text save.
+            const previousLoad = store.loading;
+            if (saved) profilesChanged();
+            if (store.loading === previousLoad) await store.load();
+            else await store.loading;
+        } catch {
+            state.error = SETUP_COPY.loadFailed;
+        } finally {
+            state.editing = false;
+            body.inert = false;
+        }
+        if (!dialog.open || userId !== forYouUserId()) return;
+        if (!store.selection || isWatchOnly(store.selection)) return dialog.close();
+        render();
+        body.querySelector(`[data-switcher-edit="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
     }
 
     let picked = false;
@@ -296,8 +353,23 @@ export async function openSwitcher() {
         render();
         try {
             const setupAPI = await forYouSetupAPI();
-            const answer = await setupAPI.select(identity.id);
-            profilesChanged({ selection: answer?.identity_id ? answer : { identity_id: identity.id, for_you_mode: "profile", for_you_mode_reason: null } });
+            if (!dialog.open || userId !== forYouUserId()) return;
+            let answer;
+            try {
+                answer = await setupAPI.select(identity.id);
+            } catch (error) {
+                // A lost response can still mean the server is acting as the new profile.
+                if (userId !== forYouUserId()) return;
+                answer = await setupAPI.selection().catch(() => null);
+                if (userId !== forYouUserId()) return;
+                if (answer?.identity_id !== identity.id) {
+                    profilesChanged({ selection: answer ?? undefined });
+                    throw error;
+                }
+            }
+            if (userId !== forYouUserId()) return;
+            if (answer?.identity_id !== identity.id) throw new Error();
+            profilesChanged({ selection: answer });
             state.activating = null;
             picked = true;
             return dialog.close();
@@ -311,6 +383,7 @@ export async function openSwitcher() {
 
     let next = null;
     dialog.addEventListener("click", (event) => {
+        if (state.editing || state.activating) return;
         if (event.target === dialog) return dialog.close();
         const use = event.target.closest("[data-switcher-use]");
         if (use) {
@@ -318,10 +391,7 @@ export async function openSwitcher() {
             return identity ? activate(identity) : undefined;
         }
         const edit = event.target.closest("[data-switcher-edit]");
-        if (edit) {
-            next = { edit: store.profiles.find((item) => item.id === edit.dataset.switcherEdit) };
-            return dialog.close();
-        }
+        if (edit) return editProfile(edit.dataset.switcherEdit);
         const action = event.target.closest("[data-switcher]")?.dataset.switcher;
         if (action === "done") return dialog.close();
         if (action === "create" || action === "manage") {
@@ -335,17 +405,10 @@ export async function openSwitcher() {
     render();
     dialog.showModal();
     dialog.querySelector("[data-switcher=done]").focus({ preventScroll: true });
-    for (const identity of store.profiles) {
-        void store.avatar(identity).then(() => { if (dialog.open) render(); });
-    }
     await closed;
-    if (next?.edit) {
-        const { openProfileEditor } = await import("./profile-edit.js");
-        const saved = await openProfileEditor({ identity: next.edit, setupAPI: await forYouSetupAPI() });
-        if (saved) profilesChanged();
-    } else if (next?.manage) {
+    if (next?.manage && userId === forYouUserId()) {
         const { openManageProfiles } = await import("./profiles-manage.js");
-        await openManageProfiles({ startsCreating: next.create });
+        await openManageProfiles({ startsCreating: next.create, onImport });
     }
     return picked;
 }

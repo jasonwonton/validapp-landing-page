@@ -318,10 +318,12 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-screen-bar strong, .fy-list-bar strong { font-size: 17px; font-weight: 400; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fy-profile-body { width: min(560px, 100%); margin: 0 auto; padding-bottom: calc(24px + var(--safe-bottom)); }
 .fy-profile-header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: center; padding: 8px 20px 16px; text-align: center; }
-.fy-avatar-profile { width: 96px; height: 96px; border: var(--line); background: var(--white); color: var(--dark-teal); }
+.fy-avatar-profile { width: 96px; height: 96px; border: 2px solid var(--outline); background: var(--aqua); color: var(--dark-teal); }
+.fy-avatar-profile .fy-icon { width: 46%; height: 46%; }
 .fy-profile-handle { display: flex; max-width: 100%; gap: 6px; align-items: center; margin: 0; font-size: 22px; line-height: 1.15; font-weight: 400; overflow-wrap: anywhere; }
 .fy-profile-handle > span:first-child { min-width: 0; }
-.fy-creator-star { flex: none; display: inline-grid; color: var(--dark-teal); }
+.fy-creator-star { flex: none; display: inline-grid; color: #0095f6; }
+.fy-owner-row .fy-creator-star .fy-icon { width: 16px; height: 16px; filter: drop-shadow(0 1px 3px rgba(0,0,0,.45)); }
 .fy-creator-star .fy-icon { width: 20px; height: 20px; }
 .fy-pill-label { margin-top: -6px; padding: 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--dark-teal) 12%, transparent); color: var(--dark-teal); font-size: 13px; }
 .fy-profile-stats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: min(100%, 352px); margin: 0; }
@@ -334,9 +336,9 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 /* The iPhone's For You profile Follow is Six7ActionButtonStyle, raised: a 3 pt
    outline and a solid offset shadow, peach to follow and white otherwise
    (AltPostProfileScreen.swift). */
-.fy-follow-button { width: min(352px, calc(100% - 4px)); min-height: 46px; margin-bottom: 4px; border: 3px solid var(--outline); border-radius: var(--button-radius-capsule); background: var(--white); color: var(--ink); box-shadow: 3px 4px 0 var(--outline); font-size: 18px; cursor: pointer; }
+.fy-follow-button, .fy-share-profile-button { width: min(352px, calc(100% - 4px)); min-height: 46px; margin-bottom: 4px; border: 3px solid var(--outline); border-radius: var(--button-radius-capsule); background: var(--white); color: var(--ink); box-shadow: 3px 4px 0 var(--outline); font-size: 18px; cursor: pointer; }
 .fy-follow-button.is-primary { background: var(--peach); color: var(--on-peach); }
-.fy-follow-button:active { box-shadow: 1px 1px 0 var(--outline); transform: translate(2px, 3px); }
+.fy-follow-button:active, .fy-share-profile-button:active { box-shadow: 1px 1px 0 var(--outline); transform: translate(2px, 3px); }
 .fy-follow-button:disabled { opacity: var(--button-disabled-opacity); }
 .fy-grid-tabs { position: relative; display: grid; place-items: center; height: 44px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 20%, transparent); }
 .fy-grid-tabs::after { content: ""; position: absolute; bottom: -1px; width: 44px; height: 2px; border-radius: 1px; background: currentColor; }
@@ -357,6 +359,7 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-private-card strong { font-weight: 400; font-size: 18px; }
 .fy-private-card span { color: var(--muted); font-size: 15px; }
 .fy-grid-sentinel { height: 1px; }
+.fy-profile-grid-host { overflow-x: clip; }
 .fy-profile-grid-host > .fy-spinner { display: block; margin: 32px auto; }
 
 .fy-list-screen { background: #000; color: #fff; overflow: hidden; }
@@ -431,13 +434,16 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-song-text strong, .fy-song-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fy-song-text strong { font-size: 17px; font-weight: 400; }
 .fy-song-text small, .fy-song-provider { color: var(--muted); font-size: 13px; }
-.fy-share-profile-button { width: min(352px, calc(100% - 4px)); min-height: 46px; border: 2px solid var(--outline); border-radius: var(--button-radius-capsule); background: var(--white); color: var(--ink); font-size: 18px; cursor: pointer; }
 .fy-grid-tabs:has(.fy-grid-tab) { display: flex; justify-content: center; gap: 0; }
 .fy-grid-tabs:has(.fy-grid-tab)::after { display: none; }
 .fy-grid-tab { position: relative; display: grid; place-items: center; flex: 1; max-width: 160px; height: 44px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
 .fy-grid-tab[aria-selected="true"] { color: var(--ink); }
-.fy-grid-tab[aria-selected="true"]::after { content: ""; position: absolute; bottom: -1px; width: 64px; height: 2px; border-radius: 1px; background: currentColor; }
+.fy-grid-tab[aria-selected="true"]::after { translate: var(--fy-tab-shift, 0px); content: ""; position: absolute; bottom: -1px; width: 64px; height: 2px; border-radius: 1px; background: currentColor; }
 .fy-grid-tab .fy-icon { width: 18px; height: 18px; }
+.fy-grid-tab[data-fy-grid-tab="liked"] .fy-icon + .fy-icon {
+    position: absolute; left: calc(50% + 6px); top: 50%; width: 12px; height: 12px;
+    border-radius: 50%; background: var(--aqua);
+}
 .fy-load-failed { display: grid; justify-items: center; gap: 8px; margin: 24px 20px; padding: 24px 16px; border: var(--line); border-radius: 20px; background: var(--white); text-align: center; }
 .fy-load-failed-icon .fy-icon { width: 30px; height: 30px; color: var(--dark-teal); }
 .fy-load-failed strong { font-size: 18px; font-weight: 400; }
@@ -515,7 +521,7 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-discover-message strong { font-size: 18px; font-weight: 400; }
 .fy-search-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .fy-search-tabs button, .fy-segments button { flex: none; min-height: 40px; padding: 0 14px; border: 1.5px solid var(--outline); border-radius: 999px; background: var(--white); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
-.fy-search-tabs button[aria-selected="true"], .fy-segments button[aria-pressed="true"] { border-width: 2.5px; background: var(--peach); }
+.fy-search-tabs button[aria-selected="true"], .fy-segments button[aria-pressed="true"] { border-width: 2.5px; background: var(--peach); color: var(--on-peach); }
 .fy-segments { display: flex; gap: 8px; }
 .fy-segments button { flex: 1; min-height: 44px; }
 .fy-tag-header, .fy-sound-header { display: grid; justify-items: center; gap: 6px; text-align: center; }
@@ -524,7 +530,7 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-sound-art-large { width: 96px; height: 96px; border-radius: 20px; }
 .fy-sound-art-large .fy-icon { width: 40px; height: 40px; }
 .fy-sound-actions { display: flex; gap: 8px; align-items: center; justify-content: center; width: 100%; }
-.fy-sound-save { width: auto; flex: 1; max-width: 280px; }
+.fy-sound-save { width: auto; flex: 1; max-width: 280px; min-height: 46px; border: 2px solid var(--outline); border-radius: var(--button-radius-capsule); background: var(--white); color: var(--ink); font-size: 18px; cursor: pointer; }
 .fy-sound-save[aria-pressed="true"] { background: var(--aqua); }
 .fy-grid-more { justify-self: center; margin-top: 12px; }
 
@@ -561,14 +567,12 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 
 /* The rail's sound disc (ForYouSoundDisc): turns while the post plays. */
 .fy-sound-disc { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; background: none; cursor: pointer; }
-.fy-sound-disc-art { display: grid; place-items: center; width: 40px; height: 40px; overflow: hidden; border: 1.5px solid rgba(255,255,255,.85); border-radius: 50%; background: #111; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
-.fy-sound-disc-art img { width: 100%; height: 100%; object-fit: cover; }
-.fy-sound-disc-art .fy-icon { width: 18px; height: 18px; }
-.fy-page.is-playing .fy-sound-disc-art { animation: fy-spin 4s linear infinite; }
+.fy-sound-disc-art { display: grid; place-items: center; width: 44px; height: 44px; overflow: hidden; border: 1.5px solid rgba(255,255,255,.85); border-radius: 50%; background: radial-gradient(circle, #000 12px, #2e2e2e 12px 17px, #000 17px); color: #000; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.fy-sound-disc-art img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; }
+.fy-sound-disc-art .fy-icon { width: 18px; height: 18px; padding: 2px; border-radius: 50%; background: var(--peach); }
+.fy-page.is-playing .fy-sound-disc-art { animation: fy-spin 5s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .fy-page.is-playing .fy-sound-disc-art { animation: none; } }
 
-.fy-own-actions .fy-share-profile-button { border-width: 3px; box-shadow: 3px 4px 0 var(--outline); }
-.fy-own-actions .fy-share-profile-button:active { box-shadow: 1px 1px 0 var(--outline); transform: translate(2px, 3px); }
 .fy-import-button { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .fy-import-button img { width: 22px; height: 22px; border-radius: 6px; }
 .fy-import.fy-sheet { background: var(--mint); overflow: hidden; }
@@ -671,3 +675,5 @@ label.fy-import-cover:not(:has(input:enabled))::before { content: ""; position: 
     .fy-import-field { font-size: 17px; }
     .fy-import .fy-import-controls :is(p,select) { font-size: 13px; }
 }
+.fy-owner-copy { flex: 1; min-width: 0; }
+.fy-owner-copy small { display: block; }

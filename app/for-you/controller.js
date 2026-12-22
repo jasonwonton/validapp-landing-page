@@ -7,12 +7,13 @@ import { confirmSheet, alertSheet } from "../ui-dialogs.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
 import { isWebOff, linkExpiry, needsMediaKey } from "./contract.js";
 import { VideoMeasure, WatchSession } from "./measure.js";
-import { COPY, canFollow, followBadge, formatShort, isVideoPost, ownerLine, spokenCount, watchOnlyLine } from "./model.js";
+import { COPY, canFollow, followBadge, formatShort, isAltOwner, isVideoPost, ownerLine, spokenCount, watchOnlyLine } from "./model.js";
 import { createPager } from "./player.js";
 import { shareSheet } from "./share.js";
 import { endPageMarkup, followBadgeMarkup, railLikeMarkup } from "./view.js";
 import { requireForYouProfile } from "./profile-gate.js";
-import { hasForYouProfile } from "./setup-model.js";
+import { showToast } from "../toast.js";
+import { errorCode, hasForYouProfile } from "./setup-model.js";
 
 const TICK_MS = 250;
 const DOUBLE_TAP_MS = 350;
@@ -39,6 +40,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     let tickTimer = null;
     let lastTick = 0;
     const refreshing = new Set();
+    let staleHearts = new WeakSet();
+    let readingHearts = new WeakMap();
     const retried = new Set();
     let sheetsOpen = 0;
     const likeQueues = new Map();
@@ -85,6 +88,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (!shown || document.hidden) return;
         current = { post, session: measured(post) ? sessionFor(post) : null, commentsOpen: false };
         current.session?.shown(now());
+        void refreshFollow(post);
+        void refreshHearts(post);
         measures.get(post.id)?.discontinuity();
         const video = pager.videoFor(post.id);
         if (video && !video.paused && video.readyState >= 2) markFirstFrame(post.id, video);
@@ -180,48 +185,57 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }
 
     // ---- media links (contract §2/§3) -----------------------------------------
+    // The batch endpoint deliberately excludes main-account posts. Only
+    // request the current window, never one request per post in the feed.
+    async function readCards(items) {
+        const ids = items.filter(isAltOwner).map(item => item.id);
+        const main = items.filter(item => !isAltOwner(item));
+        const [page, ...singles] = await Promise.all([
+            ids.length ? api.refreshPosts(ids) : { posts: [] },
+            ...main.map(post => api.post(post.id)),
+        ]);
+        return new Map([...page.posts, ...singles].map(post => [post.id, post]));
+    }
+
     async function refreshPosts(ids) {
-        const wanted = ids.filter((id) => !refreshing.has(id));
+        const wanted = ids.map(id => posts.find(item => item.id === id)).filter(item => item && !refreshing.has(item));
         if (!wanted.length) return [];
-        wanted.forEach((id) => refreshing.add(id));
+        wanted.forEach(item => refreshing.add(item));
+        const viewer = api.userId();
         try {
-            const answer = await api.refreshPosts(wanted);
-            const fresh = new Map((answer?.posts || []).map((post) => [post.id, post]));
+            const fresh = await readCards(wanted);
             const updated = [];
-            for (const id of wanted) {
-                const post = fresh.get(id);
-                if (!post) { hooks.removePost(id); continue; }
-                const target = posts.find((item) => item.id === id);
-                if (!target) continue;
+            for (const target of wanted) {
+                if (viewer !== api.userId() || !posts.includes(target)) continue;
+                const post = fresh.get(target.id);
+                if (!post) { hooks.removePost(target.id); continue; }
                 if (needsMediaKey(post)) {
                     mediaKeys.hand(post);
                     await mediaKeys.ready();
-                    if (!posts.includes(target)) continue;
+                    if (!posts.includes(target) || viewer !== api.userId()) continue;
                 }
                 target.media = post.media;
                 if (post.owner?.avatar_url) target.owner = { ...target.owner, avatar_url: post.owner.avatar_url };
-                // A showing already on screen keeps its first token (§2).
-                if (!sessions.has(id) && post.recommendation) target.recommendation = post.recommendation;
-                updated.push(id);
+                if (!sessions.has(target.id) && post.recommendation) target.recommendation = post.recommendation;
+                updated.push(target.id);
             }
             return updated;
         } catch (error) {
-            // The switch went off while this tab was open (§1): stop, don't retry.
-            if (isWebOff(error)) hooks.turnOff();
+            if (viewer === api.userId() && isWebOff(error)) hooks.turnOff();
             return [];
         } finally {
-            wanted.forEach((id) => refreshing.delete(id));
+            wanted.forEach(item => refreshing.delete(item));
         }
     }
 
     async function recoverMedia(postId) {
-        const post = posts.find((item) => item.id === postId);
-        if (!post) return;
-        if (needsMediaKey(post) && !retried.has(postId)) {
+        const post = posts.find(item => item.id === postId);
+        if (!post || refreshing.has(post)) return;
+        if (!retried.has(postId)) {
             retried.add(postId);
             const [updated] = await refreshPosts([postId]);
-            if (updated) pager.reloadVideo(posts.find((item) => item.id === postId));
-            return;
+            if (!posts.includes(post)) return;
+            if (updated) return pager.reloadVideo(post);
         }
         setPill(pager.page(postId), COPY.couldntPlay);
     }
@@ -297,7 +311,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             window.ValidPreferences?.haptic?.("light");
             setPill(page, null);
             retried.delete(post.id);
-            pager.reloadVideo(post);
+            void recoverMedia(post.id);
         } else if (isVideoPost(post)) {
             if (!sound.on) {
                 sound.set(true);
@@ -353,24 +367,80 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         for (const post of posts) if (!id || post.id === id) paintRepost(post, state);
     });
 
+    // A heart belongs to the acting profile. On a switch, recheck only
+    // cards as they become visible, batching the next few profile cards.
+    function refreshHearts(post) {
+        if (!staleHearts.has(post)) return;
+        if (readingHearts.has(post)) return readingHearts.get(post);
+        const items = isAltOwner(post) ? posts.slice(posts.indexOf(post), posts.indexOf(post) + 6)
+            .filter(item => isAltOwner(item) && staleHearts.has(item) && !readingHearts.has(item)) : [post];
+        const pending = readingHearts;
+        const read = readCards(items).then(cards => {
+            if (pending !== readingHearts) return;
+            for (const item of items) {
+                const card = cards.get(item.id);
+                if (!card || !posts.includes(item)) continue;
+                item.liked_by_me = Boolean(card.liked_by_me);
+                item.counts = { ...item.counts, likes: card.counts?.likes ?? item.counts?.likes };
+                staleHearts.delete(item);
+                paintLike(item);
+            }
+        }).catch(error => {
+            if (pending === readingHearts && isWebOff(error)) hooks.turnOff();
+        }).finally(() => items.forEach(item => pending.delete(item)));
+        for (const item of items) pending.set(item, read);
+        return read;
+    }
+
     /** Optimistic, serialised; a failure goes back to the last state the server agreed. */
     function toggleLike(post, like = !post.liked_by_me) {
+        if (staleHearts.has(post)) {
+            const batch = readingHearts;
+            return refreshHearts(post).then(() => {
+                if (batch !== readingHearts || current?.post !== post) return;
+                if (staleHearts.has(post)) return showToast("Couldn't update your like. Try again.");
+                return toggleLike(post, like);
+            });
+        }
         if (watchOnlyLine(selection()) || Boolean(post.liked_by_me) === like) return Promise.resolve();
-        const entry = likeQueues.get(post.id) || { agreed: { liked: Boolean(post.liked_by_me), likes: Number(post.counts?.likes) || 0 }, promise: Promise.resolve() };
+        const actor = selection()?.identity_id;
+        const viewer = api.userId();
+        const entry = likeQueues.get(post.id) || {
+            liked: Boolean(post.liked_by_me), likes: Number(post.counts?.likes) || 0, promise: Promise.resolve(),
+        };
+        const valid = () => likeQueues.get(post.id) === entry && api.userId() === viewer && selection()?.identity_id === actor;
+        const count = () => Math.max(0, entry.likes + Number(like) - Number(entry.liked));
         post.liked_by_me = like;
-        post.counts = { ...(post.counts || {}), likes: Math.max(0, (Number(post.counts?.likes) || 0) + (like ? 1 : -1)) };
+        post.counts = { ...post.counts, likes: count() };
         paintLike(post);
         const promise = entry.promise.then(async () => {
+            // Skip superseded taps that haven't left the device.
+            if (!valid() || entry.promise !== promise) return;
             try {
-                await (like ? api.like(post) : api.unlike(post));
-                entry.agreed = { liked: like, likes: Number(post.counts?.likes) || 0 };
-                if (like) intent(post, "like");
+                if (entry.liked !== like) {
+                    await (like ? api.like(post) : api.unlike(post));
+                    if (!valid()) return;
+                    entry.likes = count();
+                    entry.liked = like;
+                    entry.changed = true;
+                    if (like) intent(post, "like");
+                }
             } catch (error) {
+                if (!valid()) return;
                 if (isWebOff(error)) return hooks.turnOff();
-                if (entry.promise === promise) {
-                    post.liked_by_me = entry.agreed.liked;
-                    post.counts = { ...(post.counts || {}), likes: entry.agreed.likes };
-                    paintLike(post);
+                if (entry.promise === promise && current?.post.id === post.id) {
+                    showToast(errorCode(error) === "for_you_profile_not_follower"
+                        ? "Only followers can like this post." : "Couldn't update your like. Try again.");
+                }
+            } finally {
+                if (valid() && entry.promise === promise) {
+                    likeQueues.delete(post.id);
+                    if (post.liked_by_me !== entry.liked || post.counts.likes !== entry.likes) {
+                        post.liked_by_me = entry.liked;
+                        post.counts.likes = entry.likes;
+                        paintLike(post);
+                    }
+                    if (entry.changed) hooks.likeChanged(post);
                 }
             }
         });
@@ -393,15 +463,45 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         button.replaceWith(template.content.firstElementChild);
     }
 
+    // owner.follow belongs to the identity selected when the page loaded.
+    // On a switch, keep playback in place and re-read just the visible
+    // creator, without recording a profile view (ForYouOwner.railFollow).
+    function staleFollow(post) {
+        const prior = post?.owner?.follow?.follower_identity_id;
+        return prior && prior !== selection()?.identity_id;
+    }
+
+    async function refreshFollow(post) {
+        if (!staleFollow(post)) return;
+        const owner = post.owner;
+        const previous = owner.follow;
+        const active = selection();
+        const slot = pager.page(post.id)?.querySelector("[data-fy-follow-slot]");
+        slot?.replaceChildren();
+        if (!hasForYouProfile(active)) return;
+        try {
+            const profile = await api.profile(owner.user_id, { sourcePostId: post.id, prefetch: true });
+            if (selection() !== active || owner.follow !== previous || profile?.id !== owner.user_id || !posts.includes(post)) return;
+            owner.follow = {
+                follower_identity_id: active.identity_id, following: profile.is_following, requested: profile.requested,
+                can_follow: profile.can_follow, is_private: profile.is_private, follows_you: profile.follows_you,
+            };
+            const target = pager.page(post.id)?.querySelector("[data-fy-follow-slot]");
+            if (target) target.innerHTML = followBadgeMarkup(post);
+        } catch { /* The profile remains available. Never show another profile's request. */ }
+    }
+
     async function followFromPost(post) {
+        if (staleFollow(post)) return refreshFollow(post);
         const badge = canFollow(selection()) ? followBadge(post) : null;
         if (!badge) return;
         if (badge.state === "requested") {
+            const active = selection();
             const ok = await confirmSheet({ title: `Cancel your request to follow ${ownerLine(post.owner)}?`, message: COPY.unfollowPublic, confirmLabel: COPY.cancelRequest, cancelLabel: COPY.cancel, destructive: true });
-            if (!ok) return;
-            return hooks.follow(post.owner.user_id, { unfollow: true, followerIdentityId: post.owner.follow?.follower_identity_id });
+            if (!ok || selection() !== active) return;
+            return hooks.follow(post.owner.user_id, { unfollow: true });
         }
-        return hooks.follow(post.owner.user_id, { sourcePostId: post.id, followerIdentityId: post.owner.follow?.follower_identity_id });
+        return hooks.follow(post.owner.user_id, { sourcePostId: post.id });
     }
 
     async function withSheet(open) {
@@ -467,7 +567,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }
 
     async function openShare(post) {
-        const choice = await withSheet(() => shareSheet({ post, api, chatsEnabled: api.chatsEnabled(), canNotInterested: Boolean(post.recommendation) && !post.owner?.is_mine }));
+        const choice = await withSheet(() => shareSheet({ post, api, onOwnerChange: change => hooks.ownerChanged(post, change), chatsEnabled: api.chatsEnabled(), canNotInterested: Boolean(post.recommendation) && !post.owner?.is_mine }));
         if (choice === "not_interested" && post.recommendation && !post.owner?.is_mine) {
             intent(post, "not_interested");
             hooks.removePost(post.id);
@@ -509,6 +609,11 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (!post) return;
         const page = pager.page(post.id);
         if (event.target.closest("[data-fy-tap]")) return handleTap(event, page, post);
+        // The same delegated click covers newly filled pages and a badge
+        // replaced after a follow. The server-confirmed follow has its own
+        // success feedback in index.js, never on a pending request.
+        const selectionTap = event.target.closest("[data-fy-action=follow], [data-fy-action=retry-repost], [data-fy-tag], [data-fy-caption-mention]");
+        if (selectionTap) selectionTap.dataset.haptic = "selection";
         if (action === "like") return void (post.liked_by_me ? toggleLike(post, false) : likeAsProfile(post));
         if (action === "repost" || action === "retry-repost") {
             const button = page.querySelector("[data-fy-action=repost]");
@@ -548,6 +653,11 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         get posts() { return posts; },
         setPosts(next, { end = null } = {}) {
             posts = next.slice();
+            // Profile ownership is server-only. Main posts carry the account id.
+            const viewer = api.userId();
+            for (const post of posts) {
+                if (post.owner && !isAltOwner(post)) post.owner.is_mine = Boolean(viewer) && post.owner.user_id === viewer;
+            }
             pager.setPosts(posts, { end });
         },
         renderEnd: (end) => pager.renderEnd(end),
@@ -574,11 +684,29 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         /** A post's comments, opened on a link's comment and its thread (index.js `openCommentsFor`). */
         openComments,
         paintLike,
+        selectionChanged(wasActive) {
+            likeQueues.clear();
+            readingHearts = new WeakMap();
+            staleHearts = new WeakSet(wasActive ? posts : []);
+            for (const post of posts) {
+                if (post.liked_by_me) {
+                    post.liked_by_me = false;
+                    paintLike(post);
+                }
+                if (!staleFollow(post)) continue;
+                pager.page(post.id)?.querySelector("[data-fy-follow-slot]")?.replaceChildren();
+            }
+            if (current) void refreshHearts(current.post);
+            if (current && !staleFollow(current.post)) {
+                const slot = pager.page(current.post.id)?.querySelector("[data-fy-follow-slot]");
+                if (slot) slot.innerHTML = canFollow(selection()) ? followBadgeMarkup(current.post) : "";
+            } else if (current) void refreshFollow(current.post);
+        },
         /** A follow changed for this profile: redraw the rail badges. */
         followChanged(identityId, state) {
             for (const post of posts) {
                 if (post.owner?.user_id !== identityId || !post.owner.follow) continue;
-                post.owner.follow = { ...post.owner.follow, following: Boolean(state?.following), requested: Boolean(state?.requested) };
+                post.owner.follow = { ...post.owner.follow, follower_identity_id: selection()?.identity_id, following: Boolean(state?.following), requested: Boolean(state?.requested) };
                 const slot = pager.page(post.id)?.querySelector("[data-fy-follow-slot]");
                 if (slot) slot.innerHTML = canFollow(selection()) ? followBadgeMarkup(post) : "";
             }
@@ -592,6 +720,10 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             pager.setPosts(posts, end === undefined ? {} : { end });
         },
         reset() {
+            likeQueues.clear();
+            readingHearts = new WeakMap();
+            retried.clear();
+            posts = [];
             endShowing();
             sessions = new Map();
             measures.clear();

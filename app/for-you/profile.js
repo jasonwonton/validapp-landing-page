@@ -3,13 +3,14 @@
 // follow button, Block, and the 3-column grid whose posts open in the same
 // player as the feed. Loaded the first time a profile opens.
 
+import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { isOffAnswer, isWebOff } from "./contract.js";
 import { COPY, canFollow, formatShort, isVideoPost, profileFollowButton, profileStats, watchOnlyLine } from "./model.js";
 import { forYouConfig, forYouSetupAPI, profilesChanged } from "./profile-gate.js";
 import { hasForYouProfile } from "./setup-model.js";
 import { createPostPlayer } from "./controller.js";
-import { ICONS, avatarMarkup, esc } from "./view.js";
+import { CREATOR_MARK, ICONS, avatarMarkup, esc } from "./view.js";
 import { shareSheet } from "./share.js";
 import { PROFILE_MORE_COPY, bellMarkup, bioMarkup, favoriteSongMarkup, loadFailedMarkup, openPhoto, setBell } from "./profile-more.js";
 
@@ -57,10 +58,11 @@ function tileMarkup(post, index, handle, privateRepost = false) {
     const views = Number(post.counts?.views) || 0;
     // ForYouPostGridView.spoken: the post's own author (a repost's isn't this profile).
     const by = post.owner?.username ? `@${post.owner.username}` : handle;
-    const label = `Post by ${by}, ${views} views${post.pinned ? ", pinned" : privateRepost ? ", only you can see this repost" : ""}`;
+    const privatePost = post.audience === "only_me" && post.owner?.is_mine;
+    const label = `Post by ${by}, ${views} views${privatePost ? ", only me" : ""}${post.pinned ? ", pinned" : privateRepost ? ", only you can see this repost" : ""}`;
     return `<button class="fy-tile" type="button" data-fy-tile="${index}" aria-label="${esc(label)}">
         ${image ? `<img src="${esc(image)}" alt="" decoding="async" loading="lazy" width="240" height="320">` : ""}
-        ${post.pinned ? `<span class="fy-tile-pinned">${COPY.pinned}</span>` : privateRepost ? `<span class="fy-tile-lock">${ICONS.lock}</span>` : ""}
+        ${post.pinned ? `<span class="fy-tile-pinned">${COPY.pinned}</span>` : privatePost || privateRepost ? `<span class="fy-tile-lock">${ICONS.lock}</span>` : ""}
         ${post.kind === "carousel" && (post.media || []).length > 1 ? `<span class="fy-tile-stack">${ICONS.stack}</span>` : ""}
         <span class="fy-tile-views">${ICONS.play}${formatShort(views)}</span>
     </button>`;
@@ -110,6 +112,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         await closed;
         visit.loadingPosts = null;
         visit.read = null;
+        visit.history?.close();
         visit.tileObserver?.disconnect();
         if (visit.cover) URL.revokeObjectURL(visit.cover);
         open.delete(visit);
@@ -225,7 +228,11 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const title = screen.querySelector("[data-fy-title]");
         if (visit.fromHeader) {
             // ForYouMyProfileScreen: its title switches profiles (ProfileAccountTitle).
-            title.innerHTML = `<button class="fy-title-switch" type="button" data-fy-switcher aria-label="${esc(`For You, ${handle}`)}" aria-description="Switches accounts"><span>${esc(handle)}</span><svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></button>`;
+            // Late counts and avatar reads can repaint the header mid-tap.
+            // Keep the actual pressed button while the handle is unchanged.
+            if (title.querySelector("[data-fy-switcher]")?.getAttribute("aria-label") !== `For You, ${handle}`) {
+                title.innerHTML = `<button class="fy-title-switch" type="button" data-fy-switcher data-haptic="selection" aria-haspopup="dialog" aria-label="${esc(`For You, ${handle}`)}" aria-description="Switches accounts"><span class="fy-title-tag" aria-hidden="true">For You</span><span>${esc(handle)}</span><svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></button>`;
+            }
         } else {
             title.textContent = handle;
         }
@@ -237,7 +244,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             const list = item.label === "Following" ? "following" : /^Followers?$/.test(item.label) ? "followers" : null;
             const inner = `<dt>${esc(item.label)}</dt><dd>${esc(item.value)}</dd>`;
             return list && tappable
-                ? `<div><button class="fy-profile-stat-button" type="button" data-fy-follow-list="${list}" aria-description="Shows the list">${inner}</button></div>`
+                ? `<div><button class="fy-profile-stat-button" type="button" data-haptic="selection" data-fy-follow-list="${list}" aria-description="Shows the list">${inner}</button></div>`
                 : `<div>${inner}</div>`;
         };
         screen.querySelector("[data-fy-bell-slot]").innerHTML = visit.isMine ? "" : bellMarkup(profile);
@@ -249,7 +256,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         else actions = followMarkup(visit);
         const header = `<div class="fy-profile-header">
             ${profile.avatar_url ? `<button class="fy-photo-button" type="button" data-fy-photo aria-label="${esc(handle)}">${avatarMarkup(profile, { size: "profile" })}</button>` : avatarMarkup(profile, { size: "profile" })}
-            <h2 class="fy-profile-handle"><span>${esc(handle)}</span>${profile.creator_badge ? `<span class="fy-creator-star" role="img" aria-label="Verified">${ICONS.seal}</span>` : ""}</h2>
+            <h2 class="fy-profile-handle"><span>${esc(handle)}</span>${profile.creator_badge ? CREATOR_MARK : ""}</h2>
             ${profile.is_mutual_follow ? `<span class="fy-pill-label">${COPY.mutuals}</span>` : ""}
             ${stats.length ? `<dl class="fy-profile-stats">${stats.map(stat).join("")}</dl>` : ""}
             ${profile.bio ? `<p class="fy-profile-bio">${bioMarkup(profile.bio, profile.bio_mentions)}</p>` : ""}
@@ -262,7 +269,21 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const existing = body.querySelector(".fy-profile-header");
         const template = document.createElement("template");
         template.innerHTML = header.trim();
-        existing.replaceWith(template.content.firstElementChild);
+        const next = template.content.firstElementChild;
+        const actionsRow = existing.querySelector(".fy-own-actions");
+        const newRow = next.querySelector(".fy-own-actions");
+        // Keep the actual buttons connected through avatar, song, bio and
+        // stats reads. Removing one between pointerdown and click loses taps.
+        if (actionsRow && newRow && existing.dataset.identity === visit.identityId) {
+            const children = [...next.children];
+            const split = children.indexOf(newRow);
+            for (const child of [...existing.children]) if (child !== actionsRow) child.remove();
+            actionsRow.before(...children.slice(0, split));
+            actionsRow.after(...children.slice(split + 1));
+        } else {
+            next.dataset.identity = visit.identityId;
+            existing.replaceWith(next);
+        }
     }
 
     async function openLists(visit, list) {
@@ -357,21 +378,32 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
 
     /**
      * The eye and the 7-day count at the top right (ForYouProfileViewsButton):
-     * only with saves on and once someone looked. A tap says what it counts.
+     * older servers offer the count only. History stays reachable at zero.
      */
     function renderViews(visit) {
         const button = visit.screen.querySelector("[data-fy-views]");
         const count = Number(visit.own?.identity?.profile_views_7d) || 0;
-        const shown = Boolean(visit.own?.saves) && count > 0;
+        const shown = visit.own?.identity?.profile_view_history_available === true || (Boolean(visit.own?.saves) && count > 0);
         button.hidden = !shown;
         if (!shown) return;
         const spoken = `${count.toLocaleString("en-US")} ${count === 1 ? "profile view" : "profile views"} in the last 7 days`;
-        button.setAttribute("aria-label", spoken);
+        button.setAttribute("aria-label", count ? spoken : "Profile views");
         button.dataset.note = `${spoken}.`;
         button.innerHTML = `${EYE_ICON}<span>${formatShort(count)}</span>`;
     }
 
-    function toggleViewsNote(visit) {
+    async function toggleViewsNote(visit) {
+        const identity = visit.own?.identity;
+        if (identity?.profile_view_history_available === true) {
+            const [{ openViews }, setupAPI, { ensureSetupStyles }] = await Promise.all([
+                import("./profile-views.js"), forYouSetupAPI(), import("./setup.js"),
+            ]);
+            await ensureSetupStyles();
+            if (open.has(visit) && identity === visit.own?.identity && setupAPI && !visit.history?.open) {
+                visit.history = openViews(identity, setupAPI);
+            }
+            return;
+        }
         const button = visit.screen.querySelector("[data-fy-views]");
         let note = visit.screen.querySelector("[data-fy-views-note]");
         if (note) { note.remove(); button.setAttribute("aria-expanded", "false"); return; }
@@ -441,8 +473,14 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const host = visit.screen.querySelector("[data-fy-grid-host]");
         const handle = `@${visit.profile?.username || ""}`;
         const names = tabsFor(visit);
+        const tabButtons = names.map(([name, icon, label]) => {
+            const privacy = name === "liked" ? ` aria-description="${OWN_COPY.onlyYouLiked}"` : "";
+            return `<button class="fy-grid-tab" type="button" role="tab" data-haptic="${visit.tab === name ? "manual" : "selection"}" data-fy-grid-tab="${name}" aria-label="${label}" aria-selected="${visit.tab === name}"${privacy}>
+                ${icon}${name === "liked" ? ICONS.lock : ""}
+            </button>`;
+        });
         const tabs = names.length
-            ? `<div class="fy-grid-tabs" role="tablist">${names.map(([name, icon, label]) => `<button class="fy-grid-tab" type="button" role="tab" data-fy-grid-tab="${name}" aria-label="${label}" aria-selected="${visit.tab === name}">${icon}</button>`).join("")}</div>`
+            ? `<div class="fy-grid-tabs" role="tablist">${tabButtons.join("")}</div>`
             : `<div class="fy-grid-tabs" aria-hidden="true">${ICONS.grid}</div>`;
         const own = visit.isMine && visit.own;
         // "Only you can see …" over your Liked, and over Reposts holding a locked one.
@@ -508,7 +546,77 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         renderGrid(visit);
     }
 
+    // ProfileTabSwipe.swift. Only a rendered neighbor is reachable, so a
+    // private profile, a loading header or a single-tab grid stays inert.
+    function bindTabSwipe(visit) {
+        const { screen } = visit;
+        const body = screen.querySelector("[data-fy-profile-body]");
+        let pan = null;
+        function reset() {
+            if (pan?.next && pan.motion) {
+                clearRuntimeStyles(pan.tab, "--fy-tab-shift");
+                clearRuntimeStyles(pan.grid, "translate");
+            }
+            pan = null;
+        }
+        body.addEventListener("touchstart", (event) => {
+            reset();
+            const touch = event.touches[0];
+            if (event.touches.length !== 1 || touch.clientX <= 44 || event.defaultPrevented) return;
+            const tab = body.querySelector('[data-fy-grid-tab][aria-selected="true"]');
+            if (!tab) return;
+            pan = {
+                tab, read: visit.read, grid: body.querySelector("[data-fy-grid]"),
+                motion: !matchMedia("(prefers-reduced-motion: reduce)").matches,
+                x: touch.clientX, y: touch.clientY, samples: [[touch.clientX, event.timeStamp]],
+            };
+        }, { passive: true });
+        body.addEventListener("touchmove", (event) => {
+            if (!pan) return;
+            if (!event.cancelable || event.touches.length !== 1 || !pan.tab.isConnected) return reset();
+            const { clientX: x, clientY: y } = event.touches[0];
+            const dx = x - pan.x;
+            if (!pan.next) {
+                if (Math.max(Math.abs(dx), Math.abs(y - pan.y)) < 8) return;
+                if (Math.abs(dx) <= Math.abs(y - pan.y)) return reset();
+                pan.next = dx < 0 ? pan.tab.nextElementSibling : pan.tab.previousElementSibling;
+                if (!pan.next?.matches("[data-fy-grid-tab]")) return reset();
+                pan.step = dx < 0 ? 1 : -1;
+                pan.width = body.clientWidth;
+            }
+            // Keep vertical scrolling, pinch zoom and the browser's edge
+            // gesture native. A claimed swipe must not also open its tile.
+            event.preventDefault();
+            pan.samples = [...pan.samples.slice(-4), [x, event.timeStamp]];
+            if (pan.motion) {
+                const shift = Math.max(0, Math.min(1, -pan.step * dx / pan.width));
+                setRuntimeStyles(pan.tab, { "--fy-tab-shift": `${pan.step * shift * pan.tab.clientWidth}px` });
+                setRuntimeStyles(pan.grid, { translate: `${dx * 0.35}px` });
+            }
+        }, { passive: false });
+        body.addEventListener("touchcancel", reset, { passive: true });
+        body.addEventListener("touchend", (event) => {
+            const drag = pan;
+            reset();
+            if (!drag?.next || event.touches.length || !drag.tab.isConnected || drag.read !== visit.read
+                || screen.classList.contains("hidden") || visit.tab !== drag.tab.dataset.fyGridTab) return;
+            const touch = event.changedTouches[0];
+            const { step, samples } = drag;
+            const distance = (drag.x - touch.clientX) * step;
+            const [x, time] = samples[0];
+            const speed = (x - touch.clientX) * step / Math.max(1, event.timeStamp - time);
+            if (distance <= Math.abs(touch.clientY - drag.y) * 1.5 || !(distance > 60 || (distance > 24 && speed > 0.6))) return;
+            const next = drag.next.dataset.fyGridTab;
+            if (!tabsFor(visit).some(([name]) => name === next)) return;
+            window.ValidPreferences?.haptic?.("selection");
+            switchTab(visit, next);
+            if (drag.motion) body.querySelector("[data-fy-grid]")?.animate(
+                { translate: [`${step * drag.width * 0.25}px`, "0px"] }, { duration: 240, easing: "ease-out" });
+        }, { passive: true });
+    }
+
     function bindProfile(visit) {
+        bindTabSwipe(visit);
         const { screen } = visit;
         screen.addEventListener("click", async (event) => {
             if (event.target.closest("[data-fy-close]")) return closeScreen(screen);
@@ -522,7 +630,10 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (event.target.closest("[data-fy-share-profile]")) return void shareSheet({ profile: { identityId: visit.identityId, handle: visit.profile?.username || "" }, api, chatsEnabled: api.chatsEnabled() });
             if (event.target.closest("[data-fy-bell]")) return void toggleBell(visit);
             const mention = event.target.closest("[data-fy-mention]");
-            if (mention) return void openProfile({ owner: { user_id: mention.dataset.fyMention, identity_kind: "alt" } });
+            if (mention) {
+                mention.dataset.haptic = "selection";
+                return void openProfile({ owner: { user_id: mention.dataset.fyMention, identity_kind: "alt" } });
+            }
             const gridTab = event.target.closest("[data-fy-grid-tab]");
             if (gridTab) return switchTab(visit, gridTab.dataset.fyGridTab);
             const follow = event.target.closest("[data-fy-follow-action]");
@@ -530,14 +641,32 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             const list = event.target.closest("[data-fy-follow-list]");
             if (list) return openLists(visit, list.dataset.fyFollowList);
             if (event.target.closest("[data-fy-import]")) return importVideos(visit);
-            if (event.target.closest("[data-fy-edit-profile]")) return editProfile(visit);
+            if (event.target.closest("[data-fy-edit-profile]")) {
+                if (visit.editing || visit.switching) return;
+                visit.editing = true;
+                try { return await editProfile(visit); } finally { visit.editing = false; }
+            }
             if (event.target.closest("[data-fy-switcher]")) {
+                if (visit.switching || visit.editing) return;
+                visit.switching = true;
                 // A switch shows the new profile here (ForYouMyProfileScreen follows the gate).
                 return import("./profile-switcher.js").then(async ({ openSwitcher, switcherStore }) => {
-                    await openSwitcher();
+                    if (!open.has(visit)) return;
+                    await openSwitcher({ onImport: canImport(visit) ? (fresh) => importVideos(visit, fresh) : null });
+                    if (!open.has(visit)) return;
                     await switcherStore().load();
                     const active = switcherStore().active();
-                    if (!active || active.id === visit.identityId || visit.screen.classList.contains("hidden")) return;
+                    if (!active || !open.has(visit) || screen.classList.contains("hidden")) return;
+                    if (active.id === visit.identityId) {
+                        // Edits from the switcher can change the visible account
+                        // without selecting a different one. Dismissal alone
+                        // must leave the current tab and scroll position intact.
+                        const previous = visit.own?.identity;
+                        if (previous && (previous.favorite_song?.track_id !== active.favorite_song?.track_id
+                            || ["username", "bio", "avatar_version", "has_avatar", "is_private"]
+                                .some(field => previous[field] !== active[field]))) void loadProfile(visit);
+                        return;
+                    }
                     // The same page, now the new profile (iOS redraws it in place: .id(active.id)).
                     visit.identityId = active.id;
                     visit.profile = null;
@@ -549,7 +678,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                     visit.tileObserver?.disconnect();
                     visit.screen.querySelector("[data-fy-grid-host]").innerHTML = `<span class="fy-spinner fy-spinner-dark" role="status" aria-label="${COPY.loadingProfile}"></span>`;
                     void loadProfile(visit);
-                });
+                }).finally(() => { visit.switching = false; });
             }
             const tile = event.target.closest("[data-fy-tile]");
             if (tile) return openList(visit, Number(tile.dataset.fyTile));
@@ -690,13 +819,27 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         await whenHidden(screen);
         player.destroy();
         listPlayers.delete(player);
+        if (visit.postsDirty && open.has(visit)) refreshOwnPosts(visit);
         if (visit.repostsDirty && open.has(visit)) refreshReposts(visit);
+        if (visit.likesDirty && open.has(visit)) refreshLikes(visit);
         visit.dwell?.move("profile", performance.now());
         screen.remove();
     }
 
-    // Refetch lock badges and membership from the server. Keep the playing
-    // post in place if the viewer removes it from inside the Reposts list.
+    // Page order, cursor and lock badges can all change after a pin or an
+    // audience change. Refresh once on return, without moving the player.
+    function refreshOwnPosts(visit) {
+        delete visit.byTab.posts;
+        visit.postsDirty = visit.tab === "posts" && players().some(player => player.visit === visit);
+        if (visit.tab === "posts" && !visit.postsDirty) switchTab(visit, "posts", true);
+    }
+
+    function refreshLikes(visit) {
+        delete visit.byTab.liked;
+        visit.likesDirty = visit.tab === "liked" && players().some(player => player.visit === visit);
+        if (visit.tab === "liked" && !visit.likesDirty) switchTab(visit, "liked", true);
+    }
+
     function refreshReposts(visit) {
         delete visit.byTab.reposts;
         if (visit.tab !== "reposts") return;
@@ -708,6 +851,27 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
 
     return {
         open: openProfile,
+        ownerChanged(post, change) {
+            if (!("pinned" in change || "audience" in change)) return;
+            for (const visit of open) {
+                for (const grid of [visit, ...Object.values(visit.byTab)]) {
+                    const copy = grid.posts.find(item => item.id === post.id);
+                    if (copy) Object.assign(copy, change);
+                }
+                if (visit.isMine && visit.identityId === post.owner.user_id) refreshOwnPosts(visit);
+            }
+        },
+        likeChanged(post, actor) {
+            for (const visit of open) {
+                for (const grid of [visit, ...Object.values(visit.byTab)]) {
+                    const copy = grid.posts.find(item => item.id === post.id);
+                    if (!copy || copy === post) continue;
+                    copy.liked_by_me = post.liked_by_me;
+                    copy.counts = { ...copy.counts, likes: post.counts.likes };
+                }
+                if (visit.isMine && visit.identityId === actor) refreshLikes(visit);
+            }
+        },
         repostsChanged(id, state) {
             for (const visit of open) {
                 for (const grid of [visit, ...Object.values(visit.byTab)]) {
@@ -738,7 +902,15 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             for (const visit of open) visit.dwell?.setActive(false, performance.now());
         },
         postRemoved(postId) {
+            for (const player of listPlayers) {
+                if (!player.posts.length && player.visit.posts.some(item => item.id === postId)) closeScreen(player.screen);
+            }
             for (const visit of open) {
+                if (visit.isMine && visit.tab === "posts" && visit.posts.some(item => item.id === postId)
+                    && visit.profile?.posts > 0) {
+                    visit.profile.posts -= 1;
+                    renderHeader(visit);
+                }
                 visit.removed.add(postId);
                 purgeGrid(visit);
             }
