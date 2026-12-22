@@ -39,6 +39,8 @@
 }
 .profile-v4 .profile-stat-card[data-profile-stat] { order: 1; }
 .profile-v4 [data-profile-friends] { order: 2; }
+/* The shared stats card has only a left divider around Aura. */
+.profile-v4 .profile-stat-card.profile-notification-target::after { inset: 0 0 0 -1px; border-radius: 10px; }
 .profile-v4 [data-profile-stat], .profile-v4 [data-profile-friends],.visitor-v4 .profile-stat-card + .profile-stat-card { border-left: 1px solid var(--muted); }
 :is(.profile-v4,.visitor-v4) .profile-stat-card strong { font-size: clamp(16px,4.5vw,21px); justify-content: center; gap: 4px; }
 .profile-v4 :is(#profileNew,#profileKnownFor,.profile-polls-section,#godModeCard) { margin-top: 14px; }
