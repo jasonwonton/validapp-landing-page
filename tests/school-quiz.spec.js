@@ -184,11 +184,11 @@ for (const colorScheme of ['light','dark']) {
                     starting_rating:1205,school_counted:true,school_rank:{before:3,after:2},
                     player,opponent,school:home,rival:{name:'West High',logo:'/quiz/trophy.svg'}
                 };
-                if(!path.endsWith('window=all'))throw Error(path);
+                if(!path.endsWith('average=true&window=all'))throw Error(path);
                 const local=path.includes('scope=school');
-                return {school:home,rating:1220,entries:[
-                    {...(local?opponent:home),rank:1,rating:1290,games:60,user_id:'id-a',accuracy:79},
-                    {...(local?player:{name:'West High'}),rank:2,rating:1220,games:40,me:true,accuracy:74},
+                return {school:home,rating:1220,minimum_players:local?undefined:1,entries:[
+                    {...(local?{...opponent,games:60,user_id:'id-a',accuracy:79}:{name:'West High'}),rank:1,rating:1290},
+                    {...(local?player:home),rank:2,rating:1220,me:true},
                 ]};
             };
         });
@@ -202,6 +202,9 @@ for (const colorScheme of ['light','dark']) {
         for (const scope of ['Within 50 mi','State']) {
             await quiz.getByText(scope,{exact:true}).click();
             await expect(quiz.locator('.sq-row .sq-mark')).toHaveCount(2);
+            await expect(quiz.getByText('Average Elo',{exact:true})).toBeVisible();
+            await expect(quiz.locator('.sq-list')).not.toContainText(/games|undefined|% correct/);
+            await quiz.screenshot({path:info.outputPath('average-'+scope+'-'+colorScheme+'.png')});
             await expect(quiz.locator('.sq-row .sq-avatar, button.sq-row')).toHaveCount(0);
             await expect(quiz.locator('.sq-tabs')).toHaveCount(1);
         }
@@ -809,7 +812,7 @@ for (const colorScheme of ['light','dark']) {
             const {DemoAPI}=await import('/app/demo-api.js');
             DemoAPI.prototype.request=async path=>path==='/school-quiz/play' ?
                 {phase:'matched',mode:'human',matchup:true,remaining:10000} :
-                {school:{name:'Roblox High School'},rating:1200,entries:[]};
+                {school:{name:'Roblox High School'},rating:1200,minimum_players:path.includes('scope=state')?3:1,entries:[]};
         });
         await page.getByRole('button',{name:/^sign in$/i}).click();
         const quiz=page.locator('dialog.sq');
@@ -820,8 +823,10 @@ for (const colorScheme of ['light','dark']) {
         await quiz.screenshot({path:info.outputPath('empty-school-'+colorScheme+'.png')});
         await quiz.getByText('Within 50 mi',{exact:true}).click();
         await expect(quiz.locator('.segmented-control .segment.active')).toHaveText('Within 50 mi');
-        await expect(quiz.locator('.sq-board-empty')).toContainText('30');
-        await expect(quiz.locator('.sq-board-empty')).toContainText('10');
+        await expect(quiz.locator('.sq-board-empty')).toContainText('Schools rank by average Elo once 1 student plays.');
+        await quiz.screenshot({path:info.outputPath('average-empty-'+colorScheme+'.png')});
+        await quiz.getByText('State',{exact:true}).click();
+        await expect(quiz.locator('.sq-board-empty')).toContainText('once 3 students play.');
         await expect(quiz.locator('.sq-row')).toHaveCount(0);
         await quiz.getByText('Play 1v1',{exact:true}).click();
         await expect(quiz.locator('.sq-matchup')).toBeVisible();
