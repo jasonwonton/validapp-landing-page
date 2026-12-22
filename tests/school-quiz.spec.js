@@ -208,15 +208,28 @@ for (const colorScheme of ['light','dark']) {
         }
         await quiz.getByRole('button',{name:'Play 1v1',exact:true}).click();
         await expect(quiz.locator('.sq-scores .sq-avatar')).toHaveCount(0);
-        await expect(quiz.locator('.sq-scores .sq-mark img')).toHaveCount(2);
+        const logos=quiz.locator('.sq-scores .sq-mark img');
+        await expect(logos).toHaveCount(2);
+        await logos.evaluateAll(imgs=>Promise.all(imgs.map(img=>img.decode())));
+        await expect(logos.first()).toHaveAttribute('src','/quiz/bolt.svg');
+        await expectResultActions(quiz,true);
         await expect(quiz.locator('.sq-move strong')).toHaveText('#3 → #2');
         await expect(quiz.locator('.sq-move text')).toHaveText('EH');
         await expect(quiz.locator('.sq-scores')).toContainText('Non-binary · 12th');
         await expect(quiz.locator('.sq-scores')).toContainText('You');
         await expect(quiz.locator('.sq-scores')).not.toContainText(/Sam|Jordan|Simulated/);
         await quiz.screenshot({path:info.outputPath('duel-'+colorScheme+'.png')});
+        await page.setViewportSize({width:320,height:568});
+        await expectResultActions(quiz,true);
+        for(const name of ['Challenge a friend','Copy link']){
+            await expect(quiz.getByRole('button',{name,exact:true})).toBeInViewport({ratio:1});
+        }
+        await quiz.screenshot({path:info.outputPath('compact-result-'+colorScheme+'.png')});
         await quiz.locator('.sq-move').click();
         await expect(quiz.locator('[aria-pressed=true]')).toHaveText('Within 50 mi');
+        await quiz.getByRole('button',{name:'Play 1v1',exact:true}).click();
+        await quiz.getByRole('button',{name:'Rankings',exact:true}).click();
+        await expect(quiz.locator('.sq-tabs')).toBeVisible();
     });
 }
 
@@ -281,7 +294,8 @@ for (const colorScheme of ['light','dark']) {
         await expect(quiz.locator('.sq-change strong')).toHaveText('+16 Elo');
         await expect(quiz.locator('.sq-change small')).toHaveText('1200 → 1216');
         await expect(scores.locator('.sq-elo')).toHaveCount(0);
-        await expect(quiz.locator('.sq-main')).toHaveText('Challenge a friend');
+        await expectResultActions(quiz, true);
+        await expect(quiz.locator('.sq-main')).toHaveText('Play again');
         await expect(quiz.getByText('Rep my school')).toHaveCount(0);
         await quiz.screenshot({path:info.outputPath('member-result-'+colorScheme+'.png')});
         await expect(scores.locator('.sq-avatar img')).toHaveCount(0);
@@ -826,6 +840,7 @@ test('CPU result shows personal Elo only when confirmed by the server',async({pa
     await visitGuest(page);
     await page.getByRole('button',{name:'Play 1v1'}).click();
     await expect(page.locator('.sq-change strong')).toHaveText('+16 Elo');
+    await expectResultActions(page.locator('main'), false);
     expect(features).toBe('school-quiz-cpu-elo-v1');
     await expect(page.locator('main')).not.toContainText(/Simulated match|Unranked/);
     await expect(page.locator('.sq-move')).toHaveCount(0);
@@ -835,3 +850,24 @@ test('CPU result shows personal Elo only when confirmed by the server',async({pa
     await expect(page.getByText(/Unranked/)).toBeVisible();
     await expect(page.locator('.sq-change')).toHaveCount(0);
 });
+
+
+async function expectResultActions(quiz, member) {
+    const replay=quiz.getByRole('button',{name:'Play again',exact:true});
+    const peer=quiz.getByRole('button',{name:member?'Rankings':'Rep my school',exact:true});
+    const share=quiz.getByRole('button',{name:'Challenge a friend',exact:true});
+    if(!member)await expect(quiz.getByRole('button',{name:'Rankings',exact:true})).toHaveCount(0);
+    await expect(replay).toBeVisible();
+    await expect(peer).toBeVisible();
+    await expect(share).toBeVisible();
+    const [a,b,c]=await Promise.all([replay,peer,share].map(button=>button.boundingBox()));
+    expect(a.y).toBeCloseTo(b.y,0);
+    expect(a.y+a.height).toBeLessThan(c.y);
+    for(const button of [replay,peer]){
+        await expect(button).toBeInViewport({ratio:1});
+        const {width,height}=await button.boundingBox();
+        expect(width).toBeGreaterThanOrEqual(120);
+        expect(height).toBeGreaterThanOrEqual(52);
+        await expect(button).not.toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+    }
+}

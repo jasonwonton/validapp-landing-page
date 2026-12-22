@@ -221,16 +221,25 @@ export function mount(root, {request, member = false, photo, close, profile, des
                 <div class="sq-change ${direction}"><span>${member ? 'Your Elo' : 'Guest Elo'}
                 <small>${data.starting_rating} → ${data.rating}</small></span><strong>${delta} Elo</strong></div>
                 ${movement}</div>` : ''}</div>
-            ${member ? '' : `${btn('lookup','Rep my school','sq-main')}`}
+            <div class="sq-result-actions">
+                ${member ? '' : btn('lookup','Rep my school','sq-main')}
+                <button data-action="again" class="${member?'sq-main':''}">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M20 10a8 8 0 1 0-.8 6M20 4v6h-6"/>
+                    </svg>Play again</button>
+                ${member ? `<button data-action="board">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M5 2h14v2h4v3a7 7 0 0 1-6.6 7 7 7 0 0 1-3 1.8V19H17v3H7v-3h3.6v-3.2a7 7 0 0 1-3-1.8A7 7 0 0 1 1 7V4h4V2Zm0 4H3v1c0 2 1.2 3.8 3.1 4.6A14 14 0 0 1 5 6Zm14 0c0 2-.4 4-1.1 5.6A5 5 0 0 0 21 7V6Z" fill-rule="evenodd"/>
+                    </svg>Rankings</button>` : ''}
+            </div>
             <div class="sq-share">
-                ${btn('share','Challenge a friend',member ? 'sq-main' : '')}
+                ${btn('share','Challenge a friend')}
                 <button type="button" data-action="copy" aria-label="Copy link" title="Copy link">
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
                         <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/>
                     </svg>
                 </button>
             </div>
-            <div class="sq-other">${btn('again','Play again')}${member ? btn('board','Rankings') : ''}</div>
             <div role="status"></div>`);
     }
     async function send(op, extra = {}, retries = 0) {
