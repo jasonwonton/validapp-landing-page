@@ -528,3 +528,35 @@ for (const mode of ["shot-delay","shot-expired"]) test("cover upload lifecycle "
     await expect(screen).toContainText("Sent!");
     expect(created(await calls(page))).toHaveLength(1);
 });
+
+test("from Chats Recent the camera links to Your plans and releases the camera",async ({page,browserName})=>{
+    test.skip(browserName!=="chromium","Uses canvas captureStream");
+    await page.setViewportSize({width:320,height:640});
+    const screen = await chats(page,"shot-strip");
+    await page.locator(".chat-recent-rail [data-down=start]").click();
+    await expect(screen.locator(".camera-shutter")).toBeEnabled();
+    await expect(screen.locator(".live-camera-hint")).toHaveText("Show what you're up to",{timeout:1000});
+    await screen.getByRole("button",{name:"Your plans",exact:true}).click({timeout:1800});
+    await expect(screen.getByRole("heading",{name:"Plans",exact:true})).toBeVisible();
+    expect(await page.evaluate(()=>cameraTracks.every(t=>t.readyState==="ended"))).toBe(true);
+    expect(await page.evaluate(()=>shotLog)).toEqual([]);
+});
+
+test("closing the session during a cover upload cannot create a plan",async ({page,browserName})=>{
+    test.skip(browserName!=="chromium","Uses canvas captureStream");
+    const screen = await chats(page,"shot-delay");
+    await page.locator(".chat-recent-rail [data-down=start]").click();
+    const shutter = screen.locator(".camera-shutter");
+    await shutter.click();
+    await page.waitForFunction(()=>cameraTracks.length===2);
+    await shutter.click();
+    await tap(screen,"send");
+    await page.waitForFunction(()=>!!window.finishUpload);
+    await screen.evaluate(node=>node.classList.add("hidden"));
+    await expect(screen).toHaveCount(0);
+    await page.evaluate(async ()=>{
+        window.finishUpload();
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    });
+    expect(created(await calls(page))).toHaveLength(0);
+});

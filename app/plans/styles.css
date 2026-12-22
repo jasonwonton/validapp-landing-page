@@ -76,6 +76,10 @@
     grid-template-rows:auto minmax(0,1fr) auto; overflow:hidden;
 }
 .pl-capturing :is(.pl-top,.pl-dock) { background:#000; color:white; }
+.pl-capturing .pl-top:has(.pl-your-plans) { grid-template-columns:1fr auto 1fr; gap:4px; }
+.pl-capturing .pl-top:has(.pl-your-plans) h2 { font-size:1.18rem; }
+.pl-capturing .pl-top .pl-your-plans { justify-self:start; padding:0 8px; background:#282828; border-radius:22px; font-size:.88rem; }
+.pl-capturing .pl-top [data-plan=exit] { justify-self:end; width:44px; }
 .pl-capturing .pl-main { min-height:0; padding:0; grid-template-rows:minmax(0,1fr); }
 .pl-capturing .live-camera { padding-bottom:0; }
 .pl-capturing .pl-dock { display:flex; justify-content:center; }
@@ -94,7 +98,7 @@
 .pl-capturing .live-camera.is-memento .live-camera-next { background:rgba(0,0,0,.65); }
 .pl-capturing .pl-dock .pl-button,.pl-shot .pl-button { width:auto; }
 .pl-shot .pl-button { right:8px; bottom:8px; min-height:44px; padding:6px 16px; }
-.pl-main .pl-review-title { font-size:1.6rem; line-height:1.12; }
+.pl-main .pl-review-title { font-size:1.6rem; line-height:1.12; text-wrap:balance; }
 .pl-audience { display:flex; flex-wrap:wrap; gap:6px; }
 .pl-audience li { background:var(--white); padding:8px 12px; border-radius:18px; }
 /* Who's down shares the Recent rail with conversations. Its thumbnail and

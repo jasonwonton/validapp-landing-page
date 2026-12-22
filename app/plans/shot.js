@@ -44,7 +44,7 @@ export function startShot(container, onReady, onFailure) {
         await ensureCameraStyles();
         if (signal.aborted) return;
         const camera = createLiveCamera({
-            container, signal, memento:true, maxDimension:1600,
+            container, signal, memento:true, maxDimension:1600, mementoHint:"Show what you're up to",
             haptic:kind => window.ValidPreferences?.haptic?.(kind),
             onCapture:capture,
         });

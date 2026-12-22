@@ -363,6 +363,12 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         paint(s,"Who's down?",`<section hidden class="live-camera" aria-label="Memento camera"></section>`,back,
             action("plan-later","Plan for later","pl-bordered"));
         screen.classList.add("pl-capturing");
+        if (!d.reviewed) {
+            const plans = screen.querySelector("[data-plan=back]");
+            plans.textContent = "Your plans";
+            plans.removeAttribute("aria-label");
+            plans.classList.add("pl-your-plans");
+        }
         s.stopCamera = startShot(screen.querySelector(".live-camera"), files => {
             if (!valid(s) || d !== s.draft) return;
             stopCamera(s);

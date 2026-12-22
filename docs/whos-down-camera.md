@@ -10,7 +10,7 @@ Use tests/plans.spec.js with demo accounts. The light and dark camera renders us
 
 ## Copy for review
 
-- “Who's down?”, “Memento camera”, “Plan for later”, “Your photo”, “Retake”, “Add a photo”, “Send”, “Done” and “Done · {count}”.
+- “Who's down?”, “Memento camera”, “Your plans”, “Show what you're up to”, “Plan for later”, “Your photo”, “Retake”, “Add a photo”, “Send”, “Done” and “Done · {count}”.
 - “Who's down to hang out?”, “Who's down to get food?”, “Who's down for boba?”, “Who's down for a movie?”, “Who's down for the mall?”, “Who's down to play games?”, “Who's down to study?”, “Who's down for the game?”, “Who's down for something?” and “Who's down for {activity}?”.
 - “Friends see your photo and tap I'm in. You only see who's in.” or “Friends see it and tap I'm in. You only see who's in.”
 - “Now”, “Later today”, “This weekend”, “Pick a time”, “Who sees it”, “Your friends”, “Your friends · {count}”, “In their Recent. No push to everyone.”, “None of your friends can see it yet.”, “Load more”, “Also ping”, “Also ping: {names}” and “Friends see this on Recent. Only the friends you pick get a ping.”
