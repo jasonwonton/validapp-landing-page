@@ -3,8 +3,7 @@
 The public entry is https://validapp.lol/quiz/. The link with ?c=<uuid> starts
 the same five questions against the sender’s recorded answers and is unranked.
 It does not open a live room. A seven-day challenge contains no name, school,
-login credential or client-supplied score. Personal share text identifies simulated
-matches. Share my rank and Share school rank preview a 1080 × 1920 PNG with
+login credential or client-supplied score. The public challenge contains only a score and link. Share my rank and Share school rank preview a 1080 × 1920 PNG with
 the selected comparison group, school name, rank and Elo. Personal cards
 omit the student’s identity and game count. File sharing opens the system
 menu. Save image downloads the card. Copy link uses the general play URL.
@@ -63,13 +62,13 @@ use the local crest so third-party logos cannot break PNG export.
 
 - Smartest School · Valid / Smartest School / NEW / Which school is the smartest? / Represent your school in Trivia!
 - Your Elo {rating} / Guest Elo {rating} / Beat my score / 5 questions · 10 seconds each / Play 1v1 / Rankings / Close
-- Finding a rival… / Cancel / VS / Rival answered / You / Rival / Both / Simulated match / Boy / Girl / Non-binary / {gender} · {6th–12th} / Friend / {topic} · {n} of 5 / {score} – {score} / 0:10 through 0:00 / Mystery flag / Flag {n}
-- Answer locked / +{points} pts · +{bonus} for speed / Time’s up · {answer} / Incorrect · {answer}
+- Finding a rival… / Cancel / VS / Rival answered / You / Rival / CPU / {gender} · {grade} · CPU / ~1200 Elo / Boy / Girl / Non-binary / {gender} · {6th–12th} / Friend / {topic} · {n} of 5 / {score} – {score} / 0:10 through 0:00 / Mystery flag / Flag {n}
+- Answer locked / +{points} pts / 100 base + {bonus} speed / Time’s up · {answer} / Incorrect · {answer}
 - {rating} Elo / +{n} Elo / −{n} Elo / 0 Elo / {before} → {after} / Your Elo / Guest Elo / {n} of 5 correct
 - You won! 🎉 / Draw / You lost / Faster by {n} ms on correct answers / Slower by {n} ms on correct answers / {n} of 5 correct · {rating} / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Challenge a friend / Copy link / Play again / Rep my school
 - Your school / Find your school / School, city or ZIP / No schools found / Search unavailable / Keep your {rating} Elo when you sign up. / Future matches can raise your school’s rank. / Open Valid / Change school
-- My school / Within 50 mi / State / Your Elo · {rating} / #{rank} / #{before} → #{after} / 1 game / {n} games / {percent}% correct / Unlock Classmates to see your school’s players. / Play a ranked match to join the board. / Schools qualify after 30 matches with 10 players. / Share school rank
-- I got {score} in Smartest School[ (simulated match)] 🧠 Think you can beat me? / Link copied! / Challenge link / Game link / Couldn’t share. Try again.
+- My school / Within 50 mi / State / You / {rating} Elo / #{rank} / #{before} → #{after} / 1 game / {n} games / {percent}% correct / Unlock Classmates to see your school’s players. / Classmates / Take the first spot / Play a ranked match to get on your school’s board. / No schools ranked nearby yet / No schools ranked in your state yet / To qualify, 10 players from your school need to play 30 matches in total against other schools. / Share school rank
+- I got {score} in Smartest School 🧠 Think you can beat me? / Link copied! / Challenge link / Game link / Couldn’t share. Try again.
 - Loading rankings… / Share my rank / Share rank / Share image / Save image / Back to rankings / Save the image to share it. / Couldn’t create image. Try again.
 - Smartest School / I’m ranked / We’re ranked / #{rank} / at {school} / in 1v1 trivia / within 50 miles / in the state / {rating} Elo / validapp.lol/quiz
 - I’m #{rank} at {school} · {rating} Elo / {school} is #{rank} [within 50 miles or in the state] · {rating} Elo
@@ -81,13 +80,16 @@ another school immediately. There is one two-second deadline for both.
 Classmate matches show first names and photos only when both have access.
 Others see school labels. Interschool matches show school and permitted
 gender and grade. All live matches contribute to a single personal Elo per
-player, including separate guest ratings. Simulations and replays are
-unranked. Only eligible interschool games move school ratings. Turn off
+player, including separate guest ratings. Eligible CPU games use the same personal
+rating. Join sends the school-quiz-cpu-elo-v1 capability. The server confirms
+eligibility with starting_rating. SCHOOL_QUIZ_STARTER_BOT defaults on, requires
+SCHOOL_QUIZ_MATCHUP for CPU Elo, and restores unranked games when off.
+Treat 1200 as an estimate. Shared replays remain unranked. Only eligible interschool games move school ratings. Turn off
 SCHOOL_QUIZ_CLASSMATES to restore cross-school-only matches. A simulated
 match gets a stable generated gender and grade and one nearby school or,
 without an eligible campus, a fictional school from Pinecrest, Cedar Ridge,
 Oak Glen and Summit Valley with a Middle or High suffix. No student account
-is created. The score identifies simulated matches. Real guests and replay
+is created. The CPU label stays with the rival. Real guests and replay
 opponents stay anonymous. Nearby and State show only schools with no time
 filters. My school opens Valid's existing profile viewer. Turning off
 SCHOOL_QUIZ_PROFILES removes demographic details and classmate photos.
@@ -99,7 +101,9 @@ due to network latency. Friend challenges skip the intro. The checkmark
 appears when a rival commits. A live player still choosing checks status
 every 1.5 seconds until the rival locks. Simulations and recorded challenges
 use a local timer. Both picks appear only after both answers lock or time
-expires. With the flag off, a new game uses the original timing and omits
+expires. Keep the two markers separate on shared answers. Display each
+available award including zero next to the running score. The speed bonus
+is included in the award. With the flag off, a new game uses the original timing and omits
 the indicator and pick labels. Older API responses work unchanged.
 
 
