@@ -127,3 +127,18 @@ test("a pending profile read cannot repost after a reset", async () => {
     await queue.toggle(post);
     assert.deepEqual(calls, []);
 });
+
+test("unrelated errors never recommend a follower profile or misdiagnose the post", async () => {
+    for (const error of [
+        { status: 403, detail: { code: "for_you_profile_not_follower", message: "Switch to @example" } },
+        { status: 404, detail: "Not found" },
+        { status: 500, detail: { code: "post_unavailable" } },
+        { status: 403, detail: { code: "posts_rate_limited" } },
+    ]) {
+        const { api, post, states, reposts } = setup();
+        api.setRepost = async () => { throw error; };
+        await reposts.toggle(post);
+        assert.equal(states.at(-1).notice, undefined);
+        assert.deepEqual(states.at(-1).retry, { saved: true, profile: "a" });
+    }
+});

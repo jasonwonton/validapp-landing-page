@@ -135,3 +135,27 @@ export function reportThanksSheet({ reason, blockLabel = null }) {
         },
     });
 }
+
+/** The author or a profile switch, never an automatic follow, switch or retry. */
+export function followersOnlySheet(showing) {
+    const title = "Followers only";
+    return openSheet({
+        className: "fy-thanks-sheet",
+        label: title,
+        html: `<div class="fy-sheet-body">
+            <span class="fy-grabber" aria-hidden="true"></span>
+            <h2>${title}</h2>
+            <p class="fy-sheet-subtitle">To like this post, follow the creator from this profile or switch to one that already follows them.</p>
+            <button class="primary-button" type="button" data-fy-choice="switch">Switch profile</button>
+            <button class="secondary-button" type="button" data-fy-choice="creator">View creator</button>
+            <button class="fy-sheet-text-button" type="button" data-fy-choice="">${COPY.cancel}</button>
+        </div>`,
+        onReady: ({ dialog, done }) => {
+            showing.followersSheet = dialog;
+            dialog.addEventListener("click", event => {
+                const button = event.target.closest("[data-fy-choice]");
+                if (button) done(button.dataset.fyChoice || null);
+            });
+        },
+    }).finally(() => { showing.followersSheet = null; });
+}

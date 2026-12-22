@@ -107,6 +107,7 @@ export function createDemoBackend({ getUserId }) {
         ? { identity_id: null, for_you_mode: "watch_only", for_you_mode_reason: "age" }
         : state === "noprofile" ? { identity_id: null, for_you_mode: "profile" }
             : { identity_id: "d4000000-0000-4000-8000-000000000001", for_you_mode: "profile" };
+    const initialActor = selection.identity_id;
     let failRefresh = params.get("fyrefresh") === "failonce";
     const hearts = new Map([[selection.identity_id, new Set(posts.filter(p => p.liked_by_me).map(p => p.id))]]);
     const setupDemo = createSetupDemo({
@@ -180,6 +181,8 @@ export function createDemoBackend({ getUserId }) {
             return answered;
         }
         if ((match = p.match(/\/posts\/([^/]+)\/save$/))) {
+            if (method === "PUT" && params.get("fysave") === "removed") throw error(404, { code: "post_unavailable", message: "That post isn't available." });
+            if (method === "PUT" && params.get("fysave") === "limited") throw error(429, { code: "posts_rate_limited" });
             if (failSave) { failSave = false; throw error(503, "Unavailable"); }
             const post = posts.find((item) => item.id === match[1]);
             const saved = method === "PUT";
@@ -223,7 +226,13 @@ export function createDemoBackend({ getUserId }) {
             if (post) {
                 const author = post.owner.identity_kind === "alt" ? post.owner.user_id : null;
                 if ((p.match(/\/posting-identities\/([^/]+)\//)?.[1] ?? null) !== author) throw error(404, "Post not found");
-                if (method === "PUT" && params.get("fylike") === "followers") throw error(403, { code: "for_you_profile_not_follower" });
+                const refusal = params.get("fylike");
+                if (method === "PUT" && (refusal === "followers" || (refusal === "selected" && selection.identity_id === initialActor && !post.owner.follow?.following))) {
+                    throw error(403, { code: "for_you_profile_not_follower", message: "Switch to a profile that follows @demo_sentinel to do this." });
+                }
+                if (method === "PUT" && refusal === "removed") throw error(404, "This post isn't available.");
+                if (method === "PUT" && refusal === "parent") throw error(403, { code: "for_you_profile_parent_off" });
+                if (method === "PUT" && refusal === "fail") throw error(503, "Try again");
                 const liked = method === "PUT";
                 post.counts.likes += Number(liked) - Number(post.liked_by_me);
                 post.liked_by_me = liked;

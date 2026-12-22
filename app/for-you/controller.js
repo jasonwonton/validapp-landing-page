@@ -10,6 +10,8 @@ import { VideoMeasure, WatchSession } from "./measure.js";
 import { COPY, canFollow, followBadge, formatShort, isAltOwner, isVideoPost, ownerLine, spokenCount, watchOnlyLine } from "./model.js";
 import { createPager } from "./player.js";
 import { shareSheet } from "./share.js";
+import { followersOnlySheet } from "./sheets.js";
+import { reactionNotice } from "./reposts.js";
 import { endPageMarkup, followBadgeMarkup, railLikeMarkup } from "./view.js";
 import { profileRequired, requireForYouProfile } from "./profile-gate.js";
 import { showToast } from "../toast.js";
@@ -98,6 +100,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     function endShowing({ pagedAway = false, leftApp = false } = {}) {
         if (!current) return;
         const { session } = current;
+        current.followersSheet?.close();
         sample();
         current = null;
         if (!session) return;
@@ -366,7 +369,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (!button) return;
         const retry = page.querySelector("[data-fy-action=retry-repost]");
         button.hidden = !hooks.reposts.enabled();
-        retry.hidden = button.hidden || !state?.failed;
+        retry.hidden = button.hidden || !state?.retry;
         retry.repostRequest = state?.retry;
         if (button.hidden) return;
         const saved = Boolean(post.saved_by_me);
@@ -379,6 +382,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
 
     const unsubscribeReposts = hooks.reposts.subscribe((id, state) => {
         for (const post of posts) if (!id || post.id === id) paintRepost(post, state);
+        if (state?.notice && current?.post.id === id && !document.hidden) showToast(state.notice);
     });
 
     // A heart belongs to the acting profile. On a switch, recheck only
@@ -417,6 +421,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             });
         }
         if (watchOnlyLine(selection()) || Boolean(post.liked_by_me) === like) return Promise.resolve();
+        const showing = current;
         const actor = selection()?.identity_id;
         const viewer = api.userId();
         const entry = likeQueues.get(post.id) || {
@@ -430,7 +435,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const promise = entry.promise.then(async () => {
             // Skip superseded taps that haven't left the device.
             if (!valid() || entry.promise !== promise) return;
-            let missingProfile = false;
+            let missingProfile = false, followersOnly = false;
             try {
                 if (entry.liked !== like) {
                     const check = hooks.actorCheck();
@@ -446,10 +451,15 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             } catch (error) {
                 if (!valid()) return;
                 if (isWebOff(error)) return hooks.turnOff();
-                if (entry.promise === promise && current?.post.id === post.id) {
-                    missingProfile = error?.status === 403 && errorCode(error) === "for_you_profile_required";
-                    showToast(errorCode(error) === "for_you_profile_not_follower"
-                        ? "Only followers can like this post." : "Couldn't update your like. Try again.");
+                if (entry.promise === promise && current?.post === post && showing === current) {
+                    const restriction = error?.status === 403 && errorCode(error);
+                    missingProfile = restriction === "for_you_profile_required";
+                    followersOnly = restriction === "for_you_profile_not_follower" && like
+                        && isAltOwner(post) && !post.owner.is_mine && hasForYouProfile(selection());
+                    if (restriction === "for_you_profile_age" || restriction === "for_you_profile_parent_off") {
+                        showToast(restriction === "for_you_profile_age" ? COPY.watchOnlyAge : COPY.watchOnlyParent);
+                        hooks.refreshActor();
+                    } else if (!followersOnly) showToast(reactionNotice(error) || "Couldn't update your like. Try again.");
                 }
             } finally {
                 if (valid() && entry.promise === promise) {
@@ -465,6 +475,22 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             // Undo the optimistic heart before clearing the stale selection.
             // A new profile needs a new tap, never replay another profile's like.
             if (missingProfile) await profileRequired("like").catch(() => false);
+            if (followersOnly) {
+                // Never display the server's handle or disclose which other
+                // profile can see the post. A new choice needs a fresh tap.
+                const isCurrent = () => current === showing && !document.hidden && api.userId() === viewer
+                    && selection()?.identity_id === actor && !document.querySelector("dialog[open]");
+                if (!isCurrent() || sheetsOpen) return;
+                try {
+                    const choice = await withSheet(() => followersOnlySheet(showing));
+                    if (!choice || !isCurrent()) return;
+                    if (choice === "creator") return await hooks.openProfile(post);
+                    const { openSwitcher } = await import("./profile-switcher.js");
+                    if (isCurrent()) await withSheet(() => openSwitcher({ isCurrent }));
+                } catch {
+                    if (isCurrent()) showToast("Couldn't open profiles. Try again.");
+                }
+            }
         });
         entry.promise = promise;
         likeQueues.set(post.id, entry);
@@ -717,6 +743,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         openComments,
         paintLike,
         selectionChanged(previous) {
+            current?.followersSheet?.close();
             cancelTapPair();
             likeQueues.clear();
             readingHearts = new WeakMap();

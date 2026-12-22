@@ -602,7 +602,11 @@ test("a refused heart restores its count, explains the restriction and sends no 
     const heart = pageOf(page, await currentId(page)).locator("[data-fy-action=like]");
     const before = await heart.textContent();
     await heart.click();
-    await expect(page.locator("#toast")).toContainText("Only followers can like this post.", { timeout: 3000 });
+    const sheet = page.getByRole("dialog", { name: "Followers only" });
+    await expect(sheet).toContainText("follow the creator from this profile", { timeout: 2000 });
+    await expect(sheet.getByRole("button", { name: "View creator" })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Switch profile" })).toBeVisible();
+    await sheet.getByRole("button", { name: "Cancel" }).click();
     await expect(heart).toHaveAttribute("aria-pressed", "false");
     await expect(heart).toHaveText(before);
     expect((await debug(page)).sent.some(e => e.type === "like")).toBe(false);
