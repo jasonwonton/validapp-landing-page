@@ -130,3 +130,18 @@ test("Instagram Story hands off one image file, no text or URL, and retries with
     const image = [["files"], "valid-ask-instagram.png", "image/png"];
     await expect.poll(() => page.evaluate(() => window.attempts)).toEqual([image, image]);
 });
+
+test("iOS school ranks, Known for artwork and visitor disclosures stay readable on a small phone", async ({ page }) => {
+    await page.setViewportSize({width:320,height:640});
+    await profile(page);
+    await expect(page.locator(".school-card-heading")).toContainText("classmates on Valid", {timeout:2500});
+    const tiles = page.locator(".school-rank-card");
+    await expect(tiles.first().locator("strong")).toHaveText("Maya");
+    expect((await tiles.first().boundingBox()).width).toBeLessThanOrEqual(112);
+    await expect(page.locator("#profileKnownFor .known-rank").first()).toHaveText("#1");
+    await page.locator("[data-school-classmate]").first().click();
+    await expect(page.locator(".visitor-cards")).toContainText("Maya sees your name");
+    await expect(page.locator(".visitor-cards")).toContainText("Grade and gender shown");
+    await expect(page.locator("#classmateAllTimePolls .known-rank").first()).toHaveText("#1");
+    await expect.poll(() => page.locator("#classmateProfileDialog").evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
+});

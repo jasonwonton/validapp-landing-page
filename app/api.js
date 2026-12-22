@@ -377,6 +377,14 @@ export class ValidAPI {
         return this.request("/auth/session", { auth: false, silentAuthFailure: true });
     }
 
+    getAppTheme(userId) {
+        return this.request(`/users/${userId}/app-theme`, { silentAuthFailure: true });
+    }
+
+    saveAppTheme(userId, choice) {
+        return this.request(`/users/${userId}/app-theme`, { method: "PUT", body: JSON.stringify({ app_theme: choice }) });
+    }
+
     getProfile(userId) {
         return this.request(`/users/${userId}/profile`);
     }
@@ -1202,6 +1210,12 @@ export class ValidAPI {
                 // "Tag classmates" in Send To (StoryTags.limit = 5).
                 ...(taggedUserIds?.length ? { tagged_user_ids: taggedUserIds.slice(0, 5) } : {}),
             }),
+        });
+    }
+
+    recordStoryViews(userId, storyIds) {
+        return this.request(`/users/${userId}/stories/views`, {
+            method: "POST", body: JSON.stringify({ story_ids: storyIds }),
         });
     }
 

@@ -15,6 +15,7 @@ const settings = (page) => page.locator("#forYouSettings");
 
 async function openSettings(page) {
     await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("[data-profile-settings]").click();
     await expect(settings(page).getByRole("switch", { name: /For You feed/ })).toBeVisible({ timeout: 20_000 });
 }
 
@@ -28,12 +29,15 @@ test("the For You feed switch: on, then off hides For You in the Feed tab, then 
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", "false");
     await expect(toggle).toContainText("Off: Valid opens on Feed");
+    await page.locator("[data-close-settings]").click();
     await page.locator("#bottomNav [data-panel=feed]").click();
     await expect(page.locator(".fy-layer")).toBeHidden();
     await expect(page.locator(".fy-switch-host")).toHaveCount(0);
     await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("[data-profile-settings]").click();
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await page.locator("[data-close-settings]").click();
     await page.locator("#bottomNav [data-panel=feed]").click();
     // The switch is back; For You is a tap away, as it was left (FeedModeContainer keeps the mode).
     await page.locator(".fy-switch-host [data-fy-mode=for-you]").click();
@@ -107,6 +111,7 @@ test("Privacy's Blocked For You profiles opens Manage profiles' blocked list (pr
     await signIn(page, "foryou=1");
     await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
     await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("[data-profile-settings]").click();
     await page.locator("#privacyButton").click();
     const row = page.getByRole("button", { name: /Blocked For You profiles/ });
     await expect(row).toContainText("See and unblock For You profiles");
@@ -137,4 +142,18 @@ test("Watch history is not offered until its server route is ready", async ({ pa
     await signIn(page);
     await openSettings(page);
     await expect(settings(page).getByRole("button", { name: /Watch history/ })).toHaveCount(0);
+});
+
+test("Watch history removes dismissed posts from both player and list", async ({page}) => {
+    await signIn(page, "foryou=1&foryouwatch=1");
+    await openSettings(page);
+    await settings(page).getByRole("button", { name: /Watch history/ }).click();
+    const screen = page.locator(".fy-watch-screen:not(.hidden)");
+    await screen.locator(".fy-tile").first().click();
+    const player = page.locator(".fy-list-screen:not(.hidden)");
+    await player.locator(".fy-page").first().locator("[data-fy-action=share]").click();
+    await page.getByRole("button", { name: "Not interested" }).click();
+    await expect(player.locator(".fy-page")).toHaveCount(4, { timeout: 2500 });
+    await player.locator("[data-fy-close]").click();
+    await expect(screen.locator(".fy-tile")).toHaveCount(4);
 });

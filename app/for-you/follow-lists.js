@@ -20,6 +20,12 @@ import {
 
 let serial = 0;
 
+export function unfollowConfirm(row, requested) {
+    return requested
+        ? confirmSheet({ title: `Cancel your request to follow @${row.username}?`, message: COPY.unfollowPublic, confirmLabel: LIST_COPY.cancelRequest, cancelLabel: COPY.cancel, destructive: true })
+        : confirmSheet({ title: `Unfollow @${row.username}?`, message: row.is_private ? `If you change your mind, you’ll have to request to follow @${row.username} again.` : COPY.unfollowPublic, confirmLabel: LIST_COPY.unfollow, cancelLabel: COPY.cancel, destructive: true });
+}
+
 /**
  * @param {object} options
  * @param {string} options.identityId whose lists
@@ -123,13 +129,13 @@ export async function openFollowLists({
         const newPosts = newPostsLabel(Number(row.new_posts) || 0);
         const label = action === "followBack" ? `${LIST_COPY.followBack} @${row.username}` : action ? `${ACTION_TITLE[action]} @${row.username}` : "";
         const button = action
-            ? `<button class="fy-follows-action${action === "follow" || action === "followBack" ? " is-primary" : ""}" type="button" data-follows-action="${action}" data-follows-id="${esc(row.id)}" aria-label="${esc(label)}"${action === "following" && own ? ` aria-description="${esc(LIST_COPY.unfollow)}"` : ""}${model.working.has(row.id) || (own && action === "requested") ? " disabled" : ""}>${esc(ACTION_TITLE[action])}</button>`
+            ? `<button class="fy-follows-action${action === "follow" || action === "followBack" ? " is-primary" : ""}" type="button" data-haptic="selection" data-follows-action="${action}" data-follows-id="${esc(row.id)}" aria-label="${esc(label)}"${action === "following" && own ? ` aria-description="${esc(LIST_COPY.unfollow)}"` : ""}${model.working.has(row.id) || (own && action === "requested") ? " disabled" : ""}>${esc(ACTION_TITLE[action])}</button>`
             : !own && row.is_self ? `<span class="fy-follows-you">${esc(LIST_COPY.you)}</span>` : "";
         const menu = !own && row.is_self
             ? '<span class="fy-follows-more-space" aria-hidden="true"></span>'
             : `<button class="fy-follows-more" type="button" data-follows-more="${esc(row.id)}" aria-label="${esc(`More for @${row.username}`)}">${ICONS.more}</button>`;
         return `<li class="fy-setup-card fy-follows-row" data-follows-row="${esc(row.id)}">
-            <button class="fy-follows-open" type="button" data-follows-open="${esc(row.id)}">
+            <button class="fy-follows-open" type="button" data-haptic="selection" data-follows-open="${esc(row.id)}">
                 ${photo(row)}
                 <span class="fy-follows-text">
                     <span class="fy-follows-handle"><span>@${esc(row.username)}</span>${row.creator_badge ? `<span class="fy-creator-star" role="img" aria-label="Verified">${ICONS.seal}</span>` : ""}</span>
@@ -217,12 +223,6 @@ export async function openFollowLists({
 
     const rowOf = (id) => current().rows.find((row) => row.id === id);
     const update = (model, id, change) => { model.rows = model.rows.map((row) => (row.id === id ? { ...row, ...change } : row)); };
-
-    function unfollowConfirm(row, requested) {
-        return requested
-            ? confirmSheet({ title: `Cancel your request to follow @${row.username}?`, message: COPY.unfollowPublic, confirmLabel: LIST_COPY.cancelRequest, cancelLabel: COPY.cancel, destructive: true })
-            : confirmSheet({ title: `Unfollow @${row.username}?`, message: row.is_private ? `If you change your mind, you’ll have to request to follow @${row.username} again.` : COPY.unfollowPublic, confirmLabel: LIST_COPY.unfollow, cancelLabel: COPY.cancel, destructive: true });
-    }
 
     /** Someone else's list: Follow, or (after its confirm) unfollow / cancel. Shown at once, put back on failure. */
     async function toggleFollow(model, row) {
@@ -361,7 +361,10 @@ export async function openFollowLists({
     screen.addEventListener("click", async (event) => {
         const model = current();
         const tab = event.target.closest("[data-follows-tab]");
-        if (tab) return show(tab.dataset.followsTab);
+        if (tab) {
+            tab.dataset.haptic = tab.dataset.followsTab === selected ? "manual" : "selection";
+            return show(tab.dataset.followsTab);
+        }
         const control = event.target.closest("[data-follows], [data-setup]");
         if (control?.dataset.follows === "back") return closeScreen(screen);
         if (control?.dataset.follows === "clear") {

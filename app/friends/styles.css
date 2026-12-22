@@ -18,7 +18,7 @@
 
 /* MARK: Screens */
 .friends-screen-header { grid-template-columns: 44px minmax(0, 1fr) 44px; }
-.friends-screen-header h1 { margin: 0; font-size: 1.15rem; font-weight: 400; line-height: 1.2; text-align: center; }
+.friends-screen-header h1 { margin: 0; font-size: 20px; font-weight: 400; line-height: 1.2; text-align: center; }
 .friends-back { width: 44px; height: 44px; justify-content: center; }
 .friends-back .ui-icon { width: 22px; height: 22px; }
 
@@ -45,6 +45,7 @@
 .friends-search .ui-icon { width: 18px; height: 18px; color: var(--muted); }
 .friends-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px; text-overflow: ellipsis; outline: none; }
 
+.friends-search input::placeholder { color: var(--muted); opacity: 1; }
 .friends-segments { display: flex; gap: 8px; }
 .friends-segments:empty { display: none; }
 .friends-segment {
@@ -115,7 +116,8 @@
 .friends-person-text { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; text-align: start; }
 .friends-person-text strong { font-size: 17px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .friends-person-text small { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.friends-suggestion .friends-person-text small { color: var(--dark-teal); }
+.friends-suggestion .friends-person-text { gap: 3px; }
+.friends-suggestion .friends-person-text .friends-school { color: var(--dark-teal); white-space: normal; overflow-wrap: anywhere; }
 .friends-person-text .friends-school { font-size: 12px; }
 .friends-person-text .friends-mutual { font-size: 12px; }
 
@@ -139,7 +141,7 @@
 }
 .friends-decision-remove { background: var(--white); color: var(--ink); }
 .friends-decision-accept { border-color: transparent; background: var(--friends-accept); color: var(--on-peach); }
-.friends-more, .friends-dismiss { width: 34px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--muted); }
+.friends-more, .friends-dismiss { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--muted); }
 .friends-more .ui-icon { width: 18px; height: 18px; }
 .friends-dismiss .ui-icon { width: 13px; height: 13px; stroke-width: 3; }
 .friends-see-all { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 14px; color: var(--dark-teal); font: inherit; font-size: 15px; border-radius: 14px; }
@@ -252,7 +254,8 @@
     .friends-suggestion { padding-block: 6px; }
     .friends-suggestion .friends-row-person { gap: 8px; }
     .friends-suggestion .friends-row-trailing { flex-direction: column-reverse; align-items: flex-end; gap: 0; }
-    .friends-suggestion .friends-dismiss { height: 30px; }
+    .friends-search input::placeholder { font-size: 13px; }
+    .friends-suggestion .friends-person-text small { white-space: normal; overflow-wrap: anywhere; }
 }
 
 /* The Wave toast after Add (WaveToast.swift): a white capsule with the

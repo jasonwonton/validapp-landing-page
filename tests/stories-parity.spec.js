@@ -1,6 +1,7 @@
 // Story viewer states as the iPhone has them (StoryViewerView, StorySharePeopleView,
 // StoryViewersSheet, StorySequenceViewer, StoryTagChips).
 import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
 
 // Changes the demo API before sign-in. `patch` runs in the page (it imports DemoAPI itself).
 async function signIn(page, query = "", patch = null, arg = null) {
@@ -181,7 +182,8 @@ test("a viewer's … offers Report and Block", async ({ page }) => {
 
 test("a recording posted in segments plays as one Story and is viewed and reported whole", async ({ page }) => {
     await page.route("**/assets/demo.mp4", (route) => route.fulfill({ path: "tests/fixtures/view-once.mp4", contentType: "video/mp4" }));
-    await signIn(page, "", async () => { const { DemoAPI } = await import("/app/demo-api.js");
+    await signIn(page, "", async module => {
+        const { DemoAPI } = await import(module);
         window.storyCalls = [];
         const original = DemoAPI.prototype.getStories;
         DemoAPI.prototype.getStories = async function (...args) {
@@ -191,12 +193,17 @@ test("a recording posted in segments plays as one Story and is viewed and report
             noah.items = [{ ...base, id: "seg-2", clip_index: 1 }, { ...base, id: "seg-1", clip_index: 0 }];
             return result;
         };
+        DemoAPI.prototype.recordStoryViews = async (_u, ids) => {
+            window.storyCalls.push(["batch", ids]);
+            return { views: ids.map(story_id => ({ story_id, created: true })) };
+        };
         DemoAPI.prototype.recordStoryView = async (_u, id) => { window.storyCalls.push(["view", id]); return { story_id: id, created: true }; };
-        DemoAPI.prototype.reportStory = async (_u, id, reason) => { window.storyCalls.push(["report", id, reason]); return { story_id: id, reported: true }; };});
+        DemoAPI.prototype.reportStory = async (_u, id, reason) => { window.storyCalls.push(["report", id, reason]); return { story_id: id, reported: true }; };
+    }, modulePath("demo-api.js"));
     await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
     const viewer = page.getByRole("dialog", { name: "Story viewer" });
     await expect(viewer.locator(".story-progress i")).toHaveCount(1);
-    await expect.poll(() => page.evaluate(() => window.storyCalls.filter((call) => call[0] === "view").map((call) => call[1]).sort())).toEqual(["seg-1", "seg-2"]);
+    await expect.poll(() => page.evaluate(() => window.storyCalls)).toEqual([["batch", ["seg-1", "seg-2"]]]);
     await expect(viewer.locator(".story-video")).toHaveAttribute("src", /demo\.mp4/);
     await viewer.getByRole("button", { name: "Story options" }).click();
     await viewer.getByRole("menuitem", { name: "Report this Story" }).click();
@@ -268,5 +275,16 @@ test("a chat's Story by someone you blocked plays alone, never their other Stori
     await page.evaluate((message) => window.dispatchEvent(new CustomEvent("valid:open-story-message", { cancelable: true, detail: { message } })),
         MESSAGE({ story_id: "story-old", story_is_available: false }));
     await expect(page.locator("dialog.story-sequence-placeholder")).toContainText("Story unavailable");
+    await expect(page.getByRole("dialog", { name: "Story viewer", exact: true })).toBeHidden();
+});
+
+test("a failed block check never expands a chat's expired Story into other Stories", async ({ page }) => {
+    await signIn(page, "", async module => {
+        const { DemoAPI } = await import(module);
+        DemoAPI.prototype.getBlockedUsers = async () => { throw new Error("offline"); };
+    }, modulePath("demo-api.js"));
+    await page.evaluate(message => window.dispatchEvent(new CustomEvent("valid:open-story-message", { cancelable: true, detail: { message } })),
+        MESSAGE({ story_id: "story-old", story_is_available: false }));
+    await expect(page.locator("dialog.story-sequence-placeholder")).toContainText("Story unavailable", { timeout: 2000 });
     await expect(page.getByRole("dialog", { name: "Story viewer", exact: true })).toBeHidden();
 });

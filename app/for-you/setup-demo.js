@@ -62,11 +62,22 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
         for (let n = 1; n <= more; n += 1) identities.push({ id: `d4000000-0000-4000-8000-0000000000${20 + n}`, username: ["jules.plays", "jules.cooks", "jules.runs", "jules.reads"][n - 1], bio: "", slot: n, has_avatar: false, is_private: false, private_locked: false, show_follow_lists: true, follow_lists_available: true });
     }
     if (mode === "auto" && identities[0]) Object.assign(identities[0], { username: "user4829103746", auto_named: true });
+    const tools = mode === "tools" && identities[0];
+    let tracking = true, cleared = false;
+    if (tools) Object.assign(tools, { profile_view_history_available: true, favorite_song_available: true });
+    const songs = [
+        { track_id: "1234567890123456789012", title: "Moonlight", artist: "Mira", provider: "spotify" },
+        { track_id: "2234567890123456789012", title: "Watercolors", artist: "Daybreak", provider: "spotify" },
+    ];
     const requests = new Map();
     const blocks = [{ id: "b1", shown_username: "not.nice" }, { id: "b2", shown_username: "spam.acct" }];
     const uploads = [];
+    const messages = new Map();
+    const words = new Map();
+    const privacyMode = params.get("fyprivacy");
+    for (const profile of identities) profile.comments_from = "everyone";
     let lostOnce = mode === "lost";
-    let consent = true;
+    const consent = new Map();
     const requestsList = people("q", 3, { offset: 6 }).map((row) => ({ ...row, requested_at: new Date().toISOString() }));
     if (mode === "private") for (const item of identities) item.is_private = true;
     for (const item of identities) item.allowed_post_audiences = item.is_private ? ["followers", "only_me"] : ["everyone", "followers", "only_me"];
@@ -86,12 +97,33 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
 
     async function request(p, url, { method, body }) {
         let match;
+        if (tools && p.includes("/for-you-favorite-song/")) {
+            return { songs: body?.q ? songs.filter(song => song.title.toLowerCase().includes(body.q.toLowerCase())) : songs.slice(1) };
+        }
+        if (tools && p.includes(`/posting-identities/${tools.id}/profile-view-history`)) {
+            if (p.endsWith("/seen")) return { ok: true };
+            if (method === "PUT") {
+                tracking = body.enabled;
+                if (!tracking) cleared = true;
+                return { enabled: tracking };
+            }
+            if (!tracking || cleared) return { enabled: tracking, viewers: [] };
+            const more = url.searchParams.has("cursor");
+            const seen = "2026-12-22T16:00:00Z";
+            const viewers = Array.from({ length: more ? 2 : 30 }, (_, i) => {
+                const n = i + (more ? 29 : 0);
+                return { id: "viewer-" + n, username: ["maya.makes", "leo_on_keys", "sunny.days"][n] || "friend." + n,
+                    viewed_at: new Date(Date.parse(seen) - n * 3600000).toISOString() };
+            });
+            return { enabled: true, viewers, next_cursor: more ? null : "next", seen_through: more ? null : seen, has_new_views: !more };
+        }
         if (p.endsWith("/for-you-profile-selection") && method === "PUT" && params.get("fyswitch") === "fail") {
             throw error(503, "Try again.");
         }
         if (p.endsWith("/for-you-profile-selection") && method === "PUT") {
             if (!identities.some((item) => item.id === body?.identity_id)) throw error(404, { code: "posting_identity_not_found", message: "Not found" });
             setSelection({ identity_id: body.identity_id, for_you_mode: "profile", for_you_mode_reason: null });
+            if (params.get("fyswitch") === "lost") throw error(503, "Lost response");
             return { ...getSelection() };
         }
         if (p.endsWith("/for-you-profiles/auto")) throw new Error("the web never auto-creates a For You profile");
@@ -105,7 +137,7 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
             const identity = {
                 id: `d4000000-0000-4000-8000-${String(100 + identities.length).padStart(12, "0")}`,
                 username: body.username, bio: body.bio, slot: identities.length, has_avatar: false,
-                is_private: false, private_locked: false, show_follow_lists: true, follow_lists_available: true,
+                is_private: false, private_locked: false, show_follow_lists: true, follow_lists_available: true, comments_from: "everyone",
             };
             identities.push(identity);
             requests.set(body.client_request_id, identity);
@@ -176,14 +208,31 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
             const identity = identities.find((item) => item.id === match[1]);
             if (match[2]) return { posts: [], next_cursor: null };
             return {
-                id: identity.id, username: identity.username, bio: identity.bio, bio_mentions: [], followers: 45, following: 8, likes: 120, posts: 1,
+                id: identity.id, username: identity.username, bio: identity.bio, favorite_song: identity.favorite_song, bio_mentions: [], followers: 45, following: 8, likes: 120, posts: 1,
                 is_following: false, is_mutual_follow: false, follows_you: false, can_follow: false, is_private: identity.is_private, can_view_posts: true,
                 requested: false, has_avatar: true, avatar_url: `${FIXTURES}/photo2.jpg`, avatar_request_headers: {}, creator_badge: false,
             };
         }
+        if ((match = p.match(/\/posting-identities\/([^/]+)\/(messages|blocked-words)$/))) {
+            const [, id, setting] = match;
+            if (!identities.some(profile => profile.id === id)) throw error(404);
+            if (setting === "messages") {
+                if (method === "PUT") {
+                    messages.set(id, body.messages_from);
+                    if (privacyMode === "lost") throw error(503);
+                }
+                return { messages_from: messages.get(id) || "mutuals" };
+            }
+            if (privacyMode === "old") throw error(404);
+            if (method === "PUT") {
+                if (privacyMode === "lost") throw error(503);
+                words.set(id, body.words);
+            }
+            return { words: words.get(id) || [], limit: 50, max_chars: 40 };
+        }
         if ((match = p.match(/\/posting-identities\/([^/]+)\/friend-suggestion-consent$/))) {
-            if (method === "PUT") consent = Boolean(body?.enabled);
-            return { enabled: consent };
+            if (method === "PUT") consent.set(match[1], Boolean(body?.enabled));
+            return { enabled: consent.get(match[1]) ?? match[1] === identities[0]?.id };
         }
         if ((match = p.match(/\/posting-identities\/([^/]+)$/)) && method === "PUT") {
             const identity = identities.find((item) => item.id === match[1]);
@@ -193,8 +242,13 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
                 if (body.username !== identity.username) identity.auto_named = false;
                 Object.assign(identity, { username: body.username, bio: body.bio });
             }
+            if (tools && body.favorite_song_track_id !== undefined) {
+                identity.favorite_song = songs.find(row => row.track_id === body.favorite_song_track_id) || null;
+            }
+            if (body.comments_from !== undefined) identity.comments_from = body.comments_from;
             if (body.is_private !== undefined) identity.is_private = body.is_private;
             if (body.show_follow_lists !== undefined) identity.show_follow_lists = body.show_follow_lists;
+            if (privacyMode === "lostedit" && !body.username) throw error(503, "Lost response");
             return { ...identity };
         }
         if ((match = p.match(/\/posting-identities\/([^/]+)\/public\/(followers|following)$/))) {

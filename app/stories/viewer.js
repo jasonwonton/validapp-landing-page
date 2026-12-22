@@ -9,6 +9,7 @@ import { alertSheet } from "../ui-dialogs.js";
 import { SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
 import { captionMentionMarkup, inferredMentions, spokenCaption } from "../camera/caption-mentions.js";
+import { createStoryViewReceipts } from "./view-receipts.js";
 import { storyFeedAuthors } from "./index.js";
 import { fetchSavedYou, sharePersonSearchText, sharePersonSubtitle, storyShareCandidates } from "./share-people.js";
 
@@ -25,7 +26,6 @@ const HOLD_DELAY_MS = 200;
 const TAP_SLOP = 10;
 const PROCESSING_POLL_MS = [3_000, 6_000, 12_000, 24_000, 30_000];
 const MAX_STORY_VIEWERS = 500;
-const MAX_RECORDED_VIEWS = 200;
 const SHARE_LIMIT = 10;
 // StoryViewerView.clearInteractionNoticeLater, StoryViewerModel.heldAdvanceLimit.
 const NOTICE_MS = 2_400;
@@ -201,7 +201,7 @@ export function createStoryViewer({
     const shareSent = new Set();
     const shareFailed = new Set();
     const storyDeliveryIntents = new Map();
-    const recordedViews = new Set();
+    let receipts;
     const pauseReasons = new Set();
     const preloaded = new Map();
     let mediaListeners = new AbortController();
@@ -645,22 +645,8 @@ export function createStoryViewer({
         return fresh || null;
     }
 
-    // A recording is one view: every segment, so the ring clears.
     function revealed(item) {
-        const author = currentAuthor();
-        if (!author || author.is_owner) return;
-        for (const segment of playedItems(item)) {
-            const id = String(segment.id);
-            if (recordedViews.has(id) || (segment !== item && segment.viewer_has_viewed)) continue;
-            if (recordedViews.size >= MAX_RECORDED_VIEWS) recordedViews.delete(recordedViews.values().next().value);
-            recordedViews.add(id);
-            api.recordStoryView(getUser().id, segment.id).then(() => {
-                segment.viewer_has_viewed = true;
-                item.viewer_has_viewed = playedItems(item).every((candidate) => candidate.viewer_has_viewed);
-                author.has_unviewed = author.items.some((candidate) => !candidate.viewer_has_viewed);
-                onViewed?.(author, item);
-            }).catch(() => recordedViews.delete(id));
-        }
+        receipts?.record(currentAuthor(), item, playedItems(item));
     }
 
     function preloadUpcoming() {
@@ -1533,6 +1519,7 @@ export function createStoryViewer({
     return {
         /** Opens at an author, at their first unseen item (or a given item). */
         open(nextAuthors, nextAuthorIndex, nextItemIndex = null, { awaitsMore: more = false } = {}) {
+            if (!receipts?.current()) receipts = createStoryViewReceipts({ api, getUser, getConfig, onViewed });
             awaitsMore = more;
             authors = nextAuthors.filter((author) => author.items?.length);
             const target = nextAuthors[nextAuthorIndex];
@@ -1544,6 +1531,11 @@ export function createStoryViewer({
         rebase,
         showViewers,
         showViewersFor,
+        resetForAccount() {
+            receipts?.reset();
+            receipts = null;
+            close();
+        },
         isOpen: () => dialog.open || suspended,
         close,
     };

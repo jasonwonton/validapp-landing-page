@@ -441,7 +441,7 @@ export async function openSetup({ setupAPI, user, getAPI, pause, variant = "setu
             <p>${esc(C.sharedLogin)}</p>
             <button class="fy-setup-link" type="button" data-setup="why">${esc(C.whyLink)}</button>
         </div>
-        <button class="fy-setup-primary${state.creator.working ? " is-working" : ""}" type="button" data-setup="create"${createDisabled(card) ? " disabled" : ""} aria-busy="${state.creator.working}"><span data-setup-create-title>${esc(createTitle(card.handle))}</span></button>`;
+        <button class="fy-setup-primary${state.creator.working ? " is-working" : ""}" type="button" data-setup="create"${createDisabled(card) ? " disabled" : ""} aria-busy="${state.creator.working}"><span data-setup-create-title></span></button>`;
     }
 
     function createDisabled(card) {
@@ -509,6 +509,7 @@ export async function openSetup({ setupAPI, user, getAPI, pause, variant = "setu
         const caret = focused ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
         const focusedAction = !focused && dialog.contains(document.activeElement) ? document.activeElement?.dataset?.setup : null;
         content.innerHTML = html;
+        patchCreateButton();
         if (focused) {
             const input = content.querySelector(`[data-setup-input="${focused}"]`);
             if (input && !input.disabled) {
@@ -524,7 +525,9 @@ export async function openSetup({ setupAPI, user, getAPI, pause, variant = "setu
         const card = activeCard();
         const button = content.querySelector("[data-setup=create]");
         if (!button) return;
-        button.querySelector("[data-setup-create-title]").textContent = createTitle(card.handle);
+        const label = button.querySelector("[data-setup-create-title]");
+        label.textContent = createTitle(card.handle);
+        label.classList.toggle("is-long", label.textContent.length > 22);
         button.disabled = createDisabled(card);
     }
 

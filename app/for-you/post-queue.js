@@ -70,7 +70,7 @@ async function store(mode, run, name = STORE) {
             transaction = database.transaction(name, mode);
             const result = run(transaction.objectStore(Array.isArray(name) ? name[0] : name), transaction);
             transaction.oncomplete = () => resolve(result?.result ?? null);
-            transaction.onerror = () => reject(transaction.error);
+            transaction.onerror = event => reject(event.target.error || transaction.error);
             transaction.onabort = () => reject(transaction.error || new Error("aborted"));
         } catch (error) {
             // A synchronous exception on the second write must not commit the first.
@@ -79,6 +79,37 @@ async function store(mode, run, name = STORE) {
         }
     });
 }
+
+// In some WebKit sessions IndexedDB accepts ArrayBuffers but rejects
+// Blob/File backing storage. Retry only that failure, never quota, denial
+// or a failed draft deletion. Bound the extra working set on small phones.
+const blobStorageError = error => error?.name === "UnknownError" && /preparing Blob\/File data/i.test(error.message);
+async function portableRecord(record) {
+    let budget = 32 * 1024 * 1024;
+    const converted = new Map();
+    async function bytes(blob) {
+        if (!(blob instanceof Blob)) return blob;
+        if (!converted.has(blob)) {
+            budget -= blob.size;
+            if (budget < 0) throw new Error("Media too large for in-memory conversion");
+            converted.set(blob, { bytes: await blob.arrayBuffer(), type: blob.type });
+        }
+        return converted.get(blob);
+    }
+    const result = { ...record };
+    if (record.media) {
+        result.media = [];
+        for (const item of record.media) result.media.push({ ...item, blob: await bytes(item.blob), poster: await bytes(item.poster) });
+    } else {
+        result.cover = await bytes(record.cover);
+        result.photos = [];
+        for (const photo of record.photos || []) result.photos.push({ ...photo, data: await bytes(photo.data) });
+        if (record.video) result.video = { ...record.video, file: await bytes(record.video.file), poster: await bytes(record.video.poster) };
+    }
+    return result;
+}
+
+const asBlob = value => value?.bytes instanceof ArrayBuffer ? new Blob([value.bytes], { type: value.type }) : value;
 
 // Moving a draft into the outbox must either commit both writes or keep the draft.
 const saveJob = (job, draftId = null) => store("readwrite", (jobs, transaction) => {
@@ -110,7 +141,7 @@ export const drafts = {
                 const cursor = read.result;
                 if (!cursor) return;
                 const { id, kind, updatedAt, photos, video, cover } = cursor.value;
-                result.push({ id, kind, updatedAt, photoCount: photos?.length, durationMs: video?.durationMs, cover });
+                result.push({ id, kind, updatedAt, photoCount: photos?.length, durationMs: video?.durationMs, cover: asBlob(cover) });
                 cursor.continue();
             };
         }, DRAFTS);
@@ -118,12 +149,27 @@ export const drafts = {
     },
     async get(userId, id) {
         const draft = await store("readonly", (items) => items.get(id), DRAFTS).catch(() => null);
-        return draft?.userId === userId ? draft : null;
+        if (!draft || draft.userId !== userId || host?.getUserId() !== userId) return null;
+        for (const photo of draft.photos || []) photo.data = asBlob(photo.data);
+        if (draft.video) {
+            draft.video.file = asBlob(draft.video.file);
+            draft.video.poster = asBlob(draft.video.poster);
+        }
+        draft.cover = asBlob(draft.cover);
+        return draft;
     },
     async save(draft) {
         if (!host || host.getUserId() !== draft.userId) throw new Error("account changed");
         if (!(await db())) throw new Error("no storage");
-        if (!await store("readwrite", (items) => items.put(draft), DRAFTS)) throw new Error("draft not stored");
+        const put = value => store("readwrite", items => items.put(value), DRAFTS);
+        const mark = generation;
+        const saved = await put(draft).catch(async error => {
+            if (!blobStorageError(error)) throw error;
+            const record = await portableRecord(draft);
+            if (mark !== generation || host?.getUserId() !== draft.userId) throw new Error("account changed");
+            return put(record);
+        });
+        if (!saved) throw new Error("draft not stored");
     },
     async remove(ids) {
         if (!(await db())) throw new Error("no storage");
@@ -205,7 +251,15 @@ export async function enqueuePost({ userId, identityId, kind, media, body, picke
     // Kept on this device before anything is sent; if it can't be (storage
     // full), the post isn't started (ForYouPostQueue+Job.swift:118-121).
     try {
-        const saved = await saveJob(job, draftId);
+        const saved = await saveJob(job, draftId).catch(async error => {
+            if (!blobStorageError(error)) throw error;
+            const portable = await portableRecord(job);
+            if (current !== generation || userId !== host?.getUserId()) throw new Error("account changed");
+            // All later checkpoints keep this representation synchronously,
+            // so a late conversion cannot recreate a discarded job.
+            job.media = portable.media;
+            return saveJob(job, draftId);
+        });
         if (draftId && !saved) return false;
     } catch (_) { return false; }
     if (current !== generation || userId !== host?.getUserId()) return false;
@@ -324,9 +378,12 @@ async function attemptJob(job, mark) {
     for (const item of job.media) {
         if (item.assetId) continue;
         await checkOwner(job, mark);
-        const send = () => (item.path === "ingest"
-            ? api.uploadIngest(job.identityId, item, { signal: job.controller.signal })
-            : api.uploadMedia(job.identityId, item, { signal: job.controller.signal }));
+        const send = () => {
+            const upload = { ...item, blob: asBlob(item.blob), poster: asBlob(item.poster) };
+            return item.path === "ingest"
+                ? api.uploadIngest(job.identityId, upload, { signal: job.controller.signal })
+                : api.uploadMedia(job.identityId, upload, { signal: job.controller.signal });
+        };
         try {
             item.assetId = await send().catch((error) => { throw ingestRefusal(error); });
         } catch (error) {

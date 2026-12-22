@@ -358,6 +358,7 @@ test("sign-out discards the account's kept posts, on disk too", async ({ page })
     await page.getByRole("button", { name: "Post to followers" }).click();
     await expect(page.locator(".fy-post-status")).toContainText("You've hit today's post limit", { timeout: 15_000 });
     await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("[data-profile-settings]").click();
     await page.locator("#profileSignOutButton").click();
     const warning = page.getByRole("dialog", { name: "Don't Lose Your Account" });
     if (await warning.count()) await warning.getByRole("button", { name: "Sign Out Anyway" }).click();
@@ -430,6 +431,7 @@ test("log out while Posting…: the post stops, the database is gone and stays g
     await page.locator("[data-fy-step-post]").click();
     await expect(page.locator(".fy-post-status")).toContainText("Posting…");
     await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("[data-profile-settings]").click();
     await page.locator("#profileSignOutButton").click();
     const warning = page.getByRole("dialog", { name: "Don't Lose Your Account" });
     if (await warning.count()) await warning.getByRole("button", { name: "Sign Out Anyway" }).click();
@@ -1044,4 +1046,31 @@ test("the + camera keeps both edges of a portrait feed on a tall phone, even aft
         expect(await video.evaluate((v) => getComputedStyle(v).transform !== "none")).toBe(mirrored);
         await testInfo.attach("camera-" + height, { body: await page.screenshot(), contentType: "image/png" });
     }
+});
+
+test("WebKit Blob storage errors still allow a draft to reopen and post once", async ({ page }) => {
+    await openForYou(page);
+    await page.evaluate(() => {
+        const put = IDBObjectStore.prototype.put;
+        window.rejectedBlobs = [];
+        IDBObjectStore.prototype.put = function (record, ...args) {
+            if ((this.name === "drafts" && record.cover instanceof Blob) ||
+                (this.name === "jobs" && record.media[0].blob instanceof Blob)) {
+                window.rejectedBlobs.push(this.name);
+                throw new DOMException("Error preparing Blob/File data to be stored in object store", "UnknownError");
+            }
+            return put.call(this, record, ...args);
+        };
+    });
+    await toPostStep(page, 1);
+    await writeCaption(page, "saved before posting");
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await plus(page).click();
+    await page.getByRole("button", { name: "Drafts: 1" }).click();
+    await page.getByRole("button", { name: /^Photo draft/ }).click();
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 15_000 });
+    expect(await page.evaluate(() => window.rejectedBlobs)).toEqual(["drafts","jobs"]);
+    expect((await demo(page)).uploads).toHaveLength(1);
 });

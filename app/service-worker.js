@@ -9,6 +9,7 @@ const APP_SHELL = [
     "./styles.css",
     "./feed-play-polish.css",
     "./preferences.js",
+    "./settings/appearance.js",
     "./app.js",
     "./api.js",
     "./server-clock.js",

@@ -179,6 +179,7 @@ test("report: the iPhone's reasons, the reason sent, the post gone, then thanks"
     await expect(page.getByRole("heading", { name: "Thanks. We'll review it." })).toBeVisible();
     await expect(pageOf(page, id)).toHaveCount(0);
     const report = (await debug(page)).requests.find((request) => request.path.endsWith(`/posts/${id}/reports`));
+    expect(report.path).toContain(`/posting-identities/a1000000-0000-4000-8000-000000000002/posts/${id}/reports`);
     expect(report.body).toEqual({ reason: "other", details: "spammy links" });
 });
 
@@ -476,6 +477,7 @@ test("Log out with events queued: nothing of the account stays in storage, nothi
         });
     });
     await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("[data-profile-settings]").click();
     await page.locator("#profileSignOutButton").click();
     const sheet = page.getByRole("button", { name: "Sign Out Anyway" });
     if (await sheet.isVisible().catch(() => false)) await sheet.click();
@@ -560,4 +562,72 @@ test("double-tap to like gives one medium pulse, never a generic pair or a watch
         await post.locator("[data-fy-tap]").dblclick();
         expect(await page.evaluate(() => window.pulses)).toEqual(mode === "1" ? [[22]] : []);
     }
+});
+
+test("like another creator while private and after going public, then a main-account post", async ({ page }) => {
+    await openForYou(page, "foryou=1&fysetup=private");
+    await swipeTo(page, 1);
+    const { current: id, owners } = await debug(page);
+    const path = `/posting-identities/${owners[1]}/posts/${id}/like`;
+    const writes = async () => (await debug(page)).requests.filter(r => r.path.endsWith("/like"));
+    const heart = pageOf(page, id).locator("[data-fy-action=like]");
+    await heart.click();
+    await expect.poll(async () => (await writes()).length).toBe(1);
+    expect((await writes())[0].path).toContain(path);
+    await expect.poll(async () => (await debug(page)).sent.some(e => e.type === "like")).toBe(true);
+    await heart.click();
+    await expect.poll(async () => (await writes()).length).toBe(2);
+    await page.locator(".fy-layer [data-fy-header-profile]").click();
+    const profile = page.locator(".fy-profile-screen:not(.hidden)");
+    await profile.getByRole("button", { name: "Edit profile" }).click();
+    const editor = page.locator("dialog[data-for-you-edit][open]");
+    await editor.getByRole("switch", { name: "Private profile" }).uncheck();
+    await expect.poll(async () => (await debug(page)).identities[0].is_private).toBe(false);
+    await editor.getByRole("button", { name: "Save" }).click();
+    await expect(editor).toHaveCount(0);
+    await profile.locator("[data-fy-close]").click();
+    await heart.click();
+    await expect.poll(async () => (await debug(page)).sent.filter(e => e.type === "like").length).toBe(2);
+    await expect(heart).toHaveAttribute("aria-pressed", "true");
+    expect((await writes()).map(r => [r.method, r.path.endsWith(path)])).toEqual([["PUT", true], ["DELETE", true], ["PUT", true]]);
+    await swipeTo(page, 4);
+    const main = await currentId(page);
+    await pageOf(page, main).locator("[data-fy-action=like]").click();
+    await expect.poll(async () => (await writes()).length).toBe(4);
+    expect((await writes())[3].path).toMatch(new RegExp(`^/users/[^/]+/posts/${main}/like$`));
+});
+
+test("a refused heart restores its count, explains the restriction and sends no like event", async ({ page }) => {
+    await openForYou(page, "foryou=1&fylike=followers");
+    const heart = pageOf(page, await currentId(page)).locator("[data-fy-action=like]");
+    const before = await heart.textContent();
+    await heart.click();
+    await expect(page.locator("#toast")).toContainText("Only followers can like this post.", { timeout: 3000 });
+    await expect(heart).toHaveAttribute("aria-pressed", "false");
+    await expect(heart).toHaveText(before);
+    expect((await debug(page)).sent.some(e => e.type === "like")).toBe(false);
+});
+
+test("video failure refreshes a main post directly, coalesces errors and offers an explicit retry on a failed profile refresh", async ({ page }) => {
+    await openForYou(page, "foryou=1&fyrefresh=failonce");
+    const first = await currentId(page);
+    const fail = async id => pageOf(page, id).locator("video").evaluate(video => {
+        video.pause();
+        video.dispatchEvent(new Event("error"));
+        video.dispatchEvent(new Event("error"));
+    });
+    await fail(first);
+    const refreshes = async () => (await debug(page)).requests.filter(r => r.path.endsWith("/for-you-profile-posts/refresh"));
+    const pill = pageOf(page, first).locator("[data-fy-pill]");
+    await expect(pill).toBeVisible({timeout: 3000});
+    expect(await refreshes()).toHaveLength(1);
+    await pageOf(page, first).locator("[data-fy-tap]").click();
+    await expect.poll(async () => (await refreshes()).length, { timeout: 3000 }).toBe(2);
+    await expect(pill).toBeHidden();
+    await swipeTo(page, 4);
+    const main = await currentId(page);
+    await fail(main);
+    await expect.poll(async () => (await debug(page)).requests.filter(r => r.path.endsWith(`/posts/${main}`) && r.method === "GET").length, {timeout: 3000}).toBe(1);
+    expect(await refreshes()).toHaveLength(2);
+    await expect(pageOf(page, main)).toBeVisible();
 });

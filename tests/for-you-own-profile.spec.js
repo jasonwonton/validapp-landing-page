@@ -348,3 +348,98 @@ test("a tap stays on the profile button when the avatar finishes loading mid-pre
     await page.mouse.up();
     await expect(mine(page).getByRole("button", { name: "Edit profile" })).toBeVisible({ timeout: 2000 });
 });
+
+// The real /current response is account-wide, with no destination identity.
+async function importFixture(page, scenario) {
+    await signIn(page, "foryou=1", IMPORT);
+    await page.evaluate(async ({ path, scenario }) => {
+        const { importTikTok } = await import(path);
+        const job = { import_id: "i1", handle: "test.demo", state: "importing", counts: {}, poll_after_ms: 1500,
+            items: [{ state: "queued", source_video_id: "v1", caption: "First clip" }] };
+        let selected = "p1", current = scenario === "restart", polls = 0;
+        window.importRequests = [];
+        window.switchElsewhere = () => { selected = "p2"; };
+        window.openImport = (id) => {
+            selected = id;
+            void importTikTok({ api, current: () => true, identity: { id, username: id, allowed_post_audiences: ["followers"] } });
+        };
+        const api = {
+            userId: () => "u1",
+            profileSelection: async () => ({ identity_id: selected, for_you_mode: "profile" }),
+            request: async (url, { method = "GET" } = {}) => {
+                window.importRequests.push([method, url.split("/tiktok-imports").pop()]);
+                if (url.endsWith("/current")) return current ? { ...job } : null;
+                if (url.endsWith("/undo")) return { ...job, counts: { removed: 1 }, can_undo: false };
+                if (method === "POST") {
+                    current = true;
+                    if (scenario === "busy") throw { status: 409, detail: { code: "tiktok_import_busy", import_id: job.import_id } };
+                    return { ...job };
+                }
+                if (scenario === "busy" && ++polls === 1) throw { status: 503 };
+                return { ...job, state: "done", counts: { posted: 1 }, can_undo: true };
+            },
+        };
+        window.finishImport = () => Object.assign(job, { state: "done", counts: { posted: 1 }, can_undo: true });
+        if (current) window.finishImport();
+        window.openImport("p1");
+    }, { path: modulePath("for-you/tiktok-import.js"), scenario });
+    const dialog = page.getByRole("dialog", { name: "Import from TikTok" });
+    if (scenario !== "restart") {
+        await dialog.getByRole("textbox").fill("@test.demo");
+        await dialog.getByRole("button", { name: "Find my TikToks" }).click();
+    }
+    return dialog;
+}
+
+test("TikTok keeps another profile’s ongoing and completed imports read-only", async ({ page }) => {
+    const sheet = await importFixture(page, "switch");
+    await expect(sheet.getByRole("button", { name: "Stop importing" })).toBeVisible();
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await expect(sheet).toHaveCount(0);
+    await page.evaluate(() => window.openImport("p2"));
+    await expect(sheet.locator("progress")).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Stop importing" })).toHaveCount(0, { timeout: 600 });
+    await page.evaluate(() => window.finishImport());
+    await expect(sheet.getByText("1 posted", { exact: true })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Remove imported posts" })).toHaveCount(0);
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await expect(sheet).toHaveCount(0);
+    await page.evaluate(() => window.openImport("p1"));
+    await expect(sheet.getByRole("button", { name: "Remove imported posts" })).toBeVisible();
+    expect(await page.evaluate(() => window.importRequests.filter(([method]) => method !== "GET"))).toEqual([["POST", ""]]);
+});
+
+test("TikTok reopens a busy import, retries a failed status read and never repeats the write", async ({ page }) => {
+    const sheet = await importFixture(page, "busy");
+    await expect(sheet.locator("progress")).toBeVisible();
+    await expect(sheet.getByText("1 posted", { exact: true })).toBeVisible({ timeout: 8000 });
+    expect(await page.evaluate(() => window.importRequests)).toEqual([
+        ["GET", "/current"], ["POST", ""], ["GET", "/current"], ["GET", "/i1"], ["GET", "/i1"],
+    ]);
+});
+
+test("TikTok warns about the destination before undoing an account-wide import after restart", async ({ page }) => {
+    const sheet = await importFixture(page, "restart");
+    await sheet.getByRole("button", { name: "Remove imported posts" }).click();
+    await expect(sheet).toContainText("@test.demo");
+    await expect(sheet).toContainText("another For You profile");
+    for (const [width, colorScheme] of [[320, "dark"], [390, "light"]]) {
+        await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+        await page.emulateMedia({ colorScheme });
+        await expect(sheet.getByRole("button", { name: "Remove 1 post" })).toBeInViewport();
+        await page.screenshot({ path: test.info().outputPath(`fy-import-warning-${width}-${colorScheme}.png`), scale: "css", animations: "disabled" });
+    }
+    expect(await page.evaluate(() => window.importRequests)).toEqual([["GET", "/current"]]);
+    await sheet.getByRole("button", { name: "Remove 1 post" }).click();
+    await expect(sheet.getByText("Removed 1 post")).toBeVisible();
+    expect(await page.evaluate(() => window.importRequests.at(-1))).toEqual(["POST", "/i1/undo"]);
+});
+
+test("TikTok rechecks the active profile before stopping an import", async ({ page }) => {
+    const sheet = await importFixture(page, "switch");
+    await sheet.getByRole("button", { name: "Stop importing" }).click();
+    await page.evaluate(() => window.switchElsewhere());
+    await sheet.getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    expect(await page.evaluate(() => window.importRequests.some(([method]) => method === "DELETE"))).toBe(false);
+});

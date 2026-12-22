@@ -5,7 +5,7 @@
     const read = key => { try { return localStorage.getItem(key); } catch { return null; } };
     const save = (key, value) => { try { localStorage.setItem(key, value); } catch { /* Session-only when storage is unavailable. */ } };
     let theme = ['light', 'dark'].includes(read(themeKey)) ? read(themeKey) : 'system';
-    let haptics = read(hapticsKey) !== 'off', lastPulse = -Infinity, iosSwitch = null;
+    let haptics = read(hapticsKey) !== 'off', lastPulse = -Infinity, iosSwitch = null, pendingTick, showSwitchControl = false;
     // Android Chrome: navigator.vibrate. iPhone Safari (17.4+) has no vibrate,
     // but toggling a native <input type="checkbox" switch> during a user gesture
     // plays the system selection haptic, so a hidden switch stands in for it.
@@ -43,11 +43,15 @@
         if (!haptics || !supported() || document.hidden || navigator.userActivation?.hasBeenActive === false) return false;
         const now = performance.now();
         if (now - lastPulse < 80) return false;
+        clearTimeout(pendingTick);
         lastPulse = now;
         const preset = typeof kind === 'string' ? (KINDS[kind] || KINDS.light) : { pattern: kind, toggles: [0] };
         if (!vibrates()) {
             try {
-                for (const delay of preset.toggles) delay ? setTimeout(toggleSwitch, delay) : toggleSwitch();
+                toggleSwitch();
+                if (preset.toggles[1]) pendingTick = setTimeout(() => {
+                    if (haptics && !document.hidden) toggleSwitch();
+                }, preset.toggles[1]);
                 return true;
             } catch { return false; }
         }
@@ -67,15 +71,14 @@
         if (hint) hint.textContent = theme === 'system' ? 'Matches your device and changes automatically.' : 'This choice stays on until you change it.';
     }
     function renderHaptics() {
-        // The setting is shown only where vibration really works (Android). On
-        // iPhone the hidden-switch tick still runs where iOS allows it, but a
-        // web app cannot promise haptics there, so no toggle is offered.
-        for (const id of ['hapticsToggle', 'testHaptics', 'hapticsStatus']) document.getElementById(id).hidden = !vibrates();
+        const visible = vibrates() || (showSwitchControl && switchHaptics());
+        for (const id of ['hapticsToggle', 'testHaptics', 'hapticsStatus']) document.getElementById(id).hidden = !visible;
+        document.getElementById('hapticsStatus').textContent = '';
         const toggle = document.getElementById('hapticsToggle');
         toggle.disabled = !supported();
         toggle.setAttribute('aria-checked', String(supported() && haptics));
         document.getElementById('hapticsHint').textContent = switchHaptics()
-            ? 'Light taps on this iPhone. System Haptics in iPhone Settings must be on.'
+            ? 'Light taps when supported. Your device settings may silence them.'
             : supported()
             ? 'Short tap feedback on this device. Phone settings may suppress vibration.'
             : 'Vibration is unavailable in this browser. Visual feedback stays enabled.';
@@ -96,13 +99,13 @@
         }));
         document.getElementById('hapticsToggle').addEventListener('click', () => {
             haptics = !haptics; save(hapticsKey, haptics ? 'on' : 'off'); renderHaptics();
-            if (!haptics) { try { navigator.vibrate?.(0); } catch {} }
+            if (!haptics) { clearTimeout(pendingTick); try { navigator.vibrate?.(0); } catch {} }
         });
         document.getElementById('testHaptics').addEventListener('click', () => {
             lastPulse = -Infinity;
             const accepted = haptic('success');
             document.getElementById('hapticsStatus').textContent = accepted && switchHaptics()
-                ? 'Haptic played. If you felt nothing, turn on System Haptics in iPhone Settings › Sounds & Haptics.'
+                ? 'Tap requested. If you felt nothing, check System Haptics in Settings.'
                 : accepted
                 ? 'Vibration requested. If you felt nothing, check your phone’s vibration settings.'
                 : 'This browser did not accept the vibration request.';
@@ -112,9 +115,9 @@
             // One light tick per real tap. Handlers that call a stronger kind run first
             // (target before document), so the throttle drops this duplicate.
             // Gesture surfaces and asynchronous sends give feedback on the actual outcome.
-            if (!event.isTrusted || !button || button.disabled || ['testHaptics', 'hapticsToggle'].includes(button.id)) return;
+            if (!event.isTrusted || !button || ['testHaptics', 'hapticsToggle'].includes(button.id)) return;
             if (button.dataset.haptic !== 'manual') haptic(button.dataset.haptic === 'selection' ? 'selection' : 'light');
         });
     }, { once: true });
-    window.ValidPreferences = Object.freeze({ haptic, hapticsSupported: supported, HAPTIC_KINDS: Object.freeze(Object.keys(KINDS)) });
+    window.ValidPreferences = Object.freeze({ haptic, showHapticControl(show) { showSwitchControl = show; renderHaptics(); }, hapticsSupported: supported, HAPTIC_KINDS: Object.freeze(Object.keys(KINDS)) });
 })();

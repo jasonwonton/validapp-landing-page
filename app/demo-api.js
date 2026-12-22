@@ -654,6 +654,12 @@ export class DemoAPI {
         }
     }
 
+    async getAppTheme() { return { app_theme: this.appTheme ?? null }; }
+    async saveAppTheme(_userId, choice) {
+        this.appTheme = choice;
+        return this.getAppTheme();
+    }
+
     async getProfile(userId = "demo-user") {
         if (userId !== "demo-user") {
             const classmate = this.classmates.find((candidate) => candidate.user_id === userId);
@@ -1164,6 +1170,12 @@ export class DemoAPI {
         });
         return { story_id: id, published_at: new Date().toISOString(), expires_at: new Date(Date.now() + 86_400_000).toISOString() };
     }
+    async recordStoryViews(userId, ids) {
+        const visible = new Set(this.storyAuthors().flatMap(author => author.items.map(item => item.id)));
+        const views = await Promise.all(ids.filter(id => visible.has(id)).map(id => this.recordStoryView(userId, id)));
+        return { views };
+    }
+
     async recordStoryView(_userId, storyId) { const story = this.storyAuthors().flatMap((author) => author.items).find((item) => item.id === storyId); const created = !story.viewer_has_viewed; story.viewer_has_viewed = true; if (created) story.view_count += 1; const author = this.storyAuthors().find((item) => item.items.includes(story)); if (author) author.has_unviewed = author.items.some((item) => !item.viewer_has_viewed); return { story_id: storyId, created }; }
     async getStoryViewers(_userId, storyId) { return { story_id: storyId, viewers: [{ user_id: "classmate-2", first_name: "Noah", last_name: "Williams", username: "noah", profile_picture_url: "../assets/app/lock.webp", viewed_at: ago(2), screenshot_count: 1, last_screenshot_at: ago(1), screen_capture_count: 0, last_screen_capture_at: null }], next_cursor: null }; }
     async deleteStory(_userId, storyId) { for (const author of this.storyAuthors()) author.items = author.items.filter((item) => item.id !== storyId); }

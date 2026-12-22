@@ -301,3 +301,41 @@ test("a GIF goes instead of an image; gif_unavailable says pick another; age hid
     assert.equal(aged.model.gifs.blocked, true);
     assert.equal(aged.model.gifs.errorMessage, "GIFs aren't available on your account.");
 });
+
+test("rapid heart taps on a comment keep one write in flight and the confirmed count on rollback", async () => {
+    const writes = [];
+    let accept;
+    const { model } = await loaded({ setLike: (id, liked) => {
+        writes.push(liked);
+        if (liked) return new Promise(resolve => { accept = resolve; });
+        throw failure(503, "try again");
+    } });
+    const first = model.toggleLike(model.comments[1]);
+    const last = model.toggleLike(model.comments[1]);
+    assert.deepEqual(writes, [true]);
+    assert.equal(model.comments[1].liked, false);
+    accept(14);
+    await Promise.all([first, last]);
+    assert.deepEqual(writes, [true, false]);
+    assert.equal(model.comments[1].liked, true);
+    assert.equal(model.comments[1].like_count, 14);
+});
+
+test("comment hearts coalesce repeated taps and discard a pending undo after sign-out", async () => {
+    for (const signedOut of [true, false]) {
+        let accept;
+        const writes = [];
+        const { model } = await loaded({ setLike: (id, liked) => {
+            writes.push(liked);
+            return new Promise(resolve => { accept = resolve; });
+        } });
+        const first = model.toggleLike(model.comments[1]);
+        model.toggleLike(model.comments[1]);
+        if (signedOut) model.canWriteLike = () => false;
+        else model.toggleLike(model.comments[1]);
+        accept(11);
+        await first;
+        assert.deepEqual(writes, [true]);
+        if (!signedOut) assert.equal(model.comments[1].like_count, 11);
+    }
+});

@@ -261,6 +261,7 @@ test("production Story adapter matches feed, view, viewer, delete, and report co
         await api.publishStory(id, "44444444-4444-4444-4444-444444444444", { caption: "Hi", overlay: { text: "There", x: 0.4, y: 0.6 }, clientRequestId: "55555555-5555-5555-5555-555555555555" });
         await api.getStories(id);
         await api.recordStoryView(id, story);
+        await api.recordStoryViews(id, [story]);
         await api.getStoryViewers(id, story, { cursor: "next page", limit: 500 });
         await api.reportStory(id, story, "Unsafe content");
         await api.deleteStory(id, story);
@@ -272,6 +273,7 @@ test("production Story adapter matches feed, view, viewer, delete, and report co
         { method: "POST", path: `/api/v1/users/${userId}/stories`, body: { media_asset_id: "44444444-4444-4444-4444-444444444444", client_request_id: "55555555-5555-5555-5555-555555555555", caption: "Hi", text_overlay: "There", text_overlay_x: 0.4, text_overlay_y: 0.6 } },
         { method: "GET", path: `/api/v1/users/${userId}/stories`, body: null },
         { method: "POST", path: `/api/v1/users/${userId}/stories/${storyId}/views`, body: null },
+        { method: "POST", path: `/api/v1/users/${userId}/stories/views`, body: { story_ids: [storyId] } },
         { method: "GET", path: `/api/v1/users/${userId}/stories/${storyId}/viewers?limit=100&cursor=next+page`, body: null },
         { method: "POST", path: `/api/v1/users/${userId}/stories/${storyId}/reports`, body: { reason: "Unsafe content" } },
         { method: "DELETE", path: `/api/v1/users/${userId}/stories/${storyId}`, body: null },
