@@ -1,0 +1,53 @@
+name: Verify web-v134 candidate
+on:
+  push:
+    branches: [codex/pwa-web-v134-checks]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: node --test --test-concurrency=1 scripts/tests/{god-mode-invite,for-you,for-you-reposts}.test.mjs
+      - run: npm run build
+      - name: Capture only the generated release delta
+        run: |
+          git add -f -- dist
+          git diff --cached --binary -- dist > "$RUNNER_TEMP/web-v134.patch"
+          git write-tree --prefix=dist/ > "$RUNNER_TEMP/web-v134.tree"
+          test -s "$RUNNER_TEMP/web-v134.patch"
+          grep -q 'content="web-v134"' dist/app/index.html
+          grep -q god_mode_pitch dist/app/api.js
+          grep -q v134- dist/app/service-worker.js
+          git diff --exit-code -- app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-v134-package
+          retention-days: 2
+          path: |
+            ${{ runner.temp }}/web-v134.patch
+            ${{ runner.temp }}/web-v134.tree
+      - run: npx playwright install --with-deps chromium
+      - name: Verify the exact production bundle in Android Chromium
+        run: PLAYWRIGHT_DIST=dist npm run test:e2e -- --project=android --retries=0 --output=test-results/bundled tests/{profile-ios-flows,fy-resources}.spec.js
+      - name: Browser journeys with synthetic accounts
+        run: |
+          npm run test:e2e -- --project=android --retries=0 --output=test-results/source tests/{god-mode-invite-credit,invite-sent-report,profile-ios-flows,for-you-reaction-refusals,fy-actor-sync,fy-resources,for-you-import-banner,for-you-own-profile,for-you-profile-tools,repeat-match-reconcile,plans,whos-down-strip,chat-api-contract,camera-parity,turnstile}.spec.js
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-v134-renders
+          retention-days: 2
+          path: |
+            test-results/**/god-mode-copy-*.png
+            test-results/**/fy-recovery-*.png
+            test-results/**/error-context.md
