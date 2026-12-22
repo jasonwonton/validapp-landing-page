@@ -708,8 +708,8 @@ export function createPostStep(flow, { model, back }) {
         const host = root?.querySelector("[data-fy-step-video-host]");
         if (!host || !video) return;
         const element = video.video;
-        // ForYouLayout.fills: a portrait clip fills the screen; anything wider fits.
-        element.className = `fy-step-video${video.height / Math.max(1, video.width) >= 1.6 ? " is-fill" : ""}`;
+        // Keep the recorder’s full framing through review. Library clips follow ForYouLayout.fills.
+        element.className = `fy-step-video${!model.recorded && video.height / Math.max(1, video.width) >= 1.6 ? " is-fill" : ""}`;
         element.loop = true;
         element.setAttribute("aria-label", "Video");
         host.replaceChildren(element);

@@ -227,7 +227,7 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
     font-size: 15px;
     cursor: pointer;
 }
-.ask-card-copy .ui-icon, .ask-card-gear { width: 18px; height: 18px; }
+.ask-card-copy .ui-icon, .ask-card-settings [data-ui-icon="gear"] { width: 18px; height: 18px; }
 :is(.ask-card-story, .ask-card-copy, .ask-card-settings, .ask-card-theme):disabled { opacity: var(--button-disabled-opacity); cursor: default; }
 .ask-card-story[aria-busy="true"] { opacity: 1; }
 .ask-card-legacy { display: flex; gap: 8px; }

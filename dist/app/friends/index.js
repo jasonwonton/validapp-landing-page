@@ -509,6 +509,10 @@ export function createFriends({
     }
 
     return {
+        async count() {
+            if (!enabled() || !getUserId()) return null;
+            return (store.state.friends || await store.loadFriends())?.total;
+        },
         start, mountChats, open: openPage, renderProfileAction, reset, enabled,
         /** Someone blocked or reported elsewhere (the safety pack): off every list. */
         forget: (personId) => store.forget(personId),

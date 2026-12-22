@@ -6,7 +6,7 @@
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { isOffAnswer, isWebOff } from "./contract.js";
 import { COPY, canFollow, formatShort, isVideoPost, profileFollowButton, profileStats, watchOnlyLine } from "./model.js";
-import { forYouConfig, forYouSetupAPI } from "./profile-gate.js";
+import { forYouConfig, forYouSetupAPI, profilesChanged } from "./profile-gate.js";
 import { hasForYouProfile } from "./setup-model.js";
 import { createPostPlayer } from "./controller.js";
 import { ICONS, avatarMarkup, esc } from "./view.js";
@@ -15,7 +15,6 @@ import { PROFILE_MORE_COPY, bellMarkup, bioMarkup, favoriteSongMarkup, loadFaile
 
 // ProfileLoadErrorCard: a read that fails, or runs past 8 s, says so.
 const PROFILE_LOAD_BUDGET_MS = 8000;
-const REPOST_ICON = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 11V9a3 3 0 0 1 3-3h11m0 0-3-3m3 3-3 3M20 13v2a3 3 0 0 1-3 3H6m0 0 3 3m-3-3 3-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 let screenSerial = 0;
 
@@ -134,7 +133,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             renderHeader(visit);
             void loadActing(visit);
             if (visit.isMine) {
-                await setUpOwn(visit, read);
+                visit.ownReady = setUpOwn(visit, read);
+                await visit.ownReady;
                 if (visit.read === read) void loadPosts(visit, true);
             }
             else if (profile?.is_private && !profile.can_view_posts && !profile.is_following) renderPrivate(visit);
@@ -186,6 +186,38 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             ${disabled ? `<p class="fy-profile-note">${COPY.followUnavailable}</p>` : ""}`;
     }
 
+    function canImport(visit) {
+        return visit.isMine && config()?.for_you_tiktok_import_enabled === true && hasForYouProfile(selection())
+            && selection().identity_id === visit.identityId && visit.own?.identity?.id === visit.identityId;
+    }
+
+    async function importVideos(visit, editorIdentity = null) {
+        if (!canImport(visit) || visit.importOpen || (editorIdentity && editorIdentity.id !== visit.identityId)) return;
+        const owner = visit.own;
+        const identity = owner.identity;
+        const current = () => open.has(visit) && canImport(visit) && visit.own.identity === identity;
+        // Two taps while the chunk is loading must not open stacked import sheets.
+        visit.importOpen = true;
+        try {
+            const { importTikTok } = await import("./tiktok-import.js");
+            if (!current()) return;
+            const changed = await importTikTok({ api, identity: editorIdentity || identity, current });
+            if (!changed || !current()) return;
+        } catch {
+            if (current()) await alertSheet({ title: "Couldn’t load your import. Try again.", confirmLabel: COPY.ok });
+            return;
+        } finally {
+            visit.importOpen = false;
+        }
+        profilesChanged();
+        // Both importing and undoing can change the profile and the grid.
+        visit.tileObserver?.disconnect();
+        Object.assign(visit, { loadingPosts: null, loaded: false, posts: [], cursor: null, tab: "posts", byTab: {}, privateRepostIds: new Set() });
+        visit.screen.querySelector("[data-fy-grid-host]").replaceChildren();
+        await loadProfile(visit);
+        return { identity: open.has(visit) && canImport(visit) && visit.own !== owner ? visit.own.identity : null };
+    }
+
     function renderHeader(visit) {
         const { profile, screen } = visit;
         const handle = `@${profile.username}`;
@@ -211,7 +243,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         screen.querySelector("[data-fy-bell-slot]").innerHTML = visit.isMine ? "" : bellMarkup(profile);
         const share = `<button class="fy-share-profile-button" type="button" data-fy-share-profile>${PROFILE_MORE_COPY.shareProfile}</button>`;
         let actions;
-        if (visit.isMine) actions = `<div class="fy-own-actions"><button class="fy-follow-button" type="button" data-fy-edit-profile>Edit profile</button>${share}</div>`;
+        if (visit.isMine) actions = `<div class="fy-own-actions"><button class="fy-follow-button" type="button" data-fy-edit-profile>Edit profile</button>${share}</div>
+            ${canImport(visit) && visit.own.emptyPosts === false ? '<button type="button" class="fy-follow-button fy-import-button" data-fy-import><img alt="" decoding="async" src="../assets/app/tiktok-icon-black-square.webp">Import from TikTok</button>' : ""}`;
         else if (watchOnly) actions = `<p class="fy-profile-note">${esc(watchOnly)}</p>`;
         else actions = followMarkup(visit);
         const header = `<div class="fy-profile-header">
@@ -264,7 +297,13 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         } catch (_) { identity = null; }
         if (!identity) return alertSheet({ title: COPY.profileUnavailable, confirmLabel: COPY.ok });
         const { openProfileEditor } = await import("./profile-edit.js");
-        const saved = await openProfileEditor({ identity, setupAPI });
+        // A fast tap can beat the profile read that verifies the import destination.
+        if (config()?.for_you_tiktok_import_enabled === true) await visit.ownReady;
+        if (!open.has(visit) || visit.identityId !== identity.id) return;
+        const saved = await openProfileEditor({
+            identity, setupAPI,
+            onImport: canImport(visit) ? (fresh) => importVideos(visit, fresh) : null,
+        });
         if (saved) void loadProfile(visit);
         return undefined;
     }
@@ -361,8 +400,12 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             for (const id of page?.private_repost_ids || []) visit.privateRepostIds.add(id);
             const keep = await playable(page);
             if (visit.loadingPosts !== request) return;
-            visit.loaded = true;
             const fresh = (page?.posts || []).filter(keep).filter((post) => visible(visit, post)).filter((post) => !visit.posts.some((item) => item.id === post.id));
+            if (canImport(visit) && tab === "posts" && !visit.posts.length && !fresh.length) {
+                await import("./setup.js").then(({ ensureSetupStyles }) => ensureSetupStyles()).catch(() => {});
+            }
+            if (visit.loadingPosts !== request) return;
+            visit.loaded = true;
             visit.posts.push(...fresh);
             visit.cursor = page?.next_cursor || null;
             renderGrid(visit);
@@ -380,9 +423,9 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
 
     /** The tabs: yours (with saves) Posts · Reposts · Liked; someone else's Posts · Reposts while reposts are public. */
     function tabsFor(visit) {
-        if (visit.isMine && visit.own?.saves) return [["posts", ICONS.grid, "Posts"], ["reposts", REPOST_ICON, "Reposts"], ["liked", LIKED_ICON, "Liked"]];
+        if (visit.isMine && visit.own?.saves) return [["posts", ICONS.grid, "Posts"], ["reposts", ICONS.repost, "Reposts"], ["liked", LIKED_ICON, "Liked"]];
         if (visit.isMine && visit.own) return [];
-        return config()?.for_you_reposts_public === true ? [["posts", ICONS.grid, "Posts"], ["reposts", REPOST_ICON, "Reposts"]] : [];
+        return config()?.for_you_reposts_public === true ? [["posts", ICONS.grid, "Posts"], ["reposts", ICONS.repost, "Reposts"]] : [];
     }
 
     /** One page of the shown tab: someone else's through the public routes, yours through your own (OwnForYouProfileScreen.list). */
@@ -407,9 +450,20 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             : visit.tab === "reposts" && visit.posts.some((post) => visit.privateRepostIds.has(post.id)) ? OWN_COPY.onlyYouReposts : null;
         const noteMarkup = note ? `<p class="fy-only-you">${ICONS.lock}<span>${esc(note)}</span></p>` : "";
         const showDraftsTile = own && visit.tab === "posts" && visit.draftCount > 0;
+        // Keep the header stable across tabs. Empty profiles get the prompt on Posts instead.
+        const emptyPosts = visit.posts.length === 0;
+        if (canImport(visit) && visit.tab === "posts" && visit.loaded && own.emptyPosts !== emptyPosts) {
+            own.emptyPosts = emptyPosts;
+            renderHeader(visit);
+        }
+        const prompt = canImport(visit) && own.emptyPosts && visit.tab === "posts" ? `<div class="fy-setup-card fy-import-prompt">
+            <h3>Have TikToks? Bring them here.</h3>
+            <p class="fy-setup-detail">Your videos, name and photo, in one step.</p>
+            <button type="button" class="fy-setup-primary fy-setup-medium" data-fy-import>Import from TikTok</button>
+        </div>` : "";
         if (!visit.posts.length && !showDraftsTile) {
             const empty = own ? OWN_COPY.empty[visit.tab] : visit.tab === "reposts" ? "No reposts yet." : COPY.gridEmpty;
-            host.innerHTML = `${tabs}${noteMarkup}<p class="fy-grid-empty">${esc(empty)}</p>`;
+            host.innerHTML = `${tabs}${noteMarkup}${prompt || `<p class="fy-grid-empty">${esc(empty)}</p>`}`;
             return;
         }
         let grid = host.querySelector("[data-fy-grid]");
@@ -425,6 +479,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             }, { root: visit.screen, rootMargin: "0px 0px 400px 0px" });
             visit.tileObserver.observe(host.querySelector("[data-fy-grid-sentinel]"));
         }
+        if (prompt && !host.querySelector(".fy-import-prompt")) grid.insertAdjacentHTML("beforebegin", prompt);
+        if (!prompt) host.querySelector(".fy-import-prompt")?.remove();
         if (note && !host.querySelector(".fy-only-you")) grid.insertAdjacentHTML("beforebegin", noteMarkup);
         if (showDraftsTile && !grid.querySelector("[data-fy-drafts-tile]")) {
             grid.insertAdjacentHTML("afterbegin", `<button class="fy-tile" type="button" data-fy-drafts-tile>
@@ -473,6 +529,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (follow) return followAction(visit, follow);
             const list = event.target.closest("[data-fy-follow-list]");
             if (list) return openLists(visit, list.dataset.fyFollowList);
+            if (event.target.closest("[data-fy-import]")) return importVideos(visit);
             if (event.target.closest("[data-fy-edit-profile]")) return editProfile(visit);
             if (event.target.closest("[data-fy-switcher]")) {
                 // A switch shows the new profile here (ForYouMyProfileScreen follows the gate).
@@ -499,9 +556,9 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         });
     }
 
-    function switchTab(visit, tab) {
-        if (tab === visit.tab) return;
-        visit.byTab[visit.tab] = { posts: visit.posts, cursor: visit.cursor, loaded: visit.loaded };
+    function switchTab(visit, tab, refresh = false) {
+        if (tab === visit.tab && !refresh) return;
+        if (!refresh) visit.byTab[visit.tab] = { posts: visit.posts, cursor: visit.cursor, loaded: visit.loaded };
         visit.loadingPosts = null;
         visit.tab = tab;
         const saved = visit.byTab[tab];
@@ -633,12 +690,33 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         await whenHidden(screen);
         player.destroy();
         listPlayers.delete(player);
+        if (visit.repostsDirty && open.has(visit)) refreshReposts(visit);
         visit.dwell?.move("profile", performance.now());
         screen.remove();
     }
 
+    // Refetch lock badges and membership from the server. Keep the playing
+    // post in place if the viewer removes it from inside the Reposts list.
+    function refreshReposts(visit) {
+        delete visit.byTab.reposts;
+        if (visit.tab !== "reposts") return;
+        visit.repostsDirty = players().some((player) => player.visit === visit);
+        if (visit.repostsDirty) return;
+        visit.privateRepostIds.clear();
+        switchTab(visit, "reposts", true);
+    }
+
     return {
         open: openProfile,
+        repostsChanged(id, state) {
+            for (const visit of open) {
+                for (const grid of [visit, ...Object.values(visit.byTab)]) {
+                    const post = grid.posts.find((item) => item.id === id);
+                    if (post) hooks.reposts.apply(post, state);
+                }
+                if (visit.isMine) refreshReposts(visit);
+            }
+        },
         players,
         isOpen: () => open.size > 0,
         resume() {

@@ -100,6 +100,7 @@ export function createDemoBackend({ getUserId }) {
     const sent = [];
     const shares = [];
     const requests = [];
+    let tiktok = null;
     let selection = state === "watch"
         ? { identity_id: null, for_you_mode: "watch_only", for_you_mode_reason: "age" }
         : state === "noprofile" ? { identity_id: null, for_you_mode: "profile" }
@@ -118,6 +119,8 @@ export function createDemoBackend({ getUserId }) {
     const blocked = new Set();
     const bells = new Map();
     const savedSounds = new Set();
+    const removedSaves = new Set();
+    let failSave = params.get("fysave") === "fail";
     let watchCleared = false;
     const feedSettings = { enabled: true, available: true, locked_by_parent: state === "parentlocked" };
     const visible = () => posts.filter((post) => !blocked.has(post.owner.user_id));
@@ -133,8 +136,36 @@ export function createDemoBackend({ getUserId }) {
         if (switchedOff && (p.endsWith("/for-you") || p.endsWith("/for-you-profile-posts/refresh") || (method === "GET" && /\/posting-identities\/|\/posts\/[^/]+$|\/hashtags\/|\/sounds\/|\/discover/.test(p)))) {
             throw error(404, { code: "for_you_web_off", message: "Not found" });
         }
+        if (p.includes("/tiktok-imports")) {
+            if (p.endsWith("/tiktok-imports") && method === "POST") {
+                tiktok = { import_id: "demo", handle: "test.demo", state: "resolving", profile: { handle: "test.demo", use_profile: true },
+                    preselected_ids: ["1", "2"], can_import: true, counts: {},
+                    items: ["First clip", "Second clip"].map((caption, index) => ({ caption, state: "listed", source_video_id: String(index + 1) })) };
+            } else if (p.endsWith("/start")) Object.assign(tiktok, { state: "done", can_undo: true, counts: { posted: body.source_video_ids.length } });
+            else if (p.endsWith("/undo")) Object.assign(tiktok, { state: "done", can_undo: false, removed: tiktok.counts.posted, counts: { posted: 0 } });
+            else if (method === "DELETE") tiktok = null;
+            else if (tiktok) tiktok.state = tiktok.state === "resolving" ? "ready" : tiktok.state;
+            return structuredClone(tiktok);
+        }
         const answered = await setupDemo.request(p, url, { method, body });
-        if (answered !== NOT_MINE) return answered;
+        if (answered !== NOT_MINE) {
+            if (url.searchParams.get("tab") === "reposts" || p.endsWith("/saved-posts")) {
+                const saved = posts.filter((post) => post.saved_by_me).map((post) => structuredClone(post));
+                answered.posts = [...saved, ...answered.posts.filter((post) => !removedSaves.has(post.id))];
+            }
+            return answered;
+        }
+        if ((match = p.match(/\/posts\/([^/]+)\/save$/))) {
+            if (failSave) { failSave = false; throw error(503, "Unavailable"); }
+            const post = posts.find((item) => item.id === match[1]);
+            const saved = method === "PUT";
+            if (saved) removedSaves.delete(match[1]); else removedSaves.add(match[1]);
+            if (post && post.saved_by_me !== saved) {
+                post.saved_by_me = saved;
+                post.counts.saves += saved ? 1 : -1;
+            }
+            return null;
+        }
         if (p.endsWith("/for-you")) {
             if (state === "webOff") throw error(404, { code: "for_you_web_off", message: "Not found" });
             if (state === "off" || !feedSettings.enabled || feedSettings.locked_by_parent) return { posts: [], next_cursor: null, for_you_off: true };
