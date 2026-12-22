@@ -23,12 +23,10 @@ export function mount(root, {request, member = false, photo, close, profile, des
     let timer, clock, rivalTimer, generation = 0, last, active, schools = [], scope = 'school', board;
     const code = member ? memberChallenge : new URL(location.href).searchParams.get('c');
     const challenge = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(code) ? code : null;
-    const offerApp = !member && /iPhone|iPad|iPod/i.test(navigator.userAgent) &&
-        new URL(location.href).searchParams.get('web') !== '1';
-    const appLink = () => {
-        const url = offerApp && last?.app_links ? nativeEntry + '-rankings' : '/app/?signup=1&quiz=rankings';
-        return `<a class="sq-main" data-quiz-rankings href="${url}">Open Valid</a>`;
-    };
+    const appleGuest = !member && /iPhone|iPad|iPod/i.test(navigator.userAgent);
+    // A return to web play suppresses the entry prompt, but rankings are a separate destination.
+    const offerApp = appleGuest && new URL(location.href).searchParams.get('web') !== '1';
+    const signupLink = '<a class="sq-main" data-quiz-rankings href="/app/?signup=1&quiz=rankings">Open Valid</a>';
     const endpoint = '/school-quiz/' + (member ? 'play' : 'guest');
     const post = body => request(endpoint, {
         method:'POST',body:JSON.stringify(body),
@@ -224,6 +222,9 @@ export function mount(root, {request, member = false, photo, close, profile, des
     }
     function result(data) {
         last = data;
+        const repSchool = appleGuest && data.app_links
+            ? `<a class="sq-main" data-quiz-rankings href="${nativeEntry}-rankings">Rep my school</a>`
+            : btn('lookup','Rep my school','sq-main');
         const verdict = data.result || (data.score > data.rival_score ? 'win' : data.score === data.rival_score ? 'draw' : 'loss');
         const title = {win:'You won! 🎉',loss:'You lost',draw:'Draw'}[verdict];
         const margin = data.tiebreak_ms ? `<p>${verdict === 'win' ? 'Faster' : 'Slower'} by ${Number(data.tiebreak_ms)} ms on correct answers</p>` : '';
@@ -245,7 +246,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
                 <small>${data.starting_rating} → ${data.rating}</small></span><strong>${delta} Elo</strong></div>
                 ${movement}</div>` : ''}</div>
             <div class="sq-result-actions">
-                ${member ? '' : btn('lookup','Rep my school','sq-main')}
+                ${member ? '' : repSchool}
                 <button data-action="again" class="${member?'sq-main':''}">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M20 10a8 8 0 1 0-.8 6M20 4v6h-6"/>
@@ -313,7 +314,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
     function lookup() {
         stop();
         screen('Your school',`<h2>Find your school</h2><input type="search" aria-label="School, city or ZIP" placeholder="School, city or ZIP">
-            <div class="sq-list"></div>${appLink()}`);
+            <div class="sq-list"></div>${signupLink}`);
         const input = root.querySelector('input'), list = root.querySelector('.sq-list');
         input.focus();
         input.oninput = () => {
@@ -495,7 +496,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
             const school = schools[Number(id.slice(7))];
             try { sessionStorage.setItem('valid:quiz-school',JSON.stringify({id:school.id,name:school.name})); } catch {}
             screen('Your school',`<div class="sq-center sq-selected">${mark({...school,logo:school.logo_url},'V')}
-                <h2>${esc(school.name)}</h2><p>${last?.can_transfer && Number.isInteger(last.rating) ? `Keep your ${last.rating} Elo when you sign up. ` : ''}Future matches can raise your school’s rank.</p></div>${appLink()}${btn('lookup','Change school')}`);
+                <h2>${esc(school.name)}</h2><p>${last?.can_transfer && Number.isInteger(last.rating) ? `Keep your ${last.rating} Elo when you sign up. ` : ''}Future matches can raise your school’s rank.</p></div>${signupLink}${btn('lookup','Change school')}`);
         }
         if (['share','copy'].includes(id)) return share(b,id);
         if (!member) return;

@@ -1103,6 +1103,24 @@ test('ten Games slots show the next icon and scroll to the last playable game', 
     await expect(page.getByRole('dialog',{name:'Game of the Week'})).toContainText('Game 10');
 });
 
+async function guestResult(page,app_links) {
+    await page.route('**/school-quiz/guest',route=>route.fulfill({json:
+        route.request().postDataJSON().op==='rating'?{rating:1245,app_links}:
+        {phase:'result',mode:'bot',match:'ticket',score:500,rival_score:320,correct:5,change:10,starting_rating:1245,rating:1255,app_links}}));
+    await visitGuest(page);
+    await page.getByRole('button',{name:'Play 1v1'}).click();
+}
+
+test.describe('Android',()=>{
+    test.use({userAgent:'Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Mobile Safari/537.36'});
+    test('Rep my school keeps school lookup and signup on web',async({page})=>{
+        await guestResult(page,true);
+        await page.getByRole('button',{name:'Rep my school'}).click();
+        await expect(page.getByRole('searchbox')).toBeVisible();
+        await expect(page.getByRole('link',{name:'Open Valid'})).toHaveAttribute('href','/app/?signup=1&quiz=rankings');
+    });
+});
+
 test.describe('iPhone Universal Links',()=>{
     test.use({userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'});
     const button='https://api.validappcdn.com/api/v1/school-quiz/open';
@@ -1120,17 +1138,16 @@ test.describe('iPhone Universal Links',()=>{
         await expect(page.getByRole('link',{name:'Open Valid'})).toHaveCount(0);
     });
 
-    test('school selection opens rankings, with a one-time browser return for signup',async({page,context})=>{
-        await page.route('**/school-quiz/guest',route=>route.fulfill({json:
-            route.request().postDataJSON().op==='rating'?{rating:1245,app_links:true}:
-            {phase:'result',mode:'bot',match:'ticket',score:500,rival_score:320,correct:5,change:10,rating:1255,app_links:true}}));
-        await page.route('**/highschools/search?*',route=>route.fulfill({json:{schools:[school]}}));
-        await visitGuest(page);
-        await page.getByRole('button',{name:'Play 1v1'}).click();
-        await page.getByText('Rep my school').click();
-        await page.getByRole('searchbox').fill('East');
-        await page.getByRole('button',{name:/East High/}).click();
-        const open=page.getByRole('link',{name:'Open Valid'});
+    test('Rep my school keeps school lookup when app links are off',async({page})=>{
+        await guestResult(page,false);
+        await page.getByRole('button',{name:'Rep my school'}).click();
+        await expect(page.getByRole('searchbox')).toBeVisible();
+    });
+
+    test('Rep my school opens rankings in one tap, with a one-time return for signed-out signup',async({page,context})=>{
+        await guestResult(page,true);
+        await page.evaluate(school=>sessionStorage.setItem('valid:quiz-school',JSON.stringify(school)),school);
+        const open=page.getByRole('link',{name:'Rep my school'});
         await expect(open).toHaveAttribute('href',button+'-rankings');
         await open.evaluate(a=>a.addEventListener('click',event=>event.preventDefault()));
         await open.click();
@@ -1139,9 +1156,10 @@ test.describe('iPhone Universal Links',()=>{
         expect(url.search).toBe('');
         const returned=await context.newPage();
         await returned.goto('/app/?signup=1&quiz=rankings'+url.hash);
-        await expect.poll(()=>returned.evaluate(()=>JSON.parse(sessionStorage.getItem('valid:quiz-school')))).toEqual(school);
+        await expect.poll(()=>returned.evaluate(()=>location.hash)).toBe('');
+        expect(await returned.evaluate(()=>sessionStorage.getItem('valid:quiz-school'))).toBeNull();
         expect(await returned.evaluate(()=>JSON.parse(sessionStorage.getItem('valid:quiz-claim')).key===localStorage.getItem('valid:quiz-guest'))).toBeTruthy();
-        expect(await returned.evaluate(()=>location.hash)).toBe('');
+        expect(await page.evaluate(()=>sessionStorage.getItem('valid:quiz-school'))).toBeNull();
         expect(await returned.evaluate(()=>localStorage.getItem('valid:quiz-return'))).toBeNull();
         await returned.close();
     });

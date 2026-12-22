@@ -38,8 +38,8 @@ document.querySelector('main').addEventListener('click', event => {
         // only a pointer into this browser, never a login or a guest key.
         if (link.hostname === 'api.validappcdn.com' && key && key === localStorage.getItem('valid:quiz-guest')) {
             const marker = crypto.randomUUID();
-            const school = sessionStorage.getItem('valid:quiz-school');
-            localStorage.setItem('valid:quiz-return',JSON.stringify({marker,school,expires:Date.now()+120000}));
+            sessionStorage.removeItem('valid:quiz-school');
+            localStorage.setItem('valid:quiz-return',JSON.stringify({marker,expires:Date.now()+120000}));
             link.hash = marker;
             setTimeout(() => {
                 try {

@@ -130,7 +130,7 @@ function restoreQuizSignup() {
         if (!(pending.expires > Date.now())) return;
         const key = localStorage.getItem('valid:quiz-guest');
         if (!/^[0-9a-f]{64}$/.test(key || '')) return;
-        if (pending.school) sessionStorage.setItem('valid:quiz-school',pending.school);
+        sessionStorage.removeItem('valid:quiz-school');
         sessionStorage.setItem('valid:quiz-claim',JSON.stringify({key}));
     } catch { /* Signup still works with storage blocked. */ }
 }
