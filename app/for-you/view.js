@@ -123,7 +123,7 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, d
     return `<article class="fy-page" data-fy-page="${esc(post.id)}" aria-roledescription="post" aria-label="${esc(handle ? `Post by ${handle}` : "Post")}">
         ${mediaMarkup(post)}
         <div class="fy-scrim" aria-hidden="true"></div>
-        <button class="fy-tap" type="button" data-fy-tap aria-label="${isVideoPost(post) ? "Video" : "Photos"}"></button>
+        <button class="fy-tap" type="button" data-fy-tap data-haptic="manual" aria-label="${isVideoPost(post) ? "Video" : "Photos"}"></button>
         <span class="fy-sound-hint" data-fy-sound-hint>${ICONS.muted}<span>${COPY.soundFailed}</span></span>
         <span class="fy-paused" data-fy-paused aria-label="${COPY.videoPaused}" role="img" hidden>${ICONS.play}</span>
         <p class="fy-pill" data-fy-pill role="status" hidden></p>
@@ -200,6 +200,6 @@ export function headerRowMarkup(mode, { slots = true } = {}) {
 }
 
 export function modeSwitchMarkup(mode) {
-    const item = (value, label) => `<button class="fy-mode${mode === value ? " is-selected" : ""}" type="button" data-fy-mode="${value}" aria-pressed="${mode === value}">${label}</button>`;
+    const item = (value, label) => `<button class="fy-mode${mode === value ? " is-selected" : ""}" type="button" data-haptic="selection" data-fy-mode="${value}" aria-pressed="${mode === value}">${label}</button>`;
     return `<div class="fy-mode-switch" role="group" aria-label="${COPY.forYou} or ${COPY.feed}">${item("for-you", COPY.forYou)}${item("feed", COPY.feed)}</div>`;
 }

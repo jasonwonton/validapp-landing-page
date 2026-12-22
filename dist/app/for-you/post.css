@@ -19,7 +19,7 @@
 
 /* ---- Recorder ---------------------------------------------------------------------- */
 .fy-rec { position: absolute; inset: 0; display: grid; grid-template-rows: auto 1fr auto; background: #000; }
-.fy-rec-preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+.fy-rec-preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .fy-rec-preview.is-mirrored { transform: scaleX(-1); }
 .fy-rec-top { position: relative; display: flex; padding: calc(env(safe-area-inset-top) + 14px) max(12px, env(safe-area-inset-left)) 0; }
 .fy-rec-top .fy-round svg { filter: drop-shadow(0 1px 3px rgba(0,0,0,.45)); }

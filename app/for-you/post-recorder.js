@@ -105,15 +105,15 @@ export function createRecorder(flow, { entry = null } = {}) {
             </div>
             ${record ? `<div class="fy-rec-rail" data-fy-rec-rail>
                 <button type="button" class="fy-rec-rail-button" data-fy-rec-flip aria-label="${POST_COPY.flip}">${POST_ICONS.flip}<span>${POST_COPY.flip}</span></button>
-                <button type="button" class="fy-rec-rail-button" data-fy-rec-timer>${POST_ICONS.timer}<span data-fy-rec-timer-title>Timer</span></button>
-                <button type="button" class="fy-rec-rail-button" data-fy-rec-flash hidden aria-label="Flash">${POST_ICONS.flashOff}<span>Flash</span></button>
+                <button type="button" class="fy-rec-rail-button" data-haptic="selection" data-fy-rec-timer>${POST_ICONS.timer}<span data-fy-rec-timer-title>Timer</span></button>
+                <button type="button" class="fy-rec-rail-button" data-haptic="selection" data-fy-rec-flash hidden aria-label="Flash">${POST_ICONS.flashOff}<span>Flash</span></button>
             </div>` : ""}
             <div class="fy-rec-countdown" data-fy-rec-countdown aria-live="assertive" hidden></div>
             <div class="fy-rec-bottom">
                 <p class="fy-rec-message" data-fy-rec-message role="status" hidden></p>
                 <button type="button" class="fy-rec-retry" data-fy-rec-retry hidden>${POST_COPY.tryAgain}</button>
                 <div class="fy-rec-busy" data-fy-rec-busy hidden><span class="fy-spinner" aria-hidden="true"></span><span data-fy-rec-busy-text>Adding your videos…</span></div>
-                ${record ? `<div class="fy-rec-lengths" data-fy-rec-lengths role="radiogroup">${LENGTHS.filter((item) => !item.long || longVideo).map((item) => `<button type="button" role="radio" class="fy-chip" data-fy-rec-length="${item.seconds}">${item.title}</button>`).join("")}</div>` : ""}
+                ${record ? `<div class="fy-rec-lengths" data-fy-rec-lengths role="radiogroup">${LENGTHS.filter((item) => !item.long || longVideo).map((item) => `<button type="button" role="radio" class="fy-chip" data-haptic="selection" data-fy-rec-length="${item.seconds}">${item.title}</button>`).join("")}</div>` : ""}
                 <div class="fy-rec-bar">
                     <button type="button" class="fy-rec-upload" data-fy-rec-upload aria-label="${isReply ? "Upload video" : POST_COPY.uploadLabel}"${isReply ? "" : ` aria-describedby="fy-rec-upload-hint"`}>
                         ${isReply ? POST_ICONS.videoIcon : POST_ICONS.library}<span>${isReply ? "Upload video" : POST_COPY.upload}</span>
@@ -165,6 +165,7 @@ export function createRecorder(flow, { entry = null } = {}) {
             video.classList.toggle("is-mirrored", facing === "user");
             video.srcObject = stream;
             await video.play().catch(() => null);
+            if (mark !== starting || !root) return;
             showMessage(null);
             const capabilities = stream.getVideoTracks()[0]?.getCapabilities?.() || {};
             const flash = root.querySelector("[data-fy-rec-flash]");
@@ -304,7 +305,11 @@ export function createRecorder(flow, { entry = null } = {}) {
         const video = root?.querySelector("[data-fy-rec-preview]");
         if (!canvas || !video?.videoWidth) return;
         const context = canvas.getContext("2d", { alpha: false });
-        const scale = Math.max(canvas.width / video.videoWidth, canvas.height / video.videoHeight);
+        // The canvas keeps the first take's dimensions. If the camera returns
+        // in a different orientation, fit the whole picture and clear old edges.
+        const scale = Math.min(canvas.width / video.videoWidth, canvas.height / video.videoHeight);
+        context.fillStyle = "#000";
+        context.fillRect(0, 0, canvas.width, canvas.height);
         const width = video.videoWidth * scale;
         const height = video.videoHeight * scale;
         context.save();
@@ -384,7 +389,7 @@ export function createRecorder(flow, { entry = null } = {}) {
         tick = setInterval(() => {
             render();
             // The time left: the take stops itself at the length.
-            if (recordedSeconds() >= length) stopTake();
+            if (recordedSeconds() >= length) { stopTake(); window.ValidPreferences?.haptic?.("medium"); }
         }, 100);
         render();
     }
@@ -527,7 +532,7 @@ export function createRecorder(flow, { entry = null } = {}) {
             }
             stopCamera();
             releaseMic();
-            const model = { video: opened, videoPath: way.path, caption: "", audience: null, commentsByProfile: {}, reply: isReply ? entry : null };
+            const model = { video: opened, recorded: durationMs !== null, videoPath: way.path, caption: "", audience: null, commentsByProfile: {}, reply: isReply ? entry : null };
             if (save) {
                 const { saveDraft } = await import("./post-drafts.js");
                 try {

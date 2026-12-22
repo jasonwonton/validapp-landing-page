@@ -165,7 +165,8 @@ export function createPokes({ getAPI, demoMode = false, getUserId, getConfig, op
         let wrap = dialog.querySelector("[data-poke-row]");
         if (round) {
             if (!wrap) {
-                const anchor = dialog.querySelector(".classmate-ask-button") || dialog.querySelector("[data-friend-profile-slot]");
+                const anchor = dialog.querySelector(".visitor-actions [data-friend-profile-slot]")
+                    || dialog.querySelector(".classmate-ask-button") || dialog.querySelector("[data-friend-profile-slot]");
                 wrap = document.createElement("div");
                 wrap.className = "poke-profile-row";
                 wrap.dataset.pokeRow = "";
@@ -180,7 +181,7 @@ export function createPokes({ getAPI, demoMode = false, getUserId, getConfig, op
                 }
                 wrap.append(holder);
             }
-            wrap.querySelector("[data-poke-round]").innerHTML = roundButtonMarkup({ kind: round, name, pokedBack: profile.pokedBack, busy: profile.busy });
+            wrap.querySelector("[data-poke-round]").innerHTML = roundButtonMarkup({ kind: round, name, pokedBack: profile.pokedBack, busy: profile.busy, labelled: Boolean(wrap.closest(".visitor-actions")) });
         } else if (wrap) {
             unwrap(wrap);
         }

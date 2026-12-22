@@ -22,13 +22,7 @@ import { createForYouSettings } from "./settings.js";
 import { ICONS, headerRowMarkup, stateMarkup } from "./view.js";
 
 const MODE_KEY = "valid:forYou.mode";
-// Watch history reads GET /watched-posts, which serves a browser only after the backend's PR E.
-const WATCH_HISTORY_READY = false;
-// Discover, tag and sound pages read routes that serve a browser only after PR E:
-// off until DISCOVER_READY flips (a local host can try them with ?foryoudiscover=…).
-const DISCOVER_READY = false;
 const LOCAL_HOST = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
-const discoverOn = () => DISCOVER_READY || (LOCAL_HOST && /[?&]foryoudiscover=/.test(location.search));
 const NEAR_END = 4;
 
 function ensureStylesheet() {
@@ -60,6 +54,11 @@ function ensureStylesheet() {
 export async function createForYou(context) {
     await ensureStylesheet();
     const { getAPI, getUserId, getConfig, switchHost } = context;
+    // Discover, tags and sounds now use the server's web feed and media checks.
+    const discoverOn = () => (getConfig()?.enable_web_for_you === true && getConfig()?.for_you_enabled === true)
+        || (LOCAL_HOST && /[?&]foryoudiscover=/.test(location.search));
+    const historyOn = () => getConfig()?.for_you_watch_history_enabled === true
+        || (LOCAL_HOST && /[?&]foryouwatch=1/.test(location.search));
     const demo = typeof getAPI()?.demoLogin === "function"
         ? await import("./demo.js").then(({ createDemoBackend }) => createDemoBackend({ getUserId }))
         : null;
@@ -70,9 +69,7 @@ export async function createForYou(context) {
         host: document.getElementById("forYouSettings"), api, getUserId,
         onFeedChanged: (on) => { if (on) { off = false; renderSwitch(); sync(); } else turnOff(); },
         onRefreshed: () => { list = new FeedList(); if (shown) void loadFirst("feed"); },
-        // Waits on the server's watched-posts route serving a browser (PR E):
-        // off until WATCH_HISTORY_READY flips (a local host can try it with ?foryouwatch=1).
-        openWatchHistory: WATCH_HISTORY_READY || (LOCAL_HOST && /[?&]foryouwatch=1/.test(location.search)) ? () => void openWatchHistory() : null,
+        openWatchHistory: historyOn() ? () => void openWatchHistory() : null,
     });
     const mediaKeys = createMediaKeys();
     const now = () => performance.now();
@@ -318,7 +315,7 @@ export async function createForYou(context) {
         },
     });
     // Your For You profile in the header (the profile slot before Search).
-    void import("./profile-switcher.js").then(({ mountHeaderProfile }) => mountHeaderProfile(layer)).catch(() => null);
+    void import("./profile-switcher.js").then(({ mountHeaderProfile }) => mountHeaderProfile(layer, api, enabled)).catch(() => null);
     async function ensureSelection() {
         if (selection !== undefined) return selection;
         const owner = getUserId();
@@ -484,6 +481,7 @@ export async function createForYou(context) {
             const next = { following: Boolean(state?.following), requested: Boolean(state?.requested) };
             for (const player of players()) player.followChanged(identityId, next);
             profiles?.followChanged(identityId, next);
+            if (!unfollow && next.following) window.ValidPreferences?.haptic?.("success");
             return next;
         } catch (error) {
             if (isWebOff(error)) turnOff();
@@ -597,7 +595,7 @@ export async function createForYou(context) {
 
     /** Settings → Your activity → Watch history (watch-history.js). */
     async function openWatchHistory() {
-        if (!getUserId()) return;
+        if (!enabled() || !historyOn()) return;
         await ensureSelection();
         const { createWatchHistory } = await import("./watch-history.js");
         watchHistory ||= createWatchHistory({ api, getUserId, mediaKeys, outbox: () => outbox, selection: () => selection, sound, hooks, playable, openScreen: context.openScreen, closeScreen: context.closeScreen });
@@ -671,6 +669,12 @@ export async function createForYou(context) {
         sync,
         enabled,
         isShown: () => shown,
+        showFeed: () => setMode("feed"),
+        async mountProfileSwitch(slot) {
+            if (!enabled()) return;
+            const { mountProfileSwitch } = await import("./profile-switcher.js");
+            if (slot?.isConnected && enabled()) await mountProfileSwitch(slot, enabled);
+        },
         openFromLink,
         /** A main account blocked elsewhere in the app: its posts go at once. */
         accountBlocked(userId) { blockOwner(userId, { alt: false }); },

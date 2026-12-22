@@ -286,12 +286,15 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 page.querySelector("[data-fy-paused]")?.setAttribute("hidden", "");
             }
             lastTap = null;
+            if (watchOnlyLine(selection())) return;
+            window.ValidPreferences?.haptic?.("medium");
             burst(page, event);
-            if (!post.liked_by_me && !watchOnlyLine(selection())) void likeAsProfile(post);
+            if (!post.liked_by_me) void likeAsProfile(post);
             return;
         }
         let action = null;
         if (isVideoPost(post) && !page.querySelector("[data-fy-pill]")?.hidden) {
+            window.ValidPreferences?.haptic?.("light");
             setPill(page, null);
             retried.delete(post.id);
             pager.reloadVideo(post);

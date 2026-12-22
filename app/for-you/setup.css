@@ -289,3 +289,20 @@
 .fy-requests-answers .fy-follows-action::before { content: none; }
 .fy-requests-none { margin: 24px 0 0; color: var(--muted); font-size: 16px; text-align: center; }
 .fy-setup-body-text { margin: 0; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+
+/* TikTokImportPromptCard and TikTokImportEditRow */
+.fy-import-prompt {
+    margin: 18px 19px 22px 16px; padding-bottom: 20px; text-align: center;
+    gap: 10px; color: var(--ink); text-wrap: balance;
+}
+.fy-import-prompt h3 { margin: 0; font: inherit; font-size: 20px; line-height: 1.15; }
+.fy-import-prompt button { margin-top: 4px; }
+.fy-edit-import {
+    grid-template-columns: 28px minmax(0, 1fr) 14px; gap: 12px; padding: 14px;
+    align-items: center; text-align: left; color: var(--ink); font: inherit; font-size: 16px; cursor: pointer;
+}
+.fy-edit-import .fy-setup-detail { display: block; margin-top: 2px; font-size: 13px; }
+.fy-edit-import svg:first-child { justify-self: center; width: 22px; color: var(--dark-teal); }
+.fy-edit-import svg:last-child { width: 14px; color: var(--muted); }
+.fy-edit-import:active:not(:disabled) { transform: translate(2px, 3px); box-shadow: 1px 1px 0 var(--outline); }
+.fy-edit-import:disabled { opacity: var(--button-disabled-opacity); cursor: default; }

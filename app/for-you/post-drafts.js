@@ -71,7 +71,7 @@ export async function saveDraft(userId, model) {
         photos: (model.photos || []).map((photo) => ({ id: photo.id, data: photo.data, size: photo.size, edit: { ...photo.edit } })),
         video: model.video ? {
             file: model.video.file, name: model.video.file.name || "video", type: model.video.file.type || "video/mp4",
-            durationMs: model.video.durationMs, path: model.videoPath || "direct", coverSeconds: model.video.coverSeconds ?? null, poster: model.video.poster || null,
+            recorded: model.recorded === true, durationMs: model.video.durationMs, path: model.videoPath || "direct", coverSeconds: model.video.coverSeconds ?? null, poster: model.video.poster || null,
         } : null,
         cover: await coverOf(model).catch(() => null),
     };
@@ -106,6 +106,7 @@ export async function openDraft(userId, id) {
             model.video = await openVideo(file);
             if (!(model.video.durationMs > 0)) model.video.durationMs = draft.video.durationMs;
             model.video.coverSeconds = draft.video.coverSeconds;
+            model.recorded = draft.video.recorded === true;
             model.videoPath = draft.video.path;
         }
     } catch (_) {

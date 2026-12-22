@@ -29,12 +29,12 @@ function banner(message, attribute) {
 // MARK: - The profile (ProfilePokeSlot, compact)
 
 /** The small round button at the end of the profile's last button row. */
-export function roundButtonMarkup({ kind, name, pokedBack = false, busy = false }) {
+export function roundButtonMarkup({ kind, name, pokedBack = false, busy = false, labelled = false }) {
     if (kind === "waiting") {
         // Disabled, with what the viewer can do next (iOS accessibilityHint).
         return `<button class="poke-round-button is-waiting" type="button" aria-disabled="true" data-poke-waiting aria-label="${escapeAttribute(pokedBack ? COPY.pokedBack : COPY.poked)}" aria-description="${escapeAttribute(COPY.waitingHint)}">${uiIcon("check")}</button>`;
     }
-    return `<button class="poke-round-button" type="button" data-poke-act="poke" aria-label="${escapeAttribute(COPY.pokeLabel(name))}"${busy ? ' aria-disabled="true" aria-busy="true"' : ""}>${busy ? SPINNER : HAND}</button>`;
+    return `<button class="poke-round-button" type="button" data-poke-act="poke" aria-label="${escapeAttribute(COPY.pokeLabel(name))}"${busy ? ' aria-disabled="true" aria-busy="true"' : ""}>${busy ? SPINNER : HAND}${labelled && !busy ? COPY.poke : ""}</button>`;
 }
 
 /** The full-width Poke back row, only while they have poked the viewer. */

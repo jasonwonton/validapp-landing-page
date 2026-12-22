@@ -920,7 +920,7 @@ export async function openForYouComments({
             press = null;
             text.classList.remove("is-held");
             swallowNextClick();
-            navigator.vibrate?.(10);
+            window.ValidPreferences?.haptic?.("medium");
             void openMenu(text.dataset.cText);
         }, LONG_PRESS_MS) };
     });
