@@ -36,9 +36,11 @@ test('guest starts without sign-in, answers once, sees scores and enters Valid a
     await expect(page.getByText(/\+116 pts/)).toBeVisible();
     await expect(page.getByText('You won')).toBeVisible();
     expect(requests[1]).toEqual({op:'answer',match:'ticket',index:0,choice:2});
-    await page.getByText('See rankings in Valid').click();
+    await page.getByText('Where does your school rank?').click();
     await page.getByRole('searchbox').fill('East');
     await page.getByRole('button',{name:/East High/}).click();
+    await expect(page.getByText('Create an account or sign in to see your school’s rankings.')).toBeVisible();
+    expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('valid:quiz-school')))).toEqual({id:1,name:'East High'});
     await expect(page.getByRole('link',{name:'Open Valid'})).toHaveAttribute('href',/\/app\/\?.*quiz=rankings/);
 });
 
@@ -63,7 +65,7 @@ test('Inbox keeps the weekly game and opens the signed-in quiz and school board'
     await expect(page.getByText('My school',{exact:true})).toBeVisible();
     await expect(page.locator('.sq-row').first()).toContainText('1280');
     await expect(page.locator('.sq-row small').first()).toHaveText('1 game');
-    await expect(page.getByText('See rankings in Valid')).toHaveCount(0);
+    await expect(page.getByText('Where does your school rank?')).toHaveCount(0);
 });
 
 test('a missing weekly release does not hide Smartest School',async({page})=>{
@@ -329,3 +331,89 @@ for (const colorScheme of ['light','dark']) {
         await quiz.screenshot({path:info.outputPath('home-'+colorScheme+'.png')});
     });
 }
+
+for(const method of ['native','clipboard','cancel','manual','copy']){
+    test('result challenge '+method,async({page},info)=>{
+        const code='f301ddc1-f58c-4869-937b-42db879f3321';
+        const requests=[];
+        await page.addInitScript(method=>{
+            window.sent=[];
+            const share=async payload=>{
+                window.sent.push(payload);
+                if(method==='cancel')throw new DOMException('Closed','AbortError');
+            };
+            Object.defineProperty(navigator,'share',{value:['native','cancel','copy'].includes(method)?share:undefined});
+            Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{
+                if(method==='manual')throw new DOMException('Denied','NotAllowedError');
+                window.sent.push(text);
+            }}});
+        },method);
+        await page.route('**/api/v1/school-quiz/guest',async route=>{
+            const body=route.request().postDataJSON();
+            requests.push(body);
+            if(body.op==='share')return route.fulfill({json:{challenge:code}});
+            return route.fulfill({json:{phase:'result',match:'finished',mode:'human',score:542,
+                rival_score:418,correct:5,result:'win',change:16,rating:1216}});
+        });
+        await page.emulateMedia({colorScheme:method==='native'?'dark':'light'});
+        await page.goto('/quiz/');
+        const url=new URL('/quiz/?c='+code,page.url()).href;
+        await page.getByRole('button',{name:'Play 1v1'}).click();
+        const invite=page.getByRole('button',{name:'Challenge a friend'});
+        await expect(invite).toBeVisible();
+        expect(await invite.evaluate(b=>b.matches('.sq-main'))).toBe(true);
+        await expect(page.getByRole('button',{name:'Play again'})).toBeInViewport();
+        expect(requests).toEqual([{op:'join'}]);
+        expect(await page.evaluate(()=>window.sent)).toEqual([]);
+        if(method==='native'||method==='clipboard'){
+            await page.evaluate(()=>document.fonts.ready);
+            await page.screenshot({path:info.outputPath('result-'+method+'.png')});
+        }
+        const action=method==='copy'?page.getByRole('button',{name:'Copy link'}):invite;
+        await action.click();
+        await expect(action).toBeEnabled();
+        await expect(invite).toBeEnabled();
+        expect(requests[1]).toEqual({op:'share',match:'finished'});
+        if(method==='manual'){
+            await expect(page.getByRole('textbox',{name:'Challenge link'})).toHaveValue(url);
+        }else if(method==='clipboard'||method==='copy'){
+            await expect(page.getByRole('status')).toHaveText('Link copied!');
+            expect(await page.evaluate(()=>window.sent)).toEqual([url]);
+        }else{
+            expect(await page.evaluate(()=>window.sent)).toEqual([{text:'I got 542 in Smartest School 🧠 Think you can beat me?',url}]);
+            await expect(page.getByRole('status')).toBeEmpty();
+        }
+        await page.goto(url);
+        await expect(page.getByRole('heading',{name:'Beat my score'})).toBeVisible();
+        await page.getByRole('button',{name:'Play 1v1'}).click();
+        await expect(invite).toBeVisible();
+        expect(requests[2]).toEqual({op:'join',challenge:code});
+    });
+}
+
+test('leaving a quiz cancels late clipboard fallback',async({page})=>{
+    await page.goto('/quiz/');
+    await page.evaluate(async()=>{
+        const {mount}=await import('/quiz/game.js');
+        const root=document.createElement('dialog');
+        document.body.append(root);
+        root.showModal();
+        window.writes=0;
+        Object.defineProperty(navigator,'share',{value:()=>new Promise((_,reject)=>{
+            window.rejectShare=()=>reject(new DOMException('Denied','NotAllowedError'));
+        })});
+        Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>window.writes++}});
+        window.unmount=mount(root,{member:true,request:async(_,opts)=>JSON.parse(opts.body).op==='share'
+            ?{challenge:'f301ddc1-f58c-4869-937b-42db879f3321'}
+            :{phase:'result',match:'done',mode:'human',score:542,rival_score:418,correct:5,rating:1216,change:16}});
+    });
+    await page.locator('dialog [data-action=join]').click();
+    await page.locator('dialog [data-action=share]').click();
+    await page.waitForFunction(()=>!!window.rejectShare);
+    await page.evaluate(()=>{
+        window.unmount();
+        document.querySelector('dialog').remove();
+        window.rejectShare();
+    });
+    expect(await page.evaluate(()=>window.writes)).toBe(0);
+});

@@ -20,6 +20,9 @@
 .sq button:active:not(:disabled),.sq a:active{transform:translateY(2px)}
 .sq .sq-main{display:grid;place-items:center;font-size:22px;color:black;background:#ffb15e;border:3px solid black;
     box-shadow:3px 4px black;border-radius:100px;min-height:58px;margin:4px 3px 8px 0}
+.sq-secondary{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sq-secondary button{background:var(--soft);border:1px solid var(--line);border-radius:24px}
+.sq [data-action=lookup]{color:var(--muted)}
 .sq-panel,.sq-center,.sq-prompt{display:flex;flex-direction:column;flex:1 0 auto;justify-content:center;gap:12px}
 .sq-panel{background:var(--paper);border-radius:30px 30px 0 0;padding:22px clamp(16px,6vw,28px) max(26px,env(safe-area-inset-bottom))}
 .sq-center,.sq-prompt{align-items:center;gap:18px;padding:12px 0}

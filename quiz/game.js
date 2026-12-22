@@ -138,13 +138,14 @@ export function mount(root, {request, member = false, photo, close, profile, des
     function result(data) {
         last = data;
         const verdict = data.result || (data.score > data.rival_score ? 'win' : data.score === data.rival_score ? 'draw' : 'loss');
-        const title = {win:'You won',loss:'You lost',draw:'Draw'}[verdict];
+        const title = {win:'You won! 🎉',loss:'You lost',draw:'Draw'}[verdict];
         const margin = data.tiebreak_ms ? `<p>${verdict === 'win' ? 'Faster' : 'Slower'} by ${Number(data.tiebreak_ms)} ms on correct answers</p>` : '';
         const rating = data.mode === 'human' ? `${member ? '' : 'Guest '}Elo ${data.rating} (${data.change>0 ? '+' : ''}${data.change})` : 'Unranked';
         screen('Smartest School',`<div class="sq-center"><h1>${title}</h1>${scores(data)}${margin}
             <p>${data.correct} of 5 correct · ${rating}</p></div>
-            ${btn('again','Play again','sq-main')}${btn('share','Challenge a friend')}
-            ${member ? btn('board','Rankings') : btn('lookup','See rankings in Valid')}
+            ${btn('share','Challenge a friend','sq-main')}
+            <div class="sq-secondary">${btn('copy','Copy link')}${btn('again','Play again')}</div>
+            ${member ? btn('board','Rankings') : btn('lookup','Where does your school rank?')}
             <div role="status"></div>`);
     }
     async function send(op, extra = {}) {
@@ -173,6 +174,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
         }
     }
     function lookup() {
+        stop();
         screen('Your school',`<h2>Find your school</h2><input type="search" aria-label="School, city or ZIP" placeholder="School, city or ZIP">
             <div class="sq-list"></div>${appLink}`);
         const input = root.querySelector('input'), list = root.querySelector('.sq-list');
@@ -214,9 +216,41 @@ export function mount(root, {request, member = false, photo, close, profile, des
                 ${btn('again','Play 1v1','sq-main')}<div role="status"></div>`);
         } catch (err) { if (token === generation) error(err,'board'); }
     }
-    async function share(rank) {
+    async function deliver(button, text, url, action, token) {
+        const rank = action === 'rank-share';
+        const current = () => token === generation && button.isConnected && root.contains(button);
+        const status = root.querySelector('[role=status]');
+        status.replaceChildren();
+        if (action !== 'copy' && navigator.share) {
+            try {
+                await navigator.share({text,url});
+                return;
+            } catch (err) {
+                if (err.name === 'AbortError') return;
+                if (err.name !== 'NotAllowedError' && err.name !== 'NotSupportedError') throw err;
+            }
+        }
+        if (!current()) return;
+        try {
+            await navigator.clipboard.writeText(rank ? text+' '+url : url);
+            status.textContent = 'Link copied!';
+        } catch {
+            // Embedded browsers may deny both APIs. Keep the link selectable.
+            if (!current()) return;
+            const field = document.createElement('input');
+            field.readOnly = true;
+            field.setAttribute('aria-label',rank ? 'School rank' : 'Challenge link');
+            field.value = rank ? text+' '+url : url;
+            status.replaceChildren(field);
+            field.select();
+        }
+    }
+    async function share(button, action) {
+        const rank = action === 'rank-share';
         const token = generation;
         const status = root.querySelector('[role=status]');
+        const buttons = root.querySelectorAll('[data-action=share],[data-action=copy],[data-action=rank-share]');
+        buttons.forEach(b=>b.disabled=true);
         try {
             const url = new URL('/quiz/',location.origin);
             let text;
@@ -225,17 +259,17 @@ export function mount(root, {request, member = false, photo, close, profile, des
                 const where = scope === 'state' ? 'in our state' : 'within 50 miles';
                 text = `${mine.name} is #${mine.rank} ${where} on Valid!`;
             } else {
-                const data = await post({op:'share',match:last.match});
-                if (generation !== token) return;
-                url.searchParams.set('c',data.challenge);
-                text = `I scored ${last.score} on Smartest School${last.mode==='bot' ? ' in a simulated match' : ''}. Can you beat me?`;
+                if (!last.challenge) {
+                    const data = await post({op:'share',match:last.match});
+                    if (generation !== token || !button.isConnected || !root.contains(button)) return;
+                    last.challenge = data.challenge;
+                }
+                url.searchParams.set('c',last.challenge);
+                text = `I got ${last.score} in Smartest School${last.mode==='bot' ? ' (simulated match)' : ''} 🧠 Think you can beat me?`;
             }
-            if (navigator.share) await navigator.share({text,url:url.href});
-            else {
-                await navigator.clipboard.writeText(text+' '+url.href);
-                status.textContent = 'Link copied';
-            }
-        } catch (err) { if (err.name!=='AbortError') status.textContent = 'Couldn’t share. Try again.'; }
+            await deliver(button,text,url.href,action,token);
+        } catch { status.textContent = 'Couldn’t share. Try again.'; }
+        finally { buttons.forEach(b=>b.disabled=false); }
     }
     root.addEventListener('error',e=>{ if(e.target.closest?.('.sq-mark')) e.target.remove(); },true);
     root.onclick = e => {
@@ -262,9 +296,9 @@ export function mount(root, {request, member = false, photo, close, profile, des
             const school = schools[Number(id.slice(7))];
             try { sessionStorage.setItem('valid:quiz-school',JSON.stringify({id:school.id,name:school.name})); } catch {}
             screen('Your school',`<div class="sq-center">${mark({...school,logo:school.logo_url},'V')}
-                <h2>${esc(school.name)}</h2><p>Sign in to see your school’s rankings.</p></div>${appLink}${btn('lookup','Change school')}`);
+                <h2>${esc(school.name)}</h2><p>Create an account or sign in to see your school’s rankings.</p></div>${appLink}${btn('lookup','Change school')}`);
         }
-        if (id === 'share' || id === 'rank-share') return share(id==='rank-share');
+        if (['share','copy','rank-share'].includes(id)) return share(b,id);
         if (!member) return;
         if (id === 'board') return rankings();
         if (['nearby','school','state'].includes(id)) { scope=id; return rankings(); }

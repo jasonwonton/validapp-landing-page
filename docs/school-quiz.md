@@ -7,6 +7,12 @@ login credential or client-supplied score. Personal share text identifies simula
 matches. A school share is an explicit action with school name, geography,
 and rank in the share text, and the general play link.
 
+Challenge a friend is the main result action. Only a tap on Challenge a friend
+or Copy link creates the replay. The first action opens the share sheet.
+The second copies the URL even if sharing is supported. Cancel leaves the clipboard alone. Without native
+sharing, copy the URL alone. If both APIs are unavailable, select the link
+for manual copying. Play again starts an unrelated match.
+
 The guest credential is 32 random bytes in browser storage. It is sent only
 to the separate guest endpoint. No school or ranking is accepted from it.
 Guest progress stays separate from the account. A school hint can prefill
@@ -46,10 +52,10 @@ unlock decision and uses the existing profile viewer.
 - Beat my score / 5 questions · 10 seconds each / Play 1v1 / Rankings / Close
 - Finding a rival… / Cancel / VS / Rival answered / You / Rival / Both / Simulated match / Boy / Girl / Non-binary / {gender} · {6th–12th} / Friend / {topic} · {n} of 5 / {score} – {score} / 0:10 through 0:00 / Mystery flag / Flag {n}
 - Answer locked / +{points} pts · +{bonus} for speed / Time’s up · {answer} / Incorrect · {answer}
-- You won / Draw / You lost / Faster by {n} ms on correct answers / Slower by {n} ms on correct answers / {n} of 5 correct · {rating} / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Play again / Challenge a friend / See rankings in Valid
-- Your school / Find your school / School, city or ZIP / No schools found / Search unavailable / Sign in to see your school’s rankings. / Open Valid / Change school
+- You won! 🎉 / Draw / You lost / Faster by {n} ms on correct answers / Slower by {n} ms on correct answers / {n} of 5 correct · {rating} / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Challenge a friend / Copy link / Play again / Where does your school rank?
+- Your school / Find your school / School, city or ZIP / No schools found / Search unavailable / Create an account or sign in to see your school’s rankings. / Open Valid / Change school
 - My school / Within 50 mi / State / Your Elo · {rating} / #{rank} / 1 game / {n} games / {percent}% correct / Unlock Classmates to see your school’s players. / Play a ranked match to join the board. / Schools qualify after 30 matches with 10 players. / Share school rank
-- I scored {score} on Smartest School [in a simulated match]. Can you beat me? / {school} is #{rank} [in our state or within 50 miles] on Valid! / Link copied / Couldn’t share. Try again.
+- I got {score} in Smartest School[ (simulated match)] 🧠 Think you can beat me? / {school} is #{rank} [in our state or within 50 miles] on Valid! / Link copied! / Challenge link / School rank / Couldn’t share. Try again.
 - Match in progress / Resume match / Quiz unavailable / Join a school to play / Couldn’t connect / New match / Try again / Could not open Smartest School.
 
 Questions, answer options, school names, first names, dynamic badges and
