@@ -56,28 +56,31 @@ export function mount(root, {request, member = false, photo, close, profile, des
             photo(url,{initials:person.name?.slice(0,1)}) : '';
         return `<span class="sq-avatar" aria-hidden="true">${image}</span>`;
     }
-    function contestant(person, school, fallback) {
+    function contestant(person, school, fallback, elo) {
         const gender = {male:'Boy',female:'Girl','non-binary':'Non-binary'}[person?.gender];
         const grade = person?.grade;
         const year = Number.isInteger(grade) && grade >= 6 && grade <= 12 ? grade+'th' : '';
         const label = [gender,year].filter(Boolean).join(' · ') || fallback;
         const campus = school?.name ? `<small>${esc(school.name)}</small>` : '';
-        return `<div>${school ? mark(school,'V') : avatar()}<span>${esc(label)}</span>${campus}</div>`;
+        return `<div>${school ? mark(school,'V') : avatar()}<span>${esc(label)}</span>${campus}${elo}</div>`;
     }
-    function classmate(person, fallback) {
-        return `<div>${avatar(person)}<span>${esc(person.name || fallback)}</span></div>`;
+    function classmate(person, fallback, elo) {
+        return `<div>${avatar(person)}<span>${esc(person.name || fallback)}</span>${elo}</div>`;
     }
     function scores(data) {
         const intro = data.phase === 'matched' && data.matchup;
         const simulated = data.mode === 'bot';
+        const elo = n => data.mode === 'human' && data.phase !== 'result' && Number.isInteger(n)
+            ? `<small class="sq-elo">${n} Elo</small>` : '';
+        const mine = elo(data.starting_rating), theirs = elo(data.rival_rating);
         const opponent = simulated || (member && data.mode === 'human') ? data.opponent : null;
         const label = data.mode === 'friend' ? 'Friend' : 'Rival';
         const classmates = member && data.mode === 'human' && data.school?.id != null &&
             data.school.id === data.rival?.id && data.player && opponent;
-        return `<div class="sq-scores${intro ? ' sq-matchup' : ''}">${classmates ? classmate(data.player,'You') : contestant(member ? data.player : null,data.school,'You')}
+        return `<div class="sq-scores${intro ? ' sq-matchup' : ''}">${classmates ? classmate(data.player,'You',mine) : contestant(member ? data.player : null,data.school,'You',mine)}
             <div class="sq-total"><strong>${intro ? 'VS' : `${data.score} – ${data.rival_score}`}</strong>
             ${simulated && !intro ? '<small>Simulated match</small>' : ''}</div>
-            ${classmates ? classmate(opponent,label) : contestant(opponent,data.rival,label)}</div>
+            ${classmates ? classmate(opponent,label,theirs) : contestant(opponent,data.rival,label,theirs)}</div>
             ${simulated && intro ? '<small>Simulated match</small>' : ''}`;
     }
     function watchRival(data, deadline) {
@@ -170,9 +173,15 @@ export function mount(root, {request, member = false, photo, close, profile, des
         const verdict = data.result || (data.score > data.rival_score ? 'win' : data.score === data.rival_score ? 'draw' : 'loss');
         const title = {win:'You won! 🎉',loss:'You lost',draw:'Draw'}[verdict];
         const margin = data.tiebreak_ms ? `<p>${verdict === 'win' ? 'Faster' : 'Slower'} by ${Number(data.tiebreak_ms)} ms on correct answers</p>` : '';
+        const rated = data.mode === 'human' && Number.isInteger(data.starting_rating) &&
+            Number.isInteger(data.rating) && Number.isInteger(data.change);
         const rating = data.mode === 'human' ? `${member ? '' : 'Guest '}Elo ${data.rating} (${data.change>0 ? '+' : ''}${data.change})` : 'Unranked';
+        const direction = data.change > 0 ? 'gain' : data.change < 0 ? 'loss' : '';
+        const delta = data.change > 0 ? '+' + data.change : data.change < 0 ? '−' + Math.abs(data.change) : '0';
         screen('Smartest School',`<div class="sq-center"><h1>${title}</h1>${scores(data)}${margin}
-            <p>${data.correct} of 5 correct · ${rating}</p></div>
+            <p>${data.correct} of 5 correct${rated ? '' : ' · ' + rating}</p>
+            ${rated ? `<div class="sq-change ${direction}"><strong>${delta} Elo</strong>
+                <small>${member ? '' : 'Guest rating · '}${data.starting_rating} → ${data.rating}</small></div>` : ''}</div>
             ${member ? '' : `<h2 class="sq-stakes">Which school is the smartest?</h2>${btn('lookup','Rep my school','sq-main')}`}
             <div class="sq-share">
                 ${btn('share','Challenge a friend',member ? 'sq-main' : '')}

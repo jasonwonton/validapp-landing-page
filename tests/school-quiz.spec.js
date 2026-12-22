@@ -238,11 +238,11 @@ for (const colorScheme of ['light','dark']) {
             const school={id:7,name:'East High'};
             DemoAPI.prototype.request=async(path,options)=>{
                 if(path.startsWith('/school-quiz/rankings'))return {school,rating:1200,entries:[]};
-                const match={match:'classmates',mode:'human',school,rival:school,score:0,rival_score:0};
+                const match={match:'classmates',mode:'human',school,rival:school,score:0,rival_score:0,starting_rating:1200};
                 const op=JSON.parse(options.body).op;
                 const round={...match,phase:'question',index:0,remaining:10000,
                     question:{category:'Math',prompt:'What’s 15% of 80?',flags:[],options:['8','10','12','16']}};
-                if(op==='join')return {...round,
+                if(op==='join')return {...round,rival_rating:1200,
                     player:{name:'Sam',profile_picture_url:'/quiz/brain.svg'},
                     opponent:{name:'Jordan',profile_picture_url:'/quiz/trophy.svg'}};
                 if(op==='answer')return {...round,selected:2,remaining:8100,locked_remaining:8200};
@@ -255,6 +255,7 @@ for (const colorScheme of ['light','dark']) {
         const scores=quiz.locator('.sq-scores');
         await expect(scores.locator('.sq-avatar img')).toHaveCount(2);
         await expect(scores).toContainText('Jordan');
+        await expect(scores.locator('.sq-elo')).toHaveText(['1200 Elo','1200 Elo']);
         await expect(scores).toContainText('Sam');
         await expect(scores).not.toContainText('East High');
         await page.evaluate(()=>document.fonts.ready);
@@ -263,7 +264,10 @@ for (const colorScheme of ['light','dark']) {
         await expect(quiz.getByRole('status')).toHaveText('Answer locked');
         await expect(scores.locator('.sq-avatar img')).toHaveCount(0);
         await expect(scores).not.toContainText(/Jordan|Sam/);
-        await expect(quiz).toContainText('Elo 1216 (+16)');
+        await expect(scores.locator('.sq-elo')).toHaveText(['1200 Elo']);
+        await expect(quiz.locator('.sq-change strong')).toHaveText('+16 Elo');
+        await expect(quiz.locator('.sq-change small')).toHaveText('1200 → 1216');
+        await expect(scores.locator('.sq-elo')).toHaveCount(0);
         await expect(quiz.locator('.sq-main')).toHaveText('Challenge a friend');
         await expect(quiz.getByText('Rep my school')).toHaveCount(0);
         await quiz.screenshot({path:info.outputPath('member-result-'+colorScheme+'.png')});
@@ -282,7 +286,7 @@ for (const colorScheme of ['light','dark']) {
         await page.route('**/api/v1/school-quiz/guest',route=>{
             const {op,choice}=route.request().postDataJSON();
             calls.push(op);
-            const base={match:'demo',mode:'human',score:0,rival_score:0};
+            const base={match:'demo',mode:'human',score:0,rival_score:0,starting_rating:1200,rival_rating:1385};
             const question={category:'Math',prompt:'What’s 15% of 80?',options:['8','10','12','16'],flags:[]};
             if(op==='join')return route.fulfill({json:{...base,phase:'matched',matchup:true,remaining:1000}});
             if(op==='status')return route.fulfill({json:{index:0,rival_locked:true}});
@@ -292,6 +296,7 @@ for (const colorScheme of ['light','dark']) {
         });
         await page.getByRole('button',{name:'Play 1v1',exact:true}).click();
         await expect(page.locator('.sq-matchup')).toContainText('VS');
+        await expect(page.locator('.sq-elo')).toHaveText(['1200 Elo','1385 Elo']);
         await expect(page.locator('.sq-grid, .sq-time')).toHaveCount(0);
         await page.evaluate(()=>document.fonts.ready);
         await page.screenshot({path:info.outputPath('intro-'+colorScheme+'.png')});
@@ -301,6 +306,7 @@ for (const colorScheme of ['light','dark']) {
         await expect(page.locator('.sq-time')).toHaveText('0:10');
         await page.clock.runFor(1600);
         await expect(page.getByLabel('Rival answered')).toBeVisible();
+        await expect(page.locator('.sq-elo')).toHaveText(['1200 Elo','1385 Elo']);
         await expect(page.locator('.sq-pick, .right')).toHaveCount(0);
         await expect(page.locator('.sq-grid button:enabled')).toHaveCount(4);
         await page.clock.runFor(2000);
@@ -309,6 +315,8 @@ for (const colorScheme of ['light','dark']) {
         await expect(page.locator('.right .sq-pick')).toHaveText(colorScheme==='dark'?'Both':'You');
         if(colorScheme==='light')await expect(page.locator('.sq-grid button').first().locator('.sq-pick')).toHaveText('Rival');
         else await expect(page.locator('.sq-pick')).toHaveCount(1);
+        await expect(page.locator('.sq-elo')).toHaveText(['1200 Elo','1385 Elo']);
+        await expect(page.locator('.sq-change')).toHaveCount(0);
         await page.screenshot({path:info.outputPath('reveal-'+colorScheme+'.png')});
     });
 }
@@ -482,5 +490,24 @@ for (const mode of ['bot','human','friend']) {
         await reply('sync',{...base,index:1,remaining:10000});
         await expect(time).toHaveText('0:10');
         await expect(pick).toBeEnabled();
+    });
+}
+
+
+for(const [outcome,change,label] of [['win',24,'+24 Elo'],['loss',-8,'−8 Elo'],['draw',0,'0 Elo']]){
+    test('guest Elo result '+outcome,async({page},info)=>{
+        await page.emulateMedia({colorScheme:outcome==='win'?'dark':'light'});
+        await page.route('**/api/v1/school-quiz/guest',route=>route.fulfill({json:{
+            phase:'result',mode:'human',score:450,rival_score:{win:448,loss:471,draw:450}[outcome],
+            correct:4,result:outcome,change,starting_rating:1200,rating:1200+change
+        }}));
+        await page.goto('/quiz/');
+        await page.getByRole('button',{name:'Play 1v1'}).click();
+        await expect(page.locator('.sq-change strong')).toHaveText(label);
+        await expect(page.locator('.sq-change small')).toHaveText('Guest rating · 1200 → '+(1200+change));
+        await expect(page.locator('.sq-scores .sq-elo')).toHaveCount(0);
+        await expect(page.locator('.sq-main')).toHaveText('Rep my school');
+        await page.evaluate(()=>document.fonts.ready);
+        await page.screenshot({path:info.outputPath('elo-'+outcome+'.png')});
     });
 }

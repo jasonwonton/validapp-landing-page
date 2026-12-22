@@ -55,6 +55,7 @@ unlock decision and uses the existing profile viewer.
 - Beat my score / 5 questions · 10 seconds each / Play 1v1 / Rankings / Close
 - Finding a rival… / Cancel / VS / Rival answered / You / Rival / Both / Simulated match / Boy / Girl / Non-binary / {gender} · {6th–12th} / Friend / {topic} · {n} of 5 / {score} – {score} / 0:10 through 0:00 / Mystery flag / Flag {n}
 - Answer locked / +{points} pts · +{bonus} for speed / Time’s up · {answer} / Incorrect · {answer}
+- {rating} Elo / +{n} Elo / −{n} Elo / 0 Elo / {before} → {after} / Guest rating · {before} → {after} / {n} of 5 correct
 - You won! 🎉 / Draw / You lost / Faster by {n} ms on correct answers / Slower by {n} ms on correct answers / {n} of 5 correct · {rating} / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Challenge a friend / Copy link / Play again / Rep my school
 - Your school / Find your school / School, city or ZIP / No schools found / Search unavailable / Join Valid to represent your school. Wins against other schools can raise its rank. / Open Valid / Change school
 - My school / Within 50 mi / State / Your Elo · {rating} / #{rank} / 1 game / {n} games / {percent}% correct / Unlock Classmates to see your school’s players. / Play a ranked match to join the board. / Schools qualify after 30 matches with 10 players. / Share school rank
@@ -94,3 +95,11 @@ for the rival. Later snapshots may shorten the displayed deadline. The
 server fixes the speed bonus when it records the answer. Reveal ends the
 countdown, and the next question gets a fresh clock. The display requires no
 extra requests. The existing game switch and static bundle rollback apply.
+
+
+When SCHOOL_QUIZ_MATCHUP is on, show personal Elo on the matchup,
+question and reveal for live games. Keep the rating separate from the
+current score. Signed-in rivals require an eligible card. On a rated result
+show the viewer's signed change and original and updated ratings, with a
+guest label when appropriate. With older responses or the switch off,
+retain the existing result summary. Unranked games have no Elo movement.
