@@ -19,7 +19,13 @@ export function mount(root, {request, member = false, photo, close, profile, des
     const post = body => request(endpoint, {method:'POST',body:JSON.stringify(body)});
     const cancelRequests = () => { clearTimeout(timer); clearTimeout(rivalTimer); generation++; };
     const stopClock = () => { clearInterval(clock?.ticker); clock = null; };
-    const stop = () => { cancelRequests(); stopClock(); };
+    let storyURL;
+    const stop = () => {
+        cancelRequests();
+        stopClock();
+        if(storyURL)URL.revokeObjectURL(storyURL);
+        storyURL=null;
+    };
     const later = (fn, ms) => { timer = setTimeout(fn, ms); };
     const head = title => `<header>${esc(title)}${member || title !== 'Smartest School' ?
         '<button type="button" data-action="close" aria-label="Close">×</button>' : ''}</header>`;
@@ -35,9 +41,17 @@ export function mount(root, {request, member = false, photo, close, profile, des
             ${challenge ? '' : `<p class="sq-pitch">${member ?
                 'Rep your school in 1v1 trivia. Beat rivals to climb the rankings.' :
                 'Play 1v1 trivia now. Rep your school and climb the rankings in Valid.'}</p>`}</div>
+            ${challenge ? '' : '<div class="sq-current"></div>'}
             <small>5 questions · 10 seconds each</small>
             ${btn('join','Play 1v1','sq-main')}
             ${member ? btn('board','Rankings') : ''}`);
+        if (challenge) return;
+        const token = generation;
+        const current = root.querySelector('.sq-current');
+        post({op:'rating'}).then(data=>{
+            if (generation !== token || !Number.isInteger(data.rating)) return;
+            current.textContent = (member ? 'Your Elo ' : 'Guest Elo ') + data.rating;
+        }).catch(()=>{ /* Play remains available if the optional rating read fails. */ });
     };
     function error(err, retry) {
         if (err.status === 409) {
@@ -132,12 +146,13 @@ export function mount(root, {request, member = false, photo, close, profile, des
             stopClock();
             const caption = q.category + ' · ' + (data.index + 1) + ' of 5';
             const options = [0,1,2,3].map(i => {
+                const accessory = q.option_flags?.[i] ? flag(q.option_flags[i],'') : '';
                 const label = q.flags[i+1] ? flag(q.flags[i+1],'Flag ' + (i+1)) : esc(q.options[i]);
-                return `<button data-pick="${i}">${label}</button>`;
+                return `<button data-pick="${i}">${accessory}${label}</button>`;
             }).join('');
             root.innerHTML = head(caption) + cards + `<section class="sq-panel">
                 <div class="sq-clock"><span class="sq-time"></span><progress max="10000"></progress></div>
-                <div class="sq-prompt"><h2>${esc(q.prompt)}</h2>${q.flags[0] ? flag(q.flags[0],'Mystery flag') : ''}</div>
+                <div class="sq-prompt"><h2>${esc(q.prompt)}</h2>${q.flags[0] ? flag(q.flags[0],q.category==='Flags'?'Mystery flag':'') : ''}</div>
                 <div class="sq-grid">${options}</div><div role="status"></div></section>`;
             startClock(data);
             clock.cards = cards;
@@ -236,7 +251,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
                     if (generation !== token) return;
                     schools = res.schools;
                     list.innerHTML = schools.map((s,i)=>btn('select-'+i,[s.name,s.city,s.state].filter(Boolean).join(' · '))).join('') || 'No schools found';
-                } catch { list.textContent = 'Search unavailable'; }
+                } catch { if (generation === token) list.textContent = 'Search unavailable'; }
             },250);
         };
     }
@@ -244,6 +259,9 @@ export function mount(root, {request, member = false, photo, close, profile, des
         stop();
         const token = generation;
         const local = scope === 'school';
+        // Never combine a previous board's rank with a newly selected comparison group.
+        board = null;
+        screen('Rankings',`<div class="sq-center"><span role="status">Loading rankings…</span></div>`);
         try {
             const data = await request('/school-quiz/rankings?scope='+scope+'&window=all');
             if (token !== generation) return;
@@ -252,22 +270,51 @@ export function mount(root, {request, member = false, photo, close, profile, des
                 const tag = local && !r.me ? 'button' : 'div';
                 return `<${tag} class="sq-row${r.me ? ' me' : ''}" data-action="row-${i}">
                     <span>#${r.rank}</span>${local ? avatar(r) : mark(r,'V')}<span>${esc(r.me && local ? 'You' : r.name)}
-                    <small>${r.games} ${r.games === 1 ? 'game' : 'games'}${local ? '' : ' · ' + r.accuracy + '% correct'}</small></span>
+                    ${local ? '' : `<small>${r.games} ${r.games === 1 ? 'game' : 'games'} · ${r.accuracy}% correct</small>`}</span>
                     <strong>${r.rating}</strong></${tag}>`;
             }).join('');
             screen('Rankings',`<h2>${esc(data.school.name)}</h2><p>Your Elo · ${data.rating}</p>
                 ${tabs({school:'My school',nearby:'Within 50 mi',state:'State'},scope)}
                 <div class="sq-list">${rows || (data.locked ? 'Unlock Classmates to see your school’s players.' : local ? 'Play a ranked match to join the board.' : 'Schools qualify after 30 matches with 10 players.')}</div>
-                ${!local && data.entries.some(r=>r.me) ? btn('rank-share','Share school rank') : ''}
+                ${data.entries.some(r=>r.me) ? btn('rank-share',local?'Share my rank':'Share school rank') : ''}
                 ${btn('again','Play 1v1','sq-main')}<div role="status"></div>`);
         } catch (err) { if (token === generation) error(err,'board'); }
     }
+    async function previewRank(button) {
+        const mine=board.entries.find(r=>r.me);
+        if(!mine || !member)return;
+        const token=generation;
+        button.disabled=true;
+        try {
+            const {rankStory}=await import('./rank-story.js');
+            if(token!==generation)return;
+            const {file,alt}=await rankStory({school:board.school.name,rank:mine.rank,rating:mine.rating,scope});
+            if(token!==generation || !button.isConnected)return;
+            const payload={files:[file]};
+            const shareable=navigator.share && navigator.canShare?.(payload);
+            storyURL=URL.createObjectURL(file);
+            screen('Share rank',`<div class="sq-story"><img src="${storyURL}" alt="${esc(alt)}"></div>
+                ${shareable?btn('send-image','Share image','sq-main'):''}
+                <a href="${storyURL}" download="smartest-school.png" class="${shareable?'':'sq-main'}">Save image</a>
+                <div class="sq-other">${btn('rank-copy','Copy link')}${btn('board','Back to rankings')}</div><div role="status"></div>`);
+            if(shareable)root.querySelector('[data-action=send-image]').onclick=async()=>{
+                try { await navigator.share(payload); }
+                catch(err){
+                    if(token===generation && err.name!=='AbortError')root.querySelector('[role=status]').textContent='Save the image to share it.';
+                }
+            };
+        } catch {
+            if(token===generation && button.isConnected) {
+                button.disabled=false;
+                root.querySelector('[role=status]').textContent='Couldn’t create image. Try again.';
+            }
+        }
+    }
     async function deliver(button, text, url, action, token) {
-        const rank = action === 'rank-share';
         const current = () => token === generation && button.isConnected && root.contains(button);
         const status = root.querySelector('[role=status]');
         status.replaceChildren();
-        if (action !== 'copy' && navigator.share) {
+        if (action === 'share' && navigator.share) {
             try {
                 await navigator.share({text,url});
                 return;
@@ -278,41 +325,33 @@ export function mount(root, {request, member = false, photo, close, profile, des
         }
         if (!current()) return;
         try {
-            await navigator.clipboard.writeText(rank ? text+' '+url : url);
+            await navigator.clipboard.writeText(url);
             status.textContent = 'Link copied!';
         } catch {
             // Embedded browsers may deny both APIs. Keep the link selectable.
             if (!current()) return;
             const field = document.createElement('input');
             field.readOnly = true;
-            field.setAttribute('aria-label',rank ? 'School rank' : 'Challenge link');
-            field.value = rank ? text+' '+url : url;
+            field.setAttribute('aria-label',action==='rank-copy' ? 'Game link' : 'Challenge link');
+            field.value = url;
             status.replaceChildren(field);
             field.select();
         }
     }
     async function share(button, action) {
-        const rank = action === 'rank-share';
         const token = generation;
         const status = root.querySelector('[role=status]');
-        const buttons = root.querySelectorAll('[data-action=share],[data-action=copy],[data-action=rank-share]');
+        const buttons = root.querySelectorAll('[data-action=share],[data-action=copy]');
         buttons.forEach(b=>b.disabled=true);
         try {
             const url = new URL('/quiz/',location.origin);
-            let text;
-            if (rank) {
-                const mine = board.entries.find(r=>r.me);
-                const where = scope === 'state' ? 'in our state' : 'within 50 miles';
-                text = `${mine.name} is #${mine.rank} ${where} on Valid!`;
-            } else {
-                if (!last.challenge) {
-                    const data = await post({op:'share',match:last.match});
-                    if (generation !== token || !button.isConnected || !root.contains(button)) return;
-                    last.challenge = data.challenge;
-                }
-                url.searchParams.set('c',last.challenge);
-                text = `I got ${last.score} in Smartest School${last.mode==='bot' ? ' (simulated match)' : ''} 🧠 Think you can beat me?`;
+            if (!last.challenge) {
+                const data = await post({op:'share',match:last.match});
+                if (generation !== token || !button.isConnected || !root.contains(button)) return;
+                last.challenge = data.challenge;
             }
+            url.searchParams.set('c',last.challenge);
+            const text = `I got ${last.score} in Smartest School${last.mode==='bot' ? ' (simulated match)' : ''} 🧠 Think you can beat me?`;
             await deliver(button,text,url.href,action,token);
         } catch { status.textContent = 'Couldn’t share. Try again.'; }
         finally { buttons.forEach(b=>b.disabled=false); }
@@ -344,8 +383,10 @@ export function mount(root, {request, member = false, photo, close, profile, des
             screen('Your school',`<div class="sq-center">${mark({...school,logo:school.logo_url},'V')}
                 <h2>${esc(school.name)}</h2><p>Join Valid to represent your school. Wins against other schools can raise its rank.</p></div>${appLink}${btn('lookup','Change school')}`);
         }
-        if (['share','copy','rank-share'].includes(id)) return share(b,id);
+        if (['share','copy'].includes(id)) return share(b,id);
         if (!member) return;
+        if (id === 'rank-share') return previewRank(b);
+        if (id === 'rank-copy') return deliver(b,'',new URL('/quiz/',location.origin).href,id,generation);
         if (id === 'board') return rankings();
         if (['nearby','school','state'].includes(id)) { scope=id; return rankings(); }
         if (id.startsWith('row-')) {

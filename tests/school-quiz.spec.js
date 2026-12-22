@@ -11,6 +11,7 @@ test('guest starts without sign-in, answers once, sees scores and enters Valid a
         const req=route.request();
         expect(req.headers()['x-quiz-guest']).toMatch(/^[a-f0-9]{64}$/);
         const body=req.postDataJSON();
+        if(body.op==='rating')return route.fulfill({json:{rating:1200}});
         requests.push(body);
         const round={player:{name:'Hidden',profile_picture_url:'/private.png'},opponent:{name:'Secret',gender:'female',grade:10},rival:{name:'Pine Crest High'},match:'ticket',index:0,mode:'bot',score:0,rival_score:0,remaining:10000,selected:null,
             question:{category:'Math',prompt:'What’s 15% of 80?',options:['8','10','12','16'],flags:[]}};
@@ -64,7 +65,7 @@ test('Inbox keeps the weekly game and opens the signed-in quiz and school board'
     await page.getByRole('button',{name:'Rankings'}).click();
     await expect(page.getByText('My school',{exact:true})).toBeVisible();
     await expect(page.locator('.sq-row').first()).toContainText('1280');
-    await expect(page.locator('.sq-row small').first()).toHaveText('1 game');
+    await expect(page.locator('.sq-row small')).toHaveCount(0);
     await expect(page.getByText('Rep my school')).toHaveCount(0);
 });
 
@@ -324,15 +325,25 @@ for (const colorScheme of ['light','dark']) {
 for (const colorScheme of ['light','dark']) {
     test('home explains representing your school '+colorScheme,async({page},info)=>{
         await page.emulateMedia({colorScheme});
+        await page.route('**/api/v1/school-quiz/guest',route=>{
+            expect(route.request().postDataJSON()).toEqual({op:'rating'});
+            return route.fulfill({json:{rating:1200}});
+        });
         await page.goto('/quiz/');
         await expect(page.locator('h1')).toHaveText('Which school is the smartest?');
         await expect(page.locator('.sq-pitch')).toContainText('in Valid');
         await expect(page.locator('.sq-main')).toBeInViewport();
+        await expect(page.locator('.sq-current')).toHaveText('Guest Elo 1200');
+        expect(await page.evaluate(()=>localStorage.getItem('valid:quiz-guest'))).toBeNull();
         await page.evaluate(()=>document.fonts.ready);
         await page.screenshot({path:info.outputPath('guest-home-'+colorScheme+'.png')});
         await page.goto('/app/?demo=1&signin=1');
         await page.evaluate(async release=>{
             const {DemoAPI}=await import('/app/demo-api.js');
+            DemoAPI.prototype.request=async(path,options)=>{
+                if(path==='/school-quiz/play'&&JSON.parse(options.body).op==='rating')return {rating:1342};
+                throw Error(path);
+            };
             DemoAPI.prototype.getWeeklyGame=async()=>({release,discovery_required:false,
                 school_quiz:{position:1,badge:'NEW',icon:'brain',featured:true}});
             DemoAPI.prototype.getWeeklyGameLeaderboard=async()=>({entries:[]});
@@ -343,6 +354,7 @@ for (const colorScheme of ['light','dark']) {
         await expect(quiz.locator('.sq-pitch')).toHaveText('Rep your school in 1v1 trivia. Beat rivals to climb the rankings.');
         await expect(quiz.locator('.sq-main')).toBeInViewport();
         await page.evaluate(()=>document.fonts.ready);
+        await expect(quiz.locator('.sq-current')).toHaveText('Your Elo 1342');
         await quiz.screenshot({path:info.outputPath('home-'+colorScheme+'.png')});
     });
 }
@@ -365,6 +377,7 @@ for(const method of ['native','clipboard','cancel','manual','copy']){
         },method);
         await page.route('**/api/v1/school-quiz/guest',async route=>{
             const body=route.request().postDataJSON();
+            if(body.op==='rating')return route.fulfill({json:{rating:1200}});
             requests.push(body);
             if(body.op==='share')return route.fulfill({json:{challenge:code}});
             return route.fulfill({json:{phase:'result',match:'finished',mode:'human',score:542,
@@ -511,3 +524,125 @@ for(const [outcome,change,label] of [['win',24,'+24 Elo'],['loss',-8,'−8 Elo']
         await page.screenshot({path:info.outputPath('elo-'+outcome+'.png')});
     });
 }
+
+
+test('home rating cannot delay play or replace a matchup',async({page})=>{
+    const guest='b'.repeat(64);
+    await page.addInitScript(key=>localStorage.setItem('valid:quiz-guest',key),guest);
+    let pending;
+    const started=new Promise(resolve=>{pending=resolve;});
+    await page.route('**/api/v1/school-quiz/guest',route=>{
+        const reading=route.request().postDataJSON().op==='rating';
+        expect(route.request().headers()['x-quiz-guest']).toBe(reading?guest:'c'.repeat(64));
+        if(reading)return pending(route);
+        return route.fulfill({json:{phase:'matched',match:'live',mode:'human',matchup:true,
+            starting_rating:1248,rival_rating:1278,remaining:10000,score:0,rival_score:0}});
+    });
+    await page.goto('/quiz/');
+    const rating=await started;
+    await page.evaluate(()=>localStorage.setItem('valid:quiz-guest','c'.repeat(64)));
+    await page.getByRole('button',{name:'Play 1v1'}).click();
+    await expect(page.locator('.sq-elo')).toHaveText(['1248 Elo','1278 Elo']);
+    await rating.fulfill({json:{rating:1200}});
+    await expect(page.locator('.sq-current')).toHaveCount(0);
+    await expect(page.locator('.sq-elo')).toHaveText(['1248 Elo','1278 Elo']);
+});
+
+test('friend challenge skips the personal rating lookup',async({page})=>{
+    const calls=[];
+    await page.route('**/api/v1/school-quiz/guest',route=>{
+        calls.push(route.request().postDataJSON().op);
+        return route.fulfill({json:{phase:'result',mode:'friend',score:0,rival_score:5,correct:0}});
+    });
+    await page.goto('/quiz/?c=f301ddc1-f58c-4869-937b-42db879f3321');
+    await expect(page.locator('.sq-current')).toHaveCount(0);
+    await page.getByRole('button',{name:'Play 1v1'}).click();
+    await expect(page.getByText(/Unranked/)).toBeVisible();
+    expect(calls).toEqual(['join']);
+});
+
+test('geography adds a flag to each named choice without replacing its label',async({page})=>{
+    const names=['Canada','Japan','South Korea','United Kingdom'];
+    await page.route('**/api/v1/school-quiz/guest',route=>route.fulfill({json:{
+        phase:'question',match:'test',index:0,remaining:10000,mode:'human',score:0,rival_score:0,
+        question:{category:'Capitals',prompt:'Which country has Tokyo as its capital?',options:names,
+            flags:[],option_flags:['ca','jp','kr','gb']}
+    }}));
+    await page.goto('/quiz/');
+    await page.getByRole('button',{name:'Play 1v1',exact:true}).click();
+    const buttons=page.locator('.sq-grid button');
+    await expect(buttons).toHaveText(names);
+    await expect(buttons.locator('img')).toHaveCount(4);
+    await expect(page.getByRole('button',{name:'Japan',exact:true}).locator('img')).toHaveAttribute('src',/flags\/jp.png$/);
+    await expect(buttons.last()).toBeInViewport();
+});
+
+for(const enabled of [true,false]){
+    test('the Games switch replaces only Hand Ninja, enabled='+enabled,async({page})=>{
+        await page.goto('/app/?demo=1&signin=1');
+        await page.evaluate(async({release,enabled})=>{
+            const {DemoAPI}=await import('/app/demo-api.js');
+            DemoAPI.prototype.getWeeklyGame=async()=>({release,discovery_required:false,
+                games:[release,{...release,game_id:'hand-ninja',title:'Hand Ninja'},{...release,title:'Hoops'}].map(release=>({release})),
+                school_quiz:enabled?{position:1,badge:'NEW',icon:'brain',featured:true}:null});
+            DemoAPI.prototype.getWeeklyGameLeaderboard=async()=>({entries:[]});
+        },{release,enabled});
+        await page.getByRole('button',{name:/^sign in$/i}).click();
+        const tiles=page.locator('#weeklyGameRoot .weekly-game-tile-name');
+        await expect(tiles).toHaveText(enabled?['Smartest School',release.title,'Hoops']:[release.title,'Hand Ninja','Hoops']);
+    });
+}
+
+test('share a personal or school Story without identities, counts or automatic posting',async({page})=>{
+    await page.goto('/app/?demo=1&signin=1&quiz=rankings');
+    await page.evaluate(async()=>{
+        const {DemoAPI}=await import('/app/demo-api.js');
+        DemoAPI.prototype.request=async path=>({school:{name:'East High'},rating:1234,
+            entries:[{name:path.includes('scope=school')?'Private Name':'East High',rank:12,rating:1234,games:99,me:true}]});
+        window.shared=[];
+        Object.defineProperty(navigator,'canShare',{value:({files})=>files?.length===1});
+        Object.defineProperty(navigator,'share',{value:async({files})=>{
+            const img=new Image();
+            img.src=URL.createObjectURL(files[0]);
+            await img.decode();
+            window.shared.push([img.width,img.height,files[0].type]);
+            URL.revokeObjectURL(img.src);
+        }});
+    });
+    await page.getByRole('button',{name:/^sign in$/i}).click();
+    const quiz=page.locator('dialog.sq');
+    for(const scope of ['My school','Within 50 mi','State']){
+        if(scope!=='My school')await quiz.getByText(scope,{exact:true}).click();
+        const mine=scope==='My school';
+        await quiz.getByRole('button',{name:mine?'Share my rank':'Share school rank'}).click();
+        const image=quiz.locator('.sq-story img');
+        await expect(image).toBeVisible();
+        await expect(image).toHaveAttribute('alt',mine?'I’m #12 at East High · 1234 Elo':
+            'East High is #12 '+(scope==='State'?'in the state':'within 50 miles')+' · 1234 Elo');
+        await expect(quiz).not.toContainText('Private Name');
+        await expect(quiz.locator('a[download]')).toHaveAttribute('href',/^blob:/);
+        expect(await page.evaluate(()=>window.shared.length)).toBe(0);
+        await quiz.getByRole('button',{name:'Share image'}).click();
+        await expect.poll(()=>page.evaluate(()=>window.shared.splice(0))).toEqual([[1080,1920,'image/png']]);
+        await quiz.getByRole('button',{name:'Back to rankings'}).click();
+    }
+});
+
+test('a pending state ranking cannot share a player score as a school rating',async({page})=>{
+    await page.goto('/app/?demo=1&signin=1&quiz=rankings');
+    await page.evaluate(async()=>{
+        const {DemoAPI}=await import('/app/demo-api.js');
+        DemoAPI.prototype.request=async path=>{
+            if(path.includes('scope=state'))await new Promise(resolve=>{window.showState=resolve;});
+            return {school:{name:'East High'},rating:1212,entries:[
+                {me:true,name:'Player',rank:5,rating:1212,games:3}]};
+        };
+    });
+    await page.getByRole('button',{name:/^sign in$/i}).click();
+    const quiz=page.locator('dialog.sq');
+    await expect(quiz.getByText('Share my rank')).toBeVisible();
+    await quiz.getByText('State',{exact:true}).click();
+    await expect(quiz.locator('[data-action=rank-share]:enabled')).toHaveCount(0,{timeout:1000});
+    await page.evaluate(()=>window.showState());
+    await expect(quiz.getByText('Share school rank')).toBeVisible();
+});

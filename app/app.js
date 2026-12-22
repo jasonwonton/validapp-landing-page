@@ -291,6 +291,7 @@ async function refreshWeeklyGame({ forceRanks = false } = {}) {
             .slice(0, 3);
         if (result?.school_quiz) {
             if (weeklyGameState.entry && !weeklyGameState.slots.length) weeklyGameState.slots.push({ release:result.release, kind:'weekly' });
+            weeklyGameState.slots = weeklyGameState.slots.filter(slot => slot.release.game_id !== "hand-ninja");
             const position = Math.max(0, (result.school_quiz.position || 1) - 1);
             weeklyGameState.slots.splice(position, 0, {quiz:result.school_quiz});
         }

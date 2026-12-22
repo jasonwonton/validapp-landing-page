@@ -4,8 +4,10 @@ The public entry is https://validapp.lol/quiz/. The link with ?c=<uuid> starts
 the same five questions against the sender’s recorded answers and is unranked.
 It does not open a live room. A seven-day challenge contains no name, school,
 login credential or client-supplied score. Personal share text identifies simulated
-matches. A school share is an explicit action with school name, geography,
-and rank in the share text, and the general play link.
+matches. Share my rank and Share school rank preview a 1080 × 1920 PNG with
+the selected comparison group, school name, rank and Elo. Personal cards
+omit the student’s identity and game count. File sharing opens the system
+menu. Save image downloads the card. Copy link uses the general play URL.
 
 Guest results ask “Which school is the smartest?” above Rep my school.
 School selection and registration are optional. Only future eligible matches
@@ -42,7 +44,9 @@ unlock decision and uses the existing profile viewer.
    before broadening it. To stop play and hide the tile, disable
    SCHOOL_QUIZ_ENABLED. Use the normal previous web release to remove the
    guest landing page. Keep old static release directories.
-5. One optional quiz tile fits alongside the three existing game slots.
+5. SCHOOL_QUIZ_GAMES_ROW defaults off. Enable it only for review accounts
+   before a paired rollout. When on, replace just Hand Ninja and keep any
+   other selected games reachable. Turning it off restores the original row.
    Admin → Feature flags → Games sets its position, badge, custom approved
    artwork filename, fallback icon and featured ring. Smartest School is featured first by default. If testing the ring later,
    keep the same games and order in both variants.
@@ -52,14 +56,17 @@ unlock decision and uses the existing profile viewer.
 
 - Smartest School · Valid / Smartest School / NEW / Which school is the smartest? / Play 1v1 trivia now. Rep your school and climb the rankings in Valid.
 - Rep your school in 1v1 trivia. Beat rivals to climb the rankings.
-- Beat my score / 5 questions · 10 seconds each / Play 1v1 / Rankings / Close
+- Your Elo {rating} / Guest Elo {rating} / Beat my score / 5 questions · 10 seconds each / Play 1v1 / Rankings / Close
 - Finding a rival… / Cancel / VS / Rival answered / You / Rival / Both / Simulated match / Boy / Girl / Non-binary / {gender} · {6th–12th} / Friend / {topic} · {n} of 5 / {score} – {score} / 0:10 through 0:00 / Mystery flag / Flag {n}
 - Answer locked / +{points} pts · +{bonus} for speed / Time’s up · {answer} / Incorrect · {answer}
 - {rating} Elo / +{n} Elo / −{n} Elo / 0 Elo / {before} → {after} / Guest rating · {before} → {after} / {n} of 5 correct
 - You won! 🎉 / Draw / You lost / Faster by {n} ms on correct answers / Slower by {n} ms on correct answers / {n} of 5 correct · {rating} / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Challenge a friend / Copy link / Play again / Rep my school
 - Your school / Find your school / School, city or ZIP / No schools found / Search unavailable / Join Valid to represent your school. Wins against other schools can raise its rank. / Open Valid / Change school
 - My school / Within 50 mi / State / Your Elo · {rating} / #{rank} / 1 game / {n} games / {percent}% correct / Unlock Classmates to see your school’s players. / Play a ranked match to join the board. / Schools qualify after 30 matches with 10 players. / Share school rank
-- I got {score} in Smartest School[ (simulated match)] 🧠 Think you can beat me? / {school} is #{rank} [in our state or within 50 miles] on Valid! / Link copied! / Challenge link / School rank / Couldn’t share. Try again.
+- I got {score} in Smartest School[ (simulated match)] 🧠 Think you can beat me? / Link copied! / Challenge link / Game link / Couldn’t share. Try again.
+- Loading rankings… / Share my rank / Share rank / Share image / Save image / Back to rankings / Save the image to share it. / Couldn’t create image. Try again.
+- Smartest School / I’m ranked / We’re ranked / #{rank} / at {school} / in 1v1 trivia / within 50 miles / in the state / {rating} Elo / validapp.lol/quiz
+- I’m #{rank} at {school} · {rating} Elo / {school} is #{rank} [within 50 miles or in the state] · {rating} Elo
 - Match in progress / Resume match / Quiz unavailable / Join a school to play / Couldn’t connect / New match / Try again / Could not open Smartest School.
 
 Questions, answer options, school names, first names, dynamic badges and
@@ -103,3 +110,10 @@ current score. Signed-in rivals require an eligible card. On a rated result
 show the viewer's signed change and original and updated ratings, with a
 guest label when appropriate. With older responses or the switch off,
 retain the existing result summary. Unranked games have no Elo movement.
+
+
+The start screen fetches only the current player's Elo without delaying
+Play. An expired or new guest starts at 1200. An initial lookup does not
+persist a guest identity. Friend challenges skip the read. A late response
+cannot update a later screen. With SCHOOL_QUIZ_MATCHUP off, an old API or
+a failed lookup the number stays hidden.
