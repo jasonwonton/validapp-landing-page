@@ -81,6 +81,8 @@ async function openChatCamera(page, query = "") {
 
 // Colour of the pixel at (fx, fy) of an uploaded file, plus its size.
 async function uploadedPixel(page, index, points) {
+    // Closing the camera confirms enqueue, not completion of a storage PUT.
+    await expect.poll(() => page.evaluate(() => uploadedFiles.length)).toBeGreaterThan(index);
     return page.evaluate(async ({ index, points }) => {
         const bitmap = await createImageBitmap(uploadedFiles[index]);
         const canvas = document.createElement("canvas");
@@ -166,6 +168,7 @@ test.describe("chat camera capture", () => {
         await dialog.getByRole("button", { name: "Take photo", exact: true }).click();
         await dialog.locator(".chat-media-publish").click();
         await expect(dialog).toBeHidden();
+        await expect.poll(() => page.evaluate(() => sentPayloads.length)).toBe(2);
         const rear = await page.evaluate(() => uploadedFiles.length);
         const rearPixels = await uploadedPixel(page, rear - 2, [[0.2, 0.5], [0.8, 0.5]]);
         expect(isRed(rearPixels.colors[0]) && isBlue(rearPixels.colors[1])).toBe(true);
@@ -275,6 +278,7 @@ test.describe("chat camera capture", () => {
         await expect(dialog.locator(".review-filter-name")).toHaveText("Mono");
         await dialog.locator(".chat-media-publish").click();
         await expect(dialog).toBeHidden();
+        await expect.poll(() => page.evaluate(() => sentPayloads.length)).toBe(2);
         const count = await page.evaluate(() => uploadedFiles.length);
         const [mono] = (await uploadedPixel(page, count - 2, [[0.5, 0.5]])).colors;
         expect(Math.max(...mono) - Math.min(...mono)).toBeLessThan(6);
