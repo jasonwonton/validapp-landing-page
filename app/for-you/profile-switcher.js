@@ -267,11 +267,11 @@ export function openMyProfile(identity) {
 }
 
 /** The switcher sheet (ForYouProfileSwitcherSheet). */
-export async function openSwitcher({ onImport = null } = {}) {
+export async function openSwitcher({ onImport = null, isCurrent = null } = {}) {
     const userId = forYouUserId();
     const { avatarImage, ensureSetupStyles, noticeMarkup } = await import("./setup.js");
     await Promise.all([ensureStyles(), ensureSetupStyles(), store.load()]);
-    if (userId !== forYouUserId() || !store.selection || isWatchOnly(store.selection)
+    if (isCurrent?.() === false || userId !== forYouUserId() || !store.selection || isWatchOnly(store.selection)
         || document.querySelector("dialog[data-for-you-switcher][open]")) return false;
     const state = { activating: null, editing: false, error: null };
     const dialog = document.createElement("dialog");

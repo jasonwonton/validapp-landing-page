@@ -131,7 +131,7 @@ export async function createForYou(context) {
         onChange: (id, state) => profiles?.repostsChanged(id, state),
     });
     const hooks = {
-        reposts, actorCheck,
+        reposts, actorCheck, refreshActor: () => recheckSelection(true),
         // Posting (post.js), for the comments' Reply with video.
         loadPostFlow: () => import("./post.js"),
         removePost,
