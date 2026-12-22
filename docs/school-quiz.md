@@ -34,12 +34,12 @@ unlock decision and uses the existing profile viewer.
    Build the web release through the normal release branch, including the
    new quiz directory in dist. This PR targets the parity integration branch.
    It does not edit a deployed bundle.
-3. Extend the Valid PWA security headers rule to /quiz and /quiz/* on the
-   existing web hosts. Keep /app/* as-is. See PRODUCTION_DEPLOYMENT.md.
-   The static component ignores the _headers file. Confirm CSP, framing and
-   MIME types on the real edge. The static entry requires no new hostname.
-   Check the existing /api/v1 upstream for the public POST, authenticated
-   POST, directory, rankings and flag image endpoints.
+3. The public /quiz/ document forwards only a friend challenge ID to
+   /app/quiz/, which receives the existing PWA headers. The redirect page
+   never runs the game, asks for credentials or calls the API. The service
+   worker must pass the guest page through to the network. Confirm CSP,
+   framing, cache headers and MIME types on the real edge. Keep the existing
+   /api/v1 upstream for both player types, rankings, flags and schools.
 4. With the approved pilot running, test a new browser, sign-in, an installed
    PWA, two real accounts, one bot, expiry, long text, rotation and reconnect
    before broadening it. To stop play and hide the tile, disable
