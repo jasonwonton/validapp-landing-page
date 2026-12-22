@@ -52,8 +52,14 @@ unlock decision and uses the existing profile viewer.
 - Match in progress / Resume match / Quiz unavailable / Join a school to play / Couldn’t connect / New match / Try again / Could not open Smartest School.
 
 Questions, answer options, school names, first names, dynamic badges and
-numeric scores come from the API. Match cards show only school, gender and grade where the
-viewer has permission. Names and photos stay on My school. A simulated
+numeric scores come from the API. Signed-in matches prefer an eligible classmate first, then
+another school immediately. There is one two-second deadline for both.
+Classmate matches show first names and photos only when both have access.
+Others see school labels. Interschool matches show school and permitted
+gender and grade. All live matches contribute to a single personal Elo per
+player, including separate guest ratings. Simulations and replays are
+unranked. Only eligible interschool games move school ratings. Turn off
+SCHOOL_QUIZ_CLASSMATES to restore cross-school-only matches. A simulated
 match gets a stable generated gender and grade and one nearby school or,
 without an eligible campus, a fictional school from Pinecrest, Cedar Ridge,
 Oak Glen and Summit Valley with a Middle or High suffix. No student account

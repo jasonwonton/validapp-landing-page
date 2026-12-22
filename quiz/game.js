@@ -58,14 +58,19 @@ export function mount(root, {request, member = false, photo, close, profile, des
         const campus = school?.name ? `<small>${esc(school.name)}</small>` : '';
         return `<div>${school ? mark(school,'V') : avatar()}<span>${esc(label)}</span>${campus}</div>`;
     }
+    function classmate(person, fallback) {
+        return `<div>${avatar(person)}<span>${esc(person.name || fallback)}</span></div>`;
+    }
     function scores(data) {
         const simulated = data.mode === 'bot';
         const opponent = simulated || (member && data.mode === 'human') ? data.opponent : null;
         const label = data.mode === 'friend' ? 'Friend' : 'Rival';
-        return `<div class="sq-scores">${contestant(member ? data.player : null,data.school,'You')}
+        const classmates = member && data.mode === 'human' && data.school?.id != null &&
+            data.school.id === data.rival?.id && data.player && opponent;
+        return `<div class="sq-scores">${classmates ? classmate(data.player,'You') : contestant(member ? data.player : null,data.school,'You')}
             <div class="sq-total"><strong>${data.score} – ${data.rival_score}</strong>
             ${simulated ? '<small>Simulated match</small>' : ''}</div>
-            ${contestant(opponent,data.rival,label)}</div>`;
+            ${classmates ? classmate(opponent,label) : contestant(opponent,data.rival,label)}</div>`;
     }
     function round(data) {
         const q = data.question, reveal = data.phase === 'reveal';

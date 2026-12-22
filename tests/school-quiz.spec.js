@@ -226,3 +226,39 @@ test('a ranked classmate outside the loaded directory opens their profile',async
     await expect(page.locator('#classmateProfileDialog')).toBeVisible();
     await expect(page.locator('#classmateProfileCard')).toContainText('@quizpeer');
 });
+
+for (const colorScheme of ['light','dark']) {
+    test('same-school duel shows approved photos and clears them if access changes '+colorScheme,async({page},info)=>{
+        await page.emulateMedia({colorScheme});
+        await page.goto('/app/?demo=1&signin=1&quiz=rankings');
+        await page.evaluate(async()=>{
+            const {DemoAPI}=await import('/app/demo-api.js');
+            const school={id:7,name:'East High'};
+            DemoAPI.prototype.request=async(path,options)=>{
+                if(path.startsWith('/school-quiz/rankings'))return {school,rating:1200,entries:[]};
+                const match={match:'classmates',mode:'human',school,rival:school,score:0,rival_score:0};
+                if(JSON.parse(options.body).op==='join')return {...match,
+                    phase:'question',index:0,remaining:10000,
+                    player:{name:'Sam',profile_picture_url:'/quiz/brain.svg'},
+                    opponent:{name:'Jordan',profile_picture_url:'/quiz/trophy.svg'},
+                    question:{category:'Math',prompt:'What’s 15% of 80?',flags:[],options:['8','10','12','16']}
+                };
+                return {...match,phase:'result',score:120,correct:1,rating:1216,change:16};
+            };
+        });
+        await page.getByRole('button',{name:/^sign in$/i}).click();
+        const quiz=page.locator('dialog.sq');
+        await quiz.getByText('Play 1v1').click();
+        const scores=quiz.locator('.sq-scores');
+        await expect(scores.locator('.sq-avatar img')).toHaveCount(2);
+        await expect(scores).toContainText('Jordan');
+        await expect(scores).toContainText('Sam');
+        await expect(scores).not.toContainText('East High');
+        await page.evaluate(()=>document.fonts.ready);
+        await quiz.screenshot({path:info.outputPath('classmates-'+colorScheme+'.png')});
+        await quiz.getByText('12',{exact:true}).click();
+        await expect(quiz).toContainText('Elo 1216 (+16)');
+        await expect(scores.locator('.sq-avatar img')).toHaveCount(0);
+        await expect(scores).not.toContainText(/Jordan|Sam/);
+    });
+}
