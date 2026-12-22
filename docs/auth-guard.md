@@ -33,3 +33,9 @@ This is a client-only protection for all users. No schema, API, price, rollout s
 
 - “Signing out…”
 - “We couldn’t confirm sign-out. Sign in again to continue.”
+
+## Cross-tab editor reset
+
+An account's native dialogs can stay in the browser's top layer even while the app view is hidden. On a session departure the PWA closes open dialogs before showing authentication. Profile information and bio saves discard responses from a superseded account or editor. A new editor resets its controls independently of any pending save from a previous session.
+
+Three Android Chromium regressions failed before this change. During a held sign-out the old bio and information sheets stayed open, then returned above a different account. A delayed bio response from the previous account could close the new editor. All three now pass in `tests/startup-session.spec.js` with `-g 'old bio save|cross-tab sign-out retires'`. The fixtures use two local tabs with intercepted HTTP requests. No new user-facing text.

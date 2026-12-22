@@ -30,6 +30,10 @@ test('interface source has no decorative emoji; product reactions remain intact'
                 '["🏈", "Football game"]', '["🏀", "Basketball game"]', '["⚾", "Baseball game"]',
                 '["🏟️", "Sports game"]', '["✨", "Other"]',
             ],
+            // RepeatPickBanner.swift uses a wave for its action and sent confirmation.
+            'repeat-picks/play.js': [
+                'class="play-repeat-action">👋 Say hi</button>', 'You said hi to ${name} 👋',
+            ],
             // MutualMatchCard.swift uses these three state labels and one action.
             'repeat-picks/index.js': [
                 "picked each other 👀</strong>", 'data-match="open">👋 Say hi</button>',

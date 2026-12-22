@@ -1385,10 +1385,9 @@ function showSignedOut(message = "") {
     stopPlayInviteRefresh();
     document.querySelector("#playInviteDialog")?.close();
     void presenceLifecycle?.stop();
-    // Nothing of this account stays over the sign-in view: Privacy and its sheets, Blocked,
-    // report sheets and the moderation notice close (each checks its account before any write).
-    document.querySelectorAll("dialog.privacy-screen, dialog.privacy-audience-sheet, dialog.privacy-confirm, dialog.blocked-users-dialog, dialog.report-flow, dialog.safety-action-sheet, dialog.moderation-notice")
-        .forEach((dialog) => dialog.close());
+    // Native dialogs live outside #appView. Another tab can sign this one
+    // out mid-edit. No old sheet may resurface when the sign-in sheet closes.
+    document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
     // Polls-off memory is per device: no account ids stay behind a sign-out.
     forgetPollParticipation();
     clearInterval(state.playLockTimer);
@@ -9933,6 +9932,7 @@ function setProfileEditor(editor) {
 }
 
 function openProfileDialog() {
+    setButtonLoading($("#confirmProfileInformationSave"), false);
     const original = profileOriginalInformation();
     state.profileDraft = { ...original, min_grade: null, max_grade: null };
     state.profileNearbySchools = [];
@@ -9998,6 +9998,8 @@ async function finishProfileUsername() {
 
 async function saveProfile(event) {
     event.preventDefault();
+    if (!state.profileDraft || !$("#profileDialog").open) return;
+    const current = accountScope();
     syncProfileDraftFromInputs();
     if (!profileDraftIsValid()) {
         setProfileEditor("hub");
@@ -10020,6 +10022,7 @@ async function saveProfile(event) {
     $("#profileInformationConfirmStatus").textContent = "";
     try {
         const updated = await api.updateInformation(api.user.id, nextInfo);
+        if (!current() || draft !== state.profileDraft) return;
         state.profile = { ...updated, school_name: updated.school_name || draft.school_name };
         if (flags.school) {
             state.classmateDirectory = null;
@@ -10036,8 +10039,8 @@ async function saveProfile(event) {
         showToast("Profile updated");
         if (flags.school) await loadProfilePanel({ force: true });
     } catch (error) {
-        $("#profileInformationConfirmStatus").textContent = userMessage(error, "Could not save all profile changes.");
-    } finally { setButtonLoading(button, false); }
+        if (current() && draft === state.profileDraft) $("#profileInformationConfirmStatus").textContent = userMessage(error, "Could not save all profile changes.");
+    } finally { if (current() && draft === state.profileDraft) setButtonLoading(button, false); }
 }
 
 function renderBioCount() {
@@ -10048,9 +10051,13 @@ function renderBioCount() {
     $("#saveBioButton").disabled = bioSaving || bio.value.trim() === (state.profile?.bio || "");
 }
 
-let bioSaving = false;
+let bioSaving = false, bioOwner;
 
 function openBioDialog() {
+    bioOwner = accountScope();
+    bioSaving = false;
+    setButtonLoading($("#saveBioButton"), false);
+    $(".bio-sheet-cancel").disabled = false;
     // BioEditSheet: a hidden bio is still yours to see and fix (bio_review).
     const review = state.profile?.bio_review;
     $("#profileBio").value = state.profile?.bio || review?.hidden_bio || "";
@@ -10063,7 +10070,9 @@ function openBioDialog() {
 
 async function saveBio(event) {
     event.preventDefault();
-    if (bioSaving) return;
+    const owner = bioOwner;
+    const current = () => owner === bioOwner && owner?.() && $("#bioDialog").open;
+    if (bioSaving || !current()) return;
     bioSaving = true;
     const button = event.currentTarget.querySelector("button[type=submit]");
     const cancel = $("#bioDialog .bio-sheet-cancel");
@@ -10072,17 +10081,21 @@ async function saveBio(event) {
     setButtonLoading(button, true, "Saving...");
     $("#bioEditStatus").textContent = "";
     try {
-        state.profile = await api.updateBio(api.user.id, $("#profileBio").value.trim() || null);
+        const updated = await api.updateBio(api.user.id, $("#profileBio").value.trim() || null);
+        if (!current()) return;
+        state.profile = updated;
         renderProfileHeader();
         renderProfilePanel();
         $("#bioDialog").close();
     } catch (error) {
-        $("#bioEditStatus").textContent = userMessage(error, "Failed to update bio. Please try again.");
+        if (current()) $("#bioEditStatus").textContent = userMessage(error, "Failed to update bio. Please try again.");
     } finally {
-        bioSaving = false;
-        cancel.disabled = false;
-        setButtonLoading(button, false);
-        renderBioCount();
+        if (current()) {
+            bioSaving = false;
+            cancel.disabled = false;
+            setButtonLoading(button, false);
+            renderBioCount();
+        }
     }
 }
 
