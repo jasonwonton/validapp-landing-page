@@ -4,6 +4,9 @@ export function createChatSocial({ $, api, userId, getConfig, getForYou, softHap
     const viewer = userId();
     const bar = $(".chat-social");
     const inbox = $("[data-fy-inbox]");
+    let unread;
+    const clearUnread = () => { unread?.stop(); unread = null; };
+    window.addEventListener("valid:for-you-profiles", clearUnread);
     let closed = false, revision = 0, plans, matches;
     const active = () => !closed && userId() === viewer && getConfig()?.enable_web_chats && getConfig()?.enable_chats;
     const enabled = key => active() && getConfig()?.[key] === true;
@@ -13,7 +16,7 @@ export function createChatSocial({ $, api, userId, getConfig, getForYou, softHap
         if (!enabled("plans_enabled")) return;
         try {
             const { createPlans } = await import("../plans/index.js");
-            if (!enabled("plans_enabled")) return;
+            if (!enabled("plans_enabled") || options?.isCurrent?.() === false) return;
             plans ||= createPlans({ getAPI: () => api, getUserId: userId, getConfig, demoMode,
                 openChat: openChatFromElsewhere, openScreen: screen => openDetailScreen(screen),
                 closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }) });
@@ -40,12 +43,20 @@ export function createChatSocial({ $, api, userId, getConfig, getForYou, softHap
             const showPlans = enabled("plans_enabled");
             $("[data-plans]").hidden = $("[data-hangouts]").hidden = !showPlans;
             const canMessage = enabled("for_you_chat_enabled") && enabled("enable_web_for_you") && enabled("for_you_enabled");
-            if (!canMessage) inbox.hidden = true;
+            if (!canMessage) { inbox.hidden = true; clearUnread(); }
             bar.hidden = !showPlans && inbox.hidden;
             if (canMessage) void Promise.resolve(getForYou()).then(fy => fy?.canChat()).catch(() => false).then(allowed => {
                 if (!active() || turn !== revision) return;
                 inbox.hidden = !allowed;
                 bar.hidden = !showPlans && !allowed;
+                if (!allowed) return clearUnread();
+                if (unread) return unread.refresh();
+                void import("../for-you-chat/unread.js").then(async ({ watchInbox }) => {
+                    if (turn !== revision || !active()) return;
+                    const watcher = await watchInbox(inbox, () => active() && !inbox.hidden);
+                    if (turn !== revision || !active()) watcher?.stop();
+                    else unread = watcher;
+                }).catch(() => {});
             });
             if (!enabled("repeat_pick_connect_enabled")) matches?.reset();
             else if (refresh) {
@@ -58,6 +69,8 @@ export function createChatSocial({ $, api, userId, getConfig, getForYou, softHap
         },
         reset() {
             closed = true;
+            clearUnread();
+            window.removeEventListener("valid:for-you-profiles", clearUnread);
             bar.removeEventListener("click", click);
             bar.hidden = true;
             matches?.reset();

@@ -1,3 +1,4 @@
+import { planTokenFromURL } from "../routes/plan-link.js";
 import { bindMessageActions, messageActionsMarkup } from './actions.js';
 import { HISTORY_MODES, canSaveMessage, historyVisible, createHistoryReceipts } from './history.js';
 import { viewOncePresentation } from './view-once.js';
@@ -1204,7 +1205,9 @@ export function createChatsView({ demoMode, openChatFromElsewhere, openDetailScr
         if ((userId() ? String(userId()) : null) !== viewUserId) resetForUser();
         ensureHistoryReceipts();
         activation = context;
-        void syncSocial();
+        const inviteToken = context.takePlanInvite?.();
+        if (inviteToken) void openPlanInvite(inviteToken, context);
+        else void syncSocial();
         if (!(getConfig()?.enable_chats === true && getConfig()?.enable_web_chats === true)) {
             $(".chat-list-status").textContent = "Chats are not available yet.";
             return;
@@ -5609,7 +5612,28 @@ export function createChatsView({ demoMode, openChatFromElsewhere, openDetailScr
         else void loadChats({ quiet: true });
     }
 
+    async function openPlanInvite(inviteToken, visit) {
+        const room = store.state.activeChatId;
+        const isCurrent = () => visit && visit === activation && visit.isCurrent() &&
+            store.state.activeChatId === room && getConfig()?.plans_enabled === true;
+        await syncSocial();
+        if (!isCurrent()) return;
+        if (!social) return showToast("Couldn’t load. Try again.");
+        return social.openPlans({ inviteToken, isCurrent });
+    }
+
     async function handleClick(event) {
+        const link = event.target.closest(".chat-bubble a[href]");
+        if (link && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey &&
+            !event.altKey && event.button === 0 && getConfig()?.plans_enabled && activation) {
+            const token = planTokenFromURL(link.href);
+            if (token) {
+                event.preventDefault();
+                closeMessageActions();
+                softHaptic();
+                return openPlanInvite(token, activation);
+            }
+        }
         const target = event.target.closest("button, a[data-open-chat], [data-view-memento]");
         if (!target) { if (!event.target.closest(".chat-message-actions")) closeMessageActions(); return; }
         if (!target.matches("[data-message-menu]")) closeMessageActions();

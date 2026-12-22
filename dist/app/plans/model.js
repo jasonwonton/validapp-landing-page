@@ -30,6 +30,28 @@ export function whenPayload(kind, exact) {
     return result;
 }
 
+// Match WhosDownReviewModel. A transport failure leaves the choice to the
+// organizer and the final decision to the create response.
+export function schoolChoice(answer) {
+    if (answer?.available === true) return {enabled:true, detail:"Your name and approved pics can appear on the Hangout card. Where stays private."};
+    if (answer?.available !== false) return {enabled:true, detail:"We'll check when you post. Your name and approved pics may appear on School. Where stays private."};
+    const message = typeof answer.message === "string" && answer.message.trim();
+    const reason = {
+        school_post_no_school:"Add your school to post to School.",
+        school_post_audience:"Your posts are set to a smaller audience, so this can't go to School.",
+        school_post_restricted:"Posting to School isn't available on your account.",
+    };
+    return {enabled:false, detail:message || (Object.hasOwn(reason,answer.code) && reason[answer.code]) || "Posting to School isn't available right now."};
+}
+
+export function sentNotice(body,plan) {
+    if (!body.post_hangout_to_school) return "Sent! We'll ping you when someone's in.";
+    const shared = plan.whos_down?.post_hangout_to_school;
+    if (shared === true) return "Sent! School sharing is on for you.";
+    if (shared === false) return "Sent! School sharing is off for you.";
+    return "Sent! We couldn't confirm your School sharing setting.";
+}
+
 export function createPayload(draft) {
     return {
         recipient_user_ids: draft.picked,
@@ -39,7 +61,7 @@ export function createPayload(draft) {
         where: draft.where?.trim() || null,
         note: draft.note?.trim() || null,
         whos_down: draft.open === true,
-        post_hangout_to_school: draft.open === true && draft.school === true,
+        post_hangout_to_school: draft.open === true && draft.schoolChoice?.enabled === true && draft.school === true,
     };
 }
 

@@ -1402,3 +1402,5 @@
     color: var(--dark-teal); font-size: 1rem;
 }
 .chat-plan-card span { font-size: .88rem; text-decoration: underline; }
+.chat-social [data-fy-inbox] { position: relative; }
+.chat-social .fy-unread-count { position: absolute; top: -8px; right: 0; min-width: 20px; border-radius: 99px; background: #ff3b30; color: white; padding: 2px 5px; font: 14px/1.2 var(--app-font); }

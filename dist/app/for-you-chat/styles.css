@@ -46,3 +46,17 @@
 .fy-dm [data-menu] div button { font-size: 21px; padding: 4px; }
 .fy-dm [data-do=block], .fy-dm [data-do=report], .fy-dm [data-do=decline] { color: var(--danger, var(--ink)); }
 .fy-dm button:active { transform: scale(.97); }
+.fy-dm label.dm-find, .fy-dm button.dm-find {
+    display: flex; flex: none; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px;
+    width: 100%; margin-bottom: 10px; background: var(--white); color: var(--muted);
+    border: 2px solid var(--outline); border-radius: 14px;
+}
+.fy-dm .dm-find:focus-within { box-shadow: 2px 3px var(--outline); }
+.fy-dm .dm-find input { flex: 1; min-width: 0; padding: 8px 0; font: inherit; font-size: 16px; outline: none; background: none; color: var(--ink); border: 0; }
+.fy-dm .dm-find input::placeholder { color: var(--muted); }
+.fy-dm .dm-people { text-align: left; padding: 0 4px; overflow-wrap: anywhere; }
+.fy-dm .dm-people [data-results]:not(:empty) { margin-top: 12px; overflow: hidden; border-radius: 18px; border: 2px solid var(--outline); background: var(--white); }
+.fy-dm .dm-people button.dm-row { width: 100%; padding: 10px 14px; border: 0; border-radius: 0; margin: 0; box-shadow: none; }
+.fy-dm .dm-people button.dm-row + button { border-top: 1px solid var(--divider); }
+.fy-dm .dm-find svg, .fy-dm .dm-people button > svg { flex: none; width: 20px; height: 20px; color: var(--muted); }
+.fy-dm .dm-people b svg { width: 16px; height: 16px; margin-left: 4px; vertical-align: middle; }

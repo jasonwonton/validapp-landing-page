@@ -2,19 +2,10 @@
 // match, decide both people opted in and create their accepted chat.
 import { escapeChatHTML, safeMediaURL } from '../chat/models.js';
 import { mediaImageMarkup } from '../media-url.js';
+import { ensureStyles, validId } from './shared.js';
 import { serverClock } from '../server-clock.js';
 
 const RELOAD_MS = 5 * 60_000;
-const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(value);
-
-function ensureStyles() {
-    if (document.querySelector('link[data-repeat-pick-styles]')) return;
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = new URL('./styles.css', import.meta.url).href;
-    link.dataset.repeatPickStyles = '';
-    document.head.append(link);
-}
 
 function readSeen(uid) {
     try {

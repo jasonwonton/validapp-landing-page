@@ -1,3 +1,5 @@
+import { isPlanToken } from "./routes/plan-link.js";
+import { authAttempt, endWebSession, onOtherSignOut, signOutPending, withSessionLock, withSignOutLock } from "./auth-guard.js";
 import { BLOCK_CHANGE_EVENT, ValidAPI } from "./api.js";
 import { deviceInstallationId } from "./installation-id.js";
 import { uiIcon } from "./ui-icons.js";
@@ -16,8 +18,28 @@ import { showToast } from "./toast.js";
 import { isContentRefusal, userMessage } from "./user-message.js";
 import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, playFriendsVoteFields, selectPlayChoices, summarizeContactSync } from "./play-choices.js";
 import { ANONYMOUS_SUBMITTER_NAME, AUTHOR_ANONYMITY_HINT, feedQuestionAttribution, playQuestionAttribution } from "./question-attribution.js";
-import { askForNotifications, configureNotificationSoftPrompt } from "./notification-soft-prompt.js";
 import { cameraTabHint, createMementoDay } from "./camera/memento-day.js";
+
+// A private invite travels in the fragment so it never reaches the web
+// server. Remove it before starting diagnostics or constructing a return URL.
+// Keep it only until this page signs in, never in the shared link cache.
+let pendingPlanInvite = null;
+function capturePlanInvite() {
+    if (!location.hash.startsWith("#hangout=")) return;
+    const token = location.hash.slice("#hangout=".length);
+    history.replaceState(history.state, "", location.pathname + location.search);
+    pendingPlanInvite = isPlanToken(token) ? token : null;
+    return pendingPlanInvite;
+}
+capturePlanInvite();
+addEventListener("hashchange", () => {
+    if (!capturePlanInvite() || !state.navigationInitialized) return;
+    if (!chatsOn() || state.config?.plans_enabled !== true) {
+        pendingPlanInvite = null;
+        return;
+    }
+    switchPanel("chats", { historyMode: "replace", restoreScroll: false });
+});
 
 // The localhost-only demo fixtures load on demand so they never join the
 // production module graph or the service-worker shell.
@@ -502,9 +524,8 @@ const state = {
     passkeyStatus: null,
     pendingAuraPurchase: null,
     targetedBoostClassmates: null,
-    stripeCheckoutSessionId: null,
+    stripeCheckout: null,
     stripeCheckoutPollTimer: null,
-    stripeCheckoutPollInFlight: false,
     godModeCancellation: null,
     godModeBilling: null,
     godModeCheckoutBusy: false,
@@ -590,7 +611,7 @@ const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults"
     "askSafetyNotices", "askSafetyNoticeHistory", "topQuestionsWeekly", "topQuestionsAllTime", "classmateDirectory",
     "selectedClassmateProfile", "selectedClassmateAskTarget", "selectedClassmateTopQuestionsWeekly",
     "selectedClassmateTopQuestionsAllTime", "passkeyStatus", "targetedBoostClassmates", "godModeCancellation",
-    "godModeBilling", "godModeCheckoutBusy", "godModePlan", "contactClassmateIds", "optimisticEarnedProfile", "pendingProfileInformation", "profileDraft",
+    "godModeBilling", "godModeCheckoutBusy", "godModePlan", "stripeCheckout", "contactClassmateIds", "optimisticEarnedProfile", "pendingProfileInformation", "profileDraft",
     "profilePanelLoadedAt", "feedbackHistory", "feedLoadedAt", "personalFeedItems", "personalFeedHasMore",
     "personalFeedLoaded", "tabScrollPositions", "feedSearch", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
     "pendingQuestionDraft", "questionArtworkFile", "questionArtworkSourceFile", "questionArtworkPreviewURL", "questionArtworkProcessing",
@@ -638,6 +659,7 @@ async function refreshConfig({ force = false } = {}) {
             const before = state.config || {};
             const previousLayout = profileRedesign();
             state.config = { ...before, ...fresh };
+            graduation?.sync();
             if (previousLayout !== profileRedesign()) {
                 if (state.activePanel === "profile") renderProfilePanel();
                 if (state.askLink) renderAskLink();
@@ -895,6 +917,8 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     state.profile = null;
     godModeMemify?.forgetMemifyAvailability();
     fineNotifications?.forget();
+    graduation?.reset();
+    graduation = null;
     profileSchoolDetails?.forgetSchoolDetails();
     profileSchoolDetailsFor = null;
     state.classmates = [];
@@ -976,7 +1000,8 @@ function writeNavigationState(mode, detail = null) {
 function initializeAppNavigation() {
     if (state.navigationInitialized) return;
     state.navigationInitialized = true;
-    const requested = new URLSearchParams(location.search).get("tab");
+    if (!chatsOn() || state.config?.plans_enabled !== true) pendingPlanInvite = null;
+    const requested = pendingPlanInvite ? "chats" : new URLSearchParams(location.search).get("tab");
     // A new account or a fresh sign-in starts on Play, as on iOS.
     const panel = ["feed", "play", "chats", "profile"].includes(requested) ? requested : (state.postAuthLanding || "feed");
     switchPanel(panel, { historyMode: "replace", restoreScroll: false });
@@ -1360,10 +1385,9 @@ function showSignedOut(message = "") {
     stopPlayInviteRefresh();
     document.querySelector("#playInviteDialog")?.close();
     void presenceLifecycle?.stop();
-    // Nothing of this account stays over the sign-in view: Privacy and its sheets, Blocked,
-    // report sheets and the moderation notice close (each checks its account before any write).
-    document.querySelectorAll("dialog.privacy-screen, dialog.privacy-audience-sheet, dialog.privacy-confirm, dialog.blocked-users-dialog, dialog.report-flow, dialog.safety-action-sheet, dialog.moderation-notice")
-        .forEach((dialog) => dialog.close());
+    // Native dialogs live outside #appView. Another tab can sign this one
+    // out mid-edit. No old sheet may resurface when the sign-in sheet closes.
+    document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
     // Polls-off memory is per device: no account ids stay behind a sign-out.
     forgetPollParticipation();
     clearInterval(state.playLockTimer);
@@ -1407,6 +1431,15 @@ function showSignedOut(message = "") {
     void commentsViewPromise?.then((view) => view.clear()).catch(() => null);
     const text = friendlyErrorMessage(message, "");
     showSignedOutRoot({ signIn: Boolean(text), message: text });
+}
+
+const UNCONFIRMED_LOGOUT = "We couldn’t confirm sign-out. Sign in again to continue.";
+async function waitForSignOut() {
+    showSessionRecovery("Signing out…", {checking:true});
+    $("#useAnotherAccountButton").disabled = true;
+    try { await withSessionLock(() => {}); }
+    finally { $("#useAnotherAccountButton").disabled = false; }
+    if (!api.hasSession()) showSignedOutRoot({signIn:true, message:signOutPending() ? UNCONFIRMED_LOGOUT : ""});
 }
 
 const PRIOR_SESSION_KEY = "valid:signed-in-before";
@@ -1500,6 +1533,7 @@ async function showSignedIn() {
         state.profile = profile;
         state.classmatesStatus = classmatesStatus;
         state.config = config;
+        if (profile.is_graduated && !profile.past_school_id) void college().then(flow => flow?.prompt());
         // The Feed may have activated before config arrived: build Stories now.
         void feedView?.refreshStories?.();
         const chatsEnabled = config.enable_chats === true && config.enable_web_chats === true;
@@ -1526,6 +1560,17 @@ async function showSignedIn() {
         writeAppCache("profile", profile);
         renderProfileHeader();
         renderFeedGate();
+        // A cold notification may have arrived before this account signed in.
+        const push = new URL(location.href);
+        if (hintedBoostPush(push.searchParams)) {
+            const allowed = await matchesBoostRecipient(push.searchParams);
+            if (!current()) return;
+            if (!allowed && push.href === location.href) {
+                for (const key of ["notification", "target_user_id", "boost_type", "r"]) push.searchParams.delete(key);
+                if (push.searchParams.get("tab") === "profile") push.searchParams.delete("tab");
+                history.replaceState(history.state, "", push);
+            }
+        }
         initializeAppNavigation();
         syncForYou();
         void refreshBanner({ force: true });
@@ -1533,6 +1578,7 @@ async function showSignedIn() {
         if (!isFeedVoteLocked()) await loadFeed(true);
         state.firstFeedPage = null;
         hidePendingSessionFrame({ signedIn: true });
+        if (!current()) return;
         if (chatsEnabled || storiesOn()) warmChatsRoute();
         await handleNotificationRoute();
         await handleForYouLinkRoute();
@@ -1640,6 +1686,27 @@ function openChatFromElsewhere(chatId) {
     switchPanel("chats", { historyMode: "replace", restoreScroll: false });
 }
 
+// Older pushes have no recipient. Check hinted ones before opening a
+// profile on launch or dismissing the current screen in a running app.
+function hintedBoostPush(params) {
+    return params.has("r") && ["targeted_by_boost", "aura_gifted", "boost_expired", "target_voted"].includes(params.get("notification"));
+}
+
+async function matchesBoostRecipient(params) {
+    const current = accountScope();
+    const userId = api.user?.id;
+    try {
+        const { linkIsForSignedInAccount } = await import("./push-recipient.js");
+        return await linkIsForSignedInAccount(params, userId, { requireHint: true }) && current();
+    } catch { return false; }
+}
+
+function focusProfileNotification(target) {
+    target.tabIndex = -1;
+    target.classList.add("profile-notification-target");
+    target.focus({ preventScroll: true });
+}
+
 async function handleNotificationRoute() {
     const params = new URLSearchParams(location.search);
     const notification = params.get("notification");
@@ -1655,20 +1722,21 @@ async function handleNotificationRoute() {
         switchPanel("profile");
         await openFeedbackDialog(params.get("feedback_id"));
     } else if (notification === "targeted_by_boost") {
-        // A push for another account signed in earlier on this browser opens nothing here (PushTapRoute).
-        const userId = api.user?.id;
-        const { linkIsForSignedInAccount } = await import("./push-recipient.js");
-        if (await linkIsForSignedInAccount(params, userId) && api.user?.id === userId) await openTargetBack();
+        await openTargetBack();
     } else if (["aura_gifted", "boost_expired", "target_voted"].includes(notification)) {
+        const current = accountScope();
         await preloadRoute("profile");
+        if (!current()) return;
         switchPanel("profile");
         await loadProfilePanel({ force: true });
+        if (!current()) return;
         const targetUserId = params.get("target_user_id");
         const openedTarget = notification === "target_voted" && targetUserId
             && [...(state.classmateDirectory || []), ...(state.classmates || [])]
                 .some((classmate) => String(classmate.user_id) === String(targetUserId));
         if (openedTarget) {
             await openClassmateProfile(targetUserId);
+            if (!current()) return;
             showToast("Your boost worked — they voted for you");
         } else {
             const boostType = params.get("boost_type") === "targeted" ? "targeted" : "global";
@@ -1679,14 +1747,13 @@ async function handleNotificationRoute() {
                     : `Your ${boostType} boost ended. Current boost status is shown below.`;
             $("#profileStatus").textContent = message;
             await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            if (!current()) return;
             const target = notification === "aura_gifted"
                 ? $("[data-profile-stat='aura']")
                 : $("#purchasesSection");
             if (target) {
-                target.tabIndex = -1;
-                target.classList.add("profile-notification-target");
+                focusProfileNotification(target);
                 target.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-                target.focus({ preventScroll: true });
             }
         }
     } else if (notification === "question_submission") {
@@ -1758,6 +1825,7 @@ async function handleNotificationRoute() {
             if (commentId && commentsEnabled()) await openCommentsForTarget("poll", answerId, { commentId, rootCommentId });
         }
     }
+    if (hintedBoostPush(params)) params.delete("r");
     params.delete("notification");
     params.delete("tbh_request_id");
     params.delete("tbh_response_id");
@@ -1822,6 +1890,7 @@ async function routeToAppURL(href) {
         history.replaceState(history.state, "", url);
         return;
     }
+    if (hintedBoostPush(target.searchParams) && !await matchesBoostRecipient(target.searchParams)) return;
     closeVisibleDetailScreens({ fromHistory: true });
     for (const dialog of $$("dialog.modal[open]")) {
         if (!dialog.matches("#pendingDeletionDialog, #askSafetyNoticeDialog")) dialog.close();
@@ -2094,6 +2163,13 @@ function arrangeSettings(redesigned, editable) {
         : state.config?.enable_delete_account === false ? "Name, username, grade" : "Name, username, grade, delete account";
 }
 
+function academicLine(profile) {
+    const major = profile.major !== "undeclared" && profile.major_label;
+    const year = profile.grade?.match(/C\/O (\d{4})/)?.[1];
+    return [major ? major + (year ? " · ’"+year.slice(-2) : "") : formatGrade(profile.grade || ""),
+        profile.past_school_name && profile.past_school_name+" alum"].filter(Boolean).join(" · ");
+}
+
 function renderProfilePanel() {
     const profile = state.profile;
     if (!profile) return;
@@ -2101,7 +2177,7 @@ function renderProfilePanel() {
     // SchoolDetailsModel.showsOnProfile: "No one" hides them here too (settings/school-details.js).
     const showsSchool = loadProfileSchoolDetails()?.showsSchoolOnProfile(api.user?.id) ?? true;
     const schoolName = showsSchool ? currentProfileSchoolName() : "";
-    const grade = showsSchool ? formatGrade(profile.grade || "").replace(/^Grade\s+/i, "") : "";
+    const grade = showsSchool ? academicLine(profile).replace(/^Grade\s+/i, "") : "";
     const canChangeInformation = profile.can_change_information !== false;
     const streak = Math.max(0, Number(profile.current_streak || 0));
     const pendingPhoto = state.pendingProfilePhoto;
@@ -2117,6 +2193,9 @@ function renderProfilePanel() {
         $("#auraPurchases").before($("#godModeCard"));
         $("#purchasesSection").after($("#inviteFriendsSection"));
     }
+    // Late privacy reads replace the stat. Restore focus only if the user
+    // is still there, without restarting the scroll or pulling them back.
+    const refocusAura = document.activeElement?.matches("[data-profile-stat='aura'].profile-notification-target");
     $("#profileCard").innerHTML = `<article class="full-profile-card">
         <button class="profile-photo-button ${pendingPhoto ? `photo-${pendingPhoto.status}` : ""}" type="button" data-edit-photo aria-label="${pendingPhoto?.status === "failed" ? "Photo upload failed. Try again" : pendingPhoto ? "Uploading profile picture" : "Change profile picture"}" ${pendingPhoto?.status === "uploading" ? 'aria-busy="true"' : ""}>
             <span class="full-profile-avatar">${pendingPhoto ? `<img decoding="async" src="${escapeHTML(pendingPhoto.url)}" alt="">` : imageURL ? profileImageMarkup(profile, [profile.profile_picture_url_medium, profile.profile_picture_url]) : `<span>${escapeHTML(initials(profile))}</span>`}</span>
@@ -2143,6 +2222,7 @@ function renderProfilePanel() {
         </div>
     </article>`;
     const card = $("#profileCard .full-profile-card");
+    if (refocusAura) focusProfileNotification(card.querySelector("[data-profile-stat='aura']"));
     if (redesigned && friendsMayShow() && state.activePanel === "profile") {
         void friends().then((people) => card.isConnected ? people.count() : null).then((count) => {
             if (card.isConnected && Number.isFinite(count)) card.querySelector("[data-profile-friends] strong span").textContent = count.toLocaleString();
@@ -2837,10 +2917,11 @@ function hasStripeGodMode() {
 
 async function refreshGodModeBilling() {
     const userId = api.user?.id;
+    const current = accountScope();
     if (!userId || typeof api.getGodModeBilling !== "function") return;
     try {
         const billing = await api.getGodModeBilling(userId);
-        if (api.user?.id !== userId) return;
+        if (!current()) return;
         state.godModeBilling = {
             userId,
             provider: billing?.provider || null,
@@ -3042,7 +3123,9 @@ function openGodModePitch() {
     renderGodModePitch();
     const dialog = $("#godModePitchDialog");
     if (!dialog.open) dialog.showModal();
+    const current = accountScope();
     api.getInviteStatus(api.user.id).then((inviteStatus) => {
+        if (!current()) return;
         state.inviteStatus = inviteStatus;
         const progress = $("#godModeInviteProgress");
         if (progress) progress.textContent = godModeEarnNote();
@@ -3062,22 +3145,34 @@ function stopStripeCheckoutPolling() {
     state.stripeCheckoutPollTimer = null;
 }
 
+addEventListener("valid:signed-out", () => {
+    for (const dialog of $$("#godModePitchDialog, #godModePlanDialog, dialog.billing-choice")) dialog.close();
+    for (const row of $$("#godModeBillingRow, #godModeUnsubscribeButton")) {
+        row.disabled = false;
+        row.removeAttribute("aria-busy");
+    }
+});
+
 async function checkStripeCheckout() {
-    if (!state.stripeCheckoutSessionId || state.stripeCheckoutPollInFlight || !api.user?.id) return;
-    state.stripeCheckoutPollInFlight = true;
+    // Starting another checkout supersedes this poll even within one login.
+    const checkout = state.stripeCheckout;
+    if (!checkout || checkout.busy || !checkout.current()) return;
+    const current = () => checkout === state.stripeCheckout && checkout.current();
+    checkout.busy = true;
     try {
-        const result = await api.confirmGodModeCheckout(api.user.id, state.stripeCheckoutSessionId);
-        if (!result.completed || !result.subscribed) return;
+        const result = await api.confirmGodModeCheckout(api.user.id, checkout.id);
+        if (!current() || !result.completed || !result.subscribed) return;
         stopStripeCheckoutPolling();
-        state.stripeCheckoutSessionId = null;
         api.user.subscribed_user = true;
         await refreshProfile();
+        if (!current()) return;
+        state.stripeCheckout = null;
         if ($("#godModePitchDialog").open) $("#godModePitchDialog").close();
         showToast("God Mode is active");
     } catch (error) {
-        if (error.status >= 400 && error.status < 500) stopStripeCheckoutPolling();
+        if (current() && error.status >= 400 && error.status < 500) stopStripeCheckoutPolling();
     } finally {
-        state.stripeCheckoutPollInFlight = false;
+        checkout.busy = false;
     }
 }
 
@@ -3116,7 +3211,7 @@ async function startGodModeCheckout(button) {
 
         const checkout = await api.createGodModeCheckout(api.user.id, plan);
         if (!current()) { checkoutWindow?.close(); return; }
-        state.stripeCheckoutSessionId = checkout.id;
+        state.stripeCheckout = { id: checkout.id, current };
         if (checkoutWindow) checkoutWindow.location.replace(checkout.url);
         else window.location.href = checkout.url;
         stopStripeCheckoutPolling();
@@ -3817,6 +3912,7 @@ function sharedLinkWaiting() {
     try { return Boolean(localStorage.getItem("valid:sharedLink.pending.v1")); } catch (_) { return false; }
 }
 function forgetSharedLink() {
+    pendingPlanInvite = null;
     try { localStorage.removeItem("valid:sharedLink.pending.v1"); } catch (_) { /* Nothing kept. */ }
 }
 // RootModel.openPendingSharedContent, once the tabs are up.
@@ -3877,7 +3973,7 @@ function renderClassmateProfile() {
         <h3>${escapeHTML(displayName(profile))}</h3>
         <div class="profile-handle">${profile.username ? `@${escapeHTML(profile.username)}` : loading ? "" : "Valid classmate"}</div>
         ${profile.bio ? `<p class="profile-bio">${escapeHTML(profile.bio)}</p>` : ""}
-        ${(schoolLine || profile.grade) ? `<div class="profile-school-meta">${schoolLine ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolLine)}</span></span>` : ""}${profile.grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(formatGrade(profile.grade))}</span></span>` : ""}</div>` : ""}
+        ${(schoolLine || profile.grade) ? `<div class="profile-school-meta">${schoolLine ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolLine)}</span></span>` : ""}${profile.grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(schoolLine ? academicLine(profile) : formatGrade(profile.grade))}</span></span>` : ""}</div>` : ""}
         ${redesigned ? "" : `<div class="friend-profile-slot" data-friend-profile-slot hidden></div>
             ${token ? `<a class="primary-button classmate-ask-button" href="${askURL}">${appSymbolMarkup("ask", "ask-me-symbol")}<span>Ask anonymously</span></a>` : ""}
             <div class="poke-profile-slot" data-poke-profile-slot hidden></div>`}
@@ -4045,6 +4141,7 @@ async function loadProfilePanel({ force = false } = {}) {
 }
 
 async function refreshProfilePanelData() {
+    const previous = graduation?.revision;
     const current = accountScope();
     $("#profileStatus").textContent = "Loading your profile...";
     if (!hasActiveGodMode()) void refreshGodModeBilling();
@@ -4060,7 +4157,7 @@ async function refreshProfilePanelData() {
     if (!state.classmateDirectory || state.activeClassmatesThisWeek === null) requests.push({ key: "classmates", promise: api.getClassmatesWithMetadata(api.user.id, "", 500) });
     const results = await Promise.allSettled(requests.map((request) => request.promise));
     // Another account (or none) since: nothing of these answers is kept or drawn.
-    if (!current()) return false;
+    if (!current() || (previous || 0) !== (graduation?.revision || 0)) return false;
     let profileError = "";
     requests.forEach((request, index) => {
         const result = results[index];
@@ -4152,10 +4249,11 @@ async function handlePasskeySignIn() {
     button.disabled = true;
     $("#passkeyButtonLabel").textContent = "Signing in...";
     try {
-        const login = demoMode ? await api.demoLogin() : await signInWithPasskey(api);
-        api.saveSession(login);
+        if (demoMode) api.saveSession(await api.demoLogin());
+        else await signInWithPasskey(api, authAttempt(api));
         await finishSignIn();
     } catch (error) {
+        if (error?.code === "auth_superseded") return;
         reportAuthFailure(error);
         showAuthBrowserHelp(error, false);
         $("#authStatus").textContent = passkeySignInErrorMessage(error);
@@ -4246,11 +4344,12 @@ function hideSessionRecovery() {
     $("#sessionRecoveryCard").classList.add("hidden");
 }
 
-async function useAnotherAccount() {
+function useAnotherAccount() { return withSignOutLock(switchAccount); }
+async function switchAccount() {
     const button = $("#useAnotherAccountButton");
     button.disabled = true;
     try {
-        await api.logout?.().catch(() => null);
+        await endWebSession(api);
         api.clearSession();
     } finally {
         button.disabled = false;
@@ -4371,11 +4470,12 @@ async function verifySignInCode() {
     setButtonLoading(button, true, "Signing in...");
     $("#signInCodeStatus").textContent = "";
     try {
-        const login = await api.confirmLoginVerification(state.signInPhone, code);
-        api.saveSession(login);
+        const phone = state.signInPhone;
+        await authAttempt(api)(() => api.confirmLoginVerification(phone, code));
         state.signInPhone = null;
         await finishSignIn();
     } catch (error) {
+        if (error?.code === "auth_superseded") return;
         if (error.status === 404) {
             await showNumberNotSignedUp(state.signInPhone);
             return;
@@ -5687,10 +5787,10 @@ async function createAccount(event) {
             ...signupParity?.profileExtras(),
             ...(parentApprovalFor($("#signupAge").value) ? { parental_approval_token: parentApproval.token } : {}),
         };
-        let login;
         if (demoMode) {
-            login = await api.demoSignup({ profile, school_name: school.name });
+            api.saveSession(await api.demoSignup({ profile, school_name: school.name }));
         } else {
+            const authorize = authAttempt(api);
             const smsOptIn = state.config?.enable_sms_opt_in_prompt === true
                 ? { smsOptedIn: $("#signupSmsOptInBox").checked, smsOptInRespondedAt: new Date().toISOString() }
                 : {};
@@ -5710,7 +5810,7 @@ async function createAccount(event) {
             credential = held?.credential || await createSignupPasskey(api, username);
             credentialMadeAt = held?.madeAt || Date.now();
             try {
-                login = await complete(credential);
+                await authorize(() => complete(credential));
             } catch (error) {
                 if (!held || error.code !== "passkey_challenge_invalid") throw error;
                 // Its challenge ran out (5 minutes): the next tap makes a new passkey.
@@ -5718,7 +5818,6 @@ async function createAccount(event) {
                 return;
             }
         }
-        api.saveSession(login);
         state.signupAccountCreated = true;
         clearSignupDraft();
         if (new URL(location.href).searchParams.get('quiz') === 'rankings') {
@@ -5744,6 +5843,7 @@ async function createAccount(event) {
             if (state.signupAccountCreated && state.signupStep === SIGNUP_STEP.passkey) setSignupStep(SIGNUP_STEP.welcome);
         }, 1500);
     } catch (error) {
+        if (error?.code === "auth_superseded") return;
         reportAuthFailure(error);
         if (needsPhoneReverification(error)) {
             state.signupPhoneVerified = false;
@@ -5836,16 +5936,18 @@ function resetSignupForm() {
     resetSignupPhotoPreview();
 }
 
-// The notification soft prompt (NotificationSoftPromptView) is built by the
-// Play flow as ./notification-soft-prompt.js. Until it ships, fall back to
-// asking the browser directly.
+// Warm the optional notification sheet on eligible surfaces. Its Allow
+// button still calls the browser synchronously inside the user's tap.
 let notificationSoftPrompt = null;
 let notificationSoftPromptLoad = null;
 
 function preloadNotificationSoftPrompt() {
     if (notificationSoftPrompt !== null) return Promise.resolve(notificationSoftPrompt);
     notificationSoftPromptLoad ||= import("./notification-soft-prompt.js")
-        .then((module) => { notificationSoftPrompt = typeof module?.askForNotifications === "function" ? module : false; })
+        .then(module => {
+            module.configureNotificationSoftPrompt((demoMode && demoNotificationBridge()) || chatNotificationBridge);
+            notificationSoftPrompt = module;
+        })
         // A failed import is forgotten: this ask goes straight to the browser,
         // and the next one fetches the module again.
         .catch(() => { notificationSoftPromptLoad = null; })
@@ -8194,6 +8296,7 @@ async function openMementoFromPlay() {
 // PlayCongratsView: "Congrats", the aura (with the crown and 2× for God
 // Mode), "you just earned N aura", "w aura", then "Play ‹game›".
 function renderPlayCongrats() {
+    void preloadNotificationSoftPrompt();
     setPlayHeaderVisible(false);
     const godMode = api.user?.subscribed_user === true;
     const game = postPlayWeeklyGame();
@@ -8682,8 +8785,10 @@ async function answerPlayQuestion(choiceId) {
         clientRequestId: crypto.randomUUID?.(),
         ...(playFriendsLoaded ? playFriendsLoaded.voteFields(selected, question.id) : playFriendsVoteFields(state.config, selected, { viewerId: api.user?.id })),
     });
+    const current = accountScope();
     try {
         const submitted = await submitVoteWithRetry(api.user.id, payload);
+        if (!current()) return;
         if (submitted.alreadyRecorded) {
             // PlayViewModel.handleAlreadyRecordedVote: stored already; the server's numbers come with the next read.
             recordPollParticipation(api.user?.id, true);
@@ -8692,6 +8797,15 @@ async function answerPlayQuestion(choiceId) {
             return;
         }
         const { result } = submitted;
+        const prompt = result.repeat_pick;
+        const canOffer = () => current() && playChatsEnabled() && state.config.repeat_pick_connect_enabled === true &&
+            !state.playBlockedUserIds.includes(prompt.target_user_id);
+        if (prompt && canOffer()) {
+            // A missed optional prompt must never retry an accepted vote.
+            void import("./repeat-picks/play.js")
+                .then(({ offer }) => offer(api, prompt, canOffer, openChatFromElsewhere))
+                .catch(() => {});
+        }
         const auraEarned = Math.max(0, Number(result.aura_points_earned ?? expectedAura));
         const earnedDifference = auraEarned - expectedAura;
         state.playAuraEarned = Math.max(0, state.playAuraEarned + earnedDifference);
@@ -8714,6 +8828,7 @@ async function answerPlayQuestion(choiceId) {
         refreshProfile();
         refreshFeedGateStatus();
     } catch (error) {
+        if (!current()) return;
         // A vote refused because polls are off: remember it and show "Polls are off" (iOS drops the card quietly).
         if (isPollsOffRefusal(error)) recordPollParticipation(api.user?.id, false);
         // Keep moving like iOS; only take back the aura this vote promised.
@@ -8763,7 +8878,11 @@ async function finishPlaySet(button = null) {
     state.playFinishing = true;
     if (button) button.disabled = true;
     try {
-        await askForNotifications({ reason: "play_congrats" });
+        const current = accountScope();
+        const prompt = await preloadNotificationSoftPrompt();
+        if (!current() || !state.playComplete) return;
+        if (prompt) await prompt.askForNotifications({ reason: "play_congrats" });
+        if (!current()) return;
         if (api.user?.id && state.playComplete && invitablePlayContacts().length) await openPlayInviteDialog({ mode: "congrats" });
     } catch (_) { /* The lock still starts. */ }
     finally { state.playFinishing = false; }
@@ -8883,13 +9002,14 @@ async function revealPlayQuestionSubmitter(button) {
 }
 
 async function refreshProfile() {
+    const previous = graduation?.revision || 0;
     const current = accountScope();
     try {
         const [profile, currentUser] = await Promise.all([
             api.getProfile(api.user.id),
             api.getUser(api.user.id).catch(() => api.user),
         ]);
-        if (!current()) return;
+        if (!current() || previous !== (graduation?.revision || 0)) return;
         state.profile = mergeOptimisticEarnedProfile(profile);
         api.user = { ...api.user, ...currentUser };
         renderProfileHeader();
@@ -9382,7 +9502,7 @@ function profileGradeIsValid() {
     // college's "Class of 2029 (C/O 2029)", or "Junior (C/O 2028)" as iOS and
     // web sign-up store it, neither of which is a bare label below.
     if (grade && grade === original.grade && String(state.profileDraft?.school_id ?? "") === String(original.school_id ?? "")) return true;
-    return availableProfileGrades().some(({ name }) => name === profileGradeLabel(grade));
+    return state.profileDraft?.collegeYears?.some(y => y.value === grade) ?? availableProfileGrades().some(({ name }) => name === profileGradeLabel(grade));
 }
 
 // "Junior" from either shape an account may hold: the bare label (web
@@ -9434,6 +9554,20 @@ function syncProfileDraftFromInputs() {
     state.profileDraft.username = $("#profileUsername").value.trim().toLowerCase();
 }
 
+let graduation;
+async function college() {
+    const current = accountScope();
+    try {
+        const { createGraduation } = await import("./settings/graduation.js");
+        if (current()) return graduation ||= createGraduation({
+            api,state,$,current,profileRedesign,friendsMayShow,busy:votesAreInWouldCover,changed:profileChangedFieldCount,
+            renderProfilePanel,renderProfileGradeOptions,writeAppCache,appCacheKey,
+            refreshFriends:() => friendsPromise?.then(({store}) => { if (current()) return store.loadRequests({force:true}); }),
+            refreshChats:() => state.activePanel === "chats" && chatsRouteModule?.refresh(),
+        });
+    } catch { if (current() && $("#profileDialog").open) $("#profileEditStatus").textContent = "Couldn't load. Try again."; }
+}
+
 function renderProfileEditorHub() {
     syncProfileDraftFromInputs();
     const draft = state.profileDraft;
@@ -9450,6 +9584,7 @@ function renderProfileEditorHub() {
     setProfileBadge($("#profileGradeBadge"), flags.grade, !profileGradeIsValid());
     setProfileBadge($("#profileGenderBadge"), flags.gender, !profileGenderIsValid(draft));
     $$('[data-profile-editor]').forEach((button) => { button.disabled = informationLocked; });
+    void college().then(flow => flow?.hub());
     const changeCount = profileChangedFieldCount();
     $("#profileReviewButton").textContent = changeCount === 1 ? "Review 1 change" : `Review ${changeCount} changes`;
     $("#profileReviewButton").disabled = !profileDraftIsValid();
@@ -9514,21 +9649,25 @@ async function openGodModeBillingPortal() {
     row.setAttribute("aria-busy", "true");
     status.classList.remove("is-neutral");
     status.textContent = "";
+    const current = accountScope();
     const portalWindow = window.open(STRIPE_WAIT_PAGE, "_blank");
     try {
         const { url } = await api.createGodModeBillingPortal(api.user.id);
+        if (!current()) return portalWindow?.close();
         if (portalWindow) portalWindow.location.replace(url);
         else window.location.href = url;
     } catch (error) {
         portalWindow?.close();
-        status.textContent = friendlyErrorMessage(error, "Could not open billing. Try again.");
+        if (current()) status.textContent = friendlyErrorMessage(error, "Could not open billing. Try again.");
     } finally {
-        row.disabled = false;
-        row.removeAttribute("aria-busy");
+        if (current()) {
+            row.disabled = false;
+            row.removeAttribute("aria-busy");
+        }
     }
 }
 
-async function godModeRetentionOffer() {
+async function godModeRetentionOffer(current) {
     if (typeof api.getGodModeRetentionOffer !== "function") return null;
     const button = $("#godModeUnsubscribeButton");
     button.disabled = true;
@@ -9538,8 +9677,10 @@ async function godModeRetentionOffer() {
     } catch {
         return null;
     } finally {
-        button.disabled = false;
-        button.removeAttribute("aria-busy");
+        if (current()) {
+            button.disabled = false;
+            button.removeAttribute("aria-busy");
+        }
     }
 }
 
@@ -9552,7 +9693,7 @@ function formatBillingShortDate(value) {
 
 // One free week, offered once, before the cancel goes through.
 // Returns true when the subscriber kept God Mode or backed out.
-async function offerGodModeFreeWeek(offer) {
+async function offerGodModeFreeWeek(offer, current) {
     const from = formatBillingShortDate(offer.next_charge_at);
     const to = formatBillingShortDate(offer.offer_next_charge_at);
     const first = formatBillingShortDate(offer.first_reveal_at);
@@ -9565,13 +9706,14 @@ async function offerGodModeFreeWeek(offer) {
         ? `${offer.price_label ? `Then ${offer.price_label}. ` : ""}Cancel before ${to} and you'll lose your free week (God Mode ends ${from}).`
         : "";
     const choice = await choiceSheet({
+        className: "billing-choice",
         title: "Stay for a free week?",
         message: first && second ? "Your next week is on us, with 2 reveals." : "Your next week is on us.",
         finePrint: terms,
         confirmLabel: "Get my free week",
         secondaryLabel: "Unsubscribe anyway",
     });
-    if (choice === null) return true;
+    if (!current() || choice === null) return true;
     if (choice === "secondary") {
         // The offer is shown once: turning it down uses it up. Never block
         // the cancel on this.
@@ -9586,6 +9728,7 @@ async function offerGodModeFreeWeek(offer) {
     status.textContent = "Adding your free week...";
     try {
         const result = await api.acceptGodModeRetentionOffer(api.user.id);
+        if (!current()) return true;
         const next = formatBillingShortDate(result.next_charge_at);
         const weekStarts = formatBillingShortDate(result.free_week_starts_at);
         const firstReveal = formatBillingShortDate(result.first_reveal_at);
@@ -9595,26 +9738,32 @@ async function offerGodModeFreeWeek(offer) {
             : next ? `Free week added. Your next charge is ${next}.` : "Free week added.";
         showToast("Free week of God Mode added");
     } catch (error) {
+        if (!current()) return true;
         status.classList.remove("is-neutral");
         status.textContent = friendlyErrorMessage(error, "Could not add your free week.");
     } finally {
-        button.disabled = false;
-        button.removeAttribute("aria-busy");
+        if (current()) {
+            button.disabled = false;
+            button.removeAttribute("aria-busy");
+        }
     }
     return true;
 }
 
 async function unsubscribeFromGodMode() {
     if (!hasStripeGodMode()) return;
-    const offer = await godModeRetentionOffer();
+    const current = accountScope();
+    const offer = await godModeRetentionOffer(current);
+    if (!current()) return;
     if (offer?.available === true) {
-        if (await offerGodModeFreeWeek(offer)) return;
+        if (await offerGodModeFreeWeek(offer, current)) return;
     } else {
         // Cancelling during the free week takes it back (server-enforced).
         const inFreeWeek = offer?.reason === "in_free_week";
         // Keeping is the primary action; unsubscribing stays a full,
         // clearly labeled button right below it.
         const choice = await choiceSheet({
+            className: "billing-choice",
             title: "Unsubscribe from God Mode?",
             message: inFreeWeek
                 ? "You'll lose your free week."
@@ -9624,6 +9773,7 @@ async function unsubscribeFromGodMode() {
         });
         if (choice !== "secondary") return;
     }
+    if (!current()) return;
     const button = $("#godModeUnsubscribeButton");
     const status = $("#profileGodModeStatus");
     button.disabled = true;
@@ -9632,6 +9782,7 @@ async function unsubscribeFromGodMode() {
     status.textContent = "Updating your God Mode subscription...";
     try {
         const result = await api.unsubscribeFromGodMode(api.user.id);
+        if (!current()) return;
         state.godModeCancellation = result;
         const ending = formatBillingShortDate(result.subscription_expires_at);
         status.textContent = ending
@@ -9640,17 +9791,23 @@ async function unsubscribeFromGodMode() {
         showToast("God Mode renewal canceled");
         renderProfileEditorHub();
     } catch (error) {
+        if (!current()) return;
         status.classList.remove("is-neutral");
         status.textContent = friendlyErrorMessage(error, "Could not unsubscribe from God Mode.");
         button.disabled = false;
     } finally {
-        button.removeAttribute("aria-busy");
+        if (current()) button.removeAttribute("aria-busy");
     }
 }
 
 function renderProfileGradeOptions() {
-    const grades = availableProfileGrades();
     const selected = state.profileDraft?.grade || "";
+    $("#profileGrade").value = selected;
+    $("#profileGradeStatus").textContent = profileGradeIsValid() ? "" : "Choose a grade available at this school.";
+    $('[data-profile-done="grade"]').disabled = !profileGradeIsValid();
+    $("#profileGradeOptions").replaceChildren();
+    if (profileRedesign() && state.profile?.school_id && (!graduation || graduation.grades())) return;
+    const grades = availableProfileGrades();
     $("#profileGradeHint").textContent = state.profileDraft?.school_name
         ? `Grades available at ${state.profileDraft.school_name}`
         : "Choose a school first.";
@@ -9660,9 +9817,6 @@ function renderProfileGradeOptions() {
         const isSelected = profileGradeLabel(selected) === name;
         return `<button class="signup-grade-option ${isSelected ? "selected" : ""}" type="button" role="radio" aria-checked="${isSelected}" data-profile-grade="${escapeHTML(isSelected ? selected : value)}"><span><strong>${escapeHTML(name)}</strong><small>C/O ${signupGraduationYear(gradeNumber)}</small></span></button>`;
     }).join("");
-    $("#profileGrade").value = selected;
-    $("#profileGradeStatus").textContent = profileGradeIsValid() ? "" : "Choose a grade available at this school.";
-    $('[data-profile-done="grade"]').disabled = !profileGradeIsValid();
 }
 
 function renderProfileSchoolResults() {
@@ -9713,8 +9867,9 @@ async function lookupProfileSchools() {
     } finally { setButtonLoading(button, false); }
 }
 
-function selectProfileSchool(school) {
-    if (!school || !state.profileDraft) return;
+async function selectProfileSchool(school) {
+    const draft = state.profileDraft;
+    if (!school || !draft || !await (await college())?.select(school,draft)) return;
     state.profileDraft.school_id = school.id;
     state.profileDraft.school_name = school.name || "";
     state.profileDraft.min_grade = school.min_grade;
@@ -9724,6 +9879,7 @@ function selectProfileSchool(school) {
 }
 
 async function requestProfileSchool() {
+    const draft = state.profileDraft;
     const schoolName = $("#profileSchoolName").value.trim();
     const city = $("#profileSchoolCity").value.trim();
     const schoolState = $("#profileSchoolState").value.trim().toUpperCase();
@@ -9735,7 +9891,7 @@ async function requestProfileSchool() {
     setButtonLoading(button, true, "Checking school...");
     try {
         const response = await api.resolveSchool({ school_name: schoolName, city, state: schoolState });
-        selectProfileSchool(response.school);
+        if (draft === state.profileDraft) void selectProfileSchool(response.school);
     } catch (error) {
         $("#profileSchoolStatus").textContent = userMessage(error, "Could not use that school.");
     } finally { setButtonLoading(button, false); }
@@ -9776,6 +9932,7 @@ function setProfileEditor(editor) {
 }
 
 function openProfileDialog() {
+    setButtonLoading($("#confirmProfileInformationSave"), false);
     const original = profileOriginalInformation();
     state.profileDraft = { ...original, min_grade: null, max_grade: null };
     state.profileNearbySchools = [];
@@ -9841,6 +9998,8 @@ async function finishProfileUsername() {
 
 async function saveProfile(event) {
     event.preventDefault();
+    if (!state.profileDraft || !$("#profileDialog").open) return;
+    const current = accountScope();
     syncProfileDraftFromInputs();
     if (!profileDraftIsValid()) {
         setProfileEditor("hub");
@@ -9863,6 +10022,7 @@ async function saveProfile(event) {
     $("#profileInformationConfirmStatus").textContent = "";
     try {
         const updated = await api.updateInformation(api.user.id, nextInfo);
+        if (!current() || draft !== state.profileDraft) return;
         state.profile = { ...updated, school_name: updated.school_name || draft.school_name };
         if (flags.school) {
             state.classmateDirectory = null;
@@ -9879,8 +10039,8 @@ async function saveProfile(event) {
         showToast("Profile updated");
         if (flags.school) await loadProfilePanel({ force: true });
     } catch (error) {
-        $("#profileInformationConfirmStatus").textContent = userMessage(error, "Could not save all profile changes.");
-    } finally { setButtonLoading(button, false); }
+        if (current() && draft === state.profileDraft) $("#profileInformationConfirmStatus").textContent = userMessage(error, "Could not save all profile changes.");
+    } finally { if (current() && draft === state.profileDraft) setButtonLoading(button, false); }
 }
 
 function renderBioCount() {
@@ -9891,9 +10051,13 @@ function renderBioCount() {
     $("#saveBioButton").disabled = bioSaving || bio.value.trim() === (state.profile?.bio || "");
 }
 
-let bioSaving = false;
+let bioSaving = false, bioOwner;
 
 function openBioDialog() {
+    bioOwner = accountScope();
+    bioSaving = false;
+    setButtonLoading($("#saveBioButton"), false);
+    $(".bio-sheet-cancel").disabled = false;
     // BioEditSheet: a hidden bio is still yours to see and fix (bio_review).
     const review = state.profile?.bio_review;
     $("#profileBio").value = state.profile?.bio || review?.hidden_bio || "";
@@ -9906,7 +10070,9 @@ function openBioDialog() {
 
 async function saveBio(event) {
     event.preventDefault();
-    if (bioSaving) return;
+    const owner = bioOwner;
+    const current = () => owner === bioOwner && owner?.() && $("#bioDialog").open;
+    if (bioSaving || !current()) return;
     bioSaving = true;
     const button = event.currentTarget.querySelector("button[type=submit]");
     const cancel = $("#bioDialog .bio-sheet-cancel");
@@ -9915,17 +10081,21 @@ async function saveBio(event) {
     setButtonLoading(button, true, "Saving...");
     $("#bioEditStatus").textContent = "";
     try {
-        state.profile = await api.updateBio(api.user.id, $("#profileBio").value.trim() || null);
+        const updated = await api.updateBio(api.user.id, $("#profileBio").value.trim() || null);
+        if (!current()) return;
+        state.profile = updated;
         renderProfileHeader();
         renderProfilePanel();
         $("#bioDialog").close();
     } catch (error) {
-        $("#bioEditStatus").textContent = userMessage(error, "Failed to update bio. Please try again.");
+        if (current()) $("#bioEditStatus").textContent = userMessage(error, "Failed to update bio. Please try again.");
     } finally {
-        bioSaving = false;
-        cancel.disabled = false;
-        setButtonLoading(button, false);
-        renderBioCount();
+        if (current()) {
+            bioSaving = false;
+            cancel.disabled = false;
+            setButtonLoading(button, false);
+            renderBioCount();
+        }
     }
 }
 
@@ -10953,8 +11123,10 @@ async function confirmSignOut() {
     }
 }
 
-async function logoutAndReset() {
+function logoutAndReset() { return withSignOutLock(resetAfterSignOut); }
+async function resetAfterSignOut() {
     const userId = api.user?.id;
+    if (state.webPushSigningOut) return;
     state.webPushSigningOut = true;
     clearCachedAppState();
     forgetSharedLink();
@@ -10970,14 +11142,19 @@ async function logoutAndReset() {
     const released = releaseDeviceForAccount();
     await detachWebPushSubscription({ server: true }).catch(() => null);
     await released;
-    await api.logout().catch(() => null);
+    const ended = await endWebSession(api);
     await import("./chat/outbox.js")
         .then(({ clearChatOutboxes }) => clearChatOutboxes(userId))
         .catch(() => null);
     await forgetForYouOutboxes();
     clearQuestionSubmissionState();
     api.clearSession();
-    location.href = "./?signin=1";
+    if (!ended && !signOutPending()) {
+        state.webPushSigningOut = false;
+        showSignedOut(UNCONFIRMED_LOGOUT);
+        return;
+    }
+    location.replace("./?signin=1");
 }
 
 async function stopCallListener() {
@@ -11146,7 +11323,18 @@ function activatePanelRoute(panel) {
         load: loadFeed,
     });
     if (panel === "play") context.load = loadPlay;
-    if (panel === "chats") Object.assign(context, chatsRouteContext());
+    if (panel === "chats") {
+        Object.assign(context, chatsRouteContext());
+        if (pendingPlanInvite) {
+            const viewer = api.user.id;
+            context.takePlanInvite = () => {
+                if (viewer !== api.user?.id) return null;
+                const token = pendingPlanInvite;
+                pendingPlanInvite = null;
+                return token;
+            };
+        }
+    } else pendingPlanInvite = null;
     if (panel === "profile") context.load = loadProfilePanel;
     if (panel === "chats" && friendsMayShow()) void friends().then((people) => people.mountChats($("#chatsRoot"))).catch(() => null);
     if (panel === "chats") void activityInbox().then((inbox) => inbox.mountBell($("#chatsRoot"))).catch(() => null);
@@ -12289,7 +12477,6 @@ function demoNotificationBridge() {
         record: () => Promise.resolve(null),
     };
 }
-configureNotificationSoftPrompt((demoMode && demoNotificationBridge()) || chatNotificationBridge);
 
 function bindEvents() {
     $("#passkeyButton").addEventListener("click", handlePasskeySignIn);
@@ -13079,6 +13266,12 @@ function bindEvents() {
     $("#bioForm").addEventListener("submit", saveBio);
     $("#profileBio").addEventListener("input", renderBioCount);
     $$("[data-close-dialog]").forEach((button) => button.addEventListener("click", () => button.closest("dialog").close()));
+    if (!demoMode) onOtherSignOut(resumed => {
+        if (resumed && !api.hasSession()) return;
+        api.clearSession();
+        showSignedOut();
+        void waitForSignOut();
+    });
     addEventListener("valid:session-expired", () => showSignedOut("Your session expired. Sign in with your passkey again."));
     addEventListener("popstate", handleAppPopState);
     addEventListener("offline", updateNetworkStatus);
@@ -13202,6 +13395,11 @@ function startApp() {
 async function restoreOrStartAuthFlow() {
     if (sessionRestoreInFlight || (authFlowStarted && !sessionRestorePending)) return;
     authFlowStarted = true;
+    if (!demoMode && signOutPending()) {
+        forgetSignedInAccount();
+        sessionRestorePending = false;
+        return waitForSignOut();
+    }
     if (!demoMode) {
         sessionRestoreInFlight = true;
         // Keep the launch splash while the session is unknown; a very slow check
@@ -13222,7 +13420,7 @@ async function restoreOrStartAuthFlow() {
             await showSignedIn();
             return;
         } catch (error) {
-            if (api.hasSession()) return;
+            if (api.hasSession() || (!error.confirmedSessionInvalid && revision !== api.sessionRevision)) return;
             if (!error.confirmedSessionInvalid) {
                 sessionRestorePending = true;
                 showSessionRecovery(navigator.onLine === false

@@ -196,3 +196,4 @@ span.fy-manage-stat { cursor: default; }
     .fy-find-body .fy-blocks-row { gap: 8px; padding: 8px; }
     .fy-find-body .fy-setup-avatar[data-size="44"] { width: 32px; height: 32px; }
 }
+.fy-switcher-use .fy-unread-count { border-radius: 99px; background: #ff3b30; color: white; padding: 3px 7px; font: 14px/1.2 var(--app-font); }

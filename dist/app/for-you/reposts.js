@@ -1,9 +1,22 @@
 import { isWebOff } from "./contract.js";
-import { hasForYouProfile } from "./setup-model.js";
+import { errorCode, hasForYouProfile } from "./setup-model.js";
+
+// Saves are account actions. Visibility and rate limits are shared with
+// hearts, but only a heart can require the acting profile to follow.
+export function reactionNotice(error) {
+    const code = errorCode(error);
+    if (error?.status === 429 && code === "posts_rate_limited") return "Too many tries. Wait a moment and try again.";
+    // Profile likes return a plain detail, saves return a structured code.
+    // A bare 404 can mean the feature was disabled.
+    if (error?.status === 404 && (code === "post_unavailable" || error.detail === "This post isn't available." || error.detail === "Post not found")) {
+        return "This post isn't available.";
+    }
+    return null;
+}
 
 // One queue per post across the feed, profile lists and linked posts. A save
 // belongs to the viewer, even when the selected profile can't repost publicly.
-export function createReposts({ api, config, selection, ensureSelection, onChange, turnOff }) {
+export function createReposts({ api, config, selection, ensureSelection, actorCheck, onChange, turnOff }) {
     const pending = new Map();
     const listeners = new Set();
     const enabled = () => config()?.for_you_saves_enabled === true;
@@ -48,7 +61,7 @@ export function createReposts({ api, config, selection, ensureSelection, onChang
         };
         entry.tail = entry.tail.then(async () => {
             if (!current()) return;
-            let failed = false;
+            let failed = false, notice;
             try {
                 if (profile === undefined) {
                     await ensureSelection();
@@ -56,12 +69,16 @@ export function createReposts({ api, config, selection, ensureSelection, onChang
                     if (!selection() || !config()?.for_you_reposts_public) throw new Error("Repost unavailable");
                     profile = publicProfile();
                 }
+                const check = profile && actorCheck?.();
+                if (check && !await check) throw new Error("Repost unavailable");
+                if (!current()) return;
                 // A queued tap must never publish under a different profile.
                 if (!enabled() || (profile && profile !== publicProfile())) throw new Error("Repost unavailable");
                 await api.setRepost(id, saved, Boolean(profile));
             } catch (error) {
                 if (current() && isWebOff(error)) turnOff();
                 failed = true;
+                notice = reactionNotice(error);
             }
             if (!current()) return;
             if (!failed) {
@@ -72,8 +89,9 @@ export function createReposts({ api, config, selection, ensureSelection, onChang
             // Earlier failures can't roll back a more recent tap.
             if (entry.preview !== preview) return;
             pending.delete(id);
-            const state = { saved: entry.saved, count: entry.count, failed: failed && saved !== entry.saved };
-            if (state.failed) state.retry = { saved, profile };
+            const state = { saved: entry.saved, count: entry.count, failed: failed && saved !== entry.saved && (!profile || profile === publicProfile()) };
+            if (state.failed && notice) state.notice = notice;
+            else if (state.failed) state.retry = { saved, profile };
             for (const copy of entry.copies) apply(copy, state);
             publish(id, state);
         });
