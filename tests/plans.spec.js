@@ -42,6 +42,9 @@ async function chats(page,mode = "") {
             DemoAPI.prototype.finalizeDailyHighlightUpload = async function () {
                 shotLog.push({step:"finalize"});
                 if (mode === "shot-delay") await new Promise(resolve=>window.finishUpload = resolve);
+                if (mode === "shot-processing" && shotLog.filter(x=>x.step==="finalize").length <= 2) {
+                    throw Object.assign(new Error(),{status:409,detail:{code:"daily_processing"}});
+                }
                 if (mode === "shot-expired" && shotLog.length === 4) {
                     throw Object.assign(new Error(),{status:409,detail:{code:"daily_upload_expired"}});
                 }
@@ -56,6 +59,10 @@ async function chats(page,mode = "") {
         };
         window.planRequests = [];
         DemoAPI.prototype.request = async function (route,options = {}) {
+            if (route.endsWith("/whos-down") && window.restrictPlans) {
+                if (mode === "shot-refresh") await new Promise(resolve=>window.finishCapacity = resolve);
+                return {plans:[],open_plans_left:0};
+            }
             if (route.includes("/memento-school-posts/eligibility")) {
                 window.planRequests.push({route, method:options.method});
                 if (mode === "school-slow") await new Promise(resolve=>window.finishSchool = resolve);
@@ -554,4 +561,54 @@ test("closing the session during a cover upload cannot create a plan",async ({pa
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
     });
     expect(created(await calls(page))).toHaveLength(0);
+});
+
+async function restrictPlans(page) {
+    await page.evaluate(()=>{
+        window.restrictPlans = true;
+        const now = Date.now;
+        Date.now = () => now()+31_000;
+        document.dispatchEvent(new Event("visibilitychange"));
+    });
+}
+test("a pending capacity refresh takes precedence over stale Chats start",async ({page})=>{
+    const screen = await chats(page,"shot-refresh");
+    const button = page.locator(".chat-recent-rail [data-down=start]");
+    await expect(button).toBeVisible();
+    await restrictPlans(page);
+    await page.waitForFunction(()=>!!window.finishCapacity,null,{timeout:2000});
+    await button.click();
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    expect(await page.evaluate(()=>cameraTracks.length)).toBe(0);
+    await page.evaluate(()=>window.finishCapacity());
+    await expect(button).toHaveCount(0);
+    await expect(screen.locator(".live-camera")).toHaveCount(0,{timeout:1300});
+    expect(await page.evaluate(()=>cameraTracks.length)).toBe(0);
+});
+
+for (const mode of ["shot-capacity","shot-processing"]) test("manual Send rechecks "+mode,async ({page})=>{
+    const screen = await chats(page,mode);
+    await page.locator(".chat-recent-rail [data-down=start]").click();
+    const shutter = screen.locator(".camera-shutter");
+    await shutter.click();
+    await page.waitForFunction(()=>cameraTracks.length===2);
+    await shutter.click();
+    await expect(screen.getByRole("img",{name:"Your photo"})).toBeVisible();
+    if (mode === "shot-capacity") {
+        await restrictPlans(page);
+        await tap(screen,"send");
+        await expect(screen.getByRole("status")).toContainText("You have no open plans left",{timeout:1700});
+        expect(await page.evaluate(()=>shotLog)).toEqual([]);
+        expect(created(await calls(page))).toHaveLength(0);
+    } else {
+        for (let i=0;i<2;i++) {
+            await tap(screen,"send");
+            await expect(screen.getByRole("status")).toContainText("still processing",{timeout:1700});
+            await expect(screen.getByRole("img",{name:"Your photo"})).toBeVisible();
+        }
+        await tap(screen,"send");
+        await expect(screen).toContainText("Sent!");
+        expect(await page.evaluate(()=>shotLog.filter(x=>x.type==="image/jpeg"))).toHaveLength(2);
+        expect(created(await calls(page))).toHaveLength(1);
+    }
 });

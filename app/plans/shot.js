@@ -81,6 +81,9 @@ export async function uploadShot(s,shot) {
         try {
             shot.asset = await uploadMemento(s.api,s.user,shot,{signal:s.abort.signal});
         } catch (error) {
+            if (["daily_processing","daily_media_not_ready"].includes(error?.detail?.code)) {
+                throw new Error("Your photo is still processing. Try again in a moment.",{cause:error});
+            }
             if (!["daily_upload_expired","daily_upload_gone"].includes(error?.detail?.code)) throw error;
             // A dead upload ID cannot be retried. Keep both local photos until
             // the organizer explicitly taps Send again.

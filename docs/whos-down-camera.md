@@ -15,3 +15,7 @@ Use tests/plans.spec.js with demo accounts. The light and dark camera renders us
 - “Friends see your photo and tap I'm in. You only see who's in.” or “Friends see it and tap I'm in. You only see who's in.”
 - “Now”, “Later today”, “This weekend”, “Pick a time”, “Who sees it”, “Your friends”, “Your friends · {count}”, “In their Recent. No push to everyone.”, “None of your friends can see it yet.”, “Load more”, “Also ping”, “Also ping: {names}” and “Friends see this on Recent. Only the friends you pick get a ping.”
 - “That photo could not be captured. Please try again.”, “Camera paused.”, “The camera needs a connection to load. Reconnect and try again.”, “Live capture is unavailable here. Open in a supported browser.” and “That upload expired. Tap Send to try again.”
+
+The shared Chats discovery read is checked on entry and again before uploading a new cover. A processing response keeps both upload receipts so Send retries finalization without replacing stored bytes.
+
+Additional copy for review includes “You have no open plans left. Try again when one ends.”, “Couldn't check your plans. Try again.” and “Your photo is still processing. Try again in a moment.”

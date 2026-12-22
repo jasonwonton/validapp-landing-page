@@ -178,6 +178,8 @@ export async function uploadMemento(api, userId, record, { onProgress, signal } 
     try {
         await api.finalizeDailyHighlightUpload(userId, session.media_asset_id, signal);
     } catch (error) {
+        // Never overwrite a claimed object while the previous finalize runs.
+        if (["daily_processing","daily_media_not_ready","daily_upload_expired"].includes(error?.detail?.code)) throw error;
         if (!skipped || !missingUpload(error)) throw error;
         await save({ primary_uploaded: false, secondary_uploaded: false });
         return uploadMemento(api, userId, record, { onProgress, signal });

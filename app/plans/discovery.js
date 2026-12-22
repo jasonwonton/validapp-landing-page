@@ -49,6 +49,13 @@ export function createDiscovery({api,viewer,enabled,visible,root,refreshRecent,o
             } catch (error) {
                 if (!valid() || task !== pending) return null;
                 if ([401,403,404].includes(error?.status)) data = null;
+                else if (data) {
+                    // Stale cards may still be viewed during a network failure,
+                    // but previous capacity cannot authorize a new upload.
+                    data = {...data,open_plans_left:null};
+                    paint();
+                    return null;
+                }
             }
             freshUntil = Date.now() + 30000;
             paint();

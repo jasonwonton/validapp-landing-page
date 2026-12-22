@@ -335,10 +335,20 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         } finally { s.writing = false; }
     }
 
+    async function capacity(s) {
+        // Join a pending refresh before trusting either copy of the start button.
+        const strip = await (getDiscovery()?.read() ?? optional(s,"whos-down"));
+        return strip?.open_plans_left;
+    }
+
     // Read at most one eligibility batch per page. Chat shortcuts start with
     // that room alone and can then page through the viewer's other friends.
     async function compose(s,{chatId,userId,planId,open = false} = {}) {
-        if (open && getConfig().plans_whos_down_enabled !== true) return list(s);
+        if (open) {
+            const allowed = getConfig().plans_whos_down_enabled === true && await capacity(s) > 0;
+            if (!valid(s)) return;
+            if (!allowed) return list(s);
+        }
         const d = s.draft = {chatId,userId,planId,open,camera:open && cameraEnabled(),activity:"hang_out",kind:open ? "later_today" : "after_school",people:[],picked:[],unavailable:[]};
         if (open && getConfig().plans_school_post_enabled === true) {
             d.schoolChoice = {enabled:false,detail:"Checking School access…"};
@@ -550,6 +560,15 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         notice(s,"Sending…");
         let p;
         try {
+            // An ambiguous plan write must still be retryable with its original
+            // ID even if the successful first request used up the last slot.
+            if (d.open && (!d.requestId || (d.shot && !d.shot.asset))) {
+                const left = await capacity(s);
+                if (!valid(s) || d !== s.draft) return;
+                if (!(left > 0)) return notice(s,left === 0
+                    ? "You have no open plans left. Try again when one ends."
+                    : "Couldn't check your plans. Try again.");
+            }
             if (d.open && d.shot) {
                 body.shot_media_asset_id = await uploadShot(s,d.shot);
                 if (!valid(s) || d !== s.draft) return;
