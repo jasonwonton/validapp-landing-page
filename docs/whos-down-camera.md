@@ -19,3 +19,7 @@ Use tests/plans.spec.js with demo accounts. The light and dark camera renders us
 The shared Chats discovery read is checked on entry and again before uploading a new cover. A processing response keeps both upload receipts so Send retries finalization without replacing stored bytes.
 
 Additional copy for review includes “You have no open plans left. Try again when one ends.”, “Couldn't check your plans. Try again.” and “Your photo is still processing. Try again in a moment.”
+
+## Preview startup
+
+A granted stream can stall while the browser starts playback. The camera now separates the permission prompt from preview startup. If the browser reports playback with current video data, the shutter can be used. After two seconds without that signal or a resolved play request, the preview reattaches the same granted stream once. A second timeout stops the tracks and leaves the existing retry action usable. Closing cancels the wait. No additional permission request, alternate camera or file picker is triggered by this recovery. The synthetic startup cases are in scripts/tests/camera-preview.test.mjs.

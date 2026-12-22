@@ -1,4 +1,4 @@
-import { releaseStreamRequest } from './camera/stream-request.js';
+import { releaseStreamRequest, startCameraPreview } from './camera/stream-request.js';
 import { uiIcon } from './ui-icons.js';
 import { setRuntimeStyles } from './runtime-style.js';
 import { centerCrop, drawScaled } from './camera/photo-pipeline.js';
@@ -105,7 +105,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     const video = $('video'), message = $('.live-camera-message'), stage = $('.live-camera-stage');
     const shutter = $('[data-camera-shutter]'), flashButton = $('[data-camera-flash]'), zoomButton = $('[data-camera-zoom]');
     if (singlePhoto) $('[data-camera-library]').setAttribute('aria-label', 'Photo library');
-    let stream = null, generation = 0, pending = false, busy = false, opened = false;
+    let stream = null, previewStart = null, generation = 0, pending = null, busy = false, opened = false;
     let facing = initialFacing, photos = [], insetURL = null, permissionTimer = null;
     let mirrored = false, capabilities = {}, zoom = 1, frameHook = null, overlayFrame = 0;
     let flashMode = 'auto', lowLight = false, lightTimer = null, screenFlashTimer = null;
@@ -160,6 +160,10 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     function stopOverlay() { cancelAnimationFrame(overlayFrame); overlayFrame = 0; $('.live-camera-overlay').hidden = true; }
 
     function release() {
+        if (previewStart) {
+            previewStart.abort();
+            previewStart = pending = null;
+        }
         stopOverlay();
         clearInterval(lightTimer); lightTimer = null;
         stream?.getTracks().forEach(item => item.stop());
@@ -381,7 +385,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         $('[data-camera-library]').hidden = !singlePhoto || memento;
         refreshHint();
         if (!navigator.mediaDevices?.getUserMedia) return failure(memento ? 'Live capture is unavailable here. Open in a supported browser.' : 'Live capture is unavailable here. Open in a supported browser or choose a photo.');
-        pending = true;
+        pending = requestGeneration;
         permissionTimer = setTimeout(() => {
             if (generation === requestGeneration && opened) failure('Allow camera access in your browser to take a photo.');
         }, 10_000);
@@ -394,6 +398,9 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
             // lazily loaded camera module.
             const acquired = await (prefetched || navigator.mediaDevices.getUserMedia(cameraConstraints(facing, lensDeviceId)));
             if (requestGeneration !== generation || !opened || document.hidden) { acquired.getTracks().forEach(item => item.stop()); return; }
+            clearTimeout(permissionTimer);
+            $('[data-camera-retry]').hidden = true;
+            message.textContent = 'Starting camera…';
             stream = acquired;
             const actualFacing = lensDeviceId ? facing : stream.getVideoTracks()[0]?.getSettings?.().facingMode;
             if (photos.length && actualFacing && actualFacing !== facing) {
@@ -402,9 +409,10 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
             // A webcam that does not report its facing is treated as the one asked for.
             mirrored = actualFacing ? actualFacing === 'user' : facing === 'user';
             video.classList.toggle('mirrored', mirrored);
-            video.srcObject = stream;
-            await video.play();
+            previewStart = new AbortController();
+            await startCameraPreview(video, stream, previewStart.signal);
             if (requestGeneration !== generation || !opened) return;
+            previewStart = null;
             message.textContent = '';
             shutter.disabled = false;
             $('[data-camera-flip]').disabled = memento;
@@ -424,13 +432,13 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
             if (lensDeviceId && ['OverconstrainedError', 'NotFoundError', 'NotReadableError'].includes(error?.name)) {
                 lensDeviceId = null;
                 frontWide = false;
-                pending = false;
+                pending = null;
                 return void start();
             }
             release();
             failure(error.name === 'NotAllowedError' ? 'Camera access is off. Allow it in your browser settings, then try again.' : 'The camera could not start. Close other camera apps and try again.');
         } finally {
-            pending = false;
+            if (pending === requestGeneration) pending = null;
             if (requestGeneration === generation) clearTimeout(permissionTimer);
         }
     }

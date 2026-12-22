@@ -10,3 +10,32 @@ export function cameraStreamRequest(facing) {
 export function releaseStreamRequest(request) {
     request?.then((stream) => stream?.getTracks().forEach((track) => track.stop())).catch(() => null);
 }
+
+// Permission is already granted here. WebKit can leave play() pending even
+// after attaching a live track. Never request a second camera to recover.
+export async function startCameraPreview(video, stream, signal, timeoutMs = 2000) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+        signal.throwIfAborted();
+        let timer, abort;
+        const playing = () => !video.paused && video.readyState >= 2 && video.videoWidth && video.videoHeight;
+        let frame;
+        try {
+            const ready = new Promise((resolve,reject) => {
+                frame = () => { if (playing()) resolve(true); };
+                abort = () => reject(signal.reason);
+                video.addEventListener("playing",frame);
+                signal.addEventListener("abort",abort,{once:true});
+                timer = setTimeout(() => resolve(Boolean(playing())),timeoutMs);
+            });
+            video.srcObject = stream;
+            if (await Promise.race([ready,video.play().then(()=>true)])) return;
+        } finally {
+            clearTimeout(timer);
+            video.removeEventListener("playing",frame);
+            signal.removeEventListener("abort",abort);
+        }
+        signal.throwIfAborted();
+        video.srcObject = null;
+    }
+    throw new DOMException("Camera preview did not start","TimeoutError");
+}
