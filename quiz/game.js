@@ -223,11 +223,11 @@ export function mount(root, {request, member = false, photo, close, profile, des
             <div class="sq-other">${btn('again','Play again')}${member ? btn('board','Rankings') : ''}</div>
             <div role="status"></div>`);
     }
-    async function send(op, extra = {}) {
+    async function send(op, extra = {}, retries = 0) {
         cancelRequests();
         const token = generation;
         const payload = op === 'join' ? {op,...extra} : {op,match:active.match,...extra};
-        if (op === 'join') {
+        if (op === 'join' && !retries) {
             last = active = null;
             screen('Smartest School','<div class="sq-center"><h2>Finding a rival…</h2></div>');
         }
@@ -245,7 +245,24 @@ export function mount(root, {request, member = false, photo, close, profile, des
             else if (data.phase === 'result') result(data);
             else round(data);
         } catch (err) {
-            if (token === generation) error(err,op === 'join' ? 'join' : 'sync');
+            if (token !== generation) return;
+            if (op === 'join' && err.status === 429) {
+                const full = () => screen('Smartest School',
+                    '<div class="sq-center"><h2>' + (err.retryAfter === '60' ?
+                        'Try again in a minute.' : 'All matches are full.') + '</h2></div>' +
+                    btn(extra.challenge ? 'join' : 'again','Try again','sq-main'));
+                // Only retry a refused start. Answers and ambiguous network failures
+                // must never be replayed, and school-wide minute limits need time.
+                if (err.retryAfter !== '1' || retries >= 2) return full();
+                screen('Smartest School','<div class="sq-center"><h2 role="status">Lots of players. Retrying…</h2></div>' +
+                    btn('leave-queue','Cancel'));
+                later(() => {
+                    if (document.hidden) return full();
+                    send('join',extra,retries+1);
+                },(1000 + Math.random()*1200) * (retries+1));
+                return;
+            }
+            error(err,op === 'join' ? 'join' : 'sync');
         }
     }
     function lookup() {
@@ -381,6 +398,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
         }
         const id = b.dataset.action;
         if (id === 'join' || id === 'again') return send('join',id==='join' && challenge ? {challenge} : {});
+        if (id === 'leave-queue') return home();
         if (id === 'cancel' || id === 'sync') return send(id);
         if (id === 'close') {
             stop();

@@ -682,3 +682,62 @@ test('only a fresh signup can claim this tab’s Elo and retry as that account',
     });
     expect(sent).toEqual([0,Array(2).fill(['/school-quiz/claim','POST',true]),null,null]);
 });
+
+test('busy guest retries a start, keeps the challenge and stops on cancel',async({page})=>{
+    const joins=[];
+    const challenge='01234567-0123-4567-89ab-0123456789ab';
+    await page.route('**/api/v1/school-quiz/guest',route=>{
+        const action=route.request().postDataJSON();
+        if(action.op!=='join')return route.fulfill({json:{rating:1200}});
+        joins.push(action);
+        return route.fulfill({status:429,headers:{'Retry-After':'1'},json:{}});
+    });
+    await page.goto('/app/quiz/?c='+challenge);
+    await page.clock.install();
+    await page.getByRole('button',{name:'Play 1v1'}).click();
+    const busy=page.getByText('Lots of players. Retrying…');
+    await expect(busy).toBeVisible({timeout:2500});
+    await page.clock.fastForward(2500);
+    await expect.poll(()=>joins.length).toBe(2);
+    await expect(busy).toBeVisible();
+    await page.getByRole('button',{name:'Cancel'}).click();
+    await page.clock.fastForward(12000);
+    await expect(page.getByRole('button',{name:'Play 1v1'})).toBeVisible();
+    expect(joins).toEqual([{op:'join',challenge},{op:'join',challenge}]);
+});
+
+test('a long network limit does not start a retry loop',async({page})=>{
+    let joins=0;
+    await page.route('**/api/v1/school-quiz/guest',route=>{
+        if(route.request().postDataJSON().op==='join')joins++;
+        return route.fulfill({status:429,headers:{'Retry-After':'60'},json:{}});
+    });
+    await visitGuest(page);
+    await page.clock.install();
+    await page.getByRole('button',{name:'Play 1v1'}).click();
+    await expect(page.getByText('Try again in a minute.')).toBeVisible({timeout:2500});
+    await page.clock.fastForward(66000);
+    expect(joins).toBe(1);
+});
+
+test('a short admission limit recovers without replaying an answer',async({page})=>{
+    const actions=[];
+    await page.route('**/api/v1/school-quiz/guest',route=>{
+        const op=route.request().postDataJSON().op;
+        if(op==='rating')return route.fulfill({json:{rating:1200}});
+        actions.push(op);
+        if(actions.length===2)return route.fulfill({json:{
+            match:'ticket',phase:'question',index:0,mode:'human',score:0,rival_score:0,remaining:10000,selected:null,
+            question:{category:'Math',prompt:'What’s 15% of 80?',options:['8','10','12','16'],flags:[]}}});
+        return route.fulfill({status:429,headers:{'Retry-After':'1'},json:{}});
+    });
+    await visitGuest(page);
+    await page.clock.install();
+    await page.getByRole('button',{name:'Play 1v1'}).click();
+    await expect(page.getByText('Lots of players. Retrying…')).toBeVisible();
+    await page.clock.fastForward(2500);
+    await page.locator('.sq-grid button').first().click();
+    await expect(page.getByRole('button',{name:'Try again'})).toBeVisible();
+    await page.clock.fastForward(12000);
+    expect(actions).toEqual(['join','join','answer']);
+});
