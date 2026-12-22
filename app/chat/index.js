@@ -1129,7 +1129,10 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     // With them, the in-place Block sheet and the report steps a row menu opened.
     const closeRowMenus = () => document.querySelectorAll("dialog.chat-row-menu, dialog.chat-block-sheet, dialog.report-flow").forEach((dialog) => dialog.open ? dialog.close() : dialog.remove());
 
+    let listGeneration = 0;
     function resetForUser() {
+        listGeneration += 1;
+        store.state.loadingList = false;
         closeRowMenus();
         // A's answered requests never hide B's (ChatRequestsModel is per account).
         requestsView?.reset();
@@ -1231,10 +1234,12 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
 
     async function loadChats({ quiet = false } = {}) {
         if (!userId() || store.state.loadingList) return;
+        const generation = listGeneration;
         store.state.loadingList = true;
         if (!quiet) $(".chat-list-status").textContent = store.state.chats.length ? "Refreshing…" : "Loading chats…";
         try {
             const response = await api.getChats(userId(), 100, 0);
+            if (generation !== listGeneration) return;
             store.replaceChats(response.items || response || []);
             hiddenChats.reconcile(userId(), store.state.chats);
             lastListLoad = Date.now();
@@ -1244,9 +1249,10 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             void loadSayHi();
             if (store.state.activeChatId) renderMementoToolbar();
         } catch (error) {
+            if (generation !== listGeneration) return;
             $(".chat-list-status").textContent = userMessage(error, "Could not load chats.");
         } finally {
-            store.state.loadingList = false;
+            if (generation === listGeneration) store.state.loadingList = false;
         }
     }
 
