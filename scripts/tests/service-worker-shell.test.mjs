@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 // (route modules, comments, chat outbox...) or is listed below as deliberately
 // network-only. The worker never runtime-caches unlisted responses.
 const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
+    ["settings/graduation.js", "school moves and grade choices need a live school kind check and authenticated profile"],
+    ["repeat-picks/play.js", "the offer requires a live vote receipt and an eligible chat recipient"],
     ["school-quiz.js", "live Smartest School questions, clocks and rankings require the API"],
     ["demo-api.js", "localhost-only demo fixtures; never used in production"],
     ["weekly-game/index.js", "the weekly game needs the live release, CDN package and camera"],
