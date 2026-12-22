@@ -275,29 +275,38 @@ export async function createForYou(context) {
         document.body.classList.remove("fy-showing");
     }
 
+    function pausePlayers() {
+        for (const player of players()) {
+            if (!player.isShown()) continue;
+            player.hide({ leftApp: true });
+            player.wasShown = true;
+        }
+        visits.stopped(now());
+        profiles?.pause();
+        flushOutbox();
+    }
+
     function onVisibility() {
         recheckSelection(document.hidden);
-        if (document.hidden) {
-            for (const player of players()) if (player.isShown()) { player.hide({ leftApp: true }); player.wasShown = true; }
-            visits.stopped(now());
-            profiles?.pause();
-            flushOutbox();
-            return;
+        if (document.hidden) return pausePlayers();
+        // Resume the list that owned playback, never the feed underneath it.
+        const resumed = players().filter(player => player.wasShown);
+        for (const player of resumed) {
+            player.wasShown = false;
+            if (player !== feed) player.show();
         }
-        const resumed = players().filter((player) => player.wasShown);
-        for (const player of resumed) { player.wasShown = false; }
-        if (shown && !profiles?.isOpen()) {
+        if (shown && !profiles?.isOpen() && !document.body.classList.contains("detail-screen-open")) {
             visits.playing(now(), "other");
             if (list.loadedOnce) feed.show();
-            else void loadFirst("other");
+            else if (!loading) void loadFirst("other");
         }
         profiles?.resume();
         sync();
     }
 
     function onPageHide() {
-        for (const player of players()) if (player.isShown()) player.hide({ leftApp: true });
-        flushOutbox();
+        pausePlayers();
+        for (const player of players()) player.pager.suspend();
     }
 
     // Another screen of the app over For You (a detail screen, the recap):
@@ -317,7 +326,7 @@ export async function createForYou(context) {
     });
     document.addEventListener("visibilitychange", onVisibility);
     addEventListener("pagehide", onPageHide);
-    addEventListener("pageshow", event => { if (event.persisted) recheckSelection(); });
+    addEventListener("pageshow", event => { if (event.persisted) onVisibility(); });
     channel?.addEventListener("message", () => recheckSelection(true));
     document.addEventListener("click", (event) => {
         const button = event.target.closest("[data-fy-mode]");
@@ -421,20 +430,31 @@ export async function createForYou(context) {
         return selectionDirty ? null : selection ?? null;
     }
 
+    let waitingForWorker;
     async function waitForWorker() {
-        if (mediaKeys.controlled() || !navigator.serviceWorker) return mediaKeys.controlled();
-        await Promise.race([
-            new Promise((resolve) => navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true })),
-            new Promise((resolve) => setTimeout(resolve, 3000)),
-        ]);
+        const worker = navigator.serviceWorker;
+        if (mediaKeys.controlled() || !worker) return mediaKeys.controlled();
+        // One listener even when multiple lists open on a cold install. A
+        // browser without a controller might never fire controllerchange.
+        waitingForWorker ||= new Promise(resolve => {
+            function finish() {
+                clearTimeout(timer);
+                worker.removeEventListener("controllerchange", finish);
+                waitingForWorker = null;
+                resolve();
+            }
+            const timer = setTimeout(finish, 3000);
+            worker.addEventListener("controllerchange", finish);
+        });
+        await waitingForWorker;
         return mediaKeys.controlled();
     }
 
     /** Posts this browser can show: profile media needs a controlling worker (§3). */
-    async function playable(page) {
+    async function playable(page, signal) {
         const owner = getUserId();
         const keyed = (page?.posts || []).filter(needsMediaKey);
-        if (keyed.length && await waitForWorker() && sameAccount(owner)) {
+        if (keyed.length && await waitForWorker() && !signal?.aborted && sameAccount(owner)) {
             for (const post of keyed) mediaKeys.hand(post);
             await mediaKeys.ready();
         }
@@ -459,22 +479,24 @@ export async function createForYou(context) {
         loadFailed = false;
         stateHost.innerHTML = stateMarkup("loading");
         pagerRoot.setAttribute("aria-busy", "true");
-        const generation = (loading = Symbol("first"));
+        loading?.abort();
+        const generation = (loading = new AbortController());
         const owner = getUserId();
         const current = () => loading === generation && sameAccount(owner);
         failures = 0;
         retryAt = 0;
         try {
             await outbox?.settle(300);
-            const [page] = await Promise.all([api.page({ entry }), ensureSelection()]);
+            if (!current()) return;
+            const [page] = await Promise.all([api.page({ entry, signal: generation.signal }), ensureSelection()]);
             if (!current()) return;
             if (page?.for_you_off) return turnOff();
-            const keep = await playable(page);
+            const keep = await playable(page, generation.signal);
             if (!current()) return;
             list.append(page, { playable: keep });
             loading = null;
             render();
-            if (shown && !document.hidden) feed.show();
+            if (shown && !document.hidden && !document.body.classList.contains("detail-screen-open")) feed.show();
             if (!list.posts.length && list.hasMore) void loadMore();
             else if (list.posts.length && !list.posts.some((post) => !needsMediaKey(post)) && !mediaKeys.controlled()) turnOff();
         } catch (error) {
@@ -496,17 +518,17 @@ export async function createForYou(context) {
     async function loadMore({ retry = false } = {}) {
         if (loading || !list.hasMore) return;
         if (loadFailed && !retry && Date.now() < retryAt) return;
-        const generation = (loading = Symbol("more"));
+        const generation = (loading = new AbortController());
         const owner = getUserId();
         const current = () => loading === generation && sameAccount(owner);
         loadFailed = false;
         feed.renderEnd({ hasMore: true, loading: true });
         try {
             await outbox?.settle(300);
-            const page = await api.page({ cursor: list.cursor });
+            const page = await api.page({ cursor: list.cursor, signal: generation.signal });
             if (!current()) return;
             if (page?.for_you_off) return turnOff();
-            const keep = await playable(page);
+            const keep = await playable(page, generation.signal);
             if (!current()) return;
             list.append(page, { playable: keep });
             failures = 0;
@@ -810,7 +832,8 @@ export async function createForYou(context) {
             resetProfileGate();
             // Follow lists and requests opened from a push have no profile screen under them.
             for (const screen of document.querySelectorAll(".fy-screen:not(.hidden)")) context.closeScreen(screen);
-            // A load still out for the account that left is dropped when it lands.
+            // Stop the old account's reads before the next one can start.
+            loading?.abort();
             loading = null;
             loadFailed = false;
             failures = 0;
