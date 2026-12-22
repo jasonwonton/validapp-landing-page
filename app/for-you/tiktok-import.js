@@ -19,18 +19,74 @@ function thumbnail(value) {
     return `<img src="${esc(value)}" referrerpolicy="no-referrer" decoding="async" loading="lazy" alt="">`;
 }
 
-export function importTikTok({ api, identity, current }) {
+// /current is account-wide and has no destination. Keep only this tab's last
+// preview binding and choices in memory, never pasted text or signed media.
+let lastPreview;
+const maxPicked = 10;
+const ownNote = "<small>Only import your own TikTok.</small>";
+const spinner = '<span class="fy-spinner fy-spinner-dark" aria-hidden="true"></span>';
+
+function account(s) {
+    const { name, photo_url: photo } = s.profile || {};
+    const handle = s.handle || s.profile?.handle;
+    const initials = (name || handle || "?").split(/[ ._]+/).slice(0, 2).map(word => word[0]).join("").toUpperCase();
+    return `<div class="fy-import-account">
+        <span aria-hidden="true">${esc(initials)}${thumbnail(photo)}</span>
+        <div><strong>${handle ? "@" + esc(handle) : "TikTok"}</strong>
+        <p>${name ? esc(name) + " · " : ""}${videos(s.items.length)} found</p></div></div>`;
+}
+
+function handleLine(s, current, match) {
+    if (!match) return `You stay @${current}, and your photo and bio stay too.`;
+    const handle = s.profile?.handle || s.handle || "";
+    switch (s.profile?.handle_status) {
+    case "available": return `You’ll be @${handle}.`;
+    case "yours": return `You’re already @${handle}. Your photo and bio will match.`;
+    case "taken": return `@${handle} is taken on Valid, so you stay @${current}. Photo and bio still match.`;
+    case "invalid": return `Your TikTok name doesn’t fit Valid’s rules, so you stay @${current}.`;
+    default: return handle ? `You’ll be @${handle} if it’s free.` : "";
+    }
+}
+
+function cover(item, chosen) {
+    const enabled = item.state === "listed" && !item.reason;
+    const seconds = Math.round(item.duration_ms / 1000);
+    const duration = seconds > 0 ? Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : "";
+    const caption = esc(item.caption || "Video");
+    return `<label class="fy-import-cover">
+        ${thumbnail(item.cover_url)}
+        ${enabled ? `<input type="checkbox" data-video aria-label="${caption}" value="${esc(item.source_video_id)}" ${chosen.has(item.source_video_id) ? "checked" : ""}>` : ""}
+        <span class="fy-import-caption">${caption}</span>
+        <small>${!enabled ? esc(item.reason_message || "Skipped") : duration}</small>
+    </label>`;
+}
+
+function rows(items) {
+    const labels = { posted: "✓", posting: "Importing", queued: "Waiting", removed: "Removed", failed: "Failed" };
+    return items.map(item => `<div class="fy-import-result"><span>${esc(item.caption || "Video")}
+        ${item.reason_message ? `<small>${esc(item.reason_message)}</small>` : ""}</span>
+        <strong>${labels[item.state] || "Skipped"}</strong></div>`).join("");
+}
+
+export async function importTikTok({ api, identity, current }) {
     const owner = api.userId();
     const base = `/users/${encodeURIComponent(owner)}/tiktok-imports`;
     const choices = audiences(identity);
-    return openSheet({
+    // Opening a preview does not invalidate the selected profile grid. Remember
+    // writes even when the sheet is swiped away while a request is in flight.
+    let changed = false;
+    await openSheet({
         label: title, className: "fy-import",
         html: `<div class="fy-sheet-body">
-            <header><h2>${title}</h2><button class="text-button" type="button" data-import-done>Done</button></header>
-            <div data-import-content></div><p role="status"></p>
+            <header><button class="fy-sheet-text-button" type="button" data-import-done>Cancel</button><h2>${title}</h2></header>
+            <div data-import-content>${spinner}</div><p role="status"></p><footer></footer>
         </div>`,
         onReady({ dialog, done }) {
             const host = dialog.querySelector("[data-import-content]");
+            const footer = dialog.querySelector("footer");
+            const dismiss = dialog.querySelector("[data-import-done]");
+            const bound = () => Boolean(previewId && previewId === status?.import_id && lastPreview?.id === previewId
+                && lastPreview.owner === owner && lastPreview.identity === identity.id);
             const note = dialog.querySelector("[role=status]");
             let timer, status, requestId, previewId, previousText;
             let busy = false;
@@ -45,61 +101,110 @@ export function importTikTok({ api, identity, current }) {
             }, { once: true });
 
             function updateCount() {
-                const start = host.querySelector('[data-import-action="start"]');
+                const entry = host.querySelector("[data-import-text]");
+                if (entry) footer.querySelector("button").disabled = busy || !entry.value.trim();
+                const start = footer.querySelector('[data-import-action="start"]');
                 if (!start) return;
-                const count = selected().length;
+                const ids = selected();
+                const count = ids.length;
+                const useProfile = Boolean(host.querySelector("[data-match]")?.checked);
+                if (host.querySelector("[data-handle]")) host.querySelector("[data-handle]").textContent = handleLine(status, identity.username, useProfile);
+                host.querySelector("[data-picked]").textContent = count >= maxPicked
+                    ? `${count} picked, the most at once` : `${count} picked · up to ${maxPicked}`;
                 start.textContent = `Import ${videos(count)}`;
-                start.disabled = busy || count < 1 || count > 10;
-                for (const box of host.querySelectorAll("[data-video]")) box.disabled = !box.checked && count >= 10;
+                start.disabled = busy || !status?.can_import || !count || count > maxPicked || !choices.length;
+                for (const box of host.querySelectorAll("[data-video]")) box.disabled = !box.checked && count >= maxPicked;
+                if (bound()) lastPreview.choice = { ids, useProfile, audience: host.querySelector("select")?.value };
             }
 
             function form() {
-                previousText = requestId = previewId = null;
-                host.innerHTML = `<label>Type your TikTok username, or paste a profile or video link.
-                    <textarea rows="2" maxlength="4000" autocapitalize="none" autocomplete="off" spellcheck="false"></textarea></label>
-                    <p>Only import your own videos. You’ll choose what to post to @${esc(identity.username)}.</p>
-                    ${button("preview", "Preview", "primary")}`;
+                previousText = requestId = previewId = status = null;
+                dismiss.textContent = "Cancel";
+                host.scrollTop = 0;
+                host.innerHTML = `<h3>What’s your TikTok?</h3>
+                    <p class="fy-import-intro">Your videos, name, photo and bio come over in one step.</p>
+                    <div class="fy-import-field"><span aria-hidden="true">@</span>
+                    <input data-import-text type="text" placeholder="username or link" aria-label="username or link" maxlength="4000"
+                        autocorrect="off" autocapitalize="none" autocomplete="off" enterkeyhint="go" spellcheck="false">
+                    ${navigator.clipboard?.readText ? button("paste", "Paste") : ""}</div>
+                    <p>Type your TikTok username, or paste a profile or video link.</p>`;
+                footer.innerHTML = ownNote + button("preview", "Find my TikToks", "primary");
+                updateCount();
+            }
+
+            function preview(s) {
+                const choice = lastPreview.choice;
+                const chosen = new Set((choice?.ids || s.preselected_ids || []).slice(0, maxPicked));
+                const match = choice?.useProfile ?? s.profile?.use_profile ?? true;
+                const wanted = choice?.audience || identity.default_post_audience;
+                host.innerHTML = `${account(s)}
+                    ${s.kind === "videos" ? "" : `<label class="fy-import-match fy-import-card">
+                        <span>Match my name, photo and bio<small data-handle></small></span>
+                        <input type="checkbox" data-match aria-label="Match my name, photo and bio" ${match ? "checked" : ""}></label>`}
+                    <div class="fy-import-controls"><p data-picked></p>
+                    ${choices.length ? `<select aria-label="Who sees these videos" data-audience ${choices.length === 1 ? "disabled" : ""}>
+                        ${choices.map(value => `<option value="${value}" ${wanted === value ? "selected" : ""}>Posts to: ${esc(audienceTitle(value))}</option>`).join("")}</select>` : "<p>This profile can’t import videos right now.</p>"}</div>
+                    <div class="fy-import-videos">${s.items.map(item => cover(item, chosen)).join("")}</div>
+                    <p>Importing links this TikTok account to your Valid account and posts the selected videos.</p>
+                    ${s.failure_message ? `<p>${esc(s.failure_message)}</p>` : ""}
+                    ${button("another", "Try a different TikTok")}`;
+                footer.innerHTML = `<small>Post to @${esc(identity.username)} · Only import your own TikTok.</small>` + button("start", "Import", "primary");
+                updateCount();
             }
 
             function render() {
                 clearTimeout(timer);
-                note.textContent = "";
+                note.textContent = footer.textContent = "";
+                dismiss.textContent = "Close";
                 if (!status) return form();
                 const s = status;
-                const count = s.counts?.posted || 0;
+                const count = Number(s.counts?.posted) || 0;
+                const items = s.items || [];
+                if (s.state !== "importing") host.scrollTop = 0;
                 if (s.state === "resolving" || s.state === "importing") {
-                    host.innerHTML = `<p>${s.state === "resolving" ? "Finding your TikToks…" : videos(count) + " posted"}</p>
-                        <p>This can take a minute. You can close this and come back.</p>${button("stop", "Stop")}`;
+                    if (s.state === "resolving") {
+                        host.innerHTML = `<div class="fy-import-card fy-import-center">${spinner}<h3>Finding your TikToks…</h3>
+                            ${s.handle ? `<p>@${esc(s.handle)}</p>` : ""}</div>
+                            <div aria-hidden="true" class="fy-import-videos">${'<div class="fy-import-cover"></div>'.repeat(6)}</div>
+                            <p>This can take a minute. You can close this and come back.</p>`;
+                    } else {
+                        changed = true;
+                        const chosen = items.filter(item => item.state !== "listed");
+                        const profileState = s.profile?.state;
+                        const profile = ["applied", "partial"].includes(profileState) ? "Profile updated to match your TikTok"
+                            : profileState === "failed" ? "Your profile couldn’t be updated" : "Updating your profile…";
+                        host.innerHTML = `<div class="fy-import-card">${s.profile?.use_profile ? `<p>${profile}</p>` : ""}
+                            <h3>${count} of ${chosen.length} posted</h3>
+                            <progress aria-label="Importing" max="${chosen.length || 1}" value="${count + Number(s.counts?.skipped || 0) + Number(s.counts?.failed || 0)}"></progress>
+                            ${rows(chosen)}</div><p>You can close this. We’ll keep going.</p>`;
+                    }
+                    footer.innerHTML = button("stop", s.state === "resolving" ? "Stop" : "Stop importing");
                     timer = setTimeout(() => void run("poll"), Math.max(1500, Number(s.poll_after_ms) || 2000));
                     return;
                 }
-                if (s.state === "cancelled" && !count) return form();
-                if (s.state === "ready" && s.can_import) {
-                    // Current is account-wide and doesn't identify the destination.
-                    // Only a preview created for this profile here may start.
-                    if (previewId !== s.import_id) return form();
-                    const items = s.items.filter((item) => item.state === "listed" && !item.reason);
-                    const keepName = ["invalid", "taken"].includes(s.profile?.handle_status);
-                    const match = keepName ? "Use TikTok photo and bio" : "Use TikTok username, photo and bio";
-                    const chosen = new Set((s.preselected_ids || []).slice(0, 10));
-                    host.innerHTML = `<p>Post to <strong>@${esc(identity.username)}</strong> · Choose up to 10 videos</p>
-                        ${items.map((item, i) => `<label class="fy-import-row"><input type="checkbox" data-video value="${esc(item.source_video_id)}" ${chosen.has(item.source_video_id) ? "checked" : ""}>
-                            ${thumbnail(item.cover_url)}<span>${esc(item.caption || "Video " + (i + 1))}</span></label>`).join("")}
-                        ${s.kind === "videos" ? "" : `<label class="fy-import-row"><input type="checkbox" data-match ${s.profile?.use_profile === false ? "" : "checked"}>${match}</label>
-                            <p>${keepName ? "You’ll keep @" + esc(identity.username) : esc(s.profile?.handle ? "@" + s.profile.handle : s.handle)} ${esc(s.profile?.bio)}</p>`}
-                        ${choices.length ? `<label>Who can see these posts<select data-audience>${choices.map((value) => `<option value="${value}" ${identity.default_post_audience === value ? "selected" : ""}>${esc(audienceTitle(value))}</option>`).join("")}</select></label>` : "<p>This profile can’t import videos right now.</p>"}
-                        <p>Importing links this TikTok account to your Valid account and posts the selected videos.</p>
-                        ${choices.length ? button("start", "Import", "primary") : ""}
-                        ${button("another", "Try a different TikTok")}`;
-                    updateCount();
+                if (s.failure_code === "tiktok_handle_taken") {
+                    host.innerHTML = `<div class="fy-import-card"><h3>This TikTok is linked to another Valid account.</h3>
+                        <p>${s.reported_holder ? "Reported. We’ll check it and move it to you if it’s yours." : "If it’s yours, report it. We’ll check, then move it to you and take down what they imported."}</p>
+                        ${s.can_report_holder ? button("report", "Report it", "primary") : ""}</div>${button("another", "Try a different TikTok")}`;
                     return;
                 }
-                host.innerHTML = `<p>${s.removed ? "Imported posts removed" : esc(s.failure_message || videos(count) + " posted")}</p>
-                    ${(s.items || []).filter((item) => item.reason_message).map((item) => `<p>${esc(item.reason_message)}</p>`).join("")}
-                    ${s.can_retry && s.import_id === previewId ? button("confirm-retry", "Try again") : ""}
-                    ${s.can_undo ? button("remove", "Remove imported posts") : ""}
-                    ${s.can_report_holder ? button("report", "Report it") : ""}
-                    ${button("another", "Try a different TikTok")}`;
+                if (s.state === "ready") return bound() ? preview(s) : form();
+                const removed = Number(s.removed || s.counts?.removed) || 0;
+                if (!count && !removed && s.state !== "done") {
+                    host.innerHTML = `<div class="fy-import-card"><h3>${s.state === "cancelled" ? "Import stopped." : esc(s.failure_message || "That didn’t work. Try again in a bit.")}</h3></div>
+                        ${button("another", "Try again")}`;
+                    return;
+                }
+                const summary = [count + " posted"];
+                if (s.counts?.skipped) summary.push(s.counts.skipped + " skipped");
+                if (s.counts?.failed) summary.push(s.counts.failed + " failed");
+                const failed = items.filter(item => item.state === "failed" || (item.state === "skipped" && item.reason !== "cancelled"));
+                host.innerHTML = `<div class="fy-import-card fy-import-center">
+                    ${removed && !count ? `<h3>Removed ${removed} ${removed === 1 ? "post" : "posts"}</h3><p>Your imported TikToks are off your profile.</p>`
+                        : `<h3>${esc(summary.join(" · "))}</h3>${count ? "<p>They’re on your For You profile now.</p>" : ""}`}</div>
+                    ${failed.length ? `<div class="fy-import-card">${rows(failed)}</div>` : ""}
+                    ${s.can_retry && bound() ? button("confirm-retry", "Try again") : ""}`;
+                footer.innerHTML = button("done", "Done", "primary") + (s.can_undo ? button("remove", "Remove imported posts") : button("another", "Import more"));
             }
 
             async function verifyDestination(audience) {
@@ -115,66 +220,110 @@ export function importTikTok({ api, identity, current }) {
                 if (busy || !active()) return;
                 clearTimeout(timer);
                 note.textContent = "";
-                if (action === "another") return form();
+                if (action === "done") return close();
+                if (action === "another") {
+                    if (bound()) lastPreview = null;
+                    return form();
+                }
+                if (action === "paste") {
+                    const field = host.querySelector("[data-import-text]");
+                    try {
+                        const text = await navigator.clipboard.readText();
+                        if (!active() || busy || !field.isConnected) return;
+                        field.value = text.slice(0, field.maxLength);
+                        updateCount();
+                    } catch {
+                        if (active() && field.isConnected) note.textContent = "Tap and hold the field to paste.";
+                    }
+                    field.focus();
+                    return;
+                }
                 if (action === "remove" || action === "stop" || action === "report" || action === "confirm-retry") {
+                    const posted = status.counts?.posted || 0;
                     const [message, next, label] = {
                         "confirm-retry": ["Post the failed videos again with the same settings?", "retry", "Retry failed videos"],
-                        remove: ["They come off your profile. Your name, photo and bio stay as they are.", "undo", "Confirm removal"],
-                        stop: ["Videos already posted stay on your profile.", "cancel", "Stop importing"],
+                        remove: ["They come off your profile. Your name, photo and bio stay as they are.", "undo", `Remove ${posted} ${posted === 1 ? "post" : "posts"}`],
+                        stop: ["Videos already posted stay on your profile.", "cancel", "Stop"],
                         report: ["Report this TikTok account as yours?", "report-holder", "Report it"],
                     }[action];
-                    host.innerHTML = `<p>${message}</p>${button(next, label)}${button("back", "Cancel")}`;
+                    const heading = action === "remove" ? "Remove imported posts?" : action === "stop" ? "Stop importing?" : "";
+                    host.innerHTML = `<div class="fy-import-card">${heading ? `<h3>${heading}</h3>` : ""}<p>${message}</p></div>`;
+                    footer.innerHTML = button(next, label) + button("back", "Cancel");
                     return;
                 }
                 if (action === "back") return render();
                 busy = true;
-                host.inert = true;
+                host.inert = footer.inert = true;
+                if (action !== "poll") host.setAttribute("aria-busy", "true");
                 try {
                     let answer;
                     if (action === "preview") {
-                        const text = host.querySelector("textarea").value.trim();
+                        const text = host.querySelector("[data-import-text]").value.trim();
                         if (!text) { note.textContent = "Enter a TikTok username or link."; return; }
                         if (text !== previousText) requestId = crypto.randomUUID();
                         previousText = text;
                         if (!(await verifyDestination()) || !active()) return close();
                         answer = await api.request(base, { method: "POST", body: { text, client_request_id: requestId } });
+                        if (owner !== api.userId() || !current()) return;
                         previewId = answer.import_id;
+                        lastPreview = { owner, identity: identity.id, id: previewId };
                     } else if (action === "start") {
                         const ids = selected();
                         const audience = host.querySelector("select").value;
                         const useProfile = Boolean(host.querySelector("[data-match]")?.checked);
-                        if (!status?.can_import || status.import_id !== previewId || !ids.length || ids.length > 10 || !choices.includes(audience)) return;
+                        if (!status?.can_import || !bound() || !ids.length || ids.length > maxPicked || !choices.includes(audience)) return;
                         if (!(await verifyDestination(audience)) || !active()) return close();
+                        changed = true;
                         answer = await api.request(path() + "/start", { method: "POST", body: { source_video_ids: ids, use_profile: useProfile, audience } });
                     } else if (action === "current") answer = await api.request(base + "/current");
                     else if (action === "poll") answer = await api.request(path());
                     else if (action === "cancel") answer = await api.request(path(), { method: "DELETE" });
                     else if (["undo", "retry", "report-holder"].includes(action)) {
-                        if (action === "retry" && (previewId !== status.import_id || !(await verifyDestination()) || !active())) return close();
+                        if (action === "retry" && (!bound() || !(await verifyDestination(lastPreview.choice?.audience)) || !active())) return close();
+                        if (action === "retry" || action === "undo") changed = true;
                         answer = await api.request(path() + "/" + action, { method: "POST" });
-                        if (action === "report-holder") return close();
+                        if (action === "report-holder") answer = { ...status, reported_holder: true, can_report_holder: false };
                     } else return;
                     if (!active()) return;
+                    if (action === "current") {
+                        previewId = lastPreview?.id;
+                        if (answer?.state === "cancelled") answer = null;
+                    }
                     status = answer;
                     render();
                 } catch (error) {
                     if (!active()) return;
                     note.textContent = error?.detail?.message || "Couldn’t load your import. Try again.";
-                    if (action === "poll" || action === "current") host.innerHTML = button(action, "Try again");
+                    if (action === "poll" || action === "current") {
+                        footer.textContent = "";
+                        host.innerHTML = button(action, "Try again");
+                    }
                 } finally {
-                    host.inert = false;
+                    host.inert = footer.inert = false;
+                    host.removeAttribute("aria-busy");
                     busy = false;
                     updateCount();
                 }
             }
 
-            dialog.querySelector("[data-import-done]").addEventListener("click", close);
+            dismiss.addEventListener("click", close);
+            host.addEventListener("input", updateCount);
+            host.addEventListener("keydown", event => {
+                if (event.key === "Enter" && !event.isComposing && event.target.matches("[data-import-text]")) {
+                    event.preventDefault();
+                    void run("preview");
+                }
+            });
             host.addEventListener("change", updateCount);
-            host.addEventListener("click", (event) => {
+            host.addEventListener("error", event => {
+                if (event.target.matches("img")) event.target.remove();
+            }, true);
+            dialog.addEventListener("click", (event) => {
                 const action = event.target.closest("[data-import-action]")?.dataset.importAction;
                 if (action) void run(action);
             });
             void run("current");
         },
     });
+    return changed;
 }
