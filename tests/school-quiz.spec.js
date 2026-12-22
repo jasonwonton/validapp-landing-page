@@ -31,8 +31,8 @@ test('guest starts without sign-in, answers once, sees scores and enters Valid a
     expect(open.status()).toBe(200);
     await page.getByRole('button',{name:'Play 1v1'}).click();
     await expect(page.locator('.sq-scores')).toContainText('Girl · 10th');
-    await expect(page.locator('.sq-scores')).toContainText('Simulated match');
-    await expect(page.locator('.sq-scores')).not.toContainText(/Secret|Hidden|bot|CPU/i);
+    await expect(page.locator('.sq-scores')).toContainText('CPU');
+    await expect(page.locator('.sq-scores')).not.toContainText(/Secret|Hidden|bot|Simulated match/i);
     await expect(page.locator('.sq-avatar img')).toHaveCount(0);
     const buttons=page.locator('.sq-grid button');
     await expect(buttons).toHaveCount(4);
@@ -150,7 +150,7 @@ for (const colorScheme of ['light','dark']) {
         await tiles.first().click();
         await page.locator('.sq-main').click();
         await expect(page.locator('dialog.sq')).toContainText('West High');
-        await expect(page.locator('.sq-scores')).toContainText('Simulated match');
+        await expect(page.locator('.sq-scores')).toContainText('CPU');
         await expect(page.locator('.sq-grid button')).toHaveCount(4);
         await page.evaluate(()=>document.fonts.ready);
         await page.screenshot({path:info.outputPath('member-'+colorScheme+'.png')});
@@ -304,7 +304,8 @@ for (const colorScheme of ['light','dark']) {
             if(op==='join')return route.fulfill({json:{...base,phase:'matched',matchup:true,remaining:1000}});
             if(op==='status')return route.fulfill({json:{index:0,rival_locked:true}});
             if(op==='answer')return route.fulfill({json:{...base,phase:'reveal',index:0,remaining:1800,
-                question,key:2,answer:'12',selected:choice,points:115,score:115,rival_selected:colorScheme==='dark'?2:0}});
+                question,key:2,answer:'12',selected:choice,points:115,score:115,
+                rival_score:colorScheme==='dark'?111:0,rival_points:colorScheme==='dark'?111:0,rival_selected:colorScheme==='dark'?2:0}});
             return route.fulfill({json:{...base,phase:'question',question,index:0,remaining:10000,rival_locked:false}});
         });
         await page.getByRole('button',{name:'Play 1v1',exact:true}).click();
@@ -320,14 +321,22 @@ for (const colorScheme of ['light','dark']) {
         await page.clock.runFor(1600);
         await expect(page.getByLabel('Rival answered')).toBeVisible();
         await expect(page.locator('.sq-elo')).toHaveText(['1200 Elo','1385 Elo']);
-        await expect(page.locator('.sq-pick, .right')).toHaveCount(0);
+        await expect(page.locator('.sq-pick, .right, .sq-award')).toHaveCount(0);
         await expect(page.locator('.sq-grid button:enabled')).toHaveCount(4);
         await page.clock.runFor(2000);
         expect(calls).toEqual(['join','sync','status']);
         await page.locator('.sq-grid button').nth(2).click();
-        await expect(page.locator('.right .sq-pick')).toHaveText(colorScheme==='dark'?'Both':'You');
+        const picks=page.locator('.sq-pick');
+        await expect(picks).toHaveCount(2);
+        await expect(page.locator('.sq-award')).toHaveText(['+115 pts',colorScheme==='dark'?'+111 pts':'+0 pts']);
+        await expect(page.getByRole('status')).toHaveText('100 base + 15 speed');
+        await expect(page.locator('.right .sq-pick')).toHaveText(colorScheme==='dark'?['You','Rival']:['You']);
         if(colorScheme==='light')await expect(page.locator('.sq-grid button').first().locator('.sq-pick')).toHaveText('Rival');
-        else await expect(page.locator('.sq-pick')).toHaveCount(1);
+        else {
+            const [you,rival]=await picks.evaluateAll(items=>items.map(item=>item.getBoundingClientRect()));
+            expect(you.right).toBeLessThan(rival.left);
+            expect(you.top).toBe(rival.top);
+        }
         await expect(page.locator('.sq-elo')).toHaveText(['1200 Elo','1385 Elo']);
         await expect(page.locator('.sq-change')).toHaveCount(0);
         await page.screenshot({path:info.outputPath('reveal-'+colorScheme+'.png')});
@@ -509,7 +518,7 @@ for (const mode of ['bot','human','friend']) {
         }else await page.clock.runFor(2400);
         await reply('sync',{...locked,phase:'reveal',remaining:1800,score:118,points:118,key:2,answer:'12',rival_selected:1});
         await expect(pick).toHaveClass('right');
-        await expect(page.getByRole('status')).toContainText('+118 pts · +18 for speed');
+        await expect(page.getByRole('status')).toContainText('100 base + 18 speed');
         await expect(time).toHaveText('0:00');
         await page.clock.runFor(1900);
         await reply('sync',{...base,index:1,remaining:10000});
@@ -740,4 +749,89 @@ test('a short admission limit recovers without replaying an answer',async({page}
     await expect(page.getByRole('button',{name:'Try again'})).toBeVisible();
     await page.clock.fastForward(12000);
     expect(actions).toEqual(['join','join','answer']);
+});
+
+for(const colorScheme of ['light','dark']){
+    test('shared flag answer and unranked bot level '+colorScheme,async({page},info)=>{
+        await page.emulateMedia({colorScheme});
+        await page.setViewportSize({width:350,height:725});
+        await page.route('**/api/v1/school-quiz/flags/*.png',route=>route.fulfill({contentType:'image/svg+xml',
+            body:'<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64"><rect width="96" height="64" fill="white"/><circle cx="48" cy="32" r="19" fill="#bc002d"/></svg>'}));
+        await page.route('**/api/v1/school-quiz/guest',route=>{
+            const {op}=route.request().postDataJSON();
+            const base={match:'demo',mode:'bot',bot_level:1200,rival:{name:'West High'},score:0,rival_score:0,
+                opponent:{gender:'female',grade:10},index:0,
+                question:{category:'Capitals',prompt:'Which country has Tokyo as its capital?',
+                    options:['Canada','Japan','South Korea','United Kingdom'],flags:[],option_flags:['ca','jp','kr','gb']}};
+            if(op==='answer')return route.fulfill({json:{...base,phase:'reveal',remaining:1800,
+                selected:1,rival_selected:1,key:1,points:110,score:110,rival_score:108,rival_points:108,answer:'Japan'}});
+            return route.fulfill({json:{...base,phase:'question',remaining:10000}});
+        });
+        await visitGuest(page);
+        await page.getByRole('button',{name:'Play 1v1',exact:true}).click();
+        await expect(page.locator('.sq-elo')).toHaveText(['~1200 Elo']);
+        await expect(page.locator('.sq-pick')).toHaveCount(0);
+        const japan=page.getByRole('button',{name:/Japan/});
+        await japan.click();
+        await expect(japan.locator('.sq-pick')).toHaveText(['You','Rival']);
+        const fits=await japan.evaluate(button=>{
+            const [you,rival]=button.querySelectorAll('.sq-pick');
+            const range=document.createRange();
+            range.selectNodeContents([...button.childNodes].find(n=>n.nodeType===Node.TEXT_NODE));
+            const box=button.getBoundingClientRect(), left=you.getBoundingClientRect(), right=rival.getBoundingClientRect();
+            return box.left<left.left && left.right<right.left && right.right<box.right &&
+                range.getBoundingClientRect().bottom<=left.top && left.bottom<box.bottom;
+        });
+        expect(fits).toBe(true);
+        await page.screenshot({path:info.outputPath('shared-flag-'+colorScheme+'.png')});
+    });
+}
+
+for (const colorScheme of ['light','dark']) {
+    test('empty standings lead back into play '+colorScheme,async({page},info)=>{
+        await page.emulateMedia({colorScheme});
+        await page.goto('/app/?demo=1&signin=1&quiz=rankings');
+        await page.evaluate(async()=>{
+            const {DemoAPI}=await import('/app/demo-api.js');
+            DemoAPI.prototype.request=async path=>path==='/school-quiz/play' ?
+                {phase:'matched',mode:'human',matchup:true,remaining:10000} :
+                {school:{name:'Roblox High School'},rating:1200,entries:[]};
+        });
+        await page.getByRole('button',{name:/^sign in$/i}).click();
+        const quiz=page.locator('dialog.sq');
+        await expect(quiz.locator('.sq-board-home')).toContainText('Roblox High School');
+        await expect(quiz.locator('.sq-board-home')).toContainText('1200 Elo');
+        await expect(quiz.locator('.sq-board-empty')).toContainText('Play a ranked match');
+        await expect(quiz.locator('.segmented-control .segment.active')).toHaveText('My school');
+        await quiz.screenshot({path:info.outputPath('empty-school-'+colorScheme+'.png')});
+        await quiz.getByText('Within 50 mi',{exact:true}).click();
+        await expect(quiz.locator('.segmented-control .segment.active')).toHaveText('Within 50 mi');
+        await expect(quiz.locator('.sq-board-empty')).toContainText('30');
+        await expect(quiz.locator('.sq-board-empty')).toContainText('10');
+        await expect(quiz.locator('.sq-row')).toHaveCount(0);
+        await quiz.getByText('Play 1v1',{exact:true}).click();
+        await expect(quiz.locator('.sq-matchup')).toBeVisible();
+    });
+}
+
+test('CPU result shows personal Elo only when confirmed by the server',async({page},info)=>{
+    await page.emulateMedia({colorScheme:'dark'});
+    let rated=true, features;
+    await page.route('**/api/v1/school-quiz/guest',route=>{
+        features=route.request().headers()['x-easter-egg-features'];
+        return route.fulfill({json:{phase:'result',mode:'bot',match:'finished',correct:4,score:450,rival_score:337,
+            rival:{name:'West High'},opponent:{gender:'female',grade:10},
+            rating:rated?1216:1200,change:rated?16:0,...(rated?{starting_rating:1200,can_transfer:true}:{})}});
+    });
+    await visitGuest(page);
+    await page.getByRole('button',{name:'Play 1v1'}).click();
+    await expect(page.locator('.sq-change strong')).toHaveText('+16 Elo');
+    expect(features).toBe('school-quiz-cpu-elo-v1');
+    await expect(page.locator('main')).not.toContainText(/Simulated match|Unranked/);
+    await expect(page.locator('.sq-move')).toHaveCount(0);
+    await page.screenshot({path:info.outputPath('cpu-result-dark.png')});
+    rated=false;
+    await page.getByRole('button',{name:'Play again'}).click();
+    await expect(page.getByText(/Unranked/)).toBeVisible();
+    await expect(page.locator('.sq-change')).toHaveCount(0);
 });
