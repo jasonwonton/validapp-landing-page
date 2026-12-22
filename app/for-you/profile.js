@@ -108,8 +108,19 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         bindProfile(visit);
         openScreen(screen);
         const closed = whenHidden(screen);
+        let importsEnabled = config()?.for_you_tiktok_import_enabled === true;
+        const syncImport = () => {
+            const next = config()?.for_you_tiktok_import_enabled === true;
+            if (importsEnabled === next) return;
+            importsEnabled = next;
+            if (!visit.profile || !visit.own) return;
+            renderHeader(visit);
+            if (visit.loaded && visit.tab === "posts" && !visit.posts.length) renderGrid(visit);
+        };
+        if (visit.isMine) window.addEventListener("valid:config-refreshed", syncImport);
         void loadProfile(visit);
         await closed;
+        window.removeEventListener("valid:config-refreshed", syncImport);
         visit.loadingPosts = null;
         visit.read = null;
         visit.history?.close();
@@ -330,7 +341,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         if (!open.has(visit) || visit.identityId !== identity.id) return;
         const saved = await openProfileEditor({
             identity, setupAPI,
-            onImport: canImport(visit) ? (fresh) => importVideos(visit, fresh) : null,
+            onImport: fresh => importVideos(visit, fresh), canImport: () => canImport(visit),
         });
         if (saved) void loadProfile(visit);
         return undefined;
@@ -497,9 +508,9 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const showDraftsTile = own && visit.tab === "posts" && visit.draftCount > 0;
         // Keep the header stable across tabs. Empty profiles get the prompt on Posts instead.
         const emptyPosts = visit.posts.length === 0;
-        if (canImport(visit) && visit.tab === "posts" && visit.loaded && own.emptyPosts !== emptyPosts) {
+        if (own && visit.tab === "posts" && visit.loaded && own.emptyPosts !== emptyPosts) {
             own.emptyPosts = emptyPosts;
-            renderHeader(visit);
+            if (canImport(visit)) renderHeader(visit);
         }
         const prompt = canImport(visit) && own.emptyPosts && visit.tab === "posts" ? `<div class="fy-setup-card fy-import-prompt">
             <h3>Have TikToks? Bring them here.</h3>

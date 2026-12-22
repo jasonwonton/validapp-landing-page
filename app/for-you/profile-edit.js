@@ -7,12 +7,43 @@
 // photo (saved on its own), handle and bio; Private profile; Show followers
 // and following; Suggest this profile to my friends.
 
-import { SETUP_COPY, errorCode, errorDetail, refusalMessage } from "./setup-model.js";
+import { alertSheet } from "../ui-dialogs.js";
+import { COPY } from "./model.js";
+import { forYouConfig, forYouScreens, forYouUserId, profilesChanged } from "./profile-gate.js";
+import { SETUP_COPY, errorCode, errorDetail, hasForYouProfile, refusalMessage } from "./setup-model.js";
 import { createPrivacyCards } from "./profile-edit-privacy.js";
 import { EDIT_COPY, checkEdit } from "./profile-edit-model.js";
 import { SETUP_ICONS, avatarImage, ensureSetupStyles, noticeMarkup, pickPhoto } from "./setup.js";
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+
+// Editors outside the profile grid still need the same destination check,
+// fresh defaults and account guard. A profile visit can own its grid refresh.
+export function editorImport(identity, setupAPI, isActive, onImport = null) {
+    const owner = forYouUserId();
+    const current = () => owner && owner === forYouUserId() && isActive();
+    const canImport = () => current() && forYouConfig().for_you_tiktok_import_enabled === true;
+    return {
+        canImport,
+        async onImport(fresh, editorOpen) {
+            const eligible = () => editorOpen() && canImport() && fresh.id === identity.id;
+            if (!eligible()) return;
+            try {
+                const selected = await setupAPI.selection();
+                if (!eligible()) return;
+                if (!hasForYouProfile(selected) || selected.identity_id !== fresh.id) throw new Error("Profile changed");
+                if (onImport) return await onImport(fresh);
+                if (!await forYouScreens().importVideos(fresh, eligible) || !current()) return;
+                const list = await setupAPI.profiles().catch(() => null);
+                if (!current()) return;
+                profilesChanged();
+                return { identity: (Array.isArray(list) ? list : list?.identities || []).find(item => item.id === fresh.id) };
+            } catch {
+                if (eligible()) await alertSheet({ title: "Couldn’t load your import. Try again.", confirmLabel: COPY.ok });
+            }
+        },
+    };
+}
 
 /** ForYouPrivacyCopy.message, then ForYouProfileCopy.message, then ours. */
 function privacyFailure(error) {
@@ -32,7 +63,7 @@ const switchMarkup = (key, title, icon, on, disabled) => `<label class="fy-edit-
  * Opens the editor for `identity` (an owner's PostingIdentity). Resolves
  * with the saved identity, or null on Cancel.
  */
-export async function openProfileEditor({ identity, setupAPI, onImport = null }) {
+export async function openProfileEditor({ identity, setupAPI, onImport = null, canImport = () => true }) {
     await ensureSetupStyles();
     const bioOf = (profile) => profile.bio ?? profile.bio_review?.hidden_bio ?? "";
     const state = {
@@ -128,7 +159,7 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
                 ${state.refreshFailed ? `<button type="button" class="fy-setup-secondary" data-edit="refresh"${busy ? " disabled" : ""}>${esc(SETUP_COPY.tryAgain)}</button>` : ""}
             </div>
             ${songRow(busy)}
-            ${onImport ? `<button type="button" class="fy-setup-card fy-edit-import" data-edit="import"${busy || state.privacySaving ? " disabled" : ""}>
+            ${onImport && canImport() ? `<button type="button" class="fy-setup-card fy-edit-import" data-edit="import"${busy || state.privacySaving ? " disabled" : ""}>
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M11 5H9a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M14 1v11m-3-3 3 3 3-3M3 9v10a2 2 0 0 0 2 2h10"/>
                 </svg>
@@ -177,7 +208,7 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
     }
 
     async function importVideos(retry = false) {
-        if (!onImport || state.working || state.preparingPhoto || state.privacySaving) return;
+        if (!onImport || (!retry && !canImport()) || state.working || state.preparingPhoto || state.privacySaving) return;
         state.working = true;
         render();
         try {
@@ -186,7 +217,7 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
                 const list = await setupAPI.profiles().catch(() => null);
                 fresh = (Array.isArray(list) ? list : list?.identities || []).find((item) => item.id === identity.id);
             } else {
-                const result = await onImport({ ...latest, is_private: state.isPrivate, private_locked: state.locked });
+                const result = await onImport({ ...latest, is_private: state.isPrivate, private_locked: state.locked }, () => dialog.open);
                 if (!result) return;
                 fresh = result.identity;
             }
@@ -351,7 +382,12 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
         event.preventDefault();
         if (!state.working && !state.preparingPhoto) finish(null);
     });
+    const syncImport = () => {
+        if (dialog.open && onImport && Boolean(dialog.querySelector("[data-edit=import]")) !== Boolean(canImport())) render();
+    };
+    window.addEventListener("valid:config-refreshed", syncImport);
     dialog.addEventListener("close", () => {
+        window.removeEventListener("valid:config-refreshed", syncImport);
         dialog.remove();
         for (const url of urls) URL.revokeObjectURL(url);
         if (!finished) { finished = true; settle(null); }
