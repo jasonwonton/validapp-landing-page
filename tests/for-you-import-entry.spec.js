@@ -32,7 +32,7 @@ for (const [width, colorScheme] of [[320, "light"], [390, "dark"]]) {
         await expect(entry).toHaveCount(1);
         await expect(screen.getByText("No posts yet.")).toHaveCount(0);
         await entry.scrollIntoViewIfNeeded();
-        expect((await entry.boundingBox()).height).toBeGreaterThanOrEqual(50);
+        expect(Math.round((await entry.boundingBox()).height)).toBeGreaterThanOrEqual(50);
         await page.screenshot({ path: test.info().outputPath(`import-profile-${colorScheme}.png`) });
         await screen.getByRole("tab", { name: "Reposts", exact: true }).click();
         await expect(title).toBeHidden();

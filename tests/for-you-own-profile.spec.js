@@ -336,3 +336,15 @@ test("TikTok can resume the same profile’s preview in this tab without publish
     await expect(sheet.getByLabel("Who sees these videos")).toHaveValue("followers");
     expect((await debug(page)).requests.some(r => r.path.endsWith("/start"))).toBe(false);
 });
+
+test("a tap stays on the profile button when the avatar finishes loading mid-press", async ({ page }) => {
+    await signIn(page, "foryou=1", SAVES);
+    const avatar = page.locator(".fy-layer .fy-header-profile-photo");
+    await avatar.waitFor();
+    const box = await avatar.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await avatar.evaluate(el => el.replaceChildren());
+    await page.mouse.up();
+    await expect(mine(page).getByRole("button", { name: "Edit profile" })).toBeVisible({ timeout: 2000 });
+});

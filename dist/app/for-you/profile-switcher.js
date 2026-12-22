@@ -123,7 +123,7 @@ function autoProfileBanner(layer, api, enabled, identity) {
     card.dataset.fyAutoProfile = "";
     const allowImport = () => forYouConfig().for_you_tiktok_import_enabled === true;
     card.innerHTML = `<span class="fy-auto-avatar">${ICONS.person}</span>
-        <span class="fy-auto-name">You’re <strong>@${esc(identity.username)}</strong></span>
+        <span class="fy-auto-name"><span>You’re <strong>@${esc(identity.username.slice(0, -4))}</strong></span><strong>${esc(identity.username.slice(-4))}</strong></span>
         <button type="button" aria-label="Edit" data-auto-edit>Edit</button>
         ${allowImport() ? '<button type="button" aria-label="Use my TikTok" data-auto-import>Use my TikTok</button>' : ""}
         <button type="button" data-auto-dismiss aria-label="Dismiss">×</button>`;

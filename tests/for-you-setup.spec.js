@@ -398,6 +398,11 @@ test("auto-named profiles offer Edit and Use my TikTok under the header, with pe
     const banner = page.locator("[data-fy-auto-profile]");
     await expect(banner).toContainText("You’re @user4829103746", {timeout:1800});
     expect(await banner.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().top >= document.querySelector(".fy-layer .fy-header-row").getBoundingClientRect().bottom)).toBe(true);
+    const nav = page.locator(".bottom-nav");
+    await expect(nav).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)", {timeout:1200});
+    await page.setViewportSize({width:390,height:844});
+    await page.evaluate(() => document.fonts.ready);
+    await expect.poll(() => banner.locator(".fy-auto-name").evaluate(n => [n, ...n.children].every(c => c.scrollWidth <= c.clientWidth)), {timeout:1200}).toBe(true);
     await banner.getByRole("button", { name:"Use my TikTok" }).click();
     const sheet = page.getByRole("dialog", { name:"Import from TikTok" });
     await expect(sheet).toBeVisible();
