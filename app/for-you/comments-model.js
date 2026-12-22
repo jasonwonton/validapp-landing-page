@@ -271,7 +271,7 @@ export class CommentsModel {
         /** The comment's image or sticker (ForYouCommentImages): checked on Send. */
         this.images = {
             attachment: null, preparing: false, errorMessage: null, paused: false, pausedMessage: IMAGES.pausedDefault,
-            showsStickers: false, stickers: [], stickersLoaded: false, stickersFailed: false, statusRead: false,
+            showsStickers: false, stickers: [], stickersLoaded: false, stickersFailed: false,
             passed: null, failed: null,
         };
         /** The comment's GIPHY GIF (ForYouCommentGifs): sent instead of an image. */
@@ -585,6 +585,10 @@ export class CommentsModel {
                 }
             }
         } finally {
+            // A retry owns its preview until the user removes it or the send settles.
+            if (attachment?.kind === "photo" && attachment !== this.images.attachment && !this.#rowsUse(attachment.url)) {
+                URL.revokeObjectURL?.(attachment.url);
+            }
             this.isSending = false;
             this.changed();
         }
@@ -650,17 +654,8 @@ export class CommentsModel {
         this.changed();
     }
 
-    /** Once per sheet: are image comments paused for this account? A failed read changes nothing. */
-    async loadImageStatus() {
-        if (this.images.statusRead) return;
-        this.images.statusRead = true;
-        try {
-            const status = await this.data.imageStatus();
-            if (status?.paused) this.#pauseImages(status.message);
-        } catch (_) { /* the feature off (404), or offline: nothing changes */ }
-    }
-
     #pauseImages(message) {
+        this.#dropAttachment();
         const text = String(message || "").trim();
         Object.assign(this.images, {
             paused: true, pausedMessage: text || IMAGES.pausedDefault, attachment: null, passed: null, failed: null,
@@ -693,10 +688,7 @@ export class CommentsModel {
 
     /** A send that didn't go out: the image comes back, unless it was blocked, too large, or images are now paused. */
     #putBackImage(attachment, error) {
-        if (error instanceof CommentImageError && error.kind === "blocked") {
-            if (attachment.kind === "photo" && attachment.url && !this.#rowsUse(attachment.url)) URL.revokeObjectURL?.(attachment.url);
-            return;
-        }
+        if (error instanceof CommentImageError && error.kind === "blocked") return;
         const code = errorCode(error);
         if (code === IMAGES.pausedCode || code === IMAGES.tooLargeCode) return;
         if (!this.images.attachment) this.images.attachment = attachment;

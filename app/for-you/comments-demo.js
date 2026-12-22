@@ -173,7 +173,6 @@ export function createCommentsDemo({ posts, selection, error }) {
             const slice = all.slice(offset, offset + limit);
             return { gifs: structuredClone(slice), next_offset: offset + limit < all.length ? offset + limit : null, attribution: "Powered by GIPHY" };
         }
-        if (/\/post-comment-images\/status$/.test(path)) return { paused: Boolean(imageSetting.paused), message: imageSetting.paused ? "Photo comments are paused for your account" : null };
         if ((match = path.match(/\/post-comment-images\/([^/]+)\/check$/))) {
             const found = images.get(match[1]);
             if (!found) throw error(404, { code: "comment_image_unavailable", message: "That image isn't available." });

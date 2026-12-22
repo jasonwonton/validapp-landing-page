@@ -141,6 +141,7 @@ export async function openForYouComments({
     const data = createCommentsAPI({ request: api.request, getUserId: api.userId, media: () => true });
     // The server's switches (/config): photo and sticker comments, and GIPHY GIFs.
     const imagesOn = () => config()?.for_you_comment_images_enabled === true;
+    const stickersOn = () => imagesOn() && config()?.for_you_comment_user_stickers_enabled !== false;
     const gifsOn = () => config()?.for_you_giphy_gifs_enabled === true;
     const mode = () => selection()?.for_you_mode || "profile";
     const canInteract = () => mode() === "profile";
@@ -554,8 +555,7 @@ export async function openForYouComments({
         const replyComment = model.replyTarget ? model.find(model.replyTarget.id) : null;
         const camera = replyComment && videoReplyOn(replyComment)
             ? `<button class="fy-c-tool" type="button" data-c-video-reply="${esc(replyComment.id)}" aria-label="Reply with video">${GLYPHS.videoPlus}</button>` : "";
-        const html = `${camera}${imagesOn() && !images.paused ? `<button class="fy-c-tool" type="button" data-c-add-photo aria-label="Add a photo"${images.preparing ? " disabled" : ""}>${GLYPHS.photo}</button>
-            <button class="fy-c-tool" type="button" data-c-stickers aria-label="${images.showsStickers ? "Hide stickers" : "Add a sticker"}"${images.preparing ? " disabled" : ""}>${images.showsStickers ? GLYPHS.smileFilled : GLYPHS.smile}</button>` : ""}${gifsOn() && !gifs.blocked ? `<button class="fy-c-tool fy-c-gif-button${gifs.picking ? " is-on" : ""}" type="button" data-c-gif-toggle aria-label="${gifs.picking ? "Hide GIFs" : "Add a GIF"}"><span>GIF</span></button>` : ""}`;
+        const html = `${camera}${imagesOn() && !images.paused ? `<button class="fy-c-tool" type="button" data-c-add-photo aria-label="Add a photo"${images.preparing ? " disabled" : ""}>${GLYPHS.photo}</button>` : ""}${stickersOn() && !images.paused ? `<button class="fy-c-tool" type="button" data-c-stickers aria-label="${images.showsStickers ? "Hide stickers" : "Add a sticker"}"${images.preparing ? " disabled" : ""}>${images.showsStickers ? GLYPHS.smileFilled : GLYPHS.smile}</button>` : ""}${gifsOn() && !gifs.blocked ? `<button class="fy-c-tool fy-c-gif-button${gifs.picking ? " is-on" : ""}" type="button" data-c-gif-toggle aria-label="${gifs.picking ? "Hide GIFs" : "Add a GIF"}"><span>GIF</span></button>` : ""}`;
         const host = $("[data-c-tools]");
         if (host.dataset.html !== html) { host.innerHTML = html; host.dataset.html = html; }
         host.hidden = !html;
@@ -573,7 +573,7 @@ export async function openForYouComments({
         } else if (images.preparing) {
             html += `<span class="fy-spinner fy-spinner-dark fy-c-tray-spinner" aria-hidden="true"></span>`;
         }
-        if (images.showsStickers && imagesOn()) {
+        if (images.showsStickers && stickersOn()) {
             if (images.stickersFailed) html += `<p class="fy-c-tray-line">Couldn't load your stickers.</p>`;
             else if (!images.stickersLoaded) html += `<span class="fy-spinner fy-spinner-dark fy-c-tray-spinner" aria-hidden="true"></span>`;
             else if (!images.stickers.length) html += `<p class="fy-c-tray-line">Make stickers in a chat to use them here.</p>`;
@@ -1124,7 +1124,7 @@ export async function openForYouComments({
         canvas.getContext("2d").drawImage(bitmap, 0, 0, width, height);
         bitmap.close?.();
         const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
-        if (!blob) return null;
+        if (!blob || closing || !dialog.open) return null;
         return { blob, url: URL.createObjectURL(blob), width, height };
     }
 
@@ -1338,7 +1338,6 @@ export async function openForYouComments({
     render();
 
     void loadProfile();
-    if (imagesOn()) void model.loadImageStatus();
     void checkVideoReplies();
     void model.load().then(async () => {
         if (focus?.commentId || focus?.rootCommentId) await model.focus(focus.commentId, focus.rootCommentId);

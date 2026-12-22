@@ -77,10 +77,6 @@ export function createCommentsAPI({ request, getUserId, media = () => false }) {
             return Array.isArray(answer?.profiles) ? answer.profiles : [];
         },
         // ---- a comment's image (PostCommentImagesAPI.swift, server comment_images.py) ----
-        /** Whether image comments are paused for this account ({ paused, message }). */
-        imageStatus() {
-            return request(`/users/${u()}/post-comment-images/status`);
-        },
         /** A photo (a canvas-made JPEG: no metadata), uploaded and checked: { id, state, message, image }. */
         uploadPhoto(jpeg) {
             const form = new FormData();

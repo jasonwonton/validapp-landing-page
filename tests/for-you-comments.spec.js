@@ -531,11 +531,11 @@ test("@ suggestions only as a For You profile", async ({ page }) => {
     expect((await commentRequests(page)).some((request) => request.path.includes("/for-you-profiles/search"))).toBe(false);
 });
 
-test("a resolved @handle in a comment opens its profile over the comments; #tags stay text without a tag page", async ({ page }) => {
+test("a resolved @handle in a comment opens its profile over the comments; #tags link to Discover", async ({ page }) => {
     await openComments(page, { count: 11 });
     const row = rowByText(page, "you have to see this");
     const mention = row.getByRole("button", { name: "@maya.makes" }).last();
-    await expect(row.locator(".fy-c-text button[data-c-tag]")).toHaveCount(0);
+    await expect(row.locator(".fy-c-text button[data-c-tag]")).toHaveText("#skate");
     await expect(row.locator(".fy-c-text")).toContainText("#skate");
     await mention.click();
     await expect(page.locator(".fy-profile-screen")).toBeVisible();
@@ -599,7 +599,7 @@ test("a photo: re-encoded on the device, Posting… with it, checked, then the c
     await openWithMedia(page, { count: 1 });
     const sheet = sheetOf(page);
     await sheet.locator("[data-c-photo-input]").setInputFiles(PHOTO);
-    await expect(sheet.locator(".fy-c-attachment img")).toBeVisible();
+    const localPhoto = await sheet.locator(".fy-c-attachment img").getAttribute("src");
     await expect(sheet.getByRole("button", { name: "Send comment" })).toBeVisible();
     await sheet.getByRole("button", { name: "Send comment" }).click();
     await expect(sheet.locator(".fy-c-row").first().locator("img.fy-c-image")).toBeVisible();
@@ -608,6 +608,7 @@ test("a photo: re-encoded on the device, Posting… with it, checked, then the c
     expect(upload.body.image).toMatch(/^file:image\/jpeg:\d+$/);
     const post = (await commentRequests(page)).find((request) => request.method === "POST" && /\/comments/.test(request.path) && request.body?.image_id);
     expect(post.body.image_id).toBeTruthy();
+    await expect.poll(() => canLoadImage(page, localPhoto)).toBe(false);
     await expect(sheet.locator(".fy-c-attachment")).toHaveCount(0);
 });
 
@@ -642,7 +643,7 @@ test("a check that failed: Couldn't check this image; Send again checks the same
 
 test("image comments paused: the iPhone's line in place of the photo and sticker buttons", async ({ page }) => {
     await openWithMedia(page, { count: 1 });
-    // Paused on the server after this sheet read its status: the refusal pauses it here.
+    // The upload refusal pauses image comments on the open sheet.
     await page.evaluate(() => window.__validForYouComments.images({ paused: true }));
     const sheet = sheetOf(page);
     await sheet.locator("[data-c-photo-input]").setInputFiles(PHOTO);
@@ -770,16 +771,31 @@ for (const [label, next] of [["session end", null], ["account switch", "demo-use
     });
 }
 
+// The CSP permits blob: for images but forbids fetch(blob:).
+function canLoadImage(page, url) {
+    return page.evaluate((src) => {
+        const image = new Image();
+        image.src = src;
+        return image.decode().then(() => true, () => false);
+    }, url);
+}
+
+test("the sticker switch can turn off just stickers", async ({ page }) => {
+    await openWithMedia(page, { count: 1 }, { for_you_comment_images_enabled: true, for_you_comment_user_stickers_enabled: false });
+    await expect(sheetOf(page).getByRole("button", { name: "Add a photo" })).toBeVisible();
+    await expect(sheetOf(page).getByRole("button", { name: "Add a sticker" })).toHaveCount(0);
+});
+
 test("an unsent photo's local copy is let go when the comments close", async ({ page }) => {
     await openWithMedia(page, { count: 1 });
     const sheet = sheetOf(page);
     await sheet.locator("[data-c-photo-input]").setInputFiles(PHOTO);
     const url = await sheet.locator(".fy-c-attachment img").getAttribute("src");
     expect(url).toMatch(/^blob:/);
-    expect(await page.evaluate((src) => fetch(src).then(() => true, () => false), url)).toBe(true);
+    expect(await canLoadImage(page, url)).toBe(true);
     await sheet.getByRole("button", { name: "Close comments" }).click();
     await expect(sheet).toHaveCount(0);
-    expect(await page.evaluate((src) => fetch(src).then(() => true, () => false), url)).toBe(false);
+    expect(await canLoadImage(page, url)).toBe(false);
 });
 
 test("media that isn't https (or this app's own) never reaches src", async ({ page }) => {
