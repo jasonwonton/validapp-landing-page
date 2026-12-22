@@ -1043,6 +1043,10 @@ export class DemoAPI {
     }
     // Media routes without a named method (the ingest) go to the demo media fixtures.
     async request(path, options = {}) {
+        if (path === "/majors" || /^\/highschools\/\d+\/kind$/.test(path)) {
+            this.schoolOptions ||= (await import("./signup/demo.js")).createDemo(this);
+            return this.schoolOptions.request(path,options);
+        }
         if (/^\/users\/[^/]+\/(plans|whos-down|hangouts|plan-mutes)(\/|\?|$)/.test(path)
             || (/^\/users\/[^/]+\/chats\/[^/]+\/clip-messages$/.test(path) && JSON.parse(options.body || "{}").plan_id))
             return (await import("./plans/demo.js")).demoPlansRequest(this, path, options);
