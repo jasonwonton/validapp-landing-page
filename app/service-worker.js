@@ -17,6 +17,7 @@ const APP_SHELL = [
     "./session-recovery.js",
     "./passkeys.js",
     "./auth-reliability.js",
+    "./auth-guard.js",
     "./auth-route-recovery.js",
     "./auth-diagnostics.js",
     "./performance.js",

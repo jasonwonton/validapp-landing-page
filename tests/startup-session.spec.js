@@ -844,3 +844,213 @@ test("a ringing call for the account stops when it signs out in place, and a cal
     // No call request was sent on Alpha's behalf after the sign-out.
     expect(server.requests.filter((request) => request.path.includes("/calls/") && request.account === null)).toEqual([]);
 });
+
+test("a lost sign-out response cannot silently restore the old account on restart", async ({page}) => {
+    const {server} = await pushSetup(page);
+    await page.route("**/api/v1/auth/logout", route => route.fulfill({status:503,json:{detail:"Unavailable"}}));
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("#profileSignOutButton").click();
+    const anyway = page.getByRole("button", { name: "Sign Out Anyway" });
+    if (await anyway.isVisible().catch(() => false)) await anyway.click();
+    const welcome = page.getByRole("dialog",{name:"Welcome Back"});
+    await expect(welcome).toBeVisible({timeout:6000});
+    expect(server.account).toBe("user-alpha");
+    await page.reload();
+    await expect(welcome).toBeVisible();
+    await expect(page.getByText(ALPHA.question + " 0")).not.toBeVisible();
+    await signInAs(page,server,"user-bravo");
+    await page.reload();
+    await expect(page.getByText(ACCOUNTS["user-bravo"].question + " 0")).toBeVisible();
+});
+
+test("another tab cannot replace the cookie during a pending sign-out", async ({page,context}) => {
+    const {server} = await pushSetup(page);
+    let release, started;
+    const waiting = new Promise(resolve => { release = resolve; });
+    const logout = new Promise(resolve => { started = resolve; });
+    await page.route("**/api/v1/auth/logout", async route => {
+        started();
+        await waiting;
+        server.account = null;
+        await route.fulfill({status:204});
+    });
+    await page.getByRole("button", {name:"Profile",exact:true}).click();
+    await page.locator("#profileSignOutButton").click();
+    const anyway = page.getByRole("button", { name: "Sign Out Anyway" });
+    if (await anyway.isVisible().catch(() => false)) await anyway.click();
+    await logout;
+    const tab = await context.newPage();
+    await tab.addInitScript(CREDENTIAL_STUB);
+    await mockServer(tab, server);
+    try {
+        await tab.goto("/app/?signin=1");
+        await expect(tab.locator("#sessionRecoveryCard")).toBeVisible({timeout:2500});
+        await expect(tab.locator("#passkeyButton")).toBeHidden();
+        await expect(tab.locator("#useAnotherAccountButton")).toBeDisabled();
+    } finally { release(); }
+    await expect(tab.locator("#passkeyButton")).toBeVisible();
+    await signInAs(tab,server,"user-bravo");
+});
+
+test("unavailable local storage cannot restore the cookie after a rejected sign-out", async ({page}) => {
+    const {server} = await pushSetup(page);
+    const deny = () => { for (const key of ["localStorage","sessionStorage"]) Object.defineProperty(window,key,{get(){ throw new DOMException("Unavailable", "SecurityError"); }}); };
+    await page.addInitScript(deny);
+    await page.route("**/api/v1/auth/logout", route => route.abort());
+    await page.getByRole("button", {name:"Profile",exact:true}).click();
+    await page.evaluate(deny);
+    await page.locator("#profileSignOutButton").click();
+    const anyway = page.getByRole("button", { name: "Sign Out Anyway" });
+    if (await anyway.isVisible().catch(() => false)) await anyway.click();
+    await expect(page.locator("#signInDialog")).toBeVisible();
+    expect(server.account).toBe("user-alpha");
+    await page.reload();
+    await expect(page.locator("#signInDialog")).toBeVisible();
+    await expect(page.getByText(ALPHA.question + " 0")).not.toBeVisible();
+});
+
+async function requestLogout(page) {
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("#profileSignOutButton").click();
+    const anyway = page.getByRole("button", { name: "Sign Out Anyway" });
+    if (await anyway.isVisible().catch(() => false)) await anyway.click();
+}
+
+test("a rejected Web Lock still signs out exactly once", async ({ page }) => {
+    const { server } = await pushSetup(page);
+    let writes = 0;
+    await page.route("**/api/v1/auth/logout", async route => {
+        writes++;
+        server.account = null;
+        await route.fulfill({ status: 204 });
+    });
+    await page.evaluate(() => Object.defineProperty(navigator, "locks", { value: {
+        request: () => Promise.reject(new DOMException("Unavailable", "SecurityError")),
+    } }));
+    await requestLogout(page);
+    await expect(page.locator("#signInDialog")).toBeVisible({ timeout: 3500 });
+    expect(writes).toBe(1);
+});
+
+test("the cookie fallback clears an already open tab without storage events", async ({ page, context }) => {
+    const { server } = await pushSetup(page);
+    const other = await context.newPage();
+    await mockServer(other, server);
+    await other.goto("/app/");
+    await expect(other.getByText(ALPHA.question + " 0")).toBeVisible();
+    await page.route("**/api/v1/auth/logout", route => route.fulfill({ status: 503, json: { detail: "Unavailable" } }));
+    await page.evaluate(() => Object.defineProperty(window, "localStorage", { get() { throw new DOMException("Unavailable", "SecurityError"); } }));
+    await requestLogout(page);
+    await expect(other.locator("#appView")).toBeHidden({ timeout: 3500 });
+    await expect(other.locator("#signInDialog")).toBeVisible();
+    await expect(other.getByText(ALPHA.question + " 0")).not.toBeVisible();
+});
+
+async function signedOutTab(context, server) {
+    const other = await context.newPage();
+    await other.addInitScript(CREDENTIAL_STUB);
+    await mockServer(other, server);
+    await other.route("**/api/v1/auth/session", route => route.fulfill({ status: 401,
+        headers: { "WWW-Authenticate": "Bearer" }, json: { detail: "Authentication required" } }));
+    await other.goto("/app/?signin=1");
+    await expect(other.locator("#signInDialog")).toBeVisible();
+    server.nextAccount = "user-bravo";
+    return other;
+}
+
+test("a passkey prompt finished after another tab signs out cannot submit an assertion", async ({ page, context }) => {
+    const { server } = await pushSetup(page);
+    const other = await signedOutTab(context, server);
+    await other.evaluate(() => {
+        const creds = navigator.credentials;
+        Object.defineProperty(navigator, "credentials", { value: {
+            create: creds.create, get: () => new Promise(resolve => { window.finishPrompt = () => resolve(creds.get()); }),
+        } });
+    });
+    await other.locator("#passkeyButton").click();
+    await other.waitForFunction(() => !!window.finishPrompt, null, { timeout: 3000 });
+    await page.route("**/api/v1/auth/logout", route => route.fulfill({ status: 503, json: { detail: "Unavailable" } }));
+    await requestLogout(page);
+    await expect(page.locator("#signInDialog")).toBeVisible();
+    await other.evaluate(() => window.finishPrompt());
+    await expect(other.locator("#passkeyButton")).toBeEnabled();
+    expect(server.requests.filter(r => r.path === "/auth/passkey/authenticate")).toHaveLength(0);
+    expect(server.account).toBe("user-alpha");
+});
+
+test("sign-out waits for an in-flight cookie write before revoking the session", async ({ page, context }) => {
+    const { server } = await pushSetup(page);
+    const other = await signedOutTab(context, server);
+    let release, revocations = 0;
+    const pending = new Promise(resolve => { release = resolve; });
+    await other.route("**/api/v1/auth/passkey/authenticate", async route => {
+        await pending;
+        server.account = "user-bravo";
+        await route.fulfill({ json: { user: { id: server.account } } });
+    });
+    await page.route("**/api/v1/auth/logout", async route => {
+        revocations++;
+        server.account = null;
+        await route.fulfill({ status: 204 });
+    });
+    const started = other.waitForRequest("**/api/v1/auth/passkey/authenticate");
+    await other.locator("#passkeyButton").click();
+    await started;
+    try {
+        await requestLogout(page);
+        await expect(other.locator("#sessionRecoveryCard")).toBeVisible({ timeout: 3000 });
+        await expect.poll(() => page.evaluate(async () => {
+            const locks = await navigator.locks.query();
+            return locks.pending.filter(lock => lock.name === "valid:signing-out").length;
+        })).toBeGreaterThan(0);
+        expect(revocations).toBe(0);
+    } finally { release(); }
+    await expect(page.locator("#signInDialog")).toBeVisible();
+    expect(server.account).toBeNull();
+    expect(revocations).toBe(1);
+    await expect(other.locator("#appView")).toBeHidden();
+});
+
+test("a rejected sign-in inside an acquired lock never resends the credential", async ({ page, context }) => {
+    const { server } = await pushSetup(page);
+    const other = await signedOutTab(context, server);
+    let writes = 0;
+    await other.route("**/api/v1/auth/passkey/authenticate", route => {
+        writes++;
+        return route.fulfill({ status: 403, json: { detail: "Authentication failed" } });
+    });
+    await other.locator("#passkeyButton").click();
+    await expect(other.locator("#authStatus")).not.toHaveText("");
+    await expect(other.locator("#passkeyButton")).toBeEnabled();
+    expect(writes).toBe(1);
+    expect(server.account).toBe("user-alpha");
+});
+
+test("without Web Locks a late login cookie stays quarantined on reload", async ({ page, context }) => {
+    await context.addInitScript(() => Object.defineProperty(navigator, "locks", { value: undefined }));
+    const { server } = await pushSetup(page);
+    const other = await signedOutTab(context, server);
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    await other.route("**/api/v1/auth/passkey/authenticate", async route => {
+        await pending;
+        server.account = "user-bravo";
+        await route.fulfill({ json: { user: { id: server.account } } });
+    });
+    await page.route("**/api/v1/auth/logout", route => {
+        server.account = null;
+        return route.fulfill({ status: 204 });
+    });
+    const started = other.waitForRequest("**/api/v1/auth/passkey/authenticate");
+    await other.locator("#passkeyButton").click();
+    await started;
+    try {
+        await requestLogout(page);
+        await expect(page.locator("#signInDialog")).toBeVisible();
+    } finally { release(); }
+    await expect(other.locator("#passkeyButton")).toBeEnabled();
+    expect(server.account).toBe("user-bravo");
+    await page.reload();
+    await expect(page.locator("#signInDialog")).toBeVisible({ timeout: 3500 });
+    await expect(page.locator("#appView")).toBeHidden();
+});

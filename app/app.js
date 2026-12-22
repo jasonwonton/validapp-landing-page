@@ -1,4 +1,5 @@
 import { isPlanToken } from "./routes/plan-link.js";
+import { authAttempt, endWebSession, onOtherSignOut, signOutPending, withSessionLock, withSignOutLock } from "./auth-guard.js";
 import { BLOCK_CHANGE_EVENT, ValidAPI } from "./api.js";
 import { deviceInstallationId } from "./installation-id.js";
 import { uiIcon } from "./ui-icons.js";
@@ -1428,6 +1429,15 @@ function showSignedOut(message = "") {
     void commentsViewPromise?.then((view) => view.clear()).catch(() => null);
     const text = friendlyErrorMessage(message, "");
     showSignedOutRoot({ signIn: Boolean(text), message: text });
+}
+
+const UNCONFIRMED_LOGOUT = "We couldn’t confirm sign-out. Sign in again to continue.";
+async function waitForSignOut() {
+    showSessionRecovery("Signing out…", {checking:true});
+    $("#useAnotherAccountButton").disabled = true;
+    try { await withSessionLock(() => {}); }
+    finally { $("#useAnotherAccountButton").disabled = false; }
+    if (!api.hasSession()) showSignedOutRoot({signIn:true, message:signOutPending() ? UNCONFIRMED_LOGOUT : ""});
 }
 
 const PRIOR_SESSION_KEY = "valid:signed-in-before";
@@ -4189,10 +4199,11 @@ async function handlePasskeySignIn() {
     button.disabled = true;
     $("#passkeyButtonLabel").textContent = "Signing in...";
     try {
-        const login = demoMode ? await api.demoLogin() : await signInWithPasskey(api);
-        api.saveSession(login);
+        if (demoMode) api.saveSession(await api.demoLogin());
+        else await signInWithPasskey(api, authAttempt(api));
         await finishSignIn();
     } catch (error) {
+        if (error?.code === "auth_superseded") return;
         reportAuthFailure(error);
         showAuthBrowserHelp(error, false);
         $("#authStatus").textContent = passkeySignInErrorMessage(error);
@@ -4283,11 +4294,12 @@ function hideSessionRecovery() {
     $("#sessionRecoveryCard").classList.add("hidden");
 }
 
-async function useAnotherAccount() {
+function useAnotherAccount() { return withSignOutLock(switchAccount); }
+async function switchAccount() {
     const button = $("#useAnotherAccountButton");
     button.disabled = true;
     try {
-        await api.logout?.().catch(() => null);
+        await endWebSession(api);
         api.clearSession();
     } finally {
         button.disabled = false;
@@ -4408,11 +4420,12 @@ async function verifySignInCode() {
     setButtonLoading(button, true, "Signing in...");
     $("#signInCodeStatus").textContent = "";
     try {
-        const login = await api.confirmLoginVerification(state.signInPhone, code);
-        api.saveSession(login);
+        const phone = state.signInPhone;
+        await authAttempt(api)(() => api.confirmLoginVerification(phone, code));
         state.signInPhone = null;
         await finishSignIn();
     } catch (error) {
+        if (error?.code === "auth_superseded") return;
         if (error.status === 404) {
             await showNumberNotSignedUp(state.signInPhone);
             return;
@@ -5724,10 +5737,10 @@ async function createAccount(event) {
             ...signupParity?.profileExtras(),
             ...(parentApprovalFor($("#signupAge").value) ? { parental_approval_token: parentApproval.token } : {}),
         };
-        let login;
         if (demoMode) {
-            login = await api.demoSignup({ profile, school_name: school.name });
+            api.saveSession(await api.demoSignup({ profile, school_name: school.name }));
         } else {
+            const authorize = authAttempt(api);
             const smsOptIn = state.config?.enable_sms_opt_in_prompt === true
                 ? { smsOptedIn: $("#signupSmsOptInBox").checked, smsOptInRespondedAt: new Date().toISOString() }
                 : {};
@@ -5747,7 +5760,7 @@ async function createAccount(event) {
             credential = held?.credential || await createSignupPasskey(api, username);
             credentialMadeAt = held?.madeAt || Date.now();
             try {
-                login = await complete(credential);
+                await authorize(() => complete(credential));
             } catch (error) {
                 if (!held || error.code !== "passkey_challenge_invalid") throw error;
                 // Its challenge ran out (5 minutes): the next tap makes a new passkey.
@@ -5755,7 +5768,6 @@ async function createAccount(event) {
                 return;
             }
         }
-        api.saveSession(login);
         state.signupAccountCreated = true;
         clearSignupDraft();
         if (new URL(location.href).searchParams.get('quiz') === 'rankings') {
@@ -5781,6 +5793,7 @@ async function createAccount(event) {
             if (state.signupAccountCreated && state.signupStep === SIGNUP_STEP.passkey) setSignupStep(SIGNUP_STEP.welcome);
         }, 1500);
     } catch (error) {
+        if (error?.code === "auth_superseded") return;
         reportAuthFailure(error);
         if (needsPhoneReverification(error)) {
             state.signupPhoneVerified = false;
@@ -11014,8 +11027,10 @@ async function confirmSignOut() {
     }
 }
 
-async function logoutAndReset() {
+function logoutAndReset() { return withSignOutLock(resetAfterSignOut); }
+async function resetAfterSignOut() {
     const userId = api.user?.id;
+    if (state.webPushSigningOut) return;
     state.webPushSigningOut = true;
     clearCachedAppState();
     forgetSharedLink();
@@ -11031,14 +11046,19 @@ async function logoutAndReset() {
     const released = releaseDeviceForAccount();
     await detachWebPushSubscription({ server: true }).catch(() => null);
     await released;
-    await api.logout().catch(() => null);
+    const ended = await endWebSession(api);
     await import("./chat/outbox.js")
         .then(({ clearChatOutboxes }) => clearChatOutboxes(userId))
         .catch(() => null);
     await forgetForYouOutboxes();
     clearQuestionSubmissionState();
     api.clearSession();
-    location.href = "./?signin=1";
+    if (!ended && !signOutPending()) {
+        state.webPushSigningOut = false;
+        showSignedOut(UNCONFIRMED_LOGOUT);
+        return;
+    }
+    location.replace("./?signin=1");
 }
 
 async function stopCallListener() {
@@ -13150,6 +13170,12 @@ function bindEvents() {
     $("#bioForm").addEventListener("submit", saveBio);
     $("#profileBio").addEventListener("input", renderBioCount);
     $$("[data-close-dialog]").forEach((button) => button.addEventListener("click", () => button.closest("dialog").close()));
+    if (!demoMode) onOtherSignOut(resumed => {
+        if (resumed && !api.hasSession()) return;
+        api.clearSession();
+        showSignedOut();
+        void waitForSignOut();
+    });
     addEventListener("valid:session-expired", () => showSignedOut("Your session expired. Sign in with your passkey again."));
     addEventListener("popstate", handleAppPopState);
     addEventListener("offline", updateNetworkStatus);
@@ -13273,6 +13299,11 @@ function startApp() {
 async function restoreOrStartAuthFlow() {
     if (sessionRestoreInFlight || (authFlowStarted && !sessionRestorePending)) return;
     authFlowStarted = true;
+    if (!demoMode && signOutPending()) {
+        forgetSignedInAccount();
+        sessionRestorePending = false;
+        return waitForSignOut();
+    }
     if (!demoMode) {
         sessionRestoreInFlight = true;
         // Keep the launch splash while the session is unknown; a very slow check
@@ -13293,7 +13324,7 @@ async function restoreOrStartAuthFlow() {
             await showSignedIn();
             return;
         } catch (error) {
-            if (api.hasSession()) return;
+            if (api.hasSession() || (!error.confirmedSessionInvalid && revision !== api.sessionRevision)) return;
             if (!error.confirmedSessionInvalid) {
                 sessionRestorePending = true;
                 showSessionRecovery(navigator.onLine === false
