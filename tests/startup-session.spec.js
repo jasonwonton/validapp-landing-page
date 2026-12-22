@@ -356,7 +356,7 @@ test("after an account change, a failed profile load still shows a tab, not a bl
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:session-expired")));
     await expect(page.getByRole("dialog", { name: "Welcome Back" })).toBeVisible();
     server.profileStatus = 503;
-    // The Feed read fails too: only the error text can be on the Feed.
+    // The Feed read fails too. A failed first page opens the Feed error alert.
     server.feedStatus = 503;
     server.nextAccount = "user-bravo";
     await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: /^sign in$/i }).click();
@@ -367,8 +367,10 @@ test("after an account change, a failed profile load still shows a tab, not a bl
     await expect(page.locator("#appView > .panel:not(.hidden)")).toHaveCount(1);
     await page.locator("dialog[open]").evaluateAll((dialogs) => dialogs.forEach((dialog) => dialog.close()));
     await page.getByRole("button", { name: "Feed", exact: true }).click();
-    await expect(page.locator("#feedStatus")).toBeVisible();
-    await expect(page.locator("#feedStatus")).not.toBeEmpty();
+    const failure = page.getByRole("dialog", { name: "Error", exact: true });
+    await expect(failure).toBeVisible();
+    await expect(failure).toContainText("Valid is having trouble right now.");
+    await expect(page.locator("#feedStatus")).toBeEmpty();
     await expect(page.locator("#feedList > [data-list-key]")).toHaveCount(0);
 });
 
