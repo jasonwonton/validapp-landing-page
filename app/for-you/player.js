@@ -14,7 +14,7 @@
 
 import { isVideoPost } from "./model.js";
 import { postPageMarkup, endPageMarkup } from "./view.js";
-import { pickVideo } from "./contract.js";
+import { pickVideo, setVideoSource } from "./contract.js";
 
 const POOL_SIZE = 3;
 const IMAGE_WINDOW = 2;
@@ -212,7 +212,7 @@ export function createPager({
         video.dataset.postId = post.id;
         video.dataset.rendition = source.rendition;
         video.muted = !soundOn();
-        if (video.getAttribute("src") !== source.url) video.src = source.url;
+        setVideoSource(video, source.url, post.media[0]);
         page.querySelector("[data-fy-media]").append(video);
         page.classList.toggle("has-frame", video.readyState >= 2);
         return video;
