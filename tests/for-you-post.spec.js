@@ -366,7 +366,7 @@ test("sign-out discards the account's kept posts, on disk too", async ({ page })
     await page.waitForURL(/signin=1/, { timeout: 15_000 });
     await page.waitForLoadState("load");
     await expect.poll(() => page.evaluate(() => new Promise((resolve) => {
-        const open = indexedDB.open("valid-for-you-posts", 1);
+        const open = indexedDB.open("valid-for-you-posts");
         // A database that sign-out deleted opens again empty, with no store.
         open.onupgradeneeded = () => open.result.createObjectStore("jobs", { keyPath: "id" });
         open.onsuccess = () => {
@@ -380,7 +380,7 @@ test("sign-out discards the account's kept posts, on disk too", async ({ page })
 test("another account's waiting post on this browser is never shown or sent, and is removed", async ({ page }) => {
     await openForYou(page);
     await page.evaluate(() => new Promise((resolve) => {
-        const open = indexedDB.open("valid-for-you-posts", 1);
+        const open = indexedDB.open("valid-for-you-posts");
         open.onupgradeneeded = () => open.result.createObjectStore("jobs", { keyPath: "id" });
         open.onsuccess = () => {
             const tx = open.result.transaction("jobs", "readwrite");
@@ -392,7 +392,7 @@ test("another account's waiting post on this browser is never shown or sent, and
     await page.waitForTimeout(800);
     await expect(page.locator(".fy-post-status")).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => new Promise((resolve) => {
-        const open = indexedDB.open("valid-for-you-posts", 1);
+        const open = indexedDB.open("valid-for-you-posts");
         open.onsuccess = () => {
             const request = open.result.transaction("jobs", "readonly").objectStore("jobs").count();
             request.onsuccess = () => { open.result.close(); resolve(request.result); };
@@ -709,6 +709,201 @@ test("a server without the conversion: Couldn't post, then no shutter and the ol
     await expect(page.getByRole("dialog", { name: "Post to For You" }).getByRole("button", { name: "Record" })).toHaveCount(0);
     await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "clip.webm"));
     await expect(page.locator("[data-fy-rec-message]")).toHaveText("This upload couldn't be processed. Choose the media again.", { timeout: 15_000 });
+});
+
+// ---- Drafts -------------------------------------------------------------------------------------
+test("Drafts: × Save draft keeps the carousel with its edits; it opens from the recorder's Drafts and leaves once posted", async ({ page }) => {
+    await openForYou(page);
+    await openCarousel(page, 2);
+    await page.getByRole("button", { name: "Crop", exact: true }).click();
+    await page.getByRole("button", { name: "Fill", exact: true }).click();
+    await page.getByRole("button", { name: "Close" }).click();
+    const sheet = page.getByRole("dialog", { name: "Save this carousel?" });
+    await expect(sheet).toContainText("Drafts stay on this phone. Find them on your For You profile and in the camera.");
+    await sheet.getByRole("button", { name: "Save draft" }).click();
+    const drafts = page.getByRole("button", { name: "Drafts: 1" });
+    await expect(drafts).toBeVisible();
+    await drafts.click();
+    const list = page.getByRole("dialog", { name: "Drafts" });
+    await expect(list).toContainText("Only you can see your drafts. They're kept on this phone and removed when you sign out.");
+    await list.getByRole("button", { name: /^Photo draft, 2 photos, saved / }).click();
+    await expect(page.locator("[data-fy-car-tile]")).toHaveCount(2, { timeout: 15_000 });
+    await page.getByRole("button", { name: "Crop", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Fill", exact: true })).toHaveAttribute("aria-pressed", "true");
+    // From a draft, × offers Delete draft.
+    await page.getByRole("button", { name: "Close" }).click();
+    await expect(page.getByRole("dialog", { name: "Save this carousel?" }).getByRole("button", { name: "Delete draft" })).toBeVisible();
+    await page.getByRole("dialog", { name: "Save this carousel?" }).getByRole("button", { name: "Keep editing" }).click();
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await writeCaption(page, "from a draft");
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 15_000 });
+    await plus(page).click();
+    await expect(page.getByRole("button", { name: "Upload photos or videos" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Drafts: / })).toHaveCount(0);
+});
+
+test("Drafts: the post step's Save keeps caption and audience and closes; Select and Delete remove drafts", async ({ page }) => {
+    await openForYou(page);
+    await toPostStep(page, 1);
+    await writeCaption(page, "kept #skate");
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await expect(page.getByRole("dialog", { name: "Post to For You" })).toHaveCount(0);
+    await plus(page).click();
+    await page.getByRole("button", { name: "Drafts: 1" }).click();
+    await page.getByRole("dialog", { name: "Drafts" }).getByRole("button", { name: /^Photo draft, 1 photo, / }).click();
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.locator("[data-fy-step-caption]")).toHaveAttribute("aria-label", "Caption, kept #skate");
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await plus(page).click();
+    await page.getByRole("button", { name: "Drafts: 1" }).click();
+    const list = page.getByRole("dialog", { name: "Drafts" });
+    await list.getByRole("button", { name: "Select" }).click();
+    await list.getByRole("button", { name: /^Photo draft/ }).click();
+    await list.getByRole("button", { name: "Delete (1)" }).click();
+    const ask = page.getByRole("dialog", { name: "Delete this draft?" });
+    await expect(ask).toContainText("It's deleted from this phone. This can't be undone.");
+    // Failed local deletion keeps the draft visible and retryable.
+    await page.evaluate(() => {
+        const remove = IDBObjectStore.prototype.delete;
+        IDBObjectStore.prototype.delete = function () {
+            IDBObjectStore.prototype.delete = remove;
+            throw new DOMException("refused", "InvalidStateError");
+        };
+    });
+    await ask.getByRole("button", { name: "Delete draft" }).click();
+    await expect(list.getByRole("alert")).toBeVisible();
+    await expect(list.getByRole("button", { name: /^Photo draft/ })).toBeVisible();
+    await list.getByRole("button", { name: "Delete (1)" }).click();
+    await ask.getByRole("button", { name: "Delete draft" }).click();
+    await expect(list).toContainText("Posts you save as drafts show up here.");
+});
+
+test("Drafts: another account's drafts on this browser are never listed", async ({ page }) => {
+    await openForYou(page);
+    await page.evaluate(() => new Promise((resolve) => {
+        const open = indexedDB.open("valid-for-you-posts");
+        open.onsuccess = () => {
+            const tx = open.result.transaction("drafts", "readwrite");
+            tx.objectStore("drafts").put({ id: "dd", userId: "someone-else", kind: "carousel", updatedAt: Date.now(), photos: [], caption: "theirs" });
+            tx.oncomplete = () => { open.result.close(); resolve(); };
+        };
+    }));
+    await plus(page).click();
+    await expect(page.getByRole("button", { name: "Upload photos or videos" })).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(page.getByRole("button", { name: /^Drafts: / })).toHaveCount(0);
+});
+
+test("Drafts: a full queue leaves the original draft intact", async ({ page }) => {
+    await openForYou(page);
+    await toPostStep(page, 1);
+    await writeCaption(page, "keep this draft");
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await plus(page).click();
+    await page.getByRole("button", { name: "Drafts: 1" }).click();
+    await page.getByRole("button", { name: /^Photo draft/ }).click();
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await page.evaluate(() => {
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (...args) {
+            if (this.name === "jobs") throw new DOMException("full", "QuotaExceededError");
+            return put.apply(this, args);
+        };
+    });
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator("[data-fy-step-message]")).toContainText("Free up some space");
+    expect(await page.evaluate(() => new Promise((resolve, reject) => {
+        const open = indexedDB.open("valid-for-you-posts");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+            const read = open.result.transaction("drafts").objectStore("drafts").getAll();
+            read.onsuccess = () => { open.result.close(); resolve(read.result.map((row) => row.caption)); };
+        };
+    }))).toEqual(["keep this draft"]);
+});
+
+test("Drafts: opening from the profile preserves a video reply's target", async ({ page }) => {
+    await openWithIngest(page);
+    const closed = page.evaluate(() => window.__validForYouPost.open({ kind: "reply", target: "comment", post_id: "p-1", comment_id: "c-1" }));
+    await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "portrait.mp4"));
+    await writeCaption(page, "reply");
+    await page.getByRole("button", { name: "Save draft" }).click();
+    expect(await closed).toEqual({ posted: false });
+    await page.locator(".fy-layer [data-fy-header-profile]").click();
+    const tile = page.getByRole("button", { name: "Drafts: 1" });
+    await tile.click({ timeout: 5000 });
+    await page.getByRole("button", { name: /^Video draft/ }).click();
+    await expect(page.locator("[data-fy-step-caption]")).toHaveAttribute("aria-label", "Caption, reply");
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 20_000 });
+    const create = (await demo(page)).requests.find((request) => request.method === "POST" && request.path.endsWith("/posts"));
+    expect(create.body).toMatchObject({ kind: "video", reply_to_comment_id: "c-1" });
+    await expect(tile).toHaveCount(0);
+});
+for (const scheme of ["light", "dark"]) {
+    test(`Drafts: the profile tile and editor at phone widths (${scheme})`, async ({ page }, testInfo) => {
+        await page.emulateMedia({ colorScheme: scheme });
+        await openForYou(page);
+        await toPostStep(page, 2);
+        await writeCaption(page, "Weekend");
+        await page.getByRole("button", { name: "Save draft" }).click();
+        await page.locator(".fy-layer [data-fy-header-profile]").click();
+        const tile = page.getByRole("button", { name: "Drafts: 1" });
+        await expect(tile).toBeVisible();
+        await expect.poll(() => tile.locator("img").evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
+        const render = async (screen, control) => {
+            for (const [width, height] of [[320, 568], [360, 740], [390, 844], [412, 915]]) {
+                await page.setViewportSize({ width, height });
+                await control.scrollIntoViewIfNeeded();
+                await expect(control).toBeInViewport();
+                const box = await control.boundingBox();
+                expect(box.x).toBeGreaterThanOrEqual(0);
+                expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+                if (process.env.FY_RENDER_DIR) {
+                    await page.screenshot({ path: path.join(process.env.FY_RENDER_DIR, `${screen}-${width}-${scheme}-${testInfo.project.name}.png`), scale: "css", animations: "disabled" });
+                }
+            }
+        };
+        await render("profile", tile);
+        await tile.click();
+        const photo = page.getByRole("button", { name: /^Photo draft, 2 photos/ });
+        await render("drafts", photo);
+        await photo.click();
+        await expect(page.locator("[data-fy-car-tile]")).toHaveCount(2);
+        await page.getByRole("button", { name: "Next", exact: true }).click();
+        await expect(page.locator("[data-fy-step-caption]")).toHaveAttribute("aria-label", "Caption, Weekend");
+        await render("editor", page.getByRole("button", { name: "Save draft" }));
+    });
+}
+
+test("Drafts: a failed recording save keeps the video open for retry", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "uses the Chromium test camera");
+    await openWithIngest(page);
+    await plus(page).click();
+    const screen = page.getByRole("dialog", { name: "Post to For You" });
+    await expect.poll(() => page.locator("[data-fy-rec-preview]").evaluate((video) => video.readyState >= 2)).toBe(true);
+    await screen.getByRole("button", { name: "Record" }).click();
+    const primer = page.getByRole("dialog", { name: "Sound for your videos" });
+    if (await primer.count()) await primer.getByRole("button", { name: "Continue" }).click();
+    await expect(screen.getByRole("button", { name: "Stop recording" })).toBeVisible();
+    await page.waitForTimeout(1600);
+    await screen.getByRole("button", { name: "Stop recording" }).click();
+    await page.evaluate(() => {
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (...args) {
+            if (this.name !== "drafts") return put.apply(this, args);
+            IDBObjectStore.prototype.put = put;
+            throw new DOMException("full", "QuotaExceededError");
+        };
+    });
+    await screen.locator("[data-fy-rec-close]").click();
+    await page.getByRole("dialog", { name: "Save this video?" }).getByRole("button", { name: "Save draft" }).click();
+    await expect(page.locator("[data-fy-step-message]")).toContainText("Free up space");
+    await screen.getByRole("button", { name: "Save draft" }).click();
+    await expect(screen).toHaveCount(0);
+    await plus(page).click();
+    await expect(page.getByRole("button", { name: "Drafts: 1" })).toBeVisible();
 });
 
 test("Reply with video: a video-only recorder, and the post answers the comment", async ({ page }) => {

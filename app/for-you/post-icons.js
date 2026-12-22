@@ -49,6 +49,10 @@ export const POST_ICONS = {
     check: svg(`<path d="m5.5 12.5 4.5 4.5 8.5-10" ${stroke} stroke-width="3"/>`),
     // video
     videoIcon: svg(`<rect x="3" y="6.5" width="12.5" height="11" rx="2.5" ${stroke} stroke-width="2"/><path d="m15.5 10.5 5-3v9l-5-3" ${stroke} stroke-width="2"/>`),
+    // tray.full.fill
+    tray: svg('<path d="M3 13.5 5.5 5A2 2 0 0 1 7.4 3.5h9.2A2 2 0 0 1 18.5 5l2.5 8.5V19a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19v-5.5Z" fill="currentColor"/><path d="M3.5 13.5h5l1 2h5l1-2h5" fill="none" stroke="#000" stroke-opacity=".35" stroke-width="1.6"/><path d="M7.5 7h9M7 10h10" stroke="#000" stroke-opacity=".35" stroke-width="1.6"/>'),
+    // play.fill
+    play: svg('<path d="M7 4.5v15l12.5-7.5L7 4.5Z" fill="currentColor"/>'),
     // music.note
     music: svg(`<path d="M15 3v11.3a3.3 3.3 0 1 1-2-3V6.8L9 7.9" ${stroke} stroke-width="2"/>`),
     // pencil
