@@ -1561,6 +1561,17 @@ async function showSignedIn() {
         writeAppCache("profile", profile);
         renderProfileHeader();
         renderFeedGate();
+        // A cold notification may have arrived before this account signed in.
+        const push = new URL(location.href);
+        if (hintedBoostPush(push.searchParams)) {
+            const allowed = await matchesBoostRecipient(push.searchParams);
+            if (!current()) return;
+            if (!allowed && push.href === location.href) {
+                for (const key of ["notification", "target_user_id", "boost_type", "r"]) push.searchParams.delete(key);
+                if (push.searchParams.get("tab") === "profile") push.searchParams.delete("tab");
+                history.replaceState(history.state, "", push);
+            }
+        }
         initializeAppNavigation();
         syncForYou();
         void refreshBanner({ force: true });
@@ -1568,6 +1579,7 @@ async function showSignedIn() {
         if (!isFeedVoteLocked()) await loadFeed(true);
         state.firstFeedPage = null;
         hidePendingSessionFrame({ signedIn: true });
+        if (!current()) return;
         if (chatsEnabled || storiesOn()) warmChatsRoute();
         await handleNotificationRoute();
         await handleForYouLinkRoute();
@@ -1675,6 +1687,21 @@ function openChatFromElsewhere(chatId) {
     switchPanel("chats", { historyMode: "replace", restoreScroll: false });
 }
 
+// Older pushes have no recipient. Check hinted ones before opening a
+// profile on launch or dismissing the current screen in a running app.
+function hintedBoostPush(params) {
+    return params.has("r") && ["targeted_by_boost", "aura_gifted", "boost_expired", "target_voted"].includes(params.get("notification"));
+}
+
+async function matchesBoostRecipient(params) {
+    const current = accountScope();
+    const userId = api.user?.id;
+    try {
+        const { linkIsForSignedInAccount } = await import("./push-recipient.js");
+        return await linkIsForSignedInAccount(params, userId, { requireHint: true }) && current();
+    } catch { return false; }
+}
+
 function focusProfileNotification(target) {
     target.tabIndex = -1;
     target.classList.add("profile-notification-target");
@@ -1696,20 +1723,21 @@ async function handleNotificationRoute() {
         switchPanel("profile");
         await openFeedbackDialog(params.get("feedback_id"));
     } else if (notification === "targeted_by_boost") {
-        // A push for another account signed in earlier on this browser opens nothing here (PushTapRoute).
-        const userId = api.user?.id;
-        const { linkIsForSignedInAccount } = await import("./push-recipient.js");
-        if (await linkIsForSignedInAccount(params, userId) && api.user?.id === userId) await openTargetBack();
+        await openTargetBack();
     } else if (["aura_gifted", "boost_expired", "target_voted"].includes(notification)) {
+        const current = accountScope();
         await preloadRoute("profile");
+        if (!current()) return;
         switchPanel("profile");
         await loadProfilePanel({ force: true });
+        if (!current()) return;
         const targetUserId = params.get("target_user_id");
         const openedTarget = notification === "target_voted" && targetUserId
             && [...(state.classmateDirectory || []), ...(state.classmates || [])]
                 .some((classmate) => String(classmate.user_id) === String(targetUserId));
         if (openedTarget) {
             await openClassmateProfile(targetUserId);
+            if (!current()) return;
             showToast("Your boost worked — they voted for you");
         } else {
             const boostType = params.get("boost_type") === "targeted" ? "targeted" : "global";
@@ -1720,6 +1748,7 @@ async function handleNotificationRoute() {
                     : `Your ${boostType} boost ended. Current boost status is shown below.`;
             $("#profileStatus").textContent = message;
             await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            if (!current()) return;
             const target = notification === "aura_gifted"
                 ? $("[data-profile-stat='aura']")
                 : $("#purchasesSection");
@@ -1797,6 +1826,7 @@ async function handleNotificationRoute() {
             if (commentId && commentsEnabled()) await openCommentsForTarget("poll", answerId, { commentId, rootCommentId });
         }
     }
+    if (hintedBoostPush(params)) params.delete("r");
     params.delete("notification");
     params.delete("tbh_request_id");
     params.delete("tbh_response_id");
@@ -1861,6 +1891,7 @@ async function routeToAppURL(href) {
         history.replaceState(history.state, "", url);
         return;
     }
+    if (hintedBoostPush(target.searchParams) && !await matchesBoostRecipient(target.searchParams)) return;
     closeVisibleDetailScreens({ fromHistory: true });
     for (const dialog of $$("dialog.modal[open]")) {
         if (!dialog.matches("#pendingDeletionDialog, #askSafetyNoticeDialog")) dialog.close();
