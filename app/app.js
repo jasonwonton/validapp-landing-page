@@ -659,6 +659,7 @@ async function refreshConfig({ force = false } = {}) {
             const before = state.config || {};
             const previousLayout = profileRedesign();
             state.config = { ...before, ...fresh };
+            graduation?.sync();
             if (previousLayout !== profileRedesign()) {
                 if (state.activePanel === "profile") renderProfilePanel();
                 if (state.askLink) renderAskLink();
@@ -916,6 +917,8 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     state.profile = null;
     godModeMemify?.forgetMemifyAvailability();
     fineNotifications?.forget();
+    graduation?.reset();
+    graduation = null;
     profileSchoolDetails?.forgetSchoolDetails();
     profileSchoolDetailsFor = null;
     state.classmates = [];
@@ -1531,6 +1534,7 @@ async function showSignedIn() {
         state.profile = profile;
         state.classmatesStatus = classmatesStatus;
         state.config = config;
+        if (profile.is_graduated && !profile.past_school_id) void college().then(flow => flow?.prompt());
         // The Feed may have activated before config arrived: build Stories now.
         void feedView?.refreshStories?.();
         const chatsEnabled = config.enable_chats === true && config.enable_web_chats === true;
@@ -2129,6 +2133,13 @@ function arrangeSettings(redesigned, editable) {
         : state.config?.enable_delete_account === false ? "Name, username, grade" : "Name, username, grade, delete account";
 }
 
+function academicLine(profile) {
+    const major = profile.major !== "undeclared" && profile.major_label;
+    const year = profile.grade?.match(/C\/O (\d{4})/)?.[1];
+    return [major ? major + (year ? " · ’"+year.slice(-2) : "") : formatGrade(profile.grade || ""),
+        profile.past_school_name && profile.past_school_name+" alum"].filter(Boolean).join(" · ");
+}
+
 function renderProfilePanel() {
     const profile = state.profile;
     if (!profile) return;
@@ -2136,7 +2147,7 @@ function renderProfilePanel() {
     // SchoolDetailsModel.showsOnProfile: "No one" hides them here too (settings/school-details.js).
     const showsSchool = loadProfileSchoolDetails()?.showsSchoolOnProfile(api.user?.id) ?? true;
     const schoolName = showsSchool ? currentProfileSchoolName() : "";
-    const grade = showsSchool ? formatGrade(profile.grade || "").replace(/^Grade\s+/i, "") : "";
+    const grade = showsSchool ? academicLine(profile).replace(/^Grade\s+/i, "") : "";
     const canChangeInformation = profile.can_change_information !== false;
     const streak = Math.max(0, Number(profile.current_streak || 0));
     const pendingPhoto = state.pendingProfilePhoto;
@@ -3932,7 +3943,7 @@ function renderClassmateProfile() {
         <h3>${escapeHTML(displayName(profile))}</h3>
         <div class="profile-handle">${profile.username ? `@${escapeHTML(profile.username)}` : loading ? "" : "Valid classmate"}</div>
         ${profile.bio ? `<p class="profile-bio">${escapeHTML(profile.bio)}</p>` : ""}
-        ${(schoolLine || profile.grade) ? `<div class="profile-school-meta">${schoolLine ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolLine)}</span></span>` : ""}${profile.grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(formatGrade(profile.grade))}</span></span>` : ""}</div>` : ""}
+        ${(schoolLine || profile.grade) ? `<div class="profile-school-meta">${schoolLine ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolLine)}</span></span>` : ""}${profile.grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(schoolLine ? academicLine(profile) : formatGrade(profile.grade))}</span></span>` : ""}</div>` : ""}
         ${redesigned ? "" : `<div class="friend-profile-slot" data-friend-profile-slot hidden></div>
             ${token ? `<a class="primary-button classmate-ask-button" href="${askURL}">${appSymbolMarkup("ask", "ask-me-symbol")}<span>Ask anonymously</span></a>` : ""}
             <div class="poke-profile-slot" data-poke-profile-slot hidden></div>`}
@@ -4100,6 +4111,7 @@ async function loadProfilePanel({ force = false } = {}) {
 }
 
 async function refreshProfilePanelData() {
+    const previous = graduation?.revision;
     const current = accountScope();
     $("#profileStatus").textContent = "Loading your profile...";
     if (!hasActiveGodMode()) void refreshGodModeBilling();
@@ -4115,7 +4127,7 @@ async function refreshProfilePanelData() {
     if (!state.classmateDirectory || state.activeClassmatesThisWeek === null) requests.push({ key: "classmates", promise: api.getClassmatesWithMetadata(api.user.id, "", 500) });
     const results = await Promise.allSettled(requests.map((request) => request.promise));
     // Another account (or none) since: nothing of these answers is kept or drawn.
-    if (!current()) return false;
+    if (!current() || (previous || 0) !== (graduation?.revision || 0)) return false;
     let profileError = "";
     requests.forEach((request, index) => {
         const result = results[index];
@@ -8948,13 +8960,14 @@ async function revealPlayQuestionSubmitter(button) {
 }
 
 async function refreshProfile() {
+    const previous = graduation?.revision || 0;
     const current = accountScope();
     try {
         const [profile, currentUser] = await Promise.all([
             api.getProfile(api.user.id),
             api.getUser(api.user.id).catch(() => api.user),
         ]);
-        if (!current()) return;
+        if (!current() || previous !== (graduation?.revision || 0)) return;
         state.profile = mergeOptimisticEarnedProfile(profile);
         api.user = { ...api.user, ...currentUser };
         renderProfileHeader();
@@ -9447,7 +9460,7 @@ function profileGradeIsValid() {
     // college's "Class of 2029 (C/O 2029)", or "Junior (C/O 2028)" as iOS and
     // web sign-up store it, neither of which is a bare label below.
     if (grade && grade === original.grade && String(state.profileDraft?.school_id ?? "") === String(original.school_id ?? "")) return true;
-    return availableProfileGrades().some(({ name }) => name === profileGradeLabel(grade));
+    return state.profileDraft?.collegeYears?.some(y => y.value === grade) ?? availableProfileGrades().some(({ name }) => name === profileGradeLabel(grade));
 }
 
 // "Junior" from either shape an account may hold: the bare label (web
@@ -9499,6 +9512,20 @@ function syncProfileDraftFromInputs() {
     state.profileDraft.username = $("#profileUsername").value.trim().toLowerCase();
 }
 
+let graduation;
+async function college() {
+    const current = accountScope();
+    try {
+        const { createGraduation } = await import("./settings/graduation.js");
+        if (current()) return graduation ||= createGraduation({
+            api,state,$,current,profileRedesign,friendsMayShow,busy:votesAreInWouldCover,changed:profileChangedFieldCount,
+            renderProfilePanel,renderProfileGradeOptions,writeAppCache,appCacheKey,
+            refreshFriends:() => friendsPromise?.then(({store}) => { if (current()) return store.loadRequests({force:true}); }),
+            refreshChats:() => state.activePanel === "chats" && chatsRouteModule?.refresh(),
+        });
+    } catch { if (current() && $("#profileDialog").open) $("#profileEditStatus").textContent = "Couldn't load. Try again."; }
+}
+
 function renderProfileEditorHub() {
     syncProfileDraftFromInputs();
     const draft = state.profileDraft;
@@ -9515,6 +9542,7 @@ function renderProfileEditorHub() {
     setProfileBadge($("#profileGradeBadge"), flags.grade, !profileGradeIsValid());
     setProfileBadge($("#profileGenderBadge"), flags.gender, !profileGenderIsValid(draft));
     $$('[data-profile-editor]').forEach((button) => { button.disabled = informationLocked; });
+    void college().then(flow => flow?.hub());
     const changeCount = profileChangedFieldCount();
     $("#profileReviewButton").textContent = changeCount === 1 ? "Review 1 change" : `Review ${changeCount} changes`;
     $("#profileReviewButton").disabled = !profileDraftIsValid();
@@ -9731,8 +9759,13 @@ async function unsubscribeFromGodMode() {
 }
 
 function renderProfileGradeOptions() {
-    const grades = availableProfileGrades();
     const selected = state.profileDraft?.grade || "";
+    $("#profileGrade").value = selected;
+    $("#profileGradeStatus").textContent = profileGradeIsValid() ? "" : "Choose a grade available at this school.";
+    $('[data-profile-done="grade"]').disabled = !profileGradeIsValid();
+    $("#profileGradeOptions").replaceChildren();
+    if (profileRedesign() && state.profile?.school_id && (!graduation || graduation.grades())) return;
+    const grades = availableProfileGrades();
     $("#profileGradeHint").textContent = state.profileDraft?.school_name
         ? `Grades available at ${state.profileDraft.school_name}`
         : "Choose a school first.";
@@ -9742,9 +9775,6 @@ function renderProfileGradeOptions() {
         const isSelected = profileGradeLabel(selected) === name;
         return `<button class="signup-grade-option ${isSelected ? "selected" : ""}" type="button" role="radio" aria-checked="${isSelected}" data-profile-grade="${escapeHTML(isSelected ? selected : value)}"><span><strong>${escapeHTML(name)}</strong><small>C/O ${signupGraduationYear(gradeNumber)}</small></span></button>`;
     }).join("");
-    $("#profileGrade").value = selected;
-    $("#profileGradeStatus").textContent = profileGradeIsValid() ? "" : "Choose a grade available at this school.";
-    $('[data-profile-done="grade"]').disabled = !profileGradeIsValid();
 }
 
 function renderProfileSchoolResults() {
@@ -9795,8 +9825,9 @@ async function lookupProfileSchools() {
     } finally { setButtonLoading(button, false); }
 }
 
-function selectProfileSchool(school) {
-    if (!school || !state.profileDraft) return;
+async function selectProfileSchool(school) {
+    const draft = state.profileDraft;
+    if (!school || !draft || !await (await college())?.select(school,draft)) return;
     state.profileDraft.school_id = school.id;
     state.profileDraft.school_name = school.name || "";
     state.profileDraft.min_grade = school.min_grade;
@@ -9806,6 +9837,7 @@ function selectProfileSchool(school) {
 }
 
 async function requestProfileSchool() {
+    const draft = state.profileDraft;
     const schoolName = $("#profileSchoolName").value.trim();
     const city = $("#profileSchoolCity").value.trim();
     const schoolState = $("#profileSchoolState").value.trim().toUpperCase();
@@ -9817,7 +9849,7 @@ async function requestProfileSchool() {
     setButtonLoading(button, true, "Checking school...");
     try {
         const response = await api.resolveSchool({ school_name: schoolName, city, state: schoolState });
-        selectProfileSchool(response.school);
+        if (draft === state.profileDraft) void selectProfileSchool(response.school);
     } catch (error) {
         $("#profileSchoolStatus").textContent = userMessage(error, "Could not use that school.");
     } finally { setButtonLoading(button, false); }
