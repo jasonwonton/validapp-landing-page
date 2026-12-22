@@ -10,6 +10,7 @@
 
 import { NOT_MINE, createSetupDemo } from "./setup-demo.js";
 
+import { createChatDemo } from "../for-you-chat/demo.js";
 import { createOwnerDemo } from "./owner-actions-demo.js";
 import { createCommentsDemo } from "./comments-demo.js";
 
@@ -136,6 +137,7 @@ export function createDemoBackend({ getUserId }) {
     const feedSettings = { enabled: true, available: true, locked_by_parent: state === "parentlocked" };
     const visible = () => posts.filter((post) => !post.deleted && !blocked.has(post.owner.user_id));
     const delay = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
+    const chatDemo = createChatDemo(CREATORS, params, error);
     const commentsDemo = createCommentsDemo({ posts, selection: () => selection, error });
     const ownerDemo = createOwnerDemo({ posts, params, commentsDemo, error });
 
@@ -144,6 +146,8 @@ export function createDemoBackend({ getUserId }) {
         requests.push({ method, path, body: body ?? null, version: headers["X-Client-Version"] || null });
         await delay(Number(params.get("foryoudelay") || 60));
         const p = url.pathname;
+        if (p.includes("/for-you-chats") || p.includes("/for-you-messaging-pause")) return chatDemo(url, method, body, selection.identity_id);
+        if (p === "/for-you/chats/opener-rules") return null;
         let match;
         if (switchedOff && (p.endsWith("/for-you") || p.endsWith("/for-you-profile-posts/refresh") || (method === "GET" && /\/posting-identities\/|\/posts\/[^/]+$|\/hashtags\/|\/sounds\/|\/discover/.test(p)))) {
             throw error(404, { code: "for_you_web_off", message: "Not found" });
@@ -339,7 +343,7 @@ export function createDemoBackend({ getUserId }) {
             }
             return {
                 id: creator.id, username: creator.username, bio: creator.bio, followers: creator.followers, following: creator.following,
-                likes: creator.likes, posts: creator.posts, is_following: following, is_mutual_follow: false, follows_you: false, can_follow: true,
+                likes: creator.likes, posts: creator.posts, is_following: following, is_mutual_follow: false, follows_you: false, can_follow: true, messages_everyone: true,
                 is_private: Boolean(creator.is_private), can_view_posts: !creator.is_private || following, requested: false,
                 post_notifications: following ? (bells.get(creator.id) ?? false) : null,
                 bio_mentions: creator.bio_mentions || [], favorite_song: creator.favorite_song || null,

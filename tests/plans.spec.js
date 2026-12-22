@@ -1,0 +1,237 @@
+import { test, expect } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
+
+async function chats(page,mode = "") {
+    await page.goto("/app/?demo=1&signin=1&recap=off&social=1");
+    await page.evaluate(async ([path,mode]) => {
+        const {DemoAPI} = await import(path);
+        const original = DemoAPI.prototype.request;
+        window.planRequests = [];
+        DemoAPI.prototype.request = async function (route,options = {}) {
+            if (/\/(plans|whos-down|hangouts|plan-mutes)\b/.test(route)) {
+                window.planRequests.push({route,method:options.method,body:JSON.parse(options.body || "{}")});
+                if (mode === "conflict" && route.endsWith("/accept")) throw Object.assign(new Error(),{status:409});
+                if (mode === "slow" && route.endsWith("/hangout")) await new Promise(resolve=>window.finishPlanRead = resolve);
+                if (mode === "retry" && route.endsWith("/plans") && options.method === "POST") {
+                    mode = "";
+                    await original.call(this,route,options);
+                    throw new TypeError("Failed to fetch");
+                }
+                if (mode === "school" && route.endsWith("/hangout")) {
+                    return {...await original.call(this,route,options),view:"school",role:null};
+                }
+                if (mode === "old" && /\/(whos-down|hangouts)$/.test(route)) throw Object.assign(new Error(),{status:404});
+            }
+            return original.call(this,route,options);
+        };
+    },[modulePath("demo-api.js"),mode]);
+    await page.getByRole("button",{name:/^sign in$/i}).first().click();
+    await page.getByRole("button",{name:"Chats",exact:true}).click();
+    await expect(page.locator("[data-plans]")).toBeVisible();
+    return page.locator("#plansScreen");
+}
+const tap = (root,key) => root.locator('[data-plan="'+key+'"]').first().click({timeout:3500});
+const calls = page => page.evaluate(() => window.planRequests);
+const yes = page => page.locator(".ui-sheet-confirm").click();
+for (const width of [320,390]) for (const theme of ["light","dark"]) {
+    test(`Plans and Hangouts at ${width} ${theme}`,async ({page},info)=>{
+        await page.setViewportSize({width,height:width===320 ? 568 : 844});
+        await page.emulateMedia({colorScheme:theme});
+        const screen = await chats(page);
+        const capture = async key => {
+            await expect(screen).toBeVisible();
+            expect(await screen.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+            await page.screenshot({path:info.outputPath(key+".png")});
+        };
+        await page.locator("[data-plans]").click();
+        await expect(screen).toContainText("Get boba");
+        await capture("plans");
+        await tap(screen,"compose");
+        await screen.getByText(/Noah Williams/).click();
+        await expect(screen.getByText("Can't join this one")).toBeVisible();
+        await capture("people");
+        await tap(screen,"edit");
+        await screen.getByText(/Get food/).click();
+        await capture("make");
+        await tap(screen,"send");
+        await expect(screen).toContainText("Sent!");
+        await tap(screen,"back");
+        await tap(screen,"hangouts");
+        await tap(screen,"more-history");
+        await expect(screen.locator("[data-plan=hangout]")).toHaveCount(2);
+        await capture("history");
+        await tap(screen,"hangout");
+        const choice = screen.getByRole("switch");
+        await expect(choice).toHaveAttribute("aria-checked","false");
+        await capture("album");
+        await choice.click();
+        await yes(page);
+        await expect(choice).toHaveAttribute("aria-checked","true");
+        await tap(screen,"photo");
+        await tap(screen,"next");
+        await expect(screen.locator(".pl-viewer img")).toHaveAttribute("alt","Noah");
+        await tap(screen,"back");
+        await tap(screen,"remove");
+        await yes(page);
+        await expect(screen.locator("[data-plan=remove]")).toHaveCount(0);
+    });
+}
+
+test("room creation uses only chosen people, and a lost reply reuses the request ID",async ({page})=>{
+    const screen = await chats(page,"retry");
+    await page.getByRole("button",{name:/Weekend Crew/}).first().click();
+    await page.locator(".chat-room-header [data-chat-settings]").last().click();
+    await page.locator("[data-chat-plan]").click();
+    await screen.getByText(/Ava Patel/).click({timeout:4000});
+    await tap(screen,"edit");
+    await screen.locator("[name=where]").fill("School");
+    await tap(screen,"send");
+    await expect(screen.locator("[role=status]")).not.toHaveText("Sending…");
+    await tap(screen,"send");
+    await expect(screen).toContainText("Sent!");
+    const requests = await calls(page);
+    expect(requests.find(r=>r.route.endsWith("/eligibility")).body.chat_id).toBe("chat-friends");
+    const creates = requests.filter(r=>r.route.endsWith("/plans") && r.method === "POST");
+    expect(creates).toHaveLength(2);
+    expect(creates[1].body).toEqual(creates[0].body);
+    expect(creates[0].body).toMatchObject({recipient_user_ids:["classmate-3"],where:"School",post_hangout_to_school:false,whos_down:false});
+    await tap(screen,"cancel");
+    await yes(page);
+    await expect(screen.locator("[data-plan=compose]")).toBeVisible();
+});
+
+test("Not now is private, Another time accepts, leaving keeps chat",async ({page})=>{
+    const screen = await chats(page);
+    await page.locator("[data-plans]").click();
+    await tap(screen,"plan");
+    await tap(screen,"pass");
+    await page.locator(".ui-sheet-cancel").click();
+    expect((await calls(page)).some(r=>r.route.endsWith("/pass"))).toBe(false);
+    await tap(screen,"another");
+    await tap(screen,"save");
+    await expect(screen.locator("[data-plan=chat]")).toBeVisible();
+    await expect(screen.locator("[data-plan=cancel]")).toHaveCount(0);
+    await tap(screen,"leave");
+    await expect(page.locator(".ui-sheet")).toContainText("You stay in the chat.");
+    await yes(page);
+    await tap(screen,"friend");
+    await tap(screen,"pass");
+    await yes(page);
+    await expect(screen.locator("[data-plan=compose]")).toBeVisible();
+    const requests = await calls(page);
+    expect(requests.find(r=>r.route.endsWith("/invite/accept")).body.suggested_when.kind).toBe("this_weekend");
+    expect(requests.some(r=>r.route.endsWith("/invite/leave"))).toBe(true);
+    expect(requests.some(r=>r.route.endsWith("/whos-down/join/hide"))).toBe(true);
+});
+
+test("School pages never offer private album actions even with stale add fields",async ({page})=>{
+    const screen = await chats(page,"school");
+    await page.locator("[data-hangouts]").click();
+    await tap(screen,"hangout");
+    await expect(screen.locator(".pl-album")).toBeVisible();
+    await expect(screen.locator("input,[role=switch],[data-plan=chat],[data-plan=remove]")).toHaveCount(0);
+});
+
+test("a server without Hangout and Who's down routes keeps direct invitations usable",async ({page})=>{
+    const screen = await chats(page,"old");
+    await page.locator("[data-hangouts]").click();
+    await expect(screen.locator("[data-plan=compose]")).toBeVisible();
+    await expect(screen.locator("[data-plan=hangouts],[data-plan=open-plan]")).toHaveCount(0);
+    await tap(screen,"plan");
+    await tap(screen,"pass");
+    await yes(page);
+    await expect(screen.locator("[data-plan=compose]")).toBeVisible();
+    expect((await calls(page)).some(r=>r.route.endsWith("/invite/pass"))).toBe(true);
+});
+
+test("open plans allow no pings, membership changes require server confirmation",async ({page})=>{
+    const screen = await chats(page);
+    await page.locator("[data-plans]").click();
+    await tap(screen,"open-plan");
+    await tap(screen,"edit");
+    await expect(screen.locator("[name=school]")).not.toBeChecked();
+    await tap(screen,"send");
+    await tap(screen,"invite");
+    await screen.getByText(/Noah Williams/).click();
+    await tap(screen,"send-invite");
+    await expect(screen).toContainText("Invited · Noah");
+    await tap(screen,"back");
+    await tap(screen,"friend");
+    await tap(screen,"accept");
+    await expect(screen.locator("[data-plan=chat]")).toBeVisible();
+    const requests = await calls(page);
+    expect(requests.find(r=>r.route.endsWith("/plans") && r.method === "POST").body).toMatchObject({recipient_user_ids:[],whos_down:true,post_hangout_to_school:false});
+    expect(requests.find(r=>r.route.endsWith("/invites")).body.recipient_user_ids).toEqual(["classmate-2"]);
+});
+
+test("a photo preview sends only after confirmation, bound to the plan and the chat",async ({page})=>{
+    const screen = await chats(page);
+    await page.evaluate(async path => {
+        const {DemoAPI} = await import(path);
+        const send = DemoAPI.prototype.sendChatMessage;
+        window.testMedia = [];
+        DemoAPI.prototype.sendChatMessage = function (viewer,room,payload) {
+            window.testMedia.push({viewer,room,payload});
+            return send.call(this,viewer,room,payload);
+        };
+    },modulePath("demo-api.js"));
+    await page.locator("[data-hangouts]").click();
+    await tap(screen,"hangout");
+    await screen.locator("[name=library]").setInputFiles("assets/app/rocket.png");
+    await expect(screen.locator(".pl-viewer img")).toBeVisible();
+    await expect(screen).toContainText("Your pics are off School.");
+    expect(await page.evaluate(()=>window.testMedia)).toEqual([]);
+    await tap(screen,"send-media");
+    await expect(screen.locator("[data-plan=photo]")).toHaveCount(3);
+    expect(await page.evaluate(()=>window.testMedia)).toMatchObject([{viewer:"demo-user",room:"chat-noah",payload:{plan_id:"movie",view_once:false}}]);
+});
+
+test("organizer can change the time and place, then prepare a link without sharing private details",async ({page})=>{
+    const screen = await chats(page);
+    await page.locator("[data-plans]").click();
+    await screen.locator('[data-plan=plan][data-id=movie]').click();
+    await tap(screen,"time");
+    await screen.locator("[data-id=exact]").click();
+    await screen.locator("[name=exact]").fill("2020-01-01T09:00");
+    await tap(screen,"save");
+    await expect(screen).toContainText("Pick a time in the next two months.");
+    await screen.locator("[data-id=next_week]").click();
+    await tap(screen,"save");
+    await tap(screen,"where");
+    await screen.locator("[name=where]").fill("The park");
+    await tap(screen,"save");
+    await expect(screen).toContainText("The park");
+    await tap(screen,"link");
+    const field = screen.getByLabel("Invite link",{exact:true});
+    const first = await field.inputValue();
+    await expect(screen).not.toContainText("The park");
+    await tap(screen,"revoke");
+    await yes(page);
+    await expect(field).not.toHaveValue(first);
+    expect((await calls(page)).filter(r=>r.route.endsWith("/invite-link")).map(r=>r.body)).toEqual([{reset:false},{reset:true}]);
+});
+
+test("an invitation lost to a cancellation race removes the old response buttons",async ({page})=>{
+    const screen = await chats(page,"conflict");
+    await page.locator("[data-plans]").click();
+    await tap(screen,"plan");
+    await tap(screen,"accept");
+    await expect(screen.locator("[data-plan=retry]")).toBeVisible();
+    await expect(screen.locator("[data-plan=accept]")).toHaveCount(0);
+    await tap(screen,"retry");
+    await expect(screen.locator("[data-plan=compose]")).toBeVisible();
+    expect((await calls(page)).filter(r=>r.route.endsWith("/accept"))).toHaveLength(1);
+});
+
+test("closing a slow album releases it and ignores the late reply",async ({page})=>{
+    const screen = await chats(page,"slow");
+    await page.locator("[data-hangouts]").click();
+    await tap(screen,"hangout");
+    await page.waitForFunction(()=>!!window.finishPlanRead);
+    await screen.getByRole("button",{name:"Close"}).click();
+    await page.evaluate(()=>window.finishPlanRead());
+    await expect(screen).toHaveCount(0);
+    await page.locator("[data-plans]").click();
+    await expect(screen.locator("[data-plan=compose]")).toBeVisible();
+    await expect(screen.locator(".pl-album")).toHaveCount(0);
+});

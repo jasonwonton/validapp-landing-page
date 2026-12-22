@@ -1665,6 +1665,10 @@ export class ValidAPI {
     chatEventsURL(userId, activeChatId = null) {
         const url = new URL(`${this.baseURL}/users/${userId}/chat-events`);
         if (activeChatId) url.searchParams.set("active_chat_id", activeChatId);
+        const c = this.config;
+        if (c?.enable_web_for_you === true && c.for_you_enabled === true && c.for_you_chat_enabled === true) {
+            url.searchParams.set("features", "for_you_chat,for_you_chat_v2,for_you_chat_v3");
+        }
         return url.href;
     }
 

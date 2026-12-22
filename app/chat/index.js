@@ -106,7 +106,7 @@ function localLedgerDate(date = new Date()) {
     return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 }
 
-export function createChatsView({ root, api, getUser, getConfig, presence, softHaptic, successHaptic, haptic, showToast, installSwipeBack, onUnreadChange, onPlay, notifications, onChatsLoaded, getFriends = null, openProfile = null, safety = null }) {
+export function createChatsView({ demoMode, openChatFromElsewhere, openDetailScreen, closeDetailScreen, getForYou, root, api, getUser, getConfig, presence, softHaptic, successHaptic, haptic, showToast, installSwipeBack, onUnreadChange, onPlay, notifications, onChatsLoaded, getFriends = null, openProfile = null, safety = null }) {
     const feedback = (kind) => (haptic || globalThis.ValidPreferences?.haptic)?.(kind);
     const attentionPriority = chat => chatAttentionPriority(chat, {
         dailyLedgerEnabled: dailyLedgerEnabled(),
@@ -227,10 +227,16 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             <section class="chat-list-screen" data-chat-screen="list">
                 <header class="chat-page-header"><div class="chat-header-side"><button class="chat-icon-button" type="button" data-focus-chat-search aria-label="Search chats" aria-expanded="false">${uiIcon('search')}</button></div><h1>Chats</h1><div class="chat-header-side chat-header-actions" data-chat-header-actions></div></header>
                 <form class="chat-search-form hidden" role="search"><label><span aria-hidden="true">${uiIcon('search')}</span><input type="search" maxlength="100" placeholder="Search chats &amp; messages" aria-label="Search chats &amp; messages" autocomplete="off" enterkeyhint="search"><button type="button" class="chat-search-clear" data-clear-chat-search aria-label="Clear search" hidden>${uiIcon('close')}</button></label><button type="button" data-cancel-chat-search>Cancel</button></form>
+                <div class="chat-social" hidden>
+                    <button type="button" data-fy-inbox hidden>For You</button>
+                    <button type="button" data-plans hidden>Plans</button>
+                    <button type="button" data-hangouts hidden>Hangouts</button>
+                </div>
                 <div class="chat-notification-nudge-slot" data-nudge-slot="inbox" hidden></div>
                 <div class="chat-list-status" role="status"></div>
                 <div class="chat-search-results hidden" aria-label="Chat search results"></div>
                 <div class="chat-requests-slot"></div>
+                <section class="chat-repeat-picks hidden" aria-live="polite"></section>
                 <section class="chat-say-hi hidden" aria-labelledby="chatSayHiTitle"></section>
                 <section class="chat-recent hidden" aria-label="Recent conversations"><h2>Recent</h2><div class="chat-recent-rail"></div></section>
                 <div class="chat-list" aria-label="Conversations"></div>
@@ -1131,7 +1137,38 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     const closeRowMenus = () => document.querySelectorAll("dialog.chat-row-menu, dialog.chat-block-sheet, dialog.report-flow").forEach((dialog) => dialog.open ? dialog.close() : dialog.remove());
 
     let listGeneration = 0;
+    let social;
+    let socialEpoch = 0;
+    function resetSocial() {
+        socialEpoch++;
+        social?.reset();
+        social = null;
+    }
+    async function syncSocial(refresh = false) {
+        const config = getConfig();
+        if (!userId() || !activation || !config?.enable_chats || !config.enable_web_chats ||
+            !(config.for_you_chat_enabled || config.plans_enabled || config.repeat_pick_connect_enabled)) {
+            resetSocial();
+            return;
+        }
+        const epoch = socialEpoch;
+        try {
+            const { createChatSocial } = await import("./social.js");
+            if (epoch !== socialEpoch) return;
+            social ||= createChatSocial({ $, api, userId, getConfig, getForYou, softHaptic, openChat, demoMode,
+                openChatFromElsewhere, openDetailScreen, closeDetailScreen, store, showToast });
+            await social.sync(refresh);
+        } catch { /* A failed optional module must leave ordinary chats usable. */ }
+    }
+    window.addEventListener("valid:signed-out", () => {
+        activation = null;
+        resetSocial();
+    });
+    window.addEventListener("valid:for-you-profiles", () => void syncSocial());
+    window.addEventListener("valid:config-refreshed", () => void syncSocial(true));
+
     function resetForUser() {
+        resetSocial();
         listGeneration += 1;
         store.state.loadingList = false;
         closeRowMenus();
@@ -1167,6 +1204,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if ((userId() ? String(userId()) : null) !== viewUserId) resetForUser();
         ensureHistoryReceipts();
         activation = context;
+        void syncSocial();
         if (!(getConfig()?.enable_chats === true && getConfig()?.enable_web_chats === true)) {
             $(".chat-list-status").textContent = "Chats are not available yet.";
             return;
@@ -1248,6 +1286,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
             await refreshFailedChats();
             renderChatList();
             void loadSayHi();
+            void syncSocial(true);
             if (store.state.activeChatId) renderMementoToolbar();
         } catch (error) {
             if (generation !== listGeneration) return;
@@ -2311,6 +2350,11 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if (message.call_id) {
             const call = callHistoryPresentation(message, userId());
             return `<article class="chat-call-history ${call.mine ? 'mine' : ''} ${call.attention ? 'attention' : ''}" ${position} data-list-key="${escapeChatHTML(message.id)}"><div class="chat-call-history-icon">${uiIcon(call.icon)}</div><div><strong>${escapeChatHTML(call.title)}</strong><small>${escapeChatHTML(call.detail)}</small></div><time>${escapeChatHTML(messageTime(message.created_at))}</time></article>`;
+        }
+        if (message.kind === "system" && message.plan_id && getConfig()?.plans_enabled === true &&
+            ["card", "recap"].includes(message.plan_message_role)) {
+            const recap = message.plan_message_role === "recap";
+            return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}"><button type="button" class="chat-plan-card" data-open-plan="${escapeChatHTML(message.plan_id)}" data-recap="${recap}"><strong>${escapeChatHTML(message.body || message.plan?.activity?.label || "Plans")}</strong><span>${recap ? "View hangout" : "View plan"}</span></button></article>`;
         }
         if (message.kind === "system") return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}"><span>${escapeChatHTML(message.body || "Chat updated")}</span></article>`;
         const mine = message.viewer_is_sender || String(message.sender_user_id) === String(userId());
@@ -5110,7 +5154,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         const canManage = ["owner", "admin"].includes(chat.role);
         const appearance = currentChatAppearance();
         applyChatAppearance(appearance);
-        $(".chat-settings-content").innerHTML = `<header><button type="button" data-close-settings>Done</button><strong>${escapeChatHTML(chat.display_name)}</strong><span></span></header>${canManage && (chat.name || chat.accepted_count > 2) ? `<label class="chat-name-setting">Group name<span><input maxlength="40" value="${escapeChatHTML(chat.name || chat.display_name)}"><button type="button" data-save-chat-name>Save</button></span></label><label class="chat-photo-setting">Group photo<input type="file" accept="image/*" aria-label="Choose group photo"></label>` : ""}<section><h3>People</h3>${(detail.members || []).map((member) => {
+        $(".chat-settings-content").innerHTML = `<header><button type="button" data-close-settings>Done</button><strong>${escapeChatHTML(chat.display_name)}</strong><span></span></header>${getConfig()?.plans_enabled && eligibleForPresence(chat) ? '<button type="button" class="chat-add-people" data-chat-plan>Make a plan</button>' : ""}${canManage && (chat.name || chat.accepted_count > 2) ? `<label class="chat-name-setting">Group name<span><input maxlength="40" value="${escapeChatHTML(chat.name || chat.display_name)}"><button type="button" data-save-chat-name>Save</button></span></label><label class="chat-photo-setting">Group photo<input type="file" accept="image/*" aria-label="Choose group photo"></label>` : ""}<section><h3>People</h3>${(detail.members || []).map((member) => {
             const isSelf = String(member.user_id) === String(userId());
             const remove = canManage && !isSelf && member.role !== "owner" ? `<button type="button" data-remove-chat-member="${escapeChatHTML(member.user_id)}" aria-label="Remove ${escapeChatHTML(displayMember(member))}">Remove</button>` : "";
             // PersonSafetyActions: Report, then Block or Unblock once blocked (a report blocks too).
@@ -5387,7 +5431,7 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     }
 
     async function handleRealtimeEvent(event) {
-        if (event.type === 'presence_snapshot') return;
+        if (event.type === 'presence_snapshot' || event.for_you_chat_id) return;
         store.state.lastEventId = event.id || store.state.lastEventId;
         // A (re)connection or server resync without a room means events may have
         // been missed while the stream was closed: repair the open room and the list.
@@ -5682,6 +5726,16 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
         if (target.matches("[data-close-media]")) return closeMediaViewer();
         if (target.matches("[data-chat-settings]")) { void refreshSharedHistory(); renderSettings(); return $("[data-chat-settings-dialog]").showModal(); }
         if (target.dataset.chatAppearanceColor) return updateChatAppearance({ color: target.dataset.chatAppearanceColor });
+        if (target.dataset.openPlan) {
+            await syncSocial();
+            const id = target.dataset.openPlan;
+            if (target.isConnected) return social?.openPlans(target.dataset.recap === "true" ? { hangoutId: id } : { planId: id });
+            return;
+        }
+        if (target.matches("[data-chat-plan]")) {
+            $("[data-chat-settings-dialog]").close();
+            return social?.openPlans({ chatId: store.state.activeChatId });
+        }
         if (target.matches("[data-close-settings]")) return $("[data-chat-settings-dialog]").close();
         if (target.matches("[data-close-reactors]")) return $("[data-chat-reactors-dialog]").close();
         if (target.matches("[data-close-readers]")) return $("[data-chat-readers-dialog]").close();
@@ -5833,6 +5887,8 @@ export function createChatsView({ root, api, getUser, getConfig, presence, softH
     }
 
     return { activate, refresh, openChat, openDirect, store, openCaptureFlow, beforeSessionEnd: async () => {
+        activation = null;
+        resetSocial();
         closeRowMenus();
         closeDraft();
         stopTyping();

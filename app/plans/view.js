@@ -1,0 +1,185 @@
+import { uiIcon } from "../ui-icons.js";
+import { escapeChatHTML as esc, safeMediaURL } from "../chat/models.js";
+import { actions, activities, selectionLimit, times, whenText } from "./model.js";
+
+const names = people => (people || []).map(p => p.first_name).filter(Boolean).join(", ");
+const activity = row => row.activity?.text || row.activity?.label || "Hangout";
+const emoji = row => row.activity?.emoji ? esc(row.activity.emoji) : uiIcon("camera");
+const src = (url,api) => esc(safeMediaURL(url,api));
+const disabled = value => value ? " disabled" : "";
+const idAttr = value => `data-id="${esc(value)}"`;
+export const action = (key, label, style = "", id = "", off = false) =>
+    `<button type="button" data-plan="${key}" ${idAttr(id)} class="pl-button ${style}"${disabled(off)}>${esc(label)}</button>`;
+const tip = text => text ? `<p class="pl-tip">${esc(text)}</p>` : "";
+const heading = text => `<h3>${esc(text)}</h3>`;
+const art = (row, api, image) => image && src(image, api)
+    ? `<img src="${src(image,api)}" loading="lazy" alt="">` : `<span aria-hidden="true">${emoji(row)}</span>`;
+function row(key,id,icon,title,detail,badge = "") {
+    return `<button type="button" class="pl-row" data-plan="${key}" ${idAttr(id)}>
+        <span class="pl-face">${icon}</span><span class="pl-summary">${esc(title)}<small>${esc(detail)}</small></span>
+        ${badge ? `<span class="pl-tag">${esc(badge)}</span>` : uiIcon("next")}</button>`;
+}
+
+export function frame(title, body, back, footer = "") {
+    return `<header class="pl-top"><button type="button" aria-label="${back ? "Back" : "Close"}" data-plan="back">${uiIcon(back ? "back" : "close")}</button>
+        <h2 tabindex="-1">${esc(title)}</h2>${back ? `<button type="button" aria-label="Close" data-plan="exit">${uiIcon("close")}</button>` : ""}</header>
+        <main class="pl-main">${body}</main><div class="pl-dock"><p role="status" hidden></p>${footer}</div>`;
+}
+function tabs(which, history) {
+    if (!history) return "";
+    return `<div class="pl-tabs">${["Plans","Hangouts"].map(label => `<button type="button" data-plan="${label.toLowerCase()}" aria-pressed="${which === label}">${label}</button>`).join("")}</div>`;
+}
+
+export function home({plans, strip, history}, api) {
+    const invites = plans.filter(p => actions(p).answer);
+    const mine = plans.filter(p => actions(p).manage);
+    const planRow = p => {
+        const who = actions(p).cancel ? names(p.invitees) || "Your plan" : p.organizer?.first_name;
+        return row("plan",p.id,art(p,api),activity(p),[who,whenText(p.when)].filter(Boolean).join(" · "),actions(p).answer ? "Answer" : "");
+    };
+    return tabs("Plans",history) + `<div class="pl-create">${action("compose","Make a plan","pl-primary")}
+        ${strip?.open_plans_left > 0 ? action("open-plan","Who's down?","pl-bordered") : ""}</div>`
+        + (strip?.plans?.length ? heading("Who's down?") + `<div class="pl-strip">${strip.plans.map(p =>
+            `<button type="button" data-plan="${p.hangout ? "hangout" : p.mine || p.viewer_state === "in" ? "plan" : "friend"}" ${idAttr(p.plan_id)}>
+            <span class="pl-face${p.hangout?.unseen ? " pl-new" : ""}">${art(p,api,p.shot?.image_url || p.organizer?.profile_picture_url)}</span>
+            <span>${esc(p.mine ? "You" : p.organizer?.first_name)}</span><small>${p.hangout ? "Hangout" : emoji(p) + " " + esc(whenText(p.when))}</small></button>`).join("")}</div>` : "")
+        + (invites.length ? heading("Invited you") + invites.map(planRow).join("") : "")
+        + (mine.length ? heading("Your plans") + mine.map(planRow).join("") : "")
+        + (!invites.length && !mine.length ? `<section class="pl-card"><span class="pl-emoji">${uiIcon("camera")}</span><h3>Make a plan with a friend</h3>${tip("Pick a friend, or a few, and see who's in. Then add your pics to one Hangout together.")}</section>` : "");
+}
+
+export function historyView(data, api) {
+    return tabs("Hangouts",true) + (data.hangouts.length ? data.hangouts.map(p =>
+        row("hangout",p.plan_id,art(p,api,p.cover_url),p.title,[activity(p),p.when_text].filter(Boolean).join(" · "),p.pics + (p.pics === 1 ? " pic" : " pics"))).join("")
+        : `<section class="pl-card"><span class="pl-emoji">${uiIcon("camera")}</span><h3>No Hangouts yet</h3>${tip("Everyone's pics from the plan go into one Hangout.")}${action("compose","Make a plan","pl-primary")}</section>`)
+        + (data.next_cursor ? action("more-history","Load more") : "");
+}
+
+export function peopleView(d,api) {
+    const limit = selectionLimit(d);
+    const blocked = d.daily_invites_left === 0 ? "You've invited a lot of people today. Try again tomorrow."
+        : limit === 0 ? "You have a few plans waiting. Wait for an answer or let one expire." : "";
+    const rows = d.people.filter(p => p.eligible || p.incoming_plan_id).sort((a,b) => Number(!!b.incoming_plan_id)-Number(!!a.incoming_plan_id));
+    const who = d.open ? "Also ping" : d.planId ? "Invite friends" : "Who";
+    return `<h3>${who}</h3>${tip(d.open ? "Friends see this on Recent. Only the friends you pick get a ping." : d.planId
+        ? "They get the same invite. If they can't make it, nobody's told." : "Pick a friend, or a few, and see who's in. Then add your pics to one Hangout together.")}
+        ${tip(blocked)}${rows.length ? '<input type="search" name="search" placeholder="Search friends" aria-label="Search friends" autocomplete="off">' : tip("Add friends on Valid to make plans with them.")}
+        <div class="pl-people">${rows.map(p => {
+            const picked = d.picked.includes(p.user_id);
+            const incoming = !!p.incoming_plan_id;
+            const mismatch = d.unavailable.includes(p.user_id);
+            const hint = incoming ? "Invited you · Answer" : mismatch ? "Can't join this one" : p.needs_update ? "Gets it when they update Valid" : p.username ? "@" + p.username : "";
+            const full = [p.first_name,p.last_name].filter(Boolean).join(" ");
+            return `<button type="button" class="pl-row" data-plan="${incoming ? "plan" : "pick"}" ${idAttr(p.incoming_plan_id || p.user_id)}
+                ${incoming ? "" : `aria-pressed="${picked}"`} ${disabled(!incoming && !picked && (mismatch || d.picked.length >= limit))}>
+                <span class="pl-face">${p.profile_picture_url && src(p.profile_picture_url,api) ? art({},api,p.profile_picture_url) : esc(full.charAt(0))}</span>
+                <span class="pl-summary">${esc(full)}<small>${esc(hint)}</small></span>${uiIcon(incoming ? "next" : picked ? "check" : "plus")}</button>`;
+        }).join("")}</div>
+        ${d.cursor ? action("more-people","Load more") : ""}
+        ${rows.length ? tip("Don't see someone? They may need to update Valid.") : ""}`;
+}
+
+function chips(name, entries, selected) {
+    return `<div class="pl-chips">${Object.entries(entries).map(([id,label]) =>
+        `<button type="button" data-plan="${name}" ${idAttr(id)} aria-pressed="${id === selected}">${esc(label)}</button>`).join("")}</div>`;
+}
+export function chooseWhen(d) {
+    const allowed = Object.entries(times).filter(([kind]) => kind !== "now" && (d.open || kind !== "later_today"));
+    return heading("When") + chips("kind",Object.fromEntries(allowed),d.kind)
+        + `<input type="datetime-local" name="exact" aria-label="Date and time" value="${esc(d.exact)}" ${d.kind === "exact" ? "" : "hidden"}>`;
+}
+const place = d => `<label>Where<input name="where" maxlength="60" value="${esc(d.where)}" placeholder="Add a place" autocomplete="off"></label>${tip("Only people in the plan see this.")}`;
+export function editor(d) {
+    const month = new Date().getMonth() + 1;
+    const sport = month <= 2 || month === 12 ? "basketball_game" : month <= 5 ? "baseball_game"
+        : month >= 8 ? "football_game" : "sports_game";
+    const choices = Object.fromEntries(Object.entries(activities)
+        .filter(([key]) => !key.endsWith("_game") || key === sport)
+        .map(([key,value]) => [key,value.join(" ")]));
+    return tip(d.open ? "Friends who can see this can join." : names(d.people.filter(p => d.picked.includes(p.user_id))))
+        + heading("What") + chips("activity",choices,d.activity)
+        + `<input name="custom" maxlength="40" aria-label="What do you want to do?" placeholder="What do you want to do?" value="${esc(d.custom)}" ${d.activity === "other" ? "" : "hidden"}>`
+        + chooseWhen(d) + place(d)
+        + `<label>Note<input name="note" maxlength="140" value="${esc(d.note)}" placeholder="Add a note" autocomplete="off"></label>`
+        + (d.open ? `<label class="pl-check"><input name="school" type="checkbox" ${d.school ? "checked" : ""}>Post the Hangout to School</label>${tip("Your school sees the Hangout card. Only checked pics from people who chose School are on it. Where stays private.")}` : "");
+}
+export function changeView(d) {
+    return d.type === "where" ? place(d) : (d.another ? tip(d.name + " sees you're in for another time.") : "") + chooseWhen(d);
+}
+
+export function detail(p,strip,history,api) {
+    const {manage,cancel,leave,invite,answer} = actions(p);
+    if (!strip && !manage && !answer) return tip("This plan isn't available anymore.");
+    const who = cancel ? "Your plan" : (p.invited_by || p.organizer)?.first_name;
+    const shot = strip ? p.shot : p.whos_down?.shot;
+    const joined = names(strip ? p.in : p.participants);
+    const invited = cancel ? names((p.invitees || []).filter(i => i.state === "pending")) : "";
+    const hero = `<section class="pl-card">${shot?.image_url && src(shot.image_url,api) ? `<img class="pl-cover" src="${src(shot.image_url,api)}" alt="">` : `<span class="pl-emoji">${emoji(p)}</span>`}
+        ${tip(strip ? p.headline : who)}<h3>${esc(activity(p))}</h3><p>${esc(whenText(p.when))}</p>
+        ${!strip ? tip(p.where) + tip(p.note) : ""}</section>`;
+    const people = (joined ? tip("In · " + joined) : "") + (invited ? tip("Invited · " + invited) : "");
+    let body = hero + people;
+    if (answer || strip) {
+        if (p.copy?.chat_shared_with_later_joiners || strip) body += tip("Friends who join later can see the chat from when they join.");
+        body += action("accept","I'm in","pl-primary") + action("another","Another time","pl-bordered") + action("pass","Not now") + tip(who + " won't be told.");
+    }
+    if (manage) {
+        if (p.chat_id) body += action("chat","Open chat","pl-primary") + (history ? action("hangout","Hangout","pl-bordered",p.id) : "");
+        if (invite) body += action("invite","Invite friends",p.chat_id ? "" : "pl-primary") + action("link","Invite with a link");
+        if (cancel || leave) {
+            body += `<div class="pl-pair">${action("time",cancel ? "Set time" : "Suggest time","pl-bordered")}${action("where",cancel ? "Set place" : "Suggest place","pl-bordered")}</div>`;
+            for (const type of ["time","where"]) {
+                for (const s of p[type+"_suggestions"] || []) {
+                    body += tip([s.first_name,type === "time" ? whenText(s.when) : s.where].join(" · "));
+                    if (cancel) body += action("use-"+type,"Use suggestion","pl-bordered",s.id);
+                }
+            }
+        }
+        body += cancel ? action("cancel","Cancel plan","pl-danger") : action("leave","I can't make it","pl-danger");
+    }
+    const muted = strip ? p.organizer_muted : p.asker_muted;
+    if (!cancel && typeof muted === "boolean") body += action("mute",(muted ? "Unmute" : "Mute") + " plans from " + who);
+    if (answer || strip) body += action("safety","Report or block");
+    return body;
+}
+
+export const media = page => [...(page.pics || []), ...(page.videos || [])];
+export const isMember = page => page.view === "member" && ["organizer","member"].includes(page.role);
+export const canAdd = (page, config) => isMember(page) && page.chat_id && page.can_add && page.pics_left > 0 && config?.plans_memento_enabled === true;
+const status = {checking:"Checking for School", review:"In review", kept_off:"Not on School", on_school:"On School", off:"Not on School"};
+export function album(page,api,config) {
+    const member = isMember(page);
+    const items = media(page);
+    let body = `<section class="pl-card"><span class="pl-emoji">${emoji(page)}</span><h3>${esc(page.title)}</h3>
+        ${tip([activity(page),page.when_text].filter(Boolean).join(" · "))}</section>`;
+    if (canAdd(page,config)) {
+        body += `<div class="pl-pair">${action("take","Take a pic","pl-primary")}${page.can_add_from_library ? action("library","Camera roll","pl-bordered") : ""}</div>
+            <input hidden type="file" name="take" capture="environment" accept="image/*">
+            ${page.can_add_from_library ? `<input hidden type="file" name="library" accept="image/*${page.can_add_videos ? ",video/*" : ""}">` : ""}`;
+    }
+    if (member) {
+        body += `<button type="button" class="pl-school" data-plan="school" role="switch" aria-checked="${page.show_on_school === true}">Show my pics on School<span></span></button>`
+            + tip("Your school sees them on the Hangout card once they're checked. Where stays private.");
+    }
+    body += items.length ? `<div class="pl-album">${items.map(pic =>
+        `<button type="button" data-plan="photo" ${idAttr(pic.item_id)}><span>${art(pic,api,pic.image_url)}${pic.kind === "video" ? uiIcon("play") : ""}</span>
+        ${esc(pic.first_name)}${member && pic.mine ? `<small>${esc(status[pic.school_state])}</small>` : ""}</button>`).join("")}</div>`
+        : tip("No pics here yet.");
+    if (page.next_cursor) body += action("more-album","Load more");
+    if (member && page.people?.length > 2) body += tip(names(page.people));
+    if (member && page.chat_id) body += action("chat","Open chat","pl-bordered");
+    if (member && page.role === "organizer" && page.school_card_post_id) body += action("remove","Take the School card down","pl-danger");
+    return body;
+}
+
+export function photoView(page,index,api) {
+    const items = media(page);
+    const pic = items[index];
+    const videos = pic.video_segments?.length ? pic.video_segments.map(s => s.url) : [pic.video_url];
+    const content = pic.kind === "video" ? videos.filter(url => src(url,api)).map(url =>
+        `<video controls playsinline preload="metadata" src="${src(url,api)}"></video>`).join("")
+        : [pic.image_url,pic.second_image_url].filter(url => src(url,api)).map(url => `<img src="${src(url,api)}" alt="${esc(pic.first_name)}">`).join("");
+    return `<section class="pl-viewer">${content || tip("No pics here anymore.")}</section>${tip(pic.first_name)}${tip(pic.caption)}
+        ${!pic.mine && pic.user_id ? action("photo-safety","Report or block") : ""}
+        <div class="pl-pair">${action("prev","Previous","pl-bordered","",!index)}${action("next","Next","pl-bordered","",index === items.length - 1)}</div>`;
+}

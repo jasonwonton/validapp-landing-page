@@ -23,6 +23,18 @@ test('interface source has no decorative emoji; product reactions remain intact'
         // follow-back warning (PeopleRequestCard.swift, PeopleRequestWarning.swift)
         // and the Pokes list's empty state (EmptyFilteredView.swift).
         const iosEmoji = {
+            // Plans activity choices are the wire catalog in app/config/plans_rules.py.
+            'plans/model.js': [
+                '["🛋️", "Just hang out"]', '["🍔", "Get food"]', '["🧋", "Get boba"]',
+                '["🎬", "Movie"]', '["🛍️", "Mall"]', '["🎮", "Play games"]', '["📚", "Study"]',
+                '["🏈", "Football game"]', '["🏀", "Basketball game"]', '["⚾", "Baseball game"]',
+                '["🏟️", "Sports game"]', '["✨", "Other"]',
+            ],
+            // MutualMatchCard.swift uses these three state labels and one action.
+            'repeat-picks/index.js': [
+                "picked each other 👀</strong>", 'data-match="open">👋 Say hi</button>',
+                "waiting ? '🤞' : '👀'",
+            ],
             'activity/model.js': [
                 'newFriendSymbol: "🤝"',
                 'love: "❤️", funny: "😂", eyes: "👀", fire: "🔥"',

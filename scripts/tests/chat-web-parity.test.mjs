@@ -104,3 +104,11 @@ test("realtime: one stream while visible, closed while hidden, capped jittered b
     realtime.stop();
     delete globalThis.EventSource;
 });
+
+test("the shared event stream opts in only with web, For You and messaging enabled", async () => {
+    const { ValidAPI } = await import("../../app/api.js");
+    const config = { enable_web_for_you: true, for_you_enabled: true, for_you_chat_enabled: true };
+    const read = config => new URL(ValidAPI.prototype.chatEventsURL.call({ baseURL: "https://example.com", config }, "viewer")).searchParams.get("features");
+    for (const key of Object.keys(config)) assert.equal(read({ ...config, [key]:false }), null);
+    assert.equal(read(config), "for_you_chat,for_you_chat_v2,for_you_chat_v3");
+});

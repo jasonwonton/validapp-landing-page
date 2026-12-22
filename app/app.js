@@ -645,7 +645,9 @@ async function refreshConfig({ force = false } = {}) {
             const changed = ["enable_web_comments", "enable_stories", "enable_web_stories", "enable_tbh_requests", "enable_web_media_ingest"]
                 .some((key) => before[key] !== state.config[key]);
             if (previousLayout !== profileRedesign() || before.enable_web_for_you !== state.config.enable_web_for_you || before.for_you_enabled !== state.config.for_you_enabled
+                || before.for_you_chat_enabled !== state.config.for_you_chat_enabled
                 || before.for_you_saves_enabled !== state.config.for_you_saves_enabled) syncForYou();
+            window.dispatchEvent(new Event("valid:config-refreshed"));
             if (changed && document.body.classList.contains("authenticated")) {
                 if (state.activePanel === "feed") renderFeed();
                 void feedView?.refreshStories?.();
@@ -1346,6 +1348,7 @@ function toggleDetailActionMenu(button) {
 }
 
 function showSignedOut(message = "") {
+    window.dispatchEvent(new Event("valid:signed-out"));
     syncAppearance(null);
     const settings = $("#profileSettingsScreen");
     if (!settings.classList.contains("hidden")) closeDetailScreen(settings, { fromHistory: true });
@@ -11038,6 +11041,8 @@ function chatsRouteContext() {
         installSwipeBack: edgeSwipeBackSupported() ? installEdgeSwipeBack : null,
         onUnreadChange: renderChatUnreadBadge,
         notifications: chatNotificationBridge,
+        demoMode, openChatFromElsewhere, openDetailScreen, closeDetailScreen,
+        getForYou: () => forYouPromise,
         onChatsLoaded: (chats) => mementoDay.setChats(chats),
         // Chats → Requests: the Friends store's add requests beside the invitations.
         getFriends: () => (friendsMayShow() ? friends() : null),
