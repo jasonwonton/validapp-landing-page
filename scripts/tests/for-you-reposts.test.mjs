@@ -99,3 +99,31 @@ test("a parent restriction turns the player off, and a late answer after reset i
         assert.deepEqual(changes, []);
     }
 });
+
+test("a missing selection is retried before a public repost, never silently saved privately", async () => {
+    const { api, post, config, calls } = setup();
+    let selection, reads = 0;
+    const states = [];
+    const queue = createReposts({ api, config: () => config, selection: () => selection,
+        ensureSelection: async () => {
+            if (++reads === 2) selection = { for_you_mode: "profile", identity_id: "a" };
+        }, onChange() {}, turnOff() {} });
+    queue.subscribe((id, state) => states.push(state));
+    await queue.toggle(post);
+    assert.deepEqual(calls, []);
+    assert.equal(states.at(-1).failed, true);
+    await queue.toggle(post, states.at(-1).retry);
+    assert.deepEqual(calls, [["post", true, true]]);
+});
+
+test("a pending profile read cannot repost after a reset", async () => {
+    const { api, post, config, calls } = setup();
+    let selection;
+    const queue = createReposts({ api, config: () => config, selection: () => selection,
+        ensureSelection: async () => {
+            queue.reset();
+            selection = { for_you_mode: "profile", identity_id: "a" };
+        }, onChange() {}, turnOff() {} });
+    await queue.toggle(post);
+    assert.deepEqual(calls, []);
+});

@@ -124,7 +124,7 @@ export async function createForYou(context) {
     const posting = import("./post.js").then((module) => module.connectPosting({ layer, context, ensureSelection: () => ensureSelection() }));
 
     const reposts = createReposts({
-        api, config: () => enabled() ? getConfig() : null, selection: () => selection, turnOff,
+        api, ensureSelection, config: () => enabled() ? getConfig() : null, selection: () => selection, turnOff,
         onChange: (id, state) => profiles?.repostsChanged(id, state),
     });
     const hooks = {
