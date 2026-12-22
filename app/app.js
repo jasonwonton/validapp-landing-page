@@ -1671,6 +1671,12 @@ function openChatFromElsewhere(chatId) {
     switchPanel("chats", { historyMode: "replace", restoreScroll: false });
 }
 
+function focusProfileNotification(target) {
+    target.tabIndex = -1;
+    target.classList.add("profile-notification-target");
+    target.focus({ preventScroll: true });
+}
+
 async function handleNotificationRoute() {
     const params = new URLSearchParams(location.search);
     const notification = params.get("notification");
@@ -1714,10 +1720,8 @@ async function handleNotificationRoute() {
                 ? $("[data-profile-stat='aura']")
                 : $("#purchasesSection");
             if (target) {
-                target.tabIndex = -1;
-                target.classList.add("profile-notification-target");
+                focusProfileNotification(target);
                 target.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-                target.focus({ preventScroll: true });
             }
         }
     } else if (notification === "question_submission") {
@@ -2148,6 +2152,9 @@ function renderProfilePanel() {
         $("#auraPurchases").before($("#godModeCard"));
         $("#purchasesSection").after($("#inviteFriendsSection"));
     }
+    // Late privacy reads replace the stat. Restore focus only if the user
+    // is still there, without restarting the scroll or pulling them back.
+    const refocusAura = document.activeElement?.matches("[data-profile-stat='aura'].profile-notification-target");
     $("#profileCard").innerHTML = `<article class="full-profile-card">
         <button class="profile-photo-button ${pendingPhoto ? `photo-${pendingPhoto.status}` : ""}" type="button" data-edit-photo aria-label="${pendingPhoto?.status === "failed" ? "Photo upload failed. Try again" : pendingPhoto ? "Uploading profile picture" : "Change profile picture"}" ${pendingPhoto?.status === "uploading" ? 'aria-busy="true"' : ""}>
             <span class="full-profile-avatar">${pendingPhoto ? `<img decoding="async" src="${escapeHTML(pendingPhoto.url)}" alt="">` : imageURL ? profileImageMarkup(profile, [profile.profile_picture_url_medium, profile.profile_picture_url]) : `<span>${escapeHTML(initials(profile))}</span>`}</span>
@@ -2174,6 +2181,7 @@ function renderProfilePanel() {
         </div>
     </article>`;
     const card = $("#profileCard .full-profile-card");
+    if (refocusAura) focusProfileNotification(card.querySelector("[data-profile-stat='aura']"));
     if (redesigned && friendsMayShow() && state.activePanel === "profile") {
         void friends().then((people) => card.isConnected ? people.count() : null).then((count) => {
             if (card.isConnected && Number.isFinite(count)) card.querySelector("[data-profile-friends] strong span").textContent = count.toLocaleString();
