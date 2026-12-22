@@ -7,12 +7,43 @@
 // photo (saved on its own), handle and bio; Private profile; Show followers
 // and following; Suggest this profile to my friends.
 
-import { SETUP_COPY, errorCode, errorDetail, refusalMessage } from "./setup-model.js";
+import { alertSheet } from "../ui-dialogs.js";
+import { COPY } from "./model.js";
+import { forYouConfig, forYouScreens, forYouUserId, profilesChanged } from "./profile-gate.js";
+import { SETUP_COPY, errorCode, errorDetail, hasForYouProfile, refusalMessage } from "./setup-model.js";
 import { createPrivacyCards } from "./profile-edit-privacy.js";
 import { EDIT_COPY, checkEdit } from "./profile-edit-model.js";
 import { SETUP_ICONS, avatarImage, ensureSetupStyles, noticeMarkup, pickPhoto } from "./setup.js";
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+
+// Editors outside the profile grid still need the same destination check,
+// fresh defaults and account guard. A profile visit can own its grid refresh.
+export function editorImport(identity, setupAPI, isActive, onImport = null) {
+    const owner = forYouUserId();
+    const current = () => owner && owner === forYouUserId() && isActive();
+    const canImport = () => current() && forYouConfig().for_you_tiktok_import_enabled === true;
+    return {
+        canImport,
+        async onImport(fresh, editorOpen) {
+            const eligible = () => editorOpen() && canImport() && fresh.id === identity.id;
+            if (!eligible()) return;
+            try {
+                const selected = await setupAPI.selection();
+                if (!eligible()) return;
+                if (!hasForYouProfile(selected) || selected.identity_id !== fresh.id) throw new Error("Profile changed");
+                if (onImport) return await onImport(fresh);
+                if (!await forYouScreens().importVideos(fresh, eligible) || !current()) return;
+                const list = await setupAPI.profiles().catch(() => null);
+                if (!current()) return;
+                profilesChanged();
+                return { identity: (Array.isArray(list) ? list : list?.identities || []).find(item => item.id === fresh.id) };
+            } catch {
+                if (eligible()) await alertSheet({ title: "Couldn’t load your import. Try again.", confirmLabel: COPY.ok });
+            }
+        },
+    };
+}
 
 /** ForYouPrivacyCopy.message, then ForYouProfileCopy.message, then ours. */
 function privacyFailure(error) {
@@ -32,12 +63,16 @@ const switchMarkup = (key, title, icon, on, disabled) => `<label class="fy-edit-
  * Opens the editor for `identity` (an owner's PostingIdentity). Resolves
  * with the saved identity, or null on Cancel.
  */
-export async function openProfileEditor({ identity, setupAPI, onImport = null }) {
+export async function openProfileEditor({ identity, setupAPI, onImport = null, canImport = () => true }) {
+    const owner = forYouUserId();
     await ensureSetupStyles();
+    if (forYouUserId() !== owner) return null;
     const bioOf = (profile) => profile.bio ?? profile.bio_review?.hidden_bio ?? "";
     const state = {
         username: identity.username || "",
         song: identity.favorite_song ?? null,
+        publishedSong: identity.favorite_song ?? null,
+        songConflict: null,
         bio: bioOf(identity),
         working: false,
         saving: false,
@@ -83,7 +118,20 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
         settle(result);
     };
 
-    const changedSong = () => state.song?.track_id !== identity.favorite_song?.track_id;
+    const current = () => !finished && dialog.open && forYouUserId() === owner;
+    const changedSong = () => state.song?.track_id !== state.publishedSong?.track_id;
+    function songNotice(busy) {
+        if (!state.songConflict || busy) return "";
+        if (state.songConflict === "retry") return noticeMarkup("Couldn’t check your current song. Your edits are still here.", {
+            action: "retry-song", actionLabel: SETUP_COPY.tryAgain,
+        });
+        const song = state.publishedSong;
+        const message = song?.title ? `Your song changed to “${song.title}” on another device.`
+            : song ? "Your song changed on another device." : "Your song was removed on another device.";
+        return noticeMarkup(`${message} Check your choice and save again.`, {
+            tone: "note", action: "keep-song", actionLabel: changedSong() ? (song ? "Keep current song" : "Leave song off") : null,
+        });
+    }
     function songRow(busy) {
         if (identity.favorite_song_available !== true) return "";
         const song = state.song;
@@ -92,6 +140,7 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
         const detail = song?.artist || (identity.favorite_song_search_provider === "apple" ? "Songs on Apple Music" : "Powered by Spotify");
         return `<section class="fy-setup-card fy-privacy-card">
             <h3>Favorite song</h3>
+            ${songNotice(busy)}
             <button type="button" class="fy-privacy-link" data-edit="song" ${busy ? "disabled" : ""}>
                 <span>${esc(title)}<small>${esc(detail)}</small></span>${song ? "Change" : "+"}
             </button>
@@ -102,7 +151,7 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
     function renderSave() {
         saveSlot.innerHTML = state.saving
             ? '<span class="fy-setup-spinner" aria-hidden="true"></span>'
-            : `<button class="fy-setup-text-button is-bold" type="button" data-edit="save"${state.working || state.preparingPhoto || state.refreshFailed || !state.username ? " disabled" : ""}>${esc(EDIT_COPY.save)}</button>`;
+            : `<button class="fy-setup-text-button is-bold" type="button" data-edit="save"${state.working || state.preparingPhoto || state.refreshFailed || state.songConflict === "retry" || !state.username ? " disabled" : ""}>${esc(EDIT_COPY.save)}</button>`;
         dialog.querySelector("[data-edit=cancel]").disabled = state.working || state.preparingPhoto;
     }
 
@@ -128,7 +177,7 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
                 ${state.refreshFailed ? `<button type="button" class="fy-setup-secondary" data-edit="refresh"${busy ? " disabled" : ""}>${esc(SETUP_COPY.tryAgain)}</button>` : ""}
             </div>
             ${songRow(busy)}
-            ${onImport ? `<button type="button" class="fy-setup-card fy-edit-import" data-edit="import"${busy || state.privacySaving ? " disabled" : ""}>
+            ${onImport && canImport() ? `<button type="button" class="fy-setup-card fy-edit-import" data-edit="import"${busy || state.privacySaving ? " disabled" : ""}>
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M11 5H9a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M14 1v11m-3-3 3 3 3-3M3 9v10a2 2 0 0 0 2 2h10"/>
                 </svg>
@@ -177,7 +226,7 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
     }
 
     async function importVideos(retry = false) {
-        if (!onImport || state.working || state.preparingPhoto || state.privacySaving) return;
+        if (!onImport || (!retry && !canImport()) || state.working || state.preparingPhoto || state.privacySaving) return;
         state.working = true;
         render();
         try {
@@ -186,7 +235,7 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
                 const list = await setupAPI.profiles().catch(() => null);
                 fresh = (Array.isArray(list) ? list : list?.identities || []).find((item) => item.id === identity.id);
             } else {
-                const result = await onImport({ ...latest, is_private: state.isPrivate, private_locked: state.locked });
+                const result = await onImport({ ...latest, is_private: state.isPrivate, private_locked: state.locked }, () => dialog.open);
                 if (!result) return;
                 fresh = result.identity;
             }
@@ -209,7 +258,30 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
         }
     }
 
+    // A conflict rejects the entire edit. Read only this editor's profile
+    // and retain the draft until its owner deliberately saves again.
+    async function refreshSong() {
+        if (!current() || state.working) return;
+        state.working = true;
+        state.songConflict = "retry";
+        render();
+        const list = await setupAPI.profiles().catch(() => null);
+        if (!current()) return;
+        const fresh = (Array.isArray(list) ? list : list?.identities || []).find(item => item.id === identity.id);
+        if (fresh?.favorite_song_available === true && (!fresh.favorite_song || fresh.favorite_song.track_id)) {
+            if (state.username === latest.username) state.username = fresh.username;
+            if (state.bio === bioOf(latest)) state.bio = bioOf(fresh);
+            latest = fresh;
+            state.publishedSong = fresh.favorite_song ?? null;
+            state.songConflict = "review";
+        }
+        state.working = false;
+        render();
+        body.querySelector(".fy-privacy-card .fy-setup-notice")?.scrollIntoView({ block: "nearest" });
+    }
+
     async function save() {
+        if (!current() || state.working || state.songConflict === "retry") return;
         const checked = checkEdit(state);
         if (!checked.ok) {
             state.error = checked.message;
@@ -219,18 +291,25 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
         state.saving = true;
         state.error = null;
         render();
+        const song = identity.favorite_song_available === true && changedSong() ? state.song : undefined;
         try {
-            const song = identity.favorite_song_available === true && changedSong() ? state.song : undefined;
-            const edited = await setupAPI.edit(identity.id, { username: checked.username, bio: state.bio, song, expectedSong: identity.favorite_song });
+            const edited = await setupAPI.edit(identity.id, {
+                username: checked.username, bio: state.bio,
+                ...(song !== undefined ? { song, expectedSong: state.publishedSong } : {}),
+            });
+            if (!current()) return;
             latest = edited || latest;
             return finish(latest);
         } catch (error) {
-            state.error = errorDetail(error) || EDIT_COPY.editFailed;
-        } finally {
+            if (!current()) return;
             state.working = false;
             state.saving = false;
+            if (song !== undefined && error?.status === 409 && errorCode(error) === "favorite_song_conflict") {
+                return refreshSong();
+            }
+            state.error = errorDetail(error) || EDIT_COPY.editFailed;
+            render();
         }
-        render();
     }
 
     async function uploadPhoto(jpeg) {
@@ -315,6 +394,13 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
         else if (key === "lists") void setShowLists(event.target.checked);
     });
     dialog.addEventListener("click", (event) => {
+        const choice = event.target.closest("[data-setup]")?.dataset.setup;
+        if (choice === "retry-song") return refreshSong();
+        if (choice === "keep-song") {
+            state.song = state.publishedSong;
+            state.songConflict = null;
+            return render();
+        }
         const button = event.target.closest("[data-edit]");
         if (!button || button.disabled) return undefined;
         switch (button.dataset.edit) {
@@ -351,7 +437,12 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null })
         event.preventDefault();
         if (!state.working && !state.preparingPhoto) finish(null);
     });
+    const syncImport = () => {
+        if (dialog.open && onImport && Boolean(dialog.querySelector("[data-edit=import]")) !== Boolean(canImport())) render();
+    };
+    window.addEventListener("valid:config-refreshed", syncImport);
     dialog.addEventListener("close", () => {
+        window.removeEventListener("valid:config-refreshed", syncImport);
         dialog.remove();
         for (const url of urls) URL.revokeObjectURL(url);
         if (!finished) { finished = true; settle(null); }

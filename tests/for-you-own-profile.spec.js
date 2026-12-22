@@ -239,6 +239,7 @@ test("production config unlocks Search and watch history without local preview s
     await expect(screen).toBeVisible();
     await screen.locator("[data-fy-close]").first().click({ timeout: 3000 });
     await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("[data-profile-settings]").click();
     await page.locator("[data-fy-watch-history]").click({ timeout: 4000 });
     await expect(page.locator(".fy-watch-screen:not(.hidden)")).toBeVisible();
 });

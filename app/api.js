@@ -1564,7 +1564,7 @@ export class ValidAPI {
         });
     }
 
-    createDailyHighlightUpload(userId, sizeBytes, clientRequestId = crypto.randomUUID(), secondarySizeBytes = null) {
+    createDailyHighlightUpload(userId, sizeBytes, clientRequestId = crypto.randomUUID(), secondarySizeBytes = null, signal) {
         const body = {
             content_type: "image/jpeg",
             size_bytes: sizeBytes,
@@ -1574,7 +1574,7 @@ export class ValidAPI {
         // Direct to storage; each part also gets a same-origin relay URL
         // (proxy_*) that putDirectUpload falls back to when R2 is unreachable.
         return this.request(`/users/${userId}/daily-highlight-uploads`, {
-            method: "POST",
+            method: "POST", signal,
             body: JSON.stringify(body),
         });
     }
@@ -1623,9 +1623,9 @@ export class ValidAPI {
         });
     }
 
-    finalizeDailyHighlightUpload(userId, mediaAssetId) {
+    finalizeDailyHighlightUpload(userId, mediaAssetId, signal) {
         return this.request(`/users/${userId}/daily-highlight-uploads/${mediaAssetId}/finalize`, {
-            method: "POST",
+            method: "POST", signal,
             timeoutMs: 60_000,
         });
     }

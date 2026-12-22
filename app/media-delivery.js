@@ -145,9 +145,16 @@ export async function deliverChatMedia(api, userId, record, { onProgress, onStat
     return messages;
 }
 
-export async function deliverMemento(api, userId, record, { onProgress, signal } = {}) {
+export async function deliverMemento(api, userId, record, options) {
+    const id = await uploadMemento(api, userId, record, options);
+    return api.publishDailyHighlight(userId, id, record.chat_ids, record.caption, record.request_id);
+}
+
+// A Who's Down cover uses the same two JPEG uploads, but belongs only to
+// the plan. Publishing a separate daily entry would share it twice.
+export async function uploadMemento(api, userId, record, { onProgress, signal } = {}) {
     const save = saver(record);
-    const session = await api.createDailyHighlightUpload(userId, record.file.size, record.request_id, record.secondary?.size ?? null);
+    const session = await api.createDailyHighlightUpload(userId, record.file.size, record.request_id, record.secondary?.size ?? null, signal);
     if (record.media_asset_id !== session.media_asset_id) {
         await save({ media_asset_id: session.media_asset_id, primary_uploaded: false, secondary_uploaded: false });
     }
@@ -169,14 +176,16 @@ export async function deliverMemento(api, userId, record, { onProgress, signal }
         await save({ secondary_uploaded: true });
     }
     try {
-        await api.finalizeDailyHighlightUpload(userId, session.media_asset_id);
+        await api.finalizeDailyHighlightUpload(userId, session.media_asset_id, signal);
     } catch (error) {
+        // Never overwrite a claimed object while the previous finalize runs.
+        if (["daily_processing","daily_media_not_ready","daily_upload_expired"].includes(error?.detail?.code)) throw error;
         if (!skipped || !missingUpload(error)) throw error;
         await save({ primary_uploaded: false, secondary_uploaded: false });
-        return deliverMemento(api, userId, record, { onProgress, signal });
+        return uploadMemento(api, userId, record, { onProgress, signal });
     }
     onProgress?.(1);
-    return api.publishDailyHighlight(userId, session.media_asset_id, record.chat_ids, record.caption, record.request_id);
+    return session.media_asset_id;
 }
 
 export async function deliverStory(api, userId, record, { onProgress, onStatus, signal } = {}) {

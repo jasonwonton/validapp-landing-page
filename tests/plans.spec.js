@@ -5,13 +5,64 @@ async function chats(page,mode = "") {
     await page.goto("/app/?demo=1&signin=1&recap=off&social=1");
     await page.evaluate(async ([path,mode]) => {
         const {DemoAPI} = await import(path);
+        window.cameraTracks = [];
+        window.shotLog = [];
+        // Keep a stable fixture across style loads and GC, including WebKit.
+        Object.defineProperty(navigator, "mediaDevices", {configurable:true,value:{getUserMedia:async ({video})=>{
+            if (!mode.startsWith("shot-")) throw new DOMException("Off","NotAllowedError");
+            if (mode === "shot-hide") {
+                Object.defineProperty(document,"hidden",{configurable:true,value:true});
+                document.dispatchEvent(new Event("visibilitychange"));
+            }
+            if (mode === "shot-late" || mode === "shot-hide") await new Promise(resolve=>window.allowShot = resolve);
+            const canvas = document.createElement("canvas");
+            canvas.width = 360;
+            canvas.height = 480;
+            const ctx = canvas.getContext("2d");
+            const front = video.facingMode.ideal === "user";
+            ctx.fillStyle = front ? "#eeaa66" : "#327692";
+            ctx.fillRect(0,0,360,480);
+            const stream = canvas.captureStream(15);
+            const track = stream.getVideoTracks()[0];
+            window.cameraTracks.push(track);
+            const timer = setInterval(()=>{
+                if (track.readyState === "ended") return clearInterval(timer);
+                ctx.fillRect(0,0,360,480);
+            },60);
+            return stream;
+        }}});
+        if (mode.startsWith("shot-")) {
+            DemoAPI.prototype.createDailyHighlightUpload = async function (user,bytes,id,secondary) {
+                shotLog.push({step:"create",user,bytes,id,secondary});
+                return {media_asset_id:"cover",upload_url:"one",secondary_upload_url:"two"};
+            };
+            DemoAPI.prototype.putDirectUpload = async function (file,part) {
+                shotLog.push({step:part.upload_url,type:file.type});
+            };
+            DemoAPI.prototype.finalizeDailyHighlightUpload = async function () {
+                shotLog.push({step:"finalize"});
+                if (mode === "shot-delay") await new Promise(resolve=>window.finishUpload = resolve);
+                if (mode === "shot-processing" && shotLog.filter(x=>x.step==="finalize").length <= 2) {
+                    throw Object.assign(new Error(),{status:409,detail:{code:"daily_processing"}});
+                }
+                if (mode === "shot-expired" && shotLog.length === 4) {
+                    throw Object.assign(new Error(),{status:409,detail:{code:"daily_upload_expired"}});
+                }
+                return {state:"ready",media_asset_id:"cover"};
+            };
+            DemoAPI.prototype.publishDailyHighlight = async function () { shotLog.push({step:"published"}); };
+        }
         const original = DemoAPI.prototype.request;
         const config = DemoAPI.prototype.getConfig;
         DemoAPI.prototype.getConfig = async function () {
-            return {...await config.call(this), plans_school_post_enabled:mode !== "school-off"};
+            return {...await config.call(this), plans_school_post_enabled:mode !== "school-off",enable_web_mementos:mode !== "shot-off",enable_chat_daily_ledger:mode !== "ledger-off"};
         };
         window.planRequests = [];
         DemoAPI.prototype.request = async function (route,options = {}) {
+            if (route.endsWith("/whos-down") && window.restrictPlans) {
+                if (mode === "shot-refresh") await new Promise(resolve=>window.finishCapacity = resolve);
+                return {plans:[],open_plans_left:0};
+            }
             if (route.includes("/memento-school-posts/eligibility")) {
                 window.planRequests.push({route, method:options.method});
                 if (mode === "school-slow") await new Promise(resolve=>window.finishSchool = resolve);
@@ -28,9 +79,13 @@ async function chats(page,mode = "") {
                     if (mode === "school-unreachable") return plan;
                     return {...plan,whos_down:{post_hangout_to_school:mode === "school-ready"}};
                 }
+                if (mode === "audience" && route.endsWith("/plans/eligibility")) {
+                    const data = await original.call(this,route,options);
+                    return {...data,people:data.people.map((p,i)=>({...p,sees_whos_down:i===1}))};
+                }
                 if (mode === "conflict" && route.endsWith("/accept")) throw Object.assign(new Error(),{status:409});
                 if (mode === "slow" && route.endsWith("/hangout")) await new Promise(resolve=>window.finishPlanRead = resolve);
-                if (mode === "retry" && route.endsWith("/plans") && options.method === "POST") {
+                if ((mode === "retry" || mode === "shot-retry") && route.endsWith("/plans") && options.method === "POST") {
                     mode = "";
                     await original.call(this,route,options);
                     throw new TypeError("Failed to fetch");
@@ -167,7 +222,7 @@ test("open plans allow no pings, membership changes require server confirmation"
     const screen = await chats(page);
     await page.locator("[data-plans]").click();
     await tap(screen,"open-plan");
-    await tap(screen,"edit");
+    await tap(screen,"plan-later");
     await expect(screen.locator("[name=school]")).not.toBeChecked();
     await tap(screen,"send");
     await tap(screen,"invite");
@@ -259,7 +314,7 @@ async function reviewOpenPlan(page, mode) {
     const screen = await chats(page, mode);
     await page.locator("[data-plans]").click();
     await tap(screen,"open-plan");
-    await tap(screen,"edit");
+    await tap(screen,"plan-later");
     await expect(screen.locator("[data-plan=send]")).toBeVisible();
     return screen;
 }
@@ -332,4 +387,228 @@ test("School eligibility route missing leaves posting to friends available", asy
     await tap(screen,"send");
     await expect(screen).toContainText("Sent!");
     expect(created(await calls(page))[0].body.post_hangout_to_school).toBe(false);
+});
+
+test("camera-first open plan can skip a denied camera without exposing Now",async ({page})=>{
+    const screen = await chats(page);
+    await page.locator("[data-plans]").click();
+    await tap(screen,"open-plan");
+    await expect(screen.locator("[data-camera-retry]")).toBeVisible();
+    await expect(screen.locator("[data-camera-library]")).toBeHidden();
+    await expect(screen).toContainText("Camera access is off.");
+    await tap(screen,"plan-later");
+    await expect(screen.locator('[data-plan=kind][aria-pressed=true]')).toHaveText("Later today");
+    await expect(screen.locator('[data-plan=kind][data-id=now]')).toHaveCount(0);
+    await tap(screen,"send");
+    await expect(screen).toContainText("Sent!");
+    expect(created(await calls(page))[0].body).toMatchObject({source:"whos_down",shot_media_asset_id:null,when:{kind:"later_today"}});
+});
+
+for (const theme of ["light","dark"]) test("camera-first open plan sends only the confirmed shot and preserves it on retry in "+theme,async ({page},info)=>{
+    await page.setViewportSize({width:320,height:640});
+    await page.emulateMedia({colorScheme:theme});
+    const screen = await chats(page,"shot-retry");
+    await page.locator("[data-plans]").click();
+    await tap(screen,"open-plan");
+    const shutter=screen.locator(".camera-shutter");
+    await expect(shutter).toBeEnabled();
+    await page.screenshot({path:info.outputPath("capture-"+theme+".png"),scale:"css"});
+    await shutter.click();
+    await page.waitForFunction(()=>cameraTracks.length===2);
+    await shutter.click();
+    await expect(screen.getByRole("img",{name:"Your photo"})).toBeVisible();
+    await expect(screen.locator('[data-plan=kind][aria-pressed=true]')).toHaveText("Now");
+    expect(await page.evaluate(()=>cameraTracks.every(t=>t.readyState==="ended"))).toBe(true);
+    expect(await page.evaluate(()=>shotLog)).toEqual([]);
+    await page.screenshot({path:info.outputPath("review-"+theme+".png"),scale:"css"});
+    await tap(screen,"send");
+    await expect(screen.getByRole("status")).not.toHaveText("Sending…");
+    await tap(screen,"send");
+    await expect(screen).toContainText("Sent!");
+    const uploads=await page.evaluate(()=>shotLog);
+    expect(uploads.map(x=>x.step)).toEqual(["create","one","two","finalize"]);
+    expect(uploads[0].secondary).toBeGreaterThan(0);
+    expect(uploads[1].type).toBe("image/jpeg");
+    const sent=created(await calls(page));
+    expect(sent).toHaveLength(2);
+    expect(sent[0].body).toMatchObject({shot_media_asset_id:"cover",when:{kind:"now"},source:"whos_down",post_hangout_to_school:false});
+    expect(sent[0].body).toEqual(sent[1].body);
+});
+
+test("skipping a pending permission request releases the late camera",async ({page})=>{
+    const screen = await chats(page,"shot-late");
+    await page.locator("[data-plans]").click();
+    await tap(screen,"open-plan");
+    await page.waitForFunction(()=>!!window.allowShot);
+    await tap(screen,"plan-later");
+    await page.evaluate(()=>window.allowShot());
+    await page.waitForFunction(()=>cameraTracks.length===1 && cameraTracks[0].readyState==="ended",null,{timeout:2800});
+    await expect(screen.locator(".live-camera")).toHaveCount(0);
+    expect(await page.evaluate(()=>shotLog)).toEqual([]);
+});
+
+test("Recent audience and optional pings remain distinct and keep the draft",async ({page})=>{
+    const screen = await reviewOpenPlan(page,"audience");
+    await screen.locator("[data-plan=activity][data-id=boba]").click();
+    await expect(screen.locator(".pl-review-title")).toHaveText("Who's down for boba?");
+    await screen.locator("[name=where]").fill("Rink");
+    await tap(screen,"audience");
+    await expect(screen.locator(".pl-audience li")).toHaveCount(1);
+    await expect(screen.locator("[data-plan=audience]")).toContainText("Your friends · 1");
+    await tap(screen,"ping");
+    const first = screen.locator("[data-plan=pick]:enabled").first();
+    const id = await first.getAttribute("data-id");
+    await first.click();
+    await tap(screen,"edit");
+    await expect(screen.locator("[name=where]")).toHaveValue("Rink");
+    await tap(screen,"send");
+    await expect(screen).toContainText("Sent!");
+    const callsMade = await calls(page);
+    expect(callsMade.filter(x=>x.route.endsWith("/plans/eligibility"))).toHaveLength(1);
+    expect(created(callsMade)[0].body).toMatchObject({recipient_user_ids:[id],activity_key:"boba",where:"Rink"});
+});
+
+test("retake then plan for later never sends a discarded photo or Now",async ({page})=>{
+    const screen = await chats(page,"shot-discard");
+    await page.locator("[data-plans]").click();
+    await tap(screen,"open-plan");
+    const shutter = screen.locator(".camera-shutter");
+    await shutter.click();
+    await page.waitForFunction(()=>cameraTracks.length===2);
+    await shutter.click();
+    await expect(screen.getByRole("img",{name:"Your photo"})).toBeVisible();
+    await screen.locator("[name=where]").fill("Rink");
+    await tap(screen,"shot");
+    await tap(screen,"plan-later");
+    await expect(screen.locator("[name=where]")).toHaveValue("Rink");
+    await expect(screen.locator("[data-plan=kind][data-id=now]")).toHaveCount(0);
+    await tap(screen,"send");
+    await expect(screen).toContainText("Sent!");
+    expect(created(await calls(page))[0].body).toMatchObject({shot_media_asset_id:null,when:{kind:"later_today"}});
+    expect(await page.evaluate(()=>shotLog)).toEqual([]);
+});
+
+for (const mode of ["ledger-off","shot-off"]) test("text-only Who's Down with "+mode,async ({page})=>{
+    const screen = await chats(page,mode);
+    await page.locator("[data-plans]").click();
+    await tap(screen,"open-plan");
+    await expect(screen.locator("[data-plan=send]")).toBeVisible({timeout:1700});
+    await expect(screen.locator("[data-plan=shot],.live-camera")).toHaveCount(0);
+    expect(await page.evaluate(()=>cameraTracks.length)).toBe(0);
+});
+
+test("hiding during camera startup releases even a late grant",async ({page})=>{
+    const screen = await chats(page,"shot-hide");
+    await page.locator("[data-plans]").click();
+    await tap(screen,"open-plan");
+    await page.waitForFunction(()=>window.allowShot !== undefined);
+    await page.evaluate(()=>window.allowShot());
+    await page.waitForFunction(()=>cameraTracks[0]?.readyState==="ended",null,{timeout:2000});
+    expect(await page.evaluate(()=>shotLog)).toEqual([]);
+});
+
+for (const mode of ["shot-delay","shot-expired"]) test("cover upload lifecycle "+mode,async ({page})=>{
+    const screen = await chats(page,mode);
+    await page.locator("[data-plans]").click();
+    await tap(screen,"open-plan");
+    const shutter = screen.locator(".camera-shutter");
+    await shutter.click();
+    await page.waitForFunction(()=>cameraTracks.length===2);
+    await shutter.click();
+    await tap(screen,"send");
+    await page.waitForFunction(()=>shotLog.length>=4);
+    expect(created(await calls(page))).toHaveLength(0);
+    if (mode === "shot-delay") {
+        for (const key of ["exit","send","back"]) await expect(screen.locator("[data-plan="+key+"]")).toBeDisabled({timeout:1000});
+        await page.evaluate(()=>window.finishUpload());
+    } else {
+        await expect(screen.getByRole("img",{name:"Your photo"})).toBeVisible({timeout:1200});
+        await expect(screen.getByRole("status")).toContainText("That upload expired.");
+        await tap(screen,"send");
+        await expect(screen).toContainText("Sent!");
+        const ids = await page.evaluate(()=>shotLog.filter(x=>x.step==="create").map(x=>x.id));
+        expect(new Set(ids).size).toBe(2);
+    }
+    await expect(screen).toContainText("Sent!");
+    expect(created(await calls(page))).toHaveLength(1);
+});
+
+test("from Chats Recent the camera links to Your plans and releases the camera",async ({page})=>{
+    await page.setViewportSize({width:320,height:640});
+    const screen = await chats(page,"shot-strip");
+    await page.locator(".chat-recent-rail [data-down=start]").click();
+    await expect(screen.locator(".camera-shutter")).toBeEnabled();
+    await expect(screen.locator(".live-camera-hint")).toHaveText("Show what you're up to",{timeout:1000});
+    await screen.getByRole("button",{name:"Your plans",exact:true}).click({timeout:1800});
+    await expect(screen.getByRole("heading",{name:"Plans",exact:true})).toBeVisible();
+    expect(await page.evaluate(()=>cameraTracks.every(t=>t.readyState==="ended"))).toBe(true);
+    expect(await page.evaluate(()=>shotLog)).toEqual([]);
+});
+
+test("closing the session during a cover upload cannot create a plan",async ({page})=>{
+    const screen = await chats(page,"shot-delay");
+    await page.locator(".chat-recent-rail [data-down=start]").click();
+    const shutter = screen.locator(".camera-shutter");
+    await shutter.click();
+    await page.waitForFunction(()=>cameraTracks.length===2);
+    await shutter.click();
+    await tap(screen,"send");
+    await page.waitForFunction(()=>!!window.finishUpload);
+    await screen.evaluate(node=>node.classList.add("hidden"));
+    await expect(screen).toHaveCount(0);
+    await page.evaluate(async ()=>{
+        window.finishUpload();
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    });
+    expect(created(await calls(page))).toHaveLength(0);
+});
+
+async function restrictPlans(page) {
+    await page.evaluate(()=>{
+        window.restrictPlans = true;
+        const now = Date.now;
+        Date.now = () => now()+31_000;
+        document.dispatchEvent(new Event("visibilitychange"));
+    });
+}
+test("a pending capacity refresh takes precedence over stale Chats start",async ({page})=>{
+    const screen = await chats(page,"shot-refresh");
+    const button = page.locator(".chat-recent-rail [data-down=start]");
+    await expect(button).toBeVisible();
+    await restrictPlans(page);
+    await page.waitForFunction(()=>!!window.finishCapacity,null,{timeout:2000});
+    await button.click();
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    expect(await page.evaluate(()=>cameraTracks.length)).toBe(0);
+    await page.evaluate(()=>window.finishCapacity());
+    await expect(button).toHaveCount(0);
+    await expect(screen.locator(".live-camera")).toHaveCount(0,{timeout:1300});
+    expect(await page.evaluate(()=>cameraTracks.length)).toBe(0);
+});
+
+for (const mode of ["shot-capacity","shot-processing"]) test("manual Send rechecks "+mode,async ({page})=>{
+    const screen = await chats(page,mode);
+    await page.locator(".chat-recent-rail [data-down=start]").click();
+    const shutter = screen.locator(".camera-shutter");
+    await shutter.click();
+    await page.waitForFunction(()=>cameraTracks.length===2);
+    await shutter.click();
+    await expect(screen.getByRole("img",{name:"Your photo"})).toBeVisible();
+    if (mode === "shot-capacity") {
+        await restrictPlans(page);
+        await tap(screen,"send");
+        await expect(screen.getByRole("status")).toContainText("You have no open plans left",{timeout:1700});
+        expect(await page.evaluate(()=>shotLog)).toEqual([]);
+        expect(created(await calls(page))).toHaveLength(0);
+    } else {
+        for (let i=0;i<2;i++) {
+            await tap(screen,"send");
+            await expect(screen.getByRole("status")).toContainText("still processing",{timeout:1700});
+            await expect(screen.getByRole("img",{name:"Your photo"})).toBeVisible();
+        }
+        await tap(screen,"send");
+        await expect(screen).toContainText("Sent!");
+        expect(await page.evaluate(()=>shotLog.filter(x=>x.type==="image/jpeg"))).toHaveLength(2);
+        expect(created(await calls(page))).toHaveLength(1);
+    }
 });

@@ -56,7 +56,13 @@ export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selectio
         players.add(player);
         player.screen = screen;
         player.setPosts(posts.slice(), { end: null });
-        requestAnimationFrame(() => { if (!players.has(player)) return; player.pager.scrollToIndex(index, { smooth: false }); requestAnimationFrame(() => { if (players.has(player) && !document.hidden) player.show(); }); });
+        requestAnimationFrame(() => {
+            if (!players.has(player)) return;
+            player.pager.scrollToIndex(index, { smooth: false });
+            requestAnimationFrame(() => {
+                if (players.has(player)) player.show();
+            });
+        });
         await whenHidden(screen);
         players.delete(player);
         player.destroy();
