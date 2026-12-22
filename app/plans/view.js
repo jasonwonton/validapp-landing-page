@@ -1,3 +1,4 @@
+import { stripItems, title } from "./strip.js";
 import { uiIcon } from "../ui-icons.js";
 import { escapeChatHTML as esc, safeMediaURL } from "../chat/models.js";
 import { actions, activities, reviewTitle, selectionLimit, times, whenText } from "./model.js";
@@ -43,10 +44,7 @@ export function home({plans, strip, history}, api) {
     };
     return tabs("Plans",history) + `<div class="pl-create">${action("compose","Make a plan","pl-primary")}
         ${strip?.open_plans_left > 0 ? action("open-plan","Who's down?","pl-bordered") : ""}</div>`
-        + (strip?.plans?.length ? heading("Who's down?") + `<div class="pl-strip">${strip.plans.map(p =>
-            `<button type="button" data-plan="${p.hangout ? "hangout" : p.mine || p.viewer_state === "in" ? "plan" : "friend"}" ${idAttr(p.plan_id)}>
-            <span class="pl-face${p.hangout?.unseen ? " pl-new" : ""}">${art(p,api,p.shot?.image_url || p.organizer?.profile_picture_url)}</span>
-            <span>${esc(p.mine ? "You" : p.organizer?.first_name)}</span><small>${p.hangout ? "Hangout" : emoji(p) + " " + esc(whenText(p.when))}</small></button>`).join("")}</div>` : "")
+        + (strip?.plans?.length ? heading("Who's down?") + `<div class="pl-strip">${stripItems(strip,api).map(item=>item.html).join("")}</div>` : "")
         + (invites.length ? heading("Invited you") + invites.map(planRow).join("") : "")
         + (mine.length ? heading("Your plans") + mine.map(planRow).join("") : "")
         + (!invites.length && !mine.length ? `<section class="pl-card"><span class="pl-emoji">${uiIcon("camera")}</span><h3>Make a plan with a friend</h3>${tip("Pick a friend, or a few, and see who's in. Then add your pics to one Hangout together.")}</section>` : "");
@@ -157,21 +155,48 @@ function inviteHeader(plan,api,viewer) {
         ${tip("Tap I'm in and you'll add your pics to one Hangout together.")}`;
 }
 
-export function detail(p,strip,history,api,viewer) {
+export function friendView(card,cards,api) {
+    const index = cards.indexOf(card), person = shortName(card.organizer);
+    const primary = src(card.shot?.image_url,api), second = src(card.shot?.second_image_url,api);
+    const joined = names(card.in);
+    const nav = (key,label,symbol,off) => `<button type="button" aria-label="${label}" data-plan="${key}"${disabled(off)}>${uiIcon(symbol)}</button>`;
+    const photo = primary ? `<img src="${primary}" alt="${esc(person)}'s photo">` : emoji(card);
+    return `<section class="pl-friend">
+        ${primary && second
+            ? `<button type="button" data-plan="swap-photo" class="pl-friend-photo" aria-label="Swap photos">${photo}<img src="${second}" alt=""></button>`
+            : `<div class="pl-friend-photo">${photo}</div>`}
+        <div class="pl-pager">
+            ${cards.length > 1 ? nav("previous-plan","Previous plan","back",index===0) : ""}
+            <span>${esc(person)}${cards.length > 1 ? " · "+(index+1)+" of "+cards.length : ""}</span>
+            ${cards.length > 1 ? nav("next-plan","Next plan","next",index===cards.length-1) : ""}
+        </div>
+        <button type="button" class="pl-options" data-plan="safety" aria-label="More options" aria-haspopup="dialog">${uiIcon("more")}</button>
+        <div class="pl-answers">
+            <div class="pl-caption"><h3>${esc(title(card))}</h3><p>${esc(whenText(card.when))}</p>
+                ${joined ? `<p>In · ${esc(joined)}</p>` : ""}</div>
+            ${tip("Friends who join later can see the chat from when they join.")}
+            ${action("accept","I'm in","pl-primary")}
+            <div class="pl-pair">${action("another","Another time")}${action("pass","Not now")}</div>
+            ${tip(person+" won't be told.")}
+        </div>
+    </section>`;
+}
+
+export function detail(p,history,api,viewer) {
     const {manage,cancel,leave,invite,answer} = actions(p);
-    if (!strip && !manage && !answer) return tip("This plan isn't available anymore.");
+    if (!manage && !answer) return tip("This plan isn't available anymore.");
     const who = cancel ? "Your plan" : shortName(p.invited_by || p.organizer);
-    const shot = strip ? p.shot : p.whos_down?.shot;
-    const joined = names(strip ? p.in : p.participants);
+    const shot = p.whos_down?.shot;
+    const joined = names(p.participants);
     const invited = cancel ? names((p.invitees || []).filter(i => i.state === "pending")) : "";
     const hero = `<section class="pl-card">${shot?.image_url && src(shot.image_url,api) ? `<img class="pl-cover" src="${src(shot.image_url,api)}" alt="">` : `<span class="pl-emoji">${emoji(p)}</span>`}
-        ${tip(strip ? p.headline : who)}<h3>${esc(activity(p))}</h3><p>${esc(whenText(p.when))}</p>
-        ${!strip ? tip(p.where) + tip(p.note) : ""}</section>`;
+        ${tip(who)}<h3>${esc(activity(p))}</h3><p>${esc(whenText(p.when))}</p>
+        ${tip(p.where) + tip(p.note)}</section>`;
     const people = (joined ? tip("In · " + joined) : "") + (invited ? tip("Invited · " + invited) : "");
-    let body = answer && !strip ? inviteHeader(p,api,viewer) : hero + people;
-    if (answer || strip) {
-        if (p.copy?.chat_shared_with_later_joiners || strip) body += tip("Friends who join later can see the chat from when they join.");
-        body += action("accept","I'm in","pl-primary") + action("another","Another time","pl-bordered") + action("pass","Not now",strip ? "" : "pl-bordered") + tip(who + " won't be told.");
+    let body = answer ? inviteHeader(p,api,viewer) : hero + people;
+    if (answer) {
+        if (p.copy?.chat_shared_with_later_joiners) body += tip("Friends who join later can see the chat from when they join.");
+        body += action("accept","I'm in","pl-primary") + action("another","Another time","pl-bordered") + action("pass","Not now","pl-bordered") + tip(who + " won't be told.");
     }
     if (manage) {
         if (p.chat_id) body += action("chat","Open chat","pl-primary") + (history ? action("hangout","Hangout","pl-bordered",p.id) : "");
@@ -187,9 +212,9 @@ export function detail(p,strip,history,api,viewer) {
         }
         body += cancel ? action("cancel","Cancel plan","pl-danger") : action("leave","I can't make it","pl-danger");
     }
-    const muted = strip ? p.organizer_muted : p.asker_muted;
+    const muted = p.asker_muted;
     if (!cancel && typeof muted === "boolean") body += action("mute",(muted ? "Unmute" : "Mute") + " plans from " + who);
-    if (answer || strip) body += action("safety","Report or block");
+    if (answer) body += action("safety","Report or block");
     return body;
 }
 
