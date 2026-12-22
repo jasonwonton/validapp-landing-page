@@ -3321,7 +3321,7 @@ async function openEarnGodModeDialog() {
 
 async function openInviteFriendsDialog() {
     const visit = ++earnVisit;
-    const dialog = $("#earnGodModeDialog");
+    const dialog = mountUIRoot($("#earnGodModeDialog"));
     const current = accountScope();
     dialog.querySelector(".earn-god-mode-actions").inert = false;
     dialog.querySelector("[data-share-god-mode-invite][aria-busy]")?.removeAttribute("aria-busy");
