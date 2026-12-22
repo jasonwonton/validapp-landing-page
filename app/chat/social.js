@@ -1,6 +1,6 @@
 // The room list outlives a login. Keep all social surfaces scoped to one viewer.
 export function createChatSocial({ $, api, userId, getConfig, getForYou, softHaptic, openChat, demoMode,
-    openChatFromElsewhere, openDetailScreen, closeDetailScreen, store, showToast, refreshRecent, listVisible }) {
+    openChatFromElsewhere, openDetailScreen, closeDetailScreen, store, showToast, refreshRecent, renderChatList, listVisible }) {
     const viewer = userId();
     const bar = $(".chat-social");
     const inbox = $("[data-fy-inbox]");
@@ -85,7 +85,8 @@ export function createChatSocial({ $, api, userId, getConfig, getForYou, softHap
                 const { createRepeatPicks } = await import("../repeat-picks/index.js");
                 if (!enabled("repeat_pick_connect_enabled")) return;
                 matches ||= createRepeatPicks({ root: $(".chat-repeat-picks"), api, getConfig, userId, softHaptic, openChat,
-                    knownChat: id => store.state.chats.find(chat => chat.id === id) });
+                    knownChat: id => store.state.chats.find(chat => chat.id === id),
+                    updateChat: chat => { store.upsertChat(chat); renderChatList(); } });
                 void matches.refresh();
             }
         },
