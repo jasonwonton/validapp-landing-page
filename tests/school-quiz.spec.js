@@ -100,7 +100,7 @@ for (const colorScheme of ['light','dark']) {
             question:{category:'Science',prompt:'Which planet has the most prominent rings?',flags:[],options:['Venus','Earth','Saturn','Mars']}
         }}));
         await page.goto('/quiz/');
-        await page.getByText('Play 1v1').click();
+        await page.getByRole('button',{name:'Play 1v1',exact:true}).click();
         await expect(page.getByText('Saturn')).toBeInViewport();
         await page.evaluate(()=>document.fonts.ready);
         await page.screenshot({path:info.outputPath('question-'+colorScheme+'.png')});
@@ -155,7 +155,7 @@ test('server milliseconds decide equal points and explain the result',async({pag
         result:'win',tiebreak_ms:37,change:16,rating:1216
     }}));
     await page.goto('/quiz/');
-    await page.getByText('Play 1v1').click();
+    await page.getByRole('button',{name:'Play 1v1',exact:true}).click();
     await expect(page.getByText('You won')).toBeVisible();
     await expect(page.getByText('Faster by 37 ms on correct answers')).toBeVisible();
 });
@@ -195,7 +195,7 @@ for (const colorScheme of ['light','dark']) {
             await expect(quiz.locator('.sq-row .sq-avatar, button.sq-row')).toHaveCount(0);
             await expect(quiz.locator('.sq-tabs')).toHaveCount(1);
         }
-        await quiz.getByText('Play 1v1').click();
+        await quiz.getByRole('button',{name:'Play 1v1',exact:true}).click();
         await expect(quiz.locator('.sq-scores .sq-avatar')).toHaveCount(0);
         await expect(quiz.locator('.sq-scores .sq-mark img')).toHaveCount(2);
         await expect(quiz.locator('.sq-scores')).toContainText('Non-binary · 12th');
@@ -248,7 +248,7 @@ for (const colorScheme of ['light','dark']) {
         });
         await page.getByRole('button',{name:/^sign in$/i}).click();
         const quiz=page.locator('dialog.sq');
-        await quiz.getByText('Play 1v1').click();
+        await quiz.getByRole('button',{name:'Play 1v1',exact:true}).click();
         const scores=quiz.locator('.sq-scores');
         await expect(scores.locator('.sq-avatar img')).toHaveCount(2);
         await expect(scores).toContainText('Jordan');
@@ -260,5 +260,72 @@ for (const colorScheme of ['light','dark']) {
         await expect(quiz).toContainText('Elo 1216 (+16)');
         await expect(scores.locator('.sq-avatar img')).toHaveCount(0);
         await expect(scores).not.toContainText(/Jordan|Sam/);
+    });
+}
+
+for (const colorScheme of ['light','dark']) {
+    test('one second matchup, private lock and both picks '+colorScheme,async({page},info)=>{
+        await page.emulateMedia({colorScheme});
+        await page.clock.install({time:new Date('2026-12-21T20:00:00Z')});
+        await page.goto('/quiz/');
+        await page.clock.pauseAt(new Date('2026-12-21T20:00:30Z'));
+        const calls=[];
+        await page.route('**/api/v1/school-quiz/guest',route=>{
+            const {op,choice}=route.request().postDataJSON();
+            calls.push(op);
+            const base={match:'demo',mode:'human',score:0,rival_score:0};
+            const question={category:'Math',prompt:'What’s 15% of 80?',options:['8','10','12','16'],flags:[]};
+            if(op==='join')return route.fulfill({json:{...base,phase:'matched',matchup:true,remaining:1000}});
+            if(op==='status')return route.fulfill({json:{index:0,rival_locked:true}});
+            if(op==='answer')return route.fulfill({json:{...base,phase:'reveal',index:0,remaining:1800,
+                question,key:2,answer:'12',selected:choice,points:115,score:115,rival_selected:colorScheme==='dark'?2:0}});
+            return route.fulfill({json:{...base,phase:'question',question,index:0,remaining:10000,rival_locked:false}});
+        });
+        await page.getByRole('button',{name:'Play 1v1',exact:true}).click();
+        await expect(page.locator('.sq-matchup')).toContainText('VS');
+        await expect(page.locator('.sq-grid, .sq-time')).toHaveCount(0);
+        await page.evaluate(()=>document.fonts.ready);
+        await page.screenshot({path:info.outputPath('intro-'+colorScheme+'.png')});
+        await page.clock.runFor(990);
+        expect(calls).toEqual(['join']);
+        await page.clock.runFor(40);
+        await expect(page.locator('.sq-time')).toHaveText('0:10');
+        await page.clock.runFor(1600);
+        await expect(page.getByLabel('Rival answered')).toBeVisible();
+        await expect(page.locator('.sq-pick, .right')).toHaveCount(0);
+        await expect(page.locator('.sq-grid button:enabled')).toHaveCount(4);
+        await page.clock.runFor(2000);
+        expect(calls).toEqual(['join','sync','status']);
+        await page.locator('.sq-grid button').nth(2).click();
+        await expect(page.locator('.right .sq-pick')).toHaveText(colorScheme==='dark'?'Both':'You');
+        if(colorScheme==='light')await expect(page.locator('.sq-grid button').first().locator('.sq-pick')).toHaveText('Rival');
+        else await expect(page.locator('.sq-pick')).toHaveCount(1);
+        await page.screenshot({path:info.outputPath('reveal-'+colorScheme+'.png')});
+    });
+}
+
+for (const colorScheme of ['light','dark']) {
+    test('home explains representing your school '+colorScheme,async({page},info)=>{
+        await page.emulateMedia({colorScheme});
+        await page.goto('/quiz/');
+        await expect(page.locator('h1')).toHaveText('Which school is the smartest?');
+        await expect(page.locator('.sq-pitch')).toContainText('in Valid');
+        await expect(page.locator('.sq-main')).toBeInViewport();
+        await page.evaluate(()=>document.fonts.ready);
+        await page.screenshot({path:info.outputPath('guest-home-'+colorScheme+'.png')});
+        await page.goto('/app/?demo=1&signin=1');
+        await page.evaluate(async release=>{
+            const {DemoAPI}=await import('/app/demo-api.js');
+            DemoAPI.prototype.getWeeklyGame=async()=>({release,discovery_required:false,
+                school_quiz:{position:1,badge:'NEW',icon:'brain',featured:true}});
+            DemoAPI.prototype.getWeeklyGameLeaderboard=async()=>({entries:[]});
+        },release);
+        await page.getByRole('button',{name:/^sign in$/i}).click();
+        await page.locator('#weeklyGameRoot .weekly-game-tile').first().click();
+        const quiz=page.locator('dialog.sq');
+        await expect(quiz.locator('.sq-pitch')).toHaveText('Rep your school in 1v1 trivia. Beat rivals to climb the rankings.');
+        await expect(quiz.locator('.sq-main')).toBeInViewport();
+        await page.evaluate(()=>document.fonts.ready);
+        await quiz.screenshot({path:info.outputPath('home-'+colorScheme+'.png')});
     });
 }

@@ -12,12 +12,12 @@ const tabs = (items, selected) => `<div class="sq-tabs">${Object.entries(items).
     `<button data-action="${id}" aria-pressed="${selected===id}">${label}</button>`).join('')}</div>`;
 
 export function mount(root, {request, member = false, photo, close, profile, destination = 'home'}) {
-    let timer, ticker, generation = 0, last, active, schools = [], scope = 'school', board;
+    let timer, ticker, rivalTimer, generation = 0, last, active, schools = [], scope = 'school', board;
     const code = !member && new URL(location.href).searchParams.get('c');
     const challenge = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(code) ? code : null;
     const endpoint = '/school-quiz/' + (member ? 'play' : 'guest');
     const post = body => request(endpoint, {method:'POST',body:JSON.stringify(body)});
-    const stop = () => { clearTimeout(timer); clearInterval(ticker); generation++; };
+    const stop = () => { clearTimeout(timer); clearTimeout(rivalTimer); clearInterval(ticker); generation++; };
     const later = (fn, ms) => { timer = setTimeout(fn, ms); };
     const head = title => `<header>${esc(title)}${member || title !== 'Smartest School' ?
         '<button type="button" data-action="close" aria-label="Close">×</button>' : ''}</header>`;
@@ -29,9 +29,12 @@ export function mount(root, {request, member = false, photo, close, profile, des
         stop();
         screen('Smartest School', `<div class="sq-center">${logo}
             <h1>${challenge ? 'Beat my score' : 'Which school is the smartest?'}</h1>
-            <p>5 questions · 10 seconds each</p></div>
+            ${challenge ? '' : `<p class="sq-pitch">${member ?
+                'Rep your school in 1v1 trivia. Beat rivals to climb the rankings.' :
+                'Play 1v1 trivia now. Rep your school and climb the rankings in Valid.'}</p>`}</div>
+            <small>5 questions · 10 seconds each</small>
             ${btn('join','Play 1v1','sq-main')}
-            ${member ? btn('board','Rankings') : '<small>Faster correct answers earn more points.</small>'}`);
+            ${member ? btn('board','Rankings') : ''}`);
     };
     function error(err, retry) {
         if (err.status === 409) {
@@ -62,15 +65,43 @@ export function mount(root, {request, member = false, photo, close, profile, des
         return `<div>${avatar(person)}<span>${esc(person.name || fallback)}</span></div>`;
     }
     function scores(data) {
+        const intro = data.phase === 'matched' && data.matchup;
         const simulated = data.mode === 'bot';
         const opponent = simulated || (member && data.mode === 'human') ? data.opponent : null;
         const label = data.mode === 'friend' ? 'Friend' : 'Rival';
         const classmates = member && data.mode === 'human' && data.school?.id != null &&
             data.school.id === data.rival?.id && data.player && opponent;
-        return `<div class="sq-scores">${classmates ? classmate(data.player,'You') : contestant(member ? data.player : null,data.school,'You')}
-            <div class="sq-total"><strong>${data.score} – ${data.rival_score}</strong>
-            ${simulated ? '<small>Simulated match</small>' : ''}</div>
-            ${classmates ? classmate(opponent,label) : contestant(opponent,data.rival,label)}</div>`;
+        return `<div class="sq-scores${intro ? ' sq-matchup' : ''}">${classmates ? classmate(data.player,'You') : contestant(member ? data.player : null,data.school,'You')}
+            <div class="sq-total"><strong>${intro ? 'VS' : `${data.score} – ${data.rival_score}`}</strong>
+            ${simulated && !intro ? '<small>Simulated match</small>' : ''}</div>
+            ${classmates ? classmate(opponent,label) : contestant(opponent,data.rival,label)}</div>
+            ${simulated && intro ? '<small>Simulated match</small>' : ''}`;
+    }
+    function watchRival(data, deadline) {
+        const token = generation;
+        const markLocked = () => {
+            if (token !== generation || performance.now() >= deadline) return;
+            root.querySelector('.sq-scores>div:last-child').insertAdjacentHTML('beforeend',
+                '<i class="sq-locked" role="img" aria-label="Rival answered"></i>');
+        };
+        if (data.rival_locked) return markLocked();
+        if (data.rival_in != null) {
+            rivalTimer = setTimeout(markLocked, data.rival_in);
+            return;
+        }
+        if (data.mode !== 'human') return;
+        const schedule = () => {
+            if (deadline - performance.now() <= 1500) return;
+            rivalTimer = setTimeout(async () => {
+                try {
+                    const status = await post({op:'status',match:data.match});
+                    if (token !== generation || status.index !== data.index) return;
+                    if (status.rival_locked) markLocked();
+                    else schedule();
+                } catch { /* An optional indicator must never interrupt an answer. */ }
+            },1500);
+        };
+        schedule();
     }
     function round(data) {
         const q = data.question, reveal = data.phase === 'reveal';
@@ -81,7 +112,11 @@ export function mount(root, {request, member = false, photo, close, profile, des
         const options = [0,1,2,3].map(i => {
             const status = reveal && i === data.key ? 'right' : i === data.selected ? (reveal ? 'wrong' : 'picked') : '';
             const label = q.flags[i+1] ? flag(q.flags[i+1],'Flag ' + (i+1)) : esc(q.options[i]);
-            return `<button data-pick="${i}" class="${status}" ${locked ? 'disabled' : ''}>${label}</button>`;
+            const mine = i === data.selected, theirs = i === data.rival_selected;
+            const picked = mine && theirs ? 'Both' : mine ? 'You' : theirs ? 'Rival' : '';
+            const tag = reveal && 'rival_selected' in data && picked ?
+                `<span class="sq-pick">${picked}</span>` : '';
+            return `<button data-pick="${i}" class="${status}" ${locked ? 'disabled' : ''}>${label}${tag}</button>`;
         }).join('');
         root.innerHTML = head(caption) + scores(data) + `<section class="sq-panel">
             <div class="sq-clock"><span class="sq-time"></span><progress max="10000"></progress></div>
@@ -94,7 +129,10 @@ export function mount(root, {request, member = false, photo, close, profile, des
             root.querySelector('progress').value = left;
         };
         tick();
-        if (!locked) ticker = setInterval(tick, 50);
+        if (!locked) {
+            ticker = setInterval(tick, 50);
+            if ('rival_locked' in data) watchRival(data, deadline);
+        }
         later(() => send('sync'), Math.max(30, Math.min(data.remaining+20, !reveal && locked ? (data.sync_in != null ? data.sync_in+20 : 650) : Infinity)));
     }
     function result(data) {

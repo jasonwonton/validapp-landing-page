@@ -41,9 +41,10 @@ unlock decision and uses the existing profile viewer.
 
 ## Copy for Jason
 
-- Smartest School · Valid / Smartest School / NEW / Which school is the smartest? / Five questions. Ten seconds each. Beat my score on Valid.
-- Beat my score / 5 questions · 10 seconds each / Play 1v1 / Faster correct answers earn more points. / Rankings / Close
-- Finding a rival… / Cancel / You / Rival / Simulated match / Boy / Girl / Non-binary / {gender} · {6th–12th} / Friend / {topic} · {n} of 5 / {score} – {score} / 0:10 through 0:00 / Mystery flag / Flag {n}
+- Smartest School · Valid / Smartest School / NEW / Which school is the smartest? / Play 1v1 trivia now. Rep your school and climb the rankings in Valid.
+- Rep your school in 1v1 trivia. Beat rivals to climb the rankings.
+- Beat my score / 5 questions · 10 seconds each / Play 1v1 / Rankings / Close
+- Finding a rival… / Cancel / VS / Rival answered / You / Rival / Both / Simulated match / Boy / Girl / Non-binary / {gender} · {6th–12th} / Friend / {topic} · {n} of 5 / {score} – {score} / 0:10 through 0:00 / Mystery flag / Flag {n}
 - Answer locked / +{points} pts · +{bonus} for speed / Time’s up · {answer} / Incorrect · {answer}
 - You won / Draw / You lost / Faster by {n} ms on correct answers / Slower by {n} ms on correct answers / {n} of 5 correct · {rating} / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Play again / Challenge a friend / See rankings in Valid
 - Your school / Find your school / School, city or ZIP / No schools found / Search unavailable / Sign in to see your school’s rankings. / Open Valid / Change school
@@ -67,3 +68,13 @@ is created. The score identifies simulated matches. Real guests and replay
 opponents stay anonymous. Nearby and State show only schools with no time
 filters. My school opens Valid's existing profile viewer. Turning off
 SCHOOL_QUIZ_PROFILES removes demographic details and classmate photos.
+
+
+SCHOOL_QUIZ_MATCHUP controls a shared second for the matchup before
+question one in live games and simulations. A waiting player may see less
+due to network latency. Friend challenges skip the intro. The checkmark
+appears when a rival commits. A live player still choosing checks status
+every 1.5 seconds until the rival locks. Simulations and recorded challenges
+use a local timer. Both picks appear only after both answers lock or time
+expires. With the flag off, a new game uses the original timing and omits
+the indicator and pick labels. Older API responses work unchanged.
