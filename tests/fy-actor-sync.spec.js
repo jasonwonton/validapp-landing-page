@@ -339,3 +339,64 @@ test("a delayed profile heart drops queued writes and events on sign-out", async
     expect((await state(page)).pending).toEqual([]);
     await expect(page.locator(".fy-list-screen")).toHaveCount(0);
 });
+
+const repostButton = page => page.locator(".fy-layer .fy-page").first().locator("[data-fy-action=repost]");
+const retryButton = page => page.locator(".fy-layer .fy-page").first().locator("[data-fy-action=retry-repost]");
+
+for (const colorScheme of ["light", "dark"]) test("a public repost retry expires on profile switch in "+colorScheme, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme });
+    await open(page, "&fysave=fail");
+    const button = repostButton(page);
+    await button.tap();
+    await expect(retryButton(page)).toContainText("Couldn’t repost");
+    await pressed(button, false);
+    const before = await writes(page);
+    expect(before).toHaveLength(1);
+    const other = await switchOnServer(page, true);
+    await expect(retryButton(page)).toBeHidden({ timeout: 1200 });
+    await expect(page.locator("#toast.visible")).toHaveText("Profile changed. Tap Repost again.");
+    await page.screenshot({ path: info.outputPath("repost-switch-"+colorScheme+".png") });
+    // Even an already dispatched click on the stale control is never a new public tap.
+    await retryButton(page).evaluate(button => button.click());
+    expect(await writes(page)).toEqual(before);
+    await pressed(button, false);
+    expect((await state(page)).selection.identity_id).toBe(other);
+    await button.tap();
+    await expect.poll(async () => (await writes(page)).length).toBe(2);
+    await pressed(button, true);
+    await expect(button).toHaveText("1");
+    expect((await writes(page)).at(-1).path).toMatch(/\/save\?public=true$/);
+});
+
+test("a public repost retry interrupted by a server-side profile switch needs a fresh tap", async ({ page }) => {
+    await open(page, "&fysave=fail");
+    await repostButton(page).tap();
+    await expect(retryButton(page)).toBeVisible();
+    const other = await switchOnServer(page);
+    await retryButton(page).evaluate(button => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        button.click();
+    });
+    await expect.poll(async () => (await state(page)).selection.identity_id).toBe(other);
+    await expect(page.locator("#toast.visible")).toHaveText("Profile changed. Tap Repost again.", { timeout: 1400 });
+    await expect(retryButton(page)).toBeHidden();
+    await pressed(repostButton(page), false);
+    expect(await writes(page)).toHaveLength(1);
+});
+
+test("a failed repost retry survives a return swipe to a recycled card for the same actor", async ({ page }) => {
+    await open(page, "&fysave=fail");
+    await repostButton(page).tap();
+    await expect(retryButton(page)).toBeVisible();
+    const scroll = at => page.locator(".fy-layer [data-fy-pager]").evaluate((root, index) => {
+        root.scrollTo({ top: root.clientHeight * index, behavior: "instant" });
+    }, at);
+    await scroll(3);
+    await expect(repostButton(page)).toHaveCount(0);
+    await scroll(0);
+    await expect(retryButton(page)).toBeVisible({ timeout: 1500 });
+    await retryButton(page).tap();
+    await expect.poll(async () => (await writes(page)).length).toBe(2);
+    await pressed(repostButton(page), true);
+    await expect(retryButton(page)).toBeHidden();
+});

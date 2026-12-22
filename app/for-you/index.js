@@ -396,6 +396,7 @@ export async function createForYou(context) {
             && (previous?.for_you_mode_reason ?? null) === (next?.for_you_mode_reason ?? null)) return false;
         hearts.reset();
         selection = next;
+        reposts.sync();
         for (const player of players()) player.selectionChanged(previous);
         return true;
     }

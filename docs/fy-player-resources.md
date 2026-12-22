@@ -36,3 +36,15 @@ The tests in `tests/fy-resources.spec.js` hold the pending carousel callback or 
 Returning from a profile can expose its pending heart in the feed. If the first write times out after committing, the server may differ from the last confirmed state. A second explicit tap now sends its requested state after a network failure, HTTP 408 or a server error, even when that state matches the original card. A definite 403 still avoids a redundant Undo. There is no automatic replay. Actor, viewer and rollout checks still apply to the queued tap.
 
 The focused Node checks in `scripts/tests/for-you.test.mjs` failed for lost replies, 408 and 503 before the change. The browser regression in `tests/fy-actor-sync.spec.js` holds an actual demo PUT reply while the user goes Back and taps Undo in the feed. It checks the demo server's resulting heart and count.
+
+## Repost retries after switching profiles
+
+A failed public repost on profile A left its Retry on screen after switching to B. Tapping it sent no request, briefly showed the optimistic count and rolled back silently. The real queue reproduced this in Node and the first Android Chromium check failed on the stale visible button. The browser run was then interrupted for Mac memory pressure. Use the command below to verify the updated browser code and capture both themes.
+
+A public retry now expires when its actor changes. The active post can show one new toast, “Profile changed. Tap Repost again.” Only a new tap can submit as the new profile. The last retry survives card recycling for the same viewer, holding the post ID and requested action without any media or DOM. A private retry stays private. A retry expires on sign-out or when saves are disabled. Existing unavailable-post and rate-limit messages still take precedence for ordinary refusals.
+
+```sh
+PLAYWRIGHT_PORT=4683 npx playwright test --project=android --workers=1 --retries=0 --output=/tmp/fy-repost-final tests/fy-actor-sync.spec.js tests/for-you-reaction-refusals.spec.js tests/for-you-own-profile.spec.js -g 'repost|reposts|fysave=|offline selection'
+```
+
+The light and dark cases save `repost-switch-light.png` and `repost-switch-dark.png` under Playwright's test output directories. The focused queue tests are in `scripts/tests/for-you-reposts.test.mjs`.

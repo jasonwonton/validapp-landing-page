@@ -142,3 +142,35 @@ test("unrelated errors never recommend a follower profile or misdiagnose the pos
         assert.deepEqual(states.at(-1).retry, { saved: true, profile: "a" });
     }
 });
+
+test("a captured retry from a previous profile cannot be replayed or look successful", async () => {
+    const { api, calls, post, states, selection, reposts } = setup();
+    api.setRepost = async (...args) => { calls.push(args); throw new Error("offline"); };
+    const notices = [];
+    reposts.subscribe((id, state, notice) => { if (notice) notices.push(notice); });
+    await reposts.toggle(post);
+    const stale = states.at(-1).retry;
+    selection.identity_id = "b";
+    reposts.sync();
+    const transitions = states.length;
+    await reposts.toggle(post, stale);
+    assert.equal(states.length, transitions);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(notices, ["Profile changed. Tap Repost again."]);
+});
+
+test("only the most recent retry survives rebuilding cards and reset clears it", async () => {
+    const { api, post, states, reposts } = setup();
+    api.setRepost = async () => { throw new Error("offline"); };
+    await reposts.toggle(post);
+    const old = states.at(-1).retry;
+    const next = { ...post, id: "next" };
+    await reposts.toggle(next);
+    const transitions = states.length;
+    await reposts.toggle(post, old);
+    assert.equal(states.length, transitions);
+    assert.equal(reposts.retryFor(post), undefined);
+    assert.deepEqual(reposts.retryFor(structuredClone(next)), { saved: true, profile: "a" });
+    reposts.reset();
+    assert.equal(reposts.retryFor(next), undefined);
+});
