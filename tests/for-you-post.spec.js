@@ -767,8 +767,7 @@ test("the send sheet's row: watch only has none; no profile yet sends the tap to
     await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
     await expect(page.locator(".fy-layer")).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => page.evaluate(() => Boolean(window.__validForYouPost))).toBe(true);
-    await page.evaluate(() => window.__validForYouPost.mountSend("photo"));
-    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.__validForYouPost.mountSend("photo"))).toBe(false);
     await expect(page.locator("#fy-send-test [data-fy-send-toggle]")).toHaveCount(0);
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=noprofile");
     dialog = page.locator("#signInDialog[open]");
@@ -780,4 +779,35 @@ test("the send sheet's row: watch only has none; no profile yet sends the tap to
     await expect(row).toContainText("Set up your For You profile first");
     await row.click();
     await expect(page.locator("dialog[data-for-you-setup][open]")).toBeVisible();
+});
+
+test("the send sheet refuses an unconvertible recording or a failed queue write", async ({ page }) => {
+    await openForYou(page);
+    await expect.poll(() => page.evaluate(() => Boolean(window.__validForYouPost))).toBe(true);
+    await page.evaluate(() => window.__validForYouPost.mountSend("video"));
+    expect(await page.evaluate(async () => {
+        window.__fySend.setSelected(true);
+        const blob = new Blob(["unsupported"], { type: "video/webm" });
+        return window.__fySend.post({ blob, kind: "video" });
+    })).toBe(false);
+    expect(await page.evaluate(async () => {
+        const blob = await (await fetch("/tests/fixtures/for-you/post/exif.jpg")).blob();
+        IDBObjectStore.prototype.put = () => { throw new DOMException("full", "QuotaExceededError"); };
+        return window.__fySend.post({ blob, kind: "photo" });
+    })).toBe(false);
+    expect((await demo(page)).posts).toEqual([]);
+});
+
+test("the send sheet cannot change profiles while making one public", async ({ page }) => {
+    await openForYou(page, "&fypost=private,many&foryoudelay=650");
+    await expect.poll(() => page.evaluate(() => Boolean(window.__validForYouPost))).toBe(true);
+    await page.evaluate(() => window.__validForYouPost.mountSend("photo"));
+    const host = page.locator("#fy-send-test");
+    await host.locator("[data-fy-send-toggle] strong").click();
+    await host.getByRole("radio", { name: /^Everyone/ }).click();
+    await page.getByRole("dialog", { name: /Make @.* public/ }).getByRole("button", { name: /Make public/i }).click();
+    await expect(host.locator("[data-fy-send-change]")).toBeDisabled();
+    expect(await page.evaluate(() => window.__fySend.ready())).toBe(false);
+    await expect(host.locator("[data-fy-send-change]")).toBeEnabled();
+    await expect(host.getByRole("radio", { name: /^Everyone/ })).toHaveAttribute("aria-checked", "true");
 });

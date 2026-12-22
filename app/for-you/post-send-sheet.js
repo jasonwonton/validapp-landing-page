@@ -43,7 +43,7 @@ function subtitle(state) {
  * @param {object} deps { api (post-api), userId, gate, enqueue(job) }
  * @param {object} options { kind: "photo" | "video" }
  */
-export function createSendSheetRow(host, { api, userId, gate, enqueue, config }, { kind = "photo" } = {}) {
+export async function createSendSheetRow(host, { api, userId, gate, enqueue, config }, { kind = "photo" } = {}) {
     const isVideo = kind === "video";
     let selection;
     let identities = null;
@@ -59,7 +59,6 @@ export function createSendSheetRow(host, { api, userId, gate, enqueue, config },
     const followers = new Map();
     const root = document.createElement("div");
     root.className = "fy-send";
-    host.append(root);
 
     const state = () => {
         if (loading && !failed) return { kind: "loading" };
@@ -73,9 +72,10 @@ export function createSendSheetRow(host, { api, userId, gate, enqueue, config },
         failed = false;
         render();
         try {
-            const [read, list] = await Promise.all([api.selection(), api.identities()]);
+            const [read, list] = await Promise.all([api.selection(), api.identities().catch(() => null)]);
             selection = read;
-            identities = list.map(readIdentity).filter(Boolean);
+            identities = list?.map(readIdentity).filter(Boolean) ?? null;
+            failed = !identities;
         } catch (_) { failed = true; }
         loading = false;
         const current = identity();
@@ -120,9 +120,11 @@ export function createSendSheetRow(host, { api, userId, gate, enqueue, config },
     }
 
     function render() {
+        // Setup, profile choices and audience changes can finish outside the sheet.
+        if (root.isConnected) root.dispatchEvent(new Event("change", { bubbles: true }));
         const current = state();
         // Watch only (under 13, a parent's off-switch): no Post to For You.
-        if (current.kind === "watchOnly") { root.innerHTML = ""; return; }
+        if (current.kind === "watchOnly") { selected = false; root.innerHTML = ""; return; }
         const text = subtitle(current);
         const canChange = (current.kind === "postingAs" || current.kind === "chooseProfile") && identities;
         const focused = document.activeElement?.matches?.("[data-fy-send-caption]") && root.contains(document.activeElement);
@@ -130,7 +132,7 @@ export function createSendSheetRow(host, { api, userId, gate, enqueue, config },
         root.innerHTML = `<div class="fy-send-row${selected ? " is-on" : ""}" role="button" tabindex="0" data-fy-send-toggle aria-label="${POST_COPY.postToForYou}" aria-pressed="${selected}">
                 <span class="fy-send-icon">${POST_ICONS.stack}</span>
                 <span class="fy-send-words"><strong>${POST_COPY.postToForYou}</strong>
-                ${canChange ? `<button type="button" class="fy-send-change" data-fy-send-change aria-label="Change profile">${esc(text)}<b> · Change</b></button>` : `<small>${esc(text)}</small>`}</span>
+                ${canChange ? `<button type="button" class="fy-send-change" data-fy-send-change aria-label="Change profile" ${goingPublic ? "disabled" : ""}>${esc(text)}<b> · Change</b></button>` : `<small>${esc(text)}</small>`}</span>
                 <span class="fy-send-mark">${selected ? POST_ICONS.checkOn : POST_ICONS.radioOff}</span>
             </div>
             ${selected ? `<div class="fy-send-options">${optionsMarkup()}</div>` : ""}`;
@@ -162,12 +164,13 @@ export function createSendSheetRow(host, { api, userId, gate, enqueue, config },
             render();
             try {
                 await api.makePublic(profile.id);
+                if (profile.id !== identity()?.id) return;
                 identities = identities.map((item) => (item.id === profile.id ? { ...item, isPrivate: false, allowed: ["everyone", ...item.allowed.filter((value) => value !== "everyone")] } : item));
                 markEveryone(profile.id);
                 audience = "everyone";
             } catch (_) { goPublicFailed = true; }
-            goingPublic = false;
-            return render();
+            finally { goingPublic = false; render(); }
+            return;
         }
         if (choice === "everyone" && !readList(EVERYONE_KEY(userId)).includes(profile.id)) {
             const message = isVideo ? `${POST_COPY.everyoneMessage} ${RESHARE_LINE}` : POST_COPY.everyoneMessage;
@@ -184,7 +187,7 @@ export function createSendSheetRow(host, { api, userId, gate, enqueue, config },
     }
 
     async function change() {
-        if (!identities) return;
+        if (!identities || goingPublic) return;
         const current = chosen === undefined ? selection?.identity_id : chosen;
         const picked = await openPostSheet({
             className: "fy-step-picker",
@@ -204,7 +207,7 @@ export function createSendSheetRow(host, { api, userId, gate, enqueue, config },
                 if (pick) done(pick.dataset.fyPick || null);
             }),
         });
-        if (!picked) return;
+        if (!picked || goingPublic) return;
         chosen = picked;
         const profile = identity();
         if (profile) audience = keepAudience(profile, audience);
@@ -226,13 +229,15 @@ export function createSendSheetRow(host, { api, userId, gate, enqueue, config },
     root.addEventListener("input", (event) => {
         if (event.target.matches("[data-fy-send-caption]")) caption = clampCaption(event.target.value);
     });
-    void load();
+    await load();
+    if (state().kind === "watchOnly") return null;
+    host.append(root);
     void api.contentAudience().then((value) => { setting = value; render(); });
 
     return {
         selected: () => selected,
         /** Post-able: on, a profile chosen and confirmed (not watch only, not loading). */
-        ready: () => selected && state().kind === "postingAs",
+        ready: () => selected && !goingPublic && state().kind === "postingAs",
         setSelected(on) { selected = Boolean(on) && state().kind !== "watchOnly"; render(); },
         /**
          * On Send: the captured file (drawings in it) to the queue with the
@@ -241,7 +246,7 @@ export function createSendSheetRow(host, { api, userId, gate, enqueue, config },
          */
         async post({ blob, kind: mediaKind = kind, durationMs = null, poster = null, cameraFilterId = null } = {}) {
             const profile = identity();
-            if (!selected || !profile || !blob) return false;
+            if (!selected || goingPublic || !profile || !blob) return false;
             const picked = keepAudience(profile, audience);
             const body = { caption, audience: picked, text_overlays: [] };
             if (cameraFilterId) body.camera_filter_id = cameraFilterId;
@@ -258,8 +263,7 @@ export function createSendSheetRow(host, { api, userId, gate, enqueue, config },
                 const { renderCapturedPhoto } = await import("./post-render.js");
                 media = [{ blob: await renderCapturedPhoto(blob, config()), contentType: "image/jpeg", requestId: crypto.randomUUID() }];
             }
-            await enqueue({ identityId: profile.id, kind: mediaKind === "video" ? "video" : "carousel", media, body, pickedAudience: picked, setting });
-            return true;
+            return enqueue({ identityId: profile.id, kind: mediaKind === "video" ? "video" : "carousel", media, body, pickedAudience: picked, setting });
         },
         destroy() { root.remove(); },
     };

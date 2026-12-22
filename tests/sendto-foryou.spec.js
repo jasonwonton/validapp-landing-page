@@ -20,8 +20,10 @@ export async function mountSendSheetForYou(host, context, { kind }) {
         ready: () => window.forYouReady !== false,
         setSelected(value) { selected = Boolean(value); },
         async post(payload) {
+            if (window.rejectPost) return false;
             const keys = Object.keys(payload).sort();
             window.forYouPosts = [...(window.forYouPosts || []), { kind: payload.kind, keys, type: payload.blob?.type, size: payload.blob?.size || 0, mountedKind: kind }];
+            return true;
         },
         destroy() { window.forYouDestroyed = (window.forYouDestroyed || 0) + 1; host.innerHTML = ""; },
     };
@@ -97,6 +99,22 @@ test.describe("Post to For You in Send To", () => {
         expect(sent.chats[0].overlay).toMatchObject({ text: "After practice" });
         expect(sent.stories.join("")).toContain("After practice");
         await expect.poll(() => page.evaluate(() => window.forYouDestroyed)).toBe(1);
+    });
+
+    test("a rejected post keeps the capture for retry and never reports success", async ({ page }) => {
+        await signIn(page);
+        await page.evaluate(() => { window.rejectPost = true; });
+        const sheet = await captureWithCaption(page);
+        await sheet.getByRole("button", { name: "Post to For You" }).click();
+        await sheet.locator("[data-send-to-confirm]").click();
+        const alert = page.getByText("Couldn't post to For You. Try again.");
+        await expect(alert).toBeVisible();
+        await expect(sheet).toBeVisible();
+        await page.keyboard.press("Escape");
+        await page.evaluate(() => { window.rejectPost = false; });
+        await sheet.locator("[data-send-to-confirm]").click();
+        await expect(sheet).toHaveCount(0);
+        expect(await page.evaluate(() => window.forYouPosts.length)).toBe(1);
     });
 
     test("a row that is not ready keeps Send off; Cancel destroys it and posts nothing", async ({ page }) => {

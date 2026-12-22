@@ -251,15 +251,15 @@ export async function mountSendSheetForYou(host, context, { kind = "photo" } = {
         getConfig: () => context.config || {},
     } : null);
     if (!app || !host || !app.getUserId?.()) return null;
-    await startPosting(app);
-    postAPI ||= createPostAPI(app);
-    const { createSendSheetRow } = await import("./post-send-sheet.js");
     const owner = app.getUserId();
+    await startPosting(app);
+    const { createSendSheetRow } = await import("./post-send-sheet.js");
+    if (startedFor !== owner || app.getUserId() !== owner || !postAPI) return null;
     return createSendSheetRow(host, {
         api: postAPI,
         userId: owner,
         gate: await profileGate(),
         config: () => app.getConfig?.() || {},
-        enqueue: (job) => enqueuePost({ ...job, userId: owner }),
+        enqueue: (job) => startedFor === owner && app.getUserId() === owner && enqueuePost({ ...job, userId: owner }),
     }, { kind });
 }
