@@ -121,3 +121,50 @@ test("a report or block removes posts from cached tabs and late pages", async ({
     await screen.getByRole("tab", { name: "Posts", exact: true }).click();
     await expect(screen.locator(".fy-tile")).toHaveCount(1);
 });
+
+const IMPORT = { ...SAVES, for_you_tiktok_import_enabled: true };
+
+test("TikTok import previews the selection first and only publishes on confirmation", async ({ page }) => {
+    await signIn(page, "foryou=1", IMPORT);
+    await openMine(page);
+    await mine(page).getByRole("button", { name: "Import from TikTok" }).click({ timeout: 4000 });
+    const sheet = page.getByRole("dialog", { name: "Import from TikTok" });
+    await sheet.getByRole("textbox").fill("@test.demo");
+    await sheet.getByRole("button", { name: "Preview" }).click();
+    await expect(sheet.getByText("First clip")).toBeVisible();
+    await sheet.getByLabel("First clip").uncheck();
+    await sheet.getByLabel("Use TikTok username, photo and bio").uncheck();
+    await sheet.getByLabel("Who can see these posts").selectOption("followers");
+    const starts = async () => (await debug(page)).requests.filter((r) => r.path.endsWith("/start"));
+    expect(await starts()).toHaveLength(0);
+    await sheet.getByRole("button", { name: "Import 1 video" }).click();
+    await expect(sheet.getByText("1 video posted")).toBeVisible();
+    expect((await starts()).map((r) => r.body)).toEqual([{ source_video_ids: ["2"], use_profile: false, audience: "followers" }]);
+    await sheet.getByRole("button", { name: "Remove imported posts" }).click();
+    await sheet.getByRole("button", { name: "Confirm removal" }).click();
+    await expect(sheet.getByText("Imported posts removed")).toBeVisible();
+});
+
+test("TikTok import on a private profile never offers Everyone or starts on dismiss", async ({ page }) => {
+    await signIn(page, "foryou=1&fysetup=private", IMPORT);
+    await openMine(page);
+    await mine(page).getByRole("button", { name: "Import from TikTok" }).click({ timeout: 4000 });
+    const sheet = page.getByRole("dialog", { name: "Import from TikTok" });
+    await sheet.getByRole("textbox").fill("@test.demo");
+    await sheet.getByRole("button", { name: "Preview" }).click();
+    await expect(sheet.getByText("First clip")).toBeVisible();
+    await expect(sheet.locator("option[value=everyone]")).toHaveCount(0);
+    await sheet.getByRole("button", { name: "Done" }).click();
+    expect((await debug(page)).requests.some((r) => r.path.endsWith("/start"))).toBe(false);
+});
+
+test("production config unlocks Search and watch history without local preview switches", async ({ page }) => {
+    await signIn(page, "foryou=1", { ...SAVES, for_you_watch_history_enabled: true });
+    await page.locator("[data-fy-discover]").click({ timeout: 4000 });
+    const screen = page.locator(".fy-discover-screen:not(.hidden)");
+    await expect(screen).toBeVisible();
+    await screen.locator("[data-fy-close]").first().click({ timeout: 3000 });
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("[data-fy-watch-history]").click({ timeout: 4000 });
+    await expect(page.locator(".fy-watch-screen:not(.hidden)")).toBeVisible();
+});

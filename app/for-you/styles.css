@@ -559,3 +559,17 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-sound-disc-art .fy-icon { width: 18px; height: 18px; }
 .fy-page.is-playing .fy-sound-disc-art { animation: fy-spin 4s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .fy-page.is-playing .fy-sound-disc-art { animation: none; } }
+
+.fy-import-button { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.fy-import-button img { width: 22px; height: 22px; border-radius: 6px; }
+.fy-import .fy-sheet-body { max-height: 85dvh; overflow-y: auto; }
+.fy-import header, .fy-import-row { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.fy-import header { justify-content: space-between; }
+.fy-import :is(h2,p) { margin: 0; overflow-wrap: anywhere; }
+.fy-import h2 { font-size: 21px; }
+.fy-import p { font-size: 15px; color: var(--muted); }
+.fy-import [data-import-content] { display: grid; gap: 12px; }
+.fy-import :is(textarea,select) { display: block; margin-top: 8px; width: 100%; min-height: 46px; border: var(--line); border-radius: 12px; padding: 10px; background: var(--white); color: var(--ink); font: inherit; }
+.fy-import-row { border-bottom: 1px solid var(--fy-divider); padding: 4px 0; overflow-wrap: anywhere; }
+.fy-import-row input { width: 22px; height: 22px; flex: none; accent-color: var(--dark-teal); }
+.fy-import-row img { width: 46px; height: 62px; object-fit: cover; border-radius: 8px; }

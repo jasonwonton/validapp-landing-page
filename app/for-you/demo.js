@@ -100,6 +100,7 @@ export function createDemoBackend({ getUserId }) {
     const sent = [];
     const shares = [];
     const requests = [];
+    let tiktok = null;
     let selection = state === "watch"
         ? { identity_id: null, for_you_mode: "watch_only", for_you_mode_reason: "age" }
         : state === "noprofile" ? { identity_id: null, for_you_mode: "profile" }
@@ -132,6 +133,17 @@ export function createDemoBackend({ getUserId }) {
         let match;
         if (switchedOff && (p.endsWith("/for-you") || p.endsWith("/for-you-profile-posts/refresh") || (method === "GET" && /\/posting-identities\/|\/posts\/[^/]+$|\/hashtags\/|\/sounds\/|\/discover/.test(p)))) {
             throw error(404, { code: "for_you_web_off", message: "Not found" });
+        }
+        if (p.includes("/tiktok-imports")) {
+            if (p.endsWith("/tiktok-imports") && method === "POST") {
+                tiktok = { import_id: "demo", handle: "test.demo", state: "resolving", profile: { handle: "test.demo", use_profile: true },
+                    preselected_ids: ["1", "2"], can_import: true, counts: {},
+                    items: ["First clip", "Second clip"].map((caption, index) => ({ caption, state: "listed", source_video_id: String(index + 1) })) };
+            } else if (p.endsWith("/start")) Object.assign(tiktok, { state: "done", can_undo: true, counts: { posted: body.source_video_ids.length } });
+            else if (p.endsWith("/undo")) Object.assign(tiktok, { state: "done", can_undo: false, removed: tiktok.counts.posted, counts: { posted: 0 } });
+            else if (method === "DELETE") tiktok = null;
+            else if (tiktok) tiktok.state = tiktok.state === "resolving" ? "ready" : tiktok.state;
+            return structuredClone(tiktok);
         }
         const answered = await setupDemo.request(p, url, { method, body });
         if (answered !== NOT_MINE) return answered;

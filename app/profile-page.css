@@ -1,0 +1,86 @@
+/* Main profile, matching OwnProfileRedesignPage. Existing actions stay in
+   their original slots so upload progress, share and privacy controls work. */
+.profile-v4 #profileCard .full-profile-card {
+    display: grid; grid-template-columns: 84px minmax(0,1fr); align-items: center; justify-items: start;
+    position: relative; gap: 2px 14px; border: 0; background: none; padding: 0; box-shadow: none;
+}
+.profile-v4 :is(.profile-identity-line,.profile-type,.profile-stats-grid,.profile-photo-warning) { grid-column: 1/-1; justify-self: center; }
+.profile-v4 .profile-identity-line { grid-row: 1; min-height: 44px; max-width: calc(100% - 164px); }
+.profile-v4 .profile-handle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 17px; }
+.profile-v4 #profileCard :is([data-edit-profile],[data-profile-settings],.add-link-share) {
+    position: absolute; top: 0; width: 44px; height: 44px; display: grid; place-items: center;
+    padding: 0; border: 0; background: none; box-shadow: none; color: var(--ink);
+}
+.profile-v4 #profileCard .add-link-share { left: 0; right: auto; }
+.profile-v4 [data-edit-profile] { right: 44px; }
+.profile-v4 [data-profile-settings] { right: 0; }
+.profile-v4 [data-edit-profile] svg,.profile-v4 [data-profile-settings] img { width: 22px; height: 22px; }
+:root[data-theme="dark"] .profile-v4 [data-profile-settings] img { filter: invert(1); }
+.profile-v4 .profile-type:not([hidden]) {
+    display: flex; align-items: center; grid-row: 2; border: var(--line); border-radius: 32px; overflow: hidden;
+    margin: 4px auto 12px; background: var(--white);
+}
+.profile-v4 .profile-type :is(span,button) { padding: 0 18px; min-height: 40px; display: grid; place-items: center; font-size: 15px; }
+.profile-v4 .profile-type span { color: #fff; background: var(--dark-teal); }
+.profile-v4 .profile-type button { border: 0; background: transparent; color: var(--ink); cursor: pointer; }
+.profile-v4 .profile-type button[aria-haspopup] { display: flex; gap: 6px; }
+.profile-v4 .profile-type button[aria-haspopup]::after { content: ""; border: 4px solid transparent; border-top-color: currentColor; margin-top: 5px; }
+.profile-v4 .profile-photo-button { grid-column: 1; grid-row: 3/6; align-self: center; }
+.profile-v4 .full-profile-avatar { width: 84px; height: 84px; font-size: 28px; }
+.profile-v4 .photo-edit-badge { width: 26px; height: 26px; background: var(--white); color: var(--ink); }
+.profile-v4 #profileCard h3 { grid-column: 2; grid-row: 3; font-size: 24px; overflow-wrap: anywhere; text-align: left; }
+.profile-v4 .profile-school-meta { grid-column: 2; grid-row: 4; justify-items: start; text-align: left; gap: 0; font-size: 14px; }
+.profile-v4 .profile-bio-button { grid-column: 2; grid-row: 5; min-width: 0; text-align: left; overflow-wrap: anywhere; padding: 4px 0; min-height: 36px; }
+.profile-v4 .profile-stats-grid, .visitor-v4 .profile-stats-grid {
+    display: flex; gap: 0; border: 2px solid var(--outline); border-radius: 20px; padding: 8px 0;
+    background: var(--white); box-shadow: 2px 3px 0 var(--outline); width: 100%; grid-row: 7;
+}
+:is(.profile-v4,.visitor-v4) .profile-stat-card {
+    flex: 1; min-width: 0; border: 0; padding: 0 4px; border-radius: 0; background: none; box-shadow: none; gap: 2px; color: var(--ink);
+}
+.profile-v4 .profile-stat-card[data-profile-stat] { order: 1; }
+.profile-v4 [data-profile-friends] { order: 2; }
+.profile-v4 [data-profile-stat], .profile-v4 [data-profile-friends],.visitor-v4 .profile-stat-card + .profile-stat-card { border-left: 1px solid var(--muted); }
+:is(.profile-v4,.visitor-v4) .profile-stat-card strong { font-size: clamp(16px,4.5vw,21px); justify-content: center; gap: 4px; }
+.profile-v4 :is(#profileNew,#profileKnownFor,.profile-polls-section,#godModeCard) { margin-top: 14px; }
+.profile-v4 :is(#profileNew,#profileKnownFor,.school-card,.ask-link-card,.profile-invite-card,.god-mode-card) {
+    background: var(--white); padding: 14px; border: var(--line); border-radius: 18px; box-shadow: none;
+}
+.profile-v4 :is(#profileNew,#profileKnownFor) h3 { margin: 0 0 8px; font-size: 20px; }
+.profile-v4 #profileNew p { margin: 0; }
+.profile-v4 #profileNew progress { width: 100%; margin: 10px 0; accent-color: var(--dark-teal); }
+.profile-v4 .profile-unread { display: flex; gap: 10px; align-items: center; border: none; width: 100%; min-height: 44px; background: transparent; color: var(--ink); }
+.profile-unread span { margin-left: auto; font-size: 26px; }
+.profile-unread svg { width: 20px; height: 20px; }
+.profile-v4 #inviteFriendsSection { margin-top: 0; }
+.profile-v4 #inviteFriendsHeading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.profile-v4 #inviteFriendsSection .settings-section-heading { margin: 0; padding: 0; min-height: 0; }
+.profile-v4 .school-card-actions #viewClassmatesButton { order: -1; background: var(--peach); color: var(--on-peach); }
+.known-tiles { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+.known-tiles .profile-poll-row { display: grid; grid-template-columns: 1fr; align-content: start; padding: 0; overflow: hidden; border: var(--line); border-radius: 14px; gap: 4px; }
+.known-tiles .profile-poll-art { width: 100%; height: 64px; border-radius: 0; border: none; background: var(--aqua); }
+.known-tiles .profile-poll-copy { text-align: center; padding: 4px; }
+.known-tiles .profile-poll-copy strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; font-size: 13px; }
+.known-tiles .profile-poll-copy span { justify-content: center; }
+.known-tiles .profile-poll-chevron { display: none; }
+#profileKnownFor summary { min-height: 44px; padding-top: 14px; cursor: pointer; }
+:is(.profile-v4,.visitor-v4) .profile-stat-card strong :is(svg,img,.heart) { height: 20px; width: 20px; }
+:is(.profile-v4,.visitor-v4) .profile-stat-card strong .heart { display: grid; place-items: center; line-height: 1; }
+.profile-v4 #godModeCard .god-mode-card { border-radius: 18px 18px 0 0; }
+.profile-v4 #profileInviteCard .profile-invite-card { border-radius: 0 0 18px 18px; border-top: 0; }
+.profile-v4 [data-profile-ask] { width: 100%; justify-content: center; }
+.profile-v4 #godModeCard .god-mode-title > div { display: flex; flex: 1; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
+.profile-v4 .profile-invite-progress { box-shadow: none; padding: 0; border: 0; }
+.visitor-v4 .classmate-profile-card { display: grid; grid-template-columns: 84px minmax(0,1fr); gap: 6px 14px; padding: 8px 0; border: 0; box-shadow: none; background: none; align-items: center; }
+.visitor-v4 .classmate-profile-card > * { grid-column: 1/-1; min-width: 0; }
+.visitor-v4 .classmate-profile-card .full-profile-avatar { grid-column: 1; grid-row: 1/5; width: 84px; height: 84px; }
+.visitor-v4 .classmate-profile-card :is(h3,.profile-handle,.profile-school-meta,.profile-bio) { grid-column: 2; text-align: left; justify-self: start; justify-items: start; overflow-wrap: anywhere; }
+.visitor-v4 .classmate-profile-card h3 { grid-row: 1; font-size: 24px; }
+.visitor-v4 .classmate-profile-card .profile-handle { grid-row: 2; }
+.visitor-v4 .classmate-profile-card .profile-school-meta { grid-row: 3; }
+.visitor-v4 .classmate-profile-card .profile-bio { grid-row: 4; }
+.visitor-v4 .classmate-profile-card .profile-stats-grid { grid-row: 5; margin: 10px 0; }
+.visitor-v4 .classmate-profile-card [data-classmate-tbh] { width: 100%; }
+.visitor-v4 .classmate-profile-page-content { display: flex; flex-direction: column; }
+.visitor-v4 .classmate-profile-polls:has(#classmateWeeklyPolls) { order: 1; }
+.visitor-v4 #classmateAllTimePolls.known-tiles { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }

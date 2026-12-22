@@ -564,6 +564,7 @@ test("recording: the primer, a take, Next; the recording goes through the server
     await expect(screen.getByRole("button", { name: "Upload photos or videos" })).toBeHidden();
     await screen.getByRole("button", { name: "Next" }).click();
     await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toHaveCSS("object-fit", "contain");
     // The server makes the poster from the converted video: no Cover here.
     await expect(page.locator("[data-fy-step-cover]")).toHaveCount(0);
     await writeCaption(page, "rec");
@@ -1005,4 +1006,39 @@ test("the send sheet cannot change profiles while making one public", async ({ p
     expect(await page.evaluate(() => window.__fySend.ready())).toBe(false);
     await expect(host.locator("[data-fy-send-change]")).toBeEnabled();
     await expect(host.getByRole("radio", { name: /^Everyone/ })).toHaveAttribute("aria-checked", "true");
+});
+
+test("the + camera keeps both edges of a portrait feed on a tall phone, even after Flip", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWithIngest(page);
+    await page.evaluate(() => {
+        navigator.mediaDevices.getUserMedia = async ({ video }) => {
+            const canvas = document.createElement("canvas");
+            canvas.width = 720;
+            canvas.height = video.facingMode === "user" ? 960 : 1280;
+            const ctx = canvas.getContext("2d");
+            const stream = canvas.captureStream(10);
+            const draw = () => {
+                ctx.fillStyle = "#186269";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = "#ffae94";
+                for (const x of [0, 696]) ctx.fillRect(x, 0, 24, canvas.height);
+                ctx.beginPath();
+                ctx.arc(360, canvas.height / 2, 118, 0, Math.PI * 2);
+                ctx.fill();
+                if (stream.active) requestAnimationFrame(draw);
+            };
+            draw();
+            return stream;
+        };
+    });
+    await plus(page).click();
+    const video = page.locator("[data-fy-rec-preview]");
+    for (const [height, mirrored] of [[960, true], [1280, false]]) {
+        if (!mirrored) await page.locator("[data-fy-rec-flip]").click();
+        await expect.poll(() => video.evaluate((v) => v.videoHeight)).toBe(height);
+        await expect(video).toHaveCSS("object-fit", "contain");
+        expect(await video.evaluate((v) => getComputedStyle(v).transform !== "none")).toBe(mirrored);
+        await testInfo.attach("camera-" + height, { body: await page.screenshot(), contentType: "image/png" });
+    }
 });

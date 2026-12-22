@@ -164,6 +164,33 @@ export async function mountHeaderProfile(layer) {
     void draw();
 }
 
+/** The main profile uses the same identities, selection and setup as the player. */
+export async function mountProfileSwitch(slot, enabled) {
+    if (store.loading) await store.loading;
+    else await store.load();
+    const current = () => slot.isConnected && enabled() && store.selection && !isWatchOnly(store.selection);
+    if (!current()) return;
+    const button = slot.querySelector("button");
+    if (store.profiles.length > 1) button.setAttribute("aria-haspopup", "dialog");
+    else if (!store.active() && !store.selection.identity_id) button.textContent = "For You +";
+    slot.hidden = false;
+    button.addEventListener("click", async () => {
+        if (button.disabled || !current()) return;
+        button.disabled = true;
+        try {
+            if (store.profiles.length > 1) {
+                if (!(await openSwitcher())) return;
+            } else if (!store.active() && !(await requireForYouProfile("header"))) return;
+            if (!current()) return;
+            if (!store.active() || store.profiles.length > 1) await store.load();
+            const active = store.active();
+            if (current() && active) await openMyProfile(active);
+        } finally {
+            button.disabled = false;
+        }
+    });
+}
+
 /** Your active profile's page (ForYouMyProfileScreen): its title opens the switcher. */
 export function openMyProfile(identity) {
     return forYouScreens()?.openProfile({
@@ -209,8 +236,10 @@ export async function openSwitcher() {
             <button class="fy-switcher-action" type="button" data-switcher="manage"><span class="fy-switcher-action-icon">${SWITCHER_ICONS.sliders}</span><span>${esc(SWITCHER_COPY.manage)}</span></button>`;
     }
 
+    let picked = false;
     async function activate(identity) {
-        if (state.activating || store.active()?.id === identity.id) return dialog.close();
+        if (state.activating) return;
+        if (store.active()?.id === identity.id) { picked = true; return dialog.close(); }
         state.activating = identity.id;
         state.error = null;
         render();
@@ -219,6 +248,7 @@ export async function openSwitcher() {
             const answer = await setupAPI.select(identity.id);
             profilesChanged({ selection: answer?.identity_id ? answer : { identity_id: identity.id, for_you_mode: "profile", for_you_mode_reason: null } });
             state.activating = null;
+            picked = true;
             return dialog.close();
         } catch (error) {
             state.error = refusalMessage(error) || SWITCHER_COPY.switchFailed;
@@ -266,5 +296,6 @@ export async function openSwitcher() {
         const { openManageProfiles } = await import("./profiles-manage.js");
         await openManageProfiles({ startsCreating: next.create });
     }
+    return picked;
 }
 

@@ -68,6 +68,7 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
     let consent = true;
     const requestsList = people("q", 3, { offset: 6 }).map((row) => ({ ...row, requested_at: new Date().toISOString() }));
     if (mode === "private") for (const item of identities) item.is_private = true;
+    for (const item of identities) item.allowed_post_audiences = item.is_private ? ["followers", "only_me"] : ["everyone", "followers", "only_me"];
     const followers = people("f", 45);
     const following = people("g", 8, { offset: 4 });
 

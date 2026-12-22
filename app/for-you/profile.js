@@ -6,7 +6,7 @@
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { isOffAnswer, isWebOff } from "./contract.js";
 import { COPY, canFollow, formatShort, isVideoPost, profileFollowButton, profileStats, watchOnlyLine } from "./model.js";
-import { forYouConfig, forYouSetupAPI } from "./profile-gate.js";
+import { forYouConfig, forYouSetupAPI, profilesChanged } from "./profile-gate.js";
 import { hasForYouProfile } from "./setup-model.js";
 import { createPostPlayer } from "./controller.js";
 import { ICONS, avatarMarkup, esc } from "./view.js";
@@ -186,6 +186,27 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             ${disabled ? `<p class="fy-profile-note">${COPY.followUnavailable}</p>` : ""}`;
     }
 
+    function canImport(visit) {
+        return visit.isMine && config()?.for_you_tiktok_import_enabled === true && hasForYouProfile(selection())
+            && selection().identity_id === visit.identityId && visit.own?.identity?.id === visit.identityId;
+    }
+
+    async function importVideos(visit) {
+        if (!canImport(visit)) return;
+        const identity = visit.own.identity;
+        const current = () => open.has(visit) && canImport(visit) && visit.own.identity === identity;
+        const { importTikTok } = await import("./tiktok-import.js");
+        if (!current()) return;
+        await importTikTok({ api, identity, current });
+        if (!current()) return;
+        profilesChanged();
+        // Both importing and undoing can change the profile and the grid.
+        visit.tileObserver?.disconnect();
+        Object.assign(visit, { loadingPosts: null, loaded: false, posts: [], cursor: null, tab: "posts", byTab: {}, privateRepostIds: new Set() });
+        visit.screen.querySelector("[data-fy-grid-host]").replaceChildren();
+        await loadProfile(visit);
+    }
+
     function renderHeader(visit) {
         const { profile, screen } = visit;
         const handle = `@${profile.username}`;
@@ -211,7 +232,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         screen.querySelector("[data-fy-bell-slot]").innerHTML = visit.isMine ? "" : bellMarkup(profile);
         const share = `<button class="fy-share-profile-button" type="button" data-fy-share-profile>${PROFILE_MORE_COPY.shareProfile}</button>`;
         let actions;
-        if (visit.isMine) actions = `<div class="fy-own-actions"><button class="fy-follow-button" type="button" data-fy-edit-profile>Edit profile</button>${share}</div>`;
+        if (visit.isMine) actions = `<div class="fy-own-actions"><button class="fy-follow-button" type="button" data-fy-edit-profile>Edit profile</button>${share}</div>
+            ${canImport(visit) ? '<button type="button" class="fy-follow-button fy-import-button" data-fy-import><img alt="" decoding="async" src="../assets/app/tiktok-icon-black-square.webp">Import from TikTok</button>' : ""}`;
         else if (watchOnly) actions = `<p class="fy-profile-note">${esc(watchOnly)}</p>`;
         else actions = followMarkup(visit);
         const header = `<div class="fy-profile-header">
@@ -473,6 +495,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (follow) return followAction(visit, follow);
             const list = event.target.closest("[data-fy-follow-list]");
             if (list) return openLists(visit, list.dataset.fyFollowList);
+            if (event.target.closest("[data-fy-import]")) return importVideos(visit);
             if (event.target.closest("[data-fy-edit-profile]")) return editProfile(visit);
             if (event.target.closest("[data-fy-switcher]")) {
                 // A switch shows the new profile here (ForYouMyProfileScreen follows the gate).

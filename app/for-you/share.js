@@ -137,7 +137,7 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
             </div>
             ${chatsEnabled ? `<div class="fy-share-chats" data-fy-chats></div>` : ""}
             <div class="fy-share-row" data-fy-apps>
-                <button class="fy-share-action" type="button" data-fy-copy><span class="fy-share-circle">${ICON_LINK}</span><span data-fy-copy-label>${SHARE_COPY.copyLink}</span></button>
+                <button class="fy-share-action" type="button" data-haptic="manual" data-fy-copy><span class="fy-share-circle">${ICON_LINK}</span><span data-fy-copy-label>${SHARE_COPY.copyLink}</span></button>
                 ${app("snapchat", appArt("snapchat"), "Snapchat")}
                 ${app("instagram", appArt("instagram"), "Instagram")}
                 ${app("tiktok", appArt("tiktok"), "TikTok")}
@@ -152,7 +152,7 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
             </div>` : ""}
             <div class="fy-share-send" data-fy-send-bar hidden>
                 <p class="fy-share-send-error" data-fy-send-error role="alert" hidden></p>
-                <button class="primary-button fy-share-send-button" type="button" data-fy-send></button>
+                <button class="primary-button fy-share-send-button" type="button" data-haptic="manual" data-fy-send></button>
             </div>
         </div>`,
         onReady: ({ dialog, done }) => {
@@ -184,7 +184,7 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                 const caption = status === "sending" ? SHARE_COPY.sending : status === "sent" ? SHARE_COPY.sent : status === "failed" ? SHARE_COPY.retry : name;
                 const state = { idle: "select", selected: "selected", sending: "sending", sent: "sent", failed: "not sent, selected to retry" }[status];
                 const group = chat.name != null || Number(chat.accepted_count || 0) >= 3;
-                return `<button class="fy-share-chat is-${status}" type="button" data-fy-chat="${esc(chat.id)}" aria-label="${esc(`${name}, ${state}`)}">
+                return `<button class="fy-share-chat is-${status}" type="button" data-haptic="selection" data-fy-chat="${esc(chat.id)}" aria-label="${esc(`${name}, ${state}`)}">
                     <span class="fy-share-chat-photo">${photo ? `<img src="${esc(photo)}" alt="" decoding="async">` : (group ? ICON_GROUP : ICON_PERSON)}</span>
                     <span class="fy-share-chat-mark" aria-hidden="true">${status === "failed" ? "!" : status === "selected" || status === "sent" ? ICONS.check : ""}</span>
                     <span class="fy-share-chat-name">${esc(caption)}</span>
@@ -274,6 +274,7 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                 await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT_SENDS, round.length) }, worker));
                 if (api.account() !== owner) return done(null);
                 const failed = round.filter((id) => sends.failed.has(id));
+                if (dialog.open) window.ValidPreferences?.haptic?.(failed.length ? "error" : "success");
                 if (!failed.length) {
                     closing = true;
                     renderChats();
@@ -296,6 +297,7 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                 }
                 $("[data-fy-copy-label]").textContent = SHARE_COPY.copied;
                 $("[data-fy-copy] .fy-share-circle").innerHTML = ICONS.check;
+                if (dialog.open) window.ValidPreferences?.haptic?.("success");
                 report("copy_link", { share_token: token });
                 return;
             }
