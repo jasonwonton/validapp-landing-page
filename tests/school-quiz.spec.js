@@ -40,7 +40,7 @@ test('guest starts without sign-in, answers once, sees scores and enters Valid a
     await page.getByText('Rep my school').click();
     await page.getByRole('searchbox').fill('East');
     await page.getByRole('button',{name:/East High/}).click();
-    await expect(page.getByText('Join Valid to represent your school. Wins against other schools can raise its rank.')).toBeVisible();
+    await expect(page.getByText('Future matches can raise your school’s rank.')).toBeVisible();
     expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('valid:quiz-school')))).toEqual({id:1,name:'East High'});
     await expect(page.getByRole('link',{name:'Open Valid'})).toHaveAttribute('href',/\/app\/\?.*quiz=rankings/);
 });
@@ -175,6 +175,7 @@ for (const colorScheme of ['light','dark']) {
             DemoAPI.prototype.request=async(path)=>{
                 if(path==='/school-quiz/play')return {
                     phase:'result',mode:'human',score:455,rival_score:435,correct:4,rating:1220,change:15,
+                    starting_rating:1205,school_counted:true,school_rank:{before:3,after:2},
                     player,opponent,school:home,rival:{name:'West High',logo:'/quiz/trophy.svg'}
                 };
                 if(!path.endsWith('window=all'))throw Error(path);
@@ -201,10 +202,14 @@ for (const colorScheme of ['light','dark']) {
         await quiz.getByRole('button',{name:'Play 1v1',exact:true}).click();
         await expect(quiz.locator('.sq-scores .sq-avatar')).toHaveCount(0);
         await expect(quiz.locator('.sq-scores .sq-mark img')).toHaveCount(2);
+        await expect(quiz.locator('.sq-move strong')).toHaveText('#3 → #2');
+        await expect(quiz.locator('.sq-move text')).toHaveText('EH');
         await expect(quiz.locator('.sq-scores')).toContainText('Non-binary · 12th');
-        await expect(quiz.locator('.sq-scores')).toContainText('Boy · 9th');
+        await expect(quiz.locator('.sq-scores')).toContainText('You');
         await expect(quiz.locator('.sq-scores')).not.toContainText(/Sam|Jordan|Simulated/);
         await quiz.screenshot({path:info.outputPath('duel-'+colorScheme+'.png')});
+        await quiz.locator('.sq-move').click();
+        await expect(quiz.locator('[aria-pressed=true]')).toHaveText('Within 50 mi');
     });
 }
 
@@ -331,7 +336,7 @@ for (const colorScheme of ['light','dark']) {
         });
         await page.goto('/quiz/');
         await expect(page.locator('h1')).toHaveText('Which school is the smartest?');
-        await expect(page.locator('.sq-pitch')).toContainText('in Valid');
+        await expect(page.locator('.sq-pitch')).toHaveText('Represent your school in Trivia!');
         await expect(page.locator('.sq-main')).toBeInViewport();
         await expect(page.locator('.sq-current')).toHaveText('Guest Elo 1200');
         expect(await page.evaluate(()=>localStorage.getItem('valid:quiz-guest'))).toBeNull();
@@ -351,7 +356,7 @@ for (const colorScheme of ['light','dark']) {
         await page.getByRole('button',{name:/^sign in$/i}).click();
         await page.locator('#weeklyGameRoot .weekly-game-tile').first().click();
         const quiz=page.locator('dialog.sq');
-        await expect(quiz.locator('.sq-pitch')).toHaveText('Rep your school in 1v1 trivia. Beat rivals to climb the rankings.');
+        await expect(quiz.locator('.sq-pitch')).toHaveText('Represent your school in Trivia!');
         await expect(quiz.locator('.sq-main')).toBeInViewport();
         await page.evaluate(()=>document.fonts.ready);
         await expect(quiz.locator('.sq-current')).toHaveText('Your Elo 1342');
@@ -389,7 +394,7 @@ for(const method of ['native','clipboard','cancel','manual','copy']){
         await page.getByRole('button',{name:'Play 1v1'}).click();
         const invite=page.getByRole('button',{name:'Challenge a friend'});
         await expect(invite).toBeVisible();
-        await expect(page.getByRole('heading',{name:'Which school is the smartest?'})).toBeVisible();
+        await expect(page.getByRole('heading',{name:/You won|Draw|You lost/})).toBeVisible();
         await expect(page.locator('.sq-main')).toHaveText('Rep my school');
         await expect(page.getByRole('button',{name:'Copy link'})).toBeVisible();
         await expect(page.getByRole('searchbox')).toHaveCount(0);
@@ -517,7 +522,7 @@ for(const [outcome,change,label] of [['win',24,'+24 Elo'],['loss',-8,'−8 Elo']
         await page.goto('/quiz/');
         await page.getByRole('button',{name:'Play 1v1'}).click();
         await expect(page.locator('.sq-change strong')).toHaveText(label);
-        await expect(page.locator('.sq-change small')).toHaveText('Guest rating · 1200 → '+(1200+change));
+        await expect(page.locator('.sq-change small')).toHaveText('1200 → '+(1200+change));
         await expect(page.locator('.sq-scores .sq-elo')).toHaveCount(0);
         await expect(page.locator('.sq-main')).toHaveText('Rep my school');
         await page.evaluate(()=>document.fonts.ready);
@@ -645,4 +650,28 @@ test('a pending state ranking cannot share a player score as a school rating',as
     await expect(quiz.locator('[data-action=rank-share]:enabled')).toHaveCount(0,{timeout:1000});
     await page.evaluate(()=>window.showState());
     await expect(quiz.getByText('Share school rank')).toBeVisible();
+});
+
+test('only a fresh signup can claim this tab’s Elo and retry as that account',async({page})=>{
+    await page.goto('/quiz/');
+    const sent = await page.evaluate(async()=>{
+        const {claimGuestElo} = await import('/app/school-quiz.js');
+        const key='a'.repeat(64), slot='valid:quiz-claim';
+        const calls=[];
+        const api={user:{id:'new'}, async request(path,options){
+            calls.push([path,options.method,options.headers['X-Quiz-Guest']===key]);
+            if(calls.length===1)throw new Error('offline');
+            return {claimed:true};
+        }};
+        sessionStorage.setItem(slot,JSON.stringify({key}));
+        await claimGuestElo(api);
+        const prior=calls.length;
+        sessionStorage.setItem(slot,JSON.stringify({key}));
+        localStorage.setItem('valid:quiz-guest',key);
+        await claimGuestElo(api,true);
+        await claimGuestElo(api);
+        await claimGuestElo(api);
+        return [prior,calls,localStorage.getItem('valid:quiz-guest'),sessionStorage.getItem(slot)];
+    });
+    expect(sent).toEqual([0,Array(2).fill(['/school-quiz/claim','POST',true]),null,null]);
 });

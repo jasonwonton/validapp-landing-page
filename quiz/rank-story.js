@@ -1,3 +1,4 @@
+import {crest} from './identity.js';
 // Accept only the fields printed on the card. No profile, avatar or account identifiers.
 export async function rankStory({school,rank,rating,scope}) {
     const personal=scope==='school';
@@ -32,7 +33,30 @@ export async function rankStory({school,rank,rating,scope}) {
     box(68,481,960,942,88,ink);
     box(52,460,960,942,88,ink);
     box(62,470,940,922,80,'#ffffff');
-    if(brain.naturalWidth)ctx.drawImage(brain,442,291,196,196);
+    if (personal) {
+        if(brain.naturalWidth)ctx.drawImage(brain,442,291,196,196);
+    } else {
+        // A local crest also works for schools whose directory logo cannot be exported to canvas.
+        const {base,trim,letters,path,star}=crest(school);
+        const shield=new Path2D(path);
+        ctx.save();
+        ctx.translate(430,275);
+        ctx.scale(2.2,2.2);
+        ctx.fillStyle=base;
+        ctx.fill(shield);
+        ctx.lineWidth=5;
+        ctx.strokeStyle=ink;
+        ctx.stroke(shield);
+        ctx.fillStyle=trim;
+        ctx.fill(new Path2D(star));
+        ctx.translate(8,8);
+        ctx.scale(.84,.84);
+        ctx.strokeStyle=trim;
+        ctx.lineWidth=4;
+        ctx.stroke(shield);
+        ctx.restore();
+        label(letters,373,86,trim,146);
+    }
     label('Smartest School',587,60);
     label(personal?'I’m ranked':'We’re ranked',737,69,'#28695f');
     label('#'+rank,928,346);

@@ -1,6 +1,6 @@
 import { mount } from './game.js';
 
-// Never put a guest credential into a link, a log or a signed-in request.
+// Keep the credential out of links and logs. Only the signup claim may use it with auth.
 let key;
 function guestKey(readOnly) {
     if (key) return key;
@@ -24,4 +24,12 @@ async function request(path, options = {}) {
     if (!response.ok) throw Object.assign(new Error(), {status:response.status});
     return response.json();
 }
+// Bind the handoff to this tab's player, even if another tab replaces the stored credential.
+document.querySelector('main').addEventListener('click', event => {
+    if (!event.target.closest('a[href*="quiz=rankings"]')) return;
+    try {
+        sessionStorage.removeItem('valid:quiz-claim');
+        if (key) sessionStorage.setItem('valid:quiz-claim', JSON.stringify({key}));
+    } catch { /* Guest play still works without storage. */ }
+});
 mount(document.querySelector('main'), {request});

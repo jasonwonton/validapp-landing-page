@@ -17,3 +17,31 @@ export function openQuiz({api, profile, destination}) {
     dialog.showModal();
     return dialog;
 }
+
+// Only a successful registration can bind a guest to a new member. A sign-in
+// or account switch must not consume another player's guest history.
+export async function claimGuestElo(api, created = false) {
+    const slot = 'valid:quiz-claim';
+    const user = api.user?.id;
+    if (!user) return;
+    try {
+        const pending = JSON.parse(sessionStorage.getItem(slot));
+        if (!/^[a-f0-9]{64}$/.test(pending?.key || '')) return;
+        if (!pending.user && created) {
+            pending.user = user;
+            sessionStorage.setItem(slot, JSON.stringify(pending));
+        }
+        if (pending.user !== user) {
+            sessionStorage.removeItem(slot);
+            return;
+        }
+        const result = await api.request('/school-quiz/claim', {
+            method:'POST', headers:{'X-Quiz-Guest':pending.key}, quietDiagnostics:true,
+            silentAuthFailure:true, timeoutMs:4000
+        });
+        if (result.claimed && localStorage.getItem('valid:quiz-guest') === pending.key) {
+            localStorage.removeItem('valid:quiz-guest');
+        }
+        if (sessionStorage.getItem(slot) === JSON.stringify(pending)) sessionStorage.removeItem(slot);
+    } catch { /* Retry the bound claim on the next quiz open without interrupting signup. */ }
+}

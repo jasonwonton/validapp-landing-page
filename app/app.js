@@ -114,11 +114,14 @@ function forgetForYouOutboxes() {
 let presenceLifecycle = null;
 let callListenerStarted = false;
 let quizDialog = null;
+let quizSignupClaim = null;
 async function showSchoolQuiz(destination = 'home') {
     if (quizDialog?.open || !api.user?.id) return;
     const current = accountScope();
     try {
-        const { openQuiz } = await import('./school-quiz.js');
+        const { openQuiz, claimGuestElo } = await import('./school-quiz.js');
+        if (quizSignupClaim) await quizSignupClaim;
+        if (current()) await claimGuestElo(api);
         if (current() && !quizDialog?.open) {
             quizDialog = openQuiz({api, destination, profile:openFeedRowProfile});
         }
@@ -1460,6 +1463,7 @@ async function showSignedIn() {
         if (launchURL.searchParams.get('quiz') === 'rankings') {
             const clean = new URL(location.href);
             clean.searchParams.delete('quiz');
+            clean.searchParams.delete('signup');
             history.replaceState(history.state, '', clean);
             try { sessionStorage.removeItem('valid:quiz-school'); } catch {}
             void showSchoolQuiz('rankings');
@@ -5449,6 +5453,15 @@ async function createAccount(event) {
         api.saveSession(login);
         state.signupAccountCreated = true;
         clearSignupDraft();
+        if (new URL(location.href).searchParams.get('quiz') === 'rankings') {
+            // Keep the signup confirmation immediate. Only the quiz waits for its rating.
+            const current = accountScope();
+            const claim = import('./school-quiz.js')
+                .then(({claimGuestElo}) => current() && claimGuestElo(api, true))
+                .catch(() => {})
+                .finally(() => { if (quizSignupClaim === claim) quizSignupClaim = null; });
+            quizSignupClaim = claim;
+        }
         state.inviteToken = null;
         try { sessionStorage.removeItem(INVITE_TOKEN_KEY); } catch (_) { /* Nothing stored. */ }
         state.signupPhotoUpload = profilePicture

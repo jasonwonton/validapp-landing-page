@@ -9,7 +9,7 @@ the selected comparison group, school name, rank and Elo. Personal cards
 omit the student’s identity and game count. File sharing opens the system
 menu. Save image downloads the card. Copy link uses the general play URL.
 
-Guest results ask “Which school is the smartest?” above Rep my school.
+Guest results lead with Rep my school.
 School selection and registration are optional. Only future eligible matches
 affect school standings. Signed-in results lead with Challenge a friend.
 The link icon beside the challenge copies its URL. Only a tap on Challenge a friend
@@ -19,8 +19,9 @@ sharing, copy the URL alone. If both APIs are unavailable, select the link
 for manual copying. Play again starts an unrelated match.
 
 The guest credential is 32 random bytes in browser storage. It is sent only
-to the separate guest endpoint. No school or ranking is accepted from it.
-Guest progress stays separate from the account. A school hint can prefill
+to guest play and the signed-in signup claim. Completing registration in the
+same tab transfers unexpired guest Elo once, including losses. Existing accounts
+keep their own ratings. Earlier games never count for the school. A school hint can prefill
 the signup picker when the directory confirms the same school. The account
 school always wins. The destination after sign-in is My school. Regular
 Inbox players see Rankings directly. The classmate list honors the Valid
@@ -52,17 +53,22 @@ unlock decision and uses the existing profile viewer.
    keep the same games and order in both variants.
    No new paid calls. Static assets use the existing web origin.
 
+For a counted match, show personal Elo and the 50-mile school position in
+separate rows. The rank opens the nearby board. Hide it for guests, replays,
+simulations, same-school matches and schools that have yet to qualify. Use a
+stable two-letter crest when the school logo is missing. School Story images
+use the local crest so third-party logos cannot break PNG export.
+
 ## Copy for Jason
 
-- Smartest School · Valid / Smartest School / NEW / Which school is the smartest? / Play 1v1 trivia now. Rep your school and climb the rankings in Valid.
-- Rep your school in 1v1 trivia. Beat rivals to climb the rankings.
+- Smartest School · Valid / Smartest School / NEW / Which school is the smartest? / Represent your school in Trivia!
 - Your Elo {rating} / Guest Elo {rating} / Beat my score / 5 questions · 10 seconds each / Play 1v1 / Rankings / Close
 - Finding a rival… / Cancel / VS / Rival answered / You / Rival / Both / Simulated match / Boy / Girl / Non-binary / {gender} · {6th–12th} / Friend / {topic} · {n} of 5 / {score} – {score} / 0:10 through 0:00 / Mystery flag / Flag {n}
 - Answer locked / +{points} pts · +{bonus} for speed / Time’s up · {answer} / Incorrect · {answer}
-- {rating} Elo / +{n} Elo / −{n} Elo / 0 Elo / {before} → {after} / Guest rating · {before} → {after} / {n} of 5 correct
+- {rating} Elo / +{n} Elo / −{n} Elo / 0 Elo / {before} → {after} / Your Elo / Guest Elo / {n} of 5 correct
 - You won! 🎉 / Draw / You lost / Faster by {n} ms on correct answers / Slower by {n} ms on correct answers / {n} of 5 correct · {rating} / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Challenge a friend / Copy link / Play again / Rep my school
-- Your school / Find your school / School, city or ZIP / No schools found / Search unavailable / Join Valid to represent your school. Wins against other schools can raise its rank. / Open Valid / Change school
-- My school / Within 50 mi / State / Your Elo · {rating} / #{rank} / 1 game / {n} games / {percent}% correct / Unlock Classmates to see your school’s players. / Play a ranked match to join the board. / Schools qualify after 30 matches with 10 players. / Share school rank
+- Your school / Find your school / School, city or ZIP / No schools found / Search unavailable / Keep your {rating} Elo when you sign up. / Future matches can raise your school’s rank. / Open Valid / Change school
+- My school / Within 50 mi / State / Your Elo · {rating} / #{rank} / #{before} → #{after} / 1 game / {n} games / {percent}% correct / Unlock Classmates to see your school’s players. / Play a ranked match to join the board. / Schools qualify after 30 matches with 10 players. / Share school rank
 - I got {score} in Smartest School[ (simulated match)] 🧠 Think you can beat me? / Link copied! / Challenge link / Game link / Couldn’t share. Try again.
 - Loading rankings… / Share my rank / Share rank / Share image / Save image / Back to rankings / Save the image to share it. / Couldn’t create image. Try again.
 - Smartest School / I’m ranked / We’re ranked / #{rank} / at {school} / in 1v1 trivia / within 50 miles / in the state / {rating} Elo / validapp.lol/quiz
