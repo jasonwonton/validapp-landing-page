@@ -100,11 +100,13 @@ function segmentRequestIds(record, count, first) {
 }
 
 // Resolves to the sent message (small path) or every segment's message.
-export async function deliverChatMedia(api, userId, record, { onProgress, onStatus, signal } = {}) {
+export async function deliverChatMedia(api, userId, record, { onProgress, onStatus, signal, sendPlanClips } = {}) {
     const save = saver(record);
     if (!record.ingest) {
         const mediaAssetId = record.finalized_asset_id || await uploadSmallChatMedia(api, userId, record, save, { onProgress, signal });
+        if (record.plan_id) signal?.throwIfAborted();
         return api.sendChatMessage(userId, record.chat_id, {
+            ...(record.plan_id ? { plan_id: record.plan_id } : {}),
             media_asset_id: mediaAssetId,
             view_once: record.view_once,
             media_text_overlay: record.overlay,
@@ -116,6 +118,16 @@ export async function deliverChatMedia(api, userId, record, { onProgress, onStat
     const segments = status.segments;
     const requestIds = segmentRequestIds(record, segments.length, record.send_request_id);
     if (requestIds !== record.segment_request_ids) await save({ segment_request_ids: requestIds });
+    // One Hangout recording consumes one spot. Only its first segment
+    // links to the plan, so the API must insert all clips atomically.
+    if (record.plan_id) {
+        signal?.throwIfAborted();
+        if (segments.length > 1) return sendPlanClips(segments, requestIds);
+        return api.sendChatMessage(userId, record.chat_id, {
+            plan_id: record.plan_id, media_asset_id: segments[0].media_asset_id,
+            view_once: false, client_request_id: requestIds[0],
+        });
+    }
     onStatus?.(segments.length > 1 ? `Sending ${segments.length} videos…` : "Sending video…");
     const messages = [];
     for (let index = Number(record.sent_segments || 0); index < segments.length; index++) {

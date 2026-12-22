@@ -84,3 +84,15 @@ test("a refused notification change goes back and says Couldn't update chat", as
     await expect(page.getByRole("dialog", { name: "Couldn't update chat" })).toBeVisible();
     await expect(dialog.locator('[data-notification-level="all"]')).toHaveAttribute("aria-checked", "true");
 });
+
+test("hiding a chat clears the room URL even before browser Back completes", async ({page}) => {
+    const dialog = await openDetails(page);
+    await expect(page).toHaveURL(/chat=chat-friends/);
+    // WebKit may reload between list paint and the history traversal.
+    await page.evaluate(() => { history.back = history.go = () => {}; });
+    await dialog.getByRole("button", { name: "Hide chat" }).click();
+    await page.getByRole("dialog", { name: "Hide this chat?" }).getByRole("button", { name: "Hide chat" }).click();
+    await expect(page.locator('[data-chat-screen="list"]')).toBeVisible();
+    expect(new URL(page.url()).searchParams.has("chat")).toBe(false);
+    expect(await page.evaluate(() => history.state.chatId)).toBeUndefined();
+});

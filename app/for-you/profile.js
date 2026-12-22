@@ -7,7 +7,7 @@ import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { isOffAnswer, isWebOff } from "./contract.js";
 import { COPY, canFollow, formatShort, isVideoPost, profileFollowButton, profileStats, watchOnlyLine } from "./model.js";
-import { forYouConfig, forYouSetupAPI, profilesChanged } from "./profile-gate.js";
+import { forYouScreens, forYouConfig, forYouSetupAPI, profilesChanged } from "./profile-gate.js";
 import { hasForYouProfile } from "./setup-model.js";
 import { createPostPlayer } from "./controller.js";
 import { CREATOR_MARK, ICONS, avatarMarkup, esc } from "./view.js";
@@ -253,7 +253,14 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         if (visit.isMine) actions = `<div class="fy-own-actions"><button class="fy-follow-button" type="button" data-fy-edit-profile>Edit profile</button>${share}</div>
             ${canImport(visit) && visit.own.emptyPosts === false ? '<button type="button" class="fy-follow-button fy-import-button" data-fy-import><img alt="" decoding="async" src="../assets/app/tiktok-icon-black-square.webp">Import from TikTok</button>' : ""}`;
         else if (watchOnly) actions = `<p class="fy-profile-note">${esc(watchOnly)}</p>`;
-        else actions = followMarkup(visit);
+        else {
+            actions = followMarkup(visit);
+            const mutual = profile.is_mutual_follow && profile.accepts_messages;
+            if (forYouScreens()?.chatEnabled?.() && selection()?.for_you_mode === "profile" && selection().identity_id
+                && (mutual || profile.messages_everyone)) {
+                actions += `<button type="button" data-fy-message="${esc(selection().identity_id)}" class="fy-follow-button${mutual ? " is-primary" : ""}">Message</button>`;
+            }
+        }
         const header = `<div class="fy-profile-header">
             ${profile.avatar_url ? `<button class="fy-photo-button" type="button" data-fy-photo aria-label="${esc(handle)}">${avatarMarkup(profile, { size: "profile" })}</button>` : avatarMarkup(profile, { size: "profile" })}
             <h2 class="fy-profile-handle"><span>${esc(handle)}</span>${profile.creator_badge ? CREATOR_MARK : ""}</h2>
@@ -622,6 +629,17 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (event.target.closest("[data-fy-close]")) return closeScreen(screen);
             if (event.target.closest("[data-fy-retry-profile]")) return loadProfile(visit);
             if (event.target.closest("[data-fy-retry-grid]")) return loadPosts(visit, true);
+            const message = event.target.closest("[data-fy-message]");
+            if (message) {
+                message.disabled = true;
+                try {
+                    await forYouScreens()?.openChat({ identityId: message.dataset.fyMessage, peerId: visit.identityId,
+                        peerHandle: visit.profile.username, requestId: visit.messageId ||= crypto.randomUUID() });
+                } catch (_) {
+                    if (message.isConnected) await alertSheet({ title: "Couldn't open this chat." });
+                } finally { message.disabled = false; }
+                return;
+            }
             if (event.target.closest("[data-fy-profile-menu]")) return profileMenu(visit);
             if (event.target.closest("[data-fy-drafts-tile]")) return showDrafts(visit);
             if (event.target.closest("[data-fy-views]")) return toggleViewsNote(visit);

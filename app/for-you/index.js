@@ -193,6 +193,23 @@ export async function createForYou(context) {
         try { return sessionStorage.getItem(MODE_KEY) === "feed" ? "feed" : "for-you"; } catch (_) { return "for-you"; }
     }
 
+    let chat;
+    const chatEnabled = () => enabled() && getConfig()?.for_you_chat_enabled === true;
+    async function canChat() {
+        if (!chatEnabled()) return false;
+        const mine = await ensureSelection();
+        return Boolean(chatEnabled() && mine?.for_you_mode === "profile" && mine.identity_id);
+    }
+    async function openChat(options = {}) {
+        const account = getUserId();
+        if (!await canChat()) return false;
+        const actor = selection?.identity_id;
+        if (!actor) return false;
+        chat = await import("../for-you-chat/index.js");
+        if (!chatEnabled() || account !== getUserId() || actor !== selection?.identity_id) return false;
+        return chat.openForYouChat({ identityId: actor, ...options });
+    }
+
     function enabled() {
         return !off && Boolean(getUserId()) && forYouEnabled(getConfig());
     }
@@ -209,6 +226,10 @@ export async function createForYou(context) {
     function sync() {
         // Once /config itself says off, a later "on" is the server's word again.
         if (off && !forYouEnabled(getConfig())) off = false;
+        if (!chatEnabled()) {
+            chat?.resetForYouChat();
+            document.querySelectorAll("[data-fy-message]").forEach(button => button.remove());
+        }
         reposts.sync();
         if (getUserId() && settingsFor !== getUserId() && forYouEnabled(getConfig())) { settingsFor = getUserId(); void settings.load(); }
         renderSwitch();
@@ -341,6 +362,7 @@ export async function createForYou(context) {
         getAPI,
         getConfig,
         screens: {
+            api, getAPI, chatEnabled, openChat, blockOwner, turnOff,
             followChanged,
             importVideos: async (identity, current) => {
                 const { importTikTok } = await import("./tiktok-import.js");
@@ -390,6 +412,7 @@ export async function createForYou(context) {
     }
 
     function turnOff() {
+        chat?.resetForYouChat();
         off = true;
         mode = "feed";
         if (shown) hide();
@@ -721,6 +744,7 @@ export async function createForYou(context) {
     renderSwitch();
 
     const instance = {
+        canChat, openChat,
         sync,
         enabled,
         isShown: () => shown,
@@ -750,6 +774,7 @@ export async function createForYou(context) {
             profiles?.closeAll();
             // Setup, Edit profile, and every For You sheet still open (Share,
             // Report, comments, a list's confirmation) close with the account.
+            chat?.resetForYouChat();
             resetProfileGate();
             // Follow lists and requests opened from a push have no profile screen under them.
             for (const screen of document.querySelectorAll(".fy-screen:not(.hidden)")) context.closeScreen(screen);

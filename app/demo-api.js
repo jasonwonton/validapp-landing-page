@@ -538,6 +538,9 @@ export class DemoAPI {
         };
         this.chatMediaAssets = {};
         this.dailyMediaAssets = {};
+        if (new URLSearchParams(location.search).get("plancard") === "1") {
+            Object.assign(this.chatMessages["chat-noah"][0], { kind: "system", body: "Movie", plan_id: "movie", plan_message_role: "card" });
+        }
         this.chatViewSessions = {};
         this.dailyRows = {
             "chat-mateo": { chat_id: "chat-mateo", ledger_date: ledgerDate, viewer_has_posted_today: false, viewer_has_shared: false, viewer_is_eligible: true, view_gate_locked: true, posted_count: 0, eligible_count: 2, entries: [
@@ -1039,7 +1042,16 @@ export class DemoAPI {
         return null;
     }
     // Media routes without a named method (the ingest) go to the demo media fixtures.
-    async request(path, options = {}) { return (await import("./demo-media.js")).demoMediaRequest(this, path, options); }
+    async request(path, options = {}) {
+        if (/^\/users\/[^/]+\/(plans|whos-down|hangouts|plan-mutes)(\/|\?|$)/.test(path)
+            || (/^\/users\/[^/]+\/chats\/[^/]+\/clip-messages$/.test(path) && JSON.parse(options.body || "{}").plan_id))
+            return (await import("./plans/demo.js")).demoPlansRequest(this, path, options);
+        if (path.includes("/repeat-picks/")) {
+            this.repeatDemo ||= (await import("./repeat-picks/demo.js")).createRepeatPickDemo();
+            return this.repeatDemo(path, options);
+        }
+        return (await import("./demo-media.js")).demoMediaRequest(this, path, options);
+    }
     // Named ingest methods (media-ingest.js prefers them) share the same fixtures.
     createMediaIngest(userId, payload) { return this.request(`/users/${userId}/media-ingests`, { method: "POST", body: JSON.stringify(payload) }); }
     finalizeMediaIngest(userId, ingestId) { return this.request(`/users/${userId}/media-ingests/${ingestId}/finalize`, { method: "POST" }); }
@@ -1073,6 +1085,11 @@ export class DemoAPI {
             enable_report_photos: query.get("reportphotos") !== "0",
             enable_chats: true,
             enable_web_chats: true,
+            ...(query.get("social") === "1" && { repeat_pick_connect_enabled: true }),
+            ...(["social", "hangouts"].some(k => query.get(k) === "1") &&
+                { plans_enabled: true, plans_whos_down_enabled: true, plans_memento_enabled: true }),
+            ...(["social", "fychat"].some(k => query.get(k) === "1") &&
+                { enable_web_for_you: true, for_you_enabled: true, for_you_chat_enabled: true }),
             enable_chat_daily_ledger: true,
             enable_web_mementos: true,
             day1_memento_step_enabled: true,

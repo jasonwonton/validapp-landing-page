@@ -1,0 +1,45 @@
+# Repeat-pick matches in Chats
+
+The PWA follows iOS `MutualMatchModel`, `MutualMatchCard` and `RepeatPickRequests` at `c6f54c77f`. The contract comes from `app/api/repeat_picks.py`, `app/services/repeat_pick_connect.py` and `app/repositories/postgres/repeat_picks.py` at `bc6cef53b`.
+
+## Eligibility and rollback
+
+The PWA requires `enable_chats`, `enable_web_chats` and `repeat_pick_connect_enabled` to be true. An absent or disabled flag removes the card, prevents its requests and leaves existing chats and answers intact. The existing backend school experiment controls eligibility. A missing school or the holdout arm (50% of schools by default) returns no offer. There is no client lottery or client-side analysis of polls.
+
+For a new offer, each person must have picked the other at least twice over 14 days, with at least three repeat targets each to protect anonymity. The server checks pair safety, existing chats, a 30-day pair cooldown and a daily offer limit. The first answer stands. A second yes triggers another safety check before opening the accepted room and notifying both participants. No new backend changes, flags, experiments, push types or cache keys are required.
+
+## State and consent
+
+| Server result or action | PWA behavior |
+| --- | --- |
+| No offer, invalid payload, failed read | Omit the card. |
+| Open | Show an anonymous invitation with two explicit choices. |
+| Connect | Light haptic. POST only the yes answer, with the device time zone in the URL. Disable both buttons while sending. |
+| Not now | POST no. Remove the card on success. |
+| Temporary answer failure | Offer a retry. A missing, forbidden or expired prompt disappears. |
+| Waiting | The other person may have declined or may have yet to respond. Both cases have identical copy. Drop all partner and room fields before rendering open or waiting states. |
+| Expired | Open and waiting invitations automatically disappear at the server deadline, normally seven days after offer. |
+| Matched | Require a partner and chat ID. Show the first name and avatar. Hide a known blocked, inactive or unaccepted chat. The server can return matches for three days after mutual consent even if the original invitation expired. |
+| Say hi | Light haptic. Navigate to the existing chat. No text, wave or invitation is sent. Remember up to 50 opened match IDs locally for each viewer. |
+| Account reset | Clear the card, expiry timer and pending request. Ignore late responses. |
+
+The inbox reuses a successful read for five minutes, including a null response. Failed reads wait one minute before the next inbox reload can retry. There is no independent polling. The single expiry timer only updates the UI. The PWA never sends a candidate user ID or an inferred match. The separate one-sided Play banner is outside this inbox flow.
+
+## Copy for review
+
+All text follows the iOS card.
+
+- “Someone you keep picking keeps picking you”
+- “They'll only know if you both say yes.”
+- “Not now”
+- “Connect”
+- “Didn't send. Try again”
+- “You're in”
+- “If they say yes too, we'll open a chat.”
+- “You and {first name} picked each other 👀” with “a friend” as fallback
+- “Your chat is open”
+- “👋 Say hi”
+
+## Verification
+
+Use `/app/?demo=1&signin=1&recap=off&social=1` and open Chats. The synthetic mutual answer opens the existing Noah demo room. Run `PLAYWRIGHT_PORT=5813 npx playwright test tests/repeat-picks.spec.js --workers=1` for 320 and 390 px light and dark renders plus privacy, expiry, retry, storage, session and request checks. No production vote, match or message is needed.

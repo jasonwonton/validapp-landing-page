@@ -1,0 +1,108 @@
+import { esc } from "../for-you/view.js";
+import { warningKind } from "./safety.js";
+
+export function composer({ form, valid, send, sentCount, room, onMessage, onRefusal }) {
+    form.innerHTML = `<div data-reply hidden></div><div role="status" hidden></div>
+        <div class="dm-input"><textarea aria-label="Message" placeholder="Message" rows="1" maxlength="2000"></textarea>
+        <button aria-label="Send" type="submit" disabled>
+            <svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button></div>`;
+    const text = form.querySelector("textarea");
+    const submit = form.querySelector("button");
+    const reply = form.querySelector("[data-reply]");
+    const status = form.querySelector("[role=status]");
+    let sending = false, target, pending, warned, nudged;
+    const body = () => text.value.trim();
+    function update() {
+        text.readOnly = sending;
+        submit.disabled = sending || !body() || !status.hidden && Boolean(status.querySelector("[data-anyway]"));
+    }
+    function resetWarning() {
+        status.hidden = true;
+        status.replaceChildren();
+        pending = null;
+        if (!body()) warned = nudged = null;
+        update();
+    }
+    function replyTo(message) {
+        if (sending) return;
+        target = message;
+        reply.hidden = !message;
+        reply.innerHTML = message ? `<span>Replying to · ${esc(message.body)}</span><button type="button" aria-label="Cancel reply">×</button>` : "";
+        if (message) reply.querySelector("button").onclick = () => replyTo(null);
+        resetWarning();
+        text.focus();
+    }
+    function warn(message, proceed) {
+        status.hidden = false;
+        status.innerHTML = `<p>${esc(message)}</p><button type="button">Edit</button><button type="button" data-anyway>Send anyway</button>`;
+        status.querySelector("button").onclick = () => { resetWarning(); text.focus(); };
+        status.querySelector("[data-anyway]").onclick = proceed;
+        update();
+    }
+
+    async function deliver() {
+        if (!valid() || sending || form.hidden || !pending) return;
+        const payload = pending;
+        sending = true;
+        status.hidden = true;
+        update();
+        try {
+            const message = await send(payload);
+            if (!valid()) return;
+            text.value = "";
+            reply.hidden = true;
+            reply.replaceChildren();
+            target = null;
+            resetWarning();
+            window.ValidPreferences?.haptic?.("success");
+            onMessage(message);
+        } catch (error) {
+            if (!valid()) return;
+            const detail = error?.detail;
+            if (error.status === 409 && detail?.code === "dm_putdown_nudge") {
+                nudged = true;
+                warn([detail.title, detail.message].filter(Boolean).join(" · ") || "This might be hurtful.", () => {
+                    pending.nudge_response = "sent_anyway";
+                    void deliver();
+                });
+            } else {
+                status.hidden = false;
+                status.textContent = detail?.message || "Couldn't send your message.";
+                if (!error.status || error.status >= 500 || error.status === 408) {
+                    const retry = document.createElement("button");
+                    retry.type = "button";
+                    retry.textContent = "Try again";
+                    retry.onclick = deliver;
+                    status.append(retry);
+                } else {
+                    pending = null;
+                    onRefusal(detail?.code);
+                }
+            }
+        } finally { sending = false; update(); }
+    }
+
+    text.oninput = resetWarning;
+    text.onkeydown = event => {
+        if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+        event.preventDefault();
+        if (!submit.disabled) form.requestSubmit();
+    };
+    form.onsubmit = event => {
+        event.preventDefault();
+        if (submit.disabled || !valid() || form.hidden) return;
+        if (pending) return void deliver();
+        const kind = warningKind(body(), room(), sentCount());
+        if (kind) warned = kind;
+        pending = {
+            body: body(), client_request_id: crypto.randomUUID(), nudge: true, shows_refusal: true,
+            ...(target && { reply_to_message_id: target.id }),
+            ...(warned && { solicitation_warning: kind ? "sent_anyway" : "edited", warning_kind: warned }),
+            ...(nudged && { nudge_response: "edited" }),
+        };
+        if (kind) warn("This might make someone uncomfortable. Are you sure you want to send it?", deliver);
+        else void deliver();
+    };
+    return { replyTo, busy: () => sending, remove: id => { if (target?.id === id) replyTo(null); } };
+}

@@ -23,6 +23,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["calls/livekit.bundle.js", "built at package time and loaded only when a call starts"],
     ["calls/index.js", "the call controller loads when a call starts or rings; calls need the network"],
     ["vault/index.js", "Memories and Vault read signed media from the API"],
+    ["chat/social.js", "For You messages, invitations and repeat matches require a live account and current server permissions"],
     ["chat/requests.js", "the Requests screen reads and answers the live requests list"],
     ["memento/days.js", "the Mementos page reads each day's row and signed photos from the API before it shows anything"],
     ["chat/row-menu.js", "a Chats row's long-press menu: every action (read, mute, report, block, leave) needs the network"],

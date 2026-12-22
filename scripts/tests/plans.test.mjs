@@ -1,0 +1,88 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { actions, createPayload, selectionLimit, mergePage, whenPayload, canShowHangout } from "../../app/plans/model.js";
+
+test("no stale invite, passed invite, or expired plan can be accepted", () => {
+    const pending = { viewer_role: "invitee", viewer_invite_state: "pending", status: "active" };
+    assert.equal(actions(pending).answer, true);
+    for (const change of [{viewer_invite_state:"left"}, {viewer_invite_state:"passed"}, {status:"expired"}, {status:"cancelled"}, {invite_expires_at:"2001-01-01T00:00:00Z"}]) {
+        assert.equal(actions({...pending, ...change}).answer, false);
+    }
+    assert.equal(actions({status:"pending",viewer_role:"organizer"}).cancel,true);
+    const joined = actions({status:"active",viewer_role:"member",viewer_invite_state:"accepted"});
+    assert.equal(joined.leave,true);
+    assert.equal(joined.cancel,false);
+});
+
+test("one group uses a single waiting slot, but the organizer and daily quota count", () => {
+    const limits = {max_recipients:50,daily_invites_left:17,pending_asks_left:1};
+    assert.equal(selectionLimit(limits),17);
+    assert.equal(selectionLimit({...limits,spots_left:2}),2);
+    assert.equal(selectionLimit({...limits,pending_asks_left:0}),0);
+    assert.equal(selectionLimit({...limits,daily_invites_left:55}),49);
+});
+
+test("School sharing is opt-in and exact times are future times with a zone", () => {
+    assert.equal(whenPayload("exact","2020-01-01T08:00"),null);
+    const draft = {activity:"boba",kind:"this_weekend",picked:["f"],where:"  School  ",note:" ",open:true};
+    const payload = createPayload(draft);
+    assert.equal(payload.whos_down,true);
+    assert.equal(payload.post_hangout_to_school,false);
+    assert.equal(payload.where,"School");
+    assert.equal(payload.note,null);
+    assert.ok(payload.when.timezone);
+    assert.equal(createPayload({...draft,open:false,school:true}).post_hangout_to_school,false);
+    assert.equal(canShowHangout({plans_enabled:false,plans_hangout_enabled:true}),false);
+});
+
+test("pagination never merges member media into a School view", () => {
+    const first = {view:"member", plan_id:"a", pics:[{item_id:"1"}], videos:[]};
+    const next = {view:"member", plan_id:"a", pics:[{item_id:"1"},{item_id:"2"}], videos:[]};
+    assert.equal(mergePage(first,next).pics.length,2);
+    assert.equal(mergePage(first,{...next,view:"school",pics:[]}).pics.length,0);
+    assert.equal(mergePage(first,{...next,plan_id:"b",pics:[]}).pics.length,0);
+});
+
+test("chat delivery binds a Hangout attachment to its plan and leaves ordinary chat alone", async () => {
+    const {deliverChatMedia} = await import("../../app/media-delivery.js");
+    const api = {sendChatMessage: async (user,chat,payload) => ({user,chat,...payload})};
+    const record = {chat_id:"room",finalized_asset_id:"media",send_request_id:"send",view_once:false};
+    const ordinary = await deliverChatMedia(api,"u",record);
+    assert.equal(Object.hasOwn(ordinary,"plan_id"),false);
+    const hangout = await deliverChatMedia(api,"u",{...record,plan_id:"plan"});
+    assert.equal(hangout.plan_id,"plan");
+    assert.equal(hangout.view_once,false);
+});
+
+test("a retried Hangout clip group posts one atomic message with stable request IDs", async () => {
+    const {sendAttachment} = await import("../../app/plans/media.js");
+    const calls = [];
+    const api = {
+        getMediaIngest:async () => ({state:"ready",segments:[{media_asset_id:"a"},{media_asset_id:"b"}]}),
+        request:async (route,options) => calls.push([route,JSON.parse(options.body)]),
+    };
+    const record = {chat_id:"room",plan_id:"plan",send_request_id:"send",ingest:true,
+        ingest_id:"ingested",ingest_finalized:true,clip_group_id:"group"};
+    await sendAttachment(api,"u",record,new AbortController().signal);
+    await sendAttachment(api,"u",record,new AbortController().signal);
+    assert.equal(calls[0][0],"/users/u/chats/room/clip-messages");
+    assert.equal(calls[0][1].segments.length,2);
+    assert.equal(calls[0][1].plan_id,"plan");
+    assert.deepEqual(calls[1],calls[0]);
+});
+
+test("ordinary multi-clip messages retain individual delivery and cancelled plan sends stop",async () => {
+    const {deliverChatMedia} = await import("../../app/media-delivery.js");
+    const calls = [];
+    const api = {
+        getMediaIngest:async () => ({state:"ready",segments:[{media_asset_id:"a"},{media_asset_id:"b"}]}),
+        sendChatMessage:async (user,room,payload) => calls.push(payload),
+    };
+    await deliverChatMedia(api,"u",{chat_id:"room",send_request_id:"send",ingest:true,ingest_id:"old",ingest_finalized:true});
+    assert.deepEqual(calls.map(p=>p.media_asset_id),["a","b"]);
+    assert.ok(calls.every(p=>!("plan_id" in p)));
+    const abort = new AbortController();
+    abort.abort();
+    await assert.rejects(deliverChatMedia(api,"u",{plan_id:"plan",chat_id:"room",finalized_asset_id:"media"},{signal:abort.signal}),{name:"AbortError"});
+    assert.equal(calls.length,2);
+});
