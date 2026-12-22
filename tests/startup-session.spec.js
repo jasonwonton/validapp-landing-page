@@ -1056,3 +1056,79 @@ test("without Web Locks a late login cookie stays quarantined on reload", async 
     await expect(page.locator("#signInDialog")).toBeVisible({ timeout: 3500 });
     await expect(page.locator("#appView")).toBeHidden();
 });
+
+for (const editor of ["bio","profile"]) test("cross-tab sign-out retires the previous " + editor + " editor before account switch", async ({page,context}) => {
+    const {server} = await pushSetup(page);
+    const other = await context.newPage();
+    await other.addInitScript(CREDENTIAL_STUB);
+    await mockServer(other,server);
+    await other.goto("/app/");
+    await other.getByRole("button", {name:"Profile", exact:true}).click();
+    await other.locator("[data-edit-" + editor + "]").first().click();
+    const dialog = other.locator("#" + editor + "Dialog");
+    await expect(dialog).toBeVisible();
+    if (editor === "bio") await other.locator("#profileBio").fill("Private draft for Alpha");
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    await page.route("**/api/v1/auth/logout", async route => {
+        await pending;
+        server.account = null;
+        await route.fulfill({status:204});
+    });
+    try {
+        await requestLogout(page);
+        await expect(other.locator("#appView")).toBeHidden();
+        await expect.soft(dialog).not.toHaveAttribute("open","", { timeout: 1500 });
+    } finally { release(); }
+    await signInAs(other,server,"user-bravo");
+    await expect(dialog).toBeHidden({timeout:1500});
+    if (editor === "bio") {
+        await other.getByRole("button", {name:"Profile",exact:true}).click();
+        await other.locator("[data-edit-bio]").first().click();
+        await expect(other.locator("#profileBio")).not.toHaveValue("Private draft for Alpha");
+    }
+    expect(server.requests.filter(r => r.path === "/users/user-bravo/bio")).toHaveLength(0);
+});
+
+test("an old bio save cannot overwrite the next account's open editor", async ({ page, context }) => {
+    const { server } = await pushSetup(page);
+    const other = await context.newPage();
+    await other.addInitScript(CREDENTIAL_STUB);
+    await mockServer(other, server);
+    await other.goto("/app/");
+    const openBio = async () => {
+        await other.getByRole("button", { name: "Profile", exact: true }).click();
+        await other.locator("[data-edit-bio]").first().click();
+    };
+    await openBio();
+    await other.locator("#profileBio").fill("Alpha submitted bio");
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    const path = "**/api/v1/users/user-alpha/bio";
+    await other.route(path, async route => {
+        await pending;
+        await route.fulfill({ json: { user_id: "user-alpha", first_name: "Alpha", bio: "Alpha submitted bio" } });
+    });
+    const submitted = other.waitForRequest(path);
+    await other.locator("#saveBioButton").click();
+    await submitted;
+    const answered = other.waitForResponse(path);
+    try {
+        await page.route("**/api/v1/auth/logout", route => {
+            server.account = null;
+            return route.fulfill({ status: 204 });
+        });
+        await requestLogout(page);
+        await signInAs(other, server, "user-bravo");
+        // Isolate the in-flight response even on a base that left the sheet open.
+        await other.locator("#bioDialog").evaluate(dialog => dialog.close());
+        await openBio();
+        await other.locator("#profileBio").fill("Bravo unsaved bio");
+    } finally { release(); }
+    await (await answered).finished();
+    await other.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(other.locator("#bioDialog")).toBeVisible({ timeout: 1500 });
+    await expect(other.locator("#profileBio")).toHaveValue("Bravo unsaved bio");
+    await expect(other.locator("#saveBioButton")).toBeEnabled();
+    await expect(other.locator("[data-edit-bio]").first()).not.toContainText("Alpha submitted bio");
+});
