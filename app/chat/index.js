@@ -1147,7 +1147,7 @@ export function createChatsView({ demoMode, openChatFromElsewhere, openDetailScr
             if (epoch !== socialEpoch) return;
             social ||= createChatSocial({ $, api, userId, getConfig, getForYou, softHaptic, openChat, demoMode,
                 openChatFromElsewhere, openDetailScreen, closeDetailScreen, store, showToast,
-                refreshRecent: renderRecentConversations,
+                refreshRecent: renderRecentConversations, renderChatList,
                 listVisible: () => activation?.isCurrent?.() && !store.state.activeChatId &&
                     !new URLSearchParams(location.search).has("chat") && !$(".chat-list-screen").classList.contains("hidden") });
             await social.sync(refresh);

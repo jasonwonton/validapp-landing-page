@@ -1,11 +1,16 @@
 // iOS MutualMatchModel and MutualMatchCard. Only the server can offer a
 // match, decide both people opted in and create their accepted chat.
+import { BLOCK_CHANGE_EVENT } from '../api.js';
 import { escapeChatHTML, safeMediaURL } from '../chat/models.js';
 import { mediaImageMarkup } from '../media-url.js';
 import { ensureStyles, validId } from './shared.js';
 import { serverClock } from '../server-clock.js';
 
 const RELOAD_MS = 5 * 60_000;
+
+// New rooms are active from the start, including a pending 1:1.
+const accepted = chat => chat?.status === 'active' && chat.membership_status === 'accepted' &&
+    !chat.has_viewer_blocked_member && !(chat.pending_count > 0);
 
 function readSeen(uid) {
     try {
@@ -29,7 +34,7 @@ function readPrompt(value, uid, seen) {
     // when the original invitation would by now have expired.
     if (state !== 'matched' || seen.includes(id) || !validId(chatId) ||
         !validId(partner?.user_id) || partner.user_id === uid || typeof partner.first_name !== 'string') return null;
-    return { id, state, chatId, name: partner.first_name.trim() || 'a friend', avatar: partner.avatar_url };
+    return { id, state, chatId, partnerId: partner.user_id, name: partner.first_name.trim() || 'a friend', avatar: partner.avatar_url };
 }
 
 function content(prompt, api) {
@@ -55,13 +60,14 @@ function content(prompt, api) {
     </div>`}`;
 }
 
-export function createRepeatPicks({ root, api, getConfig, userId, softHaptic, openChat, knownChat }) {
-    let uid, prompt, pending, timer, nextLoad = 0, seen = [];
+export function createRepeatPicks({ root, api, getConfig, userId, softHaptic, openChat, knownChat, updateChat }) {
+    const blocked = new Set();
+    let uid, revision, prompt, pending, timer, nextLoad = 0, seen = [];
 
     function enabled() {
         const config = getConfig();
         return config?.enable_chats === true && config.enable_web_chats === true &&
-            config.repeat_pick_connect_enabled === true && Boolean(uid) && uid === userId();
+            config.repeat_pick_connect_enabled === true && Boolean(uid) && uid === userId() && revision === api.sessionRevision;
     }
 
     function visible() {
@@ -69,8 +75,46 @@ export function createRepeatPicks({ root, api, getConfig, userId, softHaptic, op
         if (prompt.state !== 'matched') return prompt.expires > serverClock.now();
         // A second yes can arrive before the inbox lists the new room.
         // A known block/removal always wins over an older match response.
+        if (blocked.has(prompt.partnerId)) return false;
         const chat = knownChat?.(prompt.chatId);
-        return !chat || (chat.membership_status === 'accepted' && chat.status === 'active' && chat.has_viewer_blocked_member !== true);
+        return !chat || accepted(chat);
+    }
+
+    function onBlock({ detail }) {
+        if (!enabled() || detail?.viewerId !== uid || !detail.personId) return;
+        if (detail.blocked === false) blocked.delete(detail.personId);
+        else blocked.add(detail.personId);
+        if (prompt?.partnerId === detail.personId && !visible()) render();
+    }
+
+    // A mutual yes can resolve a direct invitation created since the offer.
+    // Only re-read a conflicting pending row. A match is never itself evidence
+    // of chat membership, and a later block or inbox update takes precedence.
+    async function reconcile(result, request) {
+        if (!enabled()) return null;
+        const next = readPrompt(result, uid, seen);
+        if (next?.state !== 'matched') return next;
+        if (blocked.has(next.partnerId)) return null;
+        const previous = knownChat?.(next.chatId);
+        if (!previous || accepted(previous)) return next;
+        if (previous.has_viewer_blocked_member || !['active', 'pending'].includes(previous.status) ||
+            !['invited', 'accepted'].includes(previous.membership_status)) return null;
+        // upsertChat normalizes every row, including unrelated rooms. Compare
+        // the one JSON snapshot so an unchanged clone can still be repaired.
+        const snapshot = JSON.stringify(previous);
+        let detail;
+        try { detail = await api.getChat(uid, next.chatId); }
+        catch { return null; }
+        if (request !== pending || !enabled() || blocked.has(next.partnerId)) return null;
+        const { chat, members } = detail || {};
+        if (chat?.id !== next.chatId || !accepted(chat) || !Array.isArray(members) || members.length !== 2 ||
+            ![uid, next.partnerId].every(id => members.some(m => m?.user_id === id &&
+                m.status === 'accepted' && !m.is_blocked_by_viewer))) return null;
+        const current = knownChat(next.chatId);
+        if (accepted(current)) return next;
+        if (!current || current.has_viewer_blocked_member || JSON.stringify(current) !== snapshot) return null;
+        updateChat(chat);
+        return next;
     }
 
     function render() {
@@ -93,6 +137,8 @@ export function createRepeatPicks({ root, api, getConfig, userId, softHaptic, op
     }
 
     function reset() {
+        removeEventListener(BLOCK_CHANGE_EVENT, onBlock);
+        blocked.clear();
         pending?.abort();
         pending = uid = prompt = null;
         nextLoad = 0;
@@ -103,10 +149,14 @@ export function createRepeatPicks({ root, api, getConfig, userId, softHaptic, op
     const path = () => `/users/${encodeURIComponent(uid)}/repeat-picks/match`;
 
     async function refresh() {
-        if (uid !== userId()) {
+        if (uid !== userId() || revision !== api.sessionRevision) {
             reset();
             uid = userId();
-            if (uid) seen = readSeen(uid);
+            revision = api.sessionRevision;
+            if (uid) {
+                seen = readSeen(uid);
+                addEventListener(BLOCK_CHANGE_EVENT, onBlock);
+            }
         }
         if (!enabled()) return reset();
         if (pending || Date.now() < nextLoad) {
@@ -118,7 +168,8 @@ export function createRepeatPicks({ root, api, getConfig, userId, softHaptic, op
         try {
             const response = await api.request(path(), { signal: request.signal, cache: 'no-store' });
             if (pending !== request) return;
-            prompt = readPrompt(response?.prompt, uid, seen);
+            const next = await reconcile(response?.prompt, request);
+            if (pending === request) prompt = next;
         } catch {
             if (pending !== request) return;
             prompt = null;
@@ -161,7 +212,11 @@ export function createRepeatPicks({ root, api, getConfig, userId, softHaptic, op
             });
             if (pending !== request) return;
             const result = response?.prompt;
-            prompt = action === 'yes' && result?.match_id === id ? readPrompt(result, uid, seen) : null;
+            // Another device may already have answered. First answer wins,
+            // so trust the server's resulting state for this match only.
+            const next = result?.match_id === id && result.state !== 'open' ? await reconcile(result, request) : null;
+            if (pending !== request) return;
+            prompt = next;
             nextLoad = Date.now() + RELOAD_MS;
             render();
         } catch (error) {
