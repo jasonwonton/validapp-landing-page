@@ -8735,8 +8735,10 @@ async function answerPlayQuestion(choiceId) {
         clientRequestId: crypto.randomUUID?.(),
         ...(playFriendsLoaded ? playFriendsLoaded.voteFields(selected, question.id) : playFriendsVoteFields(state.config, selected, { viewerId: api.user?.id })),
     });
+    const current = accountScope();
     try {
         const submitted = await submitVoteWithRetry(api.user.id, payload);
+        if (!current()) return;
         if (submitted.alreadyRecorded) {
             // PlayViewModel.handleAlreadyRecordedVote: stored already; the server's numbers come with the next read.
             recordPollParticipation(api.user?.id, true);
@@ -8745,6 +8747,15 @@ async function answerPlayQuestion(choiceId) {
             return;
         }
         const { result } = submitted;
+        const prompt = result.repeat_pick;
+        const canOffer = () => current() && playChatsEnabled() && state.config.repeat_pick_connect_enabled === true &&
+            !state.playBlockedUserIds.includes(prompt.target_user_id);
+        if (prompt && canOffer()) {
+            // A missed optional prompt must never retry an accepted vote.
+            void import("./repeat-picks/play.js")
+                .then(({ offer }) => offer(api, prompt, canOffer, openChatFromElsewhere))
+                .catch(() => {});
+        }
         const auraEarned = Math.max(0, Number(result.aura_points_earned ?? expectedAura));
         const earnedDifference = auraEarned - expectedAura;
         state.playAuraEarned = Math.max(0, state.playAuraEarned + earnedDifference);
@@ -8767,6 +8778,7 @@ async function answerPlayQuestion(choiceId) {
         refreshProfile();
         refreshFeedGateStatus();
     } catch (error) {
+        if (!current()) return;
         // A vote refused because polls are off: remember it and show "Polls are off" (iOS drops the card quietly).
         if (isPollsOffRefusal(error)) recordPollParticipation(api.user?.id, false);
         // Keep moving like iOS; only take back the aura this vote promised.
