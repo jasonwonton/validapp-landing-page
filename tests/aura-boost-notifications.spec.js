@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
 
 async function openNotification(page, query) {
     await page.goto(`/app/?demo=1&signin=1&${query}`);
@@ -52,10 +53,10 @@ test("secret-admirer boost notification short of aura says how much is missing",
 
 test("a failed target-back boost says Couldn't send it", async ({ page }) => {
     await openNotification(page, "notification=targeted_by_boost");
-    await page.evaluate(async () => {
-        const { DemoAPI } = await import("/app/demo-api.js");
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
         DemoAPI.prototype.purchaseTargetedBoost = async () => { throw Object.assign(new Error("Boosts are paused right now."), { name: "APIError", status: 409 }); };
-    });
+    }, modulePath("demo-api.js"));
     const picker = page.locator("#targetedBoostDialog");
     await expect(picker.locator("[data-targeted-boost]").first()).toBeVisible();
     await picker.locator("[data-targeted-boost]:not(:disabled)").first().click();
@@ -67,19 +68,23 @@ test("a failed target-back boost says Couldn't send it", async ({ page }) => {
 
 // The target ring is a ::after pseudo-element (an opacity fade, not a box-shadow
 // animation); every notification target must carry it, sized to its border.
-test("notification targets show the ring around their border", async ({ page }) => {
+for (const layout of ["classic", "redesign"]) test(`notification targets show the ring around their border in ${layout}`, async ({ page }) => {
+    const query = layout === "redesign" ? "fychat=1&" : "";
     const ring = (locator) => locator.evaluate((element) => {
         const after = getComputedStyle(element, "::after");
-        const border = parseFloat(getComputedStyle(element).borderTopWidth);
-        return { animation: after.animationName, shadow: after.boxShadow, inset: after.top, border: `-${border}px` };
+        const sides = ["Top", "Right", "Bottom", "Left"];
+        const style = getComputedStyle(element);
+        return { animation: after.animationName, shadow: after.boxShadow,
+            inset: sides.map(side => after[side.toLowerCase()]),
+            border: sides.map(side => `${-parseFloat(style["border" + side + "Width"])}px`) };
     });
-    await openNotification(page, "tab=profile&notification=aura_gifted");
+    await openNotification(page, query + "tab=profile&notification=aura_gifted");
     await expect(page.locator("[data-profile-stat='aura']")).toBeFocused();
     const aura = await ring(page.locator("[data-profile-stat='aura']"));
     expect(aura).toMatchObject({ animation: "question-target", inset: aura.border });
     expect(aura.shadow).toMatch(/0px 0px 0px 5px$/);
 
-    await openNotification(page, "tab=profile&notification=boost_expired&boost_type=targeted");
+    await openNotification(page, query + "tab=profile&notification=boost_expired&boost_type=targeted");
     await expect(page.locator("#purchasesSection")).toBeFocused();
     const purchases = await ring(page.locator("#purchasesSection"));
     expect(purchases).toMatchObject({ animation: "question-target", inset: purchases.border });
@@ -88,7 +93,7 @@ test("notification targets show the ring around their border", async ({ page }) 
 
 // PushTapRoute.isForAnotherAccount: a push whose `r` names another account opens nothing.
 test("a secret-admirer push for another account (its r hint) opens nothing; for this one it opens", async ({ page }) => {
-    const hint = async (userId) => page.evaluate(async (id) => (await import("/app/push-recipient.js")).recipientHint(id), userId);
+    const hint = async (userId) => page.evaluate(async ([id, path]) => (await import(path)).recipientHint(id), [userId, modulePath("push-recipient.js")]);
     await page.goto("/app/?demo=1");
     const other = await hint("someone-else");
     const mine = await hint("demo-user");
@@ -98,4 +103,34 @@ test("a secret-admirer push for another account (its r hint) opens nothing; for 
     await expect(page.locator("#targetedBoostDialog")).toBeHidden();
     await openNotification(page, `notification=targeted_by_boost&r=${mine}`);
     await expect(page.locator("#targetedBoostDialog")).toBeVisible();
+});
+
+for (const theme of ["light", "dark"]) test(`a late privacy read keeps Aura focused on the narrow ${theme} profile`, async ({ page, browserName }, info) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.emulateMedia({ colorScheme: theme });
+    await page.goto("/app/?demo=1&signin=1&fychat=1&notification=aura_gifted");
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const request = DemoAPI.prototype.request;
+        DemoAPI.prototype.request = function (route, options) {
+            if (route.endsWith("/school-details")) {
+                return new Promise(resolve => { window.hideSchool = () => resolve({ setting: "nobody" }); });
+            }
+            return request.call(this, route, options);
+        };
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    const aura = page.locator(".profile-v4 [data-profile-stat='aura']");
+    const school = page.locator("#profileCard .profile-school-meta");
+    await expect(aura).toBeFocused();
+    await expect(school).toBeVisible();
+    await page.waitForFunction(() => typeof window.hideSchool === "function");
+    await page.evaluate(() => window.hideSchool());
+    await expect(school).toHaveCount(0);
+    await expect(aura).toBeFocused();
+    await expect(aura).toBeInViewport();
+    await page.screenshot({ path: info.outputPath("aura-" + theme + ".png"), scale: "css" });
+    // macOS Safari uses Option-Tab to include buttons in keyboard navigation.
+    await page.keyboard.press(browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab");
+    await expect(page.locator("[data-profile-friends]")).toBeFocused();
 });
