@@ -37,6 +37,17 @@ function people(prefix, count, { offset = 0 } = {}) {
     });
 }
 
+function ownPosts(kind, count, identityId) {
+    return Array.from({ length: count }, (_, index) => ({
+        id: `${kind}-${String(identityId).slice(-4)}-${index}`, kind: "carousel", caption: "", hashtags: [], caption_mentions: [],
+        created_at: new Date(Date.now() - index * 3_600_000).toISOString(),
+        owner: { user_id: identityId, identity_kind: "alt", username: "jules.fy", has_avatar: false, is_mine: kind === "p", follow: null },
+        media: [{ url: `${FIXTURES}/photo${(index % 6) + 1}.jpg`, thumbnail_url: `${FIXTURES}/photo${(index % 6) + 1}.jpg`, content_type: "image/jpeg", width: 720, height: 960, variants: [], request_headers: {} }],
+        counts: { views: 100 + index, likes: index, comments: 0, shares: 0, tries: 0, saves: 0 }, liked_by_me: kind === "l", saved_by_me: false,
+        feed_source: "global", liked_by_friends: [], liked_by_friends_count: 0, recommendation: null, music_credit: null, sound: null,
+    }));
+}
+
 export function createSetupDemo({ params, getSelection, setSelection, owns }) {
     const mode = params.get("fysetup") || "";
     const identities = mode === "many"
@@ -44,7 +55,7 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
             { id: "d4000000-0000-4000-8000-000000000011", username: "jules.draws", bio: "Sketches", slot: 0, has_avatar: true, is_private: false, private_locked: false, show_follow_lists: true, follow_lists_available: true },
             { id: "d4000000-0000-4000-8000-000000000012", username: "jules.plays", bio: "", slot: 1, has_avatar: false, is_private: false, private_locked: false, show_follow_lists: true, follow_lists_available: true },
         ]
-        : getSelection().identity_id ? [{ id: getSelection().identity_id, username: "jules.fy", bio: "Hi", slot: 0, has_avatar: true, is_private: false, private_locked: false, show_follow_lists: true, follow_lists_available: true }] : [];
+        : getSelection().identity_id ? [{ id: getSelection().identity_id, username: "jules.fy", bio: "Hi", slot: 0, has_avatar: true, is_private: false, private_locked: false, show_follow_lists: true, follow_lists_available: true, profile_views_7d: 12, profile_view_history_available: false }] : [];
     // ?fysetup=two (or five): your profile and others, one of them For You's.
     if ((mode === "two" || mode === "five") && identities.length) {
         const more = mode === "two" ? 1 : 4;
@@ -150,6 +161,14 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
             if (match[3]) followers.unshift({ ...row, is_mutual: false });
             return null;
         }
+        // Your own grids: Posts (and Reposts), Liked, and saved posts.
+        if ((match = p.match(/\/posting-identities\/([^/]+)\/posts$/)) && owns(match[1], identities) && method === "GET") {
+            const tab = url.searchParams.get("tab") || "posts";
+            if (tab === "reposts") return { posts: ownPosts("r", 4, match[1]), next_cursor: null, private_repost_ids: [`r-${match[1].slice(-4)}-1`] };
+            return { posts: mode === "noposts" ? [] : ownPosts("p", 5, match[1]), next_cursor: null };
+        }
+        if (p.endsWith("/liked-posts")) return { posts: ownPosts("l", 3, url.searchParams.get("identity_id") || "x"), next_cursor: null };
+        if (p.endsWith("/saved-posts")) return { posts: ownPosts("s", 2, "x"), next_cursor: null };
         // Your own profile, opened from your post (?fysetup=mine).
         if ((match = p.match(/\/posting-identities\/([^/]+)\/(?:from-post\/[^/]+|public)(\/posts)?$/)) && owns(match[1], identities)) {
             const identity = identities.find((item) => item.id === match[1]);
