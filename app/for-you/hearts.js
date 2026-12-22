@@ -33,21 +33,28 @@ export function createHearts({ api, selection, actorCheck, enabled, onChange }) 
         // that, undo must wait for the outcome of the preceding write.
         entry.tail = entry.tail.then(async () => {
             if (!valid() || entry.preview !== preview) return;
-            let failure;
+            let failure, writing = false;
             try {
-                if (entry.liked !== like) {
+                if (entry.liked !== like || entry.uncertain) {
                     const check = actorCheck();
                     if (check && !await check) throw new Error("Profile changed");
                     if (!valid() || entry.preview !== preview) return;
                     if (!enabled()) throw new Error("For You unavailable");
+                    writing = true;
                     await (like ? api.like(post) : api.unlike(post));
+                    writing = false;
                     if (!valid()) return;
+                    entry.uncertain = false;
                     entry.likes = count();
                     entry.liked = like;
                     entry.changed = true;
                     if (like) confirmed();
                 }
             } catch (error) {
+                // A lost reply can follow a committed write. Honor an explicit
+                // queued Undo even when it matches the last confirmed state.
+                const status = error?.status;
+                if (writing && (status === 0 || status === 408 || status >= 500)) entry.uncertain = true;
                 failure = error;
             }
             if (!valid() || entry.preview !== preview) return;

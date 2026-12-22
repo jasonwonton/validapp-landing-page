@@ -30,3 +30,9 @@ Six delayed-response tests in `tests/fy-actor-sync.spec.js` cover those cases pl
 A second pass reproduced three failures. A photo strip retired before its 90 ms settle callback caused a null element error. Backgrounding between the two frames that open a Discover tile or a watch history tile left that player empty after foregrounding. The callback now checks that the carousel still belongs to the pager, and both lists let the shared player defer playback until visible.
 
 The tests in `tests/fy-resources.spec.js` hold the pending carousel callback or send visibility events between frames. Each resumed list must have exactly one playing video and the feed underneath must stay paused. The production-config test in `tests/for-you-own-profile.spec.js` now opens Profile → Settings before Watch history, matching the current UI. These synthetic cases do not exercise physical OS suspension.
+
+## Undo after a lost reply
+
+Returning from a profile can expose its pending heart in the feed. If the first write times out after committing, the server may differ from the last confirmed state. A second explicit tap now sends its requested state after a network failure, HTTP 408 or a server error, even when that state matches the original card. A definite 403 still avoids a redundant Undo. There is no automatic replay. Actor, viewer and rollout checks still apply to the queued tap.
+
+The focused Node checks in `scripts/tests/for-you.test.mjs` failed for lost replies, 408 and 503 before the change. The browser regression in `tests/fy-actor-sync.spec.js` holds an actual demo PUT reply while the user goes Back and taps Undo in the feed. It checks the demo server's resulting heart and count.

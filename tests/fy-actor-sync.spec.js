@@ -231,17 +231,19 @@ const pressed = (heart, value) => expect(heart).toHaveAttribute("aria-pressed", 
 
 // The grid and its player share the same card. Hold the *response* so Back
 // occurs after the server has seen the tap and before the player knows the result.
-async function holdProfileLike(page, refused = false) {
+async function holdProfileLike(page, { refused = false, lostReply = false } = {}) {
     await open(page, refused ? "&fylike=followers" : "");
-    await page.evaluate(async path => {
+    await page.evaluate(async ({ path, lostReply }) => {
         const { api } = (await import(path)).forYouScreens();
         const send = api.like;
         api.like = post => {
             api.like = send;
             const hold = new Promise(resolve => window.respond = resolve);
-            return window.reply = send(post).finally(() => hold);
+            return window.reply = send(post).finally(() => hold).then(() => {
+                if (lostReply) throw Object.assign(new Error("Offline"), { status: 0 });
+            });
         };
-    }, modulePath("for-you/profile-gate.js"));
+    }, { path: modulePath("for-you/profile-gate.js"), lostReply });
     await page.locator(".fy-layer .fy-avatar-button").first().click();
     await reopen(page);
     await pressed(gridHeart(page), false);
@@ -256,7 +258,7 @@ async function backToGrid(page) {
 }
 
 test("a delayed profile heart refusal restores the reopened tile without a stale sheet", async ({ page }) => {
-    await holdProfileLike(page, true);
+    await holdProfileLike(page, { refused: true });
     await backToGrid(page);
     await reopen(page);
     await pressed(gridHeart(page), true);
@@ -273,6 +275,25 @@ test("a delayed profile heart updates the feed after Back", async ({ page }) => 
     await page.evaluate(() => window.respond());
     await pressed(feedHeart(page), true);
     await expect(feedHeart(page)).toHaveText("42");
+});
+
+test("Undo in the feed reaches the server after a committed profile like loses its reply", async ({ page }) => {
+    await holdProfileLike(page, { lostReply: true });
+    await backToGrid(page);
+    await page.locator(".fy-profile-screen [data-fy-close]").click();
+    await pressed(feedHeart(page), true);
+    await feedHeart(page).tap();
+    await pressed(feedHeart(page), false);
+    expect((await writes(page)).map(r => r.method)).toEqual(["PUT"]);
+    await page.evaluate(() => window.respond());
+    await expect.poll(async () => (await writes(page)).map(r => r.method)).toEqual(["PUT", "DELETE"]);
+    await expect(feedHeart(page)).toHaveText("41");
+    const card = await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        return (await api.refreshPosts([window.__validForYou.debug().posts[0]])).posts[0];
+    }, modulePath("for-you/profile-gate.js"));
+    expect(card.liked_by_me).toBe(false);
+    expect(card.counts.likes).toBe(41);
 });
 
 test("a delayed profile heart preserves undo across closing and reopening the player", async ({ page }) => {

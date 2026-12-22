@@ -5,6 +5,7 @@ import {
     profileFollowButton, profileStats, refusalText, repliesToggle, watchOnlyLine,
 } from "../../app/for-you/model.js";
 import { ProfileDwell, VideoMeasure, Visits, WatchSession, isQuickSkip } from "../../app/for-you/measure.js";
+import { createHearts } from "../../app/for-you/hearts.js";
 import { createOutbox } from "../../app/for-you/outbox.js";
 import { createMediaKeys, forYouEnabled, isOffAnswer, isWebOff, linkExpiry, needsMediaKey, pickVideo } from "../../app/for-you/contract.js";
 
@@ -450,3 +451,38 @@ test("the first viewer-bound video waits for its worker, including after a contr
         replies.at(-1).close();
     }
 });
+
+for (const status of [0, 408, 503, 403]) {
+    test(`a second player's Undo follows an uncertain heart but skips a known refusal (HTTP ${status})`, async () => {
+        const profile = post("same", { liked_by_me: false, counts: { likes: 41 } });
+        const feed = structuredClone(profile);
+        const writes = [];
+        let release;
+        const hearts = createHearts({
+            api: {
+                userId: () => "viewer",
+                like() {
+                    writes.push("PUT");
+                    return new Promise((_, reject) => { release = () => reject({ status }); });
+                },
+                async unlike() { writes.push("DELETE"); },
+            },
+            selection: () => ({ identity_id: "profile" }),
+            enabled: () => true,
+            actorCheck: () => null,
+            onChange: (_, state) => hearts.apply(feed, state),
+        });
+        const first = hearts.toggle(profile, true, assert.fail, assert.fail);
+        await Promise.resolve();
+        assert.equal(feed.liked_by_me, true);
+        const undo = hearts.toggle(feed, false, assert.fail, assert.fail);
+        assert.deepEqual(writes, ["PUT"]);
+        release();
+        await Promise.all([first, undo]);
+        assert.deepEqual(writes, status === 403 ? ["PUT"] : ["PUT", "DELETE"]);
+        for (const copy of [profile, feed]) {
+            assert.equal(copy.liked_by_me, false);
+            assert.equal(copy.counts.likes, 41);
+        }
+    });
+}
