@@ -1,35 +1,51 @@
 // Hold gestures never send: release produces a preview; left cancels; up locks.
 // A normal click/keyboard activation remains the accessible toggle fallback.
-export function bindVoiceGesture(button, { canStart, begin, recording, stop, discard, hint }) {
+// iOS ChatVoiceGesturePolicy: 86 pt left arms "Release to cancel", 76 pt up
+// arms "Release to lock", and the lock happens on release (ChatVoiceRecordingHint).
+export const VOICE_CANCEL_DISTANCE = 86;
+export const VOICE_LOCK_DISTANCE = 76;
+const HOLD_HINT = 'Slide left to cancel · up to lock';
+export const VOICE_LOCKED_HINT = "Locked · tap stop when you're done";
+
+export function bindVoiceGesture(button, { canStart, begin, recording, stop, discard, hint, haptic = () => {} }) {
     let press = null, timer = null, suppressUntil = 0;
     const clear = () => { clearTimeout(timer); timer = null; press = null; hint(''); };
     button.addEventListener('pointerdown', event => {
         if (event.button !== 0 || !canStart()) return;
-        press = { id: event.pointerId, x: event.clientX, y: event.clientY, held: false, locked: false, pending: false };
+        press = { id: event.pointerId, x: event.clientX, y: event.clientY, held: false, locked: false, lockArmed: false, pending: false, cancelling: false };
         const active = press;
         timer = setTimeout(async () => {
             timer = null;
             if (press !== active) return;
             active.held = true; active.pending = true; suppressUntil = Date.now() + 1500;
             try { button.setPointerCapture(active.id); } catch { /* Pointer may have left while permission UI opened. */ }
-            hint('Slide left to cancel · Up to lock');
+            hint(HOLD_HINT);
+            haptic('light');
             await begin(); active.pending = false;
             if (press === active && !recording()) clear();
-            else if (press === active) hint(active.locked ? 'Recording locked' : 'Slide left to cancel · Up to lock');
+            else if (press === active) hint(active.locked ? VOICE_LOCKED_HINT : active.cancelling ? 'Release to cancel' : active.lockArmed ? 'Release to lock' : HOLD_HINT, active.cancelling);
         }, 250);
     });
     button.addEventListener('pointermove', event => {
         if (!press?.held || event.pointerId !== press.id || press.locked) return;
-        if (event.clientX - press.x < -80) { suppressUntil = Date.now() + 1500; clear(); discard(); }
-        else if (event.clientY - press.y < -64) { press.locked = true; hint('Recording locked'); }
+        const cancelling = event.clientX - press.x <= -VOICE_CANCEL_DISTANCE;
+        const lockArmed = !cancelling && event.clientY - press.y <= -VOICE_LOCK_DISTANCE;
+        if (cancelling !== press.cancelling || lockArmed !== press.lockArmed) {
+            press.cancelling = cancelling;
+            press.lockArmed = lockArmed;
+            hint(cancelling ? 'Release to cancel' : lockArmed ? 'Release to lock' : HOLD_HINT, cancelling);
+            if (cancelling || lockArmed) haptic('selection');
+        }
     });
     button.addEventListener('pointerup', event => {
         if (!press || event.pointerId !== press.id) return;
         const active = press; clearTimeout(timer); timer = null;
         if (active.held) {
             suppressUntil = Date.now() + 1500;
+            if (active.cancelling) { press = null; clear(); discard(); return; }
+            if (active.lockArmed && !active.pending) { active.locked = true; haptic('medium'); }
             if (!active.locked) { if (active.pending) discard(); else stop(); }
-            hint(active.locked ? 'Recording locked' : '');
+            hint(active.locked ? VOICE_LOCKED_HINT : '');
         }
         press = null;
     });

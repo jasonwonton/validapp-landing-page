@@ -1,3 +1,5 @@
+import { announceBlockChange } from "./api.js";
+
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 function assertLocalDemo() {
@@ -24,6 +26,39 @@ export function localDemoAllowed() {
 }
 
 export class DemoAPI {
+    async getWeeklyGame() {
+        assertLocalDemo();
+        const { DEMO_RELEASE, DEMO_SCUBA_RELEASE } = await import('./weekly-game/demo-release.js');
+        const params = new URLSearchParams(window.location.search);
+        const scuba = params.get('weeklygame') === 'scuba';
+        const release = structuredClone(scuba ? DEMO_SCUBA_RELEASE : DEMO_RELEASE);
+        // ?games=3: Admin's Live games, shown as tiles (EasterEggGamesCard).
+        if (params.get('games') === '3' || params.get('games') === '2') {
+            const day = (offset) => new Date(Date.now() + offset * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+            const games = [
+                { release, kind: 'weekly', ends_on: null, label: null },
+                { release: structuredClone(scuba ? DEMO_RELEASE : DEMO_SCUBA_RELEASE), kind: 'pinned', ends_on: day(1), label: null },
+                { release: { ...structuredClone(DEMO_RELEASE), id: 'e'.repeat(64), game_id: 'air-high-five', title: 'Air High Five', artwork_url: null }, kind: 'pinned', ends_on: null, label: 'Spirit Week' },
+            ].slice(0, Number(params.get('games')));
+            return { release, games, discovery_required: false };
+        }
+        return { release, discovery_required: false };
+    }
+
+    async getWeeklyGameLeaderboard() {
+        return {
+            unlocked: true, personal_best: 31,
+            entries: [
+                { user_id: 'classmate-1', rank: 1, name: 'Maya Chen', score: 67 },
+                { user_id: 'classmate-2', rank: 2, name: 'Noah Williams', score: 52 },
+                { user_id: 'classmate-3', rank: 3, name: 'Ava Patel', score: 44 },
+            ],
+            me: { user_id: 'demo-user', rank: 4, name: 'Jules Rivera', score: 31 },
+        };
+    }
+
+    async unlockWeeklyGame() { return { unlocked: true }; }
+
     constructor() {
         assertLocalDemo();
         const demoParams = new URLSearchParams(window.location.search);
@@ -32,12 +67,29 @@ export class DemoAPI {
         this.user = null;
         this.deletionRequestedAt = null;
         this.demoGodMode = demoParams.get("godmode") === "1";
+        // ?day1=1 offers the day-one Memento step (on in production); ?day1=empty with no picks.
+        this.demoDay1 = demoParams.get("day1");
+        this.demoGodModeProvider = demoParams.get("godmodeprovider") || "stripe";
+        this.demoFreeWeekAvailable = demoParams.get("freeweek") !== "0";
         this.profileAskTargetUnavailable = demoParams.get("asktarget") === "unavailable";
         this.demoStoryFailOnce = demoParams.get("storyfail") === "1";
         this.demoCommentFailOnce = demoParams.get("commentfail") === "1";
         this.demoStickerFailOnce = demoParams.get("stickerfail") === "1";
         this.demoCallsEnabled = demoParams.get("calls") === "1";
         this.demoCalls = new Map();
+        // ?calls=1&incoming=1: Noah is ringing you, as a call push would open it
+        // (&tab=chats&chat=chat-noah&call=demo-incoming-call[&answer=1]).
+        if (this.demoCallsEnabled && demoParams.get("incoming") === "1") {
+            const now = Date.now();
+            this.demoCalls.set("demo-incoming-call", {
+                id: "demo-incoming-call", chat_id: "chat-noah", initiated_by_user_id: "classmate-2", media_type: "audio",
+                state: "ringing", provider: "livekit", caller_name: "Noah", participant_user_ids: ["classmate-2", "demo-user"],
+                viewer_invitation_state: "invited", participant_limit: 8, camera_publisher_limit: 8, admitted_participant_count: 1,
+                camera_publisher_count: 0, viewer_has_camera_slot: false, ringing_expires_at: new Date(now + 45_000).toISOString(),
+                answered_at: null, max_ends_at: null, ended_at: null, end_reason: null,
+                created_at: new Date(now).toISOString(), updated_at: new Date(now).toISOString(), display_name: "Noah Williams",
+            });
+        }
         this.stickers = [{
             id: "sticker-demo",
             image_url: "../assets/app/rocket.webp",
@@ -68,8 +120,9 @@ export class DemoAPI {
             profile_picture_url: "../assets/AppIconV2.png",
             profile_picture_url_thumb: "../assets/AppIconV2.png",
             profile_picture_url_medium: "../assets/AppIconV2.png",
-            can_change_information: true,
-            next_information_change_at: null,
+            // ?profilelocked=1: changed recently, so the 14-day lock is on.
+            can_change_information: demoParams.get("profilelocked") !== "1",
+            next_information_change_at: demoParams.get("profilelocked") === "1" ? new Date(Date.now() + 5 * 86_400_000).toISOString() : null,
             active_global_boost: null,
             active_targeted_boosts: [],
         };
@@ -91,6 +144,9 @@ export class DemoAPI {
                 timestamp: ago(8),
                 question_id: 101,
                 question_text: "Who always knows how to make people laugh?",
+                // An anonymous question not revealed: the server sends no sender id, so there is no block.
+                question_submitted_by_user_id: null,
+                question_is_anonymous: true,
                 image_url: "../assets/app/pencil-clipboard.webp",
                 question_answer_id: 9001,
                 voted_for_name: "Jules",
@@ -114,6 +170,13 @@ export class DemoAPI {
                 timestamp: ago(95),
                 question_id: 102,
                 question_text: "Who would make the best podcast host?",
+                // A classmate's anonymous question this viewer revealed with God Mode: the one anonymous
+                // state where the server sends the sender's id (app/api/common.py
+                // resolve_question_submitter_identity), and iOS offers "Block the sender".
+                question_submitted_by_user_id: "classmate-3",
+                question_submitted_by_display_name: "Ava Patel",
+                question_is_anonymous: true,
+                question_submitter_revealed: true,
                 image_url: "../assets/app/lock.webp",
                 question_answer_id: 9002,
                 voted_for_name: "Jules",
@@ -142,6 +205,7 @@ export class DemoAPI {
                 image_url: "../assets/app/anonymous.webp",
                 question_answer_id: 9003,
                 voted_for_name: "Maya Chen",
+                contact_user_id: "classmate-1",
                 voted_for_profile_picture_url: "../assets/app/anonymous.webp",
                 voter_gender: "female",
                 voter_grade: "Junior",
@@ -164,6 +228,7 @@ export class DemoAPI {
                 question_text: "Who is most likely to start a company?",
                 question_answer_id: 9004,
                 voted_for_name: "Noah Williams",
+                contact_user_id: "classmate-2",
                 voted_for_profile_picture_url: "../assets/app/lock.webp",
                 voter_gender: "male",
                 voter_grade: "Sophomore",
@@ -184,7 +249,10 @@ export class DemoAPI {
         this.questions = [
             { id: 201, question_text: "Who would survive longest on a deserted island?", image_url: "../assets/app/lock.webp" },
             { id: 202, question_text: "Who should plan the senior trip?", image_url: "../assets/app/pencil-clipboard.webp", is_user_submitted: true, is_anonymous: false, submitted_by_name: "Maya Chen", submitted_by_avatar_url: "../assets/app/anonymous.webp" },
-            { id: 203, question_text: "Who gives the best advice?", image_url: "../assets/app/anonymous.webp" },
+            // ?anonq=1: an anonymous classmate question God Mode can reveal.
+            demoParams.get("anonq") === "1"
+                ? { id: 203, question_text: "Who gives the best advice?", image_url: "../assets/app/anonymous.webp", is_user_submitted: true, is_anonymous: true, can_reveal_submitter: true }
+                : { id: 203, question_text: "Who gives the best advice?", image_url: "../assets/app/anonymous.webp" },
             { id: 204, question_text: "Who is secretly the funniest person here?", image_url: "../assets/AppIconV2.png" },
         ];
         this.questionSubmissions = [
@@ -199,7 +267,14 @@ export class DemoAPI {
             { user_id: "classmate-5", first_name: "Sofia", last_name: "Kim", username: "sofiak", grade: "Freshman", school_name: "Westview High School", vote_count: 27, weekly_vote_count: 9, profile_picture_url: "../assets/app/aura.webp" },
             { user_id: "classmate-6", first_name: "Mateo", last_name: "Lee", username: "mateol", grade: "Senior", school_name: "Westview High School", vote_count: 24, weekly_vote_count: 7, profile_picture_url: "../assets/valid_logo.png" },
         ];
-        this.inviteStatus = { limit: 3, sent_today: 1, remaining: 2, next_reset_at: ago(-720), qualifying_invites: 0, aura_reward_progress: 0, aura_reward_goal: 3, aura_reward_amount: 50, aura_rewards_claimed: 0, aura_rewards_max: 1, aura_reward_max_reached: false };
+        // ?contacts=1: uploaded contacts, some not on Valid with votes waiting
+        // (the Play lock suggestion, invite sheet and post-vote invite).
+        if (demoParams.get("contacts") === "1") this.contacts = [
+            { phone_number: "1".repeat(64), name: "Maya Lopez", is_six7_user: false, user_id: null, recommendation_strength: 3, vote_count: 5, weekly_vote_count: 2, invite_suggested: true, visibility_boosts: [] },
+            { phone_number: "2".repeat(64), name: "Diego Ramos", is_six7_user: false, user_id: null, recommendation_strength: 1, vote_count: 2, weekly_vote_count: 1, invite_suggested: false, visibility_boosts: [] },
+            { phone_number: "3".repeat(64), name: "Priya Shah", is_six7_user: false, user_id: null, recommendation_strength: 0, vote_count: 0, weekly_vote_count: 0, invite_suggested: false, visibility_boosts: [] },
+        ];
+        this.inviteStatus = { limit: 3, sent_today: demoParams.get("invites") === "0" ? 3 : 1, remaining: demoParams.get("invites") === "0" ? 0 : 2, next_reset_at: ago(-180), qualifying_invites: 0, aura_reward_progress: 0, aura_reward_goal: 3, aura_reward_amount: 50, aura_rewards_claimed: 0, aura_rewards_max: 1, aura_reward_max_reached: false, god_mode_invite_progress: 1, god_mode_invite_goal: 5, god_mode_invite_goal_reached: false, god_mode_invite_device_exclusions: 0 };
         this.askLink = {
             share_url: "https://validapp.lol/a/jules-demo",
             is_active: true,
@@ -318,7 +393,16 @@ export class DemoAPI {
             "activity-tbh-1": [{ user_id: "classmate-4", first_name: "Eli", last_name: "Brooks", profile_picture_url: "../assets/AppIconV2.png", reaction_type: "fire", reacted_at: ago(8) }],
         };
         this.commentModerationState = {
-            notice: demoParams.get("commentnotice") === "1" ? {
+            // ?commentnotice=readonly: a read-only suspension's notice; =pause: a comment pause that can be appealed.
+            notice: demoParams.get("commentnotice") === "readonly" ? {
+                id: 72, type: "restricted", title: "Your account is read-only",
+                message: "Your Valid account is read-only until December 20. Threats, slurs and sexual messages aren't allowed on Valid. You can still read. Questions? Email support@validapp.lol.",
+                restriction_expires_at: null, created_at: new Date().toISOString(),
+            } : demoParams.get("commentnotice") === "pause" ? {
+                id: 73, type: "restricted", title: "Commenting paused",
+                message: "Your commenting on other people's posts is paused because several of your comments went against our rules. You can still comment on your own posts.",
+                restriction_expires_at: new Date(Date.now() + 2 * 86_400_000).toISOString(), can_appeal: true, created_at: new Date().toISOString(),
+            } : demoParams.get("commentnotice") === "1" ? {
                 id: 71,
                 type: "warning",
                 title: "Comment removed",
@@ -357,6 +441,7 @@ export class DemoAPI {
                 notification_level: "all", chat_photo_url: "../assets/AppIconV2.png",
                 member_previews: this.classmates.slice(0, 3), last_message_body: "Meet at the game?", last_message_kind: "text",
                 last_message_sender_first_name: "Maya", last_message_is_mine: false, last_message_at: ago(4), created_at: ago(10_000), updated_at: ago(4),
+                moment_streak_at_risk: true,
             },
             {
                 id: "chat-noah", display_name: "Noah Williams", name: null, status: "active",
@@ -367,6 +452,32 @@ export class DemoAPI {
                 notification_level: "all", pair_profile_picture_url: "../assets/app/lock.webp",
                 member_previews: [this.classmates[1]], last_message_body: "That was hilarious 😂", last_message_kind: "text",
                 last_message_sender_first_name: "Jules", last_message_is_mine: true, last_message_at: ago(70), created_at: ago(20_000), updated_at: ago(70),
+                last_regular_message_body: "That was hilarious 😂", last_regular_message_kind: "text", last_regular_message_sender_first_name: "Jules",
+                last_regular_message_is_mine: true, last_regular_message_at: ago(70), last_regular_message_room_sequence: 3,
+                last_regular_message_opened_count: 1, last_regular_message_audience_count: 1,
+            },
+            {
+                id: "chat-mateo", display_name: "Mateo Lee", name: null, status: "active",
+                owner_user_id: "demo-user", membership_id: "membership-mateo", membership_status: "accepted", role: "owner",
+                accepted_count: 2, pending_count: 0, moment_streak: 3, moment_streak_broken: true, today_memento_count: 0,
+                today_memento_eligible_count: 2, has_posted_today_memento: false, is_memento_eligible_today: true,
+                member_cap: 50, unread_count: 0, regular_unread_count: 0, last_room_sequence: 1, last_read_sequence: 1,
+                notification_level: "all", pair_profile_picture_url: "../assets/valid_logo.png", member_previews: [this.classmates[5]],
+                last_message_body: null, last_message_kind: "photo", last_message_sender_first_name: "Jules", last_message_is_mine: true, last_message_at: ago(180),
+                last_regular_message_body: null, last_regular_message_kind: "photo", last_regular_message_sender_first_name: "Jules",
+                last_regular_message_is_mine: true, last_regular_message_at: ago(180), last_regular_message_room_sequence: 1,
+                last_regular_message_view_once: true, last_regular_message_opened_count: 0, last_regular_message_audience_count: 1,
+                created_at: ago(30_000), updated_at: ago(180),
+            },
+            {
+                id: "chat-wave", display_name: "Ava Patel", name: null, status: "pending",
+                owner_user_id: "classmate-3", membership_id: "membership-wave", membership_status: "invited", role: "member",
+                accepted_count: 1, pending_count: 1, moment_streak: 0, today_memento_count: 0, today_memento_eligible_count: 1,
+                has_posted_today_memento: false, is_memento_eligible_today: true, member_cap: 50, unread_count: 0,
+                last_room_sequence: 1, last_read_sequence: 0, notification_level: "all", member_previews: [this.classmates[2]],
+                pair_display_name: "Ava Patel", pair_profile_picture_url: "../assets/app/pencil-clipboard.webp",
+                invited_by_first_name: "Ava", invited_by_last_name: "Patel", invitation_preview: "👋",
+                last_message_at: ago(2), created_at: ago(2), updated_at: ago(2),
             },
             {
                 id: "chat-invite", display_name: "Art Club", name: "Art Club", status: "pending",
@@ -377,7 +488,24 @@ export class DemoAPI {
                 invited_by_first_name: "Maya", invited_by_last_name: "Chen", created_at: ago(300), updated_at: ago(300),
             },
         ];
+        this.sayHiSuggestions = [
+            { user_id: "classmate-4", first_name: "Eli", display_name: "Eli Brooks", avatar_url: "../assets/AppIconV2.png", voted_today: true },
+            { user_id: "classmate-5", first_name: "Sofia", display_name: "Sofia Kim", avatar_url: null, voted_today: false },
+        ];
         this.chatMembers = {
+            "chat-invite": [
+                { membership_id: "m-art-owner", user_id: "classmate-1", role: "owner", status: "accepted", ...this.classmates[0] },
+                { membership_id: "m-art-2", role: "member", status: "accepted", ...this.classmates[3] },
+                { membership_id: "m-art-me", user_id: "demo-user", role: "member", status: "invited", first_name: "Jules", last_name: "Rivera" },
+            ],
+            "chat-wave": [
+                { membership_id: "m-wave-owner", role: "owner", status: "accepted", ...this.classmates[2] },
+                { membership_id: "m-wave-me", user_id: "demo-user", role: "member", status: "invited", first_name: "Jules", last_name: "Rivera" },
+            ],
+            "chat-mateo": [
+                { membership_id: "m-mateo-me", user_id: "demo-user", role: "owner", status: "accepted", first_name: "Jules", last_name: "Rivera" },
+                { membership_id: "m-mateo", role: "member", status: "accepted", ...this.classmates[5], last_read_sequence: 0 },
+            ],
             "chat-friends": [
                 { membership_id: "m-demo", user_id: "demo-user", role: "owner", status: "accepted", first_name: "Jules", last_name: "Rivera", profile_picture_url: this.profile.profile_picture_url },
                 ...this.classmates.slice(0, 3).map((person, index) => ({ membership_id: `m-friend-${index}`, user_id: person.user_id, role: "member", status: "accepted", ...person })),
@@ -388,6 +516,12 @@ export class DemoAPI {
             ],
         };
         this.chatMessages = {
+            "chat-wave": [
+                { id: "msg-w1", chat_id: "chat-wave", room_sequence: 1, sender_user_id: "classmate-3", sender_first_name: "Ava", kind: "text", body: "👋", status: "active", viewer_is_sender: false, reaction_count: 0, reaction_summary: {}, created_at: ago(2), updated_at: ago(2) },
+            ],
+            "chat-mateo": [
+                { id: "msg-m1", chat_id: "chat-mateo", room_sequence: 1, sender_user_id: "demo-user", sender_first_name: "Jules", kind: "photo", body: null, photo_image_url: null, view_once: true, view_once_available: true, view_once_consumed: false, view_once_remaining_views: 2, view_once_opened_count: 0, view_once_recipient_count: 1, status: "active", viewer_is_sender: true, reaction_count: 0, reaction_summary: {}, created_at: ago(180), updated_at: ago(180) },
+            ],
             "chat-friends": [
                 { id: "msg-1", chat_id: "chat-friends", room_sequence: 1, sender_user_id: "classmate-1", sender_first_name: "Maya", kind: "text", body: "What are we doing Friday?", status: "active", viewer_is_sender: false, reaction_count: 1, reaction_summary: { love: 1 }, current_user_reaction: null, created_at: ago(55), updated_at: ago(55) },
                 { id: "msg-2", chat_id: "chat-friends", room_sequence: 2, sender_user_id: "demo-user", sender_first_name: "Jules", kind: "text", body: "Game, then food?", status: "active", viewer_is_sender: true, reaction_count: 2, reaction_summary: { fire: 2 }, current_user_reaction: "fire", created_at: ago(35), updated_at: ago(35) },
@@ -406,6 +540,10 @@ export class DemoAPI {
         this.dailyMediaAssets = {};
         this.chatViewSessions = {};
         this.dailyRows = {
+            "chat-mateo": { chat_id: "chat-mateo", ledger_date: ledgerDate, viewer_has_posted_today: false, viewer_has_shared: false, viewer_is_eligible: true, view_gate_locked: true, posted_count: 0, eligible_count: 2, entries: [
+                { user_id: "demo-user", first_name: "Jules", last_name: "Rivera", has_posted: false },
+                { user_id: "classmate-6", first_name: "Mateo", last_name: "Lee", has_posted: false },
+            ] },
             "chat-friends": { chat_id: "chat-friends", ledger_date: ledgerDate, viewer_has_posted_today: false, viewer_has_shared: false, viewer_is_eligible: true, view_gate_locked: true, posted_count: 2, eligible_count: 4, entries: [
                 { user_id: "classmate-1", first_name: "Maya", last_name: "Chen", has_posted: true, entry_id: "entry-maya", caption: "After practice", image_url: "../assets/app/anonymous.webp", swapped_image_url: "../assets/app/lock.webp", published_at: ago(14) },
                 { user_id: "classmate-3", first_name: "Ava", last_name: "Patel", has_posted: true, entry_id: "entry-ava", caption: "Bus ride", image_url: "../assets/app/pencil-clipboard.webp", swapped_image_url: "../assets/app/anonymous.webp", published_at: ago(12) },
@@ -431,9 +569,11 @@ export class DemoAPI {
     }
 
     async resolveSchool(payload) {
-        const school = { id: 1000 + (this.resolvedSchools?.length || 0), name: payload.school_name, city: payload.city, state: payload.state, min_grade: 6, max_grade: 12 };
+        const existing = (this.nearbySchools || []).find((school) => school.name.toLowerCase() === String(payload.school_name || "").trim().toLowerCase());
+        if (existing) return { status: "duplicate", school: existing };
+        const school = { id: 1000 + (this.resolvedSchools?.length || 0), name: payload.school_name, city: payload.city || "Beverly Hills", state: payload.state || "CA", min_grade: payload.min_grade ?? 6, max_grade: payload.max_grade ?? 12 };
         this.resolvedSchools = [...(this.resolvedSchools || []), school];
-        return { school };
+        return { status: "created", school };
     }
 
     async getNearbySchools(zipCode, limit = 50) {
@@ -466,8 +606,21 @@ export class DemoAPI {
         return { available: /^[a-z0-9_]{3,30}$/.test(normalized) && !inappropriate && normalized !== "taken" };
     }
 
-    async checkPhoneRegistration() {
+    async checkPhoneRegistration(phoneNumber) {
+        // 4155550100 stands for a number that already has an account.
+        if (String(phoneNumber).endsWith("5550100")) return { exists: true, vote_count: 0, status: "existing_complete_account", has_profile: true };
         return { exists: false, vote_count: 3, status: "available", has_profile: false };
+    }
+
+    async requestLoginVerification(phoneNumber) {
+        // 4155550199 stands for a number that is not signed up.
+        if (String(phoneNumber).endsWith("5550199")) throw Object.assign(new Error("Account not found for this phone number."), { status: 404 });
+        return { resend_available_at: new Date(Date.now() + 30_000).toISOString(), attempts_remaining: 5, can_resend: false };
+    }
+
+    async confirmLoginVerification(_phoneNumber, code) {
+        if (code !== "123456") throw Object.assign(new Error("Invalid or expired verification code."), { status: 400 });
+        return this.demoLogin();
     }
 
     async demoSignup(payload) {
@@ -527,12 +680,26 @@ export class DemoAPI {
     }
 
     async getPersonalFeed(_userId, offset = 0) {
+        // ?emptyfeed=1: no polls in the Inbox (FeedEmptyStateView under Polls).
+        if (new URLSearchParams(location.search).get("emptyfeed") === "1") return [];
+        // ?feedpages=1: 45 Inbox polls served 20 at a time, for automatic paging.
+        if (new URLSearchParams(location.search).get("feedpages") === "1") {
+            this.pagedPersonalFeed ||= [...this.personalFeed, ...Array.from({ length: 45 - this.personalFeed.length }, (_, index) => ({
+                ...this.personalFeed[index % this.personalFeed.length],
+                question_answer_id: 9100 + index,
+                question_text: `Older poll ${index + 1}`,
+                timestamp: new Date(Date.now() - (3 + index) * 86_400_000).toISOString(),
+            }))];
+            return this.pagedPersonalFeed.slice(offset, offset + 20).map((item) => ({ ...item }));
+        }
         return offset ? [] : this.personalFeed.map((item) => ({ ...item }));
     }
 
     async getSchoolFeed(_userId, cursor = null, _search = "", sort = "recent") {
         if (cursor) return [];
         const items = this.schoolFeed.map((item) => ({ ...item }));
+        // ?nominations=1: a School nomination ("👑 Ava Patel got nominated").
+        if (new URLSearchParams(location.search).get("nominations") === "1") items.unshift({ ...items[0], question_answer_id: 9010, timestamp: new Date(Date.now() - 60_000).toISOString(), question_text: "Who should be Homecoming royalty?", is_nomination: true, voted_for_name: "Ava Patel", selected_contact_name: "Ava Patel", contact_user_id: "classmate-3", voted_for_profile_picture_url: "../assets/app/pencil-clipboard.webp", presented_options: [] });
         if (sort === "hottest") items.sort((left, right) => Number(right.reaction_count || 0) - Number(left.reaction_count || 0));
         return items;
     }
@@ -577,6 +744,43 @@ export class DemoAPI {
     async setFeedReaction(_userId, answerId, reactionType) { return this.mutateReaction(answerId, reactionType, false); }
     async removeFeedReaction(_userId, answerId) { return this.mutateReaction(answerId, null, false); }
     async getFeedReactors(_userId, answerId) { return structuredClone(this.reactors[String(answerId)] || []); }
+    // Shared links (/app/?poll= / ?tbh=): "demo-poll-<id>" and "demo-tbh-<id>" resolve; anything else is not found.
+    async resolveSharedPoll(token) {
+        const match = /^demo-poll-(\d+)$/.exec(String(token));
+        if (!match) throw Object.assign(new Error("Poll link not found"), { name: "APIError", status: 404 });
+        return { question_answer_id: Number(match[1]), view_count: 1 };
+    }
+    async resolveSharedTbh(token) {
+        const match = /^demo-tbh-(.+)$/.exec(String(token));
+        const item = match && [...this.tbhInbox, ...this.tbhSent].find((candidate) => String(candidate.id) === match[1]);
+        if (!item) throw Object.assign(new Error("TBH link not found"), { name: "APIError", status: 404 });
+        return { activity_id: item.activity_id || null, tbh_response_id: item.id, view_count: 1 };
+    }
+    async reportPostShareOpen(shareToken, postId) {
+        (this.postShareOpens ||= []).push({ share_token: shareToken, post_id: postId });
+        return { ok: true };
+    }
+    // Inbox search over all history: polls by question text, plus one result of each other kind for "demo".
+    async searchContent(_userId, body) {
+        const q = String(body.q || "").toLowerCase();
+        const at = new Date(Date.now() - 86_400_000 * 40).toISOString();
+        const section = (items) => ({ items, next_cursor: null });
+        const response = { query: body.q, polls: section([]), chats: section([]), messages: section([]), asks: section([]), tbhs: section([]) };
+        if (body.types.includes("polls")) response.polls = section([...this.personalFeed, ...this.schoolFeed].filter((item) => String(item.question_text).toLowerCase().includes(q)).map((item) => structuredClone(item)));
+        if (q.includes("demo")) {
+            if (body.types.includes("messages")) response.messages = section([{ id: "7a1c2a52-8a0e-4b8e-9d3b-2f6a1c0d9e11", result_type: "message", title: "Maya Chen", subtitle: null, snippet: "the demo is tomorrow", occurred_at: at, chat_id: "chat-maya", room_sequence: 4, source_context: "chat" }]);
+            if (body.types.includes("tbhs")) response.tbhs = section([{ id: "tbh-response-1", result_type: "tbh_received", title: "TBH from Noah", subtitle: "Best quality", snippet: "demo", occurred_at: at, chat_id: null, room_sequence: null, source_context: "tbh" }]);
+        }
+        return response;
+    }
+    async getCreatorSubmissions() { return { submissions: structuredClone(this.creatorSubmissions ||= []) }; }
+    async submitCreatorPost(_userId, submission) {
+        if (!/^(https?:\/\/)?(www\.)?(instagram\.com|tiktok\.com|youtube\.com|youtu\.be)\//i.test(submission.post_url)) {
+            throw Object.assign(new Error("That link doesn't look like a post on that platform."), { name: "APIError", status: 422 });
+        }
+        (this.creatorSubmissions ||= []).unshift({ id: crypto.randomUUID(), platform: submission.platform, post_url: submission.post_url, handle: submission.handle, track: submission.track, status: "pending", verified_views: null, created_at: new Date().toISOString() });
+        return { ok: true };
+    }
     async getFeedItem(_userId, answerId) {
         const item = [...this.personalFeed, ...this.schoolFeed].find((candidate) => String(candidate.question_answer_id) === String(answerId));
         if (!item) throw new Error("Vote not found");
@@ -599,7 +803,12 @@ export class DemoAPI {
     }
 
     async getCommentModerationState() { return structuredClone(this.commentModerationState); }
+    async appealCommentModeration() {
+        this.recordSafetyCall("appealCommentModeration", {});
+        return { requested: true };
+    }
     async acknowledgeCommentModerationNotice(_userId, noticeId) {
+        this.recordSafetyCall("acknowledgeCommentModerationNotice", { noticeId });
         if (Number(this.commentModerationState.notice?.id) === Number(noticeId)) this.commentModerationState.notice = null;
         return { acknowledged: true };
     }
@@ -714,24 +923,29 @@ export class DemoAPI {
     }
 
     async listPollComments(_userId, targetId, before, limit) { return this.listDemoComments("poll", targetId, before, limit); }
-    async getPollComment(_userId, targetId, commentId) { return this.getDemoComment("poll", targetId, commentId); }
     async listPollCommentReplies(_userId, targetId, rootId, after, limit) { return this.listDemoReplies("poll", targetId, rootId, after, limit); }
     async createPollComment(_userId, targetId, body, requestId, parentId) { return this.createDemoComment("poll", targetId, body, requestId, parentId); }
     async setPollCommentReaction(_userId, targetId, commentId, reaction) { return this.mutateDemoCommentReaction("poll", targetId, commentId, reaction); }
     async removePollCommentReaction(_userId, targetId, commentId) { return this.mutateDemoCommentReaction("poll", targetId, commentId, null); }
     async getPollCommentReactors(_userId, targetId, commentId, offset, limit) { return this.getDemoCommentReactors("poll", targetId, commentId, offset, limit); }
-    async reportPollComment(_userId, targetId, commentId) { return this.hideDemoComment("poll", targetId, commentId, "reported_hidden"); }
+    async reportPollComment(_userId, targetId, commentId, reason) { this.lastCommentReportReason = reason; this.recordSafetyCall("reportPollComment", { commentId, reason }); return this.hideDemoComment("poll", targetId, commentId, "reported_hidden"); }
     async deletePollComment(_userId, targetId, commentId) { return this.hideDemoComment("poll", targetId, commentId, "author_deleted"); }
     async listFeedActivityComments(_userId, targetId, before, limit) { return this.listDemoComments("activity", targetId, before, limit); }
-    async getFeedActivityComment(_userId, targetId, commentId) { return this.getDemoComment("activity", targetId, commentId); }
     async listFeedActivityCommentReplies(_userId, targetId, rootId, after, limit) { return this.listDemoReplies("activity", targetId, rootId, after, limit); }
     async createFeedActivityComment(_userId, targetId, body, requestId, parentId) { return this.createDemoComment("activity", targetId, body, requestId, parentId); }
     async setFeedActivityCommentReaction(_userId, targetId, commentId, reaction) { return this.mutateDemoCommentReaction("activity", targetId, commentId, reaction); }
     async removeFeedActivityCommentReaction(_userId, targetId, commentId) { return this.mutateDemoCommentReaction("activity", targetId, commentId, null); }
     async getFeedActivityCommentReactors(_userId, targetId, commentId, offset, limit) { return this.getDemoCommentReactors("activity", targetId, commentId, offset, limit); }
-    async reportFeedActivityComment(_userId, targetId, commentId) { return this.hideDemoComment("activity", targetId, commentId, "reported_hidden"); }
+    async reportFeedActivityComment(_userId, targetId, commentId, reason) { this.lastCommentReportReason = reason; this.recordSafetyCall("reportFeedActivityComment", { commentId, reason }); return this.hideDemoComment("activity", targetId, commentId, "reported_hidden"); }
     async deleteFeedActivityComment(_userId, targetId, commentId) { return this.hideDemoComment("activity", targetId, commentId, "author_deleted"); }
 
+    async createFeedShareLink(_userId, type, id) { return { share_url: `https://validapp.lol/${type === 'poll' ? 'poll' : 'tbh'}/demo-${id}` }; }
+    async revealQuestionSubmitter(_userId, questionId) {
+        if (!this.demoGodMode) throw new Error('God Mode subscription required for reveals.');
+        if (this.profile.remaining_reveals > 0) this.profile.remaining_reveals -= 1;
+        else this.profile.aura_points -= 1000;
+        return { question_id: questionId, submitted_by_user_id: 'classmate-1', full_name: 'Maya Chen', profile_picture_url: '../assets/app/anonymous.webp', remaining_reveals: this.profile.remaining_reveals, total_aura_points: this.profile.aura_points };
+    }
     async revealSender(_userId, answerId) {
         const item = this.personalFeed.find((candidate) => candidate.question_answer_id === answerId);
         if (!this.demoGodMode || !item) throw new Error("God Mode subscription required for reveals.");
@@ -748,7 +962,15 @@ export class DemoAPI {
         };
     }
 
-    async reportQuestion(_userId, questionId) {
+    // Safety calls are recorded for tests (window.__demoSafetyCalls): what each request would carry.
+    recordSafetyCall(kind, payload) {
+        (window.__demoSafetyCalls ||= []).push({ kind, ...structuredClone(payload) });
+        const failure = window.__demoSafetyFailure?.[kind];
+        if (failure) throw Object.assign(new Error(failure.message || "Request failed"), { name: "APIError", status: failure.status || 500, detail: failure.detail });
+    }
+
+    async reportQuestion(_userId, questionId, report = {}) {
+        if (typeof report === "object") this.recordSafetyCall("reportQuestion", { questionId, ...report });
         this.personalFeed = this.personalFeed.filter((item) => item.question_id !== questionId);
         this.schoolFeed = this.schoolFeed.filter((item) => item.question_id !== questionId);
         return { message: "Report submitted successfully" };
@@ -761,24 +983,68 @@ export class DemoAPI {
     }
 
     async blockQuestionSubmitter(_userId, questionId) {
-        return this.reportQuestion(_userId, questionId);
+        const result = await this.reportQuestion(_userId, questionId);
+        announceBlockChange(_userId, null, true);
+        return result;
     }
 
-    async reportUser(_userId, reportedUserId) {
+    async reportUser(_userId, reportedUserId, report = {}) {
+        this.recordSafetyCall("reportUser", { reportedUserId, ...(typeof report === "string" ? { reason: report } : report) });
+        announceBlockChange(_userId, reportedUserId, true);
         return { reported_user_id: reportedUserId };
     }
 
+    async uploadReportPhoto(_userId, blob) {
+        this.recordSafetyCall("uploadReportPhoto", { type: blob.type, size: blob.size });
+        return { photo_id: "00000000-0000-4000-8000-0000000000aa" };
+    }
+
     async blockUser(_userId, blockedUserId) {
+        this.recordSafetyCall("blockUser", { blockedUserId });
+        this.blockedUsers ||= [];
+        const profile = this.classmates.find(classmate => String(classmate.user_id) === String(blockedUserId));
+        if (profile && !this.blockedUsers.some(p => p.user_id === profile.user_id)) this.blockedUsers.push(profile);
         this.classmates = this.classmates.filter((classmate) => String(classmate.user_id) !== String(blockedUserId));
+        announceBlockChange(_userId, blockedUserId, true);
         return { blocked_user_id: blockedUserId };
+    }
+
+    async getBlockedUsers() { return structuredClone(this.blockedUsers || []); }
+
+    async unblockUser(_userId, blockedUserId) {
+        const profile = this.blockedUsers?.find(p => p.user_id === blockedUserId);
+        if (profile) this.classmates.push(profile);
+        this.blockedUsers = (this.blockedUsers || []).filter(p => p.user_id !== blockedUserId);
+        announceBlockChange(_userId, blockedUserId, false);
+        return { success: true };
     }
 
     async getPlayQuestions() {
         return { questions: this.questions.map((question) => ({ ...question })) };
     }
 
+    async getActiveBanner() {
+        assertLocalDemo();
+        // ?banner=1 shows an info banner with a link; ?banner=locked a
+        // non-dismissible warning. Otherwise there is none (the API's 404).
+        const variant = new URLSearchParams(window.location.search).get("banner");
+        if (variant === "1") return { id: 7, title: "Spirit Week is here", message: "Vote in Play all week to earn double aura on every answer.", banner_type: "info", action_url: "https://validapp.lol/community-guidelines.html", action_text: "Learn more", priority: 10, created_at: ago(30), dismissible: true, min_app_version: null };
+        if (variant === "locked") return { id: 8, title: "Scheduled maintenance", message: "Valid may be slow tonight from 11 PM to midnight.", banner_type: "warning", action_url: null, action_text: null, priority: 20, created_at: ago(10), dismissible: false, min_app_version: null };
+        return null;
+    }
+    // Media routes without a named method (the ingest) go to the demo media fixtures.
+    async request(path, options = {}) { return (await import("./demo-media.js")).demoMediaRequest(this, path, options); }
+    // Named ingest methods (media-ingest.js prefers them) share the same fixtures.
+    createMediaIngest(userId, payload) { return this.request(`/users/${userId}/media-ingests`, { method: "POST", body: JSON.stringify(payload) }); }
+    finalizeMediaIngest(userId, ingestId) { return this.request(`/users/${userId}/media-ingests/${ingestId}/finalize`, { method: "POST" }); }
+    getMediaIngest(userId, ingestId) { return this.request(`/users/${userId}/media-ingests/${ingestId}`); }
+
     async getConfig() {
-        return {
+        const query = new URLSearchParams(location.search);
+        return this.config = {
+            chat_photo_max_dimension: 2560, chat_photo_jpeg_quality: 0.92, chat_photo_target_bytes: 800_000,
+            chat_photo_preview_max_dimension: 640, chat_photo_preview_jpeg_quality: 0.7,
+            enable_web_media_ingest: ["1", "fail"].includes(query.get("ingest")),
             nomination_aura_cost: 100,
             tbh_request_aura_cost: 100,
             question_submission_aura_cost: 200,
@@ -788,18 +1054,35 @@ export class DemoAPI {
             full_reveal_aura_cost: 1000,
             max_full_reveals_per_week: 2,
             god_mode_price: 6.99,
+            enable_god_mode_ugc_program: query.get("ugc") !== "0",
+            god_mode_invite_friend_goal: 5,
             global_visibility_boost_cost: 400,
             targeted_visibility_boost_cost: 200,
             enable_tbh_requests: true,
+            // QuestionDetailShareRow reads these (?snapchatshare=0 shows the expanded Instagram/TikTok row).
+            enable_share_on_snapchat: new URLSearchParams(location.search).get("snapchatshare") !== "0",
+            enable_share_on_tiktok: true,
+            enable_delete_account: true,
+            // Report photos (user and chat reports): on in production; ?reportphotos=0 turns them off.
+            enable_report_photos: query.get("reportphotos") !== "0",
             enable_chats: true,
             enable_web_chats: true,
             enable_chat_daily_ledger: true,
             enable_web_mementos: true,
+            day1_memento_step_enabled: true,
+            memento_share_card_enabled: new URLSearchParams(location.search).get("mementoshare") !== "off",
             enable_stories: ["stories", "native-stories"].some((key) => new URLSearchParams(location.search).get(key) === "1"),
             enable_web_stories: new URLSearchParams(location.search).get("stories") === "1",
+            // `&mementocap=N`: how many chats one Memento may go to (Send to's cap).
+            daily_entry_max_audience_chats: Number(new URLSearchParams(location.search).get("mementocap")) || 250,
             enable_calls: this.demoCallsEnabled,
             enable_web_calls: this.demoCallsEnabled,
             enable_web_comments: new URLSearchParams(location.search).get("comments") !== "0",
+            enable_vault: new URLSearchParams(location.search).get("vault") !== "0",
+            enable_invite_after_vote: new URLSearchParams(location.search).get("contacts") === "1",
+            enable_invite_suggestions: true,
+            enable_web_phone_login: query.get("phonelogin") !== "0",
+            enable_sms_opt_in_prompt: query.get("smsoptin") !== "0",
         };
     }
 
@@ -808,11 +1091,39 @@ export class DemoAPI {
             { user_id: "demo-user", first_name: "Jules", last_name: "Rivera", username: "jules", profile_picture_url: "../assets/AppIconV2.png", is_owner: true, has_unviewed: false, items: [{ id: "story-jules", media_type: "photo", media_url: "../assets/app/pencil-clipboard.webp", thumbnail_url: null, caption: "Friday energy", text_overlay: "finally ✨", text_overlay_x: 0.5, text_overlay_y: 0.5, published_at: ago(20), expires_at: new Date(Date.now() + 23 * 60 * 60_000).toISOString(), viewer_has_viewed: true, view_count: 2 }] },
             { user_id: "classmate-2", first_name: "Noah", last_name: "Williams", username: "noah", profile_picture_url: "../assets/app/lock.webp", is_owner: false, has_unviewed: true, items: [{ id: "story-noah", media_type: "photo", media_url: "../assets/app/lock.webp", thumbnail_url: null, caption: "Game night", text_overlay: null, text_overlay_x: null, text_overlay_y: null, published_at: ago(5), expires_at: new Date(Date.now() + 23 * 60 * 60_000).toISOString(), viewer_has_viewed: false, view_count: 4 }] },
         ];
+        // `&storyrecording=1`: Noah's Story is one recording in two segments (one clip group).
+        const noah = this.demoStoryAuthors.find((author) => author.user_id === "classmate-2");
+        if (new URLSearchParams(location.search).get("storyrecording") === "1" && noah?.items.length === 1) {
+            const first = noah.items[0];
+            Object.assign(first, { clip_group_id: "clip-noah", clip_index: 0, clip_count: 2 });
+            noah.items.push({ ...first, id: "story-noah-2", clip_index: 1 });
+        }
+        // `&storyvideo=1` adds browser Story video states (docs/web-media-contract.md).
+        if (new URLSearchParams(location.search).get("storyvideo") === "1" && !this.demoStoryAuthors.some((author) => author.user_id === "classmate-1")) {
+            const expires = new Date(Date.now() + 23 * 60 * 60_000).toISOString();
+            const video = (id, extra) => ({ id, media_type: "video", media_url: "../assets/demo.mp4", thumbnail_url: "../assets/app/aura.webp", video_duration_ms: 2_000, caption: null, text_overlay: null, text_overlay_x: null, text_overlay_y: null, text_overlays: null, published_at: ago(40), expires_at: expires, viewer_has_viewed: false, view_count: 3, ...extra });
+            this.demoStoryAuthors.push({ user_id: "classmate-1", first_name: "Maya", last_name: "Chen", username: "maya_c", profile_picture_url: "../assets/app/anonymous.webp", is_owner: false, has_unviewed: true, items: [
+                video("story-maya-video", { video_state: "ready", text_overlays: [{ text: "pregame 🏀", x: 0.5, y: 0.2 }] }),
+                video("story-maya-processing", { video_state: "processing", media_url: "../assets/demo-original.mov" }),
+                video("story-maya-unavailable", { video_state: "unavailable", media_url: "../assets/app/lock.webp" }),
+            ] });
+        }
         return this.demoStoryAuthors;
     }
 
-    async getStories() { return { authors: structuredClone(this.storyAuthors()), server_time: new Date().toISOString() }; }
+    async getStories() {
+        // A processing Story video finishes on the next feed refresh.
+        this.demoStoryFeedLoads = (this.demoStoryFeedLoads || 0) + 1;
+        const processing = this.storyAuthors().flatMap((author) => author.items).find((item) => item.video_state === "processing");
+        if (processing && this.demoStoryFeedLoads > 1) Object.assign(processing, { video_state: "ready", media_url: "../assets/demo.mp4" });
+        return { authors: structuredClone(this.storyAuthors()), server_time: new Date().toISOString() };
+    }
     async createStoryUpload(_userId, payload) {
+        // StoryUploadCreateRequest: a photo Story has no poster or duration; a video needs both.
+        const video = payload.contentType === "video/mp4";
+        const invalid = !["image/jpeg", "video/mp4"].includes(payload.contentType)
+            || (video ? payload.thumbnailSizeBytes == null || payload.durationMs == null : payload.thumbnailSizeBytes != null || payload.durationMs != null);
+        if (invalid) throw Object.assign(new Error("Photo Stories cannot include video metadata"), { status: 422 });
         return {
             media_asset_id: `story-media-${payload.clientRequestId}`,
             upload_url: "data:application/octet-stream,",
@@ -833,6 +1144,7 @@ export class DemoAPI {
             throw error;
         }
         const id = `story-${payload.clientRequestId}`;
+        (this.publishedStoryTags ||= []).push([...(payload.taggedUserIds || [])]);
         const owner = this.storyAuthors().find((author) => author.is_owner);
         owner.items.push({
             id,
@@ -855,7 +1167,30 @@ export class DemoAPI {
     async recordStoryView(_userId, storyId) { const story = this.storyAuthors().flatMap((author) => author.items).find((item) => item.id === storyId); const created = !story.viewer_has_viewed; story.viewer_has_viewed = true; if (created) story.view_count += 1; const author = this.storyAuthors().find((item) => item.items.includes(story)); if (author) author.has_unviewed = author.items.some((item) => !item.viewer_has_viewed); return { story_id: storyId, created }; }
     async getStoryViewers(_userId, storyId) { return { story_id: storyId, viewers: [{ user_id: "classmate-2", first_name: "Noah", last_name: "Williams", username: "noah", profile_picture_url: "../assets/app/lock.webp", viewed_at: ago(2), screenshot_count: 1, last_screenshot_at: ago(1), screen_capture_count: 0, last_screen_capture_at: null }], next_cursor: null }; }
     async deleteStory(_userId, storyId) { for (const author of this.storyAuthors()) author.items = author.items.filter((item) => item.id !== storyId); }
-    async reportStory(_userId, storyId) { for (const author of this.storyAuthors()) author.items = author.items.filter((item) => item.id !== storyId); return { story_id: storyId, reported: true }; }
+    async reportStory(_userId, storyId, reason) { this.recordSafetyCall("reportStory", { storyId, reason }); for (const author of this.storyAuthors()) author.items = author.items.filter((item) => item.id !== storyId); return { story_id: storyId, reported: true }; }
+    // Memories and Vault fixtures load on demand (vault/demo.js, vault/api.js).
+    async demoVault(action, ...args) { assertLocalDemo(); const { demoVault } = await import('./vault/demo.js'); return demoVault(this, action, args); }
+
+    async updateChatPresence(userId, payload) {
+        const enabled = this.demoActivityEnabled ?? (new URLSearchParams(location.search).get('presence') === '1');
+        const now = Date.now() / 1000;
+        return { enabled, server_now: now, chats: payload.active ? payload.chat_ids.map(chatId => ({
+            chat_id: chatId, members: enabled ? (this.chats.find(chat => chat.id === chatId)?.member_previews || [])
+                .map(member => ({ user_id: member.user_id, active_until: now + 60, last_active_at: now })) : [],
+        })) : [] };
+    }
+
+    async getActivityStatus() {
+        const locked = this.privacyState().activity.locked_by_parent;
+        return { enabled: locked ? false : this.demoActivityEnabled ?? (new URLSearchParams(location.search).get('presence') === '1'), locked_by_parent: locked };
+    }
+
+    async setActivityStatus(userId, enabled) {
+        this.recordSafetyCall("setActivityStatus", { enabled });
+        if (this.privacyState().activity.locked_by_parent) this.privacyRefusal("activity_status_locked_by_parent");
+        this.demoActivityEnabled = enabled;
+        return { enabled, locked_by_parent: false };
+    }
 
     async getChats() { return { items: structuredClone(this.chats) }; }
     async getChatUnreadCount() { return { unread_count: this.chats.reduce((sum, chat) => sum + Number(chat.unread_count || 0), 0) }; }
@@ -864,8 +1199,19 @@ export class DemoAPI {
         if (!chat) throw new Error("Chat not found");
         return { chat: structuredClone(chat), members: structuredClone(this.chatMembers[chatId] || []) };
     }
+    async getSayHiSuggestions() {
+        return { items: structuredClone(this.sayHiSuggestions || []) };
+    }
+
+    async acknowledgeMissedCall(_userId, callId) {
+        const chat = this.chats.find((item) => item.unacknowledged_missed_call_id === callId);
+        if (chat) chat.unacknowledged_missed_call_id = null;
+    }
+
     async createChat(_userId, memberIds, name) {
-        const id = `chat-${Date.now()}`;
+        const existing = memberIds.length === 1 && !name && this.chats.find((chat) => chat.membership_status === "accepted" && !chat.name && Number(chat.accepted_count) + Number(chat.pending_count) === 2 && chat.member_previews?.[0]?.user_id === memberIds[0]);
+        if (existing) return structuredClone(existing);
+        const id = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         const members = this.classmates.filter((person) => memberIds.includes(person.user_id));
         const chat = { id, display_name: name || displayDemoName(members[0]), name: name || null, status: "active", owner_user_id: "demo-user", membership_id: `membership-${id}`, membership_status: "accepted", role: "owner", accepted_count: members.length + 1, pending_count: 0, moment_streak: 0, today_memento_count: 0, today_memento_eligible_count: members.length + 1, has_posted_today_memento: false, is_memento_eligible_today: true, member_cap: 50, unread_count: 0, regular_unread_count: 0, last_room_sequence: 0, last_read_sequence: 0, notification_level: "all", member_previews: members, last_message_body: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
         this.chats.unshift(chat);
@@ -889,6 +1235,20 @@ export class DemoAPI {
     async disableCallCamera(_userId, callId) { const call = this.demoCalls.get(callId); call.viewer_has_camera_slot = false; call.camera_publisher_count = 0; return { call: structuredClone(call), camera_slot_reserved: false, camera_slot_reservation_id: null }; }
     async endCall(_userId, callId) { const call = this.demoCalls.get(callId); Object.assign(call, { state: "ended", ended_at: new Date().toISOString() }); return structuredClone(call); }
     async leaveCall(_userId, callId) { return this.endCall(_userId, callId); }
+    async getChatHistory(_userId, chatId) {
+        return { mode: this.chats.find(chat => chat.id === chatId)?.history_mode || 'save', next_after_sequence: null,
+            items: (this.chatMessages[chatId] || []).filter(message => message.kind !== 'memento' && (message.saved_in_chat || message.history_expires_at || message.history_cleared_at)).map(message => ({
+                room_sequence: message.room_sequence, saved_in_chat: !!message.saved_in_chat, saved_by: message.saved_by,
+                history_expires_at: message.history_expires_at || null, cleared: !!message.history_cleared_at,
+            })) };
+    }
+    async setChatHistory(userId, chatId, mode) { this.chats.find(chat => chat.id === chatId).history_mode = mode; return this.getChatHistory(userId, chatId); }
+    async recordChatHistoryViews() { return { ok: true, history_changed: false }; }
+    async saveChatMessage(_userId, chatId, messageId, saved) {
+        const message = this.chatMessages[chatId].find(message => message.id === messageId);
+        Object.assign(message, { saved_in_chat: saved, saved_by: saved ? { user_id: 'demo-user', first_name: 'Jules' } : null });
+        return structuredClone(message);
+    }
     async getChatMessages(_userId, chatId, options = {}) { const items = this.chatMessages[chatId] || []; const filtered = options.afterSequence === null || options.afterSequence === undefined ? items : items.filter((item) => item.room_sequence > options.afterSequence); return { items: structuredClone(filtered), next_before_sequence: null, latest_sequence: items.at(-1)?.room_sequence || 0 }; }
     async searchChats(_userId, query, limitPerType = 8) {
         const needle = String(query || "").trim().toLowerCase();
@@ -896,8 +1256,8 @@ export class DemoAPI {
         const messages = Object.entries(this.chatMessages).flatMap(([chatId, items]) => items.filter((message) => String(message.body || "").toLowerCase().includes(needle)).map((message) => ({ id: message.id, result_type: "message", title: this.chats.find((chat) => chat.id === chatId)?.display_name || "Chat", snippet: message.body, occurred_at: message.created_at, chat_id: chatId, room_sequence: message.room_sequence, source_context: "message" }))).slice(0, limitPerType);
         return { query: String(query).trim(), chats: { items: chats, next_cursor: null }, messages: { items: messages, next_cursor: null } };
     }
-    async sendChatMessage(_userId, chatId, payload) { const messages = this.chatMessages[chatId] || (this.chatMessages[chatId] = []); const prior = messages.find((item) => item.client_request_id === payload.client_request_id); if (prior) return structuredClone(prior); const asset = this.chatMediaAssets[payload.media_asset_id]; const kind = payload.story_id ? "story" : payload.daily_entry_id ? "memento" : payload.sticker_id ? "sticker" : asset?.kind || "text"; const story = payload.story_id ? this.storyAuthors().flatMap((author) => author.items.map((item) => ({ ...item, author }))).find((item) => item.id === payload.story_id) : null; const message = { id: `msg-${Date.now()}`, client_request_id: payload.client_request_id, chat_id: chatId, room_sequence: (messages.at(-1)?.room_sequence || 0) + 1, sender_user_id: "demo-user", sender_first_name: "Jules", kind, body: payload.body || (kind === "memento" ? "Sent a Memento" : null), story_id: payload.story_id || null, story_share_context: payload.story_share_context || null, story_is_available: Boolean(story), story_owner_user_id: story?.author.user_id || null, story_owner_first_name: story?.author.first_name || null, story_owner_username: story?.author.username || null, story_media_type: story?.media_type || null, story_media_url: story?.media_url || null, story_thumbnail_url: story?.thumbnail_url || null, story_video_duration_ms: story?.video_duration_ms || null, story_text_overlay: story?.text_overlay || null, story_text_overlay_x: story?.text_overlay_x || null, story_text_overlay_y: story?.text_overlay_y || null, story_published_at: story?.published_at || null, story_expires_at: story?.expires_at || null, daily_entry_id: payload.daily_entry_id || null, sticker_id: payload.sticker_id || null, sticker_image_url: kind === "sticker" ? "../assets/app/rocket.webp" : null, reply_to_message_id: payload.reply_to_message_id || null, photo_image_url: kind === "photo" && !payload.view_once ? "../assets/AppIconV2.png" : null, video_url: kind === "video" && !payload.view_once ? "../assets/demo.mp4" : null, video_thumbnail_url: kind === "video" && !payload.view_once ? "../assets/AppIconV2.png" : null, audio_url: kind === "audio" ? "../assets/AppIconV2.png" : null, audio_duration_ms: kind === "audio" ? asset?.durationMs || 3_000 : null, view_once: Boolean(payload.view_once), view_once_available: Boolean(payload.view_once), view_once_consumed: false, view_once_remaining_views: payload.view_once ? 2 : 0, view_once_opened_count: 0, view_once_recipient_count: payload.view_once ? 1 : 0, media_text_overlay: payload.media_text_overlay || null, status: "active", viewer_is_sender: true, reaction_count: 0, reaction_summary: {}, current_user_reaction: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; messages.push(message); const chat = this.chats.find((item) => item.id === chatId); Object.assign(chat, { last_room_sequence: message.room_sequence, last_message_body: message.body, last_message_kind: message.kind, last_message_sender_first_name: "Jules", last_message_is_mine: true, last_message_at: message.created_at, updated_at: message.created_at }); return structuredClone(message); }
-    async createChatMediaUpload(_userId, options) { const id = `chat-media-${Date.now()}`; this.chatMediaAssets[id] = { kind: options.contentType === "video/mp4" ? "video" : options.contentType === "audio/mp4" ? "audio" : "photo", view_once: options.viewOnce, durationMs: options.durationMs }; return { media_asset_id: id, upload_url: "", thumbnail_upload_url: "", upload_method: "PUT", required_headers: {}, thumbnail_required_headers: {}, already_finalized: true, expires_at: new Date(Date.now() + 900_000).toISOString() }; }
+    async sendChatMessage(_userId, chatId, payload) { const messages = this.chatMessages[chatId] || (this.chatMessages[chatId] = []); const prior = messages.find((item) => item.client_request_id === payload.client_request_id); if (prior) return structuredClone(prior); const asset = this.chatMediaAssets[payload.media_asset_id]; const kind = payload.story_id ? "story" : payload.daily_entry_id ? "memento" : payload.sticker_id ? "sticker" : asset?.kind || "text"; const story = payload.story_id ? this.storyAuthors().flatMap((author) => author.items.map((item) => ({ ...item, author }))).find((item) => item.id === payload.story_id) : null; const message = { id: `msg-${Date.now()}`, client_request_id: payload.client_request_id, chat_id: chatId, room_sequence: (messages.at(-1)?.room_sequence || 0) + 1, sender_user_id: "demo-user", sender_first_name: "Jules", kind, body: payload.body || (kind === "memento" ? "Sent a Memento" : null), story_id: payload.story_id || null, story_share_context: payload.story_share_context || null, story_is_available: Boolean(story), story_owner_user_id: story?.author.user_id || null, story_owner_first_name: story?.author.first_name || null, story_owner_username: story?.author.username || null, story_media_type: story?.media_type || null, story_media_url: story?.media_url || null, story_thumbnail_url: story?.thumbnail_url || null, story_video_duration_ms: story?.video_duration_ms || null, story_text_overlay: story?.text_overlay || null, story_text_overlay_x: story?.text_overlay_x || null, story_text_overlay_y: story?.text_overlay_y || null, story_published_at: story?.published_at || null, story_expires_at: story?.expires_at || null, daily_entry_id: payload.daily_entry_id || null, sticker_id: payload.sticker_id || null, sticker_image_url: kind === "sticker" ? "../assets/app/rocket.webp" : null, reply_to_message_id: payload.reply_to_message_id || null, photo_image_url: kind === "photo" && !payload.view_once ? "../assets/AppIconV2.png" : null, photo_thumbnail_url: kind === "photo" && !payload.view_once ? "../assets/AppIconV2.png" : null, video_url: kind === "video" && !payload.view_once ? "../assets/demo.mp4" : null, video_thumbnail_url: kind === "video" && !payload.view_once ? "../assets/AppIconV2.png" : null, audio_url: kind === "audio" ? "../assets/AppIconV2.png" : null, audio_duration_ms: kind === "audio" ? asset?.durationMs || 3_000 : null, view_once: Boolean(payload.view_once), view_once_available: Boolean(payload.view_once), view_once_consumed: false, view_once_remaining_views: payload.view_once ? 2 : 0, view_once_opened_count: 0, view_once_recipient_count: payload.view_once ? 1 : 0, media_text_overlay: payload.media_text_overlay || null, preview_hash: asset?.previewHash || (kind === "photo" && !payload.view_once ? "1QcSHQRnh493V4dIh4eXh1h4kJUI" : null), status: "active", viewer_is_sender: true, reaction_count: 0, reaction_summary: {}, current_user_reaction: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; messages.push(message); const chat = this.chats.find((item) => item.id === chatId); Object.assign(chat, { last_room_sequence: message.room_sequence, last_message_body: message.body, last_message_kind: message.kind, last_message_sender_first_name: "Jules", last_message_is_mine: true, last_message_at: message.created_at, updated_at: message.created_at }); return structuredClone(message); }
+    async createChatMediaUpload(_userId, options) { const id = `chat-media-${Date.now()}`; (this.chatMediaUploads ||= []).push(structuredClone(options)); this.chatMediaAssets[id] = { kind: options.contentType === "video/mp4" ? "video" : options.contentType === "audio/mp4" ? "audio" : "photo", view_once: options.viewOnce, durationMs: options.durationMs, previewHash: options.previewHash || null }; return { media_asset_id: id, upload_url: "", thumbnail_upload_url: "", upload_method: "PUT", required_headers: {}, thumbnail_required_headers: {}, already_finalized: true, expires_at: new Date(Date.now() + 900_000).toISOString() }; }
     async finalizeChatMediaUpload(_userId, mediaId) { return { media_asset_id: mediaId, state: "ready" }; }
     async beginChatMediaViewSession(_userId, chatId, options) { const message = this.chatMessages[chatId].find((item) => item.id === options.messageId) || this.chatMessages[chatId].find((item) => item.id === this.chatViewSessions[options.replayOfSessionId]?.message_id); if (!message || !message.view_once_available) throw new Error("This view-once message is no longer available."); const sessionId = `view-${Date.now()}`; this.chatViewSessions[sessionId] = { message_id: message.id, started: false }; return { session_id: sessionId, expires_at: new Date(Date.now() + 60_000).toISOString(), message: { ...structuredClone(message), photo_image_url: message.kind === "photo" ? "../assets/AppIconV2.png" : null, video_url: message.kind === "video" ? "../assets/demo.mp4" : null, video_thumbnail_url: message.kind === "video" ? "../assets/AppIconV2.png" : null } }; }
     async startChatMediaViewSession(_userId, chatId, sessionId) { const session = this.chatViewSessions[sessionId]; const message = this.chatMessages[chatId].find((item) => item.id === session.message_id); if (!session.started) { session.started = true; message.view_once_opened_count += 1; message.view_once_remaining_views = Math.max(0, message.view_once_remaining_views - 1); message.view_once_available = message.view_once_remaining_views > 0; } return { session_id: sessionId, started_at: new Date().toISOString(), newly_started: true, message_id: message.id }; }
@@ -953,7 +1313,7 @@ export class DemoAPI {
     async markChatRead(_userId, chatId, sequence) { const chat = this.chats.find((item) => item.id === chatId); Object.assign(chat, { unread_count: 0, regular_unread_count: 0, last_read_sequence: sequence }); return { last_read_sequence: sequence }; }
     async setChatTyping() {}
     async updateChatNotificationLevel(_userId, chatId, level) { const chat = this.chats.find((item) => item.id === chatId); chat.notification_level = level; return structuredClone(chat); }
-    async reportChat() {}
+    async reportChat(_userId, chatId, reason, extra = {}) { this.recordSafetyCall("reportChat", { chatId, reason, ...extra }); }
     async leaveChat(_userId, chatId) { this.chats = this.chats.filter((item) => item.id !== chatId); }
     async getChatDailyRow(_userId, chatId, ledgerDate = null) {
         const row = structuredClone(this.dailyRows[chatId]);
@@ -969,24 +1329,30 @@ export class DemoAPI {
     async putDirectUpload() {}
     async finalizeDailyHighlightUpload(_userId, mediaId) { return { media_asset_id: mediaId, state: "ready" }; }
     async publishDailyHighlight(_userId, mediaId, chatIds, caption) {
-        if (!Array.isArray(chatIds) || chatIds.length !== 1 || !chatIds[0]) throw new Error("A Memento must be shared to exactly one chat.");
+        if (!Array.isArray(chatIds) || !chatIds.length) throw new Error("Choose a chat for your Memento.");
         const entryId = `entry-${Date.now()}`;
-        const chatId = chatIds[0];
-        const row = this.dailyRows[chatId];
-        if (!row) throw new Error("That chat is unavailable.");
-        row.viewer_has_posted_today = true;
-        row.viewer_has_shared = true;
-        row.view_gate_locked = false;
-        row.posted_count += 1;
         const swappedImageURL = this.dailyMediaAssets[mediaId]?.hasSecondary ? "../assets/app/anonymous.webp" : null;
-        row.entries.push({ user_id: "demo-user", first_name: "Jules", last_name: "Rivera", has_posted: true, entry_id: entryId, caption, image_url: "../assets/AppIconV2.png", swapped_image_url: swappedImageURL, published_at: new Date().toISOString() });
-        const chat = this.chats.find((item) => item.id === chatId);
-        chat.has_posted_today_memento = true;
-        chat.today_memento_count = row.posted_count;
-        const message = await this.sendChatMessage(null, chatId, { daily_entry_id: entryId, body: caption || "Sent a Memento", client_request_id: crypto.randomUUID() });
-        const savedMessage = this.chatMessages[chatId].find((item) => item.id === message.id);
-        Object.assign(savedMessage, { memento_image_url: "../assets/AppIconV2.png", memento_swapped_image_url: swappedImageURL, memento_ledger_date: localLedgerDate() });
-        return { entry_id: entryId, ledger_date: localLedgerDate(), shared_chat_ids: [...chatIds], aura_points_earned: 10, total_aura_points: this.profile.aura_points + 10, published_at: new Date().toISOString() };
+        const shared = [], skipped = [];
+        for (const chatId of chatIds) {
+            const row = this.dailyRows[chatId] ||= { chat_id: chatId, ledger_date: localLedgerDate(), viewer_has_posted_today: false, viewer_has_shared: false, viewer_is_eligible: true, view_gate_locked: false, posted_count: 0, eligible_count: 2, entries: [] };
+            const chat = this.chats.find((item) => item.id === chatId);
+            if (!chat || row.viewer_has_posted_today) { skipped.push(chatId); continue; }
+            row.viewer_has_posted_today = true;
+            row.viewer_has_shared = true;
+            row.view_gate_locked = false;
+            row.posted_count += 1;
+            row.entries.push({ user_id: "demo-user", first_name: "Jules", last_name: "Rivera", has_posted: true, entry_id: entryId, caption, image_url: "../assets/AppIconV2.png", swapped_image_url: swappedImageURL, published_at: new Date().toISOString() });
+            chat.has_posted_today_memento = true;
+            chat.today_memento_count = row.posted_count;
+            this.chatMessages[chatId] ||= [];
+            const message = await this.sendChatMessage(null, chatId, { daily_entry_id: entryId, body: caption || "Sent a Memento", client_request_id: crypto.randomUUID() });
+            const savedMessage = this.chatMessages[chatId].find((item) => item.id === message.id);
+            Object.assign(savedMessage, { memento_image_url: "../assets/AppIconV2.png", memento_swapped_image_url: swappedImageURL, memento_ledger_date: localLedgerDate() });
+            shared.push(chatId);
+        }
+        if (!shared.length) throw new Error("That chat is unavailable.");
+        (this.publishedMementoAudiences ||= []).push([...chatIds]);
+        return { entry_id: entryId, ledger_date: localLedgerDate(), shared_chat_ids: shared, skipped_chat_ids: skipped, aura_points_earned: 10, total_aura_points: this.profile.aura_points + 10, published_at: new Date().toISOString() };
     }
 
     async getClassmates() {
@@ -1012,11 +1378,87 @@ export class DemoAPI {
         };
     }
 
-    async addContacts(_userId, contacts) {
-        return contacts.map((contact) => ({ ...contact, is_six7_user: false }));
+    // GET /contacts returns the hash as phone_number; POST echoes 10 digits + hash.
+    async getContacts(_userId, { limit = 250, offset = 0 } = {}) {
+        return structuredClone((this.contacts || []).slice(offset, offset + limit));
     }
 
+    async getAllContacts(userId) {
+        return this.getContacts(userId, { limit: 10_000 });
+    }
+
+    async addContacts(_userId, contacts) {
+        this.contacts ||= [];
+        return contacts.map((contact) => {
+            const digits = String(contact.phone_number).replace(/\D/g, "").slice(-10);
+            const hash = digits.padStart(64, "0");
+            if (!this.contacts.some((row) => row.phone_number === hash)) {
+                this.contacts.push({ phone_number: hash, name: contact.name, is_six7_user: false, user_id: null, recommendation_strength: 0, vote_count: 0, visibility_boosts: [] });
+            }
+            return { phone_number: digits, hashed_phone_number: hash, name: contact.name, is_six7_user: false };
+        });
+    }
+
+    // Privacy fixtures. ?pollsoff=1: Appear in polls is off (a vote is refused as the server does);
+    // ?parentlock=polls,activity,add,message,posts,comments: a linked parent holds those; ?under13=1.
+    privacyState() {
+        if (this.privacy) return this.privacy;
+        const query = new URLSearchParams(location.search);
+        const locks = new Set((query.get("parentlock") || "").split(",").filter(Boolean));
+        const under13 = query.get("under13") === "1";
+        this.privacy = {
+            locks, under13,
+            pollParticipation: { in_polls: query.get("pollsoff") !== "1", available: true, locked_by_parent: locks.has("polls") },
+            textSettings: { available: true, pick_texts: false, texts_to_me: false },
+            friendReach: { school_contacts_only: under13 || locks.has("add"), available: !under13, forced: under13, locked_by_parent: locks.has("add") },
+            messageRequests: { from_anyone: false, available: !under13, age_band: "teen", locked_by_parent: locks.has("message"), audience: "school_contacts" },
+            contentAudience: { audience: "school_contacts", available: true, everyone_allowed: !under13, locked_by_parent: locks.has("posts"), per_post_everyone_enabled: false, friends_count: 62, school_count: 1243, school_name: "Lincoln High School" },
+            commentAudience: { audience: "everyone", available: true, locked_by_parent: locks.has("comments") },
+            activity: { enabled: true, locked_by_parent: locks.has("activity") },
+        };
+        return this.privacy;
+    }
+    privacyRefusal(code, status = 403, message = "Set by your parent.") {
+        throw Object.assign(new Error(message), { name: "APIError", status, detail: { code, message } });
+    }
+    async getPollParticipation() { return structuredClone(this.privacyState().pollParticipation); }
+    async setPollParticipation(_userId, inPolls) {
+        const state = this.privacyState();
+        this.recordSafetyCall("setPollParticipation", { in_polls: inPolls });
+        if (state.pollParticipation.locked_by_parent) this.privacyRefusal("polls_off_locked_by_parent");
+        state.pollParticipation.in_polls = inPolls;
+        return structuredClone(state.pollParticipation);
+    }
+
+    async getTextSettings() { return structuredClone(this.privacyState().textSettings); }
+    async setTextSettings(_userId, changes) {
+        const state = this.privacyState();
+        this.recordSafetyCall("setTextSettings", changes);
+        Object.assign(state.textSettings, changes);
+        return structuredClone(state.textSettings);
+    }
+
+    async privacyPut(kind, key, lockCode, update) {
+        const state = this.privacyState();
+        this.recordSafetyCall(kind, update);
+        if (state[key].locked_by_parent) this.privacyRefusal(lockCode);
+        if (window.__demoSafetyFailure?.[kind]) this.privacyRefusal("server_error", 500, "Request failed");
+        Object.assign(state[key], update);
+        return structuredClone(state[key]);
+    }
+    async getFriendReach() { return structuredClone(this.privacyState().friendReach); }
+    async setFriendReach(_userId, schoolContactsOnly) { return this.privacyPut("setFriendReach", "friendReach", "friend_reach_locked_by_parent", { school_contacts_only: schoolContactsOnly }); }
+    async getMessageRequestSettings() { return structuredClone(this.privacyState().messageRequests); }
+    async setMessageRequestAudience(_userId, audience) { return this.privacyPut("setMessageRequestAudience", "messageRequests", "message_requests_locked_by_parent", { audience, from_anyone: audience === "everyone" }); }
+    async getContentAudience() { return structuredClone(this.privacyState().contentAudience); }
+    async setContentAudience(_userId, audience) { return this.privacyPut("setContentAudience", "contentAudience", "content_audience_locked_by_parent", { audience }); }
+    async getCommentAudience() { return structuredClone(this.privacyState().commentAudience); }
+    async setCommentAudience(_userId, audience) { return this.privacyPut("setCommentAudience", "commentAudience", "comment_audience_locked_by_parent", { audience }); }
+
     async answerQuestion() {
+        if (this.privacyState().pollParticipation.in_polls === false) {
+            throw Object.assign(new Error("Polls are off for your account"), { name: "APIError", status: 403, detail: "Polls are off for your account" });
+        }
         this.feedVotesCast = Math.min(3, this.feedVotesCast + 1);
         this.profile.aura_points += 5;
         return {
@@ -1081,7 +1523,13 @@ export class DemoAPI {
     async createInvite() {
         this.inviteStatus.sent_today += 1;
         this.inviteStatus.remaining = Math.max(0, this.inviteStatus.remaining - 1);
-        return { share_url: `https://validapp.lol/invite/demo-${Date.now().toString(36)}` };
+        return { id: crypto.randomUUID(), share_url: `https://validapp.lol/invite/demo-${Date.now().toString(36)}` };
+    }
+
+    async recordInviteSent(_userId, inviteId) {
+        // Demo only: lets the UI tests see that a completed share was reported.
+        (window.__validDemoInviteSends ||= []).push(inviteId);
+        return { invite_id: inviteId, sent_at: new Date().toISOString(), recipient_count: 1, recorded: true };
     }
 
     async updateBio(_userId, bio) {
@@ -1187,6 +1635,117 @@ export class DemoAPI {
         if (notice) notice.acknowledged_at ||= new Date().toISOString();
     }
 
+    // The votes are in. Off unless asked for: the recap opens by itself once
+    // per account and would cover every other demo screen. `?recap=` picks
+    // the state: on or total (115 picks), low (one pick: no total, polls
+    // only), one (a single poll), used (the reveal opened, 14 picks),
+    // usedfew (opened, no count and no photo), noreveal (no real voter: no
+    // envelope), off (not available; the default), 404.
+    votesAreInState() {
+        const requested = new URLSearchParams(window.location.search).get("recap") || "off";
+        const mode = requested === "on" ? "total" : requested;
+        this.votesAreIn ??= {
+            mode,
+            revealed: mode === "used" || mode === "usedfew",
+            shared: false,
+        };
+        return this.votesAreIn;
+    }
+
+    votesAreInReveal() {
+        const recap = this.votesAreInState();
+        if (recap.mode === "noreveal") return { state: "unavailable", voter: null, picks: null };
+        if (!recap.revealed) return { state: "available", voter: null, picks: null };
+        return {
+            state: "used",
+            voter: { user_id: "classmate-1", full_name: "Maya Chen", profile_picture_url: recap.mode === "usedfew" ? null : "../assets/app/anonymous.webp" },
+            picks: recap.mode === "usedfew" ? null : 14,
+        };
+    }
+
+    async getVotesAreIn() {
+        const recap = this.votesAreInState();
+        if (recap.mode === "404") throw Object.assign(new Error("Not available."), { status: 404 });
+        const base = { year: 2026, ends_at: "2027-01-15T08:00:00Z" };
+        if (recap.mode === "off") return { ...base, available: false, reason: "no_picks" };
+        const polls = {
+            low: ["Would always have your back", "Most unapologetically themselves"],
+            one: ["Most likely to make the whole class laugh"],
+        }[recap.mode] || ["Would always have your back", "Most unapologetically themselves", "Aces the vibe check"];
+        return {
+            ...base,
+            available: true,
+            reason: null,
+            username: this.profile.username,
+            total_picks: ["low", "one"].includes(recap.mode) ? null : 115,
+            top_polls: polls,
+            share_url: `https://validapp.lol/votes/${this.profile.username}`,
+            reveal: this.votesAreInReveal(),
+        };
+    }
+
+    async shareVotesAreIn() {
+        this.votesAreInState().shared = true;
+        return { share_url: `https://validapp.lol/votes/${this.profile.username}` };
+    }
+
+    async revealVotesAreIn() {
+        const recap = this.votesAreInState();
+        if (recap.mode === "noreveal") throw Object.assign(new Error("No real voter."), { status: 409, detail: { code: "no_real_voter" } });
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        recap.revealed = true;
+        return this.votesAreInReveal();
+    }
+
+    // ?mementoshare=limit|held|screening: the server's refusals of a Memento share card;
+    // unknown: a Memento whose app did not say which photo is the selfie (front_is_primary null).
+    async createMementoShare(_userId, body) {
+        const mode = new URLSearchParams(location.search).get("mementoshare");
+        (this.mementoShares ||= []).push(structuredClone(body));
+        const refuse = (code, status) => { throw Object.assign(new Error(code), { status, detail: { code, message: code } }); };
+        if (mode === "limit") refuse("memento_share_limit", 429);
+        if (mode === "held") refuse("memento_share_held", 403);
+        if (mode === "screening" && this.mementoShares.length < 2) refuse("memento_share_screening", 409);
+        const id = `share-${this.mementoShares.length}`;
+        return { share_id: id, share_url: `https://validapp.lol/m/${id}`, expires_at: null, ledger_date: body.ledger_date || null, destination: body.destination, owner_user_id: body.owner_user_id || "demo-user", memento_time: null, front_is_primary: mode === "unknown" ? null : false };
+    }
+
+    async markMementoShareSent(_userId, shareId) {
+        (this.mementoSharesSent ||= []).push(shareId);
+        return { share_id: shareId, sent: true };
+    }
+
+    async getMementoInviteContacts() {
+        return this.contacts.filter((row) => !row.is_six7_user && !row.user_id).map((row, index) => ({ ...row, recommendation_strength: 3 - (index % 3) }));
+    }
+
+    async prepareMementoContactInvites(_userId, payload) {
+        (this.mementoInvites ||= []).push(structuredClone(payload));
+        const prepared = [];
+        for (const phone of payload.recipient_phone_numbers) {
+            const hash = String(phone).replace(/\D/g, "").slice(-10).padStart(64, "0");
+            const contact = this.contacts.find((row) => row.phone_number === hash);
+            const chat = await this.createChat(null, [], null);
+            Object.assign(this.chats.find((item) => item.id === chat.id), { display_name: contact?.name || "Contact", accepted_count: 1, pending_count: 1 });
+            prepared.push({ phone_hash: hash, chat_id: chat.id });
+        }
+        return { prepared, skipped_phone_hashes: [] };
+    }
+
+    async getFirstMementoFriends() {
+        if (this.demoDay1 !== "1" && this.demoDay1 !== "empty") return { enabled: false, friends: [] };
+        const friends = this.demoDay1 === "empty" ? [] : [
+            { user_id: "classmate-1", first_name: "Maya", last_name: "Chen", username: "maya_c", tier: 1, reason: "each_other_posted" },
+            { user_id: "classmate-3", first_name: "Ava", last_name: "Patel", username: "avap", tier: 2, reason: "each_other_active" },
+            { user_id: "classmate-4", first_name: "Eli", last_name: "Brooks", username: "elib", tier: 3, reason: "your_contact_posted" },
+        ];
+        return { enabled: true, friends, has_sent_memento: false };
+    }
+
+    async sendOnboardingEvents(body) {
+        (this.sentOnboardingEvents ??= []).push(body);
+    }
+
     async trackAskShare(_userId, platform = "other") {
         return {
             id: `demo-ask-share-${Date.now()}`,
@@ -1196,12 +1755,86 @@ export class DemoAPI {
         };
     }
 
-    async createGodModeCheckout() {
-        return { id: "cs_demo", url: "https://checkout.stripe.com/demo" };
+    async createGodModeCheckout(_userId, plan = null) {
+        (window.__validDemoCheckoutPlans ||= []).push(plan);
+        return { id: "cs_demo", url: "https://checkout.stripe.com/demo", plan };
     }
 
     async confirmGodModeCheckout() {
         return { completed: false, subscribed: false };
+    }
+
+    // ?godmodebilling=past_due: the web payment failed (God Mode off, card to fix).
+    async getGodModeBilling() {
+        const pastDue = new URLSearchParams(location.search).get("godmodebilling") === "past_due";
+        const stripe = this.demoGodMode && this.demoGodModeProvider === "stripe";
+        return {
+            subscribed: this.demoGodMode && !pastDue,
+            provider: pastDue ? "none" : this.demoGodMode ? this.demoGodModeProvider : "none",
+            expires_at: this.demoGodMode ? ago(-4 * 24 * 60) : null,
+            stripe_status: pastDue ? "past_due" : stripe ? "active" : null,
+            cancel_at_period_end: false,
+            manage: pastDue ? "stripe_portal" : null,
+            web_checkout: this.demoWebCheckout(),
+        };
+    }
+
+    // Production's web prices: weekly $9.99 (Stripe adds its $0.69 fee at
+    // checkout) and, while GOD_MODE_YEARLY_PLAN_ENABLED is on, yearly $79.99
+    // listed first. ?plans=0: the server sells only the weekly.
+    demoWebCheckout() {
+        if (this.demoGodMode) return { available: false, reason: "subscribed", price_label: null, price_cents: null, price_interval: null };
+        const weekly = { plan: "weekly", price_label: "$9.99/week", price_cents: 999, price_interval: "week" };
+        const yearly = new URLSearchParams(location.search).get("plans") !== "0";
+        return {
+            available: true,
+            reason: null,
+            price_label: weekly.price_label,
+            price_cents: weekly.price_cents,
+            price_interval: weekly.price_interval,
+            ...(yearly ? { plans: [{ plan: "yearly", price_label: "$79.99/year", price_cents: 7999, price_interval: "year" }, weekly] } : {}),
+        };
+    }
+
+    async createGodModeBillingPortal() {
+        return { url: "https://billing.stripe.com/demo" };
+    }
+
+    async getGodModeRetentionOffer() {
+        if (this.demoGodMode && this.demoFreeWeekTaken) {
+            return { available: false, reason: "in_free_week", paid_through: ago(-4 * 24 * 60) };
+        }
+        if (!this.demoGodMode || !this.demoFreeWeekAvailable) return { available: false, reason: "used" };
+        return {
+            available: true,
+            free_days: 7,
+            next_charge_at: ago(-4 * 24 * 60),
+            offer_next_charge_at: ago(-11 * 24 * 60),
+            price_label: "$9.99/week",
+            free_week_starts_at: ago(-4 * 24 * 60),
+            first_reveal_at: ago(-5 * 24 * 60),
+            second_reveal_at: ago(-8 * 24 * 60),
+            free_week_reveals: 2,
+        };
+    }
+
+    async acceptGodModeRetentionOffer() {
+        this.demoFreeWeekAvailable = false;
+        this.demoFreeWeekTaken = true;
+        return {
+            granted: true,
+            free_days: 7,
+            next_charge_at: ago(-11 * 24 * 60),
+            free_week_starts_at: ago(-4 * 24 * 60),
+            first_reveal_at: ago(-5 * 24 * 60),
+            second_reveal_at: ago(-8 * 24 * 60),
+        };
+    }
+
+    async declineGodModeRetentionOffer() {
+        const declined = this.demoFreeWeekAvailable;
+        this.demoFreeWeekAvailable = false;
+        return { declined, reason: declined ? null : "used" };
     }
 
     async unsubscribeFromGodMode() {
@@ -1242,6 +1875,19 @@ export class DemoAPI {
         this.tbhPending = this.tbhPending.filter((item) => item.id !== requestId);
         return structuredClone(response);
     }
+    async getTbhOverview(userId, sort = "recent") {
+        const [pending, inbox, sent, school] = await Promise.all([this.getPendingTbhRequests(userId), this.getTbhInbox(userId), this.getSentTbhs(userId), this.getTbhSchoolFeed(userId, sort)]);
+        return { pending, inbox, sent, school_feed: school };
+    }
+    async getSharedTbhDetail(_userId, responseId) {
+        const received = this.tbhInbox.find((item) => String(item.id) === String(responseId));
+        if (received) return { viewer_context: "received", received: structuredClone(received) };
+        const sent = this.tbhSent.find((item) => String(item.id) === String(responseId));
+        if (sent) return { viewer_context: "sent", sent: structuredClone(sent) };
+        const school = (this.tbhSchoolFeed || []).find?.((item) => String(item.id) === String(responseId));
+        if (school) return { viewer_context: "school", school: structuredClone(school) };
+        throw Object.assign(new Error("TBH not found"), { name: "APIError", status: 404 });
+    }
     async getTbhInbox() { return { items: structuredClone(this.tbhInbox) }; }
     async getSentTbhs() { return { items: structuredClone(this.tbhSent) }; }
     async getTbhSchoolFeed(_userId, sort = "recent") {
@@ -1275,11 +1921,13 @@ export class DemoAPI {
         return { ...question };
     }
 
-    async reportAnonymousQuestion(_userId, questionId, _reason = "other") {
+    async reportAnonymousQuestion(_userId, questionId, reason = "other") {
+        this.recordSafetyCall("reportAnonymousQuestion", { questionId, reason });
         this.anonymousInbox.questions = this.anonymousInbox.questions.filter((item) => item.id !== questionId);
     }
 
     async blockAnonymousQuestion(_userId, questionId) {
+        this.recordSafetyCall("blockAnonymousQuestion", { questionId });
         this.anonymousInbox.questions = this.anonymousInbox.questions.filter((item) => item.id !== questionId);
     }
 
@@ -1287,7 +1935,8 @@ export class DemoAPI {
         this.anonymousInbox.questions = this.anonymousInbox.questions.filter((item) => item.id !== questionId);
     }
 
-    async requestAccountDeletion() {
+    async requestAccountDeletion(_userId, { hideFromPolls = false } = {}) {
+        this.lastDeletionHideFromPolls = hideFromPolls;
         const requestedAt = new Date();
         const scheduledFor = new Date(requestedAt.getTime() + 5 * 86_400_000);
         this.deletionRequestedAt = requestedAt.toISOString();
@@ -1296,6 +1945,7 @@ export class DemoAPI {
             message: "Account deletion scheduled.",
             requested_at: requestedAt.toISOString(),
             scheduled_for: scheduledFor.toISOString(),
+            hidden_from_polls: hideFromPolls === true,
         };
     }
 
@@ -1303,6 +1953,29 @@ export class DemoAPI {
         this.deletionRequestedAt = null;
         this.user.deletion_requested_at = null;
         return { message: "Account deletion cancelled." };
+    }
+
+    // Settings → Notifications. ?notifoff=chats,reminders starts those off;
+    // ?notiffail=1 makes every save fail (the switch flips back).
+    async getNotificationPreferences() {
+        this.notificationCategories ||= this.initialNotificationCategories();
+        return { user_id: "demo-user", soft_prompt_shown_count: 0, categories: { ...this.notificationCategories } };
+    }
+
+    async updateNotificationCategories(changes) {
+        this.notificationCategories ||= this.initialNotificationCategories();
+        this.notificationCategoryUpdates = [...(this.notificationCategoryUpdates || []), { ...changes }];
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        if (new URLSearchParams(location.search).get("notiffail") === "1") throw new Error("Couldn't reach Valid.");
+        for (const key of ["votes", "chats", "activity", "reminders"]) {
+            if (typeof changes[key] === "boolean") this.notificationCategories[key] = changes[key];
+        }
+        return { user_id: "demo-user", soft_prompt_shown_count: 0, categories: { ...this.notificationCategories } };
+    }
+
+    initialNotificationCategories() {
+        const off = new Set(String(new URLSearchParams(location.search).get("notifoff") || "").split(",").filter(Boolean));
+        return Object.fromEntries(["votes", "chats", "activity", "reminders"].map((key) => [key, !off.has(key)]));
     }
 
 }

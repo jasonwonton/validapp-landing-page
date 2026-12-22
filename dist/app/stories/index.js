@@ -1,19 +1,62 @@
 import { uiIcon } from "../ui-icons.js";
-import { prepareChatMedia } from "../chat/media.js";
-import {
-    MAX_MEDIA_AUTOMATIC_ATTEMPTS,
-    chatTextSendIsRetryable,
-    listChatMediaOutbox,
-    markChatMediaOutboxAttempt,
-    putChatMediaOutbox,
-    removeChatMediaOutbox,
-} from "../chat/outbox.js";
-import { setRuntimeStyles } from "../runtime-style.js";
-import { createMediaOverlayPositioner } from "../media-overlay-positioner.js";
+import { mediaImageMarkup } from "../media-url.js";
+import { userMessage } from "../user-message.js";
+// The Story queue (StoryPostQueue) is shared with the camera's Send to.
+const loadQueue = () => import("../camera/capture-queue.js");
+const STORY_QUEUE_EVENT = "valid:story-queue";
 
 const REFRESH_MS = 30_000;
-const MAX_RECORDED_VIEWS = 200;
-const MAX_STORY_VIEWERS = 500;
+
+// The Story feed as the viewer shows it. iOS: Six7Core StoryModels.swift
+// (StoryItem.collapsingRecordings, StoryFeedResponse's unknown-type filter).
+const KNOWN_TYPES = new Set(["photo", "video"]);
+
+/**
+ * Each recording posted as several items (one `clip_group_id`) as one item at
+ * the place of its first: its media is the first segment's, its length the
+ * whole recording's, and it counts as viewed only when every segment is.
+ */
+export function collapseRecordings(items = []) {
+    const groups = new Map();
+    for (const item of items) {
+        if (item.recording_segments || !(Number(item.clip_count) > 1) || !item.clip_group_id) continue;
+        if (!groups.has(item.clip_group_id)) groups.set(item.clip_group_id, []);
+        groups.get(item.clip_group_id).push(item);
+    }
+    if (![...groups.values()].some((segments) => segments.length > 1)) return items;
+    const emitted = new Set();
+    return items.flatMap((item) => {
+        const segments = item.recording_segments ? null : groups.get(item.clip_group_id);
+        if (!segments || segments.length < 2) return [item];
+        if (emitted.has(item.clip_group_id)) return [];
+        emitted.add(item.clip_group_id);
+        const ordered = [...segments].sort((left, right) => Number(left.clip_index || 0) - Number(right.clip_index || 0));
+        const [first] = ordered;
+        const expires = ordered.map((segment) => segment.expires_at).filter(Boolean).sort()[0] || first.expires_at;
+        return [{
+            ...first,
+            media_type: "video",
+            video_duration_ms: ordered.reduce((sum, segment) => sum + Number(segment.video_duration_ms || 0), 0),
+            expires_at: expires,
+            viewer_has_viewed: ordered.every((segment) => segment.viewer_has_viewed),
+            clip_index: 0,
+            recording_segments: ordered,
+        }];
+    });
+}
+
+/** The feed's authors with unknown media types left out, recordings collapsed, and empty authors dropped. */
+export function storyFeedAuthors(response) {
+    return (response?.authors || []).flatMap((author) => {
+        if (!Array.isArray(author.items)) return [];
+        const known = author.items.filter((item) => KNOWN_TYPES.has(item.media_type));
+        if (!known.length) return [];
+        const items = collapseRecordings(known);
+        const changed = known.length !== author.items.length;
+        return [{ ...author, items, has_unviewed: !author.is_owner && changed ? items.some((item) => !item.viewer_has_viewed) : author.has_unviewed }];
+    });
+}
+
 
 function safeURL(value, api) {
     if (!value) return "";
@@ -29,651 +72,274 @@ function displayName(author = {}) {
     return [author.first_name, author.last_name].filter(Boolean).join(" ").trim() || author.username || "Student";
 }
 
-export function createStoriesView({ root, api, getUser, escapeHTML, showToast }) {
+// The Story rail's + opens the live camera with My Story ticked in Send to
+// (FeedView onCreate → CameraFirstFlowView(startsWithStory: true)).
+export function createStoriesView({ root, api, getUser, getProfile = getUser, getConfig = () => null, escapeHTML, showToast, onCreate = null, openProfile = null }) {
     let authors = [];
-    let authorIndex = 0;
-    let itemIndex = 0;
     let loading = false;
     let lastLoaded = 0;
-    let cancelMediaWait = null;
-    let viewerCursor = null;
-    let viewerRows = [];
-    let selectedStoryMedia = null;
-    let selectedStoryPreview = null;
-    let storyPreparationGeneration = 0;
-    let storyUploadRequestId = null;
-    let storyPublishRequestId = null;
-    let storyRetrying = false;
-    let storyRetryTimer = null;
-    let sharePeople = [];
-    const shareSelected = new Set();
-    const storyDeliveryIntents = new Map();
-    const recordedViews = new Set();
+    // Bumped when the account changes: an answer for the last one is dropped.
+    let loadGeneration = 0;
+    let viewerPromise = null;
+    let sequencePromise = null;
+    // The own label: "Posting…", "Tap to retry", or "Your Story" (StoryStrip).
+    let postStatus = null;
+    let postStatusGeneration = 0;
 
     root.innerHTML = `
         <section class="stories-shell" aria-label="Stories">
-            <header><strong>Stories</strong><span class="stories-status" role="status"></span><button type="button" data-create-story aria-label="Add Story">${uiIcon("plus")}</button></header>
+            <p class="stories-status" role="status"></p>
             <div class="stories-rail"></div>
         </section>
-        <dialog class="story-viewer" aria-label="Story viewer">
-            <div class="story-progress" aria-hidden="true"></div>
-            <header><div class="story-author"></div><button type="button" data-close-story aria-label="Close Story">×</button></header>
-            <div class="story-media"><img alt="" decoding="async" hidden><video playsinline controls hidden></video><span class="story-text-overlay" hidden></span></div>
-            <div class="story-copy"><p></p><small></small></div>
-            <button class="story-previous" type="button" data-previous-story aria-label="Previous Story">‹</button>
-            <button class="story-next" type="button" data-next-story aria-label="Next Story">›</button>
-            <form class="story-reply"><input type="text" maxlength="2000" placeholder="Reply to Story" aria-label="Reply to Story"><button type="submit">Send</button></form>
-            <footer><button type="button" data-share-story>Share</button><button type="button" data-story-viewers hidden>Viewers</button><button type="button" data-delete-story hidden>Delete Story</button><button type="button" data-report-story hidden>Report Story</button></footer>
-        </dialog>
-        <dialog class="story-viewers-sheet" aria-label="Story viewers"><header><strong>Story viewers</strong><button type="button" data-close-story-viewers>Done</button></header><div></div></dialog>
-        <dialog class="story-composer" aria-label="Create Story">
-            <form>
-                <header><button type="button" data-close-story-composer>Cancel</button><strong>New Story</strong><span></span></header>
-                <div class="story-composer-preview"><span aria-hidden="true">${uiIcon("plus")}</span><p>Choose a photo or an MP4 video.</p></div>
-                <input class="story-file-input" type="file" accept="image/*,video/mp4" capture="environment">
-                <label>Caption <input class="story-caption" type="text" maxlength="120" placeholder="Optional caption"></label>
-                <label>Text overlay <input class="story-overlay" type="text" maxlength="160" placeholder="Optional text — drag it in the preview"></label>
-                <div class="story-upload-progress hidden"><span></span></div>
-                <p class="story-composer-status" role="status"></p>
-                <button class="primary-button story-publish" type="submit" disabled>Post Story</button>
-            </form>
-        </dialog>
-        <dialog class="story-share-sheet" aria-label="Share Story">
-            <form>
-                <header><strong>Send Story</strong><button type="button" data-close-story-share>Done</button></header>
-                <input class="story-share-search" type="search" placeholder="Search classmates" aria-label="Search classmates">
-                <p class="story-share-status" role="status"></p>
-                <div class="story-share-people"></div>
-                <button class="primary-button story-share-send" type="submit" disabled>Send Story</button>
-            </form>
+        <dialog class="story-failed-sheet ui-sheet" aria-labelledby="storyFailedTitle">
+            <div class="ui-sheet-content">
+                <span class="ui-sheet-grabber" aria-hidden="true"></span>
+                <h2 id="storyFailedTitle">Your Story didn't post</h2>
+                <div class="story-failed-actions">
+                    <button type="button" class="primary-button" data-story-retry>Try again</button>
+                    <button type="button" class="danger-button" data-story-discard>Discard</button>
+                    <button type="button" class="secondary-button" data-story-failed-cancel>Cancel</button>
+                </div>
+            </div>
         </dialog>`;
 
     const $ = (selector) => root.querySelector(selector);
-    const storyOverlay = createMediaOverlayPositioner({
-        preview: $(".story-composer-preview"),
-        input: $(".story-overlay"),
-    });
     root.addEventListener("click", handleClick);
-    $(".story-file-input").addEventListener("change", selectStoryMedia);
-    $(".story-composer form").addEventListener("submit", publishSelectedStory);
-    $(".story-composer").addEventListener("close", resetStoryComposer);
-    $(".story-reply").addEventListener("submit", sendStoryReply);
-    $(".story-share-sheet form").addEventListener("submit", sendSharedStory);
-    $(".story-share-search").addEventListener("input", renderSharePeople);
-    $(".story-share-people").addEventListener("change", updateShareSelection);
-    window.addEventListener("online", () => void retryPendingStories());
-    $(".story-viewer").addEventListener("keydown", (event) => {
-        if (event.key === "ArrowRight") { event.preventDefault(); void next(); }
-        if (event.key === "ArrowLeft") { event.preventDefault(); void previous(); }
-    });
-    $(".story-viewer").addEventListener("close", () => { resetMedia(); clearStoryURL(); });
+    // The viewer opens on a Story's thumbnail while its video loads. The viewer
+    // and the thumbnails of the first few new Stories load when the rail is idle
+    // (not with Data Saver on), and pointerdown starts both for the touched
+    // author, so the thumbnail is usually decoded by the time the viewer opens.
+    // Pointerdown may still become a scroll of the rail, so it fetches only the
+    // small thumbnail; a photo Story's full image starts on the tap itself.
+    const warmedPictures = new Set();
+    function warmFirstPicture(author, { media = false } = {}) {
+        const item = author?.items?.[Math.max(0, author.items.findIndex((candidate) => !candidate.viewer_has_viewed))];
+        if (!item) return;
+        const pictures = [safeURL(item.thumbnail_url, api), media && item.media_type !== "video" ? safeURL(item.media_url, api) : ""];
+        for (const picture of pictures) {
+            if (!picture || warmedPictures.has(picture)) continue;
+            if (warmedPictures.size >= 40) warmedPictures.clear();
+            warmedPictures.add(picture);
+            new Image().src = picture;
+        }
+    }
+    let idleWarm = null;
+    function warmRailWhenIdle(visibleAuthors) {
+        const upcoming = visibleAuthors.filter((author) => !author.is_owner && author.has_unviewed).slice(0, 3);
+        if (!upcoming.length || idleWarm !== null || navigator.connection?.saveData) return;
+        const run = () => {
+            idleWarm = null;
+            void loadViewer().catch(() => {});
+            upcoming.forEach((author) => warmFirstPicture(author));
+        };
+        idleWarm = "requestIdleCallback" in window ? requestIdleCallback(run, { timeout: 3000 }) : setTimeout(run, 1500);
+    }
+    root.addEventListener("pointerdown", (event) => {
+        const target = event.target.closest?.("[data-story-author]");
+        const author = target && authors[Number(target.dataset.storyAuthor)];
+        if (!author?.items?.length) return;
+        void loadViewer().catch(() => {});
+        warmFirstPicture(author);
+    }, { passive: true });
+    $(".story-failed-sheet").addEventListener("click", (event) => { if (event.target === event.currentTarget) event.currentTarget.close(); });
+    window.addEventListener("online", () => void resumeStories());
+    window.addEventListener(STORY_QUEUE_EVENT, () => void refreshPostStatus());
+    window.addEventListener("valid:capture-sent", (event) => { if (event.detail?.kind === "story") void activate({ force: true }); });
 
-    function currentAuthor() { return authors[authorIndex] || null; }
-    function currentItem() { return currentAuthor()?.items?.[itemIndex] || null; }
+    // The viewer, its sheets, and their gestures load on first use.
+    function loadViewer() {
+        viewerPromise ||= import("./viewer.js").then(({ createStoryViewer }) => createStoryViewer({
+            root, api, getUser, getConfig, escapeHTML, showToast, displayName,
+            safeURL: (value) => safeURL(value, api),
+            onViewed: () => renderRail(),
+            onChanged: () => activate({ force: true }),
+            openProfile,
+        })).catch((error) => {
+            viewerPromise = null;
+            throw error;
+        });
+        return viewerPromise;
+    }
+
+    async function openViewer(authorIndex, itemIndex = null, { viewers = false } = {}) {
+        try {
+            const viewer = await loadViewer();
+            viewer.open(authors, authorIndex, itemIndex);
+            if (viewers && authors[authorIndex]?.is_owner) await viewer.showViewers();
+        } catch (error) {
+            showToast?.(userMessage(error, "Couldn't open this Story. Try again."));
+        }
+    }
 
     function renderRail() {
-        const visibleAuthors = authors.filter((author) => author.items?.length);
-        // Feature gates own visibility. An empty feed must still let its first
-        // author create a Story, and a failed refresh must not hide that action.
-        $(".stories-rail").innerHTML = visibleAuthors.map((author) => {
-            const index = authors.indexOf(author);
-            const name = author.is_owner ? "Your Story" : displayName(author);
-            const avatar = safeURL(author.profile_picture_url, api);
-            const label = `${name}'s Story${author.has_unviewed ? ", new" : ""}`.replace("Your Story's Story", "Your Story");
-            return `<button type="button" data-story-author="${index}" class="${author.has_unviewed ? "unviewed" : ""}" aria-label="${escapeHTML(label)}"><span>${avatar ? `<img src="${escapeHTML(avatar)}" alt="" loading="lazy" decoding="async">` : escapeHTML(name.slice(0, 1))}</span><small>${escapeHTML(name)}</small></button>`;
+        // Your Story first, then people with something new, then the rest (StoryStrip).
+        const visibleAuthors = authors.filter((author) => author.items?.length)
+            .map((author, order) => ({ author, order }))
+            .sort((left, right) => Number(Boolean(right.author.has_unviewed)) - Number(Boolean(left.author.has_unviewed)) || left.order - right.order)
+            .map(({ author }) => author);
+        const owner = visibleAuthors.find((author) => author.is_owner);
+        const profile = getProfile() || {};
+        const avatarMarkup = (name, url) => {
+            const avatar = safeURL(url, api);
+            return `<span class="story-avatar">${avatar ? mediaImageMarkup(avatar, { initials: name.slice(0, 1).toUpperCase() }) : `<span>${escapeHTML(name.slice(0, 1).toUpperCase())}</span>`}</span>`;
+        };
+        const addBadge = `<span class="story-add-badge" aria-hidden="true">${uiIcon("plus")}</span>`;
+        const label = postStatus === "posting" ? "Posting…" : postStatus === "failed" ? "Tap to retry" : "Your Story";
+        const pending = label !== "Your Story";
+        // Always reserve the first position for the viewer, even on an empty or
+        // unavailable feed. The additional-story action is a sibling, not a nested button.
+        const ownStory = owner
+            ? `<div class="own-story"><button type="button" data-story-author="${authors.indexOf(owner)}" class="story-author-button unviewed ${pending ? `story-${postStatus}` : ""}" aria-label="${pending ? `Your Story, ${label}` : "Open Your Story"}">${avatarMarkup("Your Story", owner.profile_picture_url || profile.profile_picture_url)}<small>${label}</small></button><button class="story-add-another" type="button" data-create-story aria-label="Add another Story">${addBadge}</button></div>`
+            : `<div class="own-story"><button class="story-author-button ${pending ? `story-${postStatus}` : ""}" type="button" data-create-story aria-label="${pending ? `Your Story, ${label}` : "Add to Your Story"}"><span class="story-avatar-wrap">${avatarMarkup(displayName(profile), profile.profile_picture_url)}${addBadge}</span><small>${label}</small></button></div>`;
+        $(".stories-rail").innerHTML = ownStory + visibleAuthors.filter(author => !author.is_owner).map((author) => {
+            const name = displayName(author);
+            const label = `${name}'s Story${author.has_unviewed ? ", new" : ""}`;
+            return `<button type="button" data-story-author="${authors.indexOf(author)}" class="story-author-button ${author.has_unviewed ? "unviewed" : ""}" aria-label="${escapeHTML(label)}">${avatarMarkup(name, author.profile_picture_url)}<small>${escapeHTML(name)}</small></button>`;
         }).join("");
+        warmRailWhenIdle(visibleAuthors);
+    }
+    renderRail();
+
+    async function refreshPostStatus() {
+        const generation = ++postStatusGeneration;
+        const { storyPostStatus } = await loadQueue();
+        const status = await storyPostStatus(getUser()?.id);
+        if (generation !== postStatusGeneration || status === postStatus) return;
+        postStatus = status;
+        renderRail();
+    }
+
+    async function resumeStories() {
+        if (!getUser()?.id) return;
+        const { resumeQueue } = await loadQueue();
+        await resumeQueue(api, getUser().id, { showToast });
     }
 
     async function activate({ force = false } = {}) {
-        if (loading || (!force && lastLoaded && Date.now() - lastLoaded < REFRESH_MS)) return;
+        if (!loading && (force || !lastLoaded || Date.now() - lastLoaded >= REFRESH_MS)) await load();
+        await openRequestedStory();
+    }
+
+    async function load() {
+        const generation = ++loadGeneration;
+        const userId = getUser()?.id;
+        const revision = api.sessionRevision;
+        const current = () => generation === loadGeneration && getUser()?.id === userId && api.sessionRevision === revision;
         loading = true;
         $(".stories-status").textContent = authors.length ? "Refreshing…" : "Loading…";
         try {
-            const result = await api.getStories(getUser().id);
-            authors = (result.authors || []).filter((author) => Array.isArray(author.items) && author.items.length);
+            const result = await api.getStories(userId);
+            if (!current()) return;
+            authors = storyFeedAuthors(result);
             lastLoaded = Date.now();
             renderRail();
             $(".stories-status").textContent = "";
-            const requestedStoryId = new URLSearchParams(location.search).get("story");
-            if (requestedStoryId && !$(".story-viewer").open) openStoryById(requestedStoryId);
-            void retryPendingStories();
+            if (authors.length) void loadViewer().catch(() => null);
+            void refreshPostStatus();
+            void resumeStories().catch(() => null);
         } catch (error) {
-            $(".stories-status").textContent = error.message || "Stories unavailable";
+            if (current()) $(".stories-status").textContent = userMessage(error, "Stories unavailable");
         } finally {
-            loading = false;
+            if (generation === loadGeneration) loading = false;
         }
     }
 
-    function resetMedia() {
-        cancelMediaWait?.();
-        cancelMediaWait = null;
-        const video = $(".story-media video");
-        video.pause();
-        video.removeAttribute("src");
-        video.load();
-        $(".story-media img").removeAttribute("src");
+    // A different account (or none): nothing of the last one's rail, viewer
+    // or in-flight read stays, and the next activate loads afresh.
+    function resetForAccount() {
+        loadGeneration += 1;
+        postStatusGeneration += 1;
+        loading = false;
+        lastLoaded = 0;
+        authors = [];
+        postStatus = null;
+        void viewerPromise?.then((viewer) => viewer.close()).catch(() => null);
+        void sequencePromise?.then((opener) => opener.close()).catch(() => null);
+        $(".story-failed-sheet")?.close?.();
+        renderRail();
+        $(".stories-status").textContent = "";
     }
 
-    function waitForMedia(item) {
-        const media = item.media_type === "video" ? $(".story-media video") : $(".story-media img");
-        if (item.media_type === "video" && media.readyState >= 1) return Promise.resolve();
-        if (item.media_type !== "video" && media.complete && media.naturalWidth) return Promise.resolve();
-        return new Promise((resolve, reject) => {
-            const success = item.media_type === "video" ? "loadedmetadata" : "load";
-            const cleanup = () => {
-                clearTimeout(timeout);
-                media.removeEventListener(success, loaded);
-                media.removeEventListener("error", failed);
-                if (cancelMediaWait === cancelled) cancelMediaWait = null;
-            };
-            const loaded = () => { cleanup(); resolve(); };
-            const failed = () => { cleanup(); reject(new Error("This Story could not be opened.")); };
-            const cancelled = () => {
-                cleanup();
-                reject(new DOMException("Story load replaced", "AbortError"));
-            };
-            const timeout = setTimeout(() => {
-                cleanup();
-                reject(new Error("This Story took too long to open."));
-            }, 10_000);
-            cancelMediaWait?.();
-            cancelMediaWait = cancelled;
-            media.addEventListener(success, loaded, { once: true });
-            media.addEventListener("error", failed, { once: true });
-        });
-    }
-
-    function rememberRecordedView(id) {
-        if (recordedViews.size >= MAX_RECORDED_VIEWS) recordedViews.delete(recordedViews.values().next().value);
-        recordedViews.add(id);
-    }
-
-    async function showCurrent() {
-        const author = currentAuthor();
-        const item = currentItem();
-        if (!author || !item) return closeViewer();
-        const mediaURL = safeURL(item.media_url, api);
-        if (!mediaURL) {
-            closeViewer();
-            return showToast?.("This Story is unavailable.");
-        }
-        resetMedia();
-        const image = $(".story-media img");
-        const video = $(".story-media video");
-        image.hidden = item.media_type === "video";
-        video.hidden = item.media_type !== "video";
-        (item.media_type === "video" ? video : image).src = mediaURL;
-        image.alt = item.media_type === "photo" ? `${displayName(author)}'s Story` : "";
-        $(".story-author").innerHTML = `<strong>${escapeHTML(author.is_owner ? "Your Story" : displayName(author))}</strong><small>${itemIndex + 1} of ${author.items.length}</small>`;
-        $(".story-progress").innerHTML = author.items.map((_, index) => `<i class="${index <= itemIndex ? "viewed" : ""}"></i>`).join("");
-        const overlay = $(".story-text-overlay");
-        overlay.hidden = !item.text_overlay;
-        overlay.textContent = item.text_overlay || "";
-        setRuntimeStyles(overlay, {
-            left: `${Number(item.text_overlay_x ?? 0.5) * 100}%`,
-            top: `${Number(item.text_overlay_y ?? 0.5) * 100}%`,
-        });
-        $(".story-copy p").textContent = item.caption || "";
-        $(".story-copy small").textContent = `Expires ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(item.expires_at))}`;
-        $("[data-story-viewers]").hidden = !author.is_owner;
-        $("[data-delete-story]").hidden = !author.is_owner;
-        $("[data-report-story]").hidden = author.is_owner;
-        $(".story-reply").classList.toggle("hidden", author.is_owner);
-        const dialog = $(".story-viewer");
-        if (!dialog.open) dialog.showModal();
-        try {
-            await waitForMedia(item);
-            if (!author.is_owner && !recordedViews.has(String(item.id))) {
-                rememberRecordedView(String(item.id));
-                await api.recordStoryView(getUser().id, item.id);
-                item.viewer_has_viewed = true;
-                author.has_unviewed = author.items.some((candidate) => !candidate.viewer_has_viewed);
-                renderRail();
-            }
-        } catch (error) {
-            recordedViews.delete(String(item.id));
-            if (error.name === "AbortError") return;
-            showToast?.(error.message || "This Story could not be opened.");
-        }
-    }
-
-    function openAuthor(index) {
-        authorIndex = Math.max(0, Math.min(authors.length - 1, Number(index) || 0));
-        const items = currentAuthor()?.items || [];
-        itemIndex = Math.max(0, items.findIndex((item) => !item.viewer_has_viewed));
-        updateStoryURL();
-        void showCurrent();
-    }
-
-    function openStoryById(storyId) {
-        const index = authors.findIndex((author) => author.items.some((item) => String(item.id) === String(storyId)));
-        if (index < 0) return showToast?.("That Story is unavailable or has expired.");
-        authorIndex = index;
-        itemIndex = authors[index].items.findIndex((item) => String(item.id) === String(storyId));
-        void showCurrent();
-    }
-
-    function updateStoryURL() {
-        const item = currentItem();
-        if (!item) return;
+    function clearRequestParams(...names) {
         const url = new URL(location.href);
-        url.searchParams.set("story", item.id);
-        history.replaceState(history.state, "", `${url.pathname}${url.search}`);
+        if (!names.some((name) => url.searchParams.has(name))) return;
+        for (const name of names) url.searchParams.delete(name);
+        history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
     }
 
-    function closeViewer() {
-        const dialog = $(".story-viewer");
-        if (dialog.open) dialog.close();
-        else clearStoryURL();
-    }
-
-    function clearStoryURL() {
-        const url = new URL(location.href);
-        if (url.searchParams.has("story")) {
-            url.searchParams.delete("story");
-            history.replaceState(history.state, "", `${url.pathname}${url.search}`);
+    // `?story=<id>` (a "tagged you" push) opens that Story when the feed lists it, unexpired;
+    // otherwise the feed stays as it is (FeedCoordinator.openTaggedStory). `&viewers=1` (a
+    // story_capture push) opens that Story's viewers list on its own (ActivityHost).
+    async function openRequestedStory() {
+        const params = new URLSearchParams(location.search);
+        const storyId = params.get("story");
+        const viewers = params.get("viewers") === "1";
+        if (!storyId || !lastLoaded) return;
+        const viewer = await loadViewer().catch(() => null);
+        if (!viewer || viewer.isOpen()) return;
+        // Another refresh may have taken this link while the viewer loaded.
+        if (new URLSearchParams(location.search).get("story") !== storyId) return;
+        // A story_capture push only goes to the Story's author; a link naming someone else's
+        // Story opens that Story instead of a list the server would refuse.
+        const othersStory = authors.some((author) => !author.is_owner && author.items.some((item) => playedIds(item).includes(String(storyId))));
+        if (viewers && othersStory) clearRequestParams("viewers");
+        else if (viewers) {
+            // Handled once: a reload or refresh must not reopen the list.
+            clearRequestParams("story", "viewers");
+            // The push doesn't know the count: the sheet works it out.
+            return void viewer.showViewersFor({ id: storyId, view_count: null });
         }
+        const index = authors.findIndex((author) => author.items.some((item) => playedIds(item).includes(String(storyId))));
+        const item = index >= 0 ? authors[index].items.find((candidate) => playedIds(candidate).includes(String(storyId))) : null;
+        if (!item || Date.parse(item.expires_at || "") <= Date.now()) return clearRequestParams("story");
+        await openViewer(index, authors[index].items.indexOf(item));
     }
 
-    async function next() {
-        if (itemIndex + 1 < (currentAuthor()?.items?.length || 0)) itemIndex += 1;
-        else if (authorIndex + 1 < authors.length) { authorIndex += 1; itemIndex = 0; }
-        else return closeViewer();
-        updateStoryURL();
-        await showCurrent();
-    }
+    const playedIds = (item) => (item.recording_segments || [item]).map((segment) => String(segment.id));
 
-    async function previous() {
-        if (itemIndex > 0) itemIndex -= 1;
-        else if (authorIndex > 0) { authorIndex -= 1; itemIndex = Math.max(0, (currentAuthor()?.items?.length || 1) - 1); }
-        else return;
-        updateStoryURL();
-        await showCurrent();
-    }
-
-    function openStoryComposer() {
-        resetStoryComposer();
-        $(".story-composer").showModal();
-    }
-
-    async function selectStoryMedia(event) {
-        const file = event.target.files?.[0];
-        if (!file) return;
-        storyOverlay.reset();
-        await prepareSelectedStoryMedia(file, {
-            preserveOverlay: false,
-        });
-    }
-
-    async function prepareSelectedStoryMedia(file, { preserveOverlay = false } = {}) {
-        const generation = ++storyPreparationGeneration;
-        $(".story-composer-status").textContent = "Preparing media…";
-        $(".story-publish").disabled = true;
-        $(".story-overlay").disabled = true;
-        storyOverlay.setDisabled(true);
-        storyUploadRequestId = null;
-        storyPublishRequestId = null;
-        try {
-            const prepared = await prepareChatMedia(file);
-            if (generation !== storyPreparationGeneration) return;
-            if (prepared.kind === "audio") throw new Error("Choose a photo or MP4 video for your Story.");
-            selectedStoryMedia = prepared;
-            if (selectedStoryPreview) URL.revokeObjectURL(selectedStoryPreview);
-            selectedStoryPreview = URL.createObjectURL(selectedStoryMedia.file);
-            $(".story-composer-preview").innerHTML = selectedStoryMedia.kind === "video"
-                ? `<video src="${escapeHTML(selectedStoryPreview)}" muted playsinline controls aria-label="Story video preview"></video>`
-                : `<img src="${escapeHTML(selectedStoryPreview)}" alt="Story photo preview" decoding="async">`;
-            if (!preserveOverlay) storyOverlay.reset();
-            storyOverlay.mount();
-            $(".story-composer-status").textContent = `${selectedStoryMedia.kind === "video" ? "Video" : "Photo"} ready to post`;
-            $(".story-publish").disabled = false;
-        } catch (error) {
-            if (generation !== storyPreparationGeneration) return;
-            selectedStoryMedia = null;
-            $(".story-composer-status").textContent = error.message || "Could not prepare that Story.";
-        } finally {
-            if (generation === storyPreparationGeneration) {
-                $(".story-overlay").disabled = false;
-                storyOverlay.setDisabled(false);
-            }
-        }
-    }
-
-    async function deliverStoryRecord(record, { onProgress } = {}) {
-        const session = await api.createStoryUpload(record.user_id, {
-            contentType: record.content_type,
-            sizeBytes: record.file.size,
-            thumbnailSizeBytes: record.thumbnail?.size ?? null,
-            durationMs: record.duration_ms,
-            clientRequestId: record.upload_request_id,
-        });
-        await api.putDirectUpload(record.file, session, { onProgress: (progress) => onProgress?.(progress * 0.88) });
-        if (record.thumbnail && !session.already_finalized) {
-            await api.putDirectUpload(record.thumbnail, {
-                upload_url: session.thumbnail_upload_url,
-                upload_method: session.upload_method,
-                required_headers: session.thumbnail_required_headers,
-            }, { onProgress: (progress) => onProgress?.(0.88 + progress * 0.1) });
-        }
-        await api.finalizeStoryUpload(record.user_id, session.media_asset_id);
-        return api.publishStory(record.user_id, session.media_asset_id, {
-            caption: record.caption,
-            overlay: record.overlay,
-            clientRequestId: record.publish_request_id,
-        });
-    }
-
-    async function publishSelectedStory(event) {
-        event.preventDefault();
-        if (!selectedStoryMedia) return;
-        const button = $(".story-publish");
-        storyUploadRequestId ||= crypto.randomUUID();
-        storyPublishRequestId ||= crypto.randomUUID();
-        const overlayPosition = storyOverlay.value();
-        const record = {
-            id: `${getUser().id}:story:${storyUploadRequestId}`,
-            user_id: getUser().id,
-            kind: "story",
-            file: selectedStoryMedia.file,
-            thumbnail: selectedStoryMedia.thumbnail || null,
-            content_type: selectedStoryMedia.file.type,
-            duration_ms: selectedStoryMedia.durationMs,
-            caption: $(".story-caption").value.trim() || null,
-            overlay: $(".story-overlay").value.trim() ? { text: $(".story-overlay").value.trim(), ...overlayPosition } : null,
-            upload_request_id: storyUploadRequestId,
-            publish_request_id: storyPublishRequestId,
-        };
-        button.disabled = true;
-        button.textContent = "Posting…";
-        storyOverlay.setDisabled(true);
-        $(".story-upload-progress").classList.remove("hidden");
-        let saved = false;
-        try {
-            await putChatMediaOutbox(record);
-            saved = true;
-            await deliverStoryRecord(record, { onProgress: (progress) => {
-                setRuntimeStyles($(".story-upload-progress span"), { width: `${Math.round(progress * 100)}%` });
-            } });
-            await removeChatMediaOutbox(record.id);
-            $(".story-composer").close();
-            showToast?.("Story posted");
-            await activate({ force: true });
-        } catch (error) {
-            if (saved && chatTextSendIsRetryable(error)) {
-                await markChatMediaOutboxAttempt(record.id).catch(() => null);
-                $(".story-composer-status").textContent = `${error.message || "Could not post your Story."} It is saved on this device and will retry while Valid is open.`;
-                scheduleStoryRetry(await listChatMediaOutbox(getUser().id).catch(() => []));
-            } else {
-                await removeChatMediaOutbox(record.id).catch(() => null);
-                $(".story-composer-status").textContent = saved
-                    ? (error.message || "Could not post your Story.")
-                    : "This Story could not be saved for a safe retry. Free some device storage and try again.";
-            }
-        } finally {
-            button.textContent = "Post Story";
-            button.disabled = !selectedStoryMedia;
-        }
-    }
-
-    function scheduleStoryRetry(records) {
-        clearTimeout(storyRetryTimer);
-        storyRetryTimer = null;
-        const next = records.filter((record) => record.kind === "story" && Number(record.attempts || 0) < MAX_MEDIA_AUTOMATIC_ATTEMPTS)
-            .reduce((earliest, record) => Math.min(earliest, Number(record.next_attempt_at || 0)), Infinity);
-        if (!Number.isFinite(next)) return;
-        storyRetryTimer = setTimeout(() => void retryPendingStories(), Math.max(2_000, Math.min(5 * 60_000, next - Date.now())));
-    }
-
-    async function retryPendingStories() {
-        if (storyRetrying || navigator.onLine === false || !getUser()?.id) return;
-        storyRetrying = true;
-        let completed = 0;
-        try {
-            const records = await listChatMediaOutbox(getUser().id).catch(() => []);
-            const due = records.filter((record) => record.kind === "story"
-                && Number(record.attempts || 0) < MAX_MEDIA_AUTOMATIC_ATTEMPTS
-                && Number(record.next_attempt_at || 0) <= Date.now()).slice(0, 2);
-            for (const record of due) {
-                try {
-                    await deliverStoryRecord(record);
-                    await removeChatMediaOutbox(record.id);
-                    completed += 1;
-                } catch (error) {
-                    if (chatTextSendIsRetryable(error)) await markChatMediaOutboxAttempt(record.id);
-                    else await removeChatMediaOutbox(record.id);
-                }
-            }
-            const remaining = await listChatMediaOutbox(getUser().id).catch(() => []);
-            scheduleStoryRetry(remaining);
-            if (completed) {
-                showToast?.(`${completed} saved ${completed === 1 ? "Story" : "Stories"} posted`);
-                await activate({ force: true });
-            }
-        } finally { storyRetrying = false; }
-    }
-
-    function resetStoryComposer() {
-        storyPreparationGeneration += 1;
-        selectedStoryMedia = null;
-        if (selectedStoryPreview) URL.revokeObjectURL(selectedStoryPreview);
-        selectedStoryPreview = null;
-        storyOverlay.reset();
-        storyUploadRequestId = null;
-        storyPublishRequestId = null;
-        $(".story-file-input").value = "";
-        $(".story-caption").value = "";
-        $(".story-overlay").value = "";
-        $(".story-composer-preview").innerHTML = `<span aria-hidden="true">${uiIcon("plus")}</span><p>Choose a photo or an MP4 video.</p>`;
-        $(".story-composer-status").textContent = "";
-        $(".story-upload-progress").classList.add("hidden");
-        setRuntimeStyles($(".story-upload-progress span"), { width: "0" });
-        $(".story-publish").textContent = "Post Story";
-        $(".story-publish").disabled = true;
-    }
-
-    function deliveryIntent(storyId, recipientId, context) {
-        const key = `${storyId}:${recipientId}:${context}`;
-        if (!storyDeliveryIntents.has(key)) {
-            if (storyDeliveryIntents.size >= 30) storyDeliveryIntents.delete(storyDeliveryIntents.keys().next().value);
-            storyDeliveryIntents.set(key, { createRequestId: crypto.randomUUID(), sendRequestId: crypto.randomUUID() });
-        }
-        return { key, ...storyDeliveryIntents.get(key) };
-    }
-
-    async function deliverStory({ storyId, recipientId, context, body = null }) {
-        const intent = deliveryIntent(storyId, recipientId, context);
-        const created = await api.createChat(getUser().id, [recipientId], null, intent.createRequestId);
-        const chatId = created.chat?.id || created.id;
-        if (!chatId) throw new Error("Could not open a chat for this Story.");
-        const message = await api.sendChatMessage(getUser().id, chatId, {
-            body: body?.trim() || null,
-            story_id: storyId,
-            story_share_context: context,
-            client_request_id: intent.sendRequestId,
-        });
-        storyDeliveryIntents.delete(intent.key);
-        return { chat: created.chat || created, message };
-    }
-
-    async function sendStoryReply(event) {
-        event.preventDefault();
-        const author = currentAuthor();
-        const item = currentItem();
-        const input = $(".story-reply input");
-        const body = input.value.trim();
-        if (!author || !item || author.is_owner || !body) return;
-        const button = $(".story-reply button");
-        button.disabled = true;
-        button.textContent = "Sending…";
-        try {
-            const outcome = await deliverStory({ storyId: item.id, recipientId: author.user_id, context: "reply", body });
-            input.value = "";
-            showToast?.(Number(outcome.chat.pending_count || 0) > 0 ? "Reply sent · chat approval pending" : "Reply sent");
-        } catch (error) {
-            showToast?.(`${error.message || "Could not send your reply."} Tap Send to retry safely.`);
-        } finally {
-            button.disabled = false;
-            button.textContent = "Send";
-        }
-    }
-
-    async function openStoryShare() {
-        const author = currentAuthor();
-        if (!author || !currentItem()) return;
-        const dialog = $(".story-share-sheet");
-        shareSelected.clear();
-        $(".story-share-search").value = "";
-        $(".story-share-status").textContent = "Finding classmates…";
-        $(".story-share-people").innerHTML = "";
-        $(".story-share-send").disabled = true;
-        dialog.showModal();
-        try {
-            const result = await api.getClassmates(getUser().id, "", 500);
-            sharePeople = (Array.isArray(result) ? result : result.items || result.classmates || [])
-                .filter((person) => String(person.user_id || person.id) !== String(getUser().id)
-                    && String(person.user_id || person.id) !== String(author.user_id))
-                .slice(0, 500);
-            $(".story-share-status").textContent = author.is_owner
-                ? "Choose up to 10 classmates. Registered contacts remain available in iOS."
-                : "Someone else's Story stays inside their school.";
-            renderSharePeople();
-        } catch (error) {
-            $(".story-share-status").textContent = error.message || "Could not load classmates.";
-        }
-    }
-
-    function renderSharePeople() {
-        const query = $(".story-share-search").value.trim().toLowerCase();
-        $(".story-share-people").innerHTML = sharePeople.filter((person) => {
-            const text = `${displayName(person)} ${person.username || ""} ${person.school_name || ""}`.toLowerCase();
-            return !query || text.includes(query);
-        }).map((person) => {
-            const id = String(person.user_id || person.id);
-            return `<label><input type="checkbox" value="${escapeHTML(id)}" ${shareSelected.has(id) ? "checked" : ""}> <span><strong>${escapeHTML(displayName(person))}</strong><small>${escapeHTML(person.username ? `@${person.username}` : person.school_name || "Classmate")}</small></span></label>`;
-        }).join("") || `<p>No classmates found.</p>`;
-        updateShareSelection();
-    }
-
-    function updateShareSelection(event) {
-        if (event?.target?.matches("input")) {
-            if (event.target.checked && shareSelected.size >= 10) {
-                event.target.checked = false;
-                showToast?.("Choose up to 10 people at a time.");
-            } else if (event.target.checked) shareSelected.add(event.target.value);
-            else shareSelected.delete(event.target.value);
-        }
-        $(".story-share-send").disabled = !shareSelected.size;
-    }
-
-    async function sendSharedStory(event) {
-        event.preventDefault();
-        const item = currentItem();
-        const recipients = [...shareSelected].slice(0, 10);
-        if (!item || !recipients.length) return;
-        const button = $(".story-share-send");
-        button.disabled = true;
-        button.textContent = "Sending…";
-        let sent = 0;
-        try {
-            for (const recipientId of recipients) {
-                await deliverStory({ storyId: item.id, recipientId, context: "share" });
-                sent += 1;
-                shareSelected.delete(recipientId);
-                const input = [...$(".story-share-people").querySelectorAll("input")].find((candidate) => candidate.value === recipientId);
-                if (input) { input.checked = false; input.disabled = true; }
-            }
-            $(".story-share-sheet").close();
-            showToast?.(sent === 1 ? "Story sent" : `Story sent to ${sent} people`);
-        } catch (error) {
-            $(".story-share-status").textContent = `${error.message || "Could not send that Story."} ${sent ? `${sent} already sent. ` : ""}Keep the remaining people selected and retry.`;
-        } finally {
-            button.disabled = false;
-            button.textContent = "Send Story";
-        }
-    }
-
-    async function showViewers() {
-        const item = currentItem();
-        if (!item || !currentAuthor()?.is_owner) return;
-        const dialog = $(".story-viewers-sheet");
-        dialog.querySelector("div").innerHTML = `<p>Loading…</p>`;
-        viewerCursor = null;
-        viewerRows = [];
-        dialog.showModal();
-        await loadMoreViewers();
-    }
-
-    function renderViewers() {
-        const container = $(".story-viewers-sheet div");
-        const rows = viewerRows.map((viewer) => {
-            const captures = [Number(viewer.screenshot_count || 0) ? `${Number(viewer.screenshot_count)} screenshot${Number(viewer.screenshot_count) === 1 ? "" : "s"}` : "", Number(viewer.screen_capture_count || 0) ? `${Number(viewer.screen_capture_count)} screen recording${Number(viewer.screen_capture_count) === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
-            return `<article><strong>${escapeHTML(displayName(viewer))}</strong><small>${escapeHTML(new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(viewer.viewed_at)))}</small>${captures ? `<span>${escapeHTML(captures)}</span>` : ""}</article>`;
-        }).join("");
-        const more = viewerCursor && viewerRows.length < MAX_STORY_VIEWERS
-            ? `<button type="button" data-more-story-viewers>Load more viewers</button>`
-            : "";
-        container.innerHTML = rows || `<p>No views yet.</p>`;
-        container.insertAdjacentHTML("beforeend", more);
-    }
-
-    async function loadMoreViewers() {
-        const item = currentItem();
-        if (!item || !currentAuthor()?.is_owner || viewerRows.length >= MAX_STORY_VIEWERS) return;
-        const button = $("[data-more-story-viewers]");
-        if (button) button.disabled = true;
-        try {
-            const result = await api.getStoryViewers(getUser().id, item.id, { cursor: viewerCursor, limit: 50 });
-            const seen = new Set(viewerRows.map((viewer) => String(viewer.user_id)));
-            viewerRows.push(...(result.viewers || []).filter((viewer) => !seen.has(String(viewer.user_id))));
-            viewerRows = viewerRows.slice(0, MAX_STORY_VIEWERS);
-            viewerCursor = result.next_cursor || null;
-            renderViewers();
-        } catch (error) {
-            $(".story-viewers-sheet div").insertAdjacentHTML("beforeend", `<p>${escapeHTML(error.message || "Could not load viewers.")}</p>`);
-        }
-    }
-
-    async function deleteCurrent() {
-        const item = currentItem();
-        if (!item || !currentAuthor()?.is_owner || !confirm("Delete this Story?")) return;
-        try {
-            await api.deleteStory(getUser().id, item.id);
-            closeViewer();
-            await activate({ force: true });
-            showToast?.("Story deleted");
-        } catch (error) { showToast?.(error.message || "Could not delete this Story."); }
-    }
-
-    async function reportCurrent() {
-        const item = currentItem();
-        if (!item || currentAuthor()?.is_owner) return;
-        const reason = prompt("Tell us why you're reporting this Story:");
-        if (!reason?.trim()) return;
-        try {
-            await api.reportStory(getUser().id, item.id, reason);
-            closeViewer();
-            await activate({ force: true });
-            showToast?.("Story reported");
-        } catch (error) { showToast?.(error.message || "Could not report this Story."); }
-    }
-
+    // Tap: a failed post asks first ("Your Story didn't post"); otherwise
+    // your Story opens, or the camera when there is none (StoryStrip).
     function handleClick(event) {
         const target = event.target.closest("button");
         if (!target) return;
-        if (target.matches("[data-create-story]")) return openStoryComposer();
-        if (target.matches("[data-close-story-composer]")) return $(".story-composer").close();
-        if (target.matches("[data-share-story]")) return void openStoryShare();
-        if (target.matches("[data-close-story-share]")) return $(".story-share-sheet").close();
-        if (target.dataset.storyAuthor !== undefined) return openAuthor(target.dataset.storyAuthor);
-        if (target.matches("[data-close-story]")) return closeViewer();
-        if (target.matches("[data-next-story]")) return void next();
-        if (target.matches("[data-previous-story]")) return void previous();
-        if (target.matches("[data-story-viewers]")) return void showViewers();
-        if (target.matches("[data-more-story-viewers]")) return void loadMoreViewers();
-        if (target.matches("[data-close-story-viewers]")) return $(".story-viewers-sheet").close();
-        if (target.matches("[data-delete-story]")) return void deleteCurrent();
-        if (target.matches("[data-report-story]")) return void reportCurrent();
+        if (target.matches("[data-story-retry]")) { $(".story-failed-sheet").close(); return void loadQueue().then(({ retryFailedStories }) => retryFailedStories(api, getUser().id, { showToast })); }
+        if (target.matches("[data-story-discard]")) { $(".story-failed-sheet").close(); return void loadQueue().then(({ discardFailedStories }) => discardFailedStories(getUser().id)); }
+        if (target.matches("[data-story-failed-cancel]")) return $(".story-failed-sheet").close();
+        const own = target.closest(".own-story");
+        if (own && postStatus === "failed" && !target.matches(".story-add-another")) return $(".story-failed-sheet").showModal();
+        if (target.matches("[data-create-story]")) return onCreate?.();
+        if (target.dataset.storyAuthor !== undefined) {
+            warmFirstPicture(authors[Number(target.dataset.storyAuthor)], { media: true });
+            return void openViewer(Number(target.dataset.storyAuthor));
+        }
     }
 
-    return { activate, refresh: () => activate({ force: true }) };
+    // A Story message tapped in a chat (ChatStoryViewer): the Story in its person's run.
+    async function openStoryMessage(message) {
+        sequencePromise ||= import("./sequence.js").then(({ createStorySequenceOpener }) => createStorySequenceOpener({ root, api, getUser, loadViewer, loadBlockedUserIds }))
+            .catch((error) => { sequencePromise = null; throw error; });
+        try {
+            const opener = await sequencePromise;
+            await opener.open(message);
+        } catch (error) {
+            // The module itself failed to load: the placeholder's words (StorySequenceViewer).
+            showToast?.("Story unavailable");
+        }
+    }
+
+    // The people this account blocked, for a chat's Story (StorySequenceBuilder's blockedUserIds).
+    async function loadBlockedUserIds() {
+        const rows = await api.getBlockedUsers?.(getUser()?.id);
+        return new Set((Array.isArray(rows) ? rows : []).map((row) => String(row.user_id ?? row.id)));
+    }
+
+    // Chats open a Story message here: `valid:open-story-message` with `{ message }`,
+    // cancelable; a handled event is cancelled so the sender knows it opened.
+    window.addEventListener("valid:open-story-message", (event) => {
+        if (!event.detail?.message || !getUser()?.id) return;
+        event.preventDefault();
+        void openStoryMessage(event.detail.message);
+    });
+
+    return { activate, refresh: () => activate({ force: true }), resetForAccount, openStoryMessage };
 }

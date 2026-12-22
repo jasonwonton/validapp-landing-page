@@ -1,28 +1,39 @@
 # Valid web app: local setup
 
 This repository is the browser/PWA half of Valid. For the matching API, keep a
-checkout of `six7` beside this repository and use the web backend branch.
+checkout of `six7` beside this repository.
 
 ```text
 your-workspace/
-├── validapp-landing-page/  # branch: validapp-webapp
-└── six7/                   # branch: validapp-webapp-backend-changes
+├── validapp-landing-page/  # the live web branch (see below), never main
+└── six7/                   # the commit production runs
 ```
 
-The web app uses passkeys for authentication. Signup collects a phone number
-to connect the account to existing polls, but it has no OTP or outbound SMS
-step. Nothing in this guide requires production credentials.
+**`main` is not the live web app.** On 2026-12-16 `main` was web-v89, more than
+300 commits behind what users get. The live app is built by the DigitalOcean
+static-site component (`validapp-landing-page`, `source_dir: /dist`) from the
+branch the live production app spec names; on 2026-12-16 that was
+`deploy/web-paid-users-20261213a` (web-v125). Read the live spec
+(`doctl apps spec get`), not only `.do/app.production.yaml` in `six7`: the
+committed copy can lag (it still named `codex/parental-controls-faq-20261023`). Work for
+the next web release lands on the integration branch
+`web/parity-20261216`. Check before you branch: the old
+`validapp-webapp` / `validapp-webapp-backend-changes` pair is long retired.
+
+The web app uses passkeys for authentication. Signup verifies the phone number
+with an SMS code behind a Turnstile check; demo mode never sends one. Nothing in
+this guide requires production credentials.
 
 ## Get the matching branches
 
 ```bash
 cd /path/to/validapp-landing-page
-git switch validapp-webapp
-git pull --ff-only
+git fetch origin
+git switch web/parity-20261216   # or the branch the production spec builds
 
 cd ../six7
-git switch validapp-webapp-backend-changes
-git pull --ff-only
+git fetch origin
+git switch --detach <the commit production runs>
 ```
 
 ## Fastest option: safe UI demo
@@ -49,9 +60,14 @@ Stop the server with `Ctrl+C`.
 ```bash
 cd /path/to/validapp-landing-page
 npm ci
-npx playwright install chromium
 npm run test:e2e
 ```
+
+The config uses Playwright's own Chromium when it is installed
+(`npx playwright install chromium`) and the installed Google Chrome otherwise;
+Firefox and WebKit run only where Playwright's builds are installed. When
+another checkout may already serve port 4173, give this one its own:
+`PLAYWRIGHT_PORT=4291 npm run test:e2e`.
 
 To exercise real WebAuthn cryptography against an isolated in-memory instance
 of the backend code (no PostgreSQL, Redis, or production traffic), keep the two

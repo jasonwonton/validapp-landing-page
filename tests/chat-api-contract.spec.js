@@ -51,7 +51,7 @@ test('signed chat storage PUT is allowed by both CSPs and sends no app credentia
 
 test('unintercepted upload transport preserves signed headers and exact bytes', async ({ page }) => {
     const uploads = [];
-    const sources = new Map(await Promise.all(['api.js', 'auth-reliability.js', 'auth-diagnostics.js'].map(async name => [`/app/${name}`, await readFile(new URL(`../app/${name}`, import.meta.url))])));
+    const sources = new Map(await Promise.all(['api.js', 'installation-id.js', 'auth-route-recovery.js', 'auth-reliability.js', 'auth-diagnostics.js', 'session-recovery.js', 'server-clock.js', 'user-message.js', 'safety/report-model.js'].map(async name => [`/app/${name}`, await readFile(new URL(`../app/${name}`, import.meta.url))])));
     const server = createServer(async (request, response) => {
         if (sources.has(request.url)) { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end(sources.get(request.url)); return; }
         if (request.method === 'PUT') {
@@ -74,7 +74,12 @@ test('unintercepted upload transport preserves signed headers and exact bytes', 
         expect(uploads[0].body).toBe('photo bytes');
         expect(uploads[0].headers['content-type']).toBe('image/jpeg');
         expect(uploads[0].headers['cache-control']).toBe('private, max-age=900');
-    } finally { await new Promise(resolve => server.close(resolve)); }
+    } finally {
+        // Assertions above cover the completed upload. Browsers can keep an
+        // idle HTTP connection alive beyond the test's teardown deadline.
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+    }
 });
 
 test('both Memento photos upload through real XHR under the production CSP', async ({ page }) => {
@@ -222,8 +227,10 @@ test("production chat adapter matches the released iOS chat and Memento contract
         await api.skipChatMemento(userId, chatId);
         await api.createDailyHighlightUpload(userId, 12345, "66666666-6666-6666-6666-666666666666", 54321);
         await api.publishDailyHighlight(userId, "33333333-3333-3333-3333-333333333333", [chatId], "Today", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+        // One Memento to several chats (MementoAudiencePicker).
+        await api.publishDailyHighlight(userId, "33333333-3333-3333-3333-333333333333", [chatId, "99999999-9999-9999-9999-999999999999"], null, "cccccccc-cccc-cccc-cccc-cccccccccccc");
         try {
-            await api.publishDailyHighlight(userId, "33333333-3333-3333-3333-333333333333", [chatId, "99999999-9999-9999-9999-999999999999"], "Too broad");
+            await api.publishDailyHighlight(userId, "33333333-3333-3333-3333-333333333333", [], "Nobody");
             return null;
         } catch (error) {
             return { message: error.message, status: error.status };
@@ -231,7 +238,7 @@ test("production chat adapter matches the released iOS chat and Memento contract
     }, { userId: USER_ID, chatId: CHAT_ID });
 
     const contractRequests = requests.filter((request) => request.path !== "/api/v1/auth/session");
-    expect(invalidAudience).toEqual({ message: "A Memento must be shared to exactly one chat.", status: 400 });
+    expect(invalidAudience).toEqual({ message: "Choose a chat for your Memento.", status: 400 });
     expect(contractRequests.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
         { method: "GET", path: `/api/v1/users/${USER_ID}/chats?limit=50&offset=0&timezone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`, body: null },
         { method: "GET", path: `/api/v1/users/${USER_ID}/chats/${CHAT_ID}/messages?limit=50&timezone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}&after_sequence=8`, body: null },
@@ -243,8 +250,9 @@ test("production chat adapter matches the released iOS chat and Memento contract
         { method: "POST", path: `/api/v1/users/${USER_ID}/chats/${CHAT_ID}/read`, body: { through_sequence: 9, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } },
         { method: "GET", path: `/api/v1/users/${USER_ID}/chats/${CHAT_ID}/daily-row?timezone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`, body: null },
         { method: "POST", path: `/api/v1/users/${USER_ID}/chats/${CHAT_ID}/daily-row/skip`, body: { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } },
-        { method: "POST", path: `/api/v1/users/${USER_ID}/daily-highlight-uploads?delivery=proxy`, body: { content_type: "image/jpeg", size_bytes: 12345, client_request_id: "66666666-6666-6666-6666-666666666666", secondary_size_bytes: 54321 } },
+        { method: "POST", path: `/api/v1/users/${USER_ID}/daily-highlight-uploads`, body: { content_type: "image/jpeg", size_bytes: 12345, client_request_id: "66666666-6666-6666-6666-666666666666", secondary_size_bytes: 54321 } },
         { method: "POST", path: `/api/v1/users/${USER_ID}/daily-entries`, body: { media_asset_id: "33333333-3333-3333-3333-333333333333", caption: "Today", chat_ids: [CHAT_ID], timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, client_request_id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" } },
+        { method: "POST", path: `/api/v1/users/${USER_ID}/daily-entries`, body: { media_asset_id: "33333333-3333-3333-3333-333333333333", caption: null, chat_ids: [CHAT_ID, "99999999-9999-9999-9999-999999999999"], timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, client_request_id: "cccccccc-cccc-cccc-cccc-cccccccccccc" } },
     ]);
     expect(contractRequests.every((request) => request.authorization === "Bearer chat-token")).toBe(true);
 });
@@ -314,7 +322,10 @@ test("production adapter matches rich media, view-once, and chat search contract
             : { media_asset_id: "33333333-3333-3333-3333-333333333333", state: "ready" };
         await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
     });
+    // The page's own start-up session check must be done before the list starts.
+    const startupSession = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/auth/session");
     await page.goto("/app/?signin=1");
+    await startupSession;
     requests.length = 0;
     await page.evaluate(async ({ userId, chatId }) => {
         const { ValidAPI } = await import("/app/api.js");

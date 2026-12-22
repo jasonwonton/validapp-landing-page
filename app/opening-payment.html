@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Valid</title>
+    <meta name="robots" content="noindex">
+    <link rel="icon" type="image/png" href="../assets/AppIconV2.png">
+    <meta name="theme-color" content="#f2fffd" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#050914" media="(prefers-color-scheme: dark)">
+    <!-- The tab the app opens at a tap of Subscribe or Billing, while the server
+         makes the Stripe page; the app then sends this tab on to Stripe. It
+         replaces a blank tab whose address read "about:blank". It lives under
+         /app/ on purpose: the app is served with Cross-Origin-Opener-Policy
+         same-origin, and a page without that header would cut the app off
+         from the tab it has to send on. No words (the button in the app says
+         what is happening), no script, nothing about the account. -->
+    <link rel="stylesheet" href="./opening-payment.css">
+</head>
+<body>
+    <div class="wait" role="status" aria-busy="true">
+        <img class="mark" src="../assets/AppIconV2.png" alt="Valid" width="72" height="72">
+        <div class="ring" aria-hidden="true"></div>
+    </div>
+</body>
+</html>

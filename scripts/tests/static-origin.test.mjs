@@ -8,7 +8,8 @@ let server;
 let origin;
 
 before(async () => {
-    server = await createStaticOrigin();
+    // VALID_DIST=<built dist> checks a release build before it is committed.
+    server = await createStaticOrigin(process.env.VALID_DIST ? { root: process.env.VALID_DIST } : {});
     await new Promise((resolve, reject) => {
         server.once("error", reject);
         server.listen(0, "127.0.0.1", resolve);
@@ -68,6 +69,7 @@ test("never proxies API requests and rejects traversal or write methods", async 
 
 test("only existing immutable release scripts and styles receive long cache lifetimes", async () => {
     const manifest = await (await fetch(`${origin}/app/build-manifest.json`)).json();
+    assert.ok(!manifest.testBuild, "A test build (VALID_BUILD_EXPOSE_TEST_MODULES) must never be served as a release");
     for (const original of ['/app/app.js', '/app/styles.css']) {
         const response = await fetch(`${origin}${manifest.assets[original]}`);
         assert.equal(response.status, 200);
@@ -80,4 +82,27 @@ test("only existing immutable release scripts and styles receive long cache life
     const missing = await fetch(`${origin}${manifest.prefix}missing.js`);
     assert.equal(missing.status, 404);
     assert.notEqual(missing.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+});
+
+test("Smartest School opens on both paths and serves its assets from the release build", async t => {
+    if (!process.env.VALID_DIST) return t.skip("Requires the release build");
+    for (const path of ["/quiz", "/quiz/"]) {
+        const page = await fetch(origin + path);
+        assert.equal(page.status, 200);
+        assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+        assert.match(await page.text(), /src="\/quiz\/open.js"/);
+    }
+    for (const name of ["open.js", "guest.js", "game.js", "style.css", "brain.svg", "trophy.svg", "bolt.svg"]) {
+        const asset = await fetch(origin + "/quiz/" + name);
+        assert.equal(asset.status, 200, name);
+    }
+});
+
+test("shared links hand off to the route protected by the existing app headers", async () => {
+    const publicPage = await (await fetch(origin + "/quiz/")).text();
+    assert.doesNotMatch(publicPage, /guest\.js/);
+    const play = await fetch(origin + "/app/quiz/");
+    assert.equal(play.status, 200);
+    assert.match(play.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+    assert.match(await play.text(), /src="\/quiz\/guest.js"/);
 });

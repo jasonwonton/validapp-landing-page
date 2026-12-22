@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
 
 async function signInToDemo(page, query = "") {
     await page.goto(`/app/?demo=1&signin=1${query}`);
@@ -8,15 +9,19 @@ async function signInToDemo(page, query = "") {
 
 test("initial shell parks inactive dialogs until first use", async ({ page }) => {
     await page.goto("/app/?demo=1&signin=1");
+    // The signed-out root (age screen and sign-in sheet) is open, not parked.
     const shell = await page.evaluate(() => ({
-        elements: document.querySelectorAll("*").length,
+        // The release bundle's <link rel="modulepreload"> tags are not shell UI.
+        elements: [...document.querySelectorAll("*")].filter((element) => !element.closest("#signupDialog, #signInDialog") && !element.matches('link[rel="modulepreload"]')).length,
         parked: document.querySelectorAll("dialog[data-ui-parked='true']").length,
     }));
-    // The unchanged v87 shell has exactly 450 nodes. Keep that bounded ceiling.
-    expect(shell.elements).toBeLessThanOrEqual(450);
+    // v93 adds one reconnect button to the 450-node shell; the onboarding
+    // parity release parks two more sheets (add school, friends) and the
+    // session recovery card replaces the sign-in card.
+    expect(shell.elements).toBeLessThanOrEqual(454);
     expect(shell.parked).toBeGreaterThanOrEqual(20);
 
-    await page.getByRole("button", { name: "Create an account" }).click();
+    // The age screen is the signed-out root, so sign-up is already mounted.
     await expect(page.locator("#signupDialog")).toBeVisible();
     await expect(page.locator("#signupForm")).toBeAttached();
     await expect(page.locator("#signupDialog")).not.toHaveAttribute("data-ui-parked", "true");
@@ -24,17 +29,18 @@ test("initial shell parks inactive dialogs until first use", async ({ page }) =>
 
 test("route modules load only when their tab is activated", async ({ page }) => {
     await page.goto("/app/?demo=1&signin=1");
-    const loadedRoutes = () => page.evaluate(() => performance.getEntriesByType("resource")
+    const ROUTES = ["routes/feed.js", "routes/play.js", "routes/profile.js"].map(modulePath);
+    const loadedRoutes = () => page.evaluate((ROUTES) => performance.getEntriesByType("resource")
         .map((entry) => new URL(entry.name).pathname)
-        .filter((path) => /\/app\/routes\/(?:feed|play|profile)\.js$/.test(path)));
+        .filter((path) => ROUTES.includes(path)), ROUTES);
     expect(await loadedRoutes()).toEqual([]);
 
     await page.getByRole("button", { name: /^sign in$/i }).click();
-    await expect.poll(loadedRoutes).toContain("/app/routes/feed.js");
-    expect(await loadedRoutes()).not.toContain("/app/routes/profile.js");
+    await expect.poll(loadedRoutes).toContain(modulePath("routes/feed.js"));
+    expect(await loadedRoutes()).not.toContain(modulePath("routes/profile.js"));
 
     await page.getByRole("button", { name: "Profile", exact: true }).click();
-    await expect.poll(loadedRoutes).toContain("/app/routes/profile.js");
+    await expect.poll(loadedRoutes).toContain(modulePath("routes/profile.js"));
 });
 
 test("shared action buttons use the iOS button tokens", async ({ page }) => {
@@ -61,7 +67,7 @@ test("shared action buttons use the iOS button tokens", async ({ page }) => {
         boxShadow: "none",
         fontSize: "22px",
     });
-    expect(await styleSnapshot(page.locator("#createAccountButton"))).toMatchObject({
+    expect(await styleSnapshot(page.locator("#signupRecoverAccount"))).toMatchObject({
         minHeight: "50px",
         borderRadius: "25px",
         borderWidth: "2px",
@@ -88,8 +94,36 @@ test("shared action buttons use the iOS button tokens", async ({ page }) => {
     await expect(playActions.nth(1)).toHaveCSS("background-color", "rgb(255, 184, 214)");
 });
 
-test("bottom navigation clearly marks Feed, Play, and Profile as current", async ({ page }) => {
+test("bottom navigation stays anchored during viewport changes and marks the current tab", async ({ page }) => {
+    await page.addInitScript(() => {
+        const viewport = window.visualViewport;
+        window.testViewport = Object.assign(new EventTarget(), { offsetTop: 0, offsetLeft: 0, scale: 1 });
+        let height;
+        Object.defineProperties(testViewport, {
+            width: { get: () => viewport.width },
+            height: { get: () => height ?? viewport.height, set: value => { height = value; } },
+        });
+        Object.defineProperty(window, 'visualViewport', { get: () => testViewport });
+    });
     await signInToDemo(page);
+    const expectAnchored = async () => {
+        await expect.poll(() => page.locator('#bottomNav').evaluate(nav => {
+            const bounds = nav.getBoundingClientRect();
+            return Math.max(Math.abs(innerHeight - bounds.bottom), Math.abs(bounds.left), Math.abs(innerWidth - bounds.right));
+        })).toBeLessThan(1);
+    };
+    await expectAnchored();
+    // Focus can leave an input before the keyboard's viewport resize completes.
+    await page.evaluate(() => {
+        testViewport.height = innerHeight - 300;
+        testViewport.dispatchEvent(new Event('resize'));
+    });
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--visual-viewport-bottom').trim())).toBe('300px');
+    await expectAnchored();
+    await page.evaluate(() => {
+        testViewport.height = undefined;
+        testViewport.dispatchEvent(new Event('resize'));
+    });
     const feed = page.getByRole("button", { name: "Feed", exact: true });
     const play = page.getByRole("button", { name: "Play", exact: true });
     const settings = page.getByRole("button", { name: "Profile", exact: true });
@@ -102,6 +136,9 @@ test("bottom navigation clearly marks Feed, Play, and Profile as current", async
     await settings.click();
     await expect(settings).toHaveAttribute("aria-current", "page");
     await expect(play).not.toHaveAttribute("aria-current", "page");
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    await expectAnchored();
 });
 
 test("God Mode actions avoid duplicate icons and overflow dots are centered", async ({ page }) => {
@@ -110,11 +147,12 @@ test("God Mode actions avoid duplicate icons and overflow dots are centered", as
     const overflow = page.getByRole("button", { name: "More poll actions" });
     await expect(overflow).toHaveCSS("padding-top", "0px");
     await expect(overflow).toHaveCSS("padding-bottom", "0px");
-    expect(await overflow.evaluate((element) => getComputedStyle(element, "::before").content)).toBe('"•••"');
+    // QuestionDetailToolbar: an ellipsis.circle look-alike, centred in the button.
+    await expect(overflow.locator('[data-ui-icon="ellipsis-circle"]')).toBeVisible();
     const revealButton = page.getByRole("button", { name: "Get God Mode to Reveal who sent this" });
     await expect(revealButton.locator("img")).toHaveCount(0);
     expect(await revealButton.evaluate((element) => getComputedStyle(element, "::before").backgroundImage)).toContain("crown.webp");
-    await page.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "Back" }).click();
 
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     const startCard = page.locator(".god-mode-start-button");
@@ -191,7 +229,14 @@ test("classmate browsing, targeted boost, and TBH use the same iOS-style rows", 
     await expect(askButton).toHaveAttribute("href", "../a/demo-maya_c");
     await expect(askButton).toHaveCSS("border-top-width", "3px");
     await expect(askButton).toHaveCSS("box-shadow", "rgb(0, 0, 0) 4px 5px 0px 0px");
-    expect(await askButton.evaluate((button) => button.nextElementSibling?.matches(".profile-stats-grid"))).toBe(true);
+    // iOS UserProfileHeaderCard: Ask anonymously, then the stat cards. Poke's
+    // round button sits at the end of Ask's row (ProfilePokeSlot), so the
+    // first thing drawn after that row is the stats grid.
+    expect(await askButton.evaluate((button) => {
+        let next = (button.closest("[data-poke-row]") || button).nextElementSibling;
+        while (next && (next.hidden || getComputedStyle(next).display === "none")) next = next.nextElementSibling;
+        return next?.matches(".profile-stats-grid");
+    })).toBe(true);
     await expect(askButton.locator(".ask-me-symbol > g")).toHaveAttribute("transform", "translate(0 -1.5)");
     await expect(classmateProfile.locator(".tbh-stat-symbol")).toBeVisible();
     await expect(classmateProfile.locator(".tbh-stat-symbol > g")).toHaveAttribute("transform", "translate(0 -1.5)");
@@ -206,7 +251,7 @@ test("classmate browsing, targeted boost, and TBH use the same iOS-style rows", 
     await classmateProfile.getByRole("button", { name: "Back to classmates" }).click();
     await directory.getByRole("button", { name: "Close" }).click();
 
-    await page.getByRole("button", { name: /Choose a crush/ }).click();
+    await page.getByRole("button", { name: /Target a classmate/ }).click();
     const targeted = page.locator("#targetedBoostDialog .classmate-picker-row").first();
     const targetedStyles = await pickerStyles(targeted);
     const targetedSearchStyles = await searchStyles(page.locator("#targetedBoostDialog .classmate-picker-search"));
@@ -262,11 +307,12 @@ test("Ask Me link can be paused, resumed, and reset from Settings", async ({ pag
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", "false");
-    await expect(askCard.getByText("Ask Me is off.", { exact: false })).toBeVisible();
+    // AskLinkCard.swift's off line.
+    await expect(askCard.getByText("Turn this on when you are ready. You can switch it off again anytime.")).toBeVisible();
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", "true");
-    page.once("dialog", (dialog) => dialog.accept());
     await askCard.getByRole("button", { name: "Reset ask link" }).click();
+    await page.locator(".ui-sheet").getByRole("button", { name: "Reset link" }).click();
     await expect(page.locator("#toast")).toContainText("New ask me link created");
 });
 
@@ -294,9 +340,10 @@ test("profile and account actions use consistent app icons instead of platform e
     await expect(profileMeta.locator("img")).toHaveCount(2);
     await expect(profileMeta).not.toContainText("🏫");
     await expect(profileMeta).not.toContainText("🎓");
-    await expect(page.locator("#addPasskeyButton .passkey-settings-icon svg")).toBeVisible();
-    await expect(page.locator("#feedbackButton .feedback-settings-icon svg")).toBeVisible();
-    await expect(page.locator("#profileInviteCard .messages-symbol")).toBeVisible();
+    await expect(page.locator("#notificationButton .settings-icon svg")).toBeVisible();
+    await expect(page.locator("#profileInviteCard .profile-imessage-icon")).toBeVisible();
+    // The passkey CTA (only without a passkey) draws its key.
+    await expect(page.locator("#addPasskeyButton .profile-passkey-key svg")).toBeAttached();
     await expect(page.locator("#addPasskeyButton")).not.toContainText("🔑");
 });
 
@@ -323,7 +370,7 @@ test("school filter chips scroll selected content into view and sheets animate i
     }
 
     await page.getByRole("button", { name: "Profile", exact: true }).click();
-    await page.getByRole("button", { name: /Choose a crush/ }).click();
+    await page.getByRole("button", { name: /Target a classmate/ }).click();
     await expect(page.locator("#targetedBoostDialog")).toHaveCSS("animation-name", "modal-enter");
 });
 
@@ -365,7 +412,8 @@ test("Ask Me restriction copy does not invite a timed-out user to turn it on", a
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     const askCard = page.locator("#askLinkCard");
 
-    await expect(askCard.getByText("Ask Me access restricted")).toBeVisible();
+    // AskLinkCard: the server's line alone, no title (iOS).
+    await expect(askCard.getByText("Ask Me access restricted")).toHaveCount(0);
     await expect(askCard.getByText("paused for 14 days", { exact: false })).toBeVisible();
     await expect(askCard.getByRole("switch", { name: "Allow private questions" })).toBeDisabled();
     await expect(askCard.getByText("Turn it on whenever", { exact: false })).toHaveCount(0);
@@ -393,18 +441,18 @@ test("Ask Me reports distinguish guests from signed-in member senders", async ({
 
     await page.locator(".anonymous-question-row").filter({ hasText: "genuinely proud" }).click();
     await page.getByRole("button", { name: "More message actions" }).click();
-    await page.getByRole("menuitem", { name: "Report and remove" }).click();
-    let reportDialog = page.getByRole("dialog", { name: "Report and remove" });
-    await expect(reportDialog).toContainText("no person, browser, or device will be blocked");
-    await reportDialog.getByLabel("Harassment or bullying").check();
-    await reportDialog.getByRole("button", { name: "Report and remove" }).click();
+    // AnonymousQuestionDetailView: "Report a safety issue", worded for who sent it.
+    await page.getByRole("menuitem", { name: "Report a safety issue" }).click();
+    let reportDialog = page.getByRole("dialog", { name: "Report a safety issue" });
+    await expect(reportDialog).toContainText("There is no Valid member account to block.");
+    await reportDialog.getByRole("button", { name: "Harassment or bullying" }).click();
     await expect(page.locator("#toast")).toContainText("Reported and removed");
 
     await page.locator(".anonymous-question-row").filter({ hasText: "making school better" }).click();
     await page.getByRole("button", { name: "More message actions" }).click();
-    await page.getByRole("menuitem", { name: "Report and block sender" }).click();
-    reportDialog = page.getByRole("dialog", { name: "Report and block sender" });
-    await expect(reportDialog).toContainText("block this account");
+    await page.getByRole("menuitem", { name: "Report a safety issue" }).click();
+    reportDialog = page.getByRole("dialog", { name: "Report a safety issue" });
+    await expect(reportDialog).toContainText("the hidden asker will be blocked.");
 });
 
 test("Settings feedback form accepts a message and optional screenshot", async ({ page }) => {
@@ -464,6 +512,6 @@ test("push worker preserves separate notifications unless the server supplies a 
     expect(worker).toContain("tag,");
     expect(worker).toContain("renotify: Boolean(tag)");
     expect(worker).not.toContain('tag: payload.tag || "valid-notification"');
-    expect(worker).toContain('payload.data?.type === "incoming_call"');
-    expect(worker).toContain('title: "Open call"');
+    expect(worker).toContain('type === "incoming_call"');
+    expect(worker).toContain('{ action: "answer", title: "Answer" }, { action: "decline", title: "Decline" }');
 });

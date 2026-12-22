@@ -7,31 +7,42 @@ async function room(page) {
     await page.getByRole('button', { name: /Noah Williams/ }).click();
 }
 
-test('retention icons remain centered with their label in both themes and states', async ({ page }) => {
+test('the view-once switch sits on the tool column, starts on View once and says what it does', async ({ page }) => {
     await room(page);
-    await page.getByRole('button', { name: 'Send photo or video' }).click();
+    await page.getByRole('button', { name: 'Open camera' }).click();
     const dialog = page.locator('[data-chat-media-dialog]');
     await dialog.locator('.chat-media-file-input').setInputFiles('assets/AppIconV2.png');
     await expect(dialog.locator('.chat-media-publish')).toBeEnabled();
+    const toggle = dialog.locator('[data-review-tools]').getByRole('switch', { name: 'View once' });
     for (const theme of ['light', 'dark']) {
         await page.locator('html').evaluate((el, theme) => { el.dataset.theme = theme; }, theme);
-        for (const checked of [false, true]) {
-            await dialog.getByLabel('View once', { exact: true }).setChecked(checked);
-            const option = dialog.locator('.chat-media-option');
-            await expect(option.locator('span')).toHaveText(checked ? 'View once' : 'Keep in chat');
-            const icon = await option.locator(`[data-ui-icon="${checked ? 'view-once' : 'infinity'}"]`).boundingBox();
-            const label = await option.locator('span').boundingBox();
-            expect(Math.abs(icon.y + icon.height / 2 - label.y - label.height / 2)).toBeLessThan(1);
-            expect(icon.width).toBe(24); expect(icon.height).toBe(24);
-            await page.screenshot({ path: test.info().outputPath(`retention-${theme}-${checked}.png`) });
-        }
+        // ChatMediaCaptureView.isViewOnce starts true.
+        await expect(toggle).toHaveAttribute('aria-checked', 'true');
+        await expect(dialog.locator('.send-pill-subtitle')).toHaveText('View once');
+        await toggle.click();
+        await expect(toggle).toHaveAttribute('aria-checked', 'false');
+        await expect(dialog.locator('.view-once-hint')).toContainText('Keep in chat');
+        await expect(dialog.locator('.view-once-hint')).toContainText('Stays in the chat after it\u2019s opened');
+        await expect(dialog.locator('.send-pill-subtitle')).toHaveText('Keep in chat');
+        await expect(toggle.locator('[data-ui-icon="infinity"]')).toBeVisible();
+        await toggle.click();
+        await expect(dialog.locator('.view-once-hint')).toContainText('Opens one time, then it\u2019s gone');
+        const box = await toggle.boundingBox();
+        expect(box.width).toBe(44); expect(box.height).toBe(44);
+        await page.screenshot({ path: test.info().outputPath(`retention-${theme}.png`) });
     }
     await expect(dialog.getByRole('group', { name: 'Photo effect' })).toHaveCount(0);
     await expect(dialog.locator('[data-photo-cutout] [data-ui-icon="scissors"]')).toBeVisible();
+    // Save, the chat it goes to, then the worded Send pill.
+    await expect(dialog.getByRole('button', { name: 'Save' })).toBeVisible();
+    await expect(dialog.locator('[data-send-to-chip]')).toHaveAccessibleName('Sending to Noah Williams');
+    await expect(dialog.locator('.chat-media-publish .send-pill-title')).toHaveText('Send');
 });
 
 test('keyboard resize and Safari viewport pan keep composer against the keyboard and header visible', async ({ page }) => {
     await page.addInitScript(() => {
+        // The mic shows only where voice can be recorded in the app (Firefox records Opus, which needs the ingest).
+        if (!MediaRecorder.isTypeSupported('audio/mp4')) Object.defineProperty(window, 'MediaRecorder', { configurable: true, value: class { static isTypeSupported(type) { return type.startsWith('audio/mp4'); } } });
         const realViewport = window.visualViewport;
         window.testViewport = Object.assign(new EventTarget(), { offsetTop: 0, offsetLeft: 0, scale: 1 });
         let testHeight;
@@ -58,6 +69,10 @@ test('keyboard resize and Safari viewport pan keep composer against the keyboard
 
 test('photo review has native control hierarchy and saved stickers are sent in one photo, not a separate sticker message', async ({ page }) => {
     await room(page);
+    // The demo room already holds one of the viewer's own view-once photos:
+    // count them once the room has drawn, not while the timeline is still empty.
+    await expect(page.locator('.chat-timeline [data-message-id]').first()).toBeVisible();
+    await expect(page.locator('.chat-timeline .chat-room-empty')).toHaveCount(0);
     const initialViews = await page.locator('.chat-message.mine .chat-view-once-card').count();
     await page.evaluate(async () => {
         const { DemoAPI } = await import('/app/demo-api.js');
@@ -66,7 +81,7 @@ test('photo review has native control hierarchy and saved stickers are sent in o
         const original = DemoAPI.prototype.sendChatMessage;
         DemoAPI.prototype.sendChatMessage = function(userId, chatId, payload) { photoSends.push(payload); return original.call(this, userId, chatId, payload); };
     });
-    await page.getByRole('button', { name: 'Send photo or video' }).click();
+    await page.getByRole('button', { name: 'Open camera' }).click();
     const dialog = page.locator('[data-chat-media-dialog]');
     await dialog.locator('.chat-media-file-input').setInputFiles('assets/AppIconV2.png');
     await expect(dialog.locator('.chat-media-publish')).toBeEnabled();
@@ -86,8 +101,7 @@ test('photo review has native control hierarchy and saved stickers are sent in o
     await page.locator('[data-send-sticker="fixture-sticker"]').click();
     await expect(sticker).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('photo-review.png') });
-    await dialog.getByLabel('View once', { exact: true }).check();
-    await expect(dialog.locator('.chat-media-option span')).toHaveText('View once');
+    await expect(dialog.getByRole('switch', { name: 'View once' })).toHaveAttribute('aria-checked', 'true');
     await dialog.locator('.chat-media-publish').click();
     await expect(dialog).toBeHidden();
     await expect(page.locator('.chat-photo-sticker')).toHaveCount(0);
@@ -119,20 +133,21 @@ test('photo stickers bake into JPEG pixels, enforce a bounded count and release 
             node.dispatchEvent(new PointerEvent(type, { pointerId, clientX, clientY: 100, pointerType: 'touch', bubbles: true }));
         }
         const pinched = node.getBoundingClientRect().width > before;
-        const baked = await stickers.bake(source); const bitmap = await createImageBitmap(baked);
-        ctx.drawImage(bitmap, 0, 0); bitmap.close(); const center = [...ctx.getImageData(50, 50, 1, 1).data];
+        // Stickers are drawn into the composed photo, which is encoded once at send.
+        const bake = () => { ctx.drawImage(img, 0, 0, 100, 100); stickers.draw(ctx, 100, 100); };
+        bake(); const center = [...ctx.getImageData(50, 50, 1, 1).data];
         const beforeRotation = [...ctx.getImageData(25, 25, 1, 1).data];
         for (let i = 0; i < 5; i++) node.dispatchEvent(new KeyboardEvent('keydown', {key:']'}));
-        const rotated = await createImageBitmap(await stickers.bake(source)); ctx.drawImage(rotated, 0, 0); rotated.close();
+        bake();
         const afterRotation = [...ctx.getImageData(25, 25, 1, 1).data];
         for (let i = 1; i < 8; i++) await stickers.add(red);
         let rejected = false; try { await stickers.add(red); } catch { rejected = true; }
         const count = preview.querySelectorAll('.chat-photo-sticker').length;
         stickers.reset(); const remaining = preview.querySelectorAll('button').length;
         URL.revokeObjectURL(img.src); preview.remove();
-        return { center, beforeRotation, afterRotation, pinched, rejected, count, remaining, type: baked.type };
+        return { center, beforeRotation, afterRotation, pinched, rejected, count, remaining };
     });
-    expect(result).toMatchObject({ pinched: true, rejected: true, count: 8, remaining: 0, type: 'image/jpeg' });
+    expect(result).toMatchObject({ pinched: true, rejected: true, count: 8, remaining: 0 });
     expect(result.center[0]).toBeGreaterThan(240); expect(result.center[1]).toBeLessThan(15);
     expect(result.beforeRotation[1]).toBeLessThan(15); expect(result.afterRotation[1]).toBeGreaterThan(240);
 });

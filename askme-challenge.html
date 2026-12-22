@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Win God Mode: Ask Me Challenge | Valid</title>
+    <meta name="description" content="Post your Valid Ask Me link on your Snapchat and Instagram Story. The person who gets the most anonymous messages by December 18 wins God Mode. See how in 5 pictures.">
+    <link rel="canonical" href="https://validapp.lol/askme-challenge.html">
+    <link rel="icon" type="image/png" href="assets/AppIconV2.png">
+    <link rel="apple-touch-icon" href="assets/AppIconV2.png">
+    <meta property="og:url" content="https://validapp.lol/askme-challenge.html">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Valid">
+    <meta property="og:title" content="Win God Mode: the Ask Me Challenge">
+    <meta property="og:description" content="Post your Ask Me link on your Snapchat and Instagram Story. Most anonymous messages by December 18 wins God Mode.">
+    <meta property="og:image" content="https://validapp.lol/assets/AppIconV2.png">
+    <meta property="og:image:secure_url" content="https://validapp.lol/assets/AppIconV2.png">
+    <meta property="og:image:width" content="1024">
+    <meta property="og:image:height" content="1024">
+    <meta property="og:image:alt" content="Valid App Icon">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Win God Mode: the Ask Me Challenge">
+    <meta name="twitter:description" content="Post your Ask Me link on your Snapchat and Instagram Story. Most anonymous messages by December 18 wins God Mode.">
+    <meta name="twitter:image" content="https://validapp.lol/assets/AppIconV2.png">
+    <meta name="theme-color" content="#ccf7f4">
+    <meta name="apple-mobile-web-app-title" content="Valid">
+    <style>
+        @font-face {
+            font-family: "Jua-Regular";
+            src: url("assets/Jua-Latin.woff2") format("woff2");
+            font-display: swap;
+        }
+        /* The app's look: Jua, white cards with a thick black outline, peach
+           pill buttons and teal secondary text (brandAqua / brandPeachMid). */
+        :root {
+            color-scheme: light;
+            --bg: #ccf7f4;
+            --card: #ffffff;
+            --ink: #000000;
+            --teal: #38676a;
+            --peach: #ffb15e;
+            --pink: #ff4f9a;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--ink);
+            font-family: "Jua-Regular", "SF Pro Rounded", ui-rounded, -apple-system, sans-serif;
+            font-size: 1.05rem;
+            line-height: 1.35;
+            overflow-wrap: anywhere;
+        }
+        a { color: inherit; }
+        a:focus-visible, button:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+        h1, h2, p { margin: 0; font-weight: 400; }
+        img { display: block; max-width: 100%; height: auto; }
+        .nav, main, .footer-inner { width: min(520px, calc(100% - 32px)); margin: 0 auto; }
+        .nav { min-height: 64px; display: flex; align-items: center; }
+        .brand { display: flex; }
+        .brand img { width: 72px; height: auto; }
+        main { padding: 12px 0 40px; display: grid; gap: 18px; }
+        /* The campaign poster, like the app's: cream, ink outline, the Ask Me bubble. */
+        .poster {
+            text-align: center; background: #fff3e3; border: 4px solid var(--ink); border-radius: 32px;
+            padding: 16px 20px 22px; box-shadow: 0 6px 0 rgba(0, 0, 0, 0.18);
+        }
+        .bubble { width: 104px; height: 104px; display: block; margin: 0 auto -4px; }
+        .eyebrow { color: #c2185b; font-size: 0.95rem; letter-spacing: 0.04em; text-transform: uppercase; margin-top: 2px; }
+        .poster h1 { font-size: clamp(2.2rem, 10.5vw, 3rem); line-height: 1.05; }
+        .pitch { margin-top: 10px; font-size: 1.2rem; color: #4a3b2e; }
+        .pill-button {
+            display: block; text-align: center; padding: 16px 24px; border-radius: 999px;
+            background: var(--peach); color: var(--ink); font-size: 1.3rem; text-decoration: none;
+            border: 3px solid var(--ink); box-shadow: 0 4px 0 rgba(0, 0, 0, 0.18);
+        }
+        .pill-button:hover { filter: brightness(0.96); }
+        /* One step = a number, a few words and a picture. */
+        .step {
+            background: var(--card); border: 4px solid var(--ink); border-radius: 32px;
+            padding: 16px 16px 18px; box-shadow: 0 6px 0 rgba(0, 0, 0, 0.18);
+        }
+        .step-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+        .num {
+            flex: 0 0 auto; width: 44px; height: 44px; display: grid; place-items: center;
+            border: 3px solid var(--ink); border-radius: 50%; background: var(--pink); color: #fff; font-size: 1.35rem;
+        }
+        .step h2 { font-size: 1.4rem; line-height: 1.15; }
+        .shot { border-radius: 18px; margin: 0 auto; }
+        .shot.wide { width: 100%; }
+        .shot.story { width: min(58%, 230px); border: 3px solid var(--ink); border-radius: 22px; }
+        .apps { display: flex; gap: 8px; margin-bottom: 12px; }
+        .apps[hidden] { display: none; }
+        .apps button {
+            flex: 1; padding: 10px 8px; font: inherit; font-size: 1.05rem; color: var(--ink); cursor: pointer;
+            background: var(--card); border: 3px solid var(--ink); border-radius: 999px;
+        }
+        .apps button[aria-pressed="true"] { background: var(--peach); }
+        .slides { display: grid; gap: 10px; }
+        .slides img { width: 100%; border: 3px solid var(--ink); border-radius: 18px; }
+        .slides-label { color: var(--teal); margin: 4px 0 -2px; }
+        .js .slides-label, .js .slides[hidden] { display: none; }
+        .win { text-align: center; margin-top: 14px; font-size: 1.25rem; }
+        .fine { text-align: center; color: var(--teal); font-size: 0.85rem; padding: 0 8px; }
+        .footer-inner {
+            display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px;
+            padding: 20px 0 28px; color: var(--teal); font-size: 0.9rem;
+        }
+    </style>
+<script defer src="/assets/public-analytics.js"></script>
+</head>
+<body>
+    <header>
+        <nav class="nav" aria-label="Primary navigation">
+            <a class="brand" href="index.html" aria-label="Valid home"><img src="assets/valid_logo.png" alt="Valid"></a>
+        </nav>
+    </header>
+
+    <main>
+        <section class="poster" aria-labelledby="title">
+            <svg class="bubble" viewBox="0 0 100 100" aria-hidden="true">
+                <path d="M50 14 C27 14 12 28 12 46 C12 57 18 66 28 72 L24 88 L42 77 C45 77.6 47 78 50 78 C73 78 88 64 88 46 C88 28 73 14 50 14 Z" fill="#ff4f9a" stroke="#000" stroke-width="5" stroke-linejoin="round"/>
+                <path d="M40 38 C40 31 45 27 51 27 C57 27 62 31 62 37 C62 45 51 45 51 54" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="51" cy="65" r="4.4" fill="#fff"/>
+            </svg>
+            <p class="eyebrow">Ask Me Challenge · ends Fri, Dec 18</p>
+            <h1 id="title">Win God Mode 👑</h1>
+            <p class="pitch">Get the most anonymous messages.</p>
+        </section>
+
+        <a class="pill-button open-valid" href="validapp://" data-analytics-event="download_ios">Open Valid</a>
+
+        <section class="step" aria-labelledby="s1">
+            <div class="step-head"><span class="num">1</span><h2 id="s1">Open Ask Me in your inbox</h2></div>
+            <img class="shot wide" src="assets/askme-challenge/card.webp" width="900" height="706" alt="The Ask Me card in Valid, with an Instagram Story button and a Snapchat Story button.">
+        </section>
+
+        <section class="step" aria-labelledby="s2">
+            <div class="step-head"><span class="num">2</span><h2 id="s2">Tap Instagram Story or Snapchat Story</h2></div>
+            <img class="shot story" src="assets/askme-challenge/story-card.webp" width="600" height="1067" loading="lazy" alt="Your Story card. It says send me anonymous messages, with a dashed box for your link.">
+        </section>
+
+        <section class="step" aria-labelledby="s3">
+            <div class="step-head"><span class="num">3</span><h2 id="s3">Add your link</h2></div>
+            <div class="apps" hidden>
+                <button type="button" data-app="instagram" aria-pressed="true">Instagram</button>
+                <button type="button" data-app="snapchat" aria-pressed="false">Snapchat</button>
+            </div>
+            <p class="slides-label">Instagram</p>
+            <div class="slides" data-slides="instagram">
+                <img src="assets/askme-challenge/instagram-1.webp" width="720" height="480" loading="lazy" alt="Step 1: go back to Valid. Your link copies itself.">
+                <img src="assets/askme-challenge/instagram-2.webp" width="720" height="480" loading="lazy" alt="Step 2: in Instagram, tap the sticker button, then pick Link.">
+                <img src="assets/askme-challenge/instagram-3.webp" width="720" height="480" loading="lazy" alt="Step 3: paste your link and put the sticker on the dashed box.">
+            </div>
+            <p class="slides-label">Snapchat</p>
+            <div class="slides" data-slides="snapchat">
+                <img src="assets/askme-challenge/snapchat-1.webp" width="720" height="480" loading="lazy" alt="Step 1: pick your card, the newest photo in Camera Roll.">
+                <img src="assets/askme-challenge/snapchat-2.webp" width="720" height="480" loading="lazy" alt="Step 2: tap the paperclip on the right side.">
+                <img src="assets/askme-challenge/snapchat-3.webp" width="720" height="480" loading="lazy" alt="Step 3: paste your link, then post to your Story.">
+            </div>
+        </section>
+
+        <section class="step" aria-labelledby="s4">
+            <div class="step-head"><span class="num">4</span><h2 id="s4">Post it</h2></div>
+            <img class="shot story" src="assets/askme-challenge/story-posted.webp" width="600" height="1067" loading="lazy" alt="The finished Story, with the link sticker on the dashed box.">
+        </section>
+
+        <section class="step" aria-labelledby="s5">
+            <div class="step-head"><span class="num">5</span><h2 id="s5">Friends message you</h2></div>
+            <img class="shot wide" src="assets/askme-challenge/message.webp" width="900" height="225" loading="lazy" alt="An anonymous message in your Ask Me inbox.">
+            <p class="win">Most messages by Dec 18 wins God Mode 👑</p>
+        </section>
+
+        <a class="pill-button open-valid" href="validapp://" data-analytics-event="download_ios">Open Valid</a>
+
+        <p class="fine">Snapchat, Instagram and Apple don't run this challenge.</p>
+    </main>
+
+    <footer>
+        <div class="footer-inner">
+            <span>Valid</span>
+            <span><a href="index.html">Home</a> &nbsp; <a href="privacy-policy.html">Privacy</a> &nbsp; <a href="terms.html">Terms</a></span>
+        </div>
+    </footer>
+<script>
+    // Open the app when it is installed; otherwise go to the App Store (same pattern as the Ask Me link page).
+    document.querySelectorAll('.open-valid').forEach((link) => link.addEventListener('click', (event) => {
+        event.preventDefault();
+        let opened = false;
+        const markOpened = () => { opened = true; };
+        window.addEventListener('blur', markOpened, { once: true });
+        document.addEventListener('visibilitychange', () => { if (document.hidden) markOpened(); }, { once: true });
+        window.location.href = 'validapp://';
+        window.setTimeout(() => {
+            if (!opened && !document.hidden) window.location.href = 'https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062';
+        }, 1800);
+    }));
+    // Step 3: show one app's pictures at a time. Without JavaScript both sets show, each under its name.
+    document.documentElement.classList.add('js');
+    const apps = document.querySelector('.apps');
+    apps.hidden = false;
+    const show = (app) => {
+        apps.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.app === app)));
+        document.querySelectorAll('[data-slides]').forEach((s) => { s.hidden = s.dataset.slides !== app; });
+    };
+    apps.addEventListener('click', (event) => { const b = event.target.closest('button'); if (b) show(b.dataset.app); });
+    show('instagram');
+</script>
+</body>
+</html>

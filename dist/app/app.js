@@ -1,16 +1,322 @@
-import { ValidAPI } from "./api.js";
+import { BLOCK_CHANGE_EVENT, ValidAPI } from "./api.js";
+import { deviceInstallationId } from "./installation-id.js";
 import { uiIcon } from "./ui-icons.js";
-import { feedVoterLine, senderGradeIsSafe, tbhSenderLine } from "./feed-sender.js";
-import { DemoAPI, localDemoAllowed } from "./demo-api.js";
-import { createAdditionalPasskey, createSignupPasskey, passkeysSupported, signInWithPasskey } from "./passkeys.js";
+import { feedVoterLine, senderGradeIsSafe, senderStatement, tbhSenderLine } from "./feed-sender.js";
+import { PASSKEY_SETUP_NOT_COMPLETED_MESSAGE, clearEarlyChallenge, createAdditionalPasskey, createSignupPasskey, passkeysSupported, prefetchSignInChallenge, signInWithPasskey } from "./passkeys.js";
 import { authBrowserURL, checkPasskeyEnvironment, completeSignupSafely, enablePreviewSignup, reportAuthFailure, needsPhoneReverification } from './auth-reliability.js';
 import { startPerformanceMonitoring } from "./performance.js";
 import { createRealtimeList } from "./realtime-list.js";
 import { activateRoute, preloadRoute } from "./routes/route-loader.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "./runtime-style.js";
+import { configureMediaFallback, imageCandidates, installMediaImageFallback, mediaImageMarkup, setMediaImageSource } from "./media-url.js";
+import { alertSheet, choiceSheet, confirmSheet } from "./ui-dialogs.js";
+import { forgetPollParticipation, isPollsOffRefusal, pollsOff, privacyRowSubtitle, recordPollParticipation } from "./safety/privacy-model.js";
+import { PERSON_SAFETY_COPY, SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "./safety/person-safety.js";
+import { showToast } from "./toast.js";
+import { isContentRefusal, userMessage } from "./user-message.js";
+import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, playFriendsVoteFields, selectPlayChoices, summarizeContactSync } from "./play-choices.js";
+import { ANONYMOUS_SUBMITTER_NAME, AUTHOR_ANONYMITY_HINT, feedQuestionAttribution, playQuestionAttribution } from "./question-attribution.js";
+import { askForNotifications, configureNotificationSoftPrompt } from "./notification-soft-prompt.js";
+import { cameraTabHint, createMementoDay } from "./camera/memento-day.js";
 
-const demoMode = localDemoAllowed();
-const api = demoMode ? new DemoAPI() : new ValidAPI();
+// The localhost-only demo fixtures load on demand so they never join the
+// production module graph or the service-worker shell.
+const demoMode = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)
+    && new URLSearchParams(location.search).get("demo") === "1";
+// No top-level await: production evaluates this module synchronously.
+let api = demoMode ? null : new ValidAPI();
+configureMediaFallback({ apiBase: api?.baseURL });
+installMediaImageFallback();
+let chatPresence = null;
+// The votes are in (six7 docs/votes-are-in.md): the Profile entry, the recap
+// screen and its one open on its own per account. Loaded on demand (with its
+// stylesheet), so it stays out of the startup shell.
+// Safety flows (safety/index.js): report sheets with the iOS categories,
+// Privacy, locked states. Loaded on demand with their stylesheet.
+let safetyPromise = null;
+function safety() {
+    safetyPromise ||= import("./safety/index.js").catch((error) => {
+        safetyPromise = null;
+        throw error;
+    });
+    return safetyPromise;
+}
+// Every report entry point: the flows, or (offline) chat's line and null, never a silent tap.
+async function safetyFlows() {
+    try {
+        return await safety();
+    } catch (_) {
+        showToast(SAFETY_FLOWS_UNAVAILABLE);
+        return null;
+    }
+}
+let votesAreInPromise = null;
+function votesAreIn() {
+    votesAreInPromise ||= import("./votes-are-in/index.js").then(({ createVotesAreIn }) => createVotesAreIn({
+        getAPI: () => api,
+        getUserId: () => api?.user?.id || null,
+        getConfig: () => state.config,
+        getInstallId: () => deviceInstallationId(),
+        openScreen: (screen) => openDetailScreen(screen),
+        // Leaving for a chat: that route replaces this history entry.
+        closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
+        openChat: openChatFromElsewhere,
+        chatsEnabled: () => state.config?.enable_chats === true && state.config?.enable_web_chats === true,
+        shareCards: () => shareCards(),
+    })).catch((error) => {
+        votesAreInPromise = null;
+        throw error;
+    });
+    return votesAreInPromise;
+}
+// For You (the Feed tab's For You page and For You profiles): loaded on
+// demand, only while /config's enable_web_for_you is on (for-you/contract.js;
+// a local-host ?foryou=1 for development). With it off nothing loads.
+let forYouPromise = null;
+function forYouMayShow() {
+    if (state.config?.enable_web_for_you === true && state.config?.for_you_enabled === true) return true;
+    return ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && /[?&]foryou=(?!0)/.test(location.search);
+}
+function syncForYou() {
+    if (!forYouPromise && !(forYouMayShow() && api?.user?.id)) return;
+    forYouPromise ||= import("./for-you/index.js").then(({ createForYou }) => createForYou({
+        getAPI: () => api,
+        getUserId: () => api?.user?.id || null,
+        getConfig: () => state.config,
+        getSchoolName: () => state.profile?.school_name || null,
+        switchHost: $("#feedPanel"),
+        feedTabActive: () => state.activePanel === "feed" && document.body.classList.contains("authenticated"),
+        openScreen: (screen) => openDetailScreen(screen),
+        closeScreen: (screen) => closeDetailScreen(screen),
+    })).catch((error) => {
+        forYouPromise = null;
+        throw error;
+    });
+    void forYouPromise.then((forYou) => forYou.sync()).catch(() => null);
+}
+// For You's queued watch events are the account's own: none stay on the device after a sign-out.
+function forgetForYouOutboxes() {
+    try {
+        // Queued events, and an unfinished For You profile create (handle and bio).
+        for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.") || key.startsWith("valid:forYou.pendingProfile:") || key.startsWith("valid:forYou.postIngestCaps.")) localStorage.removeItem(key);
+    } catch (_) { /* storage blocked: nothing was kept */ }
+    // Posts to For You still waiting to go (for-you/post-queue.js) are the account's too:
+    // stopped first, so none writes itself back, then deleted.
+    window.dispatchEvent(new Event("valid:for-you-posts-forget"));
+    return new Promise((resolve) => {
+        try {
+            const request = indexedDB.deleteDatabase("valid-for-you-posts");
+            request.onsuccess = request.onerror = request.onblocked = () => resolve();
+        } catch (_) { resolve(); }
+        setTimeout(resolve, 1000);
+    });
+}
+let presenceLifecycle = null;
+let callListenerStarted = false;
+let quizDialog = null;
+let quizSignupClaim = null;
+async function showSchoolQuiz(destination = 'home') {
+    if (quizDialog?.open || !api.user?.id) return;
+    const current = accountScope();
+    try {
+        const { openQuiz, claimGuestElo } = await import('./school-quiz.js');
+        if (quizSignupClaim) await quizSignupClaim;
+        if (current()) await claimGuestElo(api);
+        if (current() && !quizDialog?.open) {
+            quizDialog = openQuiz({api, destination, profile:openFeedRowProfile});
+        }
+    } catch { showToast('Could not open Smartest School.'); }
+}
+let weeklyGame = null;
+let weeklyGameOpening = false;
+let weeklyGameGeneration = 0;
+
+// The Game of the Week in the Inbox (FeedView+PersonalInbox): the first row
+// of the "All" list for a student with a school. One game is a row with its
+// rank and a small × to hide it; two or three live games are a row of tiles
+// (EasterEggGamesCard). Hidden, it leaves a "Show game" row to bring it back.
+// The server already drops games a browser can't host from `games`.
+const weeklyGameState = { featured: null, slots: [], loadedAt: 0, ranks: new Map(), entry: null, artMarkup: null };
+const WEEKLY_GAME_RANK_MAX_AGE_MS = 2 * 60_000;
+const weeklyGameHiddenKey = (userId) => `valid:weekly-game-hidden:${userId}`;
+
+function weeklyGameHidden() {
+    const key = weeklyGameHiddenKey(api.user?.id);
+    try { return sessionStorage.getItem(key) === "1" || localStorage.getItem(key) === "1"; } catch (_) { return false; }
+}
+
+// EasterEggGameStore.hideRow: hidden for this session, and for good while
+// the game still needs discovering.
+function setWeeklyGameHidden(hidden) {
+    const key = weeklyGameHiddenKey(api.user?.id);
+    try {
+        if (hidden) {
+            sessionStorage.setItem(key, "1");
+            if (weeklyGameState.featured?.discovery_required) localStorage.setItem(key, "1");
+        } else {
+            sessionStorage.removeItem(key);
+            localStorage.removeItem(key);
+        }
+    } catch (_) { /* Without storage the row comes back on the next visit. */ }
+}
+
+function resetWeeklyGameEntry() {
+    Object.assign(weeklyGameState, { featured: null, slots: [], loadedAt: 0, entry: null });
+    weeklyGameState.ranks.clear();
+    const root = document.querySelector("#weeklyGameRoot");
+    if (root) { root.replaceChildren(); root.hidden = true; }
+}
+
+function weeklyGameArtMarkup(release, size) {
+    return weeklyGameState.artMarkup?.(release, size) || "";
+}
+
+// PlayCongratsView: "Play ‹title›" below "w aura" when the game is open to
+// this student (a school, and a game the server offers).
+function postPlayWeeklyGame() {
+    if (!state.profile?.school_id || !weeklyGameState.entry || !weeklyGameState.featured?.release) return null;
+    return { release: weeklyGameState.featured.release };
+}
+
+const weeklyGameHome = (release) => (release?.home && typeof release.home === "object" ? release.home : {});
+const weeklyGameShowsScore = (release) => weeklyGameHome(release).score !== false && release?.score_validator !== "unranked-v1";
+
+// EasterEggGameSlot.daysLeft: `ends_on` is a US Pacific date.
+function weeklyGameDaysLeft(endsOn, now = new Date()) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(endsOn || "")) return null;
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+    return Math.round((Date.parse(`${endsOn}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
+}
+
+function weeklyGameSlotTag(slot) {
+    if (slot.label) return slot.label;
+    const days = weeklyGameDaysLeft(slot.ends_on);
+    if (days !== null) {
+        if (days === 0) return "Ends today";
+        if (days === 1) return "Ends tomorrow";
+        const [year, month, day] = slot.ends_on.split("-").map(Number);
+        return `Ends ${new Date(year, month - 1, day).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+    }
+    const rank = weeklyGameShowsScore(slot.release) ? weeklyGameState.ranks.get(slot.release.id)?.rank : null;
+    if (slot.kind === "weekly") return rank ? `This week · #${rank}` : "This week";
+    return rank ? `#${rank}` : "Play";
+}
+
+// The small line under a tile: Admin's caption, or the end date in its last week.
+function weeklyGameSlotCaption(slot) {
+    if (slot.label) return slot.label;
+    const days = weeklyGameDaysLeft(slot.ends_on);
+    return days !== null && days <= 7 ? weeklyGameSlotTag(slot) : "";
+}
+
+function weeklyGamePledge(release) {
+    const home = weeklyGameHome(release);
+    return home.mode === "campaign" && home.title && home.cta && Array.isArray(home.chips) ? home.chips[0] || "" : "";
+}
+
+function renderWeeklyGameEntry() {
+    const root = document.querySelector("#weeklyGameRoot");
+    if (!root) return;
+    const release = weeklyGameState.featured?.release;
+    const hasQuiz = weeklyGameState.slots.some(slot=>slot.quiz);
+    if (!state.profile?.school_id || (!hasQuiz && (!weeklyGameState.entry || !release))) {
+        root.replaceChildren();
+        root.hidden = true;
+        return;
+    }
+    root.hidden = false;
+    const hideButton = (label) => `<button class="inbox-row-hide" type="button" data-weekly-game-hide aria-label="${escapeHTML(label)}">${uiIcon("close")}</button>`;
+    if (weeklyGameHidden()) {
+        root.innerHTML = `<button class="weekly-game-recovery" type="button" data-weekly-game-restore aria-label="Show Game of the Week">${uiIcon("gamecontroller")}<span>Game of the Week</span><strong>Show game</strong></button>`;
+        return;
+    }
+    const slots = weeklyGameState.slots;
+    if (slots.length >= 2 || hasQuiz) {
+        root.innerHTML = `<div class="weekly-game-row weekly-game-tiles">
+            <div class="weekly-game-tile-row">${slots.map((slot, index) => {
+                if (slot.quiz) {
+                    const icon = ['brain','trophy','bolt'].includes(slot.quiz.icon) ? slot.quiz.icon : 'brain';
+                    const art = /^[a-zA-Z0-9_-]{1,90}\.(png|webp)$/.test(slot.quiz.art) ?
+                        'https://validappcdn.com/games/art/' + slot.quiz.art : '/quiz/' + icon + '.svg';
+                    const badge = slot.quiz.badge ? `<span class="weekly-game-pledge">${escapeHTML(slot.quiz.badge)}</span>` : '';
+                    return `<button type="button" class="weekly-game-tile" data-open-quiz><span class="weekly-game-tile-icon${slot.quiz.featured ? ' quiz-featured' : ''}"><img alt="" decoding="async" width="44" height="44" src="${art}">${badge}</span><span class="weekly-game-tile-name">Smartest School</span></button>`;
+                }
+                const caption = weeklyGameSlotCaption(slot);
+                const pledge = weeklyGamePledge(slot.release);
+                const tag = weeklyGameSlotTag(slot);
+                const label = [slot.release.title, pledge, tag === "Play" ? "" : tag].filter(Boolean).join(", ");
+                return `<button class="weekly-game-tile" type="button" data-weekly-game-tile="${index}" aria-label="${escapeHTML(label)}"><span class="weekly-game-tile-icon">${weeklyGameArtMarkup(slot.release, 44)}${pledge ? `<span class="weekly-game-pledge">${escapeHTML(pledge)}</span>` : ""}</span><span class="weekly-game-tile-name">${escapeHTML(slot.release.title || "Game")}</span>${caption ? `<small>${escapeHTML(caption)}</small>` : ""}</button>`;
+            }).join("")}</div>
+            ${hideButton("Hide games")}
+        </div>`;
+        return;
+    }
+    const home = weeklyGameHome(release);
+    const rank = weeklyGameShowsScore(release) ? weeklyGameState.ranks.get(release.id)?.rank : null;
+    const subtitle = home.feed_subtitle || `${release.title || "Play"}${rank ? ` · #${rank}` : ""}`;
+    root.innerHTML = `<div class="weekly-game-row">
+        <button class="weekly-game-row-main" type="button" data-weekly-game-open><span class="weekly-game-row-art">${weeklyGameArtMarkup(release, 48)}</span><span class="weekly-game-row-copy"><strong>${escapeHTML(home.feed_title || "Game of the Week")}</strong><small>${escapeHTML(subtitle)}</small></span>${uiIcon("next")}</button>
+        ${hideButton("Hide Game of the Week")}
+    </div>`;
+}
+
+// The school rank under each game (GamesModel.board.me). Reading a board
+// never records discovery or starts a run.
+async function refreshWeeklyGameRanks(generation, { force = false } = {}) {
+    const releases = (weeklyGameState.slots.length >= 2 || weeklyGameState.slots[0]?.quiz ? weeklyGameState.slots.map((slot) => slot.release) : [weeklyGameState.featured?.release])
+        .filter((release) => release?.id && weeklyGameShowsScore(release))
+        .filter((release) => force || Date.now() - (weeklyGameState.ranks.get(release.id)?.at || 0) > WEEKLY_GAME_RANK_MAX_AGE_MS);
+    if (!releases.length || !api.getWeeklyGameLeaderboard) return;
+    await Promise.all(releases.map(async (release) => {
+        const board = await api.getWeeklyGameLeaderboard(release.id).catch(() => null);
+        if (generation !== weeklyGameGeneration || !board) return;
+        weeklyGameState.ranks.set(release.id, { rank: board.unlocked === false ? null : board.me?.rank || null, at: Date.now() });
+    }));
+    if (generation === weeklyGameGeneration) renderWeeklyGameEntry();
+}
+
+async function refreshWeeklyGame({ forceRanks = false } = {}) {
+    if (!api.user?.id || !api.getWeeklyGame) { resetWeeklyGameEntry(); return; }
+    const generation = ++weeklyGameGeneration;
+    try {
+        const result = await api.getWeeklyGame();
+        if (generation !== weeklyGameGeneration || !api.user?.id) return;
+        const [{ weeklyGameEntry }, { gameArtMarkup }] = await Promise.all([import('./weekly-game/compat.js'), import('./weekly-game/home.js')]);
+        if (generation !== weeklyGameGeneration) return;
+        weeklyGameState.artMarkup = gameArtMarkup;
+        weeklyGameState.featured = result || null;
+        // Follow the selected weekly release. A game this web player can't run
+        // yet still appears and its home says where to play it; only the
+        // server's generic update notice (no game to name) stays hidden.
+        weeklyGameState.entry = weeklyGameEntry(result?.release);
+        weeklyGameState.slots = (Array.isArray(result?.games) ? result.games : [])
+            .filter((slot) => slot?.release && weeklyGameEntry(slot.release))
+            .slice(0, 3);
+        if (result?.school_quiz) {
+            if (weeklyGameState.entry && !weeklyGameState.slots.length) weeklyGameState.slots.push({ release:result.release, kind:'weekly' });
+            weeklyGameState.slots = weeklyGameState.slots.filter(slot => slot.release.game_id !== "hand-ninja");
+            const position = Math.max(0, (result.school_quiz.position || 1) - 1);
+            weeklyGameState.slots.splice(position, 0, {quiz:result.school_quiz});
+        }
+        weeklyGameState.loadedAt = Date.now();
+        renderWeeklyGameEntry();
+        void refreshWeeklyGameRanks(generation, { force: forceRanks });
+    } catch (_) { /* Feed remains usable if the optional game request fails. */ }
+}
+
+async function openWeeklyGame({ release = null, launch = false } = {}) {
+    if (weeklyGameOpening || !api.user?.id) return;
+    const userId = api.user.id;
+    weeklyGameOpening = true;
+    try {
+        const { createWeeklyGame } = await import('./weekly-game/index.js');
+        if (api.user?.id !== userId) return;
+        // Closing a game refreshes its rank on the Inbox row.
+        weeklyGame ||= createWeeklyGame({ api, getProfilePhoto: () => state.profile?.profile_picture_url, onClose: () => { void refreshWeeklyGame({ forceRanks: true }); } });
+        await weeklyGame.open({ release, launch });
+    } catch (error) { showToast(userMessage(error, 'Could not open the weekly game.')); }
+    finally { weeklyGameOpening = false; }
+}
 const DEFAULT_FULL_REVEAL_AURA_COST = 1000;
 const TURNSTILE_ACTION = "phone_otp_request";
 const FEED_REACTIONS = [
@@ -66,6 +372,8 @@ const state = {
     schoolFeedContent: "all",
     feedSearch: "",
     feedClassmateResults: [],
+    // A search of all history (search/), for one account, query and scope.
+    inboxSearch: null,
     feedSearchTimer: null,
     feedSearchGeneration: 0,
     feedAppliedSearch: "",
@@ -96,10 +404,22 @@ const state = {
     classmatesStatus: null,
     questionIndex: 0,
     choicesByQuestion: new Map(),
+    // PlayViewModel's combined pool: uploaded contacts plus classmates.
+    playContacts: [],
+    playPool: [],
+    playChoiceHistory: [],
+    // Whom this account blocked: Play's pool and, until the server hides
+    // them itself, the feed's rows (hidesBlockedFeedRow).
+    playBlockedUserIds: [],
+    // Whose list playBlockedUserIds is, and whether the server's was read.
+    blockedPeopleAccount: null,
+    blockedPeopleLoadedFor: null,
+    playNeedsFriends: false,
     playLocked: null,
     playComplete: false,
     playAuraEarned: 0,
     skipsUsedInSet: 0,
+    playTransition: null,
     playLockTimer: null,
     inviteStatus: null,
     config: null,
@@ -113,7 +433,6 @@ const state = {
     askAccess: null,
     askSafetyNotices: [],
     askSafetyNoticeHistory: [],
-    pendingAnonymousReportQuestionId: null,
     pendingAskStoryPlatform: null,
     askStoryFile: null,
     askStoryShareURL: null,
@@ -136,12 +455,19 @@ const state = {
     stripeCheckoutPollTimer: null,
     stripeCheckoutPollInFlight: false,
     godModeCancellation: null,
+    godModeBilling: null,
+    // The Yearly | Weekly switch's plan; yearly is pre-selected each time the
+    // paywall opens. Only read while the server sells both (webPlans).
+    godModePlan: "yearly",
     signupStep: 0,
     signupNearbySchools: [],
     signupSelectedSchool: null,
     signupSchoolFallback: false,
     signupSchoolLookupGeneration: 0,
     signupPhoneVerified: false,
+    signupPhoneProof: null,
+    signupRetryAt: 0,
+    signupRetryMessage: "",
     signupVerifiedPhone: null,
     signupCompletionUncertain: false,
     turnstileWidgetId: null,
@@ -166,15 +492,30 @@ const state = {
     profilePanelLoading: null,
     viewportBaselineWidth: window.innerWidth,
     viewportBaselineHeight: window.innerHeight,
+    layoutBaselineWidth: window.innerWidth,
+    layoutBaselineHeight: window.innerHeight,
+    layoutViewportGap: 0,
+    layoutViewportExpected: 0,
     installPrompt: null,
     webPushSubscription: null,
     webPushBusy: false,
     webPushRegistrationState: "off",
     webPushRegistrationError: "",
+    webPushSigningOut: false,
     feedbackHistory: [],
     feedbackHistoryGeneration: 0,
     highlightedFeedbackId: null,
     detailReturnFocus: null,
+    detailUnderlyingScroll: null,
+    feedLoadedAt: 0,
+    pendingProfilePhoto: null,
+    signupPhotoFile: null,
+    signupPhotoURL: null,
+    personalFeedItems: [],
+    personalFeedHasMore: false,
+    personalFeedLoaded: false,
+    personalInboxVisible: false,
+    personalInboxCutoff: null,
     tabScrollPositions: { feed: 0, play: 0, chats: 0, profile: 0 },
     navigationInitialized: false,
     handlingPopState: false,
@@ -183,6 +524,29 @@ const state = {
     waitingServiceWorker: null,
     appUpdateRequested: false,
 };
+
+// What one account's session put in `state`: reset to these starting values
+// when that account leaves the page (forgetSignedInAccount), so the next
+// account starts from nothing of it. Generation counters are bumped instead,
+// so a late answer for the old account is dropped.
+const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults", "inboxSearch", "feedOffset", "feedCursor",
+    "selectedFeedItemId", "tbhPendingRequests", "tbhInboxItems", "tbhSentItems", "schoolTbhItems", "selectedTbhRequestId",
+    "selectedTbhItem", "tbhTargets", "selectedTbhTargetId", "reactorTarget", "selectedTopPoll", "questions", "classmates",
+    "activeClassmatesThisWeek", "classmatesStatus", "questionIndex", "choicesByQuestion", "playContacts", "playPool",
+    "playChoiceHistory", "playBlockedUserIds", "playNeedsFriends", "playLocked", "playComplete", "playAuraEarned",
+    "skipsUsedInSet", "inviteStatus", "questionSubmissions", "highlightedQuestionSubmissionId", "askLink", "askAccess",
+    "askSafetyNotices", "askSafetyNoticeHistory", "topQuestionsWeekly", "topQuestionsAllTime", "classmateDirectory",
+    "selectedClassmateProfile", "selectedClassmateAskTarget", "selectedClassmateTopQuestionsWeekly",
+    "selectedClassmateTopQuestionsAllTime", "passkeyStatus", "targetedBoostClassmates", "godModeCancellation",
+    "godModeBilling", "contactClassmateIds", "optimisticEarnedProfile", "pendingProfileInformation", "profileDraft",
+    "profilePanelLoadedAt", "feedbackHistory", "feedLoadedAt", "personalFeedItems", "personalFeedHasMore",
+    "personalFeedLoaded", "tabScrollPositions", "feedSearch", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
+    "pendingQuestionDraft", "questionArtworkFile", "questionArtworkSourceFile", "questionArtworkPreviewURL", "questionArtworkProcessing",
+    "pendingProfilePhoto", "askStoryFile", "askStoryShareURL", "pendingAuraPurchase", "selectedAnonymousQuestionId", "anonymousInbox",
+    "blockedPeopleLoadedFor", "blockedPeopleAccount"];
+const ACCOUNT_STATE_DEFAULTS = structuredClone(Object.fromEntries(ACCOUNT_STATE_KEYS.map((key) => [key, state[key]])));
+const ACCOUNT_STATE_GENERATIONS = ["feedGeneration", "tbhGeneration", "questionSubmissionsGeneration", "classmateProfileGeneration",
+    "feedbackHistoryGeneration", "anonymousInboxGeneration"];
 
 const feedItemsStore = createRealtimeList({
     keyOf: (item) => item.question_answer_id,
@@ -195,16 +559,53 @@ function commitFeedItems(items, { reset = false } = {}) {
     return state.feedItems;
 }
 
-let feedRealtimeRenderFrame = null;
+// FeedViewModel.swift: a foreground refreshes a Feed older than 60 s; a tab
+// return reuses anything loaded within tabReturnFreshness (120 s).
+const FEED_FOREGROUND_REFRESH_MS = 60_000;
+const FEED_TAB_RETURN_FRESHNESS_MS = 120_000;
 
-function applyFeedRealtimeEvent(event) {
-    feedItemsStore.apply(event);
-    if (feedRealtimeRenderFrame !== null) return;
-    feedRealtimeRenderFrame = requestAnimationFrame(() => {
-        feedRealtimeRenderFrame = null;
-        state.feedItems = feedItemsStore.snapshot();
-        if (state.activePanel === "feed" && document.body.classList.contains("authenticated")) renderFeed();
-    });
+function feedIsStale(maxAgeMs) {
+    const loadedAt = state.feedLoadedAt;
+    if (!loadedAt) return true;
+    const age = Date.now() - loadedAt;
+    return age < 0 || age >= maxAgeMs;
+}
+
+// /config is read at sign-in; features switched on later (or a config request
+// that failed at sign-in) are picked up when the app returns to the foreground.
+let configRefreshedAt = 0;
+let configRefresh = null;
+async function refreshConfig({ force = false } = {}) {
+    if (!api.user?.id) return state.config;
+    if (configRefresh) return configRefresh;
+    if (!force && Date.now() - configRefreshedAt < 60_000) return state.config;
+    configRefresh = (async () => {
+        try {
+            const fresh = await api.getConfig();
+            configRefreshedAt = Date.now();
+            const before = state.config || {};
+            state.config = { ...before, ...fresh };
+            const changed = ["enable_web_comments", "enable_stories", "enable_web_stories", "enable_tbh_requests", "enable_web_media_ingest"]
+                .some((key) => before[key] !== state.config[key]);
+            if (before.enable_web_for_you !== state.config.enable_web_for_you || before.for_you_enabled !== state.config.for_you_enabled) syncForYou();
+            if (changed && document.body.classList.contains("authenticated")) {
+                if (state.activePanel === "feed") renderFeed();
+                void feedView?.refreshStories?.();
+            }
+        } catch (_) {
+            // Keep the current config; the next foreground retries.
+        } finally {
+            configRefresh = null;
+        }
+        return state.config;
+    })();
+    return configRefresh;
+}
+
+function refreshFeedIfStale(maxAgeMs) {
+    if (state.activePanel !== "feed" || !document.body.classList.contains("authenticated")) return;
+    if (isFeedVoteLocked() || !state.feedItems.length || !feedIsStale(maxAgeMs)) return;
+    void loadFeed(true);
 }
 
 startPerformanceMonitoring({ disabled: demoMode, getRoute: () => state.activePanel });
@@ -244,11 +645,14 @@ function mountUIRoot(root) {
 }
 
 function initializeParkedUI() {
-    document.querySelectorAll("dialog:not(#deleteAccountDialog)").forEach((dialog) => {
+    // Detail screens mount on first open (openDetailScreen, renderFeedDetail).
+    document.querySelectorAll("#feedDetailDialog").forEach(parkUIRoot);
+    document.querySelectorAll("dialog:not(#deleteAccountDialog):not(#signInDialog)").forEach((dialog) => {
         dialog.addEventListener("close", () => requestAnimationFrame(() => {
             if (!dialog.open) parkUIRoot(dialog);
         }));
-        parkUIRoot(dialog);
+        // The signed-out root (the age screen) can already be open.
+        if (!dialog.open) parkUIRoot(dialog);
     });
 }
 
@@ -260,14 +664,64 @@ HTMLDialogElement.prototype.show = function showMountedDialog() {
 };
 HTMLDialogElement.prototype.showModal = function showMountedModal() {
     mountUIRoot(this);
-    return nativeShowModal.call(this);
+    const result = nativeShowModal.call(this);
+    trackSheetHistory(this);
+    return result;
 };
 
+// Android Back (and browser Back) closes the top sheet instead of leaving the
+// screen: each app sheet gets a history entry while it is open.
+const BACK_CLOSES_SHEET = "dialog.modal, dialog.ui-sheet";
+const SHEET_REQUIRES_ACTION = "#askSafetyNoticeDialog, #pendingDeletionDialog";
+let sheetSerial = 0;
+
+function historyBack(steps = 1) {
+    state.historyTraversalPending = true;
+    if (steps > 1) history.go(-steps);
+    else history.back();
+}
+
+function trackSheetHistory(dialog) {
+    if (!document.body.classList.contains("authenticated") || !dialog.matches(BACK_CLOSES_SHEET)
+        || dialog.matches(SHEET_REQUIRES_ACTION)) return;
+    if (!dialog.id) dialog.id = `valid-sheet-${++sheetSerial}`;
+    // A pending Back (e.g. a detail screen returning to this sheet) must land
+    // first, or the new entry would be the one it pops.
+    if (state.historyTraversalPending) {
+        (state.deferredSheets ||= new Set()).add(dialog);
+        return;
+    }
+    if (history.state?.sheet !== dialog.id) history.pushState({ ...history.state, validApp: true, sheet: dialog.id }, "", location.href);
+    dialog.addEventListener("close", () => {
+        // A detail screen that closed together with this sheet already unwound
+        // both history entries (closeDetailScreen).
+        if (state.unwoundSheets?.delete(dialog.id)) return;
+        if (history.state?.sheet !== dialog.id) return;
+        state.ignoreSheetPopState = true;
+        historyBack();
+    }, { once: true });
+}
+
+function closeTopSheetFromHistory(entry) {
+    const sheet = [...$$(BACK_CLOSES_SHEET)].reverse().find((dialog) => dialog.open && !dialog.matches(SHEET_REQUIRES_ACTION));
+    // Returning to the sheet's own entry keeps it; going below it closes it.
+    if (!sheet || entry?.sheet === sheet.id) return false;
+    // Run the sheet's own cancel handling (drafts, confirmations) like Escape does.
+    if (sheet.dispatchEvent(new Event("cancel", { cancelable: true }))) sheet.close();
+    if (sheet.open) history.pushState({ ...history.state, validApp: true, sheet: sheet.id }, "", location.href);
+    return true;
+}
+
+// Someone else's content refused (not visible to this account, or gone): the
+// screen's own line, never the server's sentence. The account's own state (a
+// parent's pause) keeps the server's (user-message.js isContentRefusal).
+function readFailureMessage(error, fallback) {
+    return isContentRefusal(error) ? fallback : userMessage(error, fallback);
+}
+
+// Kept for existing call sites; see user-message.js.
 function friendlyErrorMessage(error, fallback = "Something went wrong. Please try again.") {
-    const raw = typeof error === "string" ? error : error?.message;
-    const message = String(raw || "").trim();
-    if (!message || /<!doctype|<html|<body|<head/i.test(message) || message.length > 240) return fallback;
-    return message;
+    return userMessage(error, fallback);
 }
 
 function appCacheKey(name) {
@@ -294,11 +748,122 @@ function writeAppCache(name, data) {
 }
 
 function clearCachedAppState(userId = api.user?.id) {
+    // Contacts' numbers picked in this tab go with the account.
+    state.mementoInviteNumbers = null;
+    state.signupContactHashes = null;
+    // Sign out and Use another account reload instead of running showSignedOut: forget polls-off here too.
+    forgetPollParticipation();
+    rememberSessionHint(null);
+    resetBlockedPeople();
     if (!userId) return;
-    for (const name of ["profile", "feed-personal", "classmates", "contact-classmates"]) {
+    for (const name of ["profile", "feed-personal", "classmates", "contact-classmates", "blocked-people"]) {
         try { localStorage.removeItem(`valid:pwa:v1:${userId}:${name}`); }
         catch (_) { /* Session logout still continues. */ }
     }
+}
+
+// A device that was signed in at its last start shows the signed-in frame
+// (an inert tab bar and feed placeholders, nothing of any account) while
+// the session check runs. It holds the id of the account last signed in
+// here, so that account's cache can be cleared when its session is gone.
+// Set at sign-in; removed at sign-out, session expiry and when the check
+// finds no session.
+const SESSION_HINT_KEY = "valid:pwa:v1:session-hint";
+
+function rememberSessionHint(userId) {
+    try {
+        if (userId) localStorage.setItem(SESSION_HINT_KEY, String(userId));
+        else localStorage.removeItem(SESSION_HINT_KEY);
+    } catch (_) { /* Without storage the start shows the launch splash. */ }
+}
+
+function sessionHintUserId() {
+    try { return localStorage.getItem(SESSION_HINT_KEY) || null; } catch (_) { return null; }
+}
+
+function showPendingSessionFrame() {
+    if (demoMode || !sessionHintUserId() || api.hasSession()) return;
+    enterPendingFrame();
+    // The splash's timer stays: a slow check still turns into the recovery card.
+    $("#launchSplash").classList.add("hidden");
+}
+
+// The waiting frame: the tab bar and feed placeholders, inert, every panel
+// hidden (styles.css .session-pending). Used while the session check runs and
+// after an in-place account change until the next account's first render.
+function enterPendingFrame() {
+    state.pendingSessionFrame = true;
+    document.body.classList.add("session-pending");
+    for (const element of [$("#appView"), $("#bottomNav")]) {
+        element.inert = true;
+        element.classList.remove("hidden");
+    }
+    renderFeedSkeleton($("#sessionPendingFrame"));
+}
+
+function hidePendingSessionFrame({ signedIn = false } = {}) {
+    if (!state.pendingSessionFrame) return;
+    state.pendingSessionFrame = false;
+    document.body.classList.remove("session-pending");
+    for (const element of [$("#appView"), $("#bottomNav")]) {
+        element.inert = false;
+        if (!signedIn) element.classList.add("hidden");
+    }
+    $("#sessionPendingFrame").replaceChildren();
+}
+
+// Everything of the account that was on screen leaves with its session: the
+// cached profile, feed and classmates and what the app drew from them.
+function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserId()) {
+    // The next account signing in on this page waits in the frame until its first render.
+    if (state.signedInUserId) state.accountLeftThisPage = true;
+    // A shared link waiting for the account that left never opens for the next one.
+    if (state.signedInUserId) forgetSharedLink();
+    void creatorProgramPromise?.then((program) => program.reset()).catch(() => null);
+    clearCachedAppState(userId);
+    observeSearchPager(null);
+    forgetForYouOutboxes();
+    if (addLinksPromise || addLinkWaiting()) void addLinks().then((links) => links.forgetAccount()).catch(() => null);
+    dismissVoteFailure();
+    state.signedInUserId = null;
+    state.firstFeedPage = null;
+    commitFeedItems([], { reset: true });
+    $("#feedList").replaceChildren();
+    state.profile = null;
+    godModeMemify?.forgetMemifyAvailability();
+    fineNotifications?.forget();
+    profileSchoolDetails?.forgetSchoolDetails();
+    profileSchoolDetailsFor = null;
+    state.classmates = [];
+    state.classmateDirectory = null;
+    state.classmatesStatus = null;
+    state.contactClassmateIds = new Set();
+    for (const id of ["#auraCount", "#playStreakCount", "#questionIdentityName", "#questionIdentityAvatar"]) $(id).replaceChildren();
+    Object.assign(state, structuredClone(ACCOUNT_STATE_DEFAULTS));
+    for (const key of ACCOUNT_STATE_GENERATIONS) state[key] = Number(state[key] || 0) + 1;
+    state.playLoading = null;
+    state.profilePanelLoading = null;
+    feedView?.resetStories?.();
+    lockedUnreadRefreshedAt = 0;
+    $("#profileStatus").textContent = "";
+    // Its ring, its badge and its private media leave this device too (at once).
+    // Its push subscription stays: the same account may sign back in (see showSignedIn).
+    state.deviceRelease = releaseDeviceForAccount();
+    // The Feed's search and segment go back to the Inbox (a search can name a classmate).
+    $("#feedSearch").value = "";
+    $$(".segment").forEach((segment) => segment.classList.toggle("active", segment.dataset.feed === "personal"));
+    $("#schoolFeedControls").classList.add("hidden");
+    $("#personalInboxControls").classList.toggle("hidden", false);
+    // No tab of that account stays up, and no count of it on the tabs or the icon.
+    $$("#appView > .panel").forEach((panel) => panel.classList.add("hidden"));
+    state.activePanel = "feed";
+    state.navigationInitialized = false;
+    for (const id of ["#feedTabBadge", "#chatsTabBadge", "#profileTabBadge"]) {
+        $(id).textContent = "";
+        $(id).classList.add("hidden");
+    }
+    if ("clearAppBadge" in navigator) Promise.resolve(navigator.clearAppBadge()).catch(() => null);
+    state.syncedBadgeCount = null;
 }
 
 function restoreCachedAppState() {
@@ -307,7 +872,11 @@ function restoreCachedAppState() {
     const cachedClassmates = readAppCache("classmates");
     const cachedContactClassmateIds = readAppCache("contact-classmates");
     if (cachedProfile) state.profile = cachedProfile;
-    if (Array.isArray(cachedFeed)) commitFeedItems(cachedFeed, { reset: true });
+    useBlockedPeopleOf();
+    if (Array.isArray(cachedFeed)) {
+        commitFeedItems(cachedFeed, { reset: true });
+        state.personalFeedItems = state.feedItems.slice();
+    }
     if (Array.isArray(cachedClassmates)) {
         state.classmates = cachedClassmates;
         state.classmateDirectory = cachedClassmates;
@@ -328,7 +897,13 @@ function navigationURL(panel = state.activePanel, detail = null) {
 
 function writeNavigationState(mode, detail = null) {
     if (state.handlingPopState) return;
-    const payload = { validApp: true, panel: state.activePanel, detail };
+    // Tabs behave like the native app: Feed is the root, another tab sits one
+    // entry above it (Back returns to Feed, then leaves), and re-taps or
+    // tab-to-tab switches replace that entry instead of growing history.
+    const tabOverFeed = detail ? false
+        : mode === "replace" ? history.state?.tabOverFeed === true && state.activePanel !== "feed"
+        : state.activePanel !== "feed";
+    const payload = { validApp: true, panel: state.activePanel, detail, tabOverFeed };
     history[mode === "replace" ? "replaceState" : "pushState"](payload, "", navigationURL(state.activePanel, detail));
 }
 
@@ -336,7 +911,8 @@ function initializeAppNavigation() {
     if (state.navigationInitialized) return;
     state.navigationInitialized = true;
     const requested = new URLSearchParams(location.search).get("tab");
-    const panel = ["feed", "play", "chats", "profile"].includes(requested) ? requested : "feed";
+    // A new account or a fresh sign-in starts on Play, as on iOS.
+    const panel = ["feed", "play", "chats", "profile"].includes(requested) ? requested : (state.postAuthLanding || "feed");
     switchPanel(panel, { historyMode: "replace", restoreScroll: false });
 }
 
@@ -345,15 +921,38 @@ function closeVisibleDetailScreens({ fromHistory = false } = {}) {
 }
 
 function handleAppPopState(event) {
+    state.historyTraversalPending = false;
+    const deferredSheets = [...(state.deferredSheets || [])];
+    state.deferredSheets = null;
     if (!document.body.classList.contains("authenticated")) return;
-    state.handlingPopState = true;
-    closeVisibleDetailScreens({ fromHistory: true });
-    const requestedPanel = event.state?.panel || new URLSearchParams(location.search).get("tab");
-    const panel = ["feed", "play", "chats", "profile"].includes(requestedPanel) ? requestedPanel : "feed";
-    switchPanel(panel, { historyMode: "none", restoreScroll: true });
-    const detail = event.state?.detail ? document.getElementById(event.state.detail) : null;
-    if (detail?.classList.contains("detail-screen")) openDetailScreen(detail, { historyMode: "none" });
-    state.handlingPopState = false;
+    // An entry for a sheet that is no longer open (e.g. Classmates, closed when a profile opened over it,
+    // then that profile left for a chat) is stale: step past it, so Back and the tabs see the screen as it is.
+    const sheetId = event.state?.sheet;
+    if (sheetId && !state.ignoreSheetPopState && !document.getElementById(sheetId)?.open
+        && !deferredSheets.some((dialog) => dialog.id === sheetId)) {
+        state.deferredSheets = deferredSheets.length ? new Set(deferredSheets) : null;
+        historyBack();
+        return;
+    }
+    if (state.ignoreSheetPopState) {
+        state.ignoreSheetPopState = false;
+    } else if (!closeTopSheetFromHistory(event.state)) {
+        state.handlingPopState = true;
+        const keepDetail = event.state?.detail ? document.getElementById(event.state.detail) : null;
+        for (const screen of $$(".detail-screen:not(.hidden)")) if (screen !== keepDetail) closeDetailScreen(screen, { fromHistory: true });
+        const requestedPanel = event.state?.panel || new URLSearchParams(location.search).get("tab");
+        const panel = ["feed", "play", "chats", "profile"].includes(requestedPanel) ? requestedPanel : "feed";
+        // Closing a detail screen or sheet returns to the same tab: keep its live
+        // scroll position instead of restoring one saved at the last tab switch.
+        if (panel !== state.activePanel) switchPanel(panel, { historyMode: "none", restoreScroll: true });
+        // Same tab (a detail screen or chat room closed): let the route sync
+        // with the URL, e.g. Chats returns to its list, without touching scroll.
+        else if (!event.state?.sheet) void activatePanelRoute(panel);
+        const detail = event.state?.detail ? document.getElementById(event.state.detail) : null;
+        if (detail?.classList.contains("detail-screen") && detail.classList.contains("hidden")) openDetailScreen(detail, { historyMode: "none" });
+        state.handlingPopState = false;
+    }
+    deferredSheets.filter((dialog) => dialog.open).forEach(trackSheetHistory);
 }
 
 function syncVisualViewport() {
@@ -369,18 +968,123 @@ function syncVisualViewport() {
     }
     const bottomInset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
     const keyboardOpen = focusedControl && state.viewportBaselineHeight - viewport.height > 140;
+    // While WebKit leaves the layout viewport short (see checkStaleLayoutViewport),
+    // the visible screen is still full height: size full-screen layouts to it.
+    const height = !keyboardOpen && state.layoutViewportGap > 0
+        ? Math.max(viewport.height, state.layoutViewportExpected - viewport.offsetTop)
+        : viewport.height;
     setRuntimeStyles(document.documentElement, {
         "--visual-viewport-bottom": `${bottomInset}px`,
         "--visual-viewport-top": `${viewport.offsetTop}px`,
         "--visual-viewport-left": `${viewport.offsetLeft}px`,
         "--visual-viewport-center": `${viewport.offsetLeft + viewport.width / 2}px`,
-        "--visual-viewport-middle": `${viewport.offsetTop + viewport.height / 2}px`,
+        "--visual-viewport-middle": `${viewport.offsetTop + height / 2}px`,
         "--visual-viewport-width": `${viewport.width}px`,
-        "--visual-viewport-height": `${viewport.height}px`,
+        "--visual-viewport-height": `${height}px`,
         "--signup-visual-offset": `${viewport.offsetTop}px`,
     });
     document.documentElement.classList.toggle("keyboard-open", keyboardOpen);
     if (keyboardOpen) requestAnimationFrame(keepFocusedControlVisible);
+    else if (!focusedControl) trackLayoutViewportBaseline();
+}
+
+// iOS 26 standalone WebKit sometimes leaves the layout viewport shrunk by the
+// keyboard height after the keyboard closes (or after returning from another
+// app): position:fixed; bottom:0 then anchors to the stale layout bottom and the
+// tab bar floats mid-screen with content visible below it. WebKit bugs 297779
+// and 301857; Apple Developer Forums thread 800125. Detect it by comparing a
+// fixed bottom probe with the true screen bottom, nudge WebKit to re-measure,
+// and otherwise translate fixed-bottom chrome onto the real bottom edge.
+const TEXT_ENTRY = "input:not([type=hidden]):not([type=file]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]), textarea, select, [contenteditable=''], [contenteditable='true']";
+let layoutViewportProbes = null;
+let staleViewportTimers = [];
+
+function staleViewportCheckApplies() {
+    // Installed phone apps only: a desktop or tablet window can legitimately
+    // change height without a keyboard.
+    return isStandaloneApp() && Math.min(screen.width, screen.height) < 600;
+}
+
+function viewportIsMeasurable() {
+    // Backgrounded or snapshotting pages can briefly report tiny sizes.
+    return window.innerWidth >= 200 && window.innerHeight >= 200;
+}
+
+function trackLayoutViewportBaseline() {
+    if (!viewportIsMeasurable()) return;
+    const width = window.innerWidth;
+    if (Math.abs(width - state.layoutBaselineWidth) > 80) {
+        state.layoutBaselineWidth = width;
+        state.layoutBaselineHeight = window.innerHeight;
+    } else if (state.layoutViewportGap === 0) {
+        // Follow small drift both ways, but never adopt a keyboard-sized drop:
+        // that is exactly the stale state this baseline exists to detect.
+        const height = window.innerHeight;
+        if (height > state.layoutBaselineHeight || state.layoutBaselineHeight - height < 40) state.layoutBaselineHeight = height;
+    }
+}
+
+function measureLayoutViewportGap() {
+    if (!layoutViewportProbes) {
+        layoutViewportProbes = ["bottom"].map((kind) => {
+            const probe = document.createElement("div");
+            probe.className = `viewport-probe viewport-probe-${kind}`;
+            probe.setAttribute("aria-hidden", "true");
+            document.body.append(probe);
+            return probe;
+        });
+    }
+    const [bottomProbe] = layoutViewportProbes;
+    const viewport = window.visualViewport;
+    const fixedBottom = Math.min(bottomProbe.getBoundingClientRect().bottom, window.innerHeight);
+    // Only direct evidence counts: the visible area reaching clearly past the
+    // fixed bottom (WebKit left the layout viewport short). 100lvh and a
+    // remembered healthy height disagree with the page on a healthy installed
+    // iPhone app (the status bar sits outside the page) and pushed the tab bar
+    // off the screen, so they are not used.
+    const visibleBottom = viewport ? viewport.offsetTop + viewport.height : fixedBottom;
+    const expected = visibleBottom - fixedBottom >= 40 ? visibleBottom : fixedBottom;
+    return { gap: Math.max(0, Math.round(expected - fixedBottom)), expected };
+}
+
+function applyLayoutViewportGap(gap, expected = 0) {
+    if (gap === state.layoutViewportGap) return;
+    state.layoutViewportGap = gap;
+    state.layoutViewportExpected = expected;
+    document.documentElement.classList.toggle("layout-viewport-stale", gap > 0);
+    setRuntimeStyles(document.documentElement, { "--layout-viewport-gap": gap > 0 ? `${gap}px` : null });
+    syncVisualViewport();
+}
+
+function checkStaleLayoutViewport({ nudge = true } = {}) {
+    if (!viewportIsMeasurable()) return;
+    if (!staleViewportCheckApplies() || document.activeElement?.matches?.(TEXT_ENTRY)
+        || document.documentElement.classList.contains("keyboard-open")) {
+        applyLayoutViewportGap(0);
+        return;
+    }
+    const { gap, expected } = measureLayoutViewportGap();
+    if (gap < 40) {
+        applyLayoutViewportGap(0);
+        return;
+    }
+    if (nudge) {
+        // A same-position scroll plus a resize pass is often enough for WebKit to
+        // restore the layout viewport; measure again once it has had a frame.
+        const { scrollX, scrollY } = window;
+        window.scrollTo(scrollX, scrollY + 1);
+        window.scrollTo(scrollX, scrollY);
+        syncVisualViewport();
+        requestAnimationFrame(() => requestAnimationFrame(() => checkStaleLayoutViewport({ nudge: false })));
+        return;
+    }
+    applyLayoutViewportGap(gap, expected);
+}
+
+function scheduleStaleViewportCheck() {
+    staleViewportTimers.forEach(clearTimeout);
+    // The keyboard and app-switch animations settle over ~½ s; check through them.
+    staleViewportTimers = [60, 350, 900].map((delay) => setTimeout(checkStaleLayoutViewport, delay));
 }
 
 let visualViewportFrame = null;
@@ -420,25 +1124,16 @@ function escapeHTML(value = "") {
         .replaceAll("'", "&#039;");
 }
 
-function relativeTime(value) {
-    const seconds = Math.round((new Date(value).getTime() - Date.now()) / 1000);
-    if (!Number.isFinite(seconds)) return "recently";
-    const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-    const ranges = [[60, "second"], [60, "minute"], [24, "hour"], [7, "day"], [4.345, "week"], [12, "month"], [Infinity, "year"]];
-    let duration = seconds;
-    for (const [amount, unit] of ranges) {
-        if (Math.abs(duration) < amount) return formatter.format(Math.round(duration), unit);
-        duration /= amount;
-    }
-    return "recently";
-}
-
-function showToast(message) {
-    const toast = $("#toast");
-    toast.textContent = message;
-    toast.classList.add("visible");
-    clearTimeout(showToast.timeout);
-    showToast.timeout = setTimeout(() => toast.classList.remove("visible"), 2800);
+// PollCommentsView.swift / ReactionViews.swift timestamp: "now", "5m", "3h", "2d", then "Sep 3".
+function shortRelativeTime(value) {
+    const time = new Date(value).getTime();
+    if (!Number.isFinite(time)) return "";
+    const elapsed = Math.max(0, (Date.now() - time) / 1000);
+    if (elapsed < 60) return "now";
+    if (elapsed < 3_600) return `${Math.floor(elapsed / 60)}m`;
+    if (elapsed < 86_400) return `${Math.floor(elapsed / 3_600)}h`;
+    if (elapsed < 604_800) return `${Math.floor(elapsed / 86_400)}d`;
+    return new Date(time).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 function setButtonLoading(button, loading, loadingLabel = "Working...") {
@@ -459,12 +1154,20 @@ function initials(profile) {
 function avatarMarkup(profile, className = "row-avatar", fallbackURL = null) {
     const originalURL = api.assetURL(profile?.profile_picture_url || fallbackURL);
     const imageURL = api.assetURL(profile?.profile_picture_url_thumb) || originalURL;
-    const fallbackImageURL = originalURL && originalURL !== imageURL ? originalURL : null;
-    const name = displayName(profile);
     const fallbackInitials = initials(profile);
-    return `<span class="${className}">${imageURL
-        ? `<img loading="lazy" decoding="async" src="${escapeHTML(imageURL)}" alt="${escapeHTML(name)}" data-avatar-image data-avatar-initials="${escapeHTML(fallbackInitials)}"${fallbackImageURL ? ` data-avatar-fallback="${escapeHTML(fallbackImageURL)}"` : ""}>`
-        : `<span>${escapeHTML(fallbackInitials)}</span>`}</span>`;
+    const image = mediaImageMarkup([imageURL, originalURL], { alt: displayName(profile), initials: fallbackInitials });
+    return `<span class="${className}">${image || `<span>${escapeHTML(fallbackInitials)}</span>`}</span>`;
+}
+
+/** An avatar image (or the initials) for a profile, largest-first sources. */
+function profileImageMarkup(profile, sources, { alt = displayName(profile) } = {}) {
+    const urls = sources.map((source) => api.assetURL(source)).filter(Boolean);
+    return mediaImageMarkup(urls, { alt, initials: initials(profile) }) || `<span>${escapeHTML(initials(profile))}</span>`;
+}
+
+/** A public artwork image; falls back across media hosts, then a neutral placeholder. */
+function publicImageMarkup(url, options = {}) {
+    return mediaImageMarkup(api.assetURL(url), options);
 }
 
 function hasCustomProfilePicture(profile) {
@@ -490,28 +1193,17 @@ function sortClassmatesLikeIOS(classmates) {
         .map(({ classmate }) => classmate);
 }
 
-function handleAvatarImageError(event) {
-    const image = event.target;
-    if (!(image instanceof HTMLImageElement) || !image.matches("[data-avatar-image]")) return;
-    const fallbackURL = image.dataset.avatarFallback;
-    if (fallbackURL && image.src !== fallbackURL) {
-        delete image.dataset.avatarFallback;
-        image.src = fallbackURL;
-        return;
-    }
-    const fallback = document.createElement("span");
-    fallback.textContent = image.dataset.avatarInitials || "V";
-    image.replaceWith(fallback);
-}
+// Brand artwork from the iOS asset catalog (SocialSharingButtons.swift: SnapchatGlyph,
+// InstagramIconButton, TikTokIconButton) instead of redrawn marks.
+const SHARE_PLATFORM_ARTWORK = {
+    snapchat: "snapchat-logo.webp",
+    instagram: "instagram.webp",
+    tiktok: "tiktok-icon-black-square.webp",
+};
 
 function shareIconMarkup(platform) {
-    if (platform === "instagram") {
-        return `<svg viewBox="0 0 64 64" role="img" aria-label="Instagram"><rect x="15" y="15" width="34" height="34" rx="10" fill="none" stroke="white" stroke-width="4"/><circle cx="32" cy="32" r="8" fill="none" stroke="white" stroke-width="4"/><circle cx="44" cy="20" r="2.5" fill="white"/></svg>`;
-    }
-    if (platform === "tiktok") {
-        return `<svg viewBox="0 0 64 64" role="img" aria-label="TikTok"><rect width="64" height="64" rx="15" fill="#000"/><path d="M37 14c1 7 5 11 12 12v8c-5 0-9-2-12-4v13c0 9-7 14-15 12-7-2-11-9-9-16 2-6 7-10 14-10v8c-4 0-6 2-6 5 0 4 3 6 6 5 2-1 3-3 3-6V14h7Z" fill="#25f4ee" transform="translate(-2 1)"/><path d="M39 13c1 7 5 11 12 12v7c-5 0-9-2-12-4v14c0 8-7 14-15 12-6-2-10-8-9-14 1-7 7-11 14-11v7c-4 0-6 2-6 5 0 4 3 6 6 5 2-1 3-3 3-6V13h7Z" fill="#fe2c55" transform="translate(2 -1)"/><path d="M38 14c1 6 5 10 11 11v6c-4 0-8-1-11-4v14c0 7-6 12-13 11-6-1-10-7-8-13 1-5 5-8 11-8v6c-3 0-5 2-5 5 0 3 3 5 6 4 2-1 3-3 3-6V14h6Z" fill="#fff"/></svg>`;
-    }
-    return `<img loading="lazy" decoding="async" src="../assets/app/snapchat-logo.webp" alt="Snapchat">`;
+    const file = SHARE_PLATFORM_ARTWORK[platform] || SHARE_PLATFORM_ARTWORK.snapchat;
+    return `<img class="share-platform-art" loading="lazy" decoding="async" src="../assets/app/${file}" alt="" width="58" height="58">`;
 }
 
 function appSymbolMarkup(symbol, className = "app-symbol") {
@@ -530,6 +1222,7 @@ function openDetailScreen(screen, { historyMode = "push" } = {}) {
     mountUIRoot(screen);
     closeDetailActionMenus();
     state.detailReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!$(".detail-screen:not(.hidden)")) state.detailUnderlyingScroll = { panel: state.activePanel, y: window.scrollY };
     screen.classList.remove("hidden");
     screen.classList.remove("detail-screen-closing");
     screen.classList.add("detail-screen-opening");
@@ -537,16 +1230,33 @@ function openDetailScreen(screen, { historyMode = "push" } = {}) {
     document.body.classList.add("detail-screen-open");
     if (historyMode !== "none" && history.state?.detail !== screen.id) writeNavigationState(historyMode, screen.id);
     requestAnimationFrame(() => screen.classList.remove("detail-screen-opening"));
-    screen.querySelector("[aria-label='Close']")?.focus({ preventScroll: true, focusVisible: false });
+    screen.querySelector("[aria-label='Close'], [data-focus-on-open]")?.focus({ preventScroll: true, focusVisible: false });
 }
 
 function closeDetailScreen(screen, { fromHistory = false } = {}) {
     closeDetailActionMenus();
     screen.classList.add("hidden");
-    if (!$(".detail-screen:not(.hidden)")) document.body.classList.remove("detail-screen-open");
+    if (!$(".detail-screen:not(.hidden)")) {
+        document.body.classList.remove("detail-screen-open");
+        // Some engines reset the page while it is scroll-locked; put it back exactly.
+        const underlying = state.detailUnderlyingScroll;
+        state.detailUnderlyingScroll = null;
+        if (underlying?.panel === state.activePanel && Math.abs(window.scrollY - underlying.y) > 1) window.scrollTo(0, underlying.y);
+    }
     state.detailReturnFocus?.focus?.({ preventScroll: true });
     state.detailReturnFocus = null;
-    if (!fromHistory && history.state?.detail === screen.id) history.back();
+    if (!fromHistory && history.state?.detail === screen.id) {
+        // A sheet opened over this screen (e.g. a report) may still own the top
+        // entry if it closed in the same task: pop both, or the landing entry
+        // would be this screen's and Back handling would reopen it.
+        const sheetId = history.state.sheet;
+        if (sheetId && !state.ignoreSheetPopState) {
+            (state.unwoundSheets ||= new Set()).add(sheetId);
+            historyBack(2);
+        } else {
+            historyBack();
+        }
+    }
 }
 
 function closeDetailActionMenus() {
@@ -564,24 +1274,113 @@ function toggleDetailActionMenu(button) {
 }
 
 function showSignedOut(message = "") {
+    weeklyGameGeneration++;
+    quizDialog?.close();
+    weeklyGame?.close();
+    resetWeeklyGameEntry();
+    dismissVoteFailure();
+    stopPlayInviteRefresh();
+    document.querySelector("#playInviteDialog")?.close();
+    void presenceLifecycle?.stop();
+    // Nothing of this account stays over the sign-in view: Privacy and its sheets, Blocked,
+    // report sheets and the moderation notice close (each checks its account before any write).
+    document.querySelectorAll("dialog.privacy-screen, dialog.privacy-audience-sheet, dialog.privacy-confirm, dialog.blocked-users-dialog, dialog.report-flow, dialog.safety-action-sheet, dialog.moderation-notice")
+        .forEach((dialog) => dialog.close());
+    // Polls-off memory is per device: no account ids stay behind a sign-out.
+    forgetPollParticipation();
     clearInterval(state.playLockTimer);
-    state.playLockTimer = null;
+    state.playLockTimer = state.playLockTick = null;
     stopStripeCheckoutPolling();
-    $("#authView").classList.remove("hidden");
+    document.querySelector(".app-banner")?.remove();
+    resetSignupForm();
+    clearEarlyChallenge();
+    showAuthView();
     $("#appView").classList.add("hidden");
     $("#bottomNav").classList.add("hidden");
     $("#logoutButton").classList.add("hidden");
     document.body.classList.remove("authenticated", "play-active");
     state.navigationInitialized = false;
     state.tabScrollPositions = { feed: 0, play: 0, chats: 0, profile: 0 };
+    void votesAreInPromise?.then((recap) => recap.reset()).catch(() => null);
+    void friendsPromise?.then((people) => people.reset()).catch(() => null);
+    void playFriendsPromise?.then((friends) => friends.reset()).catch(() => null);
+    void activityInboxPromise?.then((inbox) => inbox.reset()).catch(() => null);
+    void pokesPromise?.then((module) => module.reset()).catch(() => null);
+    // Someone's profile closes too, and its card empties.
+    state.classmateProfileGeneration += 1;
+    state.selectedClassmateProfile = null;
+    if (!$("#classmateProfileDialog").classList.contains("hidden")) closeDetailScreen($("#classmateProfileDialog"), { fromHistory: true });
+    $("#classmateProfileCard").innerHTML = "";
+    void asksPromise?.then((module) => module.reset()).catch(() => null);
+    void askMePromptPromise?.then((prompt) => prompt.reset()).catch(() => null);
+    // The Ask Me settings sheet closes and Settings' card goes home.
+    if (askLinkSettingsScreen && !askLinkSettingsScreen.classList.contains("hidden")) closeDetailScreen(askLinkSettingsScreen, { fromHistory: true });
+    state.anonymousInbox = null; state.anonymousInboxGeneration += 1;
+    void forYouPromise?.then((forYou) => forYou.reset()).catch(() => null);
+    forgetForYouOutboxes();
+    state.feedLoadedAt = 0;
+    state.playTransition = null;
+    state.personalFeedItems = [];
+    state.personalFeedHasMore = false;
+    state.personalFeedLoaded = false;
+    state.personalInboxVisible = false;
+    state.personalInboxCutoff = null;
+    forgetSignedInAccount();
     void commentsViewPromise?.then((view) => view.clear()).catch(() => null);
-    $("#authStatus").textContent = friendlyErrorMessage(message, "");
+    const text = friendlyErrorMessage(message, "");
+    showSignedOutRoot({ signIn: Boolean(text), message: text });
+}
+
+const PRIOR_SESSION_KEY = "valid:signed-in-before";
+
+function hideLaunchSplash() {
+    clearTimeout(state.launchSplashTimer);
+    $("#launchSplash").classList.add("hidden");
+}
+
+function showAuthView() {
+    hidePendingSessionFrame();
+    hideLaunchSplash();
+    $("#authView").classList.remove("hidden");
 }
 
 async function showSignedIn() {
+    sessionRestorePending = false;
+    hidePendingSessionFrame({ signedIn: true });
+    // A different account than the one drawn or cached last: nothing of it stays.
+    const previousUserId = state.signedInUserId || sessionHintUserId();
+    const accountChanged = Boolean(previousUserId) && String(previousUserId) !== String(api.user.id);
+    if (accountChanged) forgetSignedInAccount(previousUserId);
+    // An account left this page in place, or this device's last account was
+    // another one: this one waits in the frame (every panel is hidden) until
+    // its first render, so nothing of the last one shows and nothing is blank.
+    const waitForFirstRender = state.accountLeftThisPage === true || accountChanged;
+    state.accountLeftThisPage = false;
+    state.signedInUserId = api.user.id;
+    rememberSessionHint(api.user.id);
+    reportSignedInState(true);
+    // The browser's push subscription belongs to another account: it goes before
+    // this account's own push setup (which waits for state.deviceRelease). The same
+    // account signing back in keeps it and only registers it again.
+    const pushAccount = pushOwner() || previousUserId;
+    if (pushAccount && String(pushAccount) !== String(api.user.id)) {
+        const previousRelease = state.deviceRelease;
+        state.deviceRelease = Promise.resolve(previousRelease).catch(() => null)
+            .then(() => detachWebPushSubscription({ server: false })).catch(() => null);
+    }
+    hideSessionRecovery();
     $("#authView").classList.add("hidden");
+    hideLaunchSplash();
+    try { localStorage.setItem(PRIOR_SESSION_KEY, "1"); } catch (_) { /* First-visit detection falls back to the installation id. */ }
+    // Notification links carry ?signin=1 for signed-out devices; drop it once in.
+    const launchURL = new URL(location.href);
+    if (launchURL.searchParams.has("signin")) {
+        launchURL.searchParams.delete("signin");
+        history.replaceState(history.state, "", `${launchURL.pathname}${launchURL.search}${launchURL.hash}`);
+    }
     $("#appView").classList.remove("hidden");
     $("#bottomNav").classList.remove("hidden");
+    if (waitForFirstRender) enterPendingFrame();
     $("#logoutButton").classList.remove("hidden");
     document.body.classList.add("authenticated");
     document.body.classList.toggle("android-device", isAndroidDevice());
@@ -590,12 +1389,16 @@ async function showSignedIn() {
     setTimeout(syncVisualViewport, 120);
     restoreCachedAppState();
     if (!state.feedItems.length && !isFeedVoteLocked()) renderFeedSkeleton();
+    // The first Feed page is read together with the profile/config group
+    // (a plain read); loadFeed uses it once if nothing has changed since.
+    startFirstFeedPage();
     const deferredAccountState = Promise.all([
         api.getAnonymousAskAccess(api.user.id).catch(() => null),
         api.getAnonymousAskSafetyNotices(api.user.id).catch(() => []),
         api.getAnonymousAskSafetyNotices(api.user.id, true).catch(() => []),
         api.getPasskeyStatus().catch(() => null),
     ]);
+    const current = accountScope();
     try {
         const [profile, currentUser, classmatesStatus, config] = await Promise.all([
             api.getProfile(api.user.id),
@@ -613,39 +1416,158 @@ async function showSignedIn() {
                 enable_web_comments: false,
             })),
         ]);
+        // Another account (or none) since this start: its answers are dropped.
+        if (!current()) return;
         api.user = { ...api.user, ...currentUser };
         state.profile = profile;
         state.classmatesStatus = classmatesStatus;
         state.config = config;
+        // The Feed may have activated before config arrived: build Stories now.
+        void feedView?.refreshStories?.();
         const chatsEnabled = config.enable_chats === true && config.enable_web_chats === true;
+        if (chatsEnabled && !chatPresence) {
+            const { createChatPresence, bindPresenceLifecycle } = await import('./chat/presence.js');
+            chatPresence = createChatPresence({ api });
+            presenceLifecycle = bindPresenceLifecycle(chatPresence);
+        }
+        presenceLifecycle?.setUser(chatsEnabled ? api.user.id : null);
+        // Incoming calls ring from any tab, not only after Chats has been opened.
+        if (chatsEnabled && config.enable_calls === true && config.enable_web_calls === true) {
+            callListenerStarted = true;
+            void import("./calls/service.js")
+                .then(({ startCallListener }) => startCallListener({ api, getUser: () => api.user, getConfig: () => state.config, showToast }))
+                .catch(() => null);
+        }
+        // Privacy holds Activity status (with chats on) and Blocked, as on iOS.
+        $("#privacyStatusText").textContent = privacyRowSubtitle({ showsActivityStatus: chatsEnabled });
         $('.nav-item[data-panel="chats"]').classList.toggle("hidden", !chatsEnabled);
+        mementoDay.setUser(api.user.id);
+        renderCameraTab();
+        void refreshMementoDay({ force: true });
         $("#bottomNav").classList.toggle("chats-enabled", chatsEnabled);
         writeAppCache("profile", profile);
         renderProfileHeader();
         renderFeedGate();
         initializeAppNavigation();
+        syncForYou();
+        void refreshBanner({ force: true });
         refreshWebPushStatus({ sync: true });
         if (!isFeedVoteLocked()) await loadFeed(true);
+        state.firstFeedPage = null;
+        hidePendingSessionFrame({ signedIn: true });
+        if (chatsEnabled || storiesOn()) warmChatsRoute();
         await handleNotificationRoute();
+        await handleForYouLinkRoute();
+        await handleGodModeManagementRoute();
+        void openPendingSharedLink();
+        if (launchURL.searchParams.get('quiz') === 'rankings') {
+            const clean = new URL(location.href);
+            clean.searchParams.delete('quiz');
+            clean.searchParams.delete('signup');
+            history.replaceState(history.state, '', clean);
+            try { sessionStorage.removeItem('valid:quiz-school'); } catch {}
+            void showSchoolQuiz('rankings');
+        }
         if (api.user?.deletion_requested_at) showPendingDeletion();
+        // The bell's count (on the Chats header), read now and on each return to the app.
+        if (chatsEnabled) void activityInbox().then((inbox) => inbox.start()).catch(() => null);
         void deferredAccountState.then(([askAccess, askSafetyNotices, askSafetyNoticeHistory, passkeyStatus]) => {
+            if (!current()) return;
             state.askAccess = askAccess;
             state.askSafetyNotices = askSafetyNotices;
             state.askSafetyNoticeHistory = askSafetyNoticeHistory;
+            state.askSafetyRefreshedAt = Date.now();
             state.passkeyStatus = passkeyStatus;
             renderPasskeyStatus();
             if (!api.user?.deletion_requested_at) showNextAskSafetyNotice();
+            // Launch: a comment warning or pause, or a read-only account, shows at once (iOS RootModel).
+            if (!api.user?.deletion_requested_at && new URL(location.href).searchParams.get("notification") !== "comment_moderation_notice") void showCommentModerationNotice();
             maybePromptForPasskeyEnrollment();
+            offerAskMePrompt();
         });
+        // Friends' request count (the Chats header), read now and on each return to the app.
+        if (chatsEnabled && friendsMayShow()) void friends().then((people) => people.start()).catch(() => null);
+        // Every sign-in: a waiting add link opens (or, add links off, becomes this account's to drop).
+        if (addLinksPromise || addLinkWaiting()) void addLinks().then((links) => links.openPending()).catch(() => null);
+        // Not yet seen on this browser: load the recap after the open settles.
+        if (!api.user?.deletion_requested_at && votesAreInMayAutoOpen()) {
+            void votesAreIn().then((recap) => recap.maybeAutoOpen({ isBusy: votesAreInWouldCover })).catch(() => null);
+        }
     } catch (error) {
-        if (error.status !== 401) $("#feedStatus").textContent = error.message || "Could not load your profile.";
+        if (!current()) return;
+        state.firstFeedPage = null;
+        if (api.hasSession()) {
+            // A tab must come back (panels are hidden after an account change) so the error shows.
+            initializeAppNavigation();
+            hidePendingSessionFrame({ signedIn: true });
+        }
+        if (!error.confirmedSessionInvalid) $("#feedStatus").textContent = userMessage(error, "Could not load your profile.");
     }
+}
+
+function startFirstFeedPage() {
+    state.firstFeedPage = null;
+    if (state.feedType !== "personal" || state.feedSearch.trim()) return;
+    const promise = api.getPersonalFeed(api.user.id, 0, "");
+    promise.catch(() => null);
+    state.firstFeedPage = { userId: api.user.id, revision: api.sessionRevision, promise };
+}
+
+function takeFirstFeedPage() {
+    const page = state.firstFeedPage;
+    state.firstFeedPage = null;
+    return page && page.userId === api.user?.id && page.revision === api.sessionRevision ? page.promise : null;
+}
+
+// Keep the management intent in the URL through sign-in, then open the same
+// account settings used by the normal unsubscribe button. A link never cancels.
+async function handleGodModeManagementRoute() {
+    const url = new URL(location.href);
+    if (url.searchParams.get("manage") !== "god-mode") return;
+    if (!api.user?.id || !document.body.classList.contains("authenticated")) return;
+    url.searchParams.delete("manage");
+    history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    switchPanel("profile");
+    openProfileDialog();
+}
+
+/**
+ * The recap opens on its own only over a quiet app (VotesAreInLaunchHost):
+ * no dialog, sheet or detail screen, banner prompt, notification route or
+ * chat about to open. Otherwise it waits for the next open.
+ */
+function votesAreInWouldCover() {
+    const params = new URLSearchParams(location.search);
+    let popoverUp = false;
+    try { popoverUp = Boolean(document.querySelector(":popover-open:not(#toast)")); } catch (_) { /* No popovers here. */ }
+    return popoverUp || Boolean(document.querySelector("dialog[open], .detail-screen:not(.hidden), .app-banner.visible"))
+        || params.has("notification") || params.has("open") || params.has("chat") || params.has("manage")
+        || !document.body.classList.contains("authenticated") || document.hidden;
+}
+
+/** The once-per-account flag (votes-are-in/model.js launchGateKey), read without loading the recap. */
+function votesAreInMayAutoOpen() {
+    if (state.config?.votes_are_in_enabled === false || !api.user?.id) return false;
+    try { return localStorage.getItem(`valid:votesAreIn.autoShown.2026.${String(api.user.id).toLowerCase()}`) !== "1"; }
+    catch (_) { return false; }
+}
+
+/** A chat opened from outside the Chats tab (the recap's "chat with"). */
+function openChatFromElsewhere(chatId) {
+    const url = new URL(location.href);
+    url.searchParams.set("tab", "chats");
+    url.searchParams.set("chat", chatId);
+    url.hash = "";
+    history.replaceState(history.state, "", `${url.pathname}${url.search}`);
+    switchPanel("chats", { historyMode: "replace", restoreScroll: false });
 }
 
 async function handleNotificationRoute() {
     const params = new URLSearchParams(location.search);
     const notification = params.get("notification");
     const commentId = params.get("comment_id");
+    // iOS pushes name a reply's thread (PushTapRoute rootCommentId); web pushes may too.
+    const rootCommentId = params.get("root_comment_id");
     if (!notification) return;
     if (notification === "streak_warning") {
         switchPanel("play");
@@ -655,12 +1577,10 @@ async function handleNotificationRoute() {
         switchPanel("profile");
         await openFeedbackDialog(params.get("feedback_id"));
     } else if (notification === "targeted_by_boost") {
-        await preloadRoute("play");
-        switchPanel("play");
-        await loadPlay();
-        const message = "A secret admirer is now appearing more often in your polls.";
-        $("#playStatus").textContent = message;
-        showToast("A secret admirer is in your polls");
+        // A push for another account signed in earlier on this browser opens nothing here (PushTapRoute).
+        const userId = api.user?.id;
+        const { linkIsForSignedInAccount } = await import("./push-recipient.js");
+        if (await linkIsForSignedInAccount(params, userId) && api.user?.id === userId) await openTargetBack();
     } else if (["aura_gifted", "boost_expired", "target_voted"].includes(notification)) {
         await preloadRoute("profile");
         switchPanel("profile");
@@ -691,11 +1611,28 @@ async function handleNotificationRoute() {
                 target.focus({ preventScroll: true });
             }
         }
-    } else if (isFeedVoteLocked() && notification !== "question_submission") {
-        return;
     } else if (notification === "question_submission") {
-        switchPanel("feed");
+        // question_approved: iOS opens the school-question history from Profile.
+        switchPanel("profile");
         openQuestionDialog({ section: "history", submissionId: params.get("submission_id") });
+    } else if (notification === "comment_moderation_notice") {
+        switchPanel("feed");
+        await showCommentModerationNotice();
+    } else if (notification === "pokes") {
+        // A poke push (the service worker's link): the Pokes list, over where the app is.
+        if (pokesMayShow()) await pokes().then((module) => module.open()).catch(() => null);
+    } else if (isFeedVoteLocked()) {
+        // A locked Feed still opens: its gate is what the push leads to.
+        switchPanel("feed");
+    } else if (notification === "feed") {
+        switchPanel("feed");
+    } else if (notification === "inbox") {
+        // anonymous_question_received / _answered: the Ask Me inbox, or the
+        // question or answer itself when the link names one.
+        await openAskInboxFromPush(params);
+        // An ask_me_prompt push (six7 web_push.py adds open=): the one-time
+        // prompt over the Inbox (iOS AppDestination.askMePrompt).
+        if (params.get("open") === "ask_me_prompt") await askMePrompt().then((prompt) => prompt.openPushed()).catch(() => null);
     } else if (notification === "tbh_request") {
         switchPanel("feed");
         await loadTbhContent();
@@ -710,12 +1647,18 @@ async function handleNotificationRoute() {
             : state.tbhSentItems.some((item) => String(item.id) === String(responseId))
             ? "sent"
             : state.schoolTbhItems.some((item) => String(item.id) === String(responseId)) ? "school" : null;
-        if (!kind && responseId) {
-            const response = await api.getTbhResponse(api.user.id, responseId).catch(() => null);
-            if (response) {
-                state.tbhInboxItems.unshift(response);
-                kind = "received";
+        // FeedCoordinator.navigateToTbhResponse: the TBH as this viewer sees it (ids are UUIDs).
+        if (!kind && responseId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(responseId)) {
+            const detail = await api.getSharedTbhDetail(api.user.id, responseId).catch((error) => ({ error }));
+            const list = { received: "tbhInboxItems", sent: "tbhSentItems", school: "schoolTbhItems" }[detail?.viewer_context];
+            const item = list && detail[detail.viewer_context];
+            if (item) {
+                state[list] = [item, ...state[list].filter((existing) => String(existing.id) !== String(item.id))];
+                kind = detail.viewer_context;
+                if (kind === "school" && state.feedType !== "school") $('[data-feed="school"]')?.click();
                 renderFeed();
+            } else if (detail?.error?.status === 404) {
+                void alertSheet({ title: "Error", message: "This TBH is no longer available." });
             }
         }
         if (kind) await openTbhDetail(`${kind}:${responseId}`);
@@ -723,7 +1666,7 @@ async function handleNotificationRoute() {
             .flat()
             .find((item) => String(item.id) === String(responseId))?.activity_id;
         if (commentId && activityId && commentsEnabled()) {
-            await openCommentsForTarget("activity", activityId, { commentId });
+            await openCommentsForTarget("activity", activityId, { commentId, rootCommentId });
         }
     } else if (notification === "feed_item") {
         switchPanel("feed");
@@ -734,7 +1677,7 @@ async function handleNotificationRoute() {
         }
         if (state.feedItems.some((item) => String(item.question_answer_id) === String(answerId))) {
             openFeedDetail(answerId);
-            if (commentId && commentsEnabled()) await openCommentsForTarget("poll", answerId, { commentId });
+            if (commentId && commentsEnabled()) await openCommentsForTarget("poll", answerId, { commentId, rootCommentId });
         }
     }
     params.delete("notification");
@@ -746,9 +1689,185 @@ async function handleNotificationRoute() {
     params.delete("feedback_id");
     params.delete("activity_id");
     params.delete("comment_id");
+    params.delete("root_comment_id");
     params.delete("boost_type");
     params.delete("target_user_id");
+    params.delete("anonymous_question_id");
+    params.delete("anonymous_answer_id");
+    params.delete("open");
+    params.delete("notice_id");
     history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
+}
+
+async function openAskInboxFromPush(params) {
+    switchPanel("feed");
+    if (state.feedType !== "personal") $('.segment[data-feed="personal"]')?.click();
+    const askFilter = $('[data-inbox-filter="ask_me"]');
+    if (askFilter && state.personalInboxFilter !== "ask_me") askFilter.click();
+    const questionId = params.get("anonymous_question_id");
+    const answerId = params.get("anonymous_answer_id");
+    if (!questionId && !answerId) return;
+    if (!state.anonymousInbox) await loadAnonymousInbox();
+    if (answerId) await asks().then((module) => module.openReplyFromPush(answerId)).catch(() => null);
+    else if (state.anonymousInbox?.questions?.some((question) => String(question.id) === String(questionId))) {
+        asksView?.setSegment("received");
+        await openAnonymousQuestionDialog(questionId);
+    }
+}
+
+// The moderation notice (iOS CommentModerationNoticeView): at launch and
+// from its push. A read-only account's notice comes this way too.
+async function showCommentModerationNotice() {
+    const userId = api.user?.id;
+    if (!userId) return;
+    try {
+        const { showModerationNotice } = await safety();
+        await showModerationNotice({ api, userId, isCurrent: () => api.user?.id === userId });
+    } catch (_) { /* shown again at the next launch */ }
+}
+
+// Notification taps route inside the running app (no reload). The URL contract
+// is the backend's web push `url`: ?tab=, &chat=&message=, &call=, &story=
+// (&viewers=1 from the worker), or ?notification=<type>&... for detail routes.
+async function routeToAppURL(href) {
+    let target;
+    try { target = new URL(href, location.origin); } catch (_) { return; }
+    if (target.origin !== location.origin || !target.pathname.startsWith("/app/")) return;
+    target.searchParams.delete("signin");
+    const requested = target.searchParams.get("tab");
+    // The Pokes list opens over the tab the person is on, and Back returns to it.
+    const stay = target.searchParams.get("notification") === "pokes" && state.activePanel;
+    const panel = ["feed", "play", "chats", "profile"].includes(requested) ? requested : stay || "feed";
+    const url = `${target.pathname}${target.search}`;
+    if (!api?.hasSession() || !document.body.classList.contains("authenticated")) {
+        // Signed-out or still starting: sign-in picks the route up from the URL.
+        history.replaceState(history.state, "", url);
+        return;
+    }
+    closeVisibleDetailScreens({ fromHistory: true });
+    for (const dialog of $$("dialog.modal[open]")) {
+        if (!dialog.matches("#pendingDeletionDialog, #askSafetyNoticeDialog")) dialog.close();
+    }
+    history.pushState({ validApp: true, panel }, "", url);
+    if (target.searchParams.get("manage") === "god-mode") {
+        await handleGodModeManagementRoute();
+        return;
+    }
+    if (target.searchParams.has("notification")) {
+        await handleNotificationRoute();
+        return;
+    }
+    // Switching (even to the current tab) re-activates the route, which reads
+    // ?chat=/&message=/&call= itself.
+    switchPanel(panel, { historyMode: "none", restoreScroll: false });
+    if (panel === "feed" && target.searchParams.has("story")) await (await prepareFeedView()).refreshStories?.();
+    if (target.searchParams.has("open")) await handleForYouLinkRoute();
+}
+
+// For You's push destinations (?open=for_you_profile|for_you_follow_requests|
+// for_you_post&…): the one place `open` is read. Only while For You may show,
+// only for the account the push was for (push-recipient.js: `r` must be
+// there and match), then the link's parameters leave the URL. An older
+// build ignores `open` and lands on the Feed.
+const FOR_YOU_LINK_PARAMS = ["open", "identity_id", "post_id", "comment_id", "root_comment_id", "r"];
+async function handleForYouLinkRoute() {
+    const url = new URL(location.href);
+    const open = url.searchParams.get("open");
+    if (!open) return;
+    const params = new URLSearchParams(url.search);
+    for (const name of FOR_YOU_LINK_PARAMS) url.searchParams.delete(name);
+    history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    const userId = api?.user?.id;
+    if (!["for_you_profile", "for_you_follow_requests", "for_you_post"].includes(open) || !userId || !forYouMayShow()) return;
+    const { linkIsForSignedInAccount } = await import("./push-recipient.js");
+    if (!(await linkIsForSignedInAccount(params, userId, { requireHint: true })) || api?.user?.id !== userId) return;
+    syncForYou();
+    const forYou = await forYouPromise?.catch(() => null);
+    if (api?.user?.id !== userId) return;
+    await forYou?.openFromLink?.(open, params).catch(() => null);
+}
+
+function handleServiceWorkerMessage(event) {
+    const message = event.data || {};
+    if (message.type === "VALID_NOTIFICATION_CLICK") void routeToAppURL(message.url || "./");
+    else if (message.type === "VALID_CALL_DECLINE" && api?.user?.id && message.callId) {
+        api.declineCall(api.user.id, message.callId).catch(() => showToast("Could not decline the call."));
+    } else if (message.type === "VALID_INCOMING_CALL" && message.callId && callListenerStarted) {
+        // The worker skipped the system ringer because this page is visible;
+        // ring here even if the realtime stream has not delivered it yet.
+        void import("./calls/service.js").then(({ callService }) => callService({ api, getUser: () => api.user, getConfig: () => state.config, showToast }).calls.open(String(message.callId), { answer: message.answer === true })).catch(() => null);
+    } else if (message.type === "VALID_CALL_ENDED" && message.callId && callListenerStarted) {
+        void import("./calls/service.js").then(({ callService }) => callService({ api, getUser: () => api.user, getConfig: () => state.config, showToast }).calls.handleRealtimeEvent({ type: "call_ended", call_id: String(message.callId) })).catch(() => null);
+    } else if (message.type === "VALID_PUSH_IN_ACTIVE_CHAT") {
+        // The open room already shows the message through realtime.
+        dispatchEvent(new CustomEvent("valid:push-in-active-chat", { detail: message }));
+    } else if (message.type === "VALID_PUSH_FOREGROUND") {
+        showInAppPushBanner(message.payload || {});
+    }
+}
+
+// iOS shows chat pushes as an in-app banner while the app is open; the worker
+// hands them here instead of showing a second, system notification.
+function showInAppPushBanner({ title = "Valid", body = "", url = "" } = {}) {
+    if (!document.body.classList.contains("authenticated")) return;
+    let banner = $("#inAppPushBanner");
+    if (!banner) {
+        banner = document.createElement("button");
+        banner.id = "inAppPushBanner";
+        banner.type = "button";
+        banner.className = "in-app-push-banner";
+        // In the top layer, like the toast, so it shows over an open sheet.
+        if ("popover" in HTMLElement.prototype) banner.setAttribute("popover", "manual");
+        banner.innerHTML = `<img src="../assets/pwa/icon-192.png" alt="" width="36" height="36" decoding="async"><span><strong></strong><small></small></span>`;
+        banner.addEventListener("click", () => {
+            const target = banner.dataset.url;
+            hideInAppPushBanner();
+            if (target) void routeToAppURL(target);
+        });
+        document.body.append(banner);
+    }
+    banner.querySelector("strong").textContent = String(title).slice(0, 120);
+    banner.querySelector("small").textContent = String(body).slice(0, 240);
+    banner.dataset.url = url;
+    banner.setAttribute("aria-label", `${title}. ${body}`.trim());
+    banner.classList.add("visible");
+    try { banner.showPopover?.(); } catch (_) { /* The fixed banner still shows. */ }
+    clearTimeout(state.inAppPushTimer);
+    state.inAppPushTimer = setTimeout(hideInAppPushBanner, 4_000);
+}
+
+function hideInAppPushBanner() {
+    clearTimeout(state.inAppPushTimer);
+    const banner = $("#inAppPushBanner");
+    if (!banner) return;
+    banner.classList.remove("visible");
+    state.inAppPushTimer = setTimeout(() => {
+        try { if (!banner.classList.contains("visible") && banner.matches(":popover-open")) banner.hidePopover(); } catch (_) { /* Already hidden. */ }
+    }, 220);
+}
+
+// Lets the worker skip the system notification for the chat on screen.
+function reportActiveChat() {
+    navigator.serviceWorker?.controller?.postMessage({
+        type: "VALID_ACTIVE_CHAT",
+        chatId: document.documentElement.dataset.activeChatId || null,
+        visible: document.visibilityState === "visible",
+    });
+}
+
+// Server announcement banners (iOS BannerNotificationView parity): at launch
+// and when the app returns to the foreground, at most every 10 minutes.
+let bannerCheckedAt = 0;
+
+async function refreshBanner({ force = false } = {}) {
+    if (!api?.user?.id || !api.getActiveBanner || (!force && Date.now() - bannerCheckedAt < 600_000)) return;
+    bannerCheckedAt = Date.now();
+    try {
+        const banner = await api.getActiveBanner();
+        if (!document.body.classList.contains("authenticated")) return;
+        if (!banner) document.querySelector(".app-banner")?.remove();
+        else (await import("./banner.js")).showBanner(banner);
+    } catch (_) { /* Banners are optional; keep whatever is showing. */ }
 }
 
 function renderProfileHeader() {
@@ -760,11 +1879,8 @@ function renderProfileHeader() {
     const multiplierElement = $("#playStreakMultiplier");
     multiplierElement.textContent = `(${multiplier.toFixed(1)}x)`;
     multiplierElement.classList.toggle("hidden", multiplier <= 1);
-    const imageURL = api.assetURL(profile.profile_picture_url_thumb || profile.profile_picture_url);
     $("#questionIdentityName").textContent = displayName(profile);
-    $("#questionIdentityAvatar").innerHTML = imageURL
-        ? `<img loading="lazy" decoding="async" src="${escapeHTML(imageURL)}" alt="">`
-        : escapeHTML(initials(profile));
+    $("#questionIdentityAvatar").innerHTML = profileImageMarkup(profile, [profile.profile_picture_url_thumb, profile.profile_picture_url], { alt: "" });
 }
 
 function formatGrade(value = "") {
@@ -782,34 +1898,13 @@ function formatVoterHint(item) {
 }
 
 function formatVoterDemographicsStatement(item) {
-    const gender = String(item.voter_gender || "").toLowerCase();
-    const genderWord = ["female", "girl"].includes(gender) ? "Girl" : ["male", "boy"].includes(gender) ? "Boy" : gender === "non-binary" ? "Person" : "";
-    const rawGrade = formatGrade(item.voter_grade || "").replace(/\s*\([^)]*\)\s*$/, "").trim();
-    const normalizedGrade = rawGrade.toLowerCase();
-    const grade = normalizedGrade.includes("6th") || normalizedGrade === "6" || normalizedGrade.startsWith("grade 6")
-        ? "6th grader"
-        : normalizedGrade.includes("7th") || normalizedGrade === "7" || normalizedGrade.startsWith("grade 7")
-            ? "7th grader"
-            : normalizedGrade.includes("8th") || normalizedGrade === "8" || normalizedGrade.startsWith("grade 8")
-                ? "8th grader"
-                : normalizedGrade.includes("9th") || normalizedGrade.includes("freshman") || normalizedGrade === "9" || normalizedGrade.startsWith("grade 9")
-                    ? "Freshman"
-                    : normalizedGrade.includes("10th") || normalizedGrade.includes("sophomore") || normalizedGrade === "10" || normalizedGrade.startsWith("grade 10")
-                        ? "Sophomore"
-                        : normalizedGrade.includes("11th") || normalizedGrade.includes("junior") || normalizedGrade === "11" || normalizedGrade.startsWith("grade 11")
-                            ? "Junior"
-                            : normalizedGrade.includes("12th") || normalizedGrade.includes("senior") || normalizedGrade === "12" || normalizedGrade.startsWith("grade 12")
-                                ? "Senior"
-                                : rawGrade;
-    const article = /^[aeiou8]/i.test(grade) || /^(11|18)/.test(grade) ? "An" : "A";
-    if (grade && genderWord) return `${article} ${grade} ${genderWord} said`;
-    if (genderWord) return `A ${genderWord} said`;
-    return "Poll";
+    return senderStatement(item, { safeGrade: senderGradeIsSafe(item.voter_grade, state.classmates) }) || "Poll";
 }
 
+// iOS QuestionDetailView.voterInfoText: the title is always the anonymous
+// descriptor ("A Junior Boy said", with its emoji), never a name, even for your own vote
+// or a revealed voter (reveals show in their own "Sent by" row).
 function formatVoterStatement(item) {
-    if (item.current_user_voted) return `${displayName(state.profile)} said`;
-    if (item.voter_name) return `${item.voter_name} said`;
     return formatVoterDemographicsStatement(item);
 }
 
@@ -819,10 +1914,9 @@ function renderProfilePolls(container, questions, emptyMessage) {
         return;
     }
     container.innerHTML = questions.map((question, index) => {
-        const imageURL = api.assetURL(question.image_url);
         const pollKey = `${question.question_id || question.id || index}`;
         return `<button class="profile-poll-row" type="button" data-top-poll="${escapeHTML(pollKey)}" aria-label="Open poll: ${escapeHTML(question.question_text)}">
-            <div class="profile-poll-art">${imageURL ? `<img loading="lazy" decoding="async" src="${escapeHTML(imageURL)}" alt="">` : `<span>${index + 1}</span>`}</div>
+            <div class="profile-poll-art">${publicImageMarkup(question.image_url) || `<span>${index + 1}</span>`}</div>
             <div class="profile-poll-copy"><strong>${escapeHTML(question.question_text)}</strong><span>${uiIcon("heart")} ${Number(question.vote_count || 0).toLocaleString()} votes</span></div>
             <span class="profile-poll-chevron" aria-hidden="true">›</span>
         </button>`;
@@ -847,34 +1941,49 @@ function profileInformationIcon(isAvailable) {
         : `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"></rect><path d="M7.5 10V7.5a4.5 4.5 0 0 1 9 0V10"></path></svg>`;
 }
 
+// Privacy → School and grade, read once per account for the own profile.
+let profileSchoolDetails = null;
+let profileSchoolDetailsFor = null;
+function loadProfileSchoolDetails() {
+    const userId = api.user?.id;
+    if (userId && profileSchoolDetailsFor !== userId) {
+        profileSchoolDetailsFor = userId;
+        void import("./settings/school-details.js").then((module) => {
+            if (!profileSchoolDetails) module.onSchoolDetailsChange(() => { if (state.profile) renderProfilePanel(); });
+            profileSchoolDetails = module;
+            return module.loadSchoolDetails(api, userId);
+        }).catch(() => {});
+    }
+    return profileSchoolDetails;
+}
+
 function renderProfilePanel() {
     const profile = state.profile;
     if (!profile) return;
     const imageURL = api.assetURL(profile.profile_picture_url_medium || profile.profile_picture_url);
-    const schoolName = currentProfileSchoolName();
-    const grade = formatGrade(profile.grade || "").replace(/^Grade\s+/i, "");
+    // SchoolDetailsModel.showsOnProfile: "No one" hides them here too (settings/school-details.js).
+    const showsSchool = loadProfileSchoolDetails()?.showsSchoolOnProfile(api.user?.id) ?? true;
+    const schoolName = showsSchool ? currentProfileSchoolName() : "";
+    const grade = showsSchool ? formatGrade(profile.grade || "").replace(/^Grade\s+/i, "") : "";
     const canChangeInformation = profile.can_change_information !== false;
-    const nextChangeDate = profile.next_information_change_at ? new Date(profile.next_information_change_at) : null;
-    const informationStatus = !canChangeInformation
-        ? (nextChangeDate && !Number.isNaN(nextChangeDate.getTime())
-            ? `Available again ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(nextChangeDate)}`
-            : "Profile change currently unavailable")
-        : "";
     const streak = Math.max(0, Number(profile.current_streak || 0));
-    const hasProfilePhoto = Boolean(imageURL && !String(profile.profile_picture_url || "").includes("default.png"));
+    const pendingPhoto = state.pendingProfilePhoto;
+    const hasProfilePhoto = Boolean(pendingPhoto || (imageURL && !String(profile.profile_picture_url || "").includes("default.png")));
     $("#profileCard").innerHTML = `<article class="full-profile-card">
-        <button class="profile-photo-button" type="button" data-edit-photo aria-label="Change profile picture">
-            <span class="full-profile-avatar">${imageURL ? `<img loading="lazy" decoding="async" src="${escapeHTML(imageURL)}" alt="${escapeHTML(displayName(profile))}">` : `<span>${escapeHTML(initials(profile))}</span>`}</span>
-            <span class="photo-edit-badge" aria-hidden="true">${uiIcon("edit")}</span>
+        <button class="profile-photo-button ${pendingPhoto ? `photo-${pendingPhoto.status}` : ""}" type="button" data-edit-photo aria-label="${pendingPhoto?.status === "failed" ? "Photo upload failed. Try again" : pendingPhoto ? "Uploading profile picture" : "Change profile picture"}" ${pendingPhoto?.status === "uploading" ? 'aria-busy="true"' : ""}>
+            <span class="full-profile-avatar">${pendingPhoto ? `<img decoding="async" src="${escapeHTML(pendingPhoto.url)}" alt="">` : imageURL ? profileImageMarkup(profile, [profile.profile_picture_url_medium, profile.profile_picture_url]) : `<span>${escapeHTML(initials(profile))}</span>`}</span>
+            ${pendingPhoto?.status === "uploading" ? '<span class="photo-upload-spinner" aria-hidden="true"></span>' : ""}
+            <span class="photo-edit-badge" aria-hidden="true">${pendingPhoto?.status === "failed" ? "!" : uiIcon("edit")}</span>
         </button>
-        ${hasProfilePhoto ? "" : '<p class="profile-photo-warning">Users without profile pictures receive less votes.</p>'}
+        ${pendingPhoto?.status === "failed" ? '<p class="profile-photo-warning" role="status">Upload failed. Tap your photo to try again.</p>' : ""}
+        ${hasProfilePhoto ? "" : '<p class="profile-photo-warning">\u26a0\ufe0f Users without profile pictures receive less votes.</p>'}
         <h3>${escapeHTML(displayName(profile))}</h3>
         <div class="profile-identity-line"><span class="profile-handle">@${escapeHTML(profile.username || "valid")}</span>${streak ? `<span class="profile-streak ${profile.streak_needs_activity ? "needs-activity" : ""}" aria-label="${streak} day streak">${uiIcon("fire")} ${streak}</span>` : ""}</div>
         <button class="profile-bio-button ${profile.bio ? "" : "empty"}" type="button" data-edit-bio>${profile.bio ? escapeHTML(profile.bio) : '<span>Add bio</span><span class="profile-add-bio-icon" aria-hidden="true">+</span>'}</button>
         ${(schoolName || grade) ? `<div class="profile-school-meta">${schoolName ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolName)}</span></span>` : ""}${grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(grade)}</span></span>` : ""}</div>` : ""}
         <button class="profile-information-inline" type="button" data-edit-profile>
             <span class="profile-information-icon">${profileInformationIcon(canChangeInformation)}</span>
-            <span class="profile-information-copy"><strong>Profile information</strong>${informationStatus ? `<small>${escapeHTML(informationStatus)}</small>` : ""}</span>
+            <span class="profile-information-copy"><strong>Profile information</strong></span>
             <span class="profile-information-chevron" aria-hidden="true">›</span>
         </button>
         <div class="profile-stats-grid">
@@ -882,20 +1991,49 @@ function renderProfilePanel() {
             <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart")}</span>${Number(profile.vote_count || 0).toLocaleString()}</strong><span>Votes Received</span></div>
         </div>
     </article>`;
+    if (friendsMayShow() || addLinksPromise) void addLinks().then((links) => links.mountShare($("#profileCard .full-profile-card"), profile)).catch(() => null);
     renderSchoolCard();
     renderGodModeCard();
     renderAuraPurchases();
     renderProfileInviteCard();
     renderPasskeyStatus();
     renderTabBadges();
+    renderMemoriesEntry();
+    void loadNotificationCategories();
+}
+
+// Memories + Vault live in a lazily loaded module (app/vault/).
+let vaultPromise = null;
+function renderMemoriesEntry() {
+    let entry = $("#memoriesEntry");
+    if (state.config?.enable_vault !== true || !api.user?.id) return entry?.classList.add("hidden");
+    if (!entry) {
+        entry = Object.assign(document.createElement("div"), { id: "memoriesEntry", className: "hidden" });
+        $("#schoolCard").after(entry);
+    }
+    vaultPromise ||= import("./vault/index.js").then(({ createVault }) => createVault({
+        api, getUser: () => api.user, openDetailScreen, closeDetailScreen, haptic, mount: $("#commentsRoot").parentElement,
+    }));
+    vaultPromise.then((vault) => vault.renderEntry(entry)).catch(() => { vaultPromise = null; });
 }
 
 function renderSchoolCard() {
     const container = $("#schoolCard");
     const classmates = [...(state.classmateDirectory?.length ? state.classmateDirectory : (state.classmates || []))];
     const activeClassmates = Number(state.activeClassmatesThisWeek);
-    const activeClassmatesLabel = Number.isFinite(activeClassmates) && activeClassmates > 5
-        ? `<small>• ${activeClassmates.toLocaleString()} classmates active this week</small>`
+    // SettingsView+Sections.communityHeader: shown from 5 active classmates.
+    const activeClassmatesLabel = Number.isFinite(activeClassmates) && activeClassmates >= 5
+        ? `<small>• ${activeClassmates.toLocaleString()} classmate${activeClassmates === 1 ? "" : "s"} active this week</small>`
+        : "";
+    // Locked until the account votes (then until enough classmates join): the
+    // strip blurs under "Vote to unlock" / "More classmates needed".
+    const unlock = state.classmatesStatus;
+    const locked = unlock?.is_unlocked === false;
+    const voteLocked = Boolean(unlock?.lock_reasons?.includes("votes") && Number(unlock.votes_cast || 0) < Number(unlock.required_votes || 0));
+    const joinLocked = Boolean(unlock?.lock_reasons?.includes("joined_users") && Number(unlock.joined_users || 0) < Number(unlock.required_joined_users || 0));
+    const inviteStep = !voteLocked && joinLocked;
+    const lockOverlay = locked
+        ? `<button class="school-lock-button ${inviteStep ? "invite" : ""}" type="button" data-school-unlock="${inviteStep ? "invite" : "vote"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.5 10V7.5a4.5 4.5 0 0 1 9 0V10h.5a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm2.2 0h4.6V7.5a2.3 2.3 0 0 0-4.6 0Z"/></svg><span>${inviteStep ? "More classmates needed" : "Vote to unlock"}</span></button>`
         : "";
     if (state.profile && !classmates.some((classmate) => String(classmate.user_id) === String(state.profile.user_id))) {
         classmates.push(state.profile);
@@ -914,7 +2052,7 @@ function renderSchoolCard() {
         <div class="school-card-heading"><strong>School</strong>${activeClassmatesLabel}</div>
         ${currentProfileSchoolName() ? `<div class="school-card-name">${escapeHTML(currentProfileSchoolName())}</div>` : ""}
         <p>Spotlight on classmates with the most votes this week.</p>
-        ${ranked.length ? `<div class="school-leaderboard" role="list" aria-label="Classmates ranked by weekly votes">${ranked.map((classmate, index) => {
+        ${ranked.length ? `<div class="school-leaderboard-wrap ${locked ? "locked" : ""}"><div class="school-leaderboard" role="list" aria-label="Classmates ranked by weekly votes" ${locked ? 'inert aria-hidden="true"' : ""}>${ranked.map((classmate, index) => {
             const isCurrentUser = String(classmate.user_id) === String(state.profile?.user_id);
             return `<button class="school-rank-card" type="button" role="listitem" ${isCurrentUser ? `disabled aria-current="true"` : `data-school-classmate="${escapeHTML(classmate.user_id)}"`} aria-label="#${index + 1} ${escapeHTML(displayName(classmate))}, ${Number(classmate.weekly_vote_count || 0).toLocaleString()} votes this week">
                 <span class="school-rank-number">#${index + 1}</span>
@@ -922,23 +2060,49 @@ function renderSchoolCard() {
                 <strong>${escapeHTML(isCurrentUser ? `${displayName(classmate)} (You)` : displayName(classmate))}</strong>
                 <small><span aria-hidden="true">${uiIcon("heart")}</span> ${Number(classmate.weekly_vote_count || 0).toLocaleString()} this week</small>
             </button>`;
-        }).join("")}</div>` : `<p>No classmates on Valid yet.</p>`}
+        }).join("")}</div>${lockOverlay}</div>` : locked
+            ? `<div class="school-leaderboard-wrap locked"><div class="school-placeholder-strip" aria-hidden="true">${"<span><i></i><b></b><em></em></span>".repeat(3)}</div>${lockOverlay}</div>`
+            : `<p>No classmates on Valid yet. Invite a friend to unlock this feed!</p>`}
         <div class="school-card-actions"><button id="findContactsButton" class="secondary-button" type="button">Contacts</button><button id="viewClassmatesButton" class="secondary-button" type="button">Classmates</button></div>
     </article>`;
 }
 
+// SettingsView+InviteAndPurchases.inviteFriendsSection.
 function renderProfileInviteCard() {
     const container = $("#profileInviteCard");
-    const status = state.inviteStatus;
-    const goal = Math.max(1, Number(status?.aura_reward_goal || 3));
-    const progress = Math.max(0, Math.min(goal, Number(status?.aura_reward_progress || 0)));
-    const remaining = Math.max(0, goal - progress);
+    const invites = godModeInviteProgress();
+    const creator = state.config?.enable_god_mode_ugc_program === true;
+    const reward = invites
+        ? `<p class="profile-invite-reward">${invites.reached ? "God Mode invite goal reached " : `Get ${invites.goal} verified friends to join for `}<strong>\u{1F451} GOD MODE</strong></p>
+        <div class="profile-invite-progress"><progress max="${invites.goal}" value="${invites.progress}" aria-label="${invites.progress} of ${invites.goal} qualifying invites"></progress><small>Qualifying invites: ${invites.progress} / ${invites.goal}</small></div>`
+        : `<p class="profile-invite-reward">Bring your friends in to unlock more polls and see more classmates</p>`;
     container.innerHTML = `<article class="profile-invite-card">
-        <div><strong>${remaining ? `Invite ${remaining} more ${remaining === 1 ? "friend" : "friends"}` : "Invite reward complete"}</strong><p>Bring friends to Valid and earn bonus aura when they join.</p></div>
-        <div class="profile-invite-progress"><span><strong>${progress} / ${goal}</strong><small>qualifying invites</small></span><progress max="${goal}" value="${progress}" aria-label="${progress} of ${goal} qualifying invites"></progress></div>
-        <div class="profile-invite-actions"><button class="profile-share-button snapchat" type="button" data-profile-invite="snapchat"><img loading="lazy" decoding="async" src="../assets/app/snapchat-logo.webp" alt=""><span>Snapchat</span></button><button class="profile-share-button messages" type="button" data-profile-invite="imessage">${appSymbolMarkup("message", "messages-symbol")}<span>Messages</span></button></div>
+        ${reward}
+        <div class="profile-invite-actions"><button class="profile-share-button snapchat" type="button" data-profile-invite="snapchat"><img loading="lazy" decoding="async" src="../assets/app/snapchat-logo.webp" alt=""><span>Invite via Snapchat</span></button><button class="profile-share-button messages" type="button" data-profile-invite="imessage"><svg class="profile-imessage-icon" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#fff"/><path d="M13.25 23.1c0-6.15 4.72-10.35 10.75-10.35s10.75 4.2 10.75 10.35S30.03 33.45 24 33.45c-1.45 0-2.82-.24-4.06-.7-1.95 1.18-4.32 1.8-7.1 1.84 1.23-1.25 2.14-2.68 2.73-4.27-1.47-1.82-2.32-4.3-2.32-7.22Z" fill="#00e02d"/></svg><span>Invite via iMessage</span></button></div>
+        ${creator ? `<button class="profile-creator-link" type="button" data-open-creator-program><span>Or earn God Mode through our Creator program</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>` : ""}
         <p id="profileInviteStatus" class="status-message" role="status"></p>
     </article>`;
+}
+
+// The server attributes a signup to an invite only after the app reports the
+// share as done (POST /users/{id}/invites/{invite_id}/sent sets sent_at), as
+// iOS InviteAttributionStore.recordCompletedShare does. Report it when the
+// share sheet resolves or the link is copied; a cancelled share and an sms:
+// hand-off (the page cannot tell whether Messages sent it) report nothing.
+// One send event id, so a retry never counts twice; a failure stays silent.
+async function reportInviteSent(invite) {
+    if (!invite?.id || !api.user?.id || typeof api.recordInviteSent !== "function") return;
+    const sendEventId = crypto.randomUUID();
+    for (const waitMs of [0, 2000, 8000]) {
+        if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
+        try {
+            await api.recordInviteSent(api.user.id, invite.id, { sendEventId });
+            return;
+        } catch (error) {
+            const status = Number(error?.status);
+            if (status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429) return;
+        }
+    }
 }
 
 async function shareProfileInvite(button, channel) {
@@ -949,9 +2113,12 @@ async function shareProfileInvite(button, channel) {
         const invite = await api.createInvite(api.user.id, channel);
         const copy = `Join me on Valid — it’s more fun with classmates. ${invite.share_url}`;
         if (channel === "imessage" && /iPhone|iPad|iPod/i.test(navigator.userAgent)) location.href = `sms:&body=${encodeURIComponent(copy)}`;
-        else if (navigator.share) await navigator.share({ title: "Join me on Valid", text: "Join me on Valid — it’s more fun with classmates.", url: invite.share_url });
-        else {
+        else if (navigator.share) {
+            await navigator.share({ title: "Join me on Valid", text: "Join me on Valid — it’s more fun with classmates.", url: invite.share_url });
+            void reportInviteSent(invite);
+        } else {
             await navigator.clipboard.writeText(invite.share_url);
+            void reportInviteSent(invite);
             status.textContent = "Invite link copied.";
         }
     } catch (error) {
@@ -963,67 +2130,461 @@ async function shareProfileInvite(button, channel) {
     }
 }
 
-function personalInboxUnreadCounts() {
-    const polls = state.feedItems.filter((item) => item.is_new === true || item.unread === true).length;
-    const tbhs = state.tbhPendingRequests.filter((item) => !item.opened_at).length
-        + state.tbhInboxItems.filter((item) => !item.opened_at).length;
-    const askMe = (state.anonymousInbox?.questions || []).filter((item) => !item.opened_at).length;
-    return { all: polls + tbhs + askMe, polls, tbhs, ask_me: askMe };
+// FeedViewModel+InboxVisit.swift: "seen" is a screen-level event. Opening the
+// Inbox marks everything loaded as read (a per-user last-opened time) and
+// clears the badge; during the visit, polls newer than the moment it began keep
+// counting on the Polls chip, and that cutoff stays put until the user leaves.
+// The /feed API has no per-item unread flag, so this mirrors iOS exactly.
+const PERSONAL_FEED_PAGE_SIZE = 20;
+
+function feedItemTime(item) {
+    return Date.parse(item?.timestamp) || 0;
 }
 
+function personalInboxLastOpenedKey() {
+    return api.user?.id ? `valid:pwa:v1:${api.user.id}:inbox-last-opened` : null;
+}
+
+function readPersonalInboxLastOpened() {
+    const key = personalInboxLastOpenedKey();
+    if (!key) return null;
+    try {
+        const value = Number(localStorage.getItem(key));
+        return value > 0 ? value : null;
+    } catch (_) { return null; }
+}
+
+function personalInboxReadReference() {
+    const stored = readPersonalInboxLastOpened();
+    if (stored) return stored;
+    // First visit on this device: the first page is new, older pages are not.
+    const items = state.personalFeedItems;
+    if (items.length > PERSONAL_FEED_PAGE_SIZE) return feedItemTime(items[PERSONAL_FEED_PAGE_SIZE]);
+    if (state.personalFeedHasMore && items.length) return feedItemTime(items.at(-1)) - 1;
+    return 0;
+}
+
+function markLoadedPersonalItemsRead() {
+    const key = personalInboxLastOpenedKey();
+    if (!key) return;
+    const readThrough = Math.max(Date.now(), feedItemTime(state.personalFeedItems[0]));
+    const previous = readPersonalInboxLastOpened();
+    if (previous && readThrough - previous < 1000) return;
+    try { localStorage.setItem(key, String(readThrough)); } catch (_) { /* The badge simply stays until the next visit. */ }
+}
+
+function syncPersonalInboxVisit() {
+    const showing = document.body.classList.contains("authenticated")
+        && state.activePanel === "feed" && state.feedType === "personal"
+        && document.visibilityState !== "hidden" && !isFeedVoteLocked();
+    if (!showing) {
+        state.personalInboxVisible = false;
+        return;
+    }
+    if (!state.personalInboxVisible) {
+        state.personalInboxVisible = true;
+        state.personalInboxCutoff = null;
+    }
+    if (state.personalInboxCutoff === null && (state.personalFeedLoaded || state.personalFeedItems.length)) {
+        state.personalInboxCutoff = personalInboxReadReference();
+    }
+    if (state.personalInboxCutoff !== null) markLoadedPersonalItemsRead();
+}
+
+function personalInboxUnreadCounts() {
+    syncPersonalInboxVisit();
+    const cutoff = state.personalInboxVisible ? state.personalInboxCutoff : personalInboxReadReference();
+    const polls = cutoff === null ? 0 : state.personalFeedItems.filter((item) => feedItemTime(item) > cutoff && !hidesBlockedFeedRow(item)).length;
+    const tbhRequests = state.tbhPendingRequests.filter((item) => !item.opened_at).length;
+    const tbhs = tbhRequests + state.tbhInboxItems.filter((item) => !item.opened_at).length;
+    const askMe = (state.anonymousInbox?.questions || []).filter((item) => !item.opened_at).length;
+    return { all: polls + tbhs + askMe, polls, tbhs, ask_me: askMe, tbhRequests };
+}
+
+const TAB_BADGE_CAP = 99;
+
 function renderTabBadges() {
-    const unread = personalInboxUnreadCounts().all;
+    const counts = personalInboxUnreadCounts();
+    // While the Inbox is on screen its loaded polls count as read for the tab badge.
+    const unread = counts.all - (state.personalInboxVisible ? counts.polls : 0);
+    // FeedTabBadge: unread polls plus waiting TBH requests, at most 99 (TabBadgeCount).
     const feedBadge = $("#feedTabBadge");
-    feedBadge.textContent = unread > 9 ? "9+" : String(unread || "");
-    feedBadge.classList.toggle("hidden", unread < 1);
+    const feedBadgeCount = Math.min(TAB_BADGE_CAP, (state.personalInboxVisible ? 0 : counts.polls) + counts.tbhRequests);
+    feedBadge.textContent = String(feedBadgeCount || "");
+    feedBadge.classList.toggle("hidden", feedBadgeCount < 1);
     if ("setAppBadge" in navigator) {
         const totalUnread = unread + Number(state.chatUnreadCount || 0);
         const badgePromise = totalUnread > 0 ? navigator.setAppBadge(totalUnread) : navigator.clearAppBadge?.();
         Promise.resolve(badgePromise).catch(() => null);
+        // The worker counts pushes on top of what the page last showed.
+        if (state.syncedBadgeCount !== totalUnread) {
+            state.syncedBadgeCount = totalUnread;
+            navigator.serviceWorker?.controller?.postMessage({ type: "VALID_BADGE_SYNC", count: totalUnread });
+        }
     }
-    const profileIncomplete = !state.profile?.profile_picture_url || !String(state.profile?.bio || "").trim();
-    $("#profileTabBadge").classList.toggle("hidden", !profileIncomplete);
+    // ProfileTabBadge.needsProfilePicture: "!" only while there is no photo (or the default one).
+    const picture = state.profile?.profile_picture_url;
+    const needsPicture = Boolean(state.profile) && (!picture || String(picture).includes("default.png"));
+    $("#profileTabBadge").classList.toggle("hidden", !needsPicture);
+}
+
+// The bell (activity/, six7 docs/activity-inbox.md): the Chats header's bell,
+// its count and the Notifications list. Loaded on demand after sign-in.
+let activityInboxPromise = null;
+function activityInbox() {
+    activityInboxPromise ||= import("./activity/index.js").then(({ createActivityInbox }) => createActivityInbox({
+        getAPI: () => api,
+        demoMode,
+        getUserId: () => api?.user?.id || null,
+        getConfig: () => state.config,
+        openScreen: (screen) => openDetailScreen(screen),
+        // Leaving for another screen: the list's history entry stays, so Back returns to it.
+        closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
+        routeTo: (url) => routeToAppURL(url),
+        openChat: openChatFromElsewhere,
+        openInboxFilter: openFeedInboxFilter,
+        openPokes: () => void pokes().then((module) => module.open()).catch(() => null),
+        // A For You row (a like, a comment, a follow): its post or profile, as the iPhone opens them.
+        openForYou: (destination) => void forYouPromise?.then((forYou) => forYou.openDestination(destination)).catch(() => null),
+    })).catch((error) => {
+        activityInboxPromise = null;
+        throw error;
+    });
+    return activityInboxPromise;
+}
+
+// Pokes (pokes/, six7 docs/pokes.md): Poke on a profile and the Pokes list
+// (the bell's poke rows and a poke push). Loaded on demand with /config
+// pokes_enabled (the demo's /config has no flag).
+let pokesPromise = null;
+const pokesMayShow = () => Boolean(api?.user?.id) && (state.config?.pokes_enabled === true || (demoMode && state.config?.pokes_enabled !== false));
+function pokes() {
+    pokesPromise ||= import("./pokes/index.js").then(({ createPokes }) => createPokes({
+        getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getConfig: () => state.config,
+        openScreen: (screen) => openDetailScreen(screen),
+        closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
+        // Over the list: the profile screen draws last while it is open, then goes back to its place.
+        openProfile: (person) => {
+            const dialog = $("#classmateProfileDialog");
+            const [parent, next] = [dialog.parentNode, dialog.nextSibling];
+            document.body.append(dialog);
+            const back = new MutationObserver(() => {
+                if (!dialog.classList.contains("hidden")) return;
+                back.disconnect();
+                parent.insertBefore(dialog, next?.parentNode === parent ? next : null);
+            });
+            back.observe(dialog, { attributes: true, attributeFilter: ["class"] });
+            void openClassmateProfile(person.user_id, person);
+        },
+    })).catch((error) => {
+        pokesPromise = null;
+        throw error;
+    });
+    return pokesPromise;
+}
+
+/** The Feed's Inbox on a filter (polls, tbhs, ask_me); a locked Feed shows its gate. */
+function openFeedInboxFilter(filter) {
+    switchPanel("feed");
+    if (isFeedVoteLocked()) return;
+    if (state.feedType !== "personal") $('.segment[data-feed="personal"]')?.click();
+    if (state.personalInboxFilter !== filter) $(`[data-inbox-filter="${filter}"]`)?.click();
 }
 
 function renderChatUnreadBadge(count) {
     state.chatUnreadCount = Math.max(0, Number(count || 0));
     const badge = $("#chatsTabBadge");
-    badge.textContent = state.chatUnreadCount > 9 ? "9+" : String(state.chatUnreadCount || "");
+    badge.textContent = String(Math.min(TAB_BADGE_CAP, state.chatUnreadCount) || "");
     badge.classList.toggle("hidden", state.chatUnreadCount < 1);
     renderTabBadges();
 }
 
-function renderPasskeyStatus() {
+// SettingsView+Presentations.swift: "Don't lose your account! Set up a
+// passkey" shows only while the account has no passkey, just above Sign out.
+function accountHasPasskey() {
     const count = Math.max(0, Number(state.passkeyStatus?.credentialCount || 0));
-    const registered = state.passkeyStatus?.registered === true || count > 0;
-    const button = $("#addPasskeyButton");
-    button.classList.toggle("hidden", !state.passkeyStatus);
-    renderProfileActionsVisibility();
-    if (!state.passkeyStatus) return;
-    button.querySelector("strong").textContent = registered ? "Add another passkey" : "Register a passkey";
-    $("#passkeyStatusText").textContent = registered
-        ? `${count} ${count === 1 ? "passkey" : "passkeys"} registered`
-        : "Add a secure way to sign in";
+    return state.passkeyStatus?.registered === true || count > 0;
 }
 
-function renderProfileActionsVisibility() {
-    const section = $("#addPasskeyButton").closest(".profile-actions");
-    section.classList.toggle("hidden", [...section.querySelectorAll(".settings-row")].every((row) => row.classList.contains("hidden")));
+function accountNeedsPasskey() {
+    return Boolean(state.passkeyStatus) && !accountHasPasskey();
+}
+
+function renderPasskeyStatus() {
+    $("#addPasskeyButton").classList.toggle("hidden", !accountNeedsPasskey());
+    $("#passkeyStatusText").textContent = "";
+    renderProfileActionsVisibility();
+}
+
+// The Settings card always has Blocked Users; nothing to hide here now.
+function renderProfileActionsVisibility() {}
+
+// Settings → Notifications (NotificationSettingsSheet.swift and
+// NotificationCategoriesStore.swift): four server-side switches. A flip shows
+// at once and saves in the background; saves of one switch run in order and
+// only the last flip is sent; a failed save puts back only its own switch and
+// says so at the bottom of the sheet. Browser permission is separate: while
+// push isn't on here, a banner offers to turn it on and the switches dim.
+const NOTIFICATION_CATEGORIES = [
+    { key: "votes", title: "Votes", subtitle: "When someone picks you or reveals you", icon: '<path fill="currentColor" d="M9.6 2.5a2 2 0 0 1 2 2v5.6l.6-.1c.4-.6 1-.9 1.7-.9.6 0 1.1.3 1.5.7.4-.4 1-.6 1.5-.6.7 0 1.3.3 1.7.9l.3-.1c1.2 0 2.1 1 2.1 2.2v3.1c0 3.6-2.4 6.3-6.2 6.3h-1.2c-2 0-3.4-.7-4.6-2.3l-3.3-4.5a1.8 1.8 0 0 1 2.7-2.3l1.2 1.2V4.5a2 2 0 0 1 2-2Z"/>' },
+    { key: "chats", title: "Chats", subtitle: "Messages, Mementos and chat invites", icon: '<path fill="currentColor" d="M3.5 3.5h9.5A3.5 3.5 0 0 1 16.5 7v4.2a3.5 3.5 0 0 1-3.5 3.5H8.2L4.6 17.4v-2.8A3.4 3.4 0 0 1 0 11.2V7a3.5 3.5 0 0 1 3.5-3.5Z" transform="translate(1.5 .5)"/><path fill="currentColor" d="M19.2 9.2h.3a3 3 0 0 1 3 3v3.6a3 3 0 0 1-2.4 3v2.6l-3.3-2.6h-4.2a3 3 0 0 1-2.6-1.5h3.8a5.4 5.4 0 0 0 5.4-5.4Z"/>' },
+    { key: "activity", title: "Activity", subtitle: "Reactions, comments, Story tags, TBHs and news from Valid", icon: '<path fill="currentColor" d="M10 3.5c.5 3.7 2.3 5.6 6 6-3.7.5-5.5 2.3-6 6-.5-3.7-2.3-5.5-6-6 3.7-.4 5.5-2.3 6-6ZM18 13c.3 2 1.2 3 3.2 3.3-2 .3-2.9 1.2-3.2 3.2-.3-2-1.2-2.9-3.2-3.2 2-.3 2.9-1.3 3.2-3.3ZM18.5 2c.2 1.2.8 1.8 2 2-1.2.2-1.8.8-2 2-.2-1.2-.8-1.8-2-2 1.2-.2 1.8-.8 2-2Z"/>' },
+    { key: "reminders", title: "Reminders", subtitle: "Vote again, streaks and daily nudges", icon: '<path fill="currentColor" fill-rule="evenodd" d="M12 4.5a8.3 8.3 0 1 1 0 16.6 8.3 8.3 0 0 1 0-16.6Zm-.9 3.6v5.6l4 2.4.9-1.5-3.1-1.9V8.1ZM2.6 6.6 6.4 3.4l1.3 1.5-3.8 3.2ZM21.4 6.6l-3.8-3.2-1.3 1.5 3.8 3.2Z"/>' },
+];
+const NOTIFICATION_CATEGORY_REFRESH_MS = 5 * 60_000;
+// The server's fine controls (settings/notification-controls.js, loaded on
+// the first answer that has `controls`): the whole sheet while it sends them.
+let fineNotifications = null;
+let fineNotificationsLoading = null;
+function loadFineNotifications() {
+    fineNotificationsLoading ||= import("./settings/notification-controls.js").then(({ createFineNotificationControls }) => {
+        fineNotifications = createFineNotificationControls({
+            api: { request: (path, options) => api.request(path, options) },
+            userId: () => api?.user?.id || null,
+            reload: () => void loadNotificationCategories({ force: true }),
+            failed: (message) => showNotificationSaveFailure("controls", message),
+            changed: () => renderNotificationSettings(),
+        });
+        return fineNotifications;
+    });
+    return fineNotificationsLoading;
+}
+const ALL_NOTIFICATION_CATEGORIES_ON = Object.freeze({ votes: true, chats: true, activity: true, reminders: true });
+const notificationCategoryStore = {
+    userId: null,
+    values: { ...ALL_NOTIFICATION_CATEGORIES_ON },
+    confirmed: { ...ALL_NOTIFICATION_CATEGORIES_ON },
+    generation: {},
+    pending: new Set(),
+    chains: {},
+    flips: 0,
+    fetchedAt: 0,
+    loading: null,
+    failureTimer: null,
+};
+
+function notificationCategoriesFrom(response) {
+    const categories = response?.categories || {};
+    return Object.fromEntries(NOTIFICATION_CATEGORIES.map(({ key }) => [key, categories[key] !== false]));
+}
+
+function notificationCategoryCacheKey(userId) {
+    return `valid:notification-categories:${userId}`;
+}
+
+function notificationCategoryStoreFor(userId) {
+    const store = notificationCategoryStore;
+    if (store.userId === userId) return store;
+    Object.assign(store, { userId, generation: {}, pending: new Set(), chains: {}, fetchedAt: 0, loading: null });
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(notificationCategoryCacheKey(userId)) || "null"); } catch { saved = null; }
+    store.values = notificationCategoriesFrom({ categories: saved });
+    store.confirmed = { ...store.values };
+    return store;
+}
+
+function applyNotificationCategories(next) {
+    const store = notificationCategoryStore;
+    store.values = { ...next };
+    try { localStorage.setItem(notificationCategoryCacheKey(store.userId), JSON.stringify(store.values)); } catch { /* Shown from the server next time. */ }
+    renderNotificationSettings();
+}
+
+// The server's values for every switch with no save of its own waiting.
+function adoptNotificationCategories(server, except = null) {
+    const store = notificationCategoryStore;
+    const next = { ...store.values };
+    for (const { key } of NOTIFICATION_CATEGORIES) {
+        if (key !== except && !store.pending.has(key)) next[key] = server[key];
+    }
+    applyNotificationCategories(next);
+}
+
+function notificationCategorySummary(values = notificationCategoryStore.values) {
+    const on = NOTIFICATION_CATEGORIES.filter(({ key }) => values[key]);
+    if (on.length === NOTIFICATION_CATEGORIES.length) return "All on";
+    if (!on.length) return "All off";
+    return on.map(({ title }) => title).join(", ");
+}
+
+async function loadNotificationCategories({ force = false } = {}) {
+    const userId = api.user?.id;
+    if (!userId || typeof api.getNotificationPreferences !== "function") return;
+    const store = notificationCategoryStoreFor(userId);
+    renderNotificationSettings();
+    if (!force && (store.loading || Date.now() - store.fetchedAt < NOTIFICATION_CATEGORY_REFRESH_MS)) return store.loading;
+    // A flip made while this read runs may reach the server after it read.
+    const flipsAtStart = store.pending.size ? null : store.flips;
+    const load = api.getNotificationPreferences().then(async (response) => {
+        const fine = response?.controls || fineNotifications ? await loadFineNotifications().catch(() => null) : null;
+        if (fine && store.userId === userId && api.user?.id === userId && !fine.saving) fine.receive(userId, response);
+        if (store.userId !== userId || flipsAtStart === null || store.flips !== flipsAtStart) return;
+        store.fetchedAt = Date.now();
+        store.confirmed = notificationCategoriesFrom(response);
+        adoptNotificationCategories(store.confirmed);
+    }).catch(() => null).finally(() => {
+        if (store.loading === load) store.loading = null;
+    });
+    store.loading = load;
+    return load;
+}
+
+function setNotificationCategory(key, enabled) {
+    const store = notificationCategoryStore;
+    const userId = api.user?.id;
+    const category = NOTIFICATION_CATEGORIES.find((item) => item.key === key);
+    if (!category || !userId || store.userId !== userId || store.values[key] === enabled) return null;
+    if ($("#notificationSaveFailure").dataset.category === key) hideNotificationSaveFailure();
+    store.flips += 1;
+    applyNotificationCategories({ ...store.values, [key]: enabled });
+    const generation = (store.generation[key] || 0) + 1;
+    store.generation[key] = generation;
+    store.pending.add(key);
+    const task = (store.chains[key] || Promise.resolve()).then(async () => {
+        // A newer flip of this switch sends the final value.
+        if (store.userId !== userId || store.generation[key] !== generation) return;
+        try {
+            const saved = notificationCategoriesFrom(await api.updateNotificationCategories({ [key]: enabled }));
+            if (store.userId !== userId) return;
+            store.confirmed = saved;
+            if (store.generation[key] === generation) {
+                store.pending.delete(key);
+                adoptNotificationCategories(saved);
+            } else {
+                adoptNotificationCategories(saved, key);
+            }
+        } catch {
+            if (store.userId !== userId || store.generation[key] !== generation) return;
+            store.pending.delete(key);
+            applyNotificationCategories({ ...store.values, [key]: store.confirmed[key] });
+            showNotificationSaveFailure(key, `Couldn't save ${category.title}. Check your connection and try again.`);
+        }
+    });
+    store.chains[key] = task;
+    return task;
+}
+
+function showNotificationSaveFailure(key, message) {
+    const line = $("#notificationSaveFailure");
+    clearTimeout(notificationCategoryStore.failureTimer);
+    line.dataset.category = key;
+    line.textContent = message;
+    line.classList.remove("hidden");
+    haptic("error");
+    notificationCategoryStore.failureTimer = setTimeout(hideNotificationSaveFailure, 3000);
+}
+
+function hideNotificationSaveFailure() {
+    const line = $("#notificationSaveFailure");
+    clearTimeout(notificationCategoryStore.failureTimer);
+    delete line.dataset.category;
+    line.textContent = "";
+    line.classList.add("hidden");
+}
+
+// "allowed", "denied" (blocked in the browser) or "notAsked" (not on here yet).
+function notificationPermissionState() {
+    if (!webPushSupported()) return "notAsked";
+    if (Notification.permission === "denied") return "denied";
+    return state.webPushSubscription && state.webPushRegistrationState === "on" ? "allowed" : "notAsked";
+}
+
+function renderNotificationSettings() {
+    const summary = $("#notificationStatusText");
+    if (summary) summary.textContent = fineNotifications?.summary() ?? (notificationCategoryStore.userId && notificationCategoryStore.userId === api.user?.id
+        ? notificationCategorySummary()
+        : notificationCategorySummary(ALL_NOTIFICATION_CATEGORIES_ON));
+    const dialog = $("#notificationSettingsDialog");
+    if (!dialog?.open) return;
+    const permission = notificationPermissionState();
+    const off = permission !== "allowed";
+    $("#notificationPermissionBanner").classList.toggle("hidden", !off);
+    $("#notificationPermissionTitle").textContent = permission === "denied" ? "Notifications are off for Valid" : "Notifications aren't on yet";
+    const bannerButton = $("#notificationPermissionButton");
+    bannerButton.disabled = Boolean(state.webPushBusy);
+    bannerButton.setAttribute("aria-busy", String(Boolean(state.webPushBusy)));
+    bannerButton.textContent = state.webPushBusy ? "Turning on…" : "Turn on notifications";
+    const card = $("#notificationCategoryCard");
+    card.classList.toggle("hidden", Boolean(fineNotifications?.render(card, { dimmed: off })));
+    card.classList.toggle("dimmed", off);
+    if (!card.childElementCount) {
+        card.innerHTML = NOTIFICATION_CATEGORIES.map(({ key, title, subtitle, icon }) => `<button class="notification-category-row" type="button" role="switch" aria-checked="true" data-notification-category="${key}" aria-label="${title}" aria-describedby="notificationCategory-${key}">
+            <span class="notification-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24">${icon}</svg></span>
+            <span><strong>${title}</strong><small id="notificationCategory-${key}">${subtitle}</small></span>
+            <span class="settings-switch" aria-hidden="true"><span></span></span>
+        </button>`).join("");
+    }
+    for (const row of card.querySelectorAll("[data-notification-category]")) {
+        const on = notificationCategoryStore.values[row.dataset.notificationCategory] !== false;
+        row.setAttribute("aria-checked", String(on));
+        row.classList.toggle("on", on);
+    }
+}
+
+function openNotificationSettings() {
+    const dialog = $("#notificationSettingsDialog");
+    hideNotificationSaveFailure();
+    if (!dialog.open) dialog.showModal();
+    renderNotificationSettings();
+    // Opening the sheet always reads the server, and the browser permission.
+    void loadNotificationCategories({ force: true });
+    void refreshWebPushStatus();
+}
+
+// GodModeCard.swift: a yellow crown, the server's weekly price, the benefit
+// lines (settings/god-mode-benefits.js) and "Start God Mode"; subscribers see
+// "God Mode Active", "Your benefits are active" and "\u2728 Active". With no
+// server price both apps show $6.99 (ServerConfig.swift:161); a server 0 also
+// shows the fallback here, never a $0 price.
+const GOD_MODE_CROWN_ICON = '<svg class="god-mode-crown-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3.2 7.6a1.3 1.3 0 0 1 2-1.3l3.7 3 2.1-4.6a1.1 1.1 0 0 1 2 0l2.1 4.6 3.7-3a1.3 1.3 0 0 1 2 1.3l-1.7 9.2H4.9ZM5.2 18.3h13.6v1.2a1.2 1.2 0 0 1-1.2 1.2H6.4a1.2 1.2 0 0 1-1.2-1.2Z"/></svg>';
+
+function godModeConfigPrice() {
+    return Math.max(0, Number(state.config?.god_mode_price || 6.99));
+}
+
+// GodModeBenefit.offered as the profile card lists it (descriptions only;
+// no Make a Filter line there): Memify's line only while the server offers
+// Memify to this account (settings/god-mode-benefits.js, loaded only when
+// /config names this account).
+let godModeMemify = null;
+// AppConfigValues.maxFullRevealsPerWeek: the server's number (a 0 reads 0), else 2.
+function godModeRevealsPerWeek() {
+    const configured = state.config?.max_full_reveals_per_week;
+    return Number.isInteger(configured) && configured >= 0 ? configured : 2;
+}
+
+function godModeCardLines(userId) {
+    const reveals = godModeRevealsPerWeek();
+    return [
+        `Reveal ${reveals} voters or anonymous question authors every week.`,
+        "Get the first letter on every personal poll.",
+        "Earn double aura on every answer you give in Play.",
+        "Get boosted to the top of your classmates\u2019 polls.",
+        ...(godModeMemify?.memifyOffered(userId) ? ["Memify up to 100 times a day."] : []),
+    ];
+}
+
+function refreshGodModeMemify(userId) {
+    if (!userId || (!godModeMemify && state.config?.ai_photo_edits_enabled_for !== userId)) return;
+    void import("./settings/god-mode-benefits.js").then((module) => {
+        godModeMemify = module;
+        return module.refreshMemifyAvailability(api, state.config, userId);
+    }).then((changed) => {
+        if (changed && api.user?.id === userId) renderGodModeCard();
+    }).catch(() => {});
 }
 
 function renderGodModeCard() {
     const active = api.user?.subscribed_user === true;
-    const multiplier = Math.max(1, Number(state.profile?.god_mode_aura_multiplier || 2));
-    const remainingReveals = Math.max(0, Number(state.profile?.remaining_reveals || 0));
-    const weeklyReveals = Math.max(1, Number(state.config?.max_full_reveals_per_week || 2));
-    const weeklyPrice = Math.max(0, Number(state.config?.god_mode_price || 6.99));
+    const userId = api.user?.id;
+    const valueProps = godModeCardLines(userId);
+    // SettingsView.task: Memify's line waits for the server's yes.
+    refreshGodModeMemify(userId);
     $("#godModeCard").innerHTML = `<article class="god-mode-card ${active ? "active" : ""}">
-        <div class="god-mode-title"><span><img loading="lazy" decoding="async" src="../assets/app/crown.webp" alt=""></span><div><strong>${active ? "God Mode Active" : "God Mode"}</strong><small>${active ? "Everything unlocked" : `$${weeklyPrice.toFixed(2)} / week`}</small></div>${active ? `<span class="god-mode-active">Active</span>` : ""}</div>
-        <p class="god-mode-benefits-heading">${active ? "You're enjoying:" : "Go legendary with:"}</p>
-        <ul><li>${weeklyReveals} weekly reveals to see exactly who voted.</li><li>First-letter hints on every poll.</li><li>${multiplier}× aura on every answer you give.</li><li>Get boosted to the top of classmates' polls.</li></ul>
-        ${active
-        ? `<p>Your subscription is recognized on web · ${remainingReveals} weekly ${remainingReveals === 1 ? "reveal" : "reveals"} left. Billing stays with the store where you subscribed.</p>`
-        : `<button class="god-mode-start-button" type="button" data-open-god-mode><span><strong>Start God Mode</strong><small>$${weeklyPrice.toFixed(2)} per week</small></span></button>`}
+        <div class="god-mode-title"><span>${GOD_MODE_CROWN_ICON}</span><div><strong>${active ? "God Mode Active" : "God Mode"}</strong><small>${active ? "Your benefits are active" : `$${godModeConfigPrice().toFixed(2)}/week`}</small></div>${active ? `<span class="god-mode-active">\u2728 Active</span>` : ""}</div>
+        <p class="god-mode-benefits-heading">${active ? "You\u2019re enjoying:" : "Go legendary with:"}</p>
+        <ul>${valueProps.map((prop) => `<li>${escapeHTML(prop)}</li>`).join("")}</ul>
+        ${active ? "" : `<button class="god-mode-start-button" type="button" data-open-god-mode><span><strong>Start God Mode</strong></span></button>`}
     </article>`;
 }
 
@@ -1031,15 +2592,72 @@ function hasActiveGodMode() {
     return api.user?.subscribed_user === true;
 }
 
-function godModeInviteProgressLabel() {
+// Only Stripe subscriptions can be cancelled here; App Store and granted God
+// Mode get a 409 from the unsubscribe route, so the button stays hidden.
+function hasStripeGodMode() {
+    const billing = state.godModeBilling;
+    return hasActiveGodMode() && billing?.userId === api.user?.id && billing.provider === "stripe";
+}
+
+async function refreshGodModeBilling() {
+    const userId = api.user?.id;
+    if (!userId || typeof api.getGodModeBilling !== "function") return;
+    try {
+        const billing = await api.getGodModeBilling(userId);
+        if (api.user?.id !== userId) return;
+        state.godModeBilling = {
+            userId,
+            provider: billing?.provider || null,
+            subscribed: billing?.subscribed === true,
+            stripeStatus: billing?.stripe_status || null,
+            cancelAtPeriodEnd: billing?.cancel_at_period_end === true,
+            expiresAt: billing?.expires_at || null,
+            manage: billing?.manage || null,
+            webPriceLabel: billing?.web_checkout?.price_label || null,
+            webPlans: godModeWebPlansFrom(billing),
+        };
+        if (billing?.cancel_at_period_end === true) state.godModeCancellation = billing;
+    } catch {
+        return;
+    }
+    if (state.profileEditor === "hub" && $("#profileDialog").open) renderProfileEditorHub();
+}
+
+// GodModeBillingStatus.needsPaymentUpdate: the web payment failed and Stripe
+// still holds the subscription; the fix is the card.
+function godModeNeedsPaymentUpdate() {
+    const billing = state.godModeBilling;
+    if (!billing || billing.userId !== api.user?.id) return false;
+    return ["past_due", "unpaid", "incomplete"].includes(billing.stripeStatus || "");
+}
+
+// The Earn button's line (GodModePitchView.earnGodModeSubtitle), from the
+// God Mode invite goal; older servers only send the aura reward fields.
+function godModeInviteProgress() {
     const status = state.inviteStatus;
-    if (!status) return "Loading invite progress...";
-    const goal = Math.max(1, Number(status.aura_reward_goal || 1));
-    const maxReached = status.aura_reward_max_reached === true;
-    const progress = maxReached
-        ? goal
-        : Math.max(0, Math.min(goal, Number(status.aura_reward_progress || 0)));
-    return `${progress} / ${goal} qualifying invites`;
+    if (!status) return null;
+    const progress = Number(status.god_mode_invite_progress ?? status.aura_reward_progress);
+    const goal = Number(status.god_mode_invite_goal ?? status.aura_reward_goal);
+    if (!Number.isFinite(progress) || !Number.isFinite(goal)) return null;
+    const safeGoal = Math.max(1, goal);
+    const reached = (status.god_mode_invite_goal_reached ?? status.aura_reward_max_reached) === true || progress >= safeGoal;
+    return { progress: Math.max(0, Math.min(progress, safeGoal)), goal: safeGoal, reached };
+}
+
+// The one-line Earn button's note (GodModePitchView.compactEarnNote): the
+// invite count ("2/5"), or nothing once the goal is reached or unknown.
+function godModeInviteProgressLabel() {
+    const invites = godModeInviteProgress();
+    if (!invites || invites.reached) return "";
+    return `${invites.progress}/${invites.goal}`;
+}
+
+// The Earn button (GodModePitchView.actions): with the plan switch, the
+// one-line "Invite friends to earn God Mode" and the count; without it, iOS
+// keeps "Earn God Mode" over the Creator program line when that is on.
+function godModeEarnNote() {
+    if (state.config?.enable_god_mode_ugc_program === true && !godModeWebPlans()) return "Invite friends or join our Creator program";
+    return godModeInviteProgressLabel();
 }
 
 function syncGodModeCarouselDots() {
@@ -1051,12 +2669,109 @@ function syncGodModeCarouselDots() {
     $$(".god-mode-page-dots span").forEach((dot, index) => dot.classList.toggle("active", index === activeIndex));
 }
 
+// The web price: Stripe's own label from the billing status when the server
+// sends it ("$6.99/week"), else the configured display price.
+function godModeWebPriceLine() {
+    const label = state.godModeBilling?.userId === api.user?.id ? state.godModeBilling?.webPriceLabel : null;
+    if (label) return label.replace(/\/(\w+)$/, " per $1");
+    return `$${godModeConfigPrice().toFixed(2)} per week`;
+}
+
+// { yearly, weekly } when the server sells both on the web
+// (web_checkout.plans, sent only while GOD_MODE_YEARLY_PLAN_ENABLED is on and
+// the yearly Stripe price is valid), else null: the weekly-only paywall.
+function godModeWebPlansFrom(billing) {
+    const checkout = billing?.web_checkout;
+    if (!checkout?.available || !Array.isArray(checkout.plans)) return null;
+    const find = (name, interval) => checkout.plans.find((plan) => plan?.plan === name
+        && plan.price_interval === interval
+        && Number.isInteger(plan.price_cents) && plan.price_cents > 0);
+    const yearly = find("yearly", "year");
+    const weekly = find("weekly", "week");
+    return yearly && weekly ? { yearly, weekly } : null;
+}
+
+function godModeWebPlans() {
+    const billing = state.godModeBilling;
+    return billing?.userId === api.user?.id ? billing.webPlans || null : null;
+}
+
+function formatCents(cents) {
+    return `$${(cents / 100).toFixed(2)}`;
+}
+
+function godModeYearlySavingsPercent(plans) {
+    return Math.floor((1 - plans.yearly.price_cents / (plans.weekly.price_cents * 52)) * 100);
+}
+
+function godModePlanSwitchHTML(plans) {
+    const yearly = state.godModePlan === "yearly";
+    const savings = godModeYearlySavingsPercent(plans);
+    return `<div class="god-mode-plan-switch" role="radiogroup" aria-label="God Mode plan">
+            <button type="button" role="radio" aria-checked="${yearly}" class="${yearly ? "active" : ""}" data-god-mode-plan="yearly">Yearly${savings >= 5 ? `<span class="god-mode-plan-save">Save ${savings}%</span>` : ""}</button>
+            <button type="button" role="radio" aria-checked="${!yearly}" class="${yearly ? "" : "active"}" data-god-mode-plan="weekly">Weekly</button>
+        </div>`;
+}
+
+// As on iOS: Start God Mode, then the billed amount (bold) and, for the
+// yearly, the per-week figure ("$79.99/year · $1.54/week").
+function godModeCheckoutLabelHTML() {
+    const plans = godModeWebPlans();
+    if (!plans) return `<strong>Start God Mode</strong><small id="godModeCheckoutPrice">${escapeHTML(godModeWebPriceLine())}</small>`;
+    const plan = plans[state.godModePlan];
+    const billed = `${formatCents(plan.price_cents)}/${plan.price_interval}`;
+    const perWeek = state.godModePlan === "yearly" ? ` · ${formatCents(Math.round(plan.price_cents / 52))}/week` : "";
+    return `<strong>Start God Mode</strong><small id="godModeCheckoutPrice" class="god-mode-checkout-price"><b>${billed}</b>${perWeek}</small>`;
+}
+
+function godModePitchActionsHTML() {
+    const plans = godModeWebPlans();
+    return `
+            <button class="god-mode-earn-button" type="button" data-earn-god-mode><strong>${plans ? "Invite friends to earn God Mode" : "Earn God Mode"}</strong><small id="godModeInviteProgress">${escapeHTML(godModeEarnNote())}</small></button>
+            ${plans ? godModePlanSwitchHTML(plans) : ""}
+            <button class="god-mode-checkout-button" type="button" data-start-god-mode><span>${godModeCheckoutLabelHTML()}</span></button>
+            <button class="god-mode-maybe-button" type="button" data-close-dialog>Maybe later</button>
+            <p id="godModeCheckoutStatus" class="status-message" role="status"></p>
+            <p class="god-mode-legal"><a href="/terms.html">Terms</a><span>·</span><a href="/privacy-policy.html">Privacy Policy</a></p>
+        `;
+}
+
+// The renewal line names the picked plan's period (the weekly-only paywall
+// keeps its weekly line).
+function godModeTermsText() {
+    const period = godModeWebPlans() && state.godModePlan === "yearly" ? "year" : "week";
+    return `Payment is charged by Stripe at checkout and renews every ${period} until you cancel. Cancel anytime from Profile › Profile information; God Mode stays on until the end of the paid ${period}.`;
+}
+
+function renderGodModePitchActions() {
+    const actions = $("#godModePitchBody .god-mode-pitch-actions");
+    if (!actions) return;
+    const status = $("#godModeCheckoutStatus")?.textContent || "";
+    actions.innerHTML = godModePitchActionsHTML();
+    $("#godModeCheckoutStatus").textContent = status;
+    const terms = $("#godModePitchBody .god-mode-terms");
+    if (terms) terms.textContent = godModeTermsText();
+}
+
+function selectGodModePlan(plan) {
+    if (!godModeWebPlans() || (plan !== "yearly" && plan !== "weekly") || plan === state.godModePlan) return;
+    state.godModePlan = plan;
+    renderGodModePitchActions();
+    $(`[data-god-mode-plan="${plan}"]`)?.focus({ preventScroll: true });
+}
+
 function renderGodModePitch() {
-    const weeklyReveals = Math.max(1, Number(state.config?.max_full_reveals_per_week || 2));
-    const weeklyPrice = Math.max(0, Number(state.config?.god_mode_price || 6.99));
-    const multiplier = Math.max(1, Number(state.profile?.god_mode_aura_multiplier || 2));
+    const weeklyReveals = godModeRevealsPerWeek();
+    // GodModeBenefit.offered: Memify's card last while the server offers it.
+    const memify = Boolean(godModeMemify?.memifyOffered(api.user?.id));
+    // Every open reads the server's plans: the yearly can start or stop
+    // being sold between opens.
+    void refreshGodModeBilling().then(() => {
+        if ($("#godModePitchDialog").open) renderGodModePitchActions();
+    });
     const revealNames = ["Sydney Sweeney", "LaMelo Ball", "Jordan Lee", "Taylor Swift"];
-    $("#godModePitchBody").innerHTML = `<div class="god-mode-pitch-topbar"><button class="god-mode-close-button" type="button" data-close-dialog aria-label="Close God Mode">×</button></div>
+    // GodModePitchView: a sheet with a grabber and no close button; drag down or "Maybe later".
+    $("#godModePitchBody").innerHTML = `<span class="god-mode-pitch-grabber" aria-hidden="true"></span>
         <section class="god-mode-pitch-hero">
             <h2>See who likes you with</h2>
             <div class="god-mode-pitch-brand"><img loading="lazy" decoding="async" src="../assets/app/crown.webp" alt=""><strong>God Mode</strong></div>
@@ -1067,20 +2782,16 @@ function renderGodModePitch() {
                     <img loading="lazy" decoding="async" class="god-mode-letter" src="../assets/app/letter_aligned.webp" alt="">
                     <span class="god-mode-lens"><img loading="lazy" decoding="async" src="../assets/app/magnifying_glass.webp" alt=""><span class="god-mode-reveal-names">${revealNames.map((name) => `<strong>${escapeHTML(name).replace(" ", "<br>")}</strong>`).join("")}</span></span>
                 </div>
-                <h3>${weeklyReveals} Reveals / Week</h3><p>See the full names on ${weeklyReveals} polls every week.</p>
+                <h3>${weeklyReveals} Reveals / Week</h3><p>Reveal ${weeklyReveals} voters or anonymous question authors every week.</p>
             </article>
-            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image scroll" src="../assets/app/scroll.webp" alt=""><h3>First-Letter Hints</h3><p>Get the first letter on every personal poll automatically.</p></article>
-            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image aura" src="../assets/app/aura.webp" alt=""><h3>${multiplier}× Aura Boost</h3><p>Earn ${multiplier === 2 ? "double" : `${multiplier}×`} aura for every answer you give in Play.</p></article>
-            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image rocket" src="../assets/app/rocket.webp" alt=""><h3>Get boosted</h3><p>Get boosted to the top of your classmates' polls to see what they think of you.</p></article>
+            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image scroll" src="../assets/app/scroll.webp" alt=""><h3>First-Letter Hints</h3><p>Get the first letter on every personal poll.</p></article>
+            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image aura" src="../assets/app/aura.webp" alt=""><h3>2× Aura Boost</h3><p>Earn double aura on every answer you give in Play.</p></article>
+            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image rocket" src="../assets/app/rocket.webp" alt=""><h3>Get boosted</h3><p>Get boosted to the top of your classmates\u2019 polls.</p></article>
+            ${memify ? '<article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image" src="../assets/app/memify_switch.svg" alt=""><h3>Memify as much as you want</h3><p>Memify up to 100 times a day.</p></article>' : ""}
         </div>
-        <div class="god-mode-page-dots" aria-hidden="true"><span class="active"></span><span></span><span></span><span></span></div>
-        <div class="god-mode-pitch-actions">
-            <button class="god-mode-earn-button" type="button" data-earn-god-mode><strong>Earn God Mode</strong><small id="godModeInviteProgress">${escapeHTML(godModeInviteProgressLabel())}</small></button>
-            <button class="god-mode-checkout-button" type="button" data-start-god-mode><span><strong>Start God Mode</strong><small>$${weeklyPrice.toFixed(2)} per week</small></span></button>
-            <button class="god-mode-maybe-button" type="button" data-close-dialog>Maybe later</button>
-            <p id="godModeCheckoutStatus" class="status-message" role="status"></p>
-            <p class="god-mode-legal"><a href="/terms.html">Terms</a><span>·</span><a href="/privacy-policy.html">Privacy Policy</a></p>
-        </div>`;
+        <div class="god-mode-page-dots" aria-hidden="true"><span class="active"></span><span></span><span></span><span></span>${memify ? "<span></span>" : ""}</div>
+        <div class="god-mode-pitch-actions">${godModePitchActionsHTML()}</div>
+        <p class="god-mode-terms">${escapeHTML(godModeTermsText())}</p>`;
     $(".god-mode-benefit-carousel")?.addEventListener("scroll", syncGodModeCarouselDots, { passive: true });
 }
 
@@ -1090,18 +2801,24 @@ function openGodModePitch() {
         showToast("God Mode is already active");
         return;
     }
+    state.godModePlan = "yearly";
     renderGodModePitch();
     const dialog = $("#godModePitchDialog");
     if (!dialog.open) dialog.showModal();
     api.getInviteStatus(api.user.id).then((inviteStatus) => {
         state.inviteStatus = inviteStatus;
         const progress = $("#godModeInviteProgress");
-        if (progress) progress.textContent = godModeInviteProgressLabel();
+        if (progress) progress.textContent = godModeEarnNote();
     }).catch(() => {
-        const progress = $("#godModeInviteProgress");
-        if (progress && !state.inviteStatus) progress.textContent = "Invite friends for God Mode rewards";
+        // The invite action works without a progress count.
     });
 }
+
+// Opened in the new tab at the tap (a tab opened after the request would be
+// blocked as a pop-up) and replaced by Stripe's page when the server answers.
+// Under /app/ so it carries the app's Cross-Origin-Opener-Policy: without it
+// the app could not send the tab on (opening-payment.html).
+const STRIPE_WAIT_PAGE = "./opening-payment.html";
 
 function stopStripeCheckoutPolling() {
     clearInterval(state.stripeCheckoutPollTimer);
@@ -1134,12 +2851,15 @@ async function startGodModeCheckout(button) {
         showToast("God Mode is already active");
         return;
     }
-    const checkoutWindow = window.open("about:blank", "_blank");
+    // A page of ours while the server makes the Stripe page, not a blank tab
+    // whose address reads "about:blank".
+    const checkoutWindow = window.open(STRIPE_WAIT_PAGE, "_blank");
     const originalHTML = button.innerHTML;
     button.disabled = true;
     button.innerHTML = `<span><strong>Opening payment…</strong><small>Apple Pay, Google Pay, or card</small></span>`;
     const status = $("#godModeCheckoutStatus");
     status.textContent = "";
+    let plan = null;
     try {
         const currentUser = await api.getUser(api.user.id).catch(() => api.user);
         api.user = { ...api.user, ...currentUser };
@@ -1150,40 +2870,80 @@ async function startGodModeCheckout(button) {
             showToast("God Mode is already active");
             return;
         }
-        const checkout = await api.createGodModeCheckout(api.user.id);
+        // No plan when the server offers no choice: the request older builds sent.
+        plan = godModeWebPlans() ? state.godModePlan : null;
+        const checkout = await api.createGodModeCheckout(api.user.id, plan);
         state.stripeCheckoutSessionId = checkout.id;
-        if (checkoutWindow) checkoutWindow.location.href = checkout.url;
+        if (checkoutWindow) checkoutWindow.location.replace(checkout.url);
         else window.location.href = checkout.url;
         stopStripeCheckoutPolling();
-        state.stripeCheckoutPollTimer = setInterval(checkStripeCheckout, 4000);
+        // Poll while this tab is visible, for at most 15 minutes; returning to
+        // the tab (focus) still checks once after that.
+        const pollingUntil = Date.now() + 15 * 60_000;
+        state.stripeCheckoutPollTimer = setInterval(() => {
+            if (Date.now() > pollingUntil) return stopStripeCheckoutPolling();
+            if (document.visibilityState === "visible") void checkStripeCheckout();
+        }, 4000);
         status.textContent = "Finish checkout, then return here. God Mode will unlock automatically.";
     } catch (error) {
         checkoutWindow?.close();
-        status.textContent = error.message || "Could not start Stripe checkout.";
+        if (error?.status === 409 && plan === "yearly" && state.godModeBilling) {
+            // The yearly stopped being sold since the paywall opened: back to
+            // the weekly-only paywall, with the server's sentence ("Yearly
+            // isn't available right now. Try weekly.").
+            state.godModeBilling.webPlans = null;
+            renderGodModePitchActions();
+            $("#godModeCheckoutStatus").textContent = userMessage(error, "Yearly isn't available right now. Try weekly.");
+            return;
+        }
+        status.textContent = userMessage(error, "Could not start Stripe checkout.");
     } finally {
-        button.disabled = false;
-        button.innerHTML = originalHTML;
+        if (button.isConnected) {
+            button.disabled = false;
+            button.innerHTML = originalHTML;
+        }
     }
 }
 
 function renderEarnGodModeProgress() {
     const container = $("#earnGodModeProgress");
-    const status = state.inviteStatus;
-    if (!status) {
-        container.innerHTML = `<div class="earn-invite-progress"><span><strong>Qualifying invites</strong><small>Loading…</small></span><progress max="1" value="0" aria-label="Loading invite progress"></progress></div>`;
+    const invites = godModeInviteProgress();
+    if (!invites) {
+        container.innerHTML = state.inviteStatus ? "" : `<div class="earn-invite-progress"><span><strong>Invites</strong><small>Loading…</small></span><progress max="1" value="0" aria-label="Loading invite progress"></progress></div>`;
         return;
     }
-    const goal = Math.max(1, Number(status.aura_reward_goal || 1));
-    const maxReached = status.aura_reward_max_reached === true;
-    const progress = maxReached ? goal : Math.max(0, Math.min(goal, Number(status.aura_reward_progress || 0)));
-    const remaining = Math.max(0, goal - progress);
+    const remaining = Math.max(0, invites.goal - invites.progress);
     container.innerHTML = `<div class="earn-invite-progress">
-        <span><strong>Qualifying invites: ${progress} / ${goal}</strong><small>${maxReached ? "Reward earned" : `${remaining} to go`}</small></span>
-        <progress max="${goal}" value="${progress}" aria-label="${progress} of ${goal} qualifying invites"></progress>
+        <span><strong>Invites: ${invites.progress}/${invites.goal}</strong><small>${invites.reached ? "Reward earned" : `${remaining} to go`}</small></span>
+        <progress max="${invites.goal}" value="${invites.progress}" aria-label="${invites.progress} of ${invites.goal} invites"></progress>
     </div>`;
 }
 
+// GodModeEarnView.swift: "Invite N friends" or, with the Creator program on,
+// "Join our Creator program".
+function renderGodModeEarnChooser() {
+    const creator = state.config?.enable_god_mode_ugc_program === true;
+    const invites = godModeInviteProgress();
+    const goal = invites?.goal || Math.max(1, Number(state.config?.god_mode_invite_friend_goal || 5));
+    $("#godModeEarnChooserSubtitle").textContent = creator ? "Choose how you want to unlock reveals." : "Invite friends to unlock reveals.";
+    $("#godModeEarnInviteTitle").textContent = `Invite ${goal} friends`;
+    $("#godModeEarnInviteSubtitle").textContent = invites
+        ? `${invites.progress}/${invites.goal}`
+        : `Earn God Mode when ${goal} friends join.`;
+    $("#godModeEarnCreator").classList.toggle("hidden", !creator);
+}
+
 async function openEarnGodModeDialog() {
+    const dialog = $("#godModeEarnChooserDialog");
+    renderGodModeEarnChooser();
+    if (!dialog.open) dialog.showModal();
+    try {
+        state.inviteStatus = await api.getInviteStatus(api.user.id);
+        renderGodModeEarnChooser();
+    } catch (_) { /* The chooser still works without fresh progress. */ }
+}
+
+async function openInviteFriendsDialog() {
     const dialog = $("#earnGodModeDialog");
     $("#earnGodModeStatus").textContent = "";
     renderEarnGodModeProgress();
@@ -1192,6 +2952,19 @@ async function openEarnGodModeDialog() {
         state.inviteStatus = await api.getInviteStatus(api.user.id);
         renderEarnGodModeProgress();
     } catch (_) { /* Sharing still works when progress is temporarily unavailable. */ }
+}
+
+// CreatorProgramView: in the app, bound to the signed-in account (creator/).
+let creatorProgramPromise = null;
+function openCreatorProgram() {
+    creatorProgramPromise ||= import("./creator/index.js").then(({ createCreatorProgram }) => createCreatorProgram({
+        getAPI: () => api, getUserId: () => api?.user?.id || null,
+        serverMessage: (error, fallback) => (error?.name === "APIError" || error?.status !== undefined ? userMessage(error, fallback) : fallback),
+    })).catch((error) => {
+        creatorProgramPromise = null;
+        throw error;
+    });
+    void creatorProgramPromise.then((program) => program.open()).catch(() => null);
 }
 
 async function shareGodModeInvite(button, channel) {
@@ -1209,12 +2982,14 @@ async function shareGodModeInvite(button, channel) {
             location.href = `sms:&body=${encodeURIComponent(`${shareText} ${invite.share_url}`)}`;
         } else if (navigator.share) {
             await navigator.share({ title: "Join me on Valid", text: shareText, url: invite.share_url });
+            void reportInviteSent(invite);
         } else {
             await navigator.clipboard.writeText(invite.share_url);
+            void reportInviteSent(invite);
             status.textContent = channel === "snapchat" ? "Invite copied — paste it into Snapchat." : "Invite link copied.";
         }
     } catch (error) {
-        if (error.name !== "AbortError") status.textContent = error.message || "Could not create an invite.";
+        if (error.name !== "AbortError") status.textContent = userMessage(error, "Could not create an invite.");
     } finally {
         button.disabled = false;
         button.removeAttribute("aria-busy");
@@ -1227,6 +3002,7 @@ async function shareGodModeInvite(button, channel) {
 function auraCost(kind) {
     if (kind === "global") return Math.max(0, Number(state.config?.global_visibility_boost_cost ?? 400));
     if (kind === "targeted") return Math.max(0, Number(state.config?.targeted_visibility_boost_cost ?? 200));
+    if (kind === "nominate") return Math.max(0, Number(state.config?.nomination_aura_cost ?? 100));
     return questionSubmissionCost();
 }
 
@@ -1261,10 +3037,11 @@ function renderAuraPurchases() {
             : label;
         return `<button class="aura-price-button ${insufficient ? "insufficient" : ""}" type="button" data-buy-aura="${kind}" aria-label="${escapeHTML(ariaLabel)}" ${active || insufficient ? "disabled" : ""}>${active ? "Active" : `<span>${cost.toLocaleString()}</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="aura">`}</button>`;
     };
-    container.innerHTML = `<article class="purchase-row"><span><strong>Get boosted</strong><small>Jump to the top of classmates' polls for 5 days or until you get voted 10 times.</small></span>${purchaseButton("global", globalCost, globalBoost ? "Global boost active" : `Get boosted for ${globalCost.toLocaleString()} aura`, Boolean(globalBoost))}</article>
-        <article class="purchase-row"><span><strong>See what your crush thinks about you</strong><small>Your crush stays top secret. You appear more often in their polls.</small></span>${purchaseButton("targeted", targetedCost, `Choose a crush for ${targetedCost.toLocaleString()} aura`)}</article>
+    // SettingsView+InviteAndPurchases.perksSection's titles and subtitles.
+    container.innerHTML = `<article class="purchase-row"><span><strong>Get boosted</strong><small>Guaranteed to find out what your classmates think of you \u{1F4AC}</small></span>${purchaseButton("global", globalCost, globalBoost ? "Global boost active" : `Get boosted for ${globalCost.toLocaleString()} aura`, Boolean(globalBoost))}</article>
+        <article class="purchase-row"><span><strong>Target a classmate</strong><small>They won't know who targeted them \u{1F92B}</small></span>${purchaseButton("targeted", targetedCost, `Target a classmate for ${targetedCost.toLocaleString()} aura`)}</article>
         ${tbhRequestsEnabled() ? `<article class="purchase-row"><span><strong>Request a TBH</strong><small>Ask a classmate for their honest take on you.</small></span>${purchaseButton("tbh", tbhCost, `Request a TBH for ${tbhCost.toLocaleString()} aura`)}</article>` : ""}
-        <article class="purchase-row"><span><strong>Submit a school question</strong><small>Create a poll for your school and choose whether to show your name.</small></span>${purchaseButton("question", questionCost, `Submit a school question for ${questionCost.toLocaleString()} aura`)}</article>`;
+        <article class="purchase-row"><span><strong>Submit a school question</strong><small>Anonymously create a poll that your school will answer.</small></span>${purchaseButton("question", questionCost, `Submit a school question for ${questionCost.toLocaleString()} aura`)}</article>`;
 }
 
 function newIdempotencyKey() {
@@ -1377,7 +3154,7 @@ async function openTbhRequestPurchase() {
         state.tbhTargets = mergeTbhTargetsWithClassmates(targetResponse.items, classmateResponse.classmates);
         renderTbhRequestFlow();
     } catch (error) {
-        $("#tbhRequestBody").innerHTML = `<div class="empty-card"><strong>Couldn't load classmates</strong><p>${escapeHTML(error.message || "Please try again.")}</p></div>`;
+        $("#tbhRequestBody").innerHTML = `<div class="empty-card"><strong>Couldn't load classmates</strong><p>${escapeHTML(userMessage(error, "Please try again."))}</p></div>`;
     }
 }
 
@@ -1443,7 +3220,7 @@ async function submitTbhResponse(event) {
         showToast("TBH sent ✓");
         loadTbhContent();
     } catch (error) {
-        $("#tbhComposerStatus").textContent = error.message || "Couldn't send TBH.";
+        $("#tbhComposerStatus").textContent = userMessage(error, "Couldn't send TBH.");
         setButtonLoading(button, false);
     }
 }
@@ -1453,7 +3230,7 @@ async function dismissTbhRequest(requestId) {
     state.tbhPendingRequests = state.tbhPendingRequests.filter((item) => String(item.id) !== String(requestId));
     renderFeed();
     try { await api.dismissTbhRequest(api.user.id, requestId); }
-    catch (error) { state.tbhPendingRequests = previous; renderFeed(); showToast(error.message || "Couldn't dismiss request."); }
+    catch (error) { state.tbhPendingRequests = previous; renderFeed(); showToast(userMessage(error, "Couldn't dismiss request.")); }
 }
 
 async function suppressTbhRequester(requesterId) {
@@ -1461,25 +3238,21 @@ async function suppressTbhRequester(requesterId) {
     state.tbhPendingRequests = state.tbhPendingRequests.filter((item) => String(item.requester_user_id) !== String(requesterId));
     renderFeed();
     try { await api.suppressTbhRequester(api.user.id, requesterId); }
-    catch (error) { state.tbhPendingRequests = previous; renderFeed(); showToast(error.message || "Couldn't update requests."); }
+    catch (error) { state.tbhPendingRequests = previous; renderFeed(); showToast(userMessage(error, "Couldn't update requests.")); }
 }
 
 async function openTbhDetail(value) {
     const [kind, id] = String(value).split(":");
     let item = (kind === "received" ? state.tbhInboxItems : kind === "sent" ? state.tbhSentItems : state.schoolTbhItems).find((candidate) => String(candidate.id) === String(id));
     if (!item) return;
-    const name = kind === "received" ? item.author_first_name : item.subject_first_name;
-    const title = kind === "received" ? `TBH from ${name}` : kind === "sent" ? `TBH sent to ${name}` : `${name} got a TBH`;
-    const subject = { first_name: item.subject_first_name, last_name: item.subject_last_name, profile_picture_url: item.subject_profile_picture_url };
-    const hero = kind === "school"
-        ? avatarMarkup(subject, "row-avatar tbh-detail-avatar")
-        : `<span class="tbh-detail-quote" aria-hidden="true">❞</span>`;
-    const footer = kind === "school"
-        ? tbhAuthorLine(item)
-        : kind === "sent"
-            ? `${name} sees your name. School sees your TBH without your name.`
-            : "";
-    $("#tbhDetailBody").innerHTML = `<article class="tbh-detail-card"><div class="tbh-detail-hero">${hero}<h2 id="tbhDetailTitle">${escapeHTML(title)}</h2><p>${escapeHTML(promptForKey(item.prompt_key).title)}</p></div><blockquote>${escapeHTML(item.body)}</blockquote>${footer ? `<small>${escapeHTML(footer)}</small>` : ""}</article>${commentDetailButtonMarkup(item, "activity", item.activity_id, "tbh-detail-comment-button")}`;
+    await prepareFeedView();
+    state.selectedTbhItem = { kind, id };
+    const received = kind === 'received';
+    const profile = { first_name: received ? item.author_first_name : item.subject_first_name, last_name: received ? item.author_last_name : item.subject_last_name, profile_picture_url: received ? item.author_profile_picture_url : item.subject_profile_picture_url };
+    const name = displayName(profile);
+    const title = received ? `${name} sent you a TBH` : kind === 'sent' ? `You sent ${name} a TBH` : `${name} got a TBH`;
+    const footer = kind === 'school' ? tbhAuthorLine(item) : kind === 'sent' ? `${profile.first_name} sees your name. School sees your TBH without your name.` : '';
+    $("#tbhDetailBody").innerHTML = `<article class="tbh-detail-card"><div class="tbh-detail-hero">${avatarMarkup(profile, "row-avatar tbh-detail-avatar")}<div><div class="tbh-detail-title-row"><h2 id="tbhDetailTitle">${escapeHTML(title)}</h2><time>${escapeHTML(shortRelativeTime(item.created_at))}</time></div><p>${escapeHTML(promptForKey(item.prompt_key).title)}</p></div></div><blockquote>${escapeHTML(item.body)}</blockquote>${footer ? `<small>${escapeHTML(footer)}</small>` : ''}</article><div class="detail-engagement-row">${feedView.reactionControlMarkup(item, "activity", item.activity_id)}${commentDetailButtonMarkup(item, "activity", item.activity_id, "tbh-detail-comment-button")}${detailSendButton("activity", item.activity_id)}</div><div class="share-platform-row detail-share-row tbh-share-row">${['snapchat','instagram','tiktok'].map(platform => `<button class="share-platform-button ${platform} ${platform === 'snapchat' ? 'expanded' : ''}" type="button" data-share-tbh="${platform}" aria-label="Share TBH to ${platform === 'tiktok' ? 'TikTok' : platform[0].toUpperCase()+platform.slice(1)}">${shareIconMarkup(platform)}${platform === 'snapchat' ? '<span>Share on Snapchat</span>' : ''}</button>`).join('')}</div><p id="tbhShareStatus" class="status-message" role="status"></p>`;
     openDetailScreen($("#tbhDetailDialog"));
     if (kind === "received" && !item.opened_at) {
         try {
@@ -1489,6 +3262,36 @@ async function openTbhDetail(value) {
             renderFeed();
         } catch (_) { /* Detail remains readable from the inbox payload. */ }
     }
+}
+
+let tbhShareBusy = false;
+async function shareTbhDetail(platform) {
+    if (tbhShareBusy) return;
+    const selected = state.selectedTbhItem;
+    if (!selected) return;
+    const { kind, id } = selected;
+    const item = (kind === 'received' ? state.tbhInboxItems : kind === 'sent' ? state.tbhSentItems : state.schoolTbhItems).find(item => String(item.id) === String(id));
+    if (!item) return;
+    tbhShareBusy = true;
+    const status = $('#tbhShareStatus');
+    const buttons = $$('[data-share-tbh]');
+    buttons.forEach(button => { button.disabled = true; });
+    status.textContent = 'Preparing TBH image…';
+    try {
+        const { tbhShareContent, createTbhShareFile } = await import('./tbh-share.js');
+        const content = tbhShareContent(kind, item, promptForKey(item.prompt_key).title, tbhAuthorLine(item));
+        const { loadShareArtwork } = await shareCards();
+        const file = await createTbhShareFile(content, { loadArtwork: loadShareArtwork, assetURL: url => api.assetURL(url) });
+        if (navigator.share && navigator.canShare?.({ files: [file] })) {
+            await navigator.share({ files: [file], title: 'A TBH on Valid' });
+            status.textContent = '';
+        } else {
+            downloadShareFile(file);
+            status.textContent = `TBH image saved. Add it to your ${platform === 'tiktok' ? 'TikTok' : platform[0].toUpperCase()+platform.slice(1)} story.`;
+        }
+    } catch (error) {
+        status.textContent = error.name === 'AbortError' ? '' : 'Couldn’t share this TBH. Please try again.';
+    } finally { tbhShareBusy = false; buttons.forEach(button => { button.disabled = false; }); }
 }
 
 function openTopPoll(pollKey) {
@@ -1501,9 +3304,9 @@ function openTopPoll(pollKey) {
     const question = polls.find((item) => String(item.question_id || item.id) === String(pollKey));
     if (!question) return;
     state.selectedTopPoll = question;
-    const imageURL = api.assetURL(question.image_url);
+    const artwork = publicImageMarkup(question.image_url);
     $("#pollSummaryBody").innerHTML = `<article class="poll-summary-card">
-        ${imageURL ? `<div class="profile-poll-art"><img loading="lazy" decoding="async" src="${escapeHTML(imageURL)}" alt=""></div>` : ""}
+        ${artwork ? `<div class="profile-poll-art">${artwork}</div>` : ""}
         <h3>${escapeHTML(question.question_text)}</h3>
         <span class="poll-summary-votes"><span aria-hidden="true">${uiIcon("heart")}</span><strong>${Number(question.vote_count || 0).toLocaleString()} votes</strong></span>
         <button class="primary-button" type="button" data-share-top-poll>Share poll</button>
@@ -1546,12 +3349,15 @@ function openAuraSpend(kind, target = null) {
         ? ["Get Boosted", "Jump to the top of your classmates' polls for 5 days or until you get voted 10 times."]
         : kind === "reveal"
             ? ["Reveal who sent this?", `Spend ${cost.toLocaleString()} aura to see who voted for you.`]
+            : kind === "nominate"
+            ? [`Nominate ${displayName(target.candidate)}?`, "They'll see they got nominated for this poll. Your name stays private."]
             : ["Boost toward your crush", `Show up more often in ${displayName(target)}'s polls. They will not be told.`];
     state.pendingAuraPurchase = { kind, target };
     const spendIcon = $("#auraSpendIcon");
-    const targetImage = ["targeted", "tbh"].includes(kind) ? api.assetURL(target?.profile_picture_url_medium || target?.profile_picture_url) : null;
-    spendIcon.src = targetImage || (kind === "reveal" ? "../assets/app/magnifying_glass.webp" : "../assets/app/rocket.webp");
-    spendIcon.alt = kind === "global" ? "Get Boosted" : kind === "reveal" ? "Reveal sender" : displayName(target);
+    const person = kind === "nominate" ? target.candidate : target;
+    const targetImage = ["targeted", "tbh", "nominate"].includes(kind) ? api.assetURL(person?.profile_picture_url_medium || person?.profile_picture_url) : null;
+    setMediaImageSource(spendIcon, targetImage || (kind === "reveal" ? "../assets/app/magnifying_glass.webp" : kind === "nominate" ? "../assets/app/crown.webp" : "../assets/app/rocket.webp"));
+    spendIcon.alt = kind === "global" ? "Get Boosted" : kind === "reveal" ? "Reveal sender" : displayName(person);
     spendIcon.closest(".aura-spend-icon").classList.toggle("profile", Boolean(targetImage));
     $("#auraSpendTitle").textContent = details[0];
     $("#auraSpendMessage").textContent = details[1];
@@ -1568,7 +3374,7 @@ async function confirmAuraSpend() {
     const purchase = state.pendingAuraPurchase;
     if (!purchase) return;
     const button = $("#confirmAuraSpend");
-    setButtonLoading(button, true, purchase.kind === "reveal" ? "Revealing..." : purchase.kind === "tbh" ? "Sending…" : "Purchasing...");
+    setButtonLoading(button, true, purchase.kind === "reveal" ? "Revealing..." : purchase.kind === "tbh" ? "Sending…" : purchase.kind === "nominate" ? "Nominating..." : "Purchasing...");
     $("#auraSpendStatus").textContent = "";
     try {
         let tbhResponse = null;
@@ -1580,25 +3386,28 @@ async function confirmAuraSpend() {
         } else if (purchase.kind === "reveal") {
             const result = await api.revealSender(api.user.id, purchase.target.question_answer_id);
             applyFeedSenderReveal(purchase.target, result);
-        } else if (purchase.kind === "global") await api.purchaseGlobalBoost(api.user.id);
+        } else if (purchase.kind === "nominate") await submitNomination(purchase.target);
+        else if (purchase.kind === "global") await api.purchaseGlobalBoost(api.user.id);
         else await api.purchaseTargetedBoost(api.user.id, purchase.target.user_id);
         clearOptimisticEarnedProfile();
         $("#auraSpendDialog").close();
         successHaptic();
         state.pendingAuraPurchase = null;
-        if (!["reveal", "tbh"].includes(purchase.kind)) await refreshProfile();
+        if (!["reveal", "tbh", "nominate"].includes(purchase.kind)) await refreshProfile();
         if (purchase.kind === "tbh") {
             $("#tbhRequestTitle").textContent = "Request sent";
             $("#tbhRequestBody").innerHTML = `<div class="tbh-success"><span class="tbh-detail-quote" aria-hidden="true">❞</span><h2>Request sent to ${escapeHTML(purchase.target.first_name)}</h2><p>If they answer, your name and their TBH will be posted in School for classmates to see and react to. Their name stays private.</p><button class="primary-button" type="button" data-close-tbh-request>Done</button></div>`;
-        } else showToast(purchase.kind === "reveal"
+        } else if (purchase.kind !== "nominate") showToast(purchase.kind === "reveal"
             ? `Revealed: ${purchase.target.voter_name}`
             : purchase.kind === "global"
                 ? "You're boosted"
                 : `Boosted toward ${displayName(purchase.target)}`);
     } catch (error) {
-        $("#auraSpendStatus").textContent = error.message || (purchase.kind === "reveal"
-            ? "Could not reveal this sender."
-            : "Could not purchase this boost.");
+        if (purchase.kind === "reveal" || (purchase.kind === "targeted" && purchase.targetBack)) {
+            // QuestionDetailPresentations' reveal alert; TargetBackSheet's "Couldn't send it".
+            $("#auraSpendDialog").close();
+            void alertSheet({ title: purchase.kind === "reveal" ? "Couldn't reveal who sent this" : "Couldn't send it", message: userMessage(error, "Please try again.") });
+        } else $("#auraSpendStatus").textContent = userMessage(error, purchase.kind === "nominate" ? "Could not save your nomination." : "Could not purchase this boost.");
     } finally {
         setButtonLoading(button, false);
         if (state.pendingAuraPurchase) {
@@ -1628,10 +3437,22 @@ function renderTargetedBoostList() {
     });
 }
 
-async function openTargetedBoostPicker() {
+// TargetBackSheet (ActivityHost .targetBack): enough aura opens the targeted
+// boost picker as "Target someone back 💘"; short of it, NeedsMoreAuraCard.
+async function openTargetBack() {
+    if (!state.profile) await refreshProfile();
+    const { needsMoreAuraSheet, targetBackOffer } = await import("./target-back/index.js");
+    const offer = targetBackOffer(state.profile?.aura_points, auraCost("targeted"));
+    if (offer.kind === "canSend") return openTargetedBoostPicker({ targetBack: true });
+    if (await needsMoreAuraSheet(offer) === "play") switchPanel("play");
+}
+
+async function openTargetedBoostPicker({ targetBack = false } = {}) {
+    state.targetBackPicker = targetBack;
     $("#targetedBoostSearch").value = "";
     $("#targetedBoostStatus").textContent = "Loading classmates...";
     $("#targetedBoostDialog").showModal();
+    $("#targetedBoostDialog").querySelector("h2").textContent = targetBack ? "Target someone back 💘" : "Choose your crush";
     requestAnimationFrame(() => {
         if (document.activeElement?.closest?.("#targetedBoostDialog")) document.activeElement.blur();
     });
@@ -1640,7 +3461,7 @@ async function openTargetedBoostPicker() {
         $("#targetedBoostStatus").textContent = "";
         renderTargetedBoostList();
     } catch (error) {
-        $("#targetedBoostStatus").textContent = error.message || "Could not load classmates.";
+        $("#targetedBoostStatus").textContent = userMessage(error, "Could not load classmates.");
     }
 }
 
@@ -1672,31 +3493,141 @@ async function openClassmateDirectory() {
         if (document.activeElement?.closest?.("#classmateDirectoryDialog")) document.activeElement.blur();
     });
     if (state.classmateDirectory) return;
+    const current = accountScope();
     try {
-        state.classmateDirectory = await api.getClassmates(api.user.id, "", 500);
+        const directory = await api.getClassmates(api.user.id, "", 500);
+        if (!current()) return;
+        state.classmateDirectory = directory;
         writeAppCache("classmates", state.classmateDirectory);
         updateClassmateDirectoryHeading(state.classmateDirectory.length);
         $("#classmateDirectoryStatus").textContent = "";
         renderClassmateDirectory();
     } catch (error) {
-        $("#classmateDirectoryStatus").textContent = error.message || "Could not load classmates.";
+        $("#classmateDirectoryStatus").textContent = userMessage(error, "Could not load classmates.");
     }
+}
+
+// Friends and Add (friends/): the Chats header's Add friends button and count,
+// the Friends page and list, Quick Add and the profile's friend button. Loaded
+// after sign-in with /config friends_enabled (the demo's /config has no flag).
+let friendsPromise = null;
+const friendsMayShow = () => Boolean(api?.user?.id) && (state.config?.friends_enabled === true || (demoMode && state.config?.friends_enabled !== false));
+function friends() {
+    friendsPromise ||= import("./friends/index.js").then(({ createFriends }) => createFriends({
+        getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getConfig: () => state.config,
+        getClassmates: async () => (state.classmateDirectory ||= await api.getClassmates(api.user.id, "", 500)),
+        openScreen: (screen) => openDetailScreen(screen),
+        closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
+        openChat: openChatFromElsewhere, openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,
+        // A block or report from a Friends row's "…": off the lists a profile block clears, and out of Play.
+        onBlocked: (personId) => {
+            state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(personId));
+            setPersonBlocked(personId, true);
+            // Out of Play now, not at the next roster read: off the pool, and a card already dealt with them is dealt afresh.
+            state.playPool = (state.playPool || []).filter((choice) => String(choice.user_id) !== String(personId));
+            for (const [questionId, choices] of state.choicesByQuestion) if (choices.some((choice) => String(choice.user_id) === String(personId))) state.choicesByQuestion.delete(questionId);
+        },
+    })).catch((error) => {
+        friendsPromise = null;
+        throw error;
+    });
+    return friendsPromise;
+}
+
+// Add me links (add-link/): ?add=<username> kept for a day and opened after sign-in; the profile's Share.
+let addLinksPromise = null;
+function addLinks() {
+    addLinksPromise ||= import("./add-link/index.js").then(({ createAddLinks }) => createAddLinks({
+        getFriends: friends, getUserId: () => api?.user?.id || null, getConfig: () => state.config, demoMode,
+    })).catch((error) => {
+        addLinksPromise = null;
+        throw error;
+    });
+    return addLinksPromise;
+}
+if (new URLSearchParams(location.search).has("add")) void addLinks().catch(() => null);
+
+// Shared links (routes/deep-links.js): ?poll= ?tbh= ?profile= ?post=[&s=] ?filter= are taken
+// out of the URL at once, kept for a day, and opened for the account signed in now or next.
+const SHARED_LINK_PARAMS = ["poll", "tbh", "profile", "post", "filter"];
+let sharedLinksPromise = null;
+const sharedLinks = () => (sharedLinksPromise ||= import("./routes/deep-links.js").catch((error) => {
+    sharedLinksPromise = null;
+    throw error;
+}));
+const arrivingSharedLink = (() => {
+    const params = new URLSearchParams(location.search);
+    if (!SHARED_LINK_PARAMS.some((name) => params.has(name))) return null;
+    const search = location.search;
+    for (const name of SHARED_LINK_PARAMS) params.delete(name);
+    if (new URLSearchParams(search).has("post")) params.delete("s");
+    history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
+    return sharedLinks().then((links) => {
+        const link = links.linkFromSearch(search);
+        if (link) links.savePending(localStorage, link);
+        return link;
+    }).catch(() => null);
+})();
+function sharedLinkWaiting() {
+    try { return Boolean(localStorage.getItem("valid:sharedLink.pending.v1")); } catch (_) { return false; }
+}
+function forgetSharedLink() {
+    try { localStorage.removeItem("valid:sharedLink.pending.v1"); } catch (_) { /* Nothing kept. */ }
+}
+// RootModel.openPendingSharedContent, once the tabs are up.
+async function openPendingSharedLink() {
+    await arrivingSharedLink;
+    if (!sharedLinkWaiting() || !api?.user?.id) return;
+    const links = await sharedLinks().catch(() => null);
+    const link = links?.readPending(localStorage);
+    if (!link || !api?.user?.id) return;
+    const userId = api.user.id;
+    // RootModel keeps a shared link until it resolves: one try per sign-in (or start), kept
+    // through a failed read (no connection, the server busy), dropped once it opened or is gone.
+    const outcome = await links.openLink(link, {
+        api,
+        userId: () => api?.user?.id || null,
+        storage: localStorage,
+        route: routeToAppURL,
+        openForYouPost: (postId) => openForYouFromLink("for_you_post", { post_id: postId }, userId),
+        openForYouProfile: (identityId) => openForYouFromLink("for_you_profile", { identity_id: identityId }, userId),
+    });
+    if (outcome !== "retry" && api?.user?.id === userId) forgetSharedLink();
+}
+// For You's own opener (for-you/index.js openFromLink); nothing when For You is off for this account.
+async function openForYouFromLink(open, values, userId) {
+    if (api?.user?.id !== userId || !forYouMayShow()) return false;
+    syncForYou();
+    const forYou = await forYouPromise?.catch(() => null);
+    if (api?.user?.id !== userId || !forYou) return false;
+    await forYou.openFromLink(open, new URLSearchParams(values)).catch(() => null);
+    return true;
+}
+/** A link waits (add-link/model.js PENDING_KEY), read without loading the module. */
+function addLinkWaiting() {
+    try { return Boolean(localStorage.getItem("valid:addLink.pending.v1")); } catch (_) { return false; }
 }
 
 function renderClassmateProfile() {
     const profile = state.selectedClassmateProfile;
     if (!profile) return;
-    const imageURL = api.assetURL(profile.profile_picture_url_medium || profile.profile_picture_url);
+    // Only the school the server sent, as on the iPhone: one withheld (School and grade set to No one) shows none.
+    const schoolLine = profile.school_name || null;
+    // A feed row's name and photo until the profile answers: no stand-in handle or counts.
+    const loading = profile.rowPreview === true;
+    const stat = (value) => loading ? "" : Number(value || 0).toLocaleString();
     $("#classmateProfileCard").innerHTML = `<article class="full-profile-card classmate-profile-card">
-        <span class="full-profile-avatar">${imageURL ? `<img loading="lazy" decoding="async" src="${escapeHTML(imageURL)}" alt="${escapeHTML(displayName(profile))}">` : `<span>${escapeHTML(initials(profile))}</span>`}</span>
+        <span class="full-profile-avatar">${profileImageMarkup(profile, [profile.profile_picture_url_medium, profile.profile_picture_url])}</span>
         <h3>${escapeHTML(displayName(profile))}</h3>
-        <div class="profile-handle">${profile.username ? `@${escapeHTML(profile.username)}` : "Valid classmate"}</div>
+        <div class="profile-handle">${profile.username ? `@${escapeHTML(profile.username)}` : loading ? "" : "Valid classmate"}</div>
         ${profile.bio ? `<p class="profile-bio">${escapeHTML(profile.bio)}</p>` : ""}
-        <div class="profile-school-meta"><span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(profile.school_name || state.profile?.school_name || "Your school")}</span></span>${profile.grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(formatGrade(profile.grade))}</span></span>` : ""}</div>
+        ${(schoolLine || profile.grade) ? `<div class="profile-school-meta">${schoolLine ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolLine)}</span></span>` : ""}${profile.grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(formatGrade(profile.grade))}</span></span>` : ""}</div>` : ""}
+        <div class="friend-profile-slot" data-friend-profile-slot hidden></div>
         ${state.selectedClassmateAskTarget?.public_token ? `<a class="primary-button classmate-ask-button" href="../a/${encodeURIComponent(state.selectedClassmateAskTarget.public_token)}">${appSymbolMarkup("ask", "ask-me-symbol")}<span>Ask anonymously</span></a>` : ""}
+        <div class="poke-profile-slot" data-poke-profile-slot hidden></div>
         <div class="profile-stats-grid ${tbhRequestsEnabled() ? "" : "single"}">
-            <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart")}</span>${Number(profile.vote_count || 0).toLocaleString()}</strong><span>Votes Received</span></div>
-            ${tbhRequestsEnabled() ? `<div class="profile-stat-card"><strong>${appSymbolMarkup("tbh", "profile-stat-symbol tbh-stat-symbol")}${Number(profile.tbh_unique_requester_count || 0).toLocaleString()}</strong><span>TBH Requests</span></div>` : ""}
+            <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart")}</span>${stat(profile.vote_count)}</strong><span>Votes Received</span></div>
+            ${tbhRequestsEnabled() ? `<div class="profile-stat-card"><strong>${appSymbolMarkup("tbh", "profile-stat-symbol tbh-stat-symbol")}${stat(profile.tbh_unique_requester_count)}</strong><span>TBH Requests</span></div>` : ""}
         </div>
     </article>`;
     if (state.selectedClassmateTopQuestionsWeekly === null) {
@@ -1709,11 +3640,34 @@ function renderClassmateProfile() {
     } else {
         renderProfilePolls($("#classmateAllTimePolls"), state.selectedClassmateTopQuestionsAllTime, "No polls yet");
     }
+    if (friendsMayShow()) void friends().then((people) => people.renderProfileAction($("#classmateProfileDialog"), profile)).catch(() => null);
+    if (pokesMayShow()) void pokes().then((module) => module.renderProfile($("#classmateProfileDialog"), profile)).catch(() => null);
 }
 
-async function openClassmateProfile(userId) {
+// UserProfileModel.loadBudgetSeconds: another person's profile answers a
+// retryable 503 (Retry-After) while their vote counts can't be read in time.
+// Read it again quietly inside the same 8 s budget before saying it failed.
+const PROFILE_BUSY_RETRY_DELAYS_MS = [1000, 2000, 4000];
+// app/api/errors.py: the profile-statistics 503 (Retry-After: 1). Any other
+// 503 (load shedding) is not retried here.
+const PROFILE_BUSY_DETAIL = "Profile statistics are temporarily unavailable";
+
+async function getProfileRetryingBusy(userId, isCurrent) {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await api.getProfile(userId);
+        } catch (error) {
+            const delay = PROFILE_BUSY_RETRY_DELAYS_MS[attempt];
+            if (error?.status !== 503 || error.detail !== PROFILE_BUSY_DETAIL || delay === undefined || !isCurrent()) throw error;
+            await new Promise((resolve) => setTimeout(resolve, delay));
+            if (!isCurrent()) throw error;
+        }
+    }
+}
+
+async function openClassmateProfile(userId, fallbackPreview = null, { unavailableToast = false } = {}) {
     const preview = [...(state.classmateDirectory || []), ...(state.classmates || [])]
-        .find((classmate) => String(classmate.user_id) === String(userId));
+        .find((classmate) => String(classmate.user_id) === String(userId)) || fallbackPreview;
     if (!preview) return;
     const generation = ++state.classmateProfileGeneration;
     state.classmateProfileReturnToDirectory = $("#classmateDirectoryDialog").open;
@@ -1726,12 +3680,22 @@ async function openClassmateProfile(userId) {
     $("#classmateProfileStatus").textContent = "Loading profile...";
     openDetailScreen($("#classmateProfileDialog"));
     const requests = await Promise.allSettled([
-        api.getProfile(userId),
+        getProfileRetryingBusy(userId, () => generation === state.classmateProfileGeneration
+            && !$("#classmateProfileDialog").classList.contains("hidden")),
         api.getTopQuestions(userId, "weekly", 10),
         api.getTopQuestions(userId, "all_time", 3),
         api.getProfileAskTarget(userId),
     ]);
     if (generation !== state.classmateProfileGeneration) return;
+    // A feed row's person the server won't show this account (gone, or a block
+    // either way: a content refusal): closed again with the feed's own line.
+    if (unavailableToast && requests[0].status === "rejected" && isContentRefusal(requests[0].reason)) {
+        if (!$("#classmateProfileDialog").classList.contains("hidden")) {
+            closeDetailScreen($("#classmateProfileDialog"));
+            showToast("This person doesn’t have an available profile yet.");
+        }
+        return;
+    }
     if (requests[0].status === "fulfilled") state.selectedClassmateProfile = requests[0].value;
     if (requests[1].status === "fulfilled") state.selectedClassmateTopQuestionsWeekly = requests[1].value;
     else state.selectedClassmateTopQuestionsWeekly = [];
@@ -1745,7 +3709,7 @@ async function openClassmateProfile(userId) {
             : null;
     }
     $("#classmateProfileStatus").textContent = requests[0].status === "rejected"
-        ? (requests[0].reason?.message || "Could not load this profile.")
+        ? readFailureMessage(requests[0].reason, "Could not load this profile.")
         : "";
     renderClassmateProfile();
 }
@@ -1763,38 +3727,60 @@ function backToClassmates() {
 async function moderateSelectedClassmate(action) {
     const profile = state.selectedClassmateProfile;
     if (!profile?.user_id) return;
-    const verb = action === "block" ? "block" : "report";
-    if (!confirm(`${verb === "block" ? "Block" : "Report"} ${displayName(profile)}?${verb === "block" ? " They will be removed from your Valid experience." : " Valid will review this profile."}`)) return;
-    $("#classmateProfileStatus").textContent = verb === "block" ? "Blocking profile…" : "Sending report…";
+    if (action === "report") {
+        // Report {first}: categories first; the server blocks them too, so the profile closes (iOS UserProfileView).
+        const flows = await safetyFlows();
+        if (!flows) return;
+        const { reportPerson } = flows;
+        const sent = await reportPerson({
+            api, viewerId: api.user.id, reportedUserId: profile.user_id,
+            firstName: profile.first_name || displayName(profile),
+            photosEnabled: state.config?.enable_report_photos === true, userMessage,
+        });
+        if (!sent) return;
+        void friendsPromise?.then((people) => people.forget(profile.user_id)).catch(() => null);
+        state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(profile.user_id));
+        // Back where the profile was opened from, as iOS (ClassmatesListView stays under the profile):
+        // a profile opened from Classmates puts the sheet back, so its history entry is real again.
+        backToClassmates();
+        // The web's own line from before the categories: a visible sign it went (iOS gives a haptic).
+        showToast("Report sent. Thank you for helping keep Valid safe.");
+        return;
+    }
+    // Block {first}? (PersonSafetyCopy); the profile closes, as iOS.
+    if (!await confirmBlock(profile.first_name || displayName(profile))) return;
+    $("#classmateProfileStatus").textContent = "Blocking profile…";
     try {
-        if (verb === "block") {
-            await api.blockUser(api.user.id, profile.user_id);
-            state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(profile.user_id));
-            closeDetailScreen($("#classmateProfileDialog"));
-            showToast("Profile blocked");
-        } else {
-            await api.reportUser(api.user.id, profile.user_id);
-            $("#classmateProfileStatus").textContent = "Report sent. Thank you for helping keep Valid safe.";
-        }
+        await api.blockUser(api.user.id, profile.user_id);
+        void friendsPromise?.then((people) => people.forget(profile.user_id)).catch(() => null);
+        state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(profile.user_id));
+        backToClassmates();
+        showToast("Profile blocked");
     } catch (error) {
-        $("#classmateProfileStatus").textContent = friendlyErrorMessage(error, `Could not ${verb} this profile.`);
+        $("#classmateProfileStatus").textContent = friendlyErrorMessage(error, "Could not block this profile.");
     }
 }
 
 async function loadProfilePanel({ force = false } = {}) {
     renderProfilePanel();
+    // Read on every visit, never waited on (the server caches the answer).
+    if (state.config?.votes_are_in_enabled !== false) void votesAreIn().then((recap) => recap.refreshEntry($("#votesAreInEntry"))).catch(() => null);
     if (!force && Date.now() - state.profilePanelLoadedAt < 60_000) return;
     if (state.profilePanelLoading) return state.profilePanelLoading;
-    state.profilePanelLoading = refreshProfilePanelData();
+    const loading = refreshProfilePanelData();
+    state.profilePanelLoading = loading;
     try {
-        await state.profilePanelLoading;
-        state.profilePanelLoadedAt = Date.now();
+        // A read dropped for an account that left (false) marks nothing loaded,
+        // and only this load may mark its own result or clear its own marker.
+        const kept = await loading;
+        if (kept !== false && state.profilePanelLoading === loading) state.profilePanelLoadedAt = Date.now();
     } finally {
-        state.profilePanelLoading = null;
+        if (state.profilePanelLoading === loading) state.profilePanelLoading = null;
     }
 }
 
 async function refreshProfilePanelData() {
+    const current = accountScope();
     $("#profileStatus").textContent = "Loading your profile...";
     const requests = [
         { key: "profile", promise: api.getProfile(api.user.id) },
@@ -1806,6 +3792,8 @@ async function refreshProfilePanelData() {
     if (!state.inviteStatus) requests.push({ key: "inviteStatus", promise: api.getInviteStatus(api.user.id) });
     if (!state.classmateDirectory || state.activeClassmatesThisWeek === null) requests.push({ key: "classmates", promise: api.getClassmatesWithMetadata(api.user.id, "", 500) });
     const results = await Promise.allSettled(requests.map((request) => request.promise));
+    // Another account (or none) since: nothing of these answers is kept or drawn.
+    if (!current()) return false;
     let profileError = "";
     requests.forEach((request, index) => {
         const result = results[index];
@@ -1828,7 +3816,7 @@ async function refreshProfilePanelData() {
         } else if (request.key === "askLink" && result.reason?.status === 404) {
             $("#askLinkSection").classList.add("hidden");
         } else {
-            profileError ||= result.reason?.message || "Could not load all profile details.";
+            profileError ||= userMessage(result.reason, "Could not load all profile details.");
         }
     });
     $("#profileStatus").textContent = profileError;
@@ -1874,7 +3862,7 @@ async function addBackupPasskey(trigger = null) {
         successHaptic();
         showToast("Backup passkey added");
     } catch (error) {
-        const message = error.message || "Could not add that passkey.";
+        const message = userMessage(error, "Could not add that passkey.");
         $("#passkeyEnrollmentStatus").textContent = message;
         showToast(message);
     } finally {
@@ -1885,37 +3873,303 @@ async function addBackupPasskey(trigger = null) {
     }
 }
 
+// LoginView.swift: the Face ID sign-in. The browser needs a tap before it shows
+// the passkey prompt, so "Log in" on the age screen starts it in that tap.
 async function handlePasskeySignIn() {
     const button = $("#passkeyButton");
+    if (state.passkeySignInRunning) return;
+    state.passkeySignInRunning = true;
     $("#authStatus").textContent = "";
-    setButtonLoading(button, true, "Checking your passkey...");
+    $("#authBrowserHelp").classList.add("hidden");
+    button.disabled = true;
+    $("#passkeyButtonLabel").textContent = "Signing in...";
     try {
         const login = demoMode ? await api.demoLogin() : await signInWithPasskey(api);
         api.saveSession(login);
-        await showSignedIn();
+        await finishSignIn();
     } catch (error) {
         reportAuthFailure(error);
         showAuthBrowserHelp(error, false);
-        $("#authStatus").textContent = friendlyErrorMessage(error, "Passkey sign-in failed. Please try again.");
+        $("#authStatus").textContent = passkeySignInErrorMessage(error);
+    } finally {
+        state.passkeySignInRunning = false;
+        button.disabled = !passkeysSupported() && !demoMode;
+        $("#passkeyButtonLabel").textContent = deviceAuthCopy()["sign-in"];
+    }
+}
+
+// LoginView.swift errors point to phone sign-in when the web offers it.
+function passkeySignInErrorMessage(error) {
+    const fallback = "Passkey sign-in failed. Please try again.";
+    if (!phoneSignInEnabled()) return friendlyErrorMessage(error, fallback);
+    if (error?.code === "passkey_not_completed" || error?.name === "NotAllowedError") return "No passkey found. Please sign in with your phone number.";
+    if (error?.status === 408 || error?.code === "request_timeout") return "The server took too long to respond. Try again or use your phone number.";
+    if (["embedded_browser", "passkeys_unavailable", "related_origins_unavailable", "unsupported_origin", "secure_context"].includes(error?.code)) {
+        return `${friendlyErrorMessage(error, fallback)} You can also sign in with your phone number.`;
+    }
+    if (error?.status === 429) return friendlyErrorMessage(error, fallback);
+    return "Sign in failed. Please try again or use your phone number.";
+}
+
+// Face ID is what iPhone owners know the passkey by; elsewhere it is the
+// phone's screen lock, so the iOS copy names that instead.
+function deviceAuthCopy() {
+    return isAppleTouchDevice() ? {
+        "sign-in": "Sign in with Face ID",
+        back: "Back to Face ID sign in",
+        private: "Face ID stays on your iPhone. Valid never sees it.",
+        required: "Required to finish setup · Secured by Apple",
+        secured: "Secured by Apple · Valid never sees your Face ID",
+        signed: "You can sign back into Valid with Face ID.",
+    } : {
+        "sign-in": "Sign in with a passkey",
+        back: "Back to passkey sign in",
+        private: "Your screen lock stays on your phone. Valid never sees it.",
+        required: "Required to finish setup · Secured by your phone",
+        secured: "Secured by your phone · Valid never sees your screen lock",
+        signed: "You can sign back into Valid with your passkey.",
+    };
+}
+
+function applyDeviceAuthCopy() {
+    const copy = deviceAuthCopy();
+    $$("[data-device-copy]").forEach((element) => {
+        const text = copy[element.dataset.deviceCopy];
+        if (text) element.textContent = text;
+    });
+}
+
+// Signed out, the age screen is the root for everyone (GettingStartedView).
+// Sign-in is a sheet over it; session trouble gets its own recovery card.
+function showSignedOutRoot({ signIn = false, message = "" } = {}) {
+    // Signed-out screens only: the sign-in and sign-up text codes need it.
+    loadTurnstileScript();
+    showAuthView();
+    hideSessionRecovery();
+    if (!$("#signupDialog").open) openSignupDialog();
+    if (signIn) openSignInSheet({ message });
+}
+
+function closeSignedOutRoot() {
+    for (const id of ["#signInDialog", "#addSchoolDialog", "#signupDialog"]) {
+        if ($(id).open) $(id).close();
+    }
+    // Signed in: an unfinished sign-up in this tab (saved draft included) is
+    // not left for whoever uses it next.
+    resetSignupForm();
+    clearEarlyChallenge();
+    clearInterval(state.signInResendTimer);
+    clearInterval(state.signupResendTimer);
+}
+
+// SessionRecoveryView (RootScreens.swift).
+function showSessionRecovery(message, { checking = false } = {}) {
+    showAuthView();
+    for (const id of ["#signInDialog", "#addSchoolDialog", "#signupDialog"]) {
+        if ($(id).open) $(id).close();
+    }
+    $("#sessionRecoveryCard").classList.remove("hidden");
+    $("#sessionRecoveryStatus").textContent = message;
+    $("#retrySessionButton").disabled = checking;
+    $("#retrySessionButton").textContent = checking ? "Loading account…" : "Try again";
+}
+
+function hideSessionRecovery() {
+    $("#sessionRecoveryCard").classList.add("hidden");
+}
+
+async function useAnotherAccount() {
+    const button = $("#useAnotherAccountButton");
+    button.disabled = true;
+    try {
+        await api.logout?.().catch(() => null);
+        api.clearSession();
+    } finally {
+        button.disabled = false;
+    }
+    forgetSignedInAccount();
+    forgetSharedLink();
+    // Another account is coming: this browser's subscription is not kept for it.
+    const previousRelease = state.deviceRelease;
+    state.deviceRelease = Promise.resolve(previousRelease).catch(() => null)
+        .then(() => detachWebPushSubscription({ server: false })).catch(() => null);
+    resetSignupForm();
+    clearEarlyChallenge();
+    sessionRestorePending = false;
+    showSignedOutRoot();
+}
+
+function openSignInSheet({ startPasskey = false, message = "" } = {}) {
+    const dialog = $("#signInDialog");
+    // The challenge before the tap, so "Sign in" opens the passkey sheet at once.
+    if (!demoMode && passkeysSupported()) prefetchSignInChallenge(api);
+    showSignInSection("passkey");
+    $("#authStatus").textContent = message;
+    if (!passkeysSupported() && !demoMode) {
+        $("#passkeyButton").disabled = true;
+        $("#authStatus").textContent ||= "This browser does not support passkeys. Try current Chrome, Safari, or Edge.";
+        showAuthBrowserHelp({ code: "passkeys_unavailable" }, false);
+    }
+    if (!dialog.open) {
+        dialog.showModal();
+        // Not the Cancel button: the sheet opens without a focus ring, as on iOS.
+        if (document.activeElement?.matches?.("[data-sign-in-cancel]")) document.activeElement.blur();
+    }
+    renderSignInPhoneOption();
+    void loadSignedOutConfig().then(renderSignInPhoneOption);
+    if (startPasskey && !$("#passkeyButton").disabled) void handlePasskeySignIn();
+    else if (message) requestAnimationFrame(() => $("#passkeyButton").focus());
+}
+
+function closeSignInSheet() {
+    clearInterval(state.signInResendTimer);
+    if ($("#signInDialog").open) $("#signInDialog").close();
+}
+
+// The config read is public; signed out it tells the sign-up and sign-in
+// screens which optional steps the server has turned on.
+async function loadSignedOutConfig() {
+    if (state.config) return state.config;
+    state.signedOutConfigLoad ||= api.getConfig().then((config) => {
+        if (!state.config && config) state.config = config;
+        return state.config;
+    }).catch(() => null).finally(() => { state.signedOutConfigLoad = null; });
+    return state.signedOutConfigLoad;
+}
+
+// Text-code sign-in needs browser-safe login routes (Turnstile on the send,
+// an HttpOnly cookie on the confirm). The server turns it on in config.
+function phoneSignInEnabled() {
+    return state.config?.enable_web_phone_login === true && typeof api?.requestLoginVerification === "function";
+}
+
+function renderSignInPhoneOption() {
+    $("#signInPhoneOption").classList.toggle("hidden", !phoneSignInEnabled());
+}
+
+function showSignInSection(section) {
+    $("#signInPasskeySection").classList.toggle("hidden", section !== "passkey");
+    $("#signInPhoneSection").classList.toggle("hidden", section !== "phone");
+    $("#signInCodeSection").classList.toggle("hidden", section !== "code");
+    if (section === "phone") {
+        $("#signInPhoneStatus").textContent = "";
+        $("#signInSendCode").disabled = signupPhoneDigits($("#signInPhone").value).length !== 10;
+        setTimeout(() => $("#signInPhone").focus({ preventScroll: true }), 400);
+    }
+    if (section === "code") {
+        $("#signInCodeStatus").textContent = "";
+        $("#signInCode").value = "";
+        $("#signInVerify").disabled = true;
+        setTimeout(() => $("#signInCode").focus({ preventScroll: true }), 300);
+    }
+}
+
+async function sendSignInCode(button = $("#signInSendCode")) {
+    const phoneNumber = signupPhoneDigits($("#signInPhone").value);
+    const status = state.signInPhone && !$("#signInCodeSection").classList.contains("hidden") ? $("#signInCodeStatus") : $("#signInPhoneStatus");
+    if (phoneNumber.length !== 10) {
+        status.textContent = "Enter a valid 10-digit phone number.";
+        return;
+    }
+    if (state.signInSending) return;
+    state.signInSending = true;
+    setButtonLoading(button, true, "Sending…");
+    status.textContent = "";
+    try {
+        const turnstileToken = await getSignupTurnstileToken("#signInTurnstile");
+        const session = await api.requestLoginVerification(phoneNumber, turnstileToken);
+        resetSignupTurnstile();
+        state.signInPhone = phoneNumber;
+        if ($("#signInCodeSection").classList.contains("hidden")) showSignInSection("code");
+        else $("#signInCodeStatus").textContent = "A verification code was sent. Enter the newest code below.";
+        startResendCountdown($("#signInResend"), session?.resend_available_at, "signInResendTimer");
+    } catch (error) {
+        if (error.status === 404) {
+            await showNumberNotSignedUp(phoneNumber);
+            return;
+        }
+        status.textContent = userMessage(error, "Unable to send a verification code. Please try again.");
+    } finally {
+        state.signInSending = false;
+        setButtonLoading(button, false);
+        if (button === $("#signInSendCode")) button.disabled = signupPhoneDigits($("#signInPhone").value).length !== 10;
+    }
+}
+
+async function verifySignInCode() {
+    const button = $("#signInVerify");
+    const code = $("#signInCode").value.replace(/\D/g, "");
+    if (code.length !== 6 || !state.signInPhone) return;
+    setButtonLoading(button, true, "Signing in...");
+    $("#signInCodeStatus").textContent = "";
+    try {
+        const login = await api.confirmLoginVerification(state.signInPhone, code);
+        api.saveSession(login);
+        state.signInPhone = null;
+        await finishSignIn();
+    } catch (error) {
+        if (error.status === 404) {
+            await showNumberNotSignedUp(state.signInPhone);
+            return;
+        }
+        $("#signInCodeStatus").textContent = userMessage(error, "Unable to verify the code. Please try again.");
     } finally {
         setButtonLoading(button, false);
+        button.disabled = $("#signInCode").value.replace(/\D/g, "").length !== 6;
     }
 }
 
-function deviceInstallationId() {
-    const key = "valid.web.installation-id";
-    let value = localStorage.getItem(key);
-    if (!value) {
-        value = crypto.randomUUID();
-        localStorage.setItem(key, value);
-    }
-    return value;
+// LoginView.swift "Number Not Signed Up": the number goes to sign-up instead.
+async function showNumberNotSignedUp(phoneNumber) {
+    const proceed = await confirmSheet({
+        title: "Number Not Signed Up",
+        message: "This phone number isn't signed up yet. We'll help you create a new account.",
+        confirmLabel: "Continue",
+        cancelLabel: "Cancel",
+    });
+    if (!proceed) return;
+    closeSignInSheet();
+    if (phoneNumber) $("#signupPhone").value = formatSignupPhone(phoneNumber);
+    if (!$("#signupDialog").open) openSignupDialog();
+    setSignupStep(SIGNUP_STEP.age);
 }
 
+// Resend Code / Resend in Ns, from the server's resend time (30 s by default).
+function startResendCountdown(button, availableAt, timerKey) {
+    clearInterval(state[timerKey]);
+    const parsed = Date.parse(availableAt || "");
+    const readyAt = Number.isFinite(parsed) ? parsed : Date.now() + 30_000;
+    const tick = () => {
+        const seconds = Math.max(0, Math.ceil((readyAt - Date.now()) / 1000));
+        button.disabled = seconds > 0;
+        button.textContent = seconds > 0 ? `Resend in ${seconds}s` : "Resend Code";
+        if (!seconds) clearInterval(state[timerKey]);
+    };
+    tick();
+    state[timerKey] = setInterval(tick, 1000);
+}
+
+// Sign-in (passkey or text code) from the age screen lands on Play after the
+// same sheets as a new account. A link keeps its own destination: a push tap
+// or chat link, and ?signin=1 links (which keep the Feed landing they always
+// had). ?postauth=1 asks for the iOS landing explicitly (also in the demo).
+async function finishSignIn() {
+    const params = new URLSearchParams(location.search);
+    const routed = ["tab", "notification", "chat", "manage", "story", "call"].some((key) => params.has(key));
+    const explicit = params.get("postauth") === "1";
+    const landsOnPlay = !routed && (explicit || (!demoMode && params.get("signin") !== "1"));
+    closeSignedOutRoot();
+    state.postAuthLanding = landsOnPlay ? "play" : null;
+    await showSignedIn();
+    if (state.postAuthLanding !== "play") return;
+    if (state.activePanel !== "play") switchPanel("play", { historyMode: "replace", restoreScroll: false });
+    void runPostAuthSheets({ reason: "signin" });
+}
+
+// January 1 of (this year − age), as iOS sends it; "55+" is 55 (app/signup/model.js).
+// The grade step loads app/signup/, so it is always here by account creation.
 function dateOfBirthFromAge(value) {
-    const age = Number(value);
-    if (!Number.isInteger(age) || age < 13 || age > 27) return null;
-    return `${new Date().getFullYear() - age}-01-01T00:00:00Z`;
+    return signupParity ? signupParity.dateOfBirth(value, { underThirteenApproved: Boolean(parentApprovalFor(value)) }) : null;
 }
 
 function signupPhoneDigits(value) {
@@ -1941,30 +4195,121 @@ const signupGradeCatalog = [
     { name: "Senior", gradeNumber: 12 },
 ];
 
+// AgeWheelPicker.ages: 0 ("Select your age"), 13...55 ("55+").
+const SIGNUP_MIN_AGE = 13;
+const SIGNUP_MAX_AGE = 55;
+// OnboardingFlowView order.
+const SIGNUP_STEP = Object.freeze({
+    age: 0, contacts: 1, school: 2, grade: 3, phone: 4, code: 5, firstName: 6,
+    lastName: 7, username: 8, gender: 9, photo: 10, passkey: 11, welcome: 12,
+});
+
+// GettingStartedView: "How old are you?" until a row is picked, then its
+// label; Get Started stays off on "Select your age" (0).
 function selectSignupAge(value, { scroll = true, smooth = false } = {}) {
-    const age = Math.max(13, Math.min(27, Number(value) || 13));
+    const rows = $$('[data-signup-age]');
+    const wanted = Number(value) || 0;
+    let index = rows.findIndex((option) => Number(option.dataset.signupAge) === wanted);
+    if (index < 0) index = wanted > SIGNUP_MAX_AGE ? rows.length - 1 : 0;
+    const age = Number(rows[index].dataset.signupAge);
     $("#signupAge").value = String(age);
-    $("#signupAgeValue").textContent = String(age);
-    $$('[data-signup-age]').forEach((option) => {
-        const selected = Number(option.dataset.signupAge) === age;
-        option.setAttribute("aria-selected", String(selected));
-    });
+    $("#signupAgeValue").textContent = age ? rows[index].textContent : "How old are you?";
+    $("#signupAgeValue").classList.toggle("is-question", !age);
+    rows.forEach((option, rowIndex) => option.setAttribute("aria-selected", String(rowIndex === index)));
+    $('[data-signup-step="0"] [data-signup-next]').disabled = age === 0;
     if (scroll) {
-        $("#signupAgeWheel").scrollTo({ top: (age - 13) * 40, behavior: smooth ? "smooth" : "auto" });
+        $("#signupAgeWheel").scrollTo({ top: index * 40, behavior: smooth ? "smooth" : "auto" });
     }
+}
+
+// Sign-up at parity with iOS (app/signup/): the grade step's school-kind
+// check, graduation years for a college and the optional major. Loaded on
+// demand once a school is picked; until then nothing of it runs.
+let signupParity = null;
+let signupParityPromise = null;
+function loadSignupParity() {
+    signupParityPromise ||= import("./signup/index.js").then(({ loadSignupParity: load }) => load({
+        getAPI: () => api,
+        demoMode,
+        getSchool: () => state.signupSelectedSchool,
+        getGrade: () => $("#signupGrade").value,
+        setGrade: selectSignupGrade,
+        isGradeStepShowing: () => state.signupStep === SIGNUP_STEP.grade,
+        goToSchool: () => setSignupStep(SIGNUP_STEP.school),
+        finishGradeStep: () => setSignupStep(SIGNUP_STEP.phone),
+        setStatus: (text) => { $("#signupStatus").textContent = text; },
+    })).then((module) => (signupParity = module), (error) => {
+        signupParityPromise = null;
+        throw error;
+    });
+    return signupParityPromise;
+}
+
+// UNDER-13 WEB SIGN-UP SWITCH. Read this before touching it.
+// What it gates: the "< 13" row on the age wheel and the whole parent-approval
+// flow (app/signup/parent-approval/, iOS ParentApprovalView parity), and the
+// `parental_approval_token` sign-up sends. Off (as shipped): no "< 13" row, the
+// approval code is never loaded, no /parent-approvals request is ever made.
+// Only the localhost demo turns it on (?demo=1&under13=1), for tests and
+// screenshots (tests/signup-under13.spec.js proves off = unreachable).
+// The server refuses under-13 web sign-up today. Before this can work, six7 must:
+//   1. app/models/user_profile_schemas.py:175-190 — WebUserProfileCreate has no
+//      parental_approval_token (dropped silently; SignupUserProfileCreate has it
+//      at :172), and validate_web_signup_age (:180-187) refuses every age under
+//      13 with 422; it must accept a token-backed under-13 sign-up (a model
+//      validator or a route check: a field validator can't see the token).
+//   2. app/api/passkey.py:208-300 (POST /auth/passkey/signup/complete) — a new
+//      server-side switch, default off; PARENT_APPROVAL_ENABLED is shared with
+//      iOS and already on, and a client-only switch stops nothing.
+// Turning it on is a child-safety and legal decision that belongs to Jason
+// (consent method, public 13+ Terms/Privacy, COPPA). Do not turn on without
+// his written go.
+const UNDER_13_WEB_SIGNUP = false;
+const under13SignupOn = UNDER_13_WEB_SIGNUP || (demoMode && new URLSearchParams(location.search).get("under13") === "1");
+// { token, age, parentDigits } once a parent approved; memory only.
+let parentApproval = null;
+let parentApprovalFlowPromise = null;
+function parentApprovalFor(age) {
+    return under13SignupOn && parentApproval && Number(age) === parentApproval.age ? parentApproval : null;
+}
+function openParentApproval() {
+    if (!under13SignupOn) return;
+    parentApprovalFlowPromise ||= import("./signup/parent-approval/index.js").then(({ loadParentApproval }) => loadParentApproval({
+        getAPI: () => api,
+        demoMode,
+        getInstallId: deviceInstallationId,
+        onApproved: (approval) => {
+            parentApproval = approval;
+            renderSignupPhoneWords();
+            setSignupStep(SIGNUP_STEP.contacts);
+        },
+        onBackToAge: () => {
+            selectSignupAge(0);
+            setSignupStep(SIGNUP_STEP.age);
+        },
+    })).catch((error) => {
+        parentApprovalFlowPromise = null;
+        throw error;
+    });
+    void parentApprovalFlowPromise.then((flow) => flow.open()).catch((error) => {
+        $("#signupStatus").textContent = userMessage(error, "Couldn’t complete this request. Try again.");
+    });
+}
+// PhoneNumberEntryView: an approved child's words, else the usual ones.
+function renderSignupPhoneWords() {
+    const child = Boolean(parentApprovalFor($("#signupAge").value));
+    $('[data-signup-step="4"] h2').textContent = child ? "Your phone number" : "What's your phone number?";
+    $(".signup-phone-hint").textContent = child ? "Use your own number, not your parent's" : "This will be used to identify your account";
+}
+function resetParentApproval() {
+    parentApproval = null;
+    void parentApprovalFlowPromise?.then((flow) => flow.reset()).catch(() => null);
+    renderSignupPhoneWords();
 }
 
 function signupGraduationYear(gradeNumber, date = new Date()) {
     const academicYearEnd = date.getFullYear() + (date.getMonth() >= 6 ? 1 : 0);
     return academicYearEnd + (12 - gradeNumber);
-}
-
-function availableSignupGrades() {
-    const school = state.signupSelectedSchool;
-    const minGrade = Number.isFinite(Number(school?.min_grade)) ? Number(school.min_grade) : 6;
-    const maxGrade = Number.isFinite(Number(school?.max_grade)) ? Number(school.max_grade) : 12;
-    const available = signupGradeCatalog.filter(({ gradeNumber }) => gradeNumber >= minGrade && gradeNumber <= maxGrade);
-    return available.length ? available : signupGradeCatalog;
 }
 
 function selectSignupGrade(value) {
@@ -1978,16 +4323,15 @@ function selectSignupGrade(value) {
     $("#signupStatus").textContent = "";
 }
 
+// GradeSelectionView: drawn by app/signup/ from the school's kind (it never
+// guesses); a picked school starts that lookup before the step shows.
 function renderSignupGradeOptions() {
-    const grades = availableSignupGrades();
-    const currentGrade = $("#signupGrade").value;
-    const currentGradeAvailable = grades.some(({ name }) => name === currentGrade);
-    $("#signupGradeOptions").innerHTML = grades.map(({ name, gradeNumber }) => {
-        const selected = currentGradeAvailable && name === currentGrade;
-        return `<button class="signup-grade-option ${selected ? "selected" : ""}" type="button" role="radio" aria-checked="${selected}" data-signup-grade="${escapeHTML(name)}"><span><strong>${escapeHTML(name)}</strong><small>C/O ${signupGraduationYear(gradeNumber)}</small></span></button>`;
-    }).join("");
-    if (!currentGradeAvailable) $("#signupGrade").value = "";
-    $("#signupGradeContinue").disabled = !currentGradeAvailable;
+    if (signupParity) return void signupParity.renderGrade();
+    if (!state.signupSelectedSchool) return;
+    $("#signupGradeContinue").disabled = true;
+    void loadSignupParity().then((module) => module.renderGrade()).catch(() => {
+        if (state.signupStep === SIGNUP_STEP.grade) $("#signupStatus").textContent = "Couldn't check your school";
+    });
 }
 
 function selectSignupGender(value) {
@@ -2003,7 +4347,9 @@ function selectSignupGender(value) {
 
 function showAuthBrowserHelp(error, signup) {
     const link = $(signup ? '#signupBrowserHelp' : '#authBrowserHelp');
-    const recoverable = ['embedded_browser', 'passkeys_unavailable', 'related_origins_unavailable', 'unsupported_origin', 'secure_context', 'passkey_security'].includes(error?.code);
+    // Another browser on the same blocked network would fail the same way.
+    const recoverable = ['embedded_browser', 'passkeys_unavailable', 'related_origins_unavailable', 'unsupported_origin', 'secure_context', 'passkey_security'].includes(error?.code)
+        && error?.passkeyContext !== 'webauthn.related_origin_unreachable';
     link.classList.toggle('hidden', !recoverable);
     if (recoverable) {
         link.href = authBrowserURL({ signup });
@@ -2011,22 +4357,28 @@ function showAuthBrowserHelp(error, signup) {
     }
 }
 
-async function openSignupDialog() {
-    if (!demoMode) {
-        try {
-            await checkPasskeyEnvironment();
-            if (!await enablePreviewSignup()) return;
-        }
-        catch (error) {
-            $('#authStatus').textContent = error.message;
-            showAuthBrowserHelp(error, false);
-            const help = $('#authBrowserHelp');
-            if (!help.classList.contains('hidden')) help.href = authBrowserURL({ signup: true });
-            reportAuthFailure(error);
-            return;
-        }
-    }
+// Opens the age screen, the signed-out root. The passkey environment is checked
+// when "Get Started!" is tapped, so the root always shows.
+function openSignupDialog() {
+    // Read before anything below resets the steps (and with them the draft).
+    const draft = takeSignupDraft();
+    // "Log in" here opens the passkey sheet in its tap: its challenge comes first.
+    if (!demoMode && passkeysSupported()) prefetchSignInChallenge(api);
     state.signupCompletionUncertain = false;
+    state.signupAccountCreated = false;
+    state.signupPickedContacts = [];
+    state.signupContactsChosen = false;
+    state.signupContactPickerFailed = false;
+    state.signupVoteCount = 0;
+    state.signupUsernameChecked = null;
+    state.signupCodeSentTo = null;
+    state.signupResendAvailableAt = null;
+    state.signupResumeStep = null;
+    state.signupVerifiedUntil = 0;
+    state.signupHeldCredential = null;
+    state.signupRetryAt = 0;
+    readInviteToken();
+    void loadSignedOutConfig().then(renderSignupConfigOptions);
     $('#signupForm').querySelectorAll('button[type="submit"]').forEach(button => { button.disabled = false; });
     $('#signupRecoverAccount').classList.add('hidden');
     $('#signupBrowserHelp').classList.add('hidden');
@@ -2034,15 +4386,74 @@ async function openSignupDialog() {
     $("#signupStatus").textContent = "";
     resetSignupPhotoPreview();
     resetSignupSchoolPicker();
+    if (new URL(location.href).searchParams.get('quiz') === 'rankings') {
+        // Fetch the directory record again. The guest choice is a suggestion only.
+        const generation = state.signupSchoolLookupGeneration;
+        try {
+            const hint = JSON.parse(sessionStorage.getItem('valid:quiz-school'));
+            if (hint?.id && hint.name) {
+                void api.request('/highschools/search?q='+encodeURIComponent(hint.name),{auth:false}).then(result=>{
+                    if (generation !== state.signupSchoolLookupGeneration || state.signupSelectedSchool) return;
+                    const match = result.schools?.find(s=>s.id===hint.id);
+                    if (!match) return;
+                    state.signupNearbySchools = [match];
+                    renderSignupSchoolStep();
+                }).catch(()=>{});
+            }
+        } catch {}
+    }
     state.signupPhoneVerified = false;
+    state.signupPhoneProof = null;
     state.signupVerifiedPhone = null;
     resetSignupTurnstile({ remove: true });
     $("#signupPhoneCode").value = "";
-    selectSignupAge($("#signupAge").value || 13, { scroll: false });
+    $("#signupSmsOptInBox").checked = false;
+    $("#signupUsernameStatus").replaceChildren();
+    $("#signupPasskeyExplainer").classList.remove("hidden");
+    $("#signupPasskeyDone").classList.add("hidden");
+    if (under13SignupOn && !$('[data-signup-age="12"]')) $('[data-signup-age="0"]').insertAdjacentHTML("afterend", '<button type="button" role="option" aria-selected="false" data-signup-age="12">&lt; 13</button>');
+    selectSignupAge($("#signupAge").value || 0, { scroll: false });
+    signupParity?.reset();
+    resetParentApproval();
     renderSignupGradeOptions();
-    setSignupStep(0);
+    setSignupStep(SIGNUP_STEP.age);
     $("#signupDialog").showModal();
+    // The dialog focuses its first link (Terms); iOS shows no focus here.
+    if ($("#signupDialog").contains(document.activeElement) && document.activeElement.matches("a")) document.activeElement.blur();
+    if (draft) resumeSignupDraft(draft);
     requestAnimationFrame(() => selectSignupAge($("#signupAge").value));
+}
+
+// PhoneNumberEntryView shows the SMS opt-in only when the server turns it on;
+// ContactsPermissionView's note comes from contacts_upload_disclosure_text.
+function renderSignupConfigOptions() {
+    $("#signupSmsOptIn").classList.toggle("hidden", state.config?.enable_sms_opt_in_prompt !== true);
+    const note = String(state.config?.contacts_upload_disclosure_text || "").trim();
+    const privacy = $("#signupContactsPrivacy");
+    if (note) privacy.innerHTML = `${escapeHTML(note)} <a href="../privacy-policy.html" target="_blank">Privacy Policy</a>`;
+    else privacy.textContent = "Valid really cares about your privacy. We will never spam your contacts.";
+}
+
+// Invite credit: a link that reaches the web app with ?invite=<token> keeps
+// the token for this tab and sends it with signup (backend inviteToken).
+const INVITE_TOKEN_KEY = "valid:invite-token";
+
+function readInviteToken() {
+    const url = new URL(location.href);
+    const token = url.searchParams.get("invite") || url.searchParams.get("inviteToken");
+    if (token !== null) {
+        url.searchParams.delete("invite");
+        url.searchParams.delete("inviteToken");
+        history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+        if (/^[A-Za-z0-9_-]{8,128}$/.test(token)) {
+            state.inviteToken = token;
+            try { sessionStorage.setItem(INVITE_TOKEN_KEY, token); } catch (_) { /* Kept in memory for this page. */ }
+        }
+    }
+    if (!state.inviteToken) {
+        try { state.inviteToken = sessionStorage.getItem(INVITE_TOKEN_KEY) || null; } catch (_) { /* No stored invite. */ }
+    }
+    return state.inviteToken;
 }
 
 async function turnstileSiteKey() {
@@ -2050,13 +4461,40 @@ async function turnstileSiteKey() {
     return window.VALID_TURNSTILE_SITE_KEY || state.config?.turnstile_site_key || "";
 }
 
+// Turnstile loads with the signed-out screens (and again from the security
+// check if it is still missing), never on a signed-in start. A failed load is forgotten, so the
+// next security check asks for the script again.
+const TURNSTILE_SCRIPT_URL = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+let turnstileScript = null;
+function loadTurnstileScript() {
+    if (demoMode || window.turnstile || turnstileScript) return;
+    const script = Object.assign(document.createElement("script"), { src: TURNSTILE_SCRIPT_URL, async: true });
+    script.addEventListener("error", () => {
+        script.remove();
+        if (turnstileScript === script) turnstileScript = null;
+    }, { once: true });
+    turnstileScript = script;
+    document.head.append(script);
+}
+
 async function waitForTurnstileAPI() {
+    loadTurnstileScript();
     const startedAt = Date.now();
     while (!window.turnstile) {
-        if (Date.now() - startedAt > 10_000) throw new Error("Security check could not load. Please try again.");
+        if (Date.now() - startedAt > 10_000) throw turnstileError("turnstile_unavailable", "Security check could not load. Please try again.");
         await new Promise((resolve) => setTimeout(resolve, 50));
     }
     return window.turnstile;
+}
+
+// A security-check failure never reaches api.request, so it was never
+// reported: the code lets the sign-up steps send it to auth diagnostics.
+function turnstileError(code, message) {
+    return Object.assign(new Error(message), { code, stage: "turnstile" });
+}
+
+function reportTurnstileFailure(error) {
+    if (error?.stage === "turnstile" && error.code !== "turnstile_reset") reportAuthFailure(error);
 }
 
 function settleTurnstileWaiter(kind, value) {
@@ -2068,7 +4506,7 @@ function settleTurnstileWaiter(kind, value) {
 
 function resetSignupTurnstile({ remove = false } = {}) {
     state.turnstileToken = null;
-    settleTurnstileWaiter("reject", new Error("Security check was reset."));
+    settleTurnstileWaiter("reject", turnstileError("turnstile_reset", "Security check was reset."));
     if (state.turnstileWidgetId === null || !window.turnstile) return;
     if (remove) {
         window.turnstile.remove(state.turnstileWidgetId);
@@ -2078,10 +4516,13 @@ function resetSignupTurnstile({ remove = false } = {}) {
     window.turnstile.reset(state.turnstileWidgetId);
 }
 
-async function getSignupTurnstileToken() {
+async function getSignupTurnstileToken(container = "#signupTurnstile") {
     if (demoMode) return "demo";
     const [sitekey, turnstile] = await Promise.all([turnstileSiteKey(), waitForTurnstileAPI()]);
     if (!sitekey) throw new Error("Security verification is not configured yet.");
+    // One widget at a time: sign-up and the sign-in sheet each have a slot.
+    if (state.turnstileWidgetId !== null && state.turnstileContainer !== container) resetSignupTurnstile({ remove: true });
+    state.turnstileContainer = container;
 
     state.turnstileToken = null;
     const tokenPromise = new Promise((resolve, reject) => {
@@ -2090,7 +4531,7 @@ async function getSignupTurnstileToken() {
             if (state.turnstileReject !== rejectWaiter) return;
             state.turnstileResolve = null;
             state.turnstileReject = null;
-            reject(new Error("Security check took too long. Please try again."));
+            reject(turnstileError("turnstile_timeout", "Security check took too long. Please try again."));
         }, 30_000);
         state.turnstileResolve = (token) => {
             clearTimeout(timer);
@@ -2104,7 +4545,7 @@ async function getSignupTurnstileToken() {
     });
 
     if (state.turnstileWidgetId === null) {
-        state.turnstileWidgetId = turnstile.render("#signupTurnstile", {
+        state.turnstileWidgetId = turnstile.render(container, {
             sitekey,
             action: TURNSTILE_ACTION,
             appearance: "interaction-only",
@@ -2118,7 +4559,7 @@ async function getSignupTurnstileToken() {
             },
             "error-callback": () => {
                 state.turnstileToken = null;
-                settleTurnstileWaiter("reject", new Error("Security check failed to load. Please try again."));
+                settleTurnstileWaiter("reject", turnstileError("turnstile_error", "Security check failed to load. Please try again."));
             },
         });
     } else {
@@ -2133,76 +4574,123 @@ async function getSignupTurnstileToken() {
 function resetSignupSchoolPicker() {
     state.signupNearbySchools = [];
     state.signupSelectedSchool = null;
-    state.signupSchoolFallback = false;
+    state.signupSchoolLoading = false;
+    state.signupZipLookups = 0;
+    state.signupZipMode = null;
+    state.signupLastZip = "";
+    state.signupAddedSchool = null;
     state.signupSchoolLookupGeneration += 1;
-    $("#signupSchoolPicker").classList.add("hidden");
-    $("#signupSchoolFallback").classList.add("hidden");
     $("#signupSchoolResults").replaceChildren();
+    $("#signupSchoolFooter").replaceChildren();
     $("#signupSchoolSearch").value = "";
-    $("#signupSchoolContinue").disabled = true;
-    for (const input of [$("#signupSchool"), $("#signupCity"), $("#signupState")]) {
-        input.disabled = true;
-        input.required = false;
-    }
+    $("#signupZip").value = "";
+    renderSignupSchoolStep();
 }
 
 function schoolLocationLabel(school) {
     return [school.city, school.state].filter(Boolean).join(", ");
 }
 
+// SchoolSelectionView: search first ("School, city, or ZIP"). The web has no
+// bundled school list, so the ZIP card fills the list, and typing a ZIP in
+// the search box does the same.
+function renderSignupSchoolStep() {
+    const hasList = state.signupNearbySchools.length > 0;
+    const beforeAdding = state.signupZipMode === "before-adding";
+    const showZipCard = !hasList || beforeAdding;
+    $("#signupZipCard").classList.toggle("hidden", !showZipCard);
+    $("#signupSchoolPicker").classList.toggle("hidden", showZipCard);
+    $("#signupZipTitle").textContent = beforeAdding ? "One more way to find it" : "Find schools nearby";
+    $("#signupZipCopy").textContent = beforeAdding
+        ? "Your school may be listed under a different name. Enter your ZIP code to check nearby schools before adding a new one."
+        : "Enter your ZIP code so we can show schools around you.";
+    $("#signupZipAlt").classList.toggle("hidden", !beforeAdding);
+    const findButton = $("#signupFindSchools");
+    findButton.disabled = state.signupSchoolLoading || $("#signupZip").value.length !== 5;
+    findButton.textContent = state.signupSchoolLoading ? "Finding..." : "Find schools";
+    $("#signupZipAlt").disabled = state.signupSchoolLoading;
+    $("#signupSchoolContinue").classList.toggle("hidden", !state.signupSelectedSchool);
+    $("#signupSchoolContinue").disabled = !state.signupSelectedSchool;
+    if (!showZipCard) renderSignupSchoolResults();
+}
+
 function renderSignupSchoolResults() {
-    const query = $("#signupSchoolSearch").value.trim().toLowerCase();
+    const rawQuery = $("#signupSchoolSearch").value.trim();
+    const query = rawQuery.toLowerCase();
+    const zipQuery = /^\d{5}$/.test(query);
     const schools = state.signupNearbySchools.filter((school) => {
-        if (!query) return true;
+        if (!query || zipQuery) return true;
         return `${school.name} ${school.city || ""} ${school.state || ""}`.toLowerCase().includes(query);
     });
     const container = $("#signupSchoolResults");
+    const footer = $("#signupSchoolFooter");
+    // After a second ZIP the next step is adding the school (iOS: "Add a school").
+    const canAddSchool = state.signupZipLookups >= 2;
+    footer.innerHTML = canAddSchool
+        ? `<button class="signup-school-more" type="button" data-signup-add-school><span class="signup-school-more-icon" aria-hidden="true">+</span><span><strong>Add a school</strong><small>Can't find your school? Add it here.</small></span><span aria-hidden="true">›</span></button>`
+        : `<button class="signup-school-more" type="button" data-signup-zip-again><span class="signup-school-more-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 18s-5.5-4.6-5.5-9a5.5 5.5 0 0 1 11 0c0 4.4-5.5 9-5.5 9Z"/><circle cx="12" cy="9" r="2"/></svg></span><span><strong>Can't find your school?</strong><small>Search by ZIP before adding a new school.</small></span><span aria-hidden="true">›</span></button>`;
     if (!schools.length) {
-        container.innerHTML = `<p class="signup-school-empty">No nearby schools match that search.</p>`;
+        container.innerHTML = `<div class="signup-school-empty">
+            <span class="signup-school-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg></span>
+            <strong>No results for "${escapeHTML(rawQuery)}"</strong>
+            <p>${canAddSchool ? "Still can't find your school? You can add it below." : "Your school may be listed under a different name. Try your ZIP code before adding a new school."}</p>
+            <button class="primary-button" type="button" ${canAddSchool ? "data-signup-add-school" : "data-signup-zip-again"}>${canAddSchool ? "Add a school" : "Search by ZIP code"}</button>
+        </div>`;
         return;
     }
     container.innerHTML = schools.map((school) => {
         const selected = String(state.signupSelectedSchool?.id) === String(school.id);
         const logoURL = school.logo_url ? api.assetURL(school.logo_url) : "";
         const initials = String(school.name || "S").split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
+        const members = Math.max(0, Number(school.member_count || 0));
+        const trailing = selected
+            ? `<span class="signup-school-check" aria-hidden="true">✓</span>`
+            : members ? `<span class="signup-school-members"><strong>${members.toLocaleString()}</strong><small>on Valid</small></span>` : `<span class="signup-school-check" aria-hidden="true">›</span>`;
         return `<button class="signup-school-result ${selected ? "selected" : ""}" type="button" role="option" aria-selected="${selected}" data-signup-school="${escapeHTML(school.id)}">
-            <span class="signup-school-logo">${logoURL ? `<img loading="lazy" decoding="async" src="${escapeHTML(logoURL)}" alt="">` : escapeHTML(initials)}</span>
-            <span><strong>${escapeHTML(school.name)}</strong><small>${escapeHTML(schoolLocationLabel(school))}${Number.isFinite(Number(school.distance_miles)) ? ` · ${Number(school.distance_miles).toFixed(1)} mi` : ""}</small></span>
-            <span class="signup-school-check" aria-hidden="true">${selected ? "✓" : "›"}</span>
+            <span class="signup-school-logo">${logoURL ? mediaImageMarkup(logoURL, { initials }) : escapeHTML(initials)}</span>
+            <span><strong>${escapeHTML(school.name)}</strong><small>${escapeHTML(schoolLocationLabel(school))}${Number.isFinite(Number(school.distance_miles)) && school.distance_miles !== null ? ` · ${Number(school.distance_miles).toFixed(1)} mi` : ""}</small></span>
+            ${trailing}
         </button>`;
     }).join("");
 }
 
-async function lookupSignupSchools() {
-    const zipCode = $("#signupZip").value.replace(/\D/g, "").slice(0, 5);
-    $("#signupZip").value = zipCode;
+async function lookupSignupSchools(zipValue = $("#signupZip").value) {
+    const zipCode = String(zipValue || "").replace(/\D/g, "").slice(0, 5);
     if (!/^\d{5}$/.test(zipCode)) {
         $("#signupStatus").textContent = "Enter a 5-digit ZIP code.";
         return;
     }
+    $("#signupZip").value = zipCode;
     const generation = ++state.signupSchoolLookupGeneration;
-    $("#signupStatus").textContent = "Finding the 50 closest schools...";
+    state.signupSchoolLoading = true;
+    $("#signupStatus").textContent = "";
+    renderSignupSchoolStep();
     try {
         const response = await api.getNearbySchools(zipCode, 50);
         if (generation !== state.signupSchoolLookupGeneration) return;
-        state.signupNearbySchools = response.schools || [];
-        state.signupSelectedSchool = null;
-        state.signupSchoolFallback = false;
-        $("#signupSchoolSearch").value = "";
-        $("#signupSchoolPicker").classList.remove("hidden");
-        $("#signupSchoolFallback").classList.add("hidden");
-        $("#signupSchoolContinue").disabled = true;
-        renderSignupSchoolResults();
-        $("#signupStatus").textContent = state.signupNearbySchools.length
-            ? `Showing ${state.signupNearbySchools.length} schools near ${zipCode}.`
-            : "No schools were found near that ZIP code.";
+        const schools = response.schools || [];
+        state.signupLastZip = zipCode;
+        state.signupZipLookups += 1;
+        if (!schools.length) {
+            $("#signupStatus").textContent = "No schools were found near that ZIP code.";
+            return;
+        }
+        const added = state.signupAddedSchool;
+        state.signupNearbySchools = added ? [added, ...schools.filter((school) => String(school.id) !== String(added.id))] : schools;
+        if (state.signupSelectedSchool && !state.signupNearbySchools.some((school) => String(school.id) === String(state.signupSelectedSchool.id))) {
+            state.signupSelectedSchool = null;
+        }
+        state.signupZipMode = null;
+        if (!/^\d{5}$/.test($("#signupSchoolSearch").value.trim())) $("#signupSchoolSearch").value = "";
+        $("#signupSchoolResults").scrollTop = 0;
     } catch (error) {
         if (generation !== state.signupSchoolLookupGeneration) return;
-        state.signupNearbySchools = [];
-        state.signupSelectedSchool = null;
-        $("#signupSchoolPicker").classList.add("hidden");
-        showSignupSchoolFallback(true);
-        $("#signupStatus").textContent = error.message || "Couldn't load nearby schools. Enter your school manually.";
+        $("#signupStatus").textContent = userMessage(error, "Couldn't load nearby schools. Try again.");
+    } finally {
+        if (generation === state.signupSchoolLookupGeneration) {
+            state.signupSchoolLoading = false;
+            renderSignupSchoolStep();
+        }
     }
 }
 
@@ -2210,40 +4698,201 @@ function selectSignupSchool(schoolId) {
     const school = state.signupNearbySchools.find((candidate) => String(candidate.id) === String(schoolId));
     if (!school) return;
     state.signupSelectedSchool = school;
-    state.signupSchoolFallback = false;
-    $("#signupSchoolContinue").disabled = false;
     $("#signupStatus").textContent = "";
     renderSignupGradeOptions();
-    renderSignupSchoolResults();
+    renderSignupSchoolStep();
 }
 
-function showSignupSchoolFallback(show) {
-    state.signupSchoolFallback = show;
-    state.signupSelectedSchool = show ? null : state.signupSelectedSchool;
-    $("#signupSchoolFallback").classList.toggle("hidden", !show);
-    $("#signupSchoolPicker").classList.toggle("hidden", show || !state.signupNearbySchools.length);
-    for (const input of [$("#signupSchool"), $("#signupCity"), $("#signupState")]) {
-        input.disabled = !show;
-        input.required = show;
+function showSignupZipCard(mode = "before-adding") {
+    state.signupZipMode = mode;
+    $("#signupZip").value = "";
+    $("#signupStatus").textContent = "";
+    renderSignupSchoolStep();
+    requestAnimationFrame(() => $("#signupZip").focus({ preventScroll: true }));
+}
+
+// SchoolRequestView: name, city, state, the school's ZIP and its grade range.
+// The school is resolved (found or created) here, before sign-up continues.
+function openAddSchoolSheet() {
+    const query = $("#signupSchoolSearch").value.trim();
+    $("#addSchoolForm").reset();
+    $("#addSchoolName").value = /^\d{5}$/.test(query) ? "" : query;
+    $("#addSchoolZip").value = state.signupLastZip || "";
+    $("#addSchoolMinGrade").value = "9";
+    $("#addSchoolMaxGrade").value = "12";
+    $("#addSchoolStatus").textContent = "";
+    $("#addSchoolFields").classList.remove("hidden");
+    $("#addSchoolDone").classList.add("hidden");
+    state.signupAddedSchool = null;
+    $("#addSchoolDialog").showModal();
+    requestAnimationFrame(() => $(query && !/^\d{5}$/.test(query) ? "#addSchoolCity" : "#addSchoolName").focus({ preventScroll: true }));
+}
+
+function syncAddSchoolGrades(changed) {
+    const min = $("#addSchoolMinGrade");
+    const max = $("#addSchoolMaxGrade");
+    if (Number(max.value) >= Number(min.value)) return;
+    if (changed === min) max.value = min.value;
+    else min.value = max.value;
+}
+
+async function submitAddSchool(event) {
+    event.preventDefault();
+    const name = $("#addSchoolName").value.trim();
+    const city = $("#addSchoolCity").value.trim();
+    const stateCode = $("#addSchoolState").value.trim().toUpperCase();
+    const zip = $("#addSchoolZip").value.replace(/\D/g, "").slice(0, 5);
+    const minGrade = Number($("#addSchoolMinGrade").value);
+    const maxGrade = Number($("#addSchoolMaxGrade").value);
+    const status = $("#addSchoolStatus");
+    if (!name) {
+        status.textContent = "Enter your school's name.";
+        $("#addSchoolName").focus();
+        return;
     }
-    $("#signupSchoolContinue").disabled = show ? false : !state.signupSelectedSchool;
-    $("#signupStatus").textContent = show ? "Enter the school exactly as it should appear." : "Choose a nearby school.";
-    if (show) $("#signupSchool").focus();
+    if (zip.length !== 5) {
+        status.textContent = "Enter the school's 5-digit ZIP code.";
+        $("#addSchoolZip").focus();
+        return;
+    }
+    if (stateCode && !/^[A-Z]{2}$/.test(stateCode)) {
+        status.textContent = "Use the two-letter state code, like CA.";
+        $("#addSchoolState").focus();
+        return;
+    }
+    const button = $("#addSchoolSubmit");
+    setButtonLoading(button, true, "Adding...");
+    status.textContent = "";
+    try {
+        const result = await api.resolveSchool({
+            school_name: name,
+            ...(city ? { city } : {}),
+            ...(stateCode ? { state: stateCode } : {}),
+            zip,
+            grades: `${minGrade}-${maxGrade}`,
+            min_grade: minGrade,
+            max_grade: maxGrade,
+        });
+        const school = result?.school;
+        if (!school?.id) throw new Error("We couldn't set up that school. Check its name and location.");
+        const found = result.status === "duplicate";
+        state.signupAddedSchool = {
+            ...school,
+            min_grade: school.min_grade ?? minGrade,
+            max_grade: school.max_grade ?? maxGrade,
+        };
+        $("#addSchoolDoneTitle").textContent = found ? "School Found!" : "School Added!";
+        $("#addSchoolDoneCopy").textContent = found
+            ? `We found ${school.name} nearby. It's ready for you to select.`
+            : `${school.name} has been added and is ready for you to select.`;
+        $("#addSchoolSelect").textContent = `Select ${school.name}`;
+        $("#addSchoolFields").classList.add("hidden");
+        $("#addSchoolDone").classList.remove("hidden");
+        successHaptic();
+    } catch (error) {
+        status.textContent = userMessage(error, "Could not add that school. Please try again.");
+    } finally {
+        setButtonLoading(button, false);
+    }
+}
+
+function selectAddedSchool() {
+    const school = state.signupAddedSchool;
+    if (!school) return;
+    state.signupNearbySchools = [school, ...state.signupNearbySchools.filter((candidate) => String(candidate.id) !== String(school.id))];
+    state.signupZipMode = null;
+    $("#signupSchoolSearch").value = "";
+    $("#addSchoolDialog").close();
+    selectSignupSchool(school.id);
+}
+
+// ContactsPermissionView: picked before school. The Contact Picker exists only
+// in Chrome on Android; elsewhere (or when it fails to open) the same card
+// offers the invite share. Like iOS, once the picker has been used the step
+// moves on, whatever the filters keep, so nobody is held on it.
+function renderSignupContactsStep() {
+    const picked = state.signupContactsChosen || state.signupPickedContacts.length > 0;
+    const supported = contactsPickerSupported() && !state.signupContactPickerFailed;
+    $("#signupContactsDone").classList.toggle("hidden", !picked);
+    $("#signupContactsChoose").classList.toggle("hidden", picked || !supported);
+    $("#signupContactsInvite").classList.toggle("hidden", picked || supported);
+}
+
+async function chooseSignupContacts(button) {
+    setButtonLoading(button, true, "Opening...");
+    $("#signupStatus").textContent = "";
+    try {
+        // Demo: `__demoContactPickerError` ("AbortError", "SecurityError") stands in for a picker that fails.
+        if (demoMode && window.__demoContactPickerError) throw Object.assign(new Error("Contact picker failed"), { name: window.__demoContactPickerError });
+        const selected = demoMode
+            ? (window.__demoPickedContacts || [{ name: ["Riley Demo"], tel: ["4155550111"] }, { name: ["Casey Demo"], tel: ["4155550112"] }])
+            : await navigator.contacts.select(["name", "tel"], { multiple: true });
+        // Whatever the filters keep (family names, non-US numbers and unnamed
+        // contacts are dropped) is uploaded after sign-up; none is fine too.
+        const payload = contactUploadPayload(selected || [], state.config?.contact_filter_rules);
+        state.signupPickedContacts = payload.contacts;
+        state.signupContactsChosen = true;
+        successHaptic();
+        renderSignupContactsStep();
+    } catch (error) {
+        // Closing the picker returns nothing to choose from; the step still moves on.
+        if (error.name === "AbortError") state.signupContactsChosen = true;
+        else {
+            // The picker can't open here: the invite card (which says so) and its Continue.
+            state.signupContactPickerFailed = true;
+        }
+        renderSignupContactsStep();
+    } finally {
+        setButtonLoading(button, false);
+    }
+}
+
+async function shareSignupInvite(button) {
+    const url = "https://validapp.lol/";
+    try {
+        if (navigator.share) await navigator.share({ title: "Join me on Valid", text: "Join my school on Valid so we can play", url });
+        else {
+            await navigator.clipboard.writeText(url);
+            showToast("Invite link copied");
+        }
+        button.textContent = "Invite more friends";
+    } catch (error) {
+        if (error.name !== "AbortError") $("#signupStatus").textContent = userMessage(error, "Could not share the invite.");
+    }
+}
+
+// Uploads the friends picked before the account existed; their matches fill
+// the Friends & Classmates sheet.
+function startSignupContactUpload() {
+    const contacts = state.signupPickedContacts;
+    const userId = api.user?.id;
+    if (!contacts.length || !userId) return Promise.resolve(null);
+    return uploadContactChunks(userId, contacts).then(({ accepted }) => {
+        state.signupContactHashes = new Map(accepted
+            .filter((row) => row?.hashed_phone_number)
+            .map((row) => [String(row.phone_number), String(row.hashed_phone_number).toLowerCase()]));
+        // The Memento Send To can text these contacts (a browser has no address
+        // book): in memory for this account and tab only, never stored or logged.
+        state.mementoInviteNumbers = { userId, byHash: new Map([...state.signupContactHashes].map(([phone, hash]) => [hash, phone])) };
+        return accepted;
+    }).catch(() => null);
 }
 
 function setSignupStep(index) {
     const focused = document.activeElement;
     if (focused && $("#signupDialog").contains(focused) && focused.matches("input, select, textarea")) focused.blur();
-    state.signupStep = Math.max(0, Math.min(9, index));
+    state.signupStep = Math.max(SIGNUP_STEP.age, Math.min(SIGNUP_STEP.welcome, index));
     $$('[data-signup-step]').forEach((step) => step.classList.toggle("hidden", Number(step.dataset.signupStep) !== state.signupStep));
     $("#signupStatus").textContent = "";
+    $("#signupBrowserHelp").classList.add("hidden");
     const autofocusByStep = {
-        3: "#signupPhone",
-        4: "#signupPhoneCode",
-        5: "#signupFirstName",
-        6: "#signupLastName",
-        7: "#signupUsername",
+        [SIGNUP_STEP.phone]: "#signupPhone",
+        [SIGNUP_STEP.code]: "#signupPhoneCode",
+        [SIGNUP_STEP.firstName]: "#signupFirstName",
+        [SIGNUP_STEP.lastName]: "#signupLastName",
+        [SIGNUP_STEP.username]: "#signupUsername",
     };
+    if (state.signupStep === SIGNUP_STEP.username) prefillSignupUsername();
     const autofocusInput = $(autofocusByStep[state.signupStep]);
     if (autofocusInput) {
         autofocusInput.focus({ preventScroll: true });
@@ -2255,73 +4904,213 @@ function setSignupStep(index) {
         $(`[data-signup-step="${state.signupStep}"]`).scrollTop = 0;
         if (autofocusInput) keepFocusedControlVisible();
     });
-    $(".signup-back-button").classList.toggle("hidden", state.signupStep === 0);
-    if (state.signupStep === 2) renderSignupGradeOptions();
-    if (state.signupStep === 9) {
-        resetSignupPhotoPreview();
-        $("#signupPicture").value = "";
+    // iOS has no Back on the school step, after the account exists, or on welcome.
+    const noBack = [SIGNUP_STEP.age, SIGNUP_STEP.school, SIGNUP_STEP.welcome].includes(state.signupStep)
+        || (state.signupStep === SIGNUP_STEP.passkey && state.signupAccountCreated);
+    $(".signup-back-button").classList.toggle("hidden", noBack);
+    if (state.signupStep === SIGNUP_STEP.contacts) renderSignupContactsStep();
+    if (state.signupStep === SIGNUP_STEP.school) renderSignupSchoolStep();
+    if (state.signupStep === SIGNUP_STEP.grade) renderSignupGradeOptions();
+    if (state.signupStep === SIGNUP_STEP.firstName) renderSignupVoteBanner();
+    if (state.signupStep === SIGNUP_STEP.welcome) void preloadNotificationSoftPrompt();
+    saveSignupDraft();
+}
+
+function signupStepBack() {
+    if (state.signupStep === SIGNUP_STEP.grade && signupParity?.backFromMajor()) return;
+    let previous = state.signupStep - 1;
+    // A verified number skips its code step on the way back.
+    if (previous === SIGNUP_STEP.code && (state.signupPhoneVerified || demoMode)) previous = SIGNUP_STEP.phone;
+    if (state.signupStep === SIGNUP_STEP.code) clearInterval(state.signupResendTimer);
+    setSignupStep(previous);
+}
+
+// FirstNameEntryView: "You've been voted for N times already!" (and a party emoji) from the
+// phone check's vote_count.
+function renderSignupVoteBanner() {
+    const count = Math.max(0, Number(state.signupVoteCount || 0));
+    const banner = $("#signupVoteBanner");
+    banner.classList.toggle("hidden", count < 1);
+    banner.innerHTML = count > 0
+        ? `You've been voted for <strong>${count.toLocaleString()}</strong> ${count === 1 ? "time" : "times"} already! \u{1F389}`
+        : "";
+}
+
+function renderSignupCodeSession(verification, phoneNumber) {
+    state.signupCodeSentTo = phoneNumber;
+    state.signupResendAvailableAt = verification?.resend_available_at || null;
+    saveSignupDraft();
+    $("#signupCodeHint").textContent = `Sent to ${formatSignupPhone(phoneNumber)}`;
+    const attempts = Number(verification?.attempts_remaining);
+    $("#signupCodeAttempts").classList.toggle("hidden", !Number.isFinite(attempts));
+    $("#signupCodeAttempts").textContent = Number.isFinite(attempts) ? `Attempts remaining: ${attempts}` : "";
+    startResendCountdown($("[data-signup-resend-code]"), verification?.resend_available_at, "signupResendTimer");
+}
+
+const ACCOUNT_EXISTS_MESSAGE = "An account already exists for this phone number. Please log in.";
+
+// UsernameEntryView: pre-filled from first + last name, checked as you type,
+// and a taken name offers "Try this instead: @name1" with "Use".
+function prefillSignupUsername() {
+    const input = $("#signupUsername");
+    if (input.value) return;
+    const suggestion = `${$("#signupFirstName").value}${$("#signupLastName").value}`.toLowerCase().replace(/[^a-z]/g, "").slice(0, 15);
+    input.value = suggestion;
+    if (suggestion) scheduleSignupUsernameCheck(0);
+}
+
+function scheduleSignupUsernameCheck(delay = 450) {
+    clearTimeout(state.signupUsernameTimer);
+    const username = $("#signupUsername").value;
+    state.signupUsernameGeneration = (state.signupUsernameGeneration || 0) + 1;
+    if (!username) {
+        renderSignupUsernameStatus(null);
+        return;
+    }
+    if (username.length < 3) {
+        renderSignupUsernameStatus({ kind: "short" });
+        return;
+    }
+    state.signupUsernameTimer = setTimeout(() => void checkSignupUsername(username), delay);
+}
+
+function renderSignupUsernameStatus(status) {
+    const container = $("#signupUsernameStatus");
+    state.signupUsernameState = status;
+    // UsernameEntryView: Continue is off while the name is empty, too short or taken.
+    $("#signupUsernameContinue").disabled = ["short", "taken"].includes(status?.kind) || !$("#signupUsername").value;
+    if (!status) {
+        container.replaceChildren();
+        return;
+    }
+    if (status.kind === "checking") container.innerHTML = `<p class="signup-username-checking">Checking availability...</p>`;
+    else if (status.kind === "short") container.innerHTML = `<p class="signup-username-warning">Username must be at least 3 characters</p>`;
+    else if (status.kind === "taken") {
+        container.innerHTML = status.suggestion
+            ? `<div class="signup-username-suggestion"><p>Username '${escapeHTML(status.username)}' is already taken</p><small>Try this instead:</small><div><strong>@${escapeHTML(status.suggestion)}</strong><button type="button" data-signup-use-username="${escapeHTML(status.suggestion)}">Use</button></div></div>`
+            : `<p class="signup-username-warning">Username '${escapeHTML(status.username)}' is already taken</p>`;
+    } else container.replaceChildren();
+}
+
+// Resolves true when `username` is free. A taken name looks for a numbered
+// variant (OnboardingFlowModel.suggestAvailableUsername, bounded on the web).
+async function checkSignupUsername(username) {
+    const generation = state.signupUsernameGeneration;
+    renderSignupUsernameStatus({ kind: "checking" });
+    try {
+        const result = await api.checkUsernameAvailability(username);
+        if (generation !== state.signupUsernameGeneration) return null;
+        if (result.available) {
+            state.signupUsernameChecked = username;
+            renderSignupUsernameStatus({ kind: "available" });
+            return true;
+        }
+        let suggestion = null;
+        for (let attempt = 1; attempt <= 9 && !suggestion; attempt += 1) {
+            const candidate = `${username}${attempt}`;
+            if (candidate.length > 30) break;
+            const variant = await api.checkUsernameAvailability(candidate).catch(() => null);
+            if (generation !== state.signupUsernameGeneration) return null;
+            if (variant?.available) suggestion = candidate;
+        }
+        renderSignupUsernameStatus({ kind: "taken", username, suggestion });
+        return false;
+    } catch (error) {
+        if (generation !== state.signupUsernameGeneration) return null;
+        renderSignupUsernameStatus(null);
+        $("#signupStatus").textContent = userMessage(error, "Could not check that username.");
+        return false;
     }
 }
 
 async function advanceSignup(button) {
-    const step = $(`[data-signup-step="${state.signupStep}"]`);
-    const fields = [...step.querySelectorAll("input, select")];
-    const invalid = fields.find((field) => !field.checkValidity());
-    if (invalid) return invalid.reportValidity();
-    if (state.signupStep === 1 && !state.signupSelectedSchool && !state.signupSchoolFallback) {
+    const stepIndex = state.signupStep;
+    const step = $(`[data-signup-step="${stepIndex}"]`);
+    if (stepIndex !== SIGNUP_STEP.school) {
+        const fields = [...step.querySelectorAll("input, select")];
+        const invalid = fields.find((field) => !field.checkValidity());
+        if (invalid) return invalid.reportValidity();
+    }
+    if (stepIndex === SIGNUP_STEP.age) {
+        if (!demoMode) {
+            try {
+                await checkPasskeyEnvironment();
+                if (!await enablePreviewSignup()) return;
+            } catch (error) {
+                $("#signupStatus").textContent = userMessage(error, "Passkeys aren’t available in this browser right now.");
+                showAuthBrowserHelp(error, true);
+                reportAuthFailure(error);
+                return;
+            }
+        }
+        // "< 13": a parent's approval first (iOS's full-screen cover), then on.
+        if (under13SignupOn && Number($("#signupAge").value) === 12 && !parentApproval) return openParentApproval();
+        renderSignupPhoneWords();
+        setSignupStep(SIGNUP_STEP.contacts);
+        return;
+    }
+    if (stepIndex === SIGNUP_STEP.school && !state.signupSelectedSchool) {
         $("#signupStatus").textContent = "Choose your school before continuing.";
         return;
     }
-    if (state.signupStep === 2 && !$("#signupGrade").value) {
+    if (stepIndex === SIGNUP_STEP.grade && !$("#signupGrade").value) {
         $("#signupStatus").textContent = "Choose your grade before continuing.";
         return;
     }
-    if (state.signupStep === 3) {
+    // A college goes on to the optional major; an unknown kind goes nowhere.
+    if (stepIndex === SIGNUP_STEP.grade && (!signupParity || signupParity.interceptGradeContinue())) return;
+    if (stepIndex === SIGNUP_STEP.phone) {
         const phoneNumber = signupPhoneDigits($("#signupPhone").value);
         if (phoneNumber.length !== 10) {
             $("#signupStatus").textContent = "Enter a valid 10-digit phone number.";
             return;
         }
+        if (parentApprovalFor($("#signupAge").value)?.parentDigits === phoneNumber) {
+            $("#signupStatus").textContent = "Use your own phone number, not your parent's.";
+            return;
+        }
         $("#signupPhone").value = formatSignupPhone(phoneNumber);
         state.signupPhoneVerified = false;
+        state.signupPhoneProof = null;
         state.signupVerifiedPhone = null;
         $("#signupPhoneCode").value = "";
         // Keep this transition inside the tap gesture so mobile Safari and
         // Chrome can open the numeric code keyboard without requiring a second tap.
-        setSignupStep(demoMode ? 5 : 4);
+        setSignupStep(demoMode ? SIGNUP_STEP.firstName : SIGNUP_STEP.code);
+        // "Sent to" only once the text is really sent (renderSignupCodeSession).
+        $("#signupCodeHint").textContent = "Sending…";
         setButtonLoading(button, true, "Checking...");
         try {
             const result = await api.checkPhoneRegistration(phoneNumber, deviceInstallationId());
             if (result.exists) {
-                $("#signupDialog").close();
-                $("#authStatus").textContent = "An account already exists for this phone number. Sign in.";
-                requestAnimationFrame(() => $("#passkeyButton").focus());
+                setSignupStep(SIGNUP_STEP.phone);
+                openSignInSheet({ message: ACCOUNT_EXISTS_MESSAGE });
                 return;
             }
+            state.signupVoteCount = Math.max(0, Number(result.vote_count || 0));
+            if (state.signupStep === SIGNUP_STEP.firstName) renderSignupVoteBanner();
             if (!demoMode) {
                 $("#signupStatus").textContent = "Completing a quick security check…";
                 const turnstileToken = await getSignupTurnstileToken();
                 const verification = await api.requestPhoneVerification(phoneNumber, turnstileToken);
                 resetSignupTurnstile();
-                $("#signupCodeHint").textContent = `We sent a verification code to ${formatSignupPhone(phoneNumber)}.`;
-                $("#signupStatus").textContent = verification.can_resend
-                    ? "Enter the code from your text message."
-                    : "Enter the code from your text message.";
+                renderSignupCodeSession(verification, phoneNumber);
+                $("#signupStatus").textContent = "";
             }
         } catch (error) {
             if (error.status === 409) {
-                $("#signupDialog").close();
-                $("#authStatus").textContent = "An account already exists for this phone number. Sign in.";
-                requestAnimationFrame(() => $("#passkeyButton").focus());
+                setSignupStep(SIGNUP_STEP.phone);
+                openSignInSheet({ message: ACCOUNT_EXISTS_MESSAGE });
                 return;
             }
-            setSignupStep(3);
-            $("#signupStatus").textContent = error.message || "Could not check that phone number.";
+            reportTurnstileFailure(error);
+            setSignupStep(SIGNUP_STEP.phone);
+            $("#signupStatus").textContent = userMessage(error, "Could not check that phone number.");
             return;
         } finally { setButtonLoading(button, false); }
         return;
     }
-    if (state.signupStep === 4) {
+    if (stepIndex === SIGNUP_STEP.code) {
         const phoneNumber = signupPhoneDigits($("#signupPhone").value);
         const code = $("#signupPhoneCode").value.replace(/\D/g, "");
         if (!/^\d{4,10}$/.test(code)) {
@@ -2332,104 +5121,292 @@ async function advanceSignup(button) {
         try {
             const verification = await api.confirmPhoneVerification(phoneNumber, code);
             if (!verification.is_approved) {
+                const attempts = Number(verification.attempts_remaining);
+                if (Number.isFinite(attempts)) $("#signupCodeAttempts").textContent = `Attempts remaining: ${attempts}`;
                 $("#signupStatus").textContent = "That code was not approved. Try again.";
                 return;
             }
             state.signupPhoneVerified = true;
             state.signupVerifiedPhone = phoneNumber;
-            setSignupStep(5);
+            state.signupVerifiedUntil = signupApprovedUntil(verification);
+            // Ties this approval to this browser (sent back at completion).
+            // A server without it answers none: sign-up goes on as before.
+            state.signupPhoneProof = signupPhoneProofFrom(verification);
+            clearInterval(state.signupResendTimer);
+            // A new code after the approval ran out: back to where the person
+            // was (the passkey, or the photo after a reload); the rest is here.
+            const resumeStep = state.signupResumeStep;
+            state.signupResumeStep = null;
+            setSignupStep(resumeStep > SIGNUP_STEP.code ? resumeStep : SIGNUP_STEP.firstName);
         } catch (error) {
-            $("#signupStatus").textContent = error.message || "Could not verify that code.";
+            $("#signupStatus").textContent = userMessage(error, "Could not verify that code.");
         } finally { setButtonLoading(button, false); }
         return;
     }
-    if (state.signupStep === 8 && !$("#signupGender").value) {
+    if (stepIndex === SIGNUP_STEP.username) {
+        const username = $("#signupUsername").value.trim().toLowerCase();
+        if (username.length < 3) {
+            renderSignupUsernameStatus({ kind: "short" });
+            return;
+        }
+        if (state.signupUsernameChecked !== username) {
+            clearTimeout(state.signupUsernameTimer);
+            state.signupUsernameGeneration = (state.signupUsernameGeneration || 0) + 1;
+            setButtonLoading(button, true, "Continue");
+            const available = await checkSignupUsername(username).finally(() => setButtonLoading(button, false));
+            if (!available || $("#signupUsername").value.trim().toLowerCase() !== username) return;
+        }
+    }
+    if (stepIndex === SIGNUP_STEP.gender && !$("#signupGender").value) {
         $("#signupStatus").textContent = "Choose a gender before continuing.";
         return;
     }
-    if (state.signupStep === 7) {
-        setButtonLoading(button, true, "Checking username...");
-        try {
-            const result = await api.checkUsernameAvailability($("#signupUsername").value.trim().toLowerCase());
-            if (!result.available) {
-                $("#signupStatus").textContent = "That username is not available. Try another one.";
-                return;
-            }
-        } catch (error) {
-            $("#signupStatus").textContent = error.message || "Could not check that username.";
-            return;
-        } finally { setButtonLoading(button, false); }
-    }
-    setSignupStep(state.signupStep + 1);
+    if (stepIndex === SIGNUP_STEP.passkey && !state.signupAccountCreated) return;
+    setSignupStep(stepIndex + 1);
 }
 
 async function resendSignupPhoneCode(button) {
     const phoneNumber = signupPhoneDigits($("#signupPhone").value);
     if (phoneNumber.length !== 10) {
-        setSignupStep(3);
+        setSignupStep(SIGNUP_STEP.phone);
         $("#signupStatus").textContent = "Enter a valid 10-digit phone number.";
         return;
     }
-    setButtonLoading(button, true, "Sending...");
+    setButtonLoading(button, true, "Sending…");
     $("#signupStatus").textContent = "";
+    let verification = null;
     try {
         $("#signupStatus").textContent = "Completing a quick security check…";
         const turnstileToken = await getSignupTurnstileToken();
-        await api.requestPhoneVerification(phoneNumber, turnstileToken);
+        verification = await api.requestPhoneVerification(phoneNumber, turnstileToken);
         resetSignupTurnstile();
-        $("#signupCodeHint").textContent = `We sent a new verification code to ${formatSignupPhone(phoneNumber)}.`;
+        $("#signupStatus").textContent = "A verification code was sent. Enter the newest code below.";
         $("#signupPhoneCode").value = "";
         $("#signupPhoneCode").focus({ preventScroll: true });
     } catch (error) {
         if (error.status === 409) {
-            $("#signupDialog").close();
-            $("#authStatus").textContent = "An account already exists for this phone number. Sign in.";
-            requestAnimationFrame(() => $("#passkeyButton").focus());
+            setSignupStep(SIGNUP_STEP.phone);
+            openSignInSheet({ message: ACCOUNT_EXISTS_MESSAGE });
             return;
         }
-        $("#signupStatus").textContent = error.message || "Could not send another code.";
+        reportTurnstileFailure(error);
+        $("#signupStatus").textContent = userMessage(error, "Could not send another code.");
     } finally {
         setButtonLoading(button, false);
+        if (verification) renderSignupCodeSession(verification, phoneNumber);
+        else startResendCountdown(button, null, "signupResendTimer");
     }
 }
 
+// Sign-up comes back after a reload. Android often discards a background tab
+// while the person reads the text, and Back leaves the page; both used to
+// start again at the age screen. Kept in this tab's sessionStorage (Chrome can
+// bring it back with a reopened tab) from the phone step on: the step's name,
+// the typed fields, the school's id and name, and until when the number stays
+// approved, with its phone proof (only usable for that number, inside that
+// approval, and already as sensitive as the "verified" mark; without it a
+// reload would need a new text). Never the code, the photo, contacts or a
+// passkey. Under 13 (a parent's approval) and a chosen college major start
+// over, as before. Every
+// sign-in and sign-out clears it, so the next person in this tab starts empty.
+const SIGNUP_DRAFT_KEY = "valid:signup-draft:v2";
+const SIGNUP_DRAFT_MAX_AGE_MS = 30 * 60 * 1000;
+const SIGNUP_DRAFT_FIELDS = ["signupAge", "signupGrade", "signupPhone", "signupFirstName", "signupLastName", "signupUsername", "signupGender"];
+// The server keeps a passkey challenge 5 minutes from when it was issued.
+const SIGNUP_HELD_CREDENTIAL_MS = 3 * 60 * 1000;
+// How long an approved number stays approved when the server's answer does
+// not say: the shortest production has used (120 s, until 2026-12-16).
+const SIGNUP_APPROVAL_FALLBACK_MS = 120 * 1000;
+
+function signupStepName(index) {
+    return Object.keys(SIGNUP_STEP).find((name) => SIGNUP_STEP[name] === index) || null;
+}
+
+function signupDraftVersion() {
+    return document.querySelector('meta[name="valid-app-version"]')?.content || "";
+}
+
+// Until when (this device's clock) the number stays approved: the server's
+// own lifetime (expires_at − last_check_at, one clock), never past its
+// expires_at as this clock reads it.
+function signupApprovedUntil(verification) {
+    const expires = Date.parse(verification?.expires_at || "");
+    const lifetime = expires - Date.parse(verification?.last_check_at || "");
+    const left = expires - Date.now();
+    const known = [lifetime, left].filter((ms) => Number.isFinite(ms) && ms > 0);
+    return Date.now() + (known.length ? Math.min(...known) : SIGNUP_APPROVAL_FALLBACK_MS);
+}
+
+// The phone proof the code confirm answered (signup_proof), or null when the
+// server gave none (one from before phone proofs): then sign-up completes
+// without it, as before.
+function signupPhoneProofFrom(verification) {
+    const proof = verification?.signup_proof;
+    return typeof proof === "string" && /^[A-Za-z0-9_-]{16,128}$/.test(proof) ? proof : null;
+}
+
+function clearSignupDraft() {
+    try { sessionStorage.removeItem(SIGNUP_DRAFT_KEY); } catch (_) { /* Nothing stored. */ }
+}
+
+function saveSignupDraft() {
+    if (demoMode) return;
+    const step = state.signupStep;
+    const phone = signupPhoneDigits($("#signupPhone").value);
+    if (step < SIGNUP_STEP.phone || step > SIGNUP_STEP.passkey || state.signupAccountCreated
+        || !state.signupSelectedSchool?.id || !(Number($("#signupAge").value) >= 13)
+        || Object.keys(signupParity?.profileExtras() || {}).length) {
+        clearSignupDraft();
+        return;
+    }
+    const verified = state.signupPhoneVerified && state.signupVerifiedPhone === phone;
+    const draft = {
+        version: signupDraftVersion(),
+        savedAt: Date.now(),
+        // The code step only once its text was really sent.
+        step: signupStepName(step === SIGNUP_STEP.code && state.signupCodeSentTo !== phone ? SIGNUP_STEP.phone : step),
+        fields: Object.fromEntries(SIGNUP_DRAFT_FIELDS.map((id) => [id, $(`#${id}`).value])),
+        school: { id: state.signupSelectedSchool.id, name: String(state.signupSelectedSchool.name || "") },
+        verifiedPhone: verified ? phone : null,
+        verifiedUntil: verified ? state.signupVerifiedUntil || 0 : 0,
+        phoneProof: verified ? state.signupPhoneProof || null : null,
+        resendAvailableAt: state.signupResendAvailableAt || null,
+        resumeStep: signupStepName(state.signupResumeStep),
+    };
+    try { sessionStorage.setItem(SIGNUP_DRAFT_KEY, JSON.stringify(draft)); } catch (_) { /* This page keeps it in memory. */ }
+}
+
+function takeSignupDraft() {
+    if (demoMode) return null;
+    let draft = null;
+    try { draft = JSON.parse(sessionStorage.getItem(SIGNUP_DRAFT_KEY) || "null"); } catch (_) { /* Start over. */ }
+    const age = Date.now() - Number(draft?.savedAt);
+    const step = SIGNUP_STEP[draft?.step];
+    const usable = draft && typeof draft === "object"
+        && draft.version === signupDraftVersion()
+        && age >= 0 && age < SIGNUP_DRAFT_MAX_AGE_MS
+        && step >= SIGNUP_STEP.phone && step <= SIGNUP_STEP.passkey
+        && draft.school?.id && draft.fields && typeof draft.fields === "object"
+        && Number(draft.fields.signupAge) >= 13;
+    if (!usable) {
+        clearSignupDraft();
+        return null;
+    }
+    return draft;
+}
+
+function resumeSignupDraft(draft) {
+    for (const id of SIGNUP_DRAFT_FIELDS) {
+        if (typeof draft.fields[id] === "string") $(`#${id}`).value = draft.fields[id];
+    }
+    selectSignupAge($("#signupAge").value, { scroll: false });
+    selectSignupGrade($("#signupGrade").value);
+    selectSignupGender($("#signupGender").value);
+    state.signupSelectedSchool = { id: draft.school.id, name: String(draft.school.name || "") };
+    // The age's date of birth and the school-kind check live there (normally
+    // loaded when the school is picked); the kind is looked up again.
+    void loadSignupParity().then((module) => module.checkSchoolKind()).catch(() => null);
+    const phone = signupPhoneDigits($("#signupPhone").value);
+    if (draft.verifiedPhone && draft.verifiedPhone === phone && Date.now() < Number(draft.verifiedUntil)) {
+        state.signupPhoneVerified = true;
+        state.signupVerifiedPhone = phone;
+        state.signupVerifiedUntil = Number(draft.verifiedUntil);
+        state.signupPhoneProof = signupPhoneProofFrom({ signup_proof: draft.phoneProof });
+    }
+    // The photo is never kept: a passkey step comes back at the photo step,
+    // so the person picks it again or skips it knowingly.
+    const reached = (index) => (index === SIGNUP_STEP.passkey ? SIGNUP_STEP.photo : index);
+    let step = reached(SIGNUP_STEP[draft.step]);
+    let resumeStep = SIGNUP_STEP[draft.resumeStep] > SIGNUP_STEP.code ? reached(SIGNUP_STEP[draft.resumeStep]) : null;
+    let approvalRanOut = false;
+    if (step > SIGNUP_STEP.code && !state.signupPhoneVerified) {
+        // The approval ran out while away: a new code, then back here.
+        resumeStep ??= step;
+        step = SIGNUP_STEP.phone;
+        approvalRanOut = true;
+    }
+    state.signupResumeStep = resumeStep;
+    if (step === SIGNUP_STEP.code) {
+        state.signupCodeSentTo = phone;
+        state.signupResendAvailableAt = draft.resendAvailableAt || null;
+    }
+    setSignupStep(step);
+    if (approvalRanOut || (step === SIGNUP_STEP.phone && resumeStep)) {
+        $("#signupStatus").textContent = "Your phone verification expired. Request a new code to finish signup. Your other details are still here.";
+    }
+    if (step === SIGNUP_STEP.code) {
+        $("#signupCodeHint").textContent = `Sent to ${formatSignupPhone(phone)}`;
+        startResendCountdown($("[data-signup-resend-code]"), state.signupResendAvailableAt, "signupResendTimer");
+    }
+}
+
+function takeHeldSignupCredential(username) {
+    const held = state.signupHeldCredential;
+    state.signupHeldCredential = null;
+    if (!held || held.username !== username || !(Date.now() - held.madeAt <= SIGNUP_HELD_CREDENTIAL_MS)) return null;
+    return held;
+}
+
+function changeSignupPhone() {
+    clearInterval(state.signupResendTimer);
+    $("#signupPhoneCode").value = "";
+    resetSignupTurnstile();
+    setSignupStep(SIGNUP_STEP.phone);
+}
+
+// PasskeySetupView: "Create passkey" makes the passkey and the account in one
+// step (the web account is created with its passkey), then "Your account is
+// secured" moves on by itself after 1.5 s.
 async function createAccount(event) {
     event.preventDefault();
-    if (state.signupCompletionUncertain) return;
+    if (state.signupStep !== SIGNUP_STEP.passkey) {
+        // Enter in a field submits the form: treat it as that step's Continue.
+        const next = $(`[data-signup-step="${state.signupStep}"] [data-signup-next]:not(.hidden)`);
+        if (next && !next.disabled) advanceSignup(next);
+        return;
+    }
+    if (state.signupCompletionUncertain || state.signupAccountCreated) return;
+    // Too many tries (429 with Retry-After): wait it out without sending.
+    if (state.signupRetryAt > Date.now()) {
+        $("#signupStatus").textContent = state.signupRetryMessage;
+        return;
+    }
     const form = event.currentTarget;
-    const button = event.submitter || form.querySelector("button[type=submit]");
+    const button = $("#signupCreatePasskey");
+    // Resumed after a reload: the module the draft started loading.
+    if (!signupParity) await loadSignupParity().catch(() => null);
     const dateOfBirth = dateOfBirthFromAge($("#signupAge").value);
     if (!dateOfBirth) {
-        $("#signupStatus").textContent = "Choose an age between 13 and 27.";
+        $("#signupStatus").textContent = "Choose your age and complete parent approval if required.";
         return;
     }
     const username = $("#signupUsername").value.trim().toLowerCase();
     const signupPhone = signupPhoneDigits($("#signupPhone").value);
     if (!demoMode && (!state.signupPhoneVerified || state.signupVerifiedPhone !== signupPhone)) {
-        setSignupStep(3);
+        setSignupStep(SIGNUP_STEP.phone);
         $("#signupStatus").textContent = "Verify your phone number before creating your account.";
         return;
     }
-    const profilePicture = $("#signupPicture").files[0];
+    const school = state.signupSelectedSchool;
+    if (!school?.id) {
+        setSignupStep(SIGNUP_STEP.school);
+        $("#signupStatus").textContent = "Choose your school before continuing.";
+        return;
+    }
+    const gradeProblem = signupParity?.gradeProblem();
+    if (gradeProblem) {
+        setSignupStep(SIGNUP_STEP.grade);
+        $("#signupStatus").textContent = gradeProblem;
+        return;
+    }
+    const profilePicture = state.signupPhotoFile;
+    let credential = null;
+    let credentialMadeAt = 0;
     const submitButtons = [...form.querySelectorAll("button[type=submit]")];
     submitButtons.forEach((candidate) => { candidate.disabled = true; });
-    setButtonLoading(button, true, "Creating your account...");
-    $("#signupStatus").textContent = "Creating your account...";
+    setButtonLoading(button, true, "Creating passkey...");
+    $("#signupStatus").textContent = "";
     try {
-        let school = state.signupSelectedSchool;
-        if (!school) {
-            $("#signupStatus").textContent = "Checking your school...";
-            const schoolResult = await api.resolveSchool({
-                school_name: $("#signupSchool").value.trim(),
-                city: $("#signupCity").value.trim(),
-                state: $("#signupState").value.trim().toUpperCase(),
-                grades: "6-12",
-                min_grade: 6,
-                max_grade: 12,
-            });
-            school = schoolResult.school;
-        }
-        if (!school?.id) throw new Error("We couldn't set up that school. Check its name and location.");
         const profile = {
             first_name: $("#signupFirstName").value.trim(),
             last_name: $("#signupLastName").value.trim(),
@@ -2439,56 +5416,411 @@ async function createAccount(event) {
             grade: $("#signupGrade").value,
             username,
             profile_picture_filename: null,
+            ...signupParity?.profileExtras(),
+            ...(parentApprovalFor($("#signupAge").value) ? { parental_approval_token: parentApproval.token } : {}),
         };
-        $("#signupStatus").textContent = "Finish the setup prompt on your device.";
         let login;
         if (demoMode) {
             login = await api.demoSignup({ profile, school_name: school.name });
         } else {
-            const credential = await createSignupPasskey(api, username);
-            login = await completeSignupSafely(api, {
-                ...credential,
+            const smsOptIn = state.config?.enable_sms_opt_in_prompt === true
+                ? { smsOptedIn: $("#signupSmsOptInBox").checked, smsOptInRespondedAt: new Date().toISOString() }
+                : {};
+            const complete = (made) => completeSignupSafely(api, {
+                ...made,
                 phoneNumber: signupPhone,
+                ...(state.signupPhoneProof ? { phoneProof: state.signupPhoneProof } : {}),
                 deviceInstallationId: deviceInstallationId(),
                 idempotencyKey: crypto.randomUUID(),
                 profile,
+                ...(state.inviteToken ? { inviteToken: state.inviteToken } : {}),
+                ...smsOptIn,
             });
+            // The passkey saved before the approval ran out is sent again: no
+            // second passkey prompt, and no unused passkey left on the phone.
+            const held = takeHeldSignupCredential(username);
+            credential = held?.credential || await createSignupPasskey(api, username);
+            credentialMadeAt = held?.madeAt || Date.now();
+            try {
+                login = await complete(credential);
+            } catch (error) {
+                if (!held || error.code !== "passkey_challenge_invalid") throw error;
+                // Its challenge ran out (5 minutes): the next tap makes a new passkey.
+                $("#signupStatus").textContent = PASSKEY_SETUP_NOT_COMPLETED_MESSAGE;
+                return;
+            }
         }
         api.saveSession(login);
-        let photoUploadFailed = false;
-        if (profilePicture) {
-            try { await api.uploadProfilePicture(api.user.id, profilePicture); }
-            catch (_) { photoUploadFailed = true; }
+        state.signupAccountCreated = true;
+        clearSignupDraft();
+        if (new URL(location.href).searchParams.get('quiz') === 'rankings') {
+            // Keep the signup confirmation immediate. Only the quiz waits for its rating.
+            const current = accountScope();
+            const claim = import('./school-quiz.js')
+                .then(({claimGuestElo}) => current() && claimGuestElo(api, true))
+                .catch(() => {})
+                .finally(() => { if (quizSignupClaim === claim) quizSignupClaim = null; });
+            quizSignupClaim = claim;
         }
-        form.reset();
-        selectSignupAge(13, { scroll: false });
-        selectSignupGrade("");
-        selectSignupGender("");
-        state.signupPhoneVerified = false;
-        state.signupVerifiedPhone = null;
-        resetSignupSchoolPicker();
-        resetSignupPhotoPreview();
-        $("#signupDialog").close();
-        await showSignedIn();
-        showToast(photoUploadFailed ? "Welcome! Add your photo from Profile when you're ready." : "Welcome to Valid");
-        setTimeout(() => { if (api.hasSession()) openClassmatesDialog({ onboarding: true }); }, 700);
+        state.inviteToken = null;
+        try { sessionStorage.removeItem(INVITE_TOKEN_KEY); } catch (_) { /* Nothing stored. */ }
+        state.signupPhotoUpload = profilePicture
+            ? api.uploadProfilePicture(api.user.id, profilePicture).then(() => true, () => false)
+            : Promise.resolve(true);
+        state.signupContactUpload = startSignupContactUpload();
+        $("#signupPasskeyExplainer").classList.add("hidden");
+        $("#signupPasskeyDone").classList.remove("hidden");
+        $(".signup-back-button").classList.add("hidden");
+        successHaptic();
+        setTimeout(() => {
+            if (state.signupAccountCreated && state.signupStep === SIGNUP_STEP.passkey) setSignupStep(SIGNUP_STEP.welcome);
+        }, 1500);
     } catch (error) {
         reportAuthFailure(error);
         if (needsPhoneReverification(error)) {
             state.signupPhoneVerified = false;
+            state.signupPhoneProof = null;
             state.signupVerifiedPhone = null;
+            state.signupResumeStep = SIGNUP_STEP.passkey;
+            // Only "expired" gives the passkey's challenge back; after "not
+            // verified" it is spent, so the next tap makes a new passkey.
+            if (credential && error.code === "phone_verification_expired") {
+                state.signupHeldCredential = { credential, username, madeAt: credentialMadeAt };
+            }
             $("#signupPhoneCode").value = "";
-            setSignupStep(3);
+            setSignupStep(SIGNUP_STEP.phone);
             $("#signupStatus").textContent = "Your phone verification expired. Request a new code to finish signup. Your other details are still here.";
             return;
+        }
+        if (/not your parent/.test(String(error?.detail || error?.message || ""))) {
+            setSignupStep(SIGNUP_STEP.phone);
+            $("#signupStatus").textContent = "Use your own phone number, not your parent's.";
+            return;
+        }
+        const gradeRefusal = signupParity?.gradeRefusal(error);
+        if (gradeRefusal) {
+            setSignupStep(SIGNUP_STEP.grade);
+            $("#signupStatus").textContent = gradeRefusal;
+            return;
+        }
+        if (error.status === 429 && error.retryAfterSeconds) {
+            // The completion limits refuse before the challenge is spent: the
+            // same passkey is sent again once the wait is over.
+            if (credential) state.signupHeldCredential = { credential, username, madeAt: credentialMadeAt };
+            state.signupRetryAt = Date.now() + error.retryAfterSeconds * 1000;
+            state.signupRetryMessage = userMessage(error, "Could not create your account.");
         }
         showAuthBrowserHelp(error, true);
         state.signupCompletionUncertain = error.code === 'signup_result_unknown';
         $('#signupRecoverAccount').classList.toggle('hidden', !state.signupCompletionUncertain);
-        $("#signupStatus").textContent = error.message || "Could not create your account.";
+        $("#signupStatus").textContent = userMessage(error, "Could not create your account.");
     } finally {
         setButtonLoading(button, false);
         submitButtons.forEach((candidate) => { candidate.disabled = state.signupCompletionUncertain; });
+    }
+}
+
+// OnboardingCompletionView "Let's Go!": into the app on Play, then the
+// notifications ask, Friends & Classmates and Invite.
+async function finishSignupOnboarding(button) {
+    if (!state.signupAccountCreated || state.signupFinishing) return;
+    state.signupFinishing = true;
+    button.disabled = true;
+    void preloadNotificationSoftPrompt();
+    const photoSaved = await (state.signupPhotoUpload || Promise.resolve(true));
+    resetSignupForm();
+    closeSignedOutRoot();
+    state.postAuthLanding = "play";
+    try {
+        await showSignedIn();
+    } finally {
+        state.signupFinishing = false;
+        button.disabled = false;
+    }
+    if (!api.user?.id) return;
+    if (state.activePanel !== "play") switchPanel("play", { historyMode: "replace", restoreScroll: false });
+    if (!photoSaved) showToast("Welcome! Add your photo from Profile when you're ready.");
+    void runPostAuthSheets({ reason: "signup" });
+}
+
+function resetSignupForm() {
+    clearSignupDraft();
+    clearEarlyChallenge();
+    state.signupHeldCredential = null;
+    state.signupRetryAt = 0;
+    state.signupResumeStep = null;
+    state.signupVerifiedUntil = 0;
+    state.signupCodeSentTo = null;
+    state.signupResendAvailableAt = null;
+    $("#signupForm").reset();
+    selectSignupAge(0, { scroll: false });
+    signupParity?.reset();
+    resetParentApproval();
+    selectSignupGrade("");
+    selectSignupGender("");
+    state.signupPhoneVerified = false;
+    state.signupPhoneProof = null;
+    state.signupVerifiedPhone = null;
+    state.signupAccountCreated = false;
+    state.signupUsernameChecked = null;
+    clearInterval(state.signupResendTimer);
+    resetSignupSchoolPicker();
+    resetSignupPhotoPreview();
+}
+
+// The notification soft prompt (NotificationSoftPromptView) is built by the
+// Play flow as ./notification-soft-prompt.js. Until it ships, fall back to
+// asking the browser directly.
+let notificationSoftPrompt = null;
+let notificationSoftPromptLoad = null;
+
+function preloadNotificationSoftPrompt() {
+    if (notificationSoftPrompt !== null) return Promise.resolve(notificationSoftPrompt);
+    notificationSoftPromptLoad ||= import("./notification-soft-prompt.js")
+        .then((module) => { notificationSoftPrompt = typeof module?.askForNotifications === "function" ? module : false; })
+        // A failed import is forgotten: this ask goes straight to the browser,
+        // and the next one fetches the module again.
+        .catch(() => { notificationSoftPromptLoad = null; })
+        .then(() => notificationSoftPrompt || false);
+    return notificationSoftPromptLoad;
+}
+
+async function askForNotificationsAfterAuth(reason) {
+    // iPhone Safari has no Web Push outside the Home Screen app: show the
+    // install steps once, after sign-up.
+    if (!webPushSupported() && iosInstallAvailable()) {
+        if (reason === "signup") await openIOSInstallAfterSignup();
+        return;
+    }
+    await refreshWebPushStatus().catch(() => null);
+    if (state.webPushSubscription && state.webPushRegistrationState === "on") return;
+    const softPrompt = await preloadNotificationSoftPrompt();
+    if (softPrompt) {
+        try {
+            await softPrompt.askForNotifications({ reason });
+            return;
+        } catch (_) { /* Fall back to the browser prompt below. */ }
+    }
+    if (webPushSupported() && Notification.permission === "default") await enableWebPushFromPrompt();
+}
+
+const IOS_INSTALL_AFTER_SIGNUP_KEY = "valid:ios-install-after-signup";
+
+async function openIOSInstallAfterSignup() {
+    try {
+        if (localStorage.getItem(IOS_INSTALL_AFTER_SIGNUP_KEY) === "1") return;
+        localStorage.setItem(IOS_INSTALL_AFTER_SIGNUP_KEY, "1");
+    } catch (_) { /* Shown once in this page. */ }
+    try {
+        const { openIOSInstallSheet } = await import("./ios-install.js");
+        await new Promise((resolve) => openIOSInstallSheet({ onClose: () => {
+            try { localStorage.setItem(IOS_INSTALL_SHOWN_KEY, String(Date.now())); } catch (_) { /* Shown again next time. */ }
+            renderFeedNotificationPrompt();
+            resolve();
+        } }));
+    } catch (_) { /* The Feed card still offers the steps. */ }
+}
+
+// Waits for other sheets (passkey offer, deletion notice) before the next.
+async function waitForNoOpenDialog(timeoutMs = 20_000) {
+    const startedAt = Date.now();
+    while ($("dialog[open]") && Date.now() - startedAt < timeoutMs) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+}
+
+// After sign-up and sign-in, as on iOS: notifications ask, then Friends &
+// Classmates, then Invite Friends when contacts were picked.
+async function runPostAuthSheets({ reason }) {
+    if (state.postAuthSheetsRunning) return;
+    state.postAuthSheetsRunning = true;
+    const userId = api.user?.id;
+    try {
+        await waitForNoOpenDialog();
+        await askForNotificationsAfterAuth(reason);
+        if (!userId || api.user?.id !== userId) return;
+        await waitForNoOpenDialog();
+        if (api.user?.id !== userId) return;
+        // Day1MementoEntry: after the invite sheet when contacts were given, else after Friends.
+        const entry = state.signupContactUpload || state.signupPickedContacts?.length ? "after_invite" : "after_friends";
+        await openFriendsClassmatesSheet();
+        // Day1MementoFlow: once per account, right after sign-up's sheets.
+        if (reason !== "signup" || !mementosOn() || state.config?.day1_memento_step_enabled !== true) return;
+        await waitForNoOpenDialog();
+        if (api.user?.id !== userId) return;
+        const { offerDayOne } = await import("./memento/day-one.js");
+        await offerDayOne({
+            api, userId, entry, getInstallId: deviceInstallationId,
+            isCurrent: () => api.user?.id === userId,
+            openCamera: (day1) => openCamera({ day1 }),
+        });
+    } catch (error) {
+        if (reason === "signup") console.warn("Day-one Memento step unavailable", error);
+    } finally {
+        state.postAuthSheetsRunning = false;
+        state.signupPickedContacts = [];
+    }
+}
+
+function friendsSectionHeader(title) {
+    return `<h3 class="friends-classmates-header">${escapeHTML(title)}</h3>`;
+}
+
+function inviteViaMessagesLabel() {
+    return isAppleTouchDevice() ? "Invite via iMessage" : "Invite via text";
+}
+
+function friendsInviteCard(title, subtitle) {
+    return `<div class="friends-classmates-card friends-classmates-empty">
+        <strong>${escapeHTML(title)}</strong>
+        <small>${escapeHTML(subtitle)}</small>
+        <button class="primary-button" type="button" data-onboarding-invite>${inviteViaMessagesLabel()}</button>
+    </div>`;
+}
+
+// FriendsAndClassmatesView.
+async function openFriendsClassmatesSheet() {
+    const userId = api.user?.id;
+    if (!userId) return;
+    const dialog = $("#friendsClassmatesDialog");
+    $("#friendsClassmatesPanel").classList.remove("hidden");
+    $("#howToPlayPanel").classList.add("hidden");
+    $("#friendsClassmatesDialog").classList.remove("how-to-play-step");
+    $("#inviteFriendsPanel").classList.add("hidden");
+    $("#friendsClassmatesTitle").textContent = "Friends & Classmates";
+    $("#friendsClassmatesTitle").classList.add("hidden");
+    $("#friendsClassmatesStatus").textContent = "Finding friends and classmates...";
+    $("#friendsClassmatesList").replaceChildren();
+    $("#friendsClassmatesContinue").classList.add("hidden");
+    const closed = new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
+    dialog.showModal();
+    await (state.signupContactUpload || Promise.resolve());
+    // The upload is processed in the background; matches show up on GET.
+    if (state.signupContactUpload) await new Promise((resolve) => setTimeout(resolve, demoMode ? 0 : 1200));
+    const [contacts, classmatesResult] = await Promise.all([
+        api.getAllContacts(userId).catch(() => null),
+        api.getClassmatesWithMetadata(userId, "", 500).catch(() => null),
+    ]);
+    state.signupContactUpload = null;
+    if (api.user?.id !== userId || !dialog.open) return closed;
+    if (Array.isArray(contacts)) {
+        state.playContacts = contacts;
+        rememberContactAccounts(contacts);
+    }
+    if (classmatesResult?.classmates) {
+        state.classmateDirectory = classmatesResult.classmates;
+        state.classmates = classmatesResult.classmates;
+    }
+    const contactRows = Array.isArray(contacts) ? contacts : [];
+    const friends = contactRows.filter((contact) => contact?.is_six7_user && contact.user_id && String(contact.user_id) !== String(userId));
+    const classmates = (classmatesResult?.classmates || []).filter((classmate) => String(classmate.user_id) !== String(userId));
+    const hasContactAccess = contactRows.length > 0 || state.signupPickedContacts.length > 0;
+    state.onboardingFriendsOnValid = new Set(friends.map((friend) => String(friend.phone_number || "").toLowerCase()));
+    const schoolName = state.profile?.school_name || "";
+    $("#friendsClassmatesTitle").textContent = hasContactAccess ? "Friends & Classmates" : "Classmates";
+    $("#friendsClassmatesTitle").classList.remove("hidden");
+    $("#friendsClassmatesStatus").textContent = "";
+    const parts = [];
+    if (friends.length) {
+        parts.push(friendsSectionHeader(`Friends on Valid (${friends.length})`));
+        parts.push(...friends.map((friend) => {
+            const votes = Math.max(0, Number(friend.vote_count || 0));
+            const mutuals = Math.max(0, Number(friend.recommendation_strength || 0));
+            const details = [mutuals ? `${mutuals} mutual${mutuals === 1 ? "" : "s"}` : "", votes ? `${votes} vote${votes === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ") || "Friend on Valid";
+            return `<div class="friends-classmates-row"><span class="friends-classmates-avatar" aria-hidden="true">${escapeHTML(initials({ first_name: String(friend.name || "").split(/\s+/)[0], last_name: String(friend.name || "").split(/\s+/)[1] || "" }))}</span><span class="friends-classmates-copy"><strong>${escapeHTML(friend.name || "Friend")}</strong><small>${escapeHTML(details)}</small></span><span class="friends-classmates-pill">On Valid</span></div>`;
+        }));
+    }
+    if (classmates.length) {
+        parts.push(friendsSectionHeader(`Classmates on Valid (${classmates.length})`));
+        parts.push(...classmates.map((classmate) => `<div class="friends-classmates-row">${avatarMarkup(classmate, "friends-classmates-avatar")}<span class="friends-classmates-copy"><strong>${escapeHTML(displayName(classmate))}</strong><small>${escapeHTML(classmate.username || "")}</small>${schoolName ? `<em>${escapeHTML(schoolName)}</em>` : ""}</span></div>`));
+    } else if (friends.length) {
+        parts.push(friendsSectionHeader("Classmates on Valid"));
+        parts.push(friendsInviteCard("No classmates yet", "Invite your classmates to join!"));
+    }
+    if (!friends.length && !classmates.length) {
+        parts.push(friendsInviteCard(hasContactAccess ? "No friends or classmates found yet" : "No classmates found yet", "Invite your friends to join!"));
+    }
+    $("#friendsClassmatesList").innerHTML = parts.join("");
+    $("#friendsClassmatesContinue").classList.remove("hidden");
+    return closed;
+}
+
+// FriendsAndClassmatesView step 1: EducationView ("How to Play"), then Get Started! closes it.
+function showHowToPlayPanel() {
+    $("#friendsClassmatesPanel").classList.add("hidden");
+    $("#friendsClassmatesDialog").classList.add("how-to-play-step");
+    $("#howToPlayPanel").classList.remove("hidden");
+    $("#howToPlayGetStarted").focus({ preventScroll: true });
+}
+
+// InviteFriendsView, after Friends & Classmates when contacts were picked.
+function showInviteFriendsPanel() {
+    $("#howToPlayPanel").classList.add("hidden");
+    $("#friendsClassmatesDialog").classList.remove("how-to-play-step");
+    const picked = state.signupPickedContacts.filter((contact) => {
+        const hash = state.signupContactHashes?.get(String(contact.phone_number));
+        return !hash || !state.onboardingFriendsOnValid?.has(hash);
+    });
+    if (!picked.length) {
+        $("#friendsClassmatesDialog").close();
+        return;
+    }
+    $("#friendsClassmatesPanel").classList.add("hidden");
+    $("#inviteFriendsPanel").classList.remove("hidden");
+    $("#inviteFriendsList").innerHTML = picked.map((contact) => `<div class="friends-classmates-row"><span class="friends-classmates-avatar" aria-hidden="true">${escapeHTML(initials({ first_name: String(contact.name || "").split(/\s+/)[0], last_name: String(contact.name || "").split(/\s+/)[1] || "" }))}</span><span class="friends-classmates-copy"><strong>${escapeHTML(contact.name || formatSignupPhone(contact.phone_number))}</strong></span><button class="friends-classmates-invite" type="button" data-onboarding-invite="${escapeHTML(contact.phone_number)}">Invite</button></div>`).join("");
+}
+
+// iOS opens the Messages composer with the invite link; the web opens the
+// phone's texting app the same way, and shares the link on a computer.
+async function inviteFromOnboarding(button) {
+    const phone = button.dataset.onboardingInvite || "";
+    const label = button.textContent;
+    setButtonLoading(button, true, "Opening…");
+    try {
+        const invite = await api.createInvite(api.user.id, isAppleTouchDevice() ? "imessage" : "other");
+        const link = invite?.share_url;
+        if (!link) throw new Error("Couldn't create your invite link. Please try again.");
+        if (isAppleTouchDevice() || isAndroidDevice()) {
+            const recipient = phone ? `+1${signupPhoneDigits(phone)}` : "";
+            location.href = `sms:${recipient}${isAppleTouchDevice() ? "&" : "?"}body=${encodeURIComponent(link)}`;
+        } else if (navigator.share) {
+            await navigator.share({ title: "Join me on Valid", url: link });
+            void reportInviteSent(invite);
+        } else {
+            await navigator.clipboard.writeText(link);
+            void reportInviteSent(invite);
+            showToast("Invite link copied");
+        }
+        if (phone) {
+            button.replaceWith(Object.assign(document.createElement("span"), { className: "friends-classmates-invited", textContent: "Invited" }));
+            return;
+        }
+    } catch (error) {
+        if (error.name !== "AbortError") showToast(userMessage(error, "Couldn't create your invite link. Please try again."));
+    } finally {
+        if (button.isConnected) {
+            setButtonLoading(button, false);
+            button.textContent = label;
+        }
+    }
+}
+
+async function shareOnboardingInvite(button) {
+    setButtonLoading(button, true, "Making your invite...");
+    try {
+        const invite = await api.createInvite(api.user.id, "other");
+        if (navigator.share) {
+            await navigator.share({ title: "Join me on Valid", text: "Join my school on Valid so we can play", url: invite.share_url });
+            void reportInviteSent(invite);
+        } else {
+            await navigator.clipboard.writeText(invite.share_url);
+            void reportInviteSent(invite);
+            showToast("Invite link copied");
+        }
+    } catch (error) {
+        if (error.name !== "AbortError") showToast(userMessage(error, "Could not create an invite."));
+    } finally {
+        setButtonLoading(button, false);
     }
 }
 
@@ -2534,7 +5866,8 @@ function commentControlMarkup(item, targetType, targetId) {
 function commentDetailButtonMarkup(item, targetType, targetId, className) {
     if (!commentsEnabled() || !targetId) return "";
     const count = Math.max(0, Number(item.comment_count || 0));
-    return `<button class="secondary-button ${className}" type="button" data-comments-target="${escapeHTML(`${targetType}:${targetId}`)}">${commentBubbleMarkup()}<span>Comments</span><strong data-comment-count>${count}</strong></button>`;
+    // FeedEngagementCountControl: 44pt icon, hairline divider, 40pt count in one capsule.
+    return `<button class="engagement-count-button ${className}" type="button" data-comments-target="${escapeHTML(`${targetType}:${targetId}`)}" aria-label="Open ${count} comments">${commentBubbleMarkup()}<span class="reaction-divider" aria-hidden="true"></span><strong data-comment-count>${count}</strong></button>`;
 }
 
 let feedView = null;
@@ -2546,14 +5879,23 @@ function prepareFeedView() {
         feedViewPromise = preloadRoute("feed").then((route) => {
             feedView = route.createFeedView({
                 $, $$, state, api,
+                searchModel: () => inboxSearchModule?.model || null,
+                observeSearchPager,
                 personalInboxFilters: PERSONAL_INBOX_FILTERS,
                 reactionByType: REACTION_BY_TYPE,
-                avatarMarkup, displayName, escapeHTML, formatGrade, relativeTime,
+                avatarMarkup, displayName, escapeHTML, formatGrade, relativeTime: shortRelativeTime,
                 normalizeReactionState, dominantReaction, promptForKey, tbhAuthorLine,
                 tbhRequestsEnabled, renderTabBadges, formatVoterHint, showToast,
-                commentControlMarkup,
+                commentControlMarkup, personalInboxUnreadCounts,
+                askInbox: () => asksView,
+                openStoryCamera: () => openCamera({ startsWithStory: true }),
+                openPersonProfile: (person) => openClassmateProfile(person.user_id, person),
+                hidesBlockedFeedRow,
             });
             return feedView;
+        }).catch((error) => {
+            feedViewPromise = null;
+            throw error;
         });
     }
     return feedViewPromise;
@@ -2588,15 +5930,20 @@ function updateCommentCount(type, targetId, delta) {
 function prepareCommentsView() {
     if (!commentsViewPromise) {
         commentsViewPromise = import("./comments/index.js").then(({ createCommentsView }) => createCommentsView({
-            root: $("#commentsRoot"), api, getUser: () => api.user,
-            escapeHTML, avatarMarkup, relativeTime, openDetailScreen, closeDetailScreen, showToast,
-        }));
+            root: $("#commentsRoot"), api, getUser: () => api.user, getProfile: () => state.profile || api.user,
+            escapeHTML, avatarMarkup, relativeTime: shortRelativeTime, openDetailScreen, closeDetailScreen, showToast,
+        })).catch((error) => {
+            commentsViewPromise = null;
+            throw error;
+        });
     }
     return commentsViewPromise;
 }
 
-async function openCommentsForTarget(type, targetId, { commentId = null } = {}) {
-    if (!commentsEnabled() || !targetId) return;
+async function openCommentsForTarget(type, targetId, { commentId = null, rootCommentId = null } = {}) {
+    if (!targetId) return;
+    if (!commentsEnabled()) await refreshConfig({ force: true });
+    if (!commentsEnabled()) return void showToast("Comments aren't available right now. Try again soon.");
     const item = allCommentTargetItems(type, targetId)[0];
     const subject = type === "poll"
         ? item?.question_text || "Poll discussion"
@@ -2607,7 +5954,7 @@ async function openCommentsForTarget(type, targetId, { commentId = null } = {}) 
         id: targetId,
         subject,
         onCountChange: (delta) => updateCommentCount(type, targetId, delta),
-    }, { commentId });
+    }, { commentId, rootCommentId });
 }
 
 function openCommentsFromValue(value, options = {}) {
@@ -2623,6 +5970,9 @@ function renderFeed() {
     void prepareFeedView().then((view) => {
         pendingFeedRender = false;
         view.renderFeed();
+    }, () => {
+        // The route failed to load; the next render (a retry) tries again.
+        pendingFeedRender = false;
     });
 }
 
@@ -2631,8 +5981,8 @@ function renderFeedClassmateResults() {
     void prepareFeedView().then((view) => view.renderFeedClassmateResults());
 }
 
-function renderFeedSkeleton() {
-    $("#feedList").innerHTML = Array.from({ length: 4 }, (_, index) => `<article class="feed-card feed-skeleton" aria-hidden="true">
+function renderFeedSkeleton(list = $("#feedList")) {
+    list.innerHTML = Array.from({ length: 4 }, (_, index) => `<article class="feed-card feed-skeleton" aria-hidden="true">
         <span class="skeleton-block skeleton-avatar"></span>
         <span class="skeleton-copy"><i></i><i></i><i></i></span>
         <span class="skeleton-block skeleton-reaction"></span>
@@ -2649,7 +5999,6 @@ function selectFeedClassmate(classmateId) {
     state.myVotesOnly = false;
     state.schoolFeedContent = "all";
     $$("[data-feed]").forEach((button) => button.classList.toggle("active", button.dataset.feed === "school"));
-    $("#myVotesFilter").classList.add("hidden");
     $("#schoolFeedControls").classList.remove("hidden");
     loadFeed(true);
 }
@@ -2814,136 +6163,144 @@ async function openReactorList(target) {
             : await api.getFeedActivityReactors(api.user.id, targetId);
         $("#reactorList").innerHTML = reactors.length ? reactors.map((reactor) => `<div class="reactor-row">${avatarMarkup({ first_name: reactor.first_name, last_name: reactor.last_name, profile_picture_url: reactor.profile_picture_url }, "row-avatar")}<strong>${escapeHTML(`${reactor.first_name} ${reactor.last_name}`)}</strong><span aria-label="${escapeHTML(REACTION_BY_TYPE.get(reactor.reaction_type)?.label || "Reaction")}">${REACTION_BY_TYPE.get(reactor.reaction_type)?.emoji || uiIcon("smile")}</span></div>`).join("") : '<div class="empty-card"><strong>No reactions yet</strong><p>Be the first to react.</p></div>';
     } catch (error) {
-        $("#reactorList").innerHTML = `<div class="empty-card"><strong>Couldn't load reactions</strong><p>${escapeHTML(error.message || "Please try again.")}</p></div>`;
+        if (state.reactorTarget !== target || !dialog.open) return;
+        // A refusal (not visible to this account, or gone) never shows the server's sentence.
+        const refused = isContentRefusal(error);
+        const items = reactionItems(targetType, targetId);
+        if (refused && items.length && items.every(hidesBlockedFeedRow)) return void dialog.close();
+        $("#reactorList").innerHTML = `<div class="empty-card"><strong>Couldn't load reactions</strong><p>${escapeHTML(refused ? "Please try again." : userMessage(error, "Please try again."))}</p></div>`;
     }
+}
+
+function detailSendButton(type, id) {
+    return `<button class="detail-send-button" type="button" data-send-content="${escapeHTML(`${type}:${id}`)}" aria-label="Send ${type === 'poll' ? 'poll' : 'TBH'}" ${id == null ? 'disabled' : ''}>${uiIcon('paperplane')}<span>Send</span></button>`;
+}
+
+async function sendContentLink(button) {
+    const [type, id] = button.dataset.sendContent.split(':');
+    button.disabled = true;
+    try {
+        const result = await api.createFeedShareLink(api.user.id, type, id);
+        if (navigator.share) await navigator.share({ url: result.share_url });
+        else { await navigator.clipboard.writeText(result.share_url); showToast('Link copied'); }
+    } catch (error) {
+        if (error.name !== 'AbortError') showToast(userMessage(error, 'Could not share. Please try again.'));
+    } finally { button.disabled = false; }
+}
+
+// "Question submitted by" avatar and lines. An anonymous question reads the
+// same to its author, who also sees a private hint (question-attribution.js).
+function submitterAttributionContent(attribution, avatarURL) {
+    const anonymous = attribution.kind === "anonymous";
+    const name = anonymous ? ANONYMOUS_SUBMITTER_NAME : attribution.name;
+    const hint = anonymous && attribution.viewerIsAuthor ? `<small class="submitter-author-hint" data-submitter-author-hint>${uiIcon("lock")}${AUTHOR_ANONYMITY_HINT}</small>` : "";
+    return `${avatarMarkup({ first_name: anonymous ? "Anonymous" : name, profile_picture_url: anonymous ? "../assets/app/anonymous.webp" : avatarURL }, "attribution-avatar")}<span><small>Question submitted by</small><strong>${escapeHTML(name)}</strong>${hint}</span>`;
+}
+
+function questionSubmitterMarkup(item) {
+    const attribution = feedQuestionAttribution(item, api.user?.id);
+    if (attribution.kind === "none") return '';
+    const content = submitterAttributionContent(attribution, item.question_submitted_by_profile_picture_url);
+    return attribution.kind === "anonymous" && item.can_reveal_question_submitter ? `<button class="poll-submitter-row" data-reveal-question-submitter type="button">${content}<span class="submitter-reveal-label">Reveal</span></button>` : `<div class="poll-submitter-row">${content}</div>`;
+}
+
+async function revealQuestionSubmitter(button) {
+    const item = selectedFeedItem();
+    if (!item?.can_reveal_question_submitter || item.question_submitter_revealed) return;
+    if (api.user?.subscribed_user !== true) return openGodModePitch();
+    const remaining = Number(state.profile?.remaining_reveals || 0);
+    const cost = Number(state.config?.full_reveal_aura_cost ?? DEFAULT_FULL_REVEAL_AURA_COST);
+    if (remaining <= 0 && Number(state.profile?.aura_points || 0) < cost) return void alertSheet({ title: "Couldn't reveal this question", message: "You need another reveal or more aura to do that." });
+    if (!await confirmSheet({
+        title: "Reveal who made this question?",
+        message: remaining > 0 ? freeRevealConfirmationMessage(remaining) : `Spend ${cost.toLocaleString()} aura to reveal the classmate who submitted it.`,
+        confirmLabel: remaining > 0 ? "Use 1 Reveal" : `Spend ${cost.toLocaleString()} aura`,
+    })) return;
+    button.disabled = true;
+    try {
+        const result = await api.revealQuestionSubmitter(api.user.id, item.question_id);
+        for (const match of state.feedItems.filter(candidate => String(candidate.question_id) === String(item.question_id))) Object.assign(match, {
+            question_submitter_revealed: true, question_submitted_by_user_id: result.submitted_by_user_id,
+            question_submitted_by_display_name: result.full_name, question_submitted_by_profile_picture_url: result.profile_picture_url,
+        });
+        state.profile.remaining_reveals = Number(result.remaining_reveals || 0);
+        state.profile.aura_points = Number(result.total_aura_points ?? state.profile.aura_points);
+        renderProfileHeader(); renderProfilePanel(); renderFeed(); renderFeedDetail();
+    } catch (error) { void alertSheet({ title: "Couldn't reveal this question", message: userMessage(error, "Please try again.") }); button.disabled = false; }
 }
 
 function renderFeedDetail() {
     const item = selectedFeedItem();
     if (!item) return;
+    // Parked at startup: its rows are queried through the screen's own id below.
+    mountUIRoot(document.querySelector("#feedDetailDialog"));
     const selectedName = item.selected_contact_name
         || item.voted_for_name
         || item.contact_name
-        || (item.item_type === "received_vote" ? displayName(state.profile) : "A classmate");
+        || (item.item_type === "received_vote" ? displayName(state.profile) : "Someone");
     const options = Array.isArray(item.presented_options) ? item.presented_options : [];
     const artworkURL = api.assetURL(item.image_url);
-    const revealed = item.voter_name ? `<div class="revealed-sender-row">${avatarMarkup({ first_name: item.voter_name, profile_picture_url: item.voter_profile_picture_url }, "row-avatar")}<strong>Sent by ${escapeHTML(item.voter_name)}</strong></div>` : "";
-    const firstLetter = item.voter_name ? "" : voterFirstLetterHint(item);
-    const firstLetterHint = firstLetter ? `<p class="feed-detail-first-letter-hint">Hint: starts with ${escapeHTML(firstLetter)}</p>` : "";
-    $("#feedDetailDialog .detail-screen-header > strong").textContent = formatVoterStatement(item);
+    // QuestionDetailToolbar: the voter line is the title, and there is none without a gender.
+    $("#feedDetailDialog .detail-screen-header > strong").textContent = item.voter_gender ? formatVoterStatement(item) : "";
     $("#feedDetailBody").innerHTML = `<article class="feed-detail-card">
-        <h3>${escapeHTML(item.question_text)}</h3>
-        <div class="feed-detail-art">${artworkURL ? `<img loading="lazy" decoding="async" src="${escapeHTML(artworkURL)}" alt="">` : `<div class="artwork-placeholder"><img loading="lazy" decoding="async" src="../assets/app/pencil-clipboard.webp" alt=""><span>Image unavailable</span></div>`}</div>
-        ${options.length ? `<div class="feed-detail-options">${options.map((option) => {
-            const name = option.name || option.contact_name || "A classmate";
-            const selected = name === selectedName;
-            return `<div class="feed-detail-option ${selected ? "selected" : ""}"><strong>${escapeHTML(name)}</strong>${selected ? `<span class="feed-detail-selection-indicator" aria-label="Picked">${uiIcon("check")}</span>` : ""}</div>`;
+        <div class="feed-detail-prompt"><h3>${escapeHTML(item.question_text)}</h3>
+        ${item.is_nomination ? "" : questionSubmitterMarkup(item)}</div>
+        <div class="feed-detail-art-frame"><div class="feed-detail-art">${artworkURL ? mediaImageMarkup(artworkURL) : `<div class="artwork-placeholder"><img loading="lazy" decoding="async" src="../assets/app/pencil-clipboard.webp" alt=""><span>Image unavailable</span></div>`}</div></div>
+        ${item.is_nomination ? `<div class="feed-nomination-card"><strong>${escapeHTML(selectedName)}</strong><p>got nominated${item.voter_gender ? ` by ${escapeHTML(formatVoterHint(item).replace(/^(from|by) /, ""))}` : item.voter_name ? ` by ${escapeHTML(item.voter_name)}` : ""}</p><span aria-hidden="true">🎉</span></div>` : options.length ? `<div class="feed-detail-options">${options.map((option, index) => {
+            const name = option.name || option.contact_name || "Someone";
+            const explicit = options.findIndex(candidate => candidate.is_selected === true);
+            const selected = index === (explicit >= 0 ? explicit : options.findIndex(candidate => (candidate.name || candidate.contact_name) === selectedName));
+            return `<div class="feed-detail-option ${selected ? "selected" : ""}"><strong>${escapeHTML(name)}</strong>${selected ? `<span class="feed-detail-selection-indicator" aria-label="Picked">👆</span>` : ""}</div>`;
         }).join("")}</div>` : `<div class="feed-detail-legacy-selection"><strong>Selected: ${escapeHTML(selectedName)}</strong><small>Options not available for this older vote</small></div>`}
-        ${firstLetterHint}
-        ${revealed}
-    </article>${commentDetailButtonMarkup(item, "poll", item.question_answer_id, "feed-detail-comment-button")}`;
-    $("#blockFeedSubmitterButton").classList.toggle("hidden", !item.question_submitted_by_user_id || item.question_is_anonymous === true);
+    </article>`;
+    $("#feedDetailEngagement").innerHTML = `<div class="detail-engagement-row">${feedView?.reactionControlMarkup(item, "poll", item.question_answer_id) || ""}${commentDetailButtonMarkup(item, "poll", item.question_answer_id, "feed-detail-comment-button")}${detailSendButton("poll", item.question_answer_id)}</div>`;
+    renderFeedDetailShareRow();
+    // QuestionDetailView: "Block the sender" whenever there is a sender who isn't you, named or not.
+    $("#blockFeedSubmitterButton").classList.toggle("hidden", !item.question_submitted_by_user_id || String(item.question_submitted_by_user_id) === String(api.user?.id));
+    // QuestionDetailRevealSenderButton: "Sent by …" takes the button's place once revealed.
     const revealButton = $("#revealFeedSenderButton");
-    const canRevealThisVote = item.item_type === "received_vote" && !item.voter_name;
+    const personalVote = item.item_type === "received_vote";
+    const canRevealThisVote = personalVote && !item.voter_name;
     revealButton.classList.toggle("hidden", !canRevealThisVote);
+    const revealedSender = $("#feedDetailRevealedSender");
+    revealedSender.classList.toggle("hidden", !(personalVote && item.voter_name));
+    revealedSender.innerHTML = personalVote && item.voter_name ? `${avatarMarkup({ first_name: item.voter_name, profile_picture_url: item.voter_profile_picture_url }, "row-avatar")}<strong>Sent by ${escapeHTML(item.voter_name)}</strong>` : "";
     if (canRevealThisVote) {
         const remaining = Math.max(0, Number(state.profile?.remaining_reveals || 0));
         const auraCost = Math.max(0, Number(state.config?.full_reveal_aura_cost ?? DEFAULT_FULL_REVEAL_AURA_COST));
         const subscribed = api.user?.subscribed_user === true;
+        const action = item.is_nomination ? "who nominated you" : "who sent this";
         const label = subscribed
-            ? (remaining > 0 ? `Reveal who sent this (${remaining} remaining)` : `Reveal who sent this (${auraCost.toLocaleString()} aura)`)
-            : "Get God Mode to Reveal who sent this";
+            ? (remaining > 0 ? `Reveal ${action} (${remaining} remaining)` : `Reveal ${action} (${auraCost} aura)`)
+            : `Get God Mode to Reveal ${action}`;
         revealButton.innerHTML = `<span>${escapeHTML(label)}</span>`;
         revealButton.disabled = subscribed && remaining === 0 && Number(state.profile?.aura_points || 0) < auraCost;
     }
     $("#feedDetailStatus").textContent = "";
 }
 
-function openFeedDetail(answerId) {
-    state.selectedFeedItemId = answerId;
-    renderFeedDetail();
-    openDetailScreen($("#feedDetailDialog"));
-}
-
-function canvasRoundedRect(context, x, y, width, height, radius) {
-    const corner = Math.min(radius, width / 2, height / 2);
-    context.beginPath();
-    context.moveTo(x + corner, y);
-    context.arcTo(x + width, y, x + width, y + height, corner);
-    context.arcTo(x + width, y + height, x, y + height, corner);
-    context.arcTo(x, y + height, x, y, corner);
-    context.arcTo(x, y, x + width, y, corner);
-    context.closePath();
-}
-
-function canvasTextLines(context, text, maxWidth, maxLines = Infinity) {
-    const words = String(text || "").trim().split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
-    const lines = [];
-    let current = words.shift();
-    for (const word of words) {
-        const candidate = `${current} ${word}`;
-        if (context.measureText(candidate).width <= maxWidth || !current) current = candidate;
-        else {
-            lines.push(current);
-            current = word;
-        }
-    }
-    lines.push(current);
-    if (lines.length <= maxLines) return lines;
-    const visible = lines.slice(0, maxLines);
-    let last = visible[maxLines - 1];
-    while (last && context.measureText(`${last}…`).width > maxWidth) last = last.slice(0, -1);
-    visible[maxLines - 1] = `${last}…`;
-    return visible;
-}
-
-function drawCenteredCanvasText(context, text, centerX, top, maxWidth, lineHeight, maxLines = Infinity) {
-    const lines = canvasTextLines(context, text, maxWidth, maxLines);
-    context.textAlign = "center";
-    context.textBaseline = "top";
-    lines.forEach((line, index) => context.fillText(line, centerX, top + index * lineHeight));
-    return top + lines.length * lineHeight;
-}
-
-async function loadShareArtwork(url) {
-    if (!url) return Promise.resolve(null);
-    try {
-        const response = await fetch(url, { credentials: "omit", mode: "cors" });
-        if (response.ok) {
-            const objectURL = URL.createObjectURL(await response.blob());
-            const image = await new Promise((resolve) => {
-                const candidate = new Image();
-                candidate.onload = () => resolve(candidate);
-                candidate.onerror = () => resolve(null);
-                candidate.src = objectURL;
-            });
-            URL.revokeObjectURL(objectURL);
-            if (image) return image;
-        }
-    } catch (_) {
-        // The direct image path below still works for same-origin and CORS-enabled assets.
-    }
-    return new Promise((resolve) => {
-        const image = new Image();
-        image.crossOrigin = "anonymous";
-        image.onload = () => resolve(image);
-        image.onerror = () => resolve(null);
-        image.src = url;
+// QuestionDetailShareRow: a wide "Share on Snapchat" with Instagram (and
+// TikTok when enabled) beside it; without Snapchat both expand with labels.
+function renderFeedDetailShareRow() {
+    const showsSnapchat = state.config?.enable_share_on_snapchat !== false;
+    const showsTikTok = state.config?.enable_share_on_tiktok === true;
+    const labels = { snapchat: "Snapchat", instagram: "Instagram", tiktok: "TikTok" };
+    $$("#feedDetailDialog [data-share-feed-platform]").forEach((button) => {
+        const platform = button.dataset.shareFeedPlatform;
+        const visible = platform === "snapchat" ? showsSnapchat : platform === "tiktok" ? showsTikTok : true;
+        const expanded = platform === "snapchat" || !showsSnapchat;
+        button.classList.toggle("hidden", !visible);
+        if (button.classList.contains("expanded") === expanded && button.childElementCount) return;
+        button.classList.toggle("expanded", expanded);
+        button.innerHTML = `${shareIconMarkup(platform)}${expanded ? `<span>Share on ${labels[platform]}</span>` : ""}`;
     });
 }
 
-async function loadPollShareArtwork(item) {
-    const displayedArtwork = $("#feedDetailBody .feed-detail-art > img")?.currentSrc;
-    const candidates = [api.assetURL(item.image_url), displayedArtwork]
-        .filter((url, index, urls) => url && urls.indexOf(url) === index);
-    for (const url of candidates) {
-        const artwork = await loadShareArtwork(url);
-        if (artwork) return artwork;
-    }
-    // Older CDN objects may not expose CORS headers. The poll itself should
-    // still be shareable instead of failing the entire canvas render.
-    return null;
+async function openFeedDetail(answerId) {
+    await prepareFeedView();
+    state.selectedFeedItemId = answerId;
+    renderFeedDetail();
+    openDetailScreen($("#feedDetailDialog"));
 }
 
 function canvasBlob(canvas, type = "image/png", quality) {
@@ -2952,439 +6309,22 @@ function canvasBlob(canvas, type = "image/png", quality) {
     });
 }
 
-function pollShareNominationSubtitle(item) {
-    const voter = formatVoterDemographicsStatement(item);
-    if (voter === "Poll") return "got nominated";
-    const demographic = voter.replace(/ said$/, "").replace(/^(A|An)\s/, (article) => article.toLowerCase());
-    return `got nominated by ${demographic}`;
-}
+let shareCardsPromise = null;
 
-async function createPollShareFile(item) {
-    await document.fonts?.ready;
-    const canvas = document.createElement("canvas");
-    canvas.width = 900;
-    canvas.height = 1600;
-    const context = canvas.getContext("2d");
-    const centerX = canvas.width / 2;
-    const selectedName = item.selected_contact_name
-        || item.voted_for_name
-        || item.contact_name
-        || (item.item_type === "received_vote" ? displayName(state.profile) : "A classmate");
-    const isNomination = item.is_nomination === true;
-    const options = !isNomination && Array.isArray(item.presented_options) ? item.presented_options.slice(0, 4) : [];
-    const artwork = await loadPollShareArtwork(item);
-
-    context.fillStyle = "#ccf7f4";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.fillStyle = "#000000";
-    // iOS keeps the shared image anonymous even after a sender is revealed.
-    const voterStatement = formatVoterDemographicsStatement(item);
-    const showsVoterStatement = voterStatement && voterStatement !== "Poll";
-    const gridRows = options.length ? Math.ceil(options.length / 2) : 0;
-    const gridHeight = isNomination ? 400 : options.length ? gridRows * 200 + Math.max(0, gridRows - 1) * 20 : 0;
-    const brandingHeight = 62;
-    const brandingGap = 63;
-    const contentTop = artwork ? 60 : 260;
-
-    context.font = '44px "Jua", "Apple Color Emoji", sans-serif';
-    let contentBottom = showsVoterStatement
-        ? drawCenteredCanvasText(context, voterStatement, centerX, contentTop, 820, 52, 2)
-        : 0;
-    context.font = '56px "Jua", "Apple Color Emoji", sans-serif';
-    const questionTop = showsVoterStatement ? contentBottom + 40 : contentTop;
-    contentBottom = drawCenteredCanvasText(context, item.question_text, centerX, questionTop, 820, 63, 3);
-
-    if (artwork) {
-        const y = contentBottom + 40;
-        const availableHeight = Math.max(260, canvas.height - y - 24 - gridHeight - brandingGap - brandingHeight);
-        const scale = Math.min(780 / artwork.naturalWidth, Math.min(780, availableHeight) / artwork.naturalHeight);
-        const width = artwork.naturalWidth * scale;
-        const height = artwork.naturalHeight * scale;
-        const x = centerX - width / 2;
-        canvasRoundedRect(context, x, y, width, height, 24);
-        context.save();
-        context.clip();
-        context.drawImage(artwork, x, y, width, height);
-        context.restore();
-        context.strokeStyle = "#000000";
-        context.lineWidth = 6;
-        canvasRoundedRect(context, x, y, width, height, 24);
-        context.stroke();
-        contentBottom = y + height;
-    }
-
-    const gridTop = contentBottom + 24;
-    let selectedPointer = null;
-    if (isNomination) {
-        const x = 40;
-        const y = gridTop;
-        const width = 820;
-        const height = 400;
-        context.fillStyle = "#ffb15e";
-        canvasRoundedRect(context, x, y, width, height, 32);
-        context.fill();
-        context.strokeStyle = "#000000";
-        context.lineWidth = 8;
-        context.stroke();
-        context.fillStyle = "#000000";
-        context.font = '64px "Jua", "Apple Color Emoji", sans-serif';
-        const nameLines = canvasTextLines(context, selectedName, width - 70, 2);
-        const nameTop = y + 105 - (nameLines.length - 1) * 32;
-        context.textAlign = "center";
-        context.textBaseline = "top";
-        nameLines.forEach((line, index) => context.fillText(line, centerX, nameTop + index * 72));
-        context.font = '36px "Jua", "Apple Color Emoji", sans-serif';
-        drawCenteredCanvasText(context, pollShareNominationSubtitle(item), centerX, y + 280, width - 70, 44, 2);
-    } else if (options.length) {
-        const gap = 20;
-        const cardWidth = 400;
-        const cardHeight = 200;
-        options.forEach((option, index) => {
-            const name = option.name || option.contact_name || "A classmate";
-            const selected = option.is_selected === true || name === selectedName;
-            const column = index % 2;
-            const row = Math.floor(index / 2);
-            const x = 40 + column * (cardWidth + gap);
-            const y = gridTop + row * (cardHeight + gap);
-            context.fillStyle = "#ffb15e";
-            canvasRoundedRect(context, x, y, cardWidth, cardHeight, 24);
-            context.fill();
-            context.strokeStyle = selected ? "#ffff00" : "#000000";
-            context.lineWidth = 6;
-            context.stroke();
-            context.fillStyle = "#000000";
-            context.font = '44px "Jua", "Apple Color Emoji", sans-serif';
-            const lines = canvasTextLines(context, name, cardWidth - 40, 2);
-            const nameTop = y + (cardHeight - lines.length * 52) / 2;
-            context.textAlign = "center";
-            context.textBaseline = "top";
-            lines.forEach((line, lineIndex) => context.fillText(line, x + cardWidth / 2, nameTop + lineIndex * 52));
-            if (selected) {
-                selectedPointer = { x: x + cardWidth / 2, y: y + cardHeight + 29 };
-            }
-        });
-        if (selectedPointer) {
-            context.font = '60px "Apple Color Emoji", sans-serif';
-            context.textAlign = "center";
-            context.textBaseline = "middle";
-            context.lineJoin = "round";
-            context.lineWidth = 8;
-            context.strokeStyle = "#000000";
-            context.beginPath();
-            context.moveTo(selectedPointer.x - 14, selectedPointer.y);
-            context.lineTo(selectedPointer.x - 3, selectedPointer.y + 10);
-            context.lineTo(selectedPointer.x + 18, selectedPointer.y - 13);
-            context.stroke();
-            // Selection marker is vector-drawn, independent of the platform emoji font.
-        }
-    }
-
-    context.fillStyle = "#000000";
-    context.font = '52px "Jua", sans-serif';
-    context.textAlign = "center";
-    context.textBaseline = "top";
-    context.fillText("validapp.lol", centerX, gridTop + gridHeight + brandingGap);
-    const blob = await canvasBlob(canvas);
-    const identifier = String(item.question_answer_id || item.question_id || "poll").replace(/[^a-z0-9_-]/gi, "");
-    return new File([blob], `valid-poll-${identifier}.png`, { type: "image/png" });
-}
-
-function fitCanvasStoryText(context, text, maxWidth, maxHeight, preferredSize, minimumSize = 30, maxLines = 10) {
-    const value = String(text || "").trim();
-    for (let size = preferredSize; size >= minimumSize; size -= 2) {
-        context.font = `${size}px "Jua", "Apple Color Emoji", sans-serif`;
-        const lineHeight = Math.round(size * 1.16);
-        const lines = canvasTextLines(context, value, maxWidth, maxLines + 1);
-        if (lines.length <= maxLines && lines.length * lineHeight <= maxHeight) return { lines, lineHeight };
-    }
-    context.font = `${minimumSize}px "Jua", "Apple Color Emoji", sans-serif`;
-    return {
-        lines: canvasTextLines(context, value, maxWidth, maxLines),
-        lineHeight: Math.round(minimumSize * 1.16),
-    };
-}
-
-function drawAnonymousAnswerStoryCard(context, { badge, text, fill, y, height, preferredSize }) {
-    const x = 64;
-    const width = 772;
-    context.fillStyle = "#000000";
-    canvasRoundedRect(context, x + 14, y + 16, width, height, 48);
-    context.fill();
-    context.fillStyle = fill;
-    canvasRoundedRect(context, x, y, width, height, 48);
-    context.fill();
-    context.strokeStyle = "#000000";
-    context.lineWidth = 7;
-    context.stroke();
-
-    const fitted = fitCanvasStoryText(context, text, width - 108, height - 96, preferredSize);
-    const textTop = y + (height - fitted.lines.length * fitted.lineHeight) / 2;
-    context.fillStyle = "#000000";
-    context.textAlign = "center";
-    context.textBaseline = "top";
-    fitted.lines.forEach((line, index) => {
-        context.fillText(line, x + width / 2, textTop + index * fitted.lineHeight);
+function shareCards() {
+    shareCardsPromise ||= import("./share-cards.js").then((module) => {
+        module.configureShareCards({ api, state, displayName, formatVoterDemographicsStatement });
+        return module;
+    }).catch((error) => {
+        shareCardsPromise = null;
+        throw error;
     });
-
-    context.beginPath();
-    context.arc(x + 12, y + 10, 32, 0, Math.PI * 2);
-    context.fillStyle = "#000000";
-    context.fill();
-    context.fillStyle = "#ffffff";
-    context.font = '34px "Jua", sans-serif';
-    context.textAlign = "center";
-    context.textBaseline = "middle";
-    context.fillText(badge, x + 12, y + 12);
+    return shareCardsPromise;
 }
 
-async function createAnonymousAnswerShareFile(question) {
-    await document.fonts?.ready;
-    const canvas = document.createElement("canvas");
-    canvas.width = 900;
-    canvas.height = 1600;
-    const context = canvas.getContext("2d");
-    const centerX = canvas.width / 2;
-
-    context.fillStyle = "#ccf7f4";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.fillStyle = "rgba(255,184,214,.62)";
-    context.beginPath();
-    context.arc(830, -440, 260, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = "rgba(255,177,94,.46)";
-    context.beginPath();
-    context.arc(-180, 1500, 240, 0, Math.PI * 2);
-    context.fill();
-
-    const askerLabel = question.provenance_label || "Anonymous";
-    context.font = '30px "Jua", "Apple Color Emoji", sans-serif';
-    const labelWidth = Math.min(760, Math.max(210, context.measureText(askerLabel).width + 56));
-    context.fillStyle = "#ffb8d6";
-    canvasRoundedRect(context, centerX - labelWidth / 2, 118, labelWidth, 60, 30);
-    context.fill();
-    context.strokeStyle = "#000000";
-    context.lineWidth = 5;
-    context.stroke();
-    context.fillStyle = "#000000";
-    context.textAlign = "center";
-    context.textBaseline = "middle";
-    context.fillText(askerLabel, centerX, 149);
-
-    drawAnonymousAnswerStoryCard(context, {
-        badge: "M",
-        text: question.body,
-        fill: "#ffffff",
-        y: 220,
-        height: 390,
-        preferredSize: String(question.body || "").length > 130 ? 45 : 54,
-    });
-
-    context.strokeStyle = "#ffb15e";
-    context.fillStyle = "#ffb15e";
-    context.lineWidth = 18;
-    context.lineCap = "round";
-    context.beginPath();
-    context.moveTo(centerX, 642);
-    context.lineTo(centerX, 692);
-    context.stroke();
-    context.beginPath();
-    context.moveTo(centerX - 22, 676);
-    context.lineTo(centerX, 702);
-    context.lineTo(centerX + 22, 676);
-    context.closePath();
-    context.fill();
-
-    drawAnonymousAnswerStoryCard(context, {
-        badge: "R",
-        text: question.answer_text,
-        fill: "#ffb15e",
-        y: 730,
-        height: 500,
-        preferredSize: String(question.answer_text || "").length > 260 ? 42 : 55,
-    });
-
-    const username = state.profile?.username || api.user?.username;
-    if (username) {
-        context.fillStyle = "#3d7777";
-        context.font = '34px "Jua", sans-serif';
-        context.textAlign = "center";
-        context.textBaseline = "top";
-        context.fillText(`@${username}`, centerX, 1262);
-    }
-
-    const logo = await loadShareArtwork(new URL("/assets/valid_logo.png", import.meta.url).href);
-    if (logo) {
-        const logoWidth = 250;
-        const logoHeight = Math.min(96, logoWidth * (logo.naturalHeight / logo.naturalWidth));
-        context.drawImage(logo, centerX - logoWidth / 2, 1390, logoWidth, logoHeight);
-    } else {
-        context.fillStyle = "#000000";
-        context.font = '58px "Jua", sans-serif';
-        context.textAlign = "center";
-        context.textBaseline = "top";
-        context.fillText("Valid", centerX, 1390);
-    }
-
-    const blob = await canvasBlob(canvas);
-    const identifier = String(question.id || "reply").replace(/[^a-z0-9_-]/gi, "");
-    return new File([blob], `valid-reply-${identifier}.png`, { type: "image/png" });
-}
-
-function drawAskStoryBubble(context, x, y, width, height, color, rotation = 0) {
-    context.save();
-    context.translate(x + width / 2, y + height / 2);
-    context.rotate(rotation * Math.PI / 180);
-    context.translate(-width / 2, -height / 2);
-    context.fillStyle = "#000000";
-    canvasRoundedRect(context, 14, 16, width, height, 54);
-    context.fill();
-    context.fillStyle = color;
-    canvasRoundedRect(context, 0, 0, width, height, 54);
-    context.fill();
-    context.strokeStyle = "#000000";
-    context.lineWidth = 8;
-    context.stroke();
-    context.fillStyle = "rgba(0,0,0,.72)";
-    [width / 2 - 52, width / 2, width / 2 + 52].forEach((dotX) => {
-        context.beginPath();
-        context.arc(dotX, height / 2, 17, 0, Math.PI * 2);
-        context.fill();
-    });
-    context.restore();
-}
-
-function drawAskStoryArrow(context, x, y, direction, color, rotation = 0) {
-    context.save();
-    context.translate(x, y);
-    context.rotate(rotation * Math.PI / 180);
-    context.strokeStyle = "rgba(0,0,0,.2)";
-    context.fillStyle = "rgba(0,0,0,.2)";
-    context.lineWidth = 17;
-    context.lineCap = "round";
-    context.beginPath();
-    context.moveTo(5, direction === "down" ? 5 : 73);
-    context.lineTo(5, direction === "down" ? 73 : 5);
-    context.stroke();
-    context.beginPath();
-    if (direction === "down") {
-        context.moveTo(-25, 51);
-        context.lineTo(5, 86);
-        context.lineTo(35, 51);
-    } else {
-        context.moveTo(-25, 27);
-        context.lineTo(5, -8);
-        context.lineTo(35, 27);
-    }
-    context.closePath();
-    context.fill();
-    context.translate(-4, -5);
-    context.strokeStyle = color;
-    context.fillStyle = color;
-    context.beginPath();
-    context.moveTo(5, direction === "down" ? 5 : 73);
-    context.lineTo(5, direction === "down" ? 73 : 5);
-    context.stroke();
-    context.beginPath();
-    if (direction === "down") {
-        context.moveTo(-25, 51);
-        context.lineTo(5, 86);
-        context.lineTo(35, 51);
-    } else {
-        context.moveTo(-25, 27);
-        context.lineTo(5, -8);
-        context.lineTo(35, 27);
-    }
-    context.closePath();
-    context.fill();
-    context.restore();
-}
-
-async function createAskStoryFile(platform) {
-    await document.fonts?.ready;
-    const canvas = document.createElement("canvas");
-    canvas.width = 1080;
-    canvas.height = 1920;
-    const context = canvas.getContext("2d");
-    const centerX = canvas.width / 2;
-    const username = state.profile?.username || api.user?.username || "valid";
-
-    context.fillStyle = "#ccf7f4";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.fillStyle = "rgba(255,184,214,.5)";
-    context.beginPath();
-    context.arc(970, -40, 310, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = "rgba(255,177,94,.45)";
-    context.beginPath();
-    context.arc(-70, 1680, 260, 0, Math.PI * 2);
-    context.fill();
-
-    drawAskStoryBubble(context, 20, 255, 410, 175, "#ffb8d6", -10);
-    drawAskStoryBubble(context, 700, 850, 360, 155, "#ffb15e", 9);
-
-    context.fillStyle = "#000000";
-    canvasRoundedRect(context, 137, 374, 850, 610, 76);
-    context.fill();
-    context.fillStyle = "#ffffff";
-    canvasRoundedRect(context, 115, 350, 850, 610, 76);
-    context.fill();
-    context.strokeStyle = "#000000";
-    context.lineWidth = 10;
-    context.stroke();
-
-    context.fillStyle = "#000000";
-    context.font = '94px "Jua", "Apple Color Emoji", sans-serif';
-    const titleBottom = drawCenteredCanvasText(context, "send me anonymous messages", centerX, 490, 735, 106, 3);
-    context.fillStyle = "#3d7777";
-    context.font = '46px "Jua", sans-serif';
-    drawCenteredCanvasText(context, `@${username}`, centerX, titleBottom + 42, 710, 54, 1);
-
-    const targetWidth = platform === "snapchat" ? 600 : 650;
-    const targetHeight = platform === "snapchat" ? 132 : 126;
-    const targetX = centerX - targetWidth / 2;
-    const targetY = platform === "snapchat" ? 1280 : 1245;
-    [centerX - 230, centerX, centerX + 230].forEach((x, index) => {
-        drawAskStoryArrow(context, x, targetY - 120, "down", index === 1 ? "#ffb15e" : "#ffb8d6", (index - 1) * 12);
-        drawAskStoryArrow(context, x, targetY + targetHeight + 46, "up", index === 1 ? "#ffb8d6" : "#ffb15e", (1 - index) * 12);
-    });
-    context.fillStyle = "#000000";
-    canvasRoundedRect(context, targetX + 13, targetY + 15, targetWidth, targetHeight, targetHeight / 2);
-    context.fill();
-    canvasRoundedRect(context, targetX, targetY, targetWidth, targetHeight, targetHeight / 2);
-    context.fill();
-    context.strokeStyle = platform === "snapchat" ? "#ffb15e" : "#000000";
-    context.lineWidth = 8;
-    context.stroke();
-    if (platform === "instagram") {
-        context.fillStyle = "#ffffff";
-        context.font = '35px "Jua", sans-serif';
-        context.textAlign = "center";
-        context.textBaseline = "middle";
-        context.fillText("ADD LINK STICKER HERE", centerX, targetY + targetHeight / 2 + 2);
-    } else {
-        context.fillStyle = "#ffb8d6";
-        context.font = '35px "Jua", sans-serif';
-        context.textAlign = "center";
-        context.textBaseline = "middle";
-        context.fillText("ADD LINK STICKER HERE", centerX, targetY + targetHeight / 2 + 2);
-    }
-
-    const logo = await loadShareArtwork(new URL("/assets/valid_logo.png", import.meta.url).href);
-    if (logo) {
-        const logoWidth = 324;
-        const logoHeight = logoWidth * (logo.naturalHeight / logo.naturalWidth);
-        context.drawImage(logo, centerX - logoWidth / 2, 1550, logoWidth, logoHeight);
-    } else {
-        context.fillStyle = "#000000";
-        context.font = '72px "Jua", sans-serif';
-        context.textAlign = "center";
-        context.textBaseline = "top";
-        context.fillText("Valid", centerX, 1550);
-    }
-
-    const blob = await canvasBlob(canvas);
-    return new File([blob], `valid-ask-${platform}.png`, { type: "image/png" });
-}
+// PollShareBranding.contentURL on iOS.
+const POLL_SHARE_URL = "https://validapp.lol";
+const POLL_SHARE_COPIES_LINK = new Set(["instagram", "tiktok"]);
 
 async function copyShareLink(text) {
     try {
@@ -3428,21 +6368,34 @@ async function shareFeedItem(platform = "other") {
         button.disabled = true;
         button.setAttribute("aria-busy", "true");
     }
+    // iOS copies the validapp.lol link before handing the photo to Instagram
+    // (link sticker) or TikTok (caption), since the share can't carry it.
+    // Copy inside the tap, before any await can spend the user activation.
+    const linkCopy = POLL_SHARE_COPIES_LINK.has(platform) ? copyShareLink(POLL_SHARE_URL) : null;
     $("#feedDetailStatus").textContent = `Creating poll photo for ${platformLabel}…`;
     try {
-        const file = await createPollShareFile(item);
+        const file = await (await shareCards()).createPollShareFile(item);
         if (navigator.share && navigator.canShare?.({ files: [file] })) {
-            $("#feedDetailStatus").textContent = `Choose ${platformLabel} in the share sheet.`;
+            const copied = await linkCopy;
+            if (copied) showToast("Link copied");
+            $("#feedDetailStatus").textContent = copied
+                ? `Link copied. Choose ${platformLabel} in the share sheet, then paste it.`
+                : `Choose ${platformLabel} in the share sheet.`;
             await navigator.share({
                 files: [file],
                 title: `Share to ${platformLabel}`,
-                text: "A poll on Valid · https://validapp.lol",
+                text: `A poll on Valid · ${POLL_SHARE_URL}`,
             });
             $("#feedDetailStatus").textContent = "";
-            showToast("Poll photo shared");
+            showToast(copied ? "Poll photo shared • Link copied" : "Poll photo shared");
         } else {
+            // No Web Share (most desktops): save the photo and keep the link on the clipboard.
+            const copied = await (linkCopy || copyShareLink(POLL_SHARE_URL));
             downloadShareFile(file);
-            $("#feedDetailStatus").textContent = `Poll photo saved. Open ${platformLabel} to post it.`;
+            showToast(copied ? "Image saved • Link copied" : "Image saved");
+            $("#feedDetailStatus").textContent = copied
+                ? `Poll photo saved and link copied. Open ${platformLabel} to post it.`
+                : `Poll photo saved. Open ${platformLabel} to post it.`;
         }
     } catch (error) {
         if (error.name === "AbortError") $("#feedDetailStatus").textContent = "";
@@ -3453,6 +6406,11 @@ async function shareFeedItem(platform = "other") {
             button.removeAttribute("aria-busy");
         }
     }
+}
+
+function freeRevealConfirmationMessage(remaining) {
+    const left = Math.max(0, Number(remaining || 0) - 1);
+    return `This uses 1 of your weekly reveals. You will have ${left} ${left === 1 ? "reveal" : "reveals"} left.`;
 }
 
 async function revealFeedSender() {
@@ -3473,6 +6431,13 @@ async function revealFeedSender() {
         openAuraSpend("reveal", item);
         return;
     }
+    // QuestionDetailRevealConfirmations: a free reveal is spent only after "Use 1 Reveal".
+    if (!await confirmSheet({
+        title: "Reveal who sent this?",
+        message: freeRevealConfirmationMessage(remaining),
+        confirmLabel: "Use 1 Reveal",
+    })) return;
+    if (selectedFeedItem() !== item || item.voter_name) return;
     setButtonLoading(button, true, "Revealing...");
     $("#feedDetailStatus").textContent = "";
     try {
@@ -3480,7 +6445,7 @@ async function revealFeedSender() {
         applyFeedSenderReveal(item, result);
         showToast(`Revealed: ${result.full_name}`);
     } catch (error) {
-        $("#feedDetailStatus").textContent = error.message || "Could not reveal this sender.";
+        void alertSheet({ title: "Couldn't reveal who sent this", message: userMessage(error, "Please try again.") });
         setButtonLoading(button, false);
     }
 }
@@ -3501,18 +6466,24 @@ function applyFeedSenderReveal(item, result) {
 async function moderateFeedItem(action) {
     const item = selectedFeedItem();
     if (!item) return;
-    const messages = {
-        block: "Block this question submitter? Their submitted questions will be hidden from you.",
-        dismiss: "Delete this question? This question and its votes will be deleted from your Inbox and School Feed. It won't be reported or affect anyone else.",
-        report: "Report this question to Valid's moderation team?",
+    // QuestionDetailModerationConfirmations.
+    const sheets = {
+        block: { title: PERSON_SAFETY_COPY.blockHiddenTitle, message: PERSON_SAFETY_COPY.blockHiddenSenderMessage, confirmLabel: PERSON_SAFETY_COPY.block, destructive: true },
+        dismiss: { title: "Delete This Question?", message: "This question and its votes will be deleted from your Inbox and School Feed. It won't be reported or affect anyone else.", confirmLabel: "Delete" },
+        report: {},
     };
-    const message = messages[action];
-    if (!message) return;
-    if (!confirm(message)) return;
+    const sheet = sheets[action];
+    if (!sheet) return;
+    if (action === "report") {
+        // Report this question: categories, then details; sent from the sheet.
+        const flows = await safetyFlows();
+        if (!flows) return;
+        const { reportQuestion } = flows;
+        if (!await reportQuestion({ api, viewerId: api.user.id, questionId: item.question_id, surface: "feed", userMessage })) return;
+    } else if (!await confirmSheet(sheet)) return;
     try {
         if (action === "block") await api.blockQuestionSubmitter(api.user.id, item.question_id);
         else if (action === "dismiss") await api.dismissFeedQuestion(api.user.id, item.question_id);
-        else await api.reportQuestion(api.user.id, item.question_id);
         state.feedItems = state.feedItems.filter((candidate) => candidate.question_id !== item.question_id);
         state.selectedFeedItemId = null;
         closeDetailScreen($("#feedDetailDialog"));
@@ -3529,7 +6500,7 @@ async function moderateFeedItem(action) {
             dismiss: "Could not delete this question.",
             report: "Could not report this question.",
         };
-        $("#feedDetailStatus").textContent = error.message || fallbackMessages[action];
+        $("#feedDetailStatus").textContent = userMessage(error, fallbackMessages[action]);
     }
 }
 
@@ -3538,6 +6509,8 @@ function isFeedVoteLocked() {
     return Boolean(progress?.lock_reasons?.includes("votes") && Number(progress.votes_cast || 0) < Number(progress.required_votes || 0));
 }
 
+// FeedVoteLockedView.swift: the unread count (not lifetime votes) picks the
+// title, and the vote-alerts card offers notifications only here.
 function renderFeedGate() {
     const locked = isFeedVoteLocked();
     $("#feedGateLock").classList.toggle("hidden", !locked);
@@ -3546,82 +6519,255 @@ function renderFeedGate() {
         renderFeedNotificationPrompt();
         return;
     }
-    const cast = Number(state.classmatesStatus?.votes_cast || 0);
-    const required = Number(state.classmatesStatus?.required_votes || 0);
-    const remaining = Math.max(0, required - cast);
-    const received = Math.max(0, Number(state.profile?.vote_count || 0));
-    const receivedLabel = received === 1 ? "vote" : "votes";
-    $("#feedGateLock").innerHTML = `<article class="feed-gate-card">
-        <img loading="lazy" decoding="async" class="feed-gate-lock" src="../assets/app/lock.webp" alt="" aria-hidden="true">
-        <p class="feed-gate-eyebrow">You got</p>
-        <h3 class="feed-gate-vote-count">${received.toLocaleString()} ${receivedLabel}</h3>
-        <p>Cast ${remaining} more ${remaining === 1 ? "vote" : "votes"} to unlock your Feed and see what classmates said.</p>
-        <progress class="feed-gate-progress" max="${Math.max(1, required)}" value="${Math.min(cast, Math.max(1, required))}" aria-label="Votes required to unlock Feed"></progress>
-        <strong>${cast} / ${required} votes cast</strong>
-        <button class="primary-button" type="button" data-vote-to-unlock>Vote now to unlock Feed</button>
-        <section class="feed-gate-notification" aria-label="Enable vote notifications">
-            <strong>Don’t miss your next vote</strong>
-            <small>Enable notifications to know when someone picks you.</small>
-            <button class="secondary-button" type="button" data-enable-feed-notifications>Enable notifications</button>
-        </section>
-    </article>`;
+    const cast = Math.max(0, Number(state.classmatesStatus?.votes_cast || 0));
+    const required = Math.max(0, Number(state.classmatesStatus?.required_votes || 0));
+    const unread = personalInboxUnreadCounts().polls;
+    const hasUnread = unread > 0;
+    const votesText = required > 0 ? `${Math.min(cast, required)} / ${required} votes cast` : "";
+    $("#feedGateLock").innerHTML = `<div class="feed-gate-screen">
+        <article class="feed-gate-card">
+            <span class="feed-gate-lock-symbol" aria-hidden="true">${uiIcon("lock-filled")}</span>
+            ${hasUnread ? `<strong class="feed-gate-new-votes">${unread === 1 ? "1 NEW VOTE" : `${unread} NEW VOTES`}</strong>` : ""}
+            <div class="feed-gate-copy">
+                <h3>${hasUnread ? "You got voted for" : "Feed is locked"}</h3>
+                <p>${hasUnread ? "See what people are saying." : "Answer a few polls to see what everyone is saying."}</p>
+            </div>
+            ${votesText ? `<span class="feed-gate-votes-cast"><i aria-hidden="true"></i>${votesText}</span>` : ""}
+            <button class="primary-button feed-gate-vote-button" type="button" data-vote-to-unlock>Vote now to unlock Feed</button>
+        </article>
+        <button class="feed-gate-notification feed-lock-alerts" type="button" data-enable-feed-notifications aria-label="Vote alerts">
+            <span class="feed-lock-alerts-icon" aria-hidden="true">${uiIcon("bell-badge")}</span>
+            <span class="feed-lock-alerts-copy"><strong>Vote alerts</strong><small>Know right away when someone picks you.</small></span>
+            <span class="feed-lock-alerts-chevron" aria-hidden="true">${uiIcon("next")}</span>
+        </button>
+    </div>`;
     renderFeedNotificationPrompt();
+    void refreshLockedUnreadVoteCount();
+}
+
+// FeedViewModel.refreshLockedUnreadVoteCount: the lock and the tab badge read
+// the unread count, so load the first Inbox page without showing its rows.
+let lockedUnreadRefresh = null;
+let lockedUnreadRefreshedAt = 0;
+async function refreshLockedUnreadVoteCount() {
+    if (lockedUnreadRefresh || !api.user?.id || Date.now() - lockedUnreadRefreshedAt < 60_000) return;
+    lockedUnreadRefreshedAt = Date.now();
+    const userId = api.user.id;
+    lockedUnreadRefresh = (async () => {
+        try {
+            const items = await api.getPersonalFeed(userId, 0, "");
+            if (api.user?.id !== userId) return;
+            state.personalFeedItems = Array.isArray(items) ? items.slice() : [];
+            state.personalFeedHasMore = state.personalFeedItems.length >= PERSONAL_FEED_PAGE_SIZE;
+            state.personalFeedLoaded = true;
+            renderTabBadges();
+            if (isFeedVoteLocked()) renderFeedGate();
+        } catch (_) { /* The lock keeps its last count. */ }
+    })();
+    try { await lockedUnreadRefresh; } finally { lockedUnreadRefresh = null; }
+}
+
+// FeedVoteLockedView "Vote alerts" and the unlocked Feed card. A
+// browser that blocked notifications keeps a card with the "How to turn on"
+// steps; iPhone Safari gets the Home Screen steps.
+function feedNotificationCardState() {
+    const supported = webPushSupported();
+    if (!supported) return iosInstallAvailable() && !iosInstallRecentlyShown() ? "install" : null;
+    if (Notification.permission === "denied") return "blocked";
+    if (state.webPushSubscription && state.webPushRegistrationState === "on") return null;
+    if (state.webPushRegistrationState === "syncing") return "syncing";
+    if (state.webPushRegistrationState === "error") return "error";
+    return "ask";
 }
 
 function renderFeedNotificationPrompt() {
-    const supported = webPushSupported();
-    const enabled = supported && state.webPushSubscription && state.webPushRegistrationState === "on";
-    const syncing = supported && state.webPushRegistrationState === "syncing";
-    const failed = supported && state.webPushRegistrationState === "error";
-    const blocked = supported && Notification.permission === "denied";
-    const label = blocked
-        ? "Fix notification settings"
-        : failed
-        ? "Retry notifications"
-        : syncing
-        ? "Finishing setup…"
-        : "Enable notifications";
-    const prompts = [$("#feedNotificationPrompt"), ...$$(".feed-gate-notification")].filter(Boolean);
-    prompts.forEach((prompt) => {
-        prompt.classList.toggle("hidden", !supported || Boolean(enabled) || blocked);
-        const button = prompt.querySelector("button");
-        if (!button) return;
-        button.textContent = label;
-        button.disabled = state.webPushBusy || syncing;
+    const cardState = feedNotificationCardState();
+    const copy = {
+        install: ["Vote alerts", "Add Valid to your Home Screen to know when someone picks you.", "Add to Home Screen"],
+        blocked: ["Notifications are blocked", "Allow notifications for Valid in your browser settings to know when someone picks you.", "How to turn on"],
+        error: ["Vote alerts", "Know right away when someone picks you.", "Retry notifications"],
+        syncing: ["Vote alerts", "Know right away when someone picks you.", "Finishing setup…"],
+        ask: ["Vote alerts", "Know right away when someone picks you.", "Turn on"],
+    }[cardState] || null;
+    if (cardState === "ask") void preloadNotificationSoftPrompt();
+    // iOS has no card on the unlocked Feed; only the vote lock carries one.
+    const banner = $("#feedNotificationPrompt");
+    if (banner) banner.classList.toggle("hidden", !copy);
+    if (banner) banner.dataset.state = cardState || "";
+    if (copy && banner) {
+        banner.querySelector("strong").textContent = copy[0];
+        banner.querySelector("small").textContent = copy[1];
+        const button = banner.querySelector("button");
+        button.textContent = copy[2];
+        button.disabled = state.webPushBusy || cardState === "syncing";
+    }
+    for (const card of $$(".feed-gate-notification")) {
+        card.classList.toggle("hidden", !copy);
+        card.dataset.state = cardState || "";
+        card.disabled = Boolean(copy) && (state.webPushBusy || cardState === "syncing");
+        if (!copy) continue;
+        card.querySelector("strong").textContent = copy[0];
+        card.querySelector("small").textContent = copy[1];
+        card.setAttribute("aria-label", cardState === "ask" || cardState === "error" ? "Vote alerts" : `${copy[0]}. ${copy[2]}`);
+    }
+}
+
+// The card is a tap: the soft prompt (or the browser, as a fallback) is
+// asked from inside it.
+function handleFeedNotificationCard() {
+    const cardState = feedNotificationCardState();
+    if (cardState === "install") return openIOSInstall();
+    if (cardState === "blocked") {
+        void import("./chat/notification-nudge.js")
+            .then(({ openNotificationHelpSheet }) => openNotificationHelpSheet())
+            .catch(() => showToast("Allow notifications for Valid in your browser settings."));
+        return;
+    }
+    if (cardState === "error" || state.webPushBusy) return toggleWebPush();
+    if (notificationSoftPrompt) {
+        void Promise.resolve(notificationSoftPrompt.askForNotifications({ reason: "feed" }))
+            .catch(() => enableWebPushFromPrompt())
+            .finally(renderWebPushStatus);
+        return;
+    }
+    void enableWebPushFromPrompt().then((result) => {
+        if (result?.subscribed) showToast("Notifications are on");
+        else if (result?.permission === "denied") showToast("Notifications were not enabled.");
     });
 }
 
-async function refreshFeedGateStatus() {
+const IOS_INSTALL_SHOWN_KEY = "valid:ios-install-shown-at";
+
+function iosInstallAvailable() {
+    return isAppleTouchDevice() && !isStandaloneApp();
+}
+
+function iosInstallRecentlyShown() {
+    try { return Date.now() - Number(localStorage.getItem(IOS_INSTALL_SHOWN_KEY) || 0) < 7 * 86_400_000; }
+    catch (_) { return false; }
+}
+
+async function openIOSInstall() {
     try {
-        state.classmatesStatus = await api.getClassmatesStatus(api.user.id);
+        const { openIOSInstallSheet } = await import("./ios-install.js");
+        openIOSInstallSheet({ onClose: () => {
+            try { localStorage.setItem(IOS_INSTALL_SHOWN_KEY, String(Date.now())); } catch (_) { /* Shown again next time. */ }
+            renderFeedNotificationPrompt();
+        } });
+    } catch (error) {
+        showToast(userMessage(error, "In Safari, tap Share, then Add to Home Screen."));
+    }
+}
+
+function renderIOSInstallRow() {
+    if (!iosInstallAvailable()) return;
+    const row = $("#installAppButton");
+    row.querySelector("strong").textContent = "Add to Home Screen";
+    row.querySelector("small").textContent = "Get notifications and open Valid like an app";
+    row.classList.remove("hidden");
+    renderProfileActionsVisibility();
+}
+
+async function refreshFeedGateStatus() {
+    const current = accountScope();
+    try {
+        const status = await api.getClassmatesStatus(api.user.id);
+        if (!current()) return;
+        state.classmatesStatus = status;
         renderFeedGate();
     } catch (_) { /* Keep the last authoritative gate state. */ }
+}
+
+// Ask Me Received / Sent, its paging and Sent details, and Settings > Blocked's
+// Hidden askers (app/asks/). Loaded with the inbox; `asksView` is the loaded
+// module for the Feed's synchronous render.
+let asksPromise = null;
+let asksView = null;
+function asks() {
+    asksPromise ||= import("./asks/index.js").then(({ createAsks }) => (asksView = createAsks({
+        getAPI: () => api,
+        demoMode,
+        getUserId: () => api?.user?.id || null,
+        getInbox: () => state.anonymousInbox,
+        getInboxView: () => ({
+            personal: state.feedType === "personal", filter: state.personalInboxFilter, searching: Boolean(state.feedSearch.trim()),
+            // Ask a classmate's School row (FeedView+SchoolFeed.swift).
+            schoolAll: state.feedType === "school" && state.schoolFeedContent === "all" && !state.myVotesOnly && !state.feedSearch.trim(),
+            askMeOn: state.config?.enable_ngl_link !== false, hasSchool: Boolean(state.profile?.school_id),
+        }),
+        renderFeed, escapeHTML, avatarMarkup, relativeTime: shortRelativeTime,
+        openScreen: (screen) => openDetailScreen(screen),
+        closeScreen: (screen) => closeDetailScreen(screen),
+        openProfile: (userId, preview) => openFeedRowProfile(userId, preview),
+        getProfile: () => state.profile,
+        openPlay: () => switchPanel("play"),
+        onAuraEarned: (amount, source) => {
+            if (!state.profile) return;
+            state.profile.aura_points = Number(state.profile.aura_points || 0) + amount;
+            protectOptimisticEarnedProfile(state.profile.aura_points, state.profile.current_streak, state.profile.streak_multiplier);
+            renderProfileHeader();
+            animateAuraChange(amount, source);
+        },
+        onAskSent: () => { if (state.feedType === "personal") void loadAnonymousInbox(); },
+        // The Inbox's Ask Me card (asks/inbox-card.js).
+        getConfig: () => state.config,
+        shareStory: startAskStoryShare,
+        copyText: copyShareLink,
+        onLinkChange: (link) => { state.askLink = link; },
+        openLinkSettings: openAskLinkSettings,
+        shareIconMarkup,
+    }))).catch((error) => {
+        asksPromise = null;
+        throw error;
+    });
+    return asksPromise;
+}
+
+// The one-time Ask Me prompt (app/asks/prompt.js): loaded only when the
+// cheap checks (prompt-model.js mayBeDue) pass, or for its push.
+let askMePromptPromise = null;
+function askMePrompt() {
+    askMePromptPromise ||= import("./asks/prompt.js").then(({ createAskMePrompt }) => createAskMePrompt({
+        getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getUser: () => api?.user || null,
+        getUsername: () => state.profile?.username || api?.user?.username || "", getConfig: () => state.config,
+        isBusy: votesAreInWouldCover,
+        openScreen: (screen) => openDetailScreen(screen), closeScreen: (screen) => closeDetailScreen(screen),
+        shareStory: startAskStoryShare,
+        onLinkChange: (link) => {
+            state.askLink = link;
+            if (!$("#askLinkSection").classList.contains("hidden")) renderAskLink();
+            asksView?.syncAskLink(link);
+        },
+        shareIconMarkup, escapeHTML,
+    })).catch((error) => {
+        askMePromptPromise = null;
+        throw error;
+    });
+    return askMePromptPromise;
+}
+
+function offerAskMePrompt() {
+    if (!api?.user?.id || api.user.deletion_requested_at || !state.config) return;
+    void import("./asks/prompt-model.js").then(({ mayBeDue }) => {
+        let storage = null;
+        try { storage = localStorage; } catch (_) { /* Not remembered: the check below still runs. */ }
+        // The demo account signs up today; ?askprompt= makes it yesterday (asks/prompt-demo.js).
+        const createdAt = demoMode && new URLSearchParams(location.search).has("askprompt") ? new Date(Date.now() - 86_400_000).toISOString() : api.user?.created_at;
+        if (!mayBeDue({ userId: api.user?.id, createdAt, config: state.config, storage })) return;
+        return askMePrompt().then((prompt) => prompt.maybeOffer());
+    }).catch(() => null);
 }
 
 function renderAnonymousInbox() {
     renderFeed();
 }
 
-function openAnonymousAnswerDialog(answerId) {
-    const answer = state.anonymousInbox?.answers?.find((item) => String(item.id) === String(answerId));
-    if (!answer) return;
-    const avatarURL = api.assetURL(answer.recipient_profile_picture_url);
-    $("#anonymousAnswerRecipient").innerHTML = `${avatarMarkup({
-        first_name: answer.recipient_display_name,
-        username: answer.recipient_username,
-        profile_picture_url: avatarURL,
-    }, "anonymous-answer-avatar")}<span><strong>${escapeHTML(answer.recipient_display_name)} replied to you</strong><small>@${escapeHTML(answer.recipient_username)}</small></span>`;
-    $("#anonymousOriginalMessage").textContent = answer.question_body;
-    $("#anonymousReceivedReply").textContent = answer.answer_text;
-    $("#anonymousAnswerReceivedAt").textContent = relativeTime(answer.answered_at);
-    $("#anonymousAnswerDetailDialog").showModal();
-}
-
 async function loadAnonymousInbox() {
     const generation = ++state.anonymousInboxGeneration;
     try {
-        state.anonymousInbox = await api.getAnonymousInbox(api.user.id, 30, 0);
+        const inbox = await (await asks()).load();
         if (generation !== state.anonymousInboxGeneration || state.feedType !== "personal") return;
+        state.anonymousInbox = inbox;
         renderAnonymousInbox();
     } catch (error) {
         if (generation !== state.anonymousInboxGeneration || state.feedType !== "personal") return;
@@ -3629,7 +6775,7 @@ async function loadAnonymousInbox() {
             state.anonymousInbox = null;
             renderFeed();
         } else {
-            $("#feedStatus").textContent = error.message || "Could not load anonymous messages.";
+            $("#feedStatus").textContent = userMessage(error, "Could not load anonymous messages.");
         }
     }
 }
@@ -3644,12 +6790,17 @@ async function loadTbhContent() {
         return;
     }
     const generation = ++state.tbhGeneration;
-    const results = await Promise.allSettled([
-        api.getPendingTbhRequests(api.user.id),
-        api.getTbhInbox(api.user.id),
-        api.getSentTbhs(api.user.id),
-        api.getTbhSchoolFeed(api.user.id, state.schoolFeedSort),
-    ]);
+    // FeedCoordinator.loadTbhResponses: one /tbh-overview read; the four surfaces
+    // one by one only when it fails (an older server, a rolling deploy).
+    const overview = await api.getTbhOverview(api.user.id, state.schoolFeedSort).catch(() => null);
+    const results = overview
+        ? [overview.pending, overview.inbox, overview.sent, overview.school_feed].map((value) => (value ? { status: "fulfilled", value } : { status: "rejected" }))
+        : await Promise.allSettled([
+            api.getPendingTbhRequests(api.user.id),
+            api.getTbhInbox(api.user.id),
+            api.getSentTbhs(api.user.id),
+            api.getTbhSchoolFeed(api.user.id, state.schoolFeedSort),
+        ]);
     if (generation !== state.tbhGeneration) return;
     const [pending, inbox, sent, school] = results;
     if (school.status === "fulfilled") state.schoolTbhItems = school.value.items || [];
@@ -3681,15 +6832,14 @@ function selectedAnonymousQuestion() {
 function renderAnonymousQuestionDialog() {
     const question = selectedAnonymousQuestion();
     if (!question) return;
-    $("#anonymousQuestionBody").innerHTML = `<blockquote>${escapeHTML(question.body)}</blockquote><div><strong>${escapeHTML(question.provenance_label)}</strong></div>`;
+    $("#anonymousQuestionBody").innerHTML = `<blockquote>${escapeHTML(question.body)}</blockquote><div>${uiIcon(question.sender_type === "valid_member" ? "shield-check" : question.sender_type === "snap_viewer" ? "camera-filled" : "person-question")}<strong>${escapeHTML(question.provenance_label)}</strong></div>`;
     const answered = question.status === "answered";
     const restricted = Boolean(state.askAccess && state.askAccess.status !== "allowed");
-    $("#anonymousReportButton").textContent = question.sender_type === "valid_member"
-        ? "Report and block sender"
-        : "Report and remove";
+    $("#anonymousBlockButton").classList.toggle("hidden", question.sender_type !== "valid_member");
     $("#anonymousAnswerRestriction").classList.toggle("hidden", !restricted);
-    $("#anonymousAnswerRestriction").textContent = restricted
-        ? (state.askAccess.message || "Your Ask Me access is currently unavailable.")
+    // AnonymousQuestionDetailView: "Ask Me access removed" (banned) or "Ask Me access paused".
+    $("#anonymousAnswerRestriction").innerHTML = restricted
+        ? `<strong>${state.askAccess.status === "banned" ? "Ask Me access removed" : "Ask Me access paused"}</strong><span>${escapeHTML(state.askAccess.message || "You cannot reply through Ask Me right now.")}</span>`
         : "";
     $("#anonymousAnswerText").value = question.answer_text || "";
     $("#anonymousAnswerText").readOnly = false;
@@ -3725,7 +6875,7 @@ async function shareAnonymousAnswer(platform) {
     status.classList.add("share-progress");
     status.textContent = `Creating your reply image for ${platformLabel}…`;
     try {
-        const file = await createAnonymousAnswerShareFile(question);
+        const file = await (await shareCards()).createAnonymousAnswerShareFile(question);
         if (navigator.share && navigator.canShare?.({ files: [file] })) {
             status.textContent = `Choose ${platformLabel} in the share sheet.`;
             await navigator.share({
@@ -3770,7 +6920,7 @@ async function openAnonymousQuestionDialog(questionId) {
         renderAnonymousInbox();
         renderAnonymousQuestionDialog();
     } catch (error) {
-        $("#anonymousAnswerStatus").textContent = error.message || "Could not open this question.";
+        $("#anonymousAnswerStatus").textContent = userMessage(error, "Could not open this question.");
     }
 }
 
@@ -3807,7 +6957,7 @@ async function answerAnonymousQuestion(event) {
         }, 1200);
         refreshProfile();
     } catch (error) {
-        $("#anonymousAnswerStatus").textContent = error.message || "Could not answer this question.";
+        $("#anonymousAnswerStatus").textContent = userMessage(error, "Could not answer this question.");
     } finally {
         updateAnonymousAnswerButton();
     }
@@ -3815,69 +6965,50 @@ async function answerAnonymousQuestion(event) {
 
 async function handleAnonymousSafetyAction(action) {
     const question = selectedAnonymousQuestion();
-    if (!question || !["report", "delete"].includes(action)) return;
+    if (!question || !["report", "delete", "block"].includes(action)) return;
+    // AnonymousQuestionDetailView: Remove from inbox (at once), Stop questions from this asker (a member only; no report), Report a safety issue.
     if (action === "report") {
-        openAnonymousReportDialog(question);
-        return;
+        const flows = await safetyFlows();
+        if (!flows) return;
+        const { pickAskReportReason } = flows;
+        const choice = await pickAskReportReason({ canBlockAccount: question.sender_type === "valid_member" });
+        if (!choice) return;
+        if (choice.reason) return void submitAnonymousReport(question, choice.reason);
+    } else if (action === "block") {
+        if (question.sender_type !== "valid_member" || !await confirmSheet({
+            title: PERSON_SAFETY_COPY.stopAskerTitle, message: PERSON_SAFETY_COPY.stopAskerMessage,
+            confirmLabel: PERSON_SAFETY_COPY.stopAskerConfirm, destructive: true,
+        })) return;
     }
-    if (!confirm("Delete this question? This cannot be undone.")) return;
     try {
-        await api.deleteAnonymousQuestion(api.user.id, question.id);
+        if (action === "block") await api.blockAnonymousQuestion(api.user.id, question.id);
+        else await api.deleteAnonymousQuestion(api.user.id, question.id);
         state.anonymousInbox.questions = state.anonymousInbox.questions.filter((item) => String(item.id) !== String(question.id));
         state.selectedAnonymousQuestionId = null;
         closeDetailScreen($("#anonymousQuestionDialog"));
+        // iOS says nothing more: the question leaves and the screen closes.
         renderAnonymousInbox();
-        showToast("Question deleted");
     } catch (error) {
-        $("#anonymousAnswerStatus").textContent = error.message || `Could not ${action} this question.`;
+        $("#anonymousAnswerStatus").textContent = userMessage(error, `Could not ${action} this question.`);
     }
 }
 
-function openAnonymousReportDialog(question) {
-    state.pendingAnonymousReportQuestionId = question.id;
-    $("#anonymousReportForm").reset();
-    $("#anonymousReportStatus").textContent = "";
-    const memberSender = question.sender_type === "valid_member";
-    $("#anonymousReportTitle").textContent = memberSender
-        ? "Report and block sender"
-        : "Report and remove";
-    $("#anonymousReportExplanation").textContent = memberSender
-        ? "Valid will record and remove this question and block this account from sending you future Ask Me questions."
-        : "Valid will record and remove this question. Because it came from an anonymous guest link, no person, browser, or device will be blocked.";
-    $("#confirmAnonymousReport").textContent = memberSender
-        ? "Report and block sender"
-        : "Report and remove";
-    $("#confirmAnonymousReport").dataset.label = $("#confirmAnonymousReport").textContent;
-    $("#anonymousReportDialog").showModal();
-}
-
-async function submitAnonymousReport(event) {
-    event.preventDefault();
-    const question = state.anonymousInbox?.questions?.find(
-        (item) => String(item.id) === String(state.pendingAnonymousReportQuestionId)
-    );
-    const reason = new FormData(event.currentTarget).get("anonymousReportReason");
-    if (!question || !reason) return;
-    const button = $("#confirmAnonymousReport");
-    setButtonLoading(button, true, "Reporting…");
-    $("#anonymousReportStatus").textContent = "";
+// AnonymousQuestionDetailView.remove(.report(reason)): removed, sent for review, and a member asker blocked.
+async function submitAnonymousReport(question, reason) {
+    $("#anonymousAnswerStatus").textContent = "";
     try {
         await api.reportAnonymousQuestion(api.user.id, question.id, String(reason));
         state.anonymousInbox.questions = state.anonymousInbox.questions.filter(
             (item) => String(item.id) !== String(question.id)
         );
-        state.pendingAnonymousReportQuestionId = null;
         state.selectedAnonymousQuestionId = null;
-        $("#anonymousReportDialog").close();
         closeDetailScreen($("#anonymousQuestionDialog"));
         renderAnonymousInbox();
         showToast(question.sender_type === "valid_member"
             ? "Reported and sender blocked"
             : "Reported and removed");
     } catch (error) {
-        $("#anonymousReportStatus").textContent = error.message || "Could not report this question.";
-    } finally {
-        setButtonLoading(button, false);
+        $("#anonymousAnswerStatus").textContent = userMessage(error, "Could not report this question.");
     }
 }
 
@@ -3896,8 +7027,11 @@ async function loadFeed(reset = false) {
     const hadVisibleFeed = state.feedItems.length > 0;
     if (reset) {
         state.feedOffset = 0;
+        void refreshWeeklyGame();
         state.feedCursor = null;
         if (!hadVisibleFeed) renderFeedSkeleton();
+        useBlockedPeopleOf();
+        void loadBlockedPeople();
         loadTbhContent();
         if (feedType === "personal") loadAnonymousInbox();
         else {
@@ -3907,17 +7041,24 @@ async function loadFeed(reset = false) {
     }
     const status = $("#feedStatus");
     const loadMore = $("#loadMoreFeed");
-    status.textContent = hadVisibleFeed && reset ? "Refreshing…" : "Loading votes...";
-    loadMore.classList.add("hidden");
+    if (reset) {
+        // FeedView+PersonalInbox / +SchoolFeed: a line only while nothing is shown yet.
+        status.textContent = hadVisibleFeed ? "" : feedType === "personal" ? "Loading your inbox…" : "Loading school feed…";
+        state.feedPageFailed = false;
+        loadMore.classList.add("hidden");
+    }
+    loadMore.classList.toggle("loading", !reset);
     try {
         let items;
-        if (feedType === "personal") items = await api.getPersonalFeed(api.user.id, state.feedOffset, search);
+        const firstPage = reset && feedType === "personal" && !search ? takeFirstFeedPage() : (state.firstFeedPage = null);
+        if (feedType === "personal") items = await (firstPage || api.getPersonalFeed(api.user.id, state.feedOffset, search));
         else if (myVotesOnly) items = await api.getUserVotes(api.user.id, state.feedCursor);
         else items = await api.getSchoolFeed(api.user.id, schoolSort === "hottest" ? null : state.feedCursor, search, schoolSort, schoolSort === "hottest" ? 100 : 20);
         const currentRawSearch = state.feedSearch.trim();
         const currentSearch = currentRawSearch.length >= 2 ? currentRawSearch : "";
         if (generation !== state.feedGeneration || feedType !== state.feedType || myVotesOnly !== state.myVotesOnly || schoolSort !== state.schoolFeedSort || schoolContent !== state.schoolFeedContent || search !== currentSearch) return;
         commitFeedItems(items, { reset });
+        if (reset) state.feedLoadedAt = Date.now();
         if (feedType === "personal") state.feedOffset += items.length;
         else if (items.length) {
             const last = items.at(-1);
@@ -3925,21 +7066,220 @@ async function loadFeed(reset = false) {
         }
         status.textContent = "";
         state.feedAppliedSearch = search;
+        if (feedType === "personal" && !search) {
+            state.personalFeedItems = state.feedItems.slice();
+            state.personalFeedHasMore = items.length >= PERSONAL_FEED_PAGE_SIZE;
+            state.personalFeedLoaded = true;
+            writeAppCache("feed-personal", state.feedItems.slice(0, 60));
+        }
         renderFeed();
-        if (feedType === "personal" && !search) writeAppCache("feed-personal", state.feedItems.slice(0, 60));
+        loadMore.classList.remove("loading");
         loadMore.classList.toggle("hidden", schoolSort === "hottest" || schoolContent === "tbhs" || items.length < 20);
+        // Still in reach after this page (a short list or a tall screen): ask for the next one.
+        requestAnimationFrame(maybeLoadMoreFeed);
     } catch (error) {
         if (generation !== state.feedGeneration) return;
-        status.textContent = error.message || "Could not load the feed.";
+        loadMore.classList.remove("loading");
+        status.textContent = "";
+        // Reloaded when the connection returns ("Connecting…" over the Feed says it is down).
+        if (navigator.onLine === false) state.feedFailedOffline = true;
+        if (!state.feedItems.length) $("#feedList").replaceChildren();
+        // FeedViewModel's errorAlert ("Error" / OK). A refresh over rows already
+        // shown and My Votes fail quietly, as on the iPhone.
+        let fallback = null;
+        if (!reset) {
+            state.feedPageFailed = true;
+            fallback = "Couldn't load more. Please try again.";
+        } else if (feedType === "personal") {
+            if (!hadVisibleFeed) fallback = "Couldn't load your feed. Please try again.";
+        } else if (!myVotesOnly) {
+            fallback = schoolSort === "hottest" ? "Couldn't load the hottest school posts." : "Couldn't load the school feed. Please try again.";
+        }
+        if (!fallback) return;
+        const hottest = reset && feedType !== "personal" && schoolSort === "hottest";
+        const shown = showFeedErrorAlert(hottest ? fallback : userMessage(error, fallback));
+        // The next page is tried again once the alert is gone, at the next scroll.
+        if (!reset) void shown.then(() => { state.feedPageFailed = false; });
     }
 }
 
-function softHaptic(duration = 8) {
-    window.ValidPreferences?.haptic(duration);
+// FeedViewModel.errorAlert is one value: one "Error" alert at a time; a failure while one is open adds none.
+let feedErrorAlert = null;
+function showFeedErrorAlert(message) {
+    feedErrorAlert ||= alertSheet({ title: "Error", message }).finally(() => { feedErrorAlert = null; });
+    return feedErrorAlert;
+}
+
+// Inbox search over all history (search/): loaded on the first Enter.
+let inboxSearchPromise = null;
+let inboxSearchModule = null;
+function inboxSearch() {
+    inboxSearchPromise ||= import("./search/index.js").then(({ createInboxSearch }) => (inboxSearchModule = createInboxSearch({
+        api, state, render: () => renderFeed(), route: routeToAppURL, alert: alertSheet, openAsk: openSearchAsk,
+    }))).catch((error) => {
+        inboxSearchPromise = null;
+        throw error;
+    });
+    return inboxSearchPromise;
+}
+
+// A submitted search's next pages: its own pager row, one request per category each time it comes into view.
+let searchPagerObserver = null;
+let observedSearchPager = null;
+// UnifiedSearchResultsView's pager task re-runs when the rows change: a new page
+// that leaves the pager in view asks for the next one.
+function observeSearchPager(element) {
+    const signature = element ? `${element.dataset.searchMore}|${element.parentElement?.childElementCount}|${element.textContent}` : "";
+    if (element === observedSearchPager?.element && signature === observedSearchPager?.signature) return;
+    searchPagerObserver?.disconnect();
+    searchPagerObserver = null;
+    observedSearchPager = element ? { element, signature } : null;
+    if (!element || !("IntersectionObserver" in window)) return;
+    searchPagerObserver = new IntersectionObserver((entries) => {
+        if (!entries.some((entry) => entry.isIntersecting) || state.activePanel !== "feed") return;
+        const categories = String(element.dataset.searchMore || "").split(",").filter(Boolean);
+        void inboxSearch().then((search) => categories.forEach((category) => search.loadMore(category))).catch(() => null);
+    }, { rootMargin: "0px 0px 600px 0px" });
+    searchPagerObserver.observe(element);
+}
+
+// An Ask Me search result: from the loaded inbox, else read by id (opening it); false when it's gone.
+async function openSearchAsk(questionId) {
+    const userId = api.user?.id;
+    if (!userId) return false;
+    if (!state.anonymousInbox) await loadAnonymousInbox();
+    const loaded = () => state.anonymousInbox?.questions?.some((question) => String(question.id) === String(questionId));
+    if (!loaded()) {
+        const question = await api.openAnonymousQuestion(userId, questionId).catch(() => null);
+        if (!question?.id || api.user?.id !== userId || !state.anonymousInbox) return false;
+        state.anonymousInbox.questions = [question, ...(state.anonymousInbox.questions || [])];
+    }
+    await routeToAppURL(`/app/?${new URLSearchParams({ tab: "feed", notification: "inbox", anonymous_question_id: questionId })}`);
+    return true;
+}
+
+function maybeLoadMoreFeed() {
+    const sentinel = $("#loadMoreFeed");
+    if (!sentinel || sentinel.classList.contains("hidden") || sentinel.classList.contains("loading")) return;
+    if (state.activePanel !== "feed" || isFeedVoteLocked() || state.feedPageFailed || $("#feedStatus").textContent) return;
+    if (sentinel.getBoundingClientRect().top > window.innerHeight + 600) return;
+    void loadFeed(false);
+}
+
+// TbhGiveInboxCard → TbhGiveInboxSheet.
+function openGiveTbhSheet() {
+    $("#giveTbhList").innerHTML = state.tbhPendingRequests.map((request) => `<button class="give-tbh-row" type="button" data-give-tbh-request="${escapeHTML(request.id)}">${avatarMarkup({ first_name: request.requester_first_name, last_name: request.requester_last_name, profile_picture_url: request.requester_profile_picture_url }, "row-avatar")}<span><strong>TBH for ${escapeHTML(request.requester_first_name)}</strong><small>${escapeHTML(promptForKey(request.prompt_key).title)}</small></span><span class="give-tbh-write">Write</span></button>`).join("");
+    $("#giveTbhDialog").showModal();
+}
+
+// FeedItemRow.openSchoolProfile: a classmate's avatar or name opens their profile.
+// Opened by id at once, as iOS, with the row's name and photo until it loads:
+// the server decides, never whether they happen to be in a loaded classmate
+// list (only a large school's first 500). `rowPreview`: a row's own name and
+// photo when it isn't a feed row (Ask Me's sent rows).
+async function openFeedRowProfile(userId, rowPreview = null) {
+    const row = state.feedItems.find((item) => String(item.contact_user_id) === String(userId));
+    const preview = { user_id: userId, first_name: row?.voted_for_name || row?.contact_name || "", last_name: "", profile_picture_url: row?.voted_for_profile_picture_url || null, ...(rowPreview || {}), rowPreview: true };
+    await openClassmateProfile(userId, preview, { unavailableToast: true });
+}
+
+// The blocked list is one account's: kept with that account's cached rows
+// (drawn with them, so a blocked row never flashes) and never another's.
+function useBlockedPeopleOf(userId = api?.user?.id) {
+    if (!userId || state.blockedPeopleAccount === userId) return;
+    const cached = readAppCache("blocked-people");
+    state.playBlockedUserIds = Array.isArray(cached) ? cached.map(String) : [];
+    state.blockedPeopleAccount = userId;
+    state.blockedPeopleLoadedFor = null;
+}
+
+function setBlockedPeople(ids) {
+    state.playBlockedUserIds = ids;
+    state.blockedPeopleAccount = api?.user?.id || null;
+    writeAppCache("blocked-people", ids);
+}
+
+function resetBlockedPeople() {
+    state.playBlockedUserIds = [];
+    state.blockedPeopleAccount = null;
+    state.blockedPeopleLoadedFor = null;
+}
+
+// Until the server hides them (six7 feed block peers), a feed row naming
+// someone this account blocked: the person voted for, or a voter it is
+// shown (the server never sends an anonymous voter's id). Only the server
+// can hide people who blocked this account.
+function hidesBlockedFeedRow(item) {
+    if (state.blockedPeopleAccount !== api?.user?.id) useBlockedPeopleOf();
+    const blocked = state.playBlockedUserIds;
+    if (!blocked?.length || !item) return false;
+    return [item.contact_user_id, item.voter_id].some((id) => id != null && blocked.includes(String(id)));
+}
+
+function setPersonBlocked(personId, blocked) {
+    if (personId == null) return;
+    useBlockedPeopleOf();
+    const id = String(personId), ids = new Set(state.playBlockedUserIds || []);
+    if (ids.has(id) === blocked) return;
+    if (blocked) ids.add(id); else ids.delete(id);
+    setBlockedPeople([...ids]);
+    afterBlockedPeopleChanged();
+}
+
+// Rows only (a Story viewer that blocked its author is closing), and the
+// poll detail screen goes back to the feed when its row is now hidden.
+function afterBlockedPeopleChanged() {
+    feedView?.renderFeed({ stories: false });
+    const detail = selectedFeedItem();
+    if (detail && hidesBlockedFeedRow(detail) && !$("#feedDetailDialog").classList.contains("hidden")) {
+        state.selectedFeedItemId = null;
+        closeDetailScreen($("#feedDetailDialog"));
+    }
+}
+
+// The server's list once per account (Play refreshes it with its roster). A
+// failed read keeps this account's cached list, never another account's.
+async function loadBlockedPeople({ force = false } = {}) {
+    const userId = api?.user?.id;
+    if (!userId || typeof api.getBlockedUsers !== "function") return;
+    useBlockedPeopleOf(userId);
+    if (!force && state.blockedPeopleLoadedFor === userId) return;
+    state.blockedPeopleLoadedFor = userId;
+    const current = accountScope();
+    try {
+        const blocked = await api.getBlockedUsers(userId);
+        if (!current() || !Array.isArray(blocked)) return;
+        setBlockedPeople(blocked.map((profile) => String(profile.user_id)));
+        afterBlockedPeopleChanged();
+    } catch (_) {
+        if (state.blockedPeopleLoadedFor === userId) state.blockedPeopleLoadedFor = null;
+    }
+}
+
+// api.js announces every block, report and unblock that succeeds, wherever it
+// started (a profile, a comment, a chat, Stories, Privacy > Blocked).
+function followBlockChanges() {
+    window.addEventListener(BLOCK_CHANGE_EVENT, (event) => {
+        const { viewerId = null, personId = null, blocked = true } = event.detail || {};
+        // Only the signed-in account's own blocks (not one that finished after a sign-out).
+        if (!api?.user?.id || String(viewerId) !== String(api.user.id)) return;
+        // A poll's hidden sender: who isn't known here, so read the list again.
+        if (personId == null) void loadBlockedPeople({ force: true });
+        else setPersonBlocked(personId, blocked);
+    });
+}
+
+// Kinds: selection | light | medium | heavy | success | warning | error (preferences.js).
+function haptic(kind = "light") {
+    return window.ValidPreferences?.haptic(kind) ?? false;
+}
+
+function softHaptic(kind = "light") {
+    return haptic(typeof kind === "string" ? kind : "light");
 }
 
 function successHaptic() {
-    window.ValidPreferences?.haptic([10, 35, 18]);
+    return haptic("success");
 }
 
 function expectedAuraPerAnswer() {
@@ -3993,6 +7333,7 @@ function animateAuraChange(amount, sourceElement = null) {
         const target = chip.getBoundingClientRect();
         const flight = document.createElement("span");
         flight.className = "aura-flight";
+        if (sourceElement.closest("#playCard")) flight.dataset.auraSource = "play";
         flight.innerHTML = `<img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt=""><strong>+${Number(amount).toLocaleString()}</strong>`;
         setRuntimeStyles(flight, {
             left: `${source.left + source.width / 2}px`,
@@ -4007,18 +7348,27 @@ function animateAuraChange(amount, sourceElement = null) {
         setTimeout(() => chip.classList.remove("aura-arrived"), 1400);
         return;
     }
-    chip.animate([
-        { transform: "scale(1)", background: "rgba(255,255,255,.92)" },
-        { transform: "scale(1.16)", background: Number(amount) > 0 ? "#ccf7f4" : "#ffb8d6", offset: .45 },
-        { transform: "scale(1)", background: "rgba(255,255,255,.92)" },
-    ], { duration: 520, easing: "cubic-bezier(.2,.8,.2,1)" });
+    restartChipAnimation(chip, Number(amount) > 0 ? "aura-gain" : "aura-spend");
+}
+
+function prefersReducedMotion() {
+    return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+}
+
+// Class-driven so the keyframes follow the theme and the reduced-motion rule.
+function restartChipAnimation(chip, className) {
+    if (!chip || prefersReducedMotion()) return;
+    chip.classList.remove(className);
+    void chip.offsetWidth;
+    chip.classList.add(className);
+    chip.addEventListener("animationend", () => chip.classList.remove(className), { once: true });
 }
 
 function showStreakCelebration(streak, multiplier) {
     const overlay = $("#streakCelebration");
     if (!overlay || Number(streak) < 1) return;
     const milestone = [7, 14, 30, 50, 100].includes(Number(streak));
-    $("#streakCelebrationFire").innerHTML = uiIcon("fire");
+    $("#streakCelebrationFire").innerHTML = uiIcon("fire").repeat(milestone ? 3 : 1);
     $("#streakCelebrationFire").classList.toggle("milestone", milestone);
     $("#streakCelebrationTitle").textContent = `${Number(streak).toLocaleString()} Day Streak!`;
     const multiplierLabel = $("#streakCelebrationMultiplier");
@@ -4047,84 +7397,521 @@ async function toggleUpvote(button) {
         item.upvote_count = Math.max(0, Number(item.upvote_count || 0) + (result.was_added ? 1 : -1));
         renderFeed();
     } catch (error) {
-        showToast(error.message || "Could not update that vote.");
+        showToast(userMessage(error, "Could not update that vote."));
     }
 }
 
-function shuffle(items) {
-    const result = [...items];
-    for (let index = result.length - 1; index > 0; index -= 1) {
-        const swapIndex = Math.floor(Math.random() * (index + 1));
-        [result[index], result[swapIndex]] = [result[swapIndex], result[index]];
-    }
-    return result;
+// Friends in Play (play-friends/, iOS PlayViewModel+Friends): loaded when a
+// round loads while /config's switch is on (always on the localhost demo).
+// The round waits for the list as the iPhone does: the read's own 30 s budget
+// (play-friends/api.js); this bound only backstops a module import that hangs.
+// A failed read or import plays on: same picks as the control arm.
+const PLAY_FRIENDS_WAIT_MS = 30_000;
+let playFriendsPromise = null;
+let playFriendsLoaded = null;
+function playFriends() {
+    playFriendsPromise ||= import("./play-friends/index.js").then(({ createPlayFriends }) => (playFriendsLoaded = createPlayFriends({
+        getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getConfig: () => state.config,
+    }))).catch((error) => {
+        playFriendsPromise = null;
+        throw error;
+    });
+    return playFriendsPromise;
+}
+function refreshPlayFriends(userId) {
+    if (!demoMode && !playFriendsLoaded && state.config?.play_friends_weighting_enabled !== true) return Promise.resolve();
+    const read = playFriends().then((friends) => friends.refresh(userId)).catch(() => null);
+    return Promise.race([read, new Promise((resolve) => setTimeout(resolve, PLAY_FRIENDS_WAIT_MS))]);
 }
 
+// PlayViewModel.selectWeightedRandomChoices over the contacts + classmates pool.
 function choicesForQuestion(question) {
-    if (!state.choicesByQuestion.has(question.id)) state.choicesByQuestion.set(question.id, shuffle(state.classmates).slice(0, 4));
+    if (!state.choicesByQuestion.has(question.id)) {
+        const options = {
+            viewer: state.profile,
+            viewerUserId: api.user?.id,
+            tuning: state.config,
+            history: state.playChoiceHistory,
+        };
+        state.choicesByQuestion.set(question.id, playFriendsLoaded ? playFriendsLoaded.pickCard(question.id, state.playPool, options) : selectPlayChoices(state.playPool, options));
+    }
     return state.choicesByQuestion.get(question.id);
 }
 
 function choiceMarkup(choice) {
-    return `<button class="choice-button" type="button" data-choice="${escapeHTML(choice.user_id)}"><span>${escapeHTML(displayName(choice))}</span></button>`;
+    return `<button class="choice-button" type="button" data-choice="${escapeHTML(choice.id)}"><span>${escapeHTML(cleanDisplayName(choice.name) || choice.name)}</span></button>`;
 }
 
+// Contacts the server matched to accounts sort first in the classmate directory.
+function rememberContactAccounts(contacts) {
+    const ids = (contacts || []).filter((contact) => contact?.is_six7_user && contact.user_id).map((contact) => String(contact.user_id));
+    if (!ids.length) return;
+    for (const id of ids) state.contactClassmateIds.add(id);
+    writeAppCache("contact-classmates", [...state.contactClassmateIds]);
+}
+
+function rebuildPlayPool() {
+    state.playPool = buildChoicePool({
+        contacts: state.playContacts,
+        classmates: state.classmates,
+        selfUserId: api.user?.id,
+        blockedUserIds: state.playBlockedUserIds || [],
+        filterRules: state.config?.contact_filter_rules,
+    });
+    if (playFriendsLoaded) state.playPool = playFriendsLoaded.applyToPool(state.playPool, { selfUserId: api.user?.id, blockedUserIds: state.playBlockedUserIds || [] });
+    return state.playPool;
+}
+
+// Uploaded contacts (GET /contacts, as iOS loads them), classmates and blocks.
+// A user without a school still plays with contacts, like iOS.
+async function loadPlayRoster() {
+    const userId = api.user.id;
+    const current = accountScope();
+    const friendsReady = refreshPlayFriends(userId);
+    const [contacts, classmates, blocked] = await Promise.all([
+        api.getAllContacts(userId).catch(() => state.playContacts || []),
+        api.getClassmates(userId).catch((error) => {
+            if (error?.status === 400) return [];
+            throw error;
+        }),
+        api.getBlockedUsers(userId).catch(() => null),
+    ]);
+    await friendsReady;
+    if (!current()) return state.playPool;
+    state.playContacts = Array.isArray(contacts) ? contacts : [];
+    state.classmates = Array.isArray(classmates) ? classmates : [];
+    if (Array.isArray(blocked)) setBlockedPeople(blocked.map((profile) => String(profile.user_id)));
+    else useBlockedPeopleOf(userId);
+    rememberContactAccounts(state.playContacts);
+    return rebuildPlayPool();
+}
+
+// Play shows its streak / "Question X of Y" / aura row only while answering
+// (PlayGameView.counterHeader); loading, congrats and lock screens have none.
+function setPlayHeaderVisible(visible) {
+    $("#playPanel").classList.toggle("play-header-hidden", !visible);
+    if (!visible) $("#playProgress").textContent = "";
+}
+
+// PlayView.LoadingView: a 96 pt spinning gear, title and subtitle, centred.
+function renderPlayLoading() {
+    setPlayHeaderVisible(false);
+    const card = $("#playCard");
+    card.replaceChildren();
+    delete card.dataset.questionId;
+    $("#playStatus").innerHTML = `<span class="play-loading-state"><img class="play-loading-gear" src="../assets/app/setting-gear.webp" width="96" height="96" decoding="async" alt=""><strong>Loading polls...</strong><span>Spinning up your classmates’ questions.</span></span>`;
+}
+
+function renderNotEnoughFriends() {
+    setPlayHeaderVisible(false);
+    $("#playCard").innerHTML = `<div class="empty-card locked-card"><img loading="lazy" decoding="async" class="empty-state-art" src="../assets/app/lock.webp" alt=""><strong>Add more classmates to play Valid.</strong><span>You need at least four classmates or contacts.</span><button class="primary-button" type="button" data-find-classmates>Find classmates</button><button class="secondary-button" type="button" data-invite-unlock>Share an invite</button></div>`;
+}
+
+// String.cleanedForDisplay: names without emoji or doubled spaces.
+function cleanDisplayName(value) {
+    return String(value || "")
+        .replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\u{FE0F}\u{200D}\u{20E3}]/gu, "")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+// PlayLockedView.firstName: "Maya" from "Maya Lopez", the whole name when it has no space.
+function playContactFirstName(contact) {
+    const cleaned = cleanDisplayName(contact?.name);
+    return cleaned.split(" ")[0] || "your friend";
+}
+
+const playContactKey = (contact) => String(contact?.hashed_phone_number || contact?.phone_number || contact?.name || "");
+
+// SuggestedInviteHistory: friends this account already invited, so the next
+// lock names someone new. Per account, the most recent 50.
+const playInvitedKey = (userId) => `valid:play:suggested-invites:${userId}`;
+
+function readPlayInvited() {
+    try { return new Set(JSON.parse(localStorage.getItem(playInvitedKey(api.user?.id)) || "[]")); }
+    catch (_) { return new Set(); }
+}
+
+function recordPlayInvited(contact) {
+    const key = playContactKey(contact);
+    if (!api.user?.id || !key) return;
+    try {
+        const keys = [...readPlayInvited()].filter((item) => item !== key);
+        keys.push(key);
+        localStorage.setItem(playInvitedKey(api.user.id), JSON.stringify(keys.slice(-50)));
+    } catch (_) { /* Without storage the same friend may be suggested again. */ }
+}
+
+// InviteFriendsViewModel.prepareContacts: uploaded contacts not on Valid,
+// suggested friends first (most votes first), then mutuals, votes and name.
+function invitablePlayContacts() {
+    const suggestionsFirst = state.config?.enable_invite_suggestions !== false;
+    const seen = new Set();
+    return (state.playContacts || [])
+        .filter((contact) => {
+            const key = playContactKey(contact);
+            if (contact?.is_six7_user || contact?.user_id || !cleanDisplayName(contact?.name) || !key || seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        })
+        .sort((first, second) => {
+            const firstSuggested = first.invite_suggested === true;
+            const secondSuggested = second.invite_suggested === true;
+            const votes = (contact) => Math.max(0, Number(contact.vote_count || 0));
+            if (suggestionsFirst && firstSuggested !== secondSuggested) return firstSuggested ? -1 : 1;
+            if (suggestionsFirst && firstSuggested && votes(first) !== votes(second)) return votes(second) - votes(first);
+            const mutuals = (contact) => Math.max(0, Number(contact.recommendation_strength || 0));
+            if (mutuals(first) !== mutuals(second)) return mutuals(second) - mutuals(first);
+            if (votes(first) !== votes(second)) return votes(second) - votes(first);
+            return cleanDisplayName(first.name).localeCompare(cleanDisplayName(second.name), undefined, { sensitivity: "base" });
+        });
+}
+
+// PlayLockedView.loadSuggestedFriend: the invite sheet's first suggested
+// friend who hasn't been invited from here yet.
+function suggestedPlayFriend() {
+    if (state.config?.enable_invite_suggestions === false) return null;
+    const invited = readPlayInvited();
+    return invitablePlayContacts().find((contact) => contact.invite_suggested === true && !invited.has(playContactKey(contact))) || null;
+}
+
+function inviteResetDescription(status) {
+    const reset = Date.parse(status?.next_reset_at || "");
+    if (!Number.isFinite(reset)) return "";
+    const time = new Date(reset).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const seconds = Math.round((reset - Date.now()) / 1000);
+    const [value, unit] = Math.abs(seconds) >= 86_400 ? [Math.round(seconds / 86_400), "day"]
+        : Math.abs(seconds) >= 3_600 ? [Math.round(seconds / 3_600), "hour"]
+            : Math.abs(seconds) >= 60 ? [Math.round(seconds / 60), "minute"] : [seconds, "second"];
+    let relative = "";
+    try { relative = new Intl.RelativeTimeFormat(undefined, { style: "short", numeric: "always" }).format(value, unit); } catch (_) { relative = ""; }
+    return relative ? `${time} (${relative})` : time;
+}
+
+function inviteLimitMessage(status) {
+    if (!status) return "Daily invite unlocks are unavailable right now.";
+    const reset = inviteResetDescription(status);
+    return reset
+        ? `You've used today's invite unlocks. More are available at ${reset}.`
+        : "You've used today's invite unlocks. More are available soon.";
+}
+
+// PlayLockedActionButton: a full-width 52 pt peach card with a 32 pt icon.
+function playLockedButton({ label, icon, attributes = "", disabled = false }) {
+    return `<button class="play-locked-action" type="button" ${attributes} ${disabled ? "disabled" : ""}><span class="play-locked-action-icon" aria-hidden="true">${icon}</span><span class="play-locked-action-label">${escapeHTML(label)}</span></button>`;
+}
+
+const playInviteIcon = () => `<span class="play-invite-glyph">${uiIcon("message-fill")}</span>`;
+
+// PlayLockedView.inviteUnlockSection: loading, the named suggestion, the
+// generic ask, or the used-up message.
 function renderInviteUnlock() {
-    const remaining = Number(state.inviteStatus?.remaining || 0);
-    return `<div class="invite-unlock">
-        <span class="or-label">OR UNLOCK NOW</span>
-        <strong>Invite 1 friend to get your next poll set</strong>
-        <span>Invite a friend and you'll earn an extra poll unlock.</span>
-        ${state.inviteStatus ? `<small>${remaining} invite ${remaining === 1 ? "unlock" : "unlocks"} left today</small>` : ""}
-        <button class="primary-button" type="button" data-invite-unlock ${remaining < 1 && state.inviteStatus ? "disabled" : ""}>Invite & unlock polls</button>
-    </div>`;
+    const status = state.inviteStatus;
+    const divider = '<span class="play-locked-divider" aria-hidden="true"></span>';
+    if (!status && !state.playInviteStatusLoaded) {
+        return `${divider}<p class="play-invite-checking"><span class="play-spinner" aria-hidden="true"></span>Checking invite unlocks…</p>`;
+    }
+    const remaining = Math.max(0, Number(status?.remaining || 0));
+    if (!status || remaining < 1) return `${divider}<p class="play-invite-limit">${escapeHTML(inviteLimitMessage(status))}</p>`;
+    const friend = suggestedPlayFriend();
+    if (friend) {
+        const name = playContactFirstName(friend);
+        return `${divider}<p class="play-invite-headline">${escapeHTML(name)} has ${Math.max(0, Number(friend.vote_count || 0)).toLocaleString()} votes waiting</p>
+            ${playLockedButton({ label: `Invite ${name} to unlock`, icon: playInviteIcon(), attributes: `data-invite-suggested="${escapeHTML(playContactKey(friend))}"` })}
+            <p class="play-invite-meta"><button class="play-invite-other" type="button" data-invite-unlock>Choose someone else</button><span>· ${remaining} left today</span></p>`;
+    }
+    return `${divider}<p class="play-invite-headline">Invite 1 friend to unlock now</p>
+        ${playLockedButton({ label: "Invite & unlock polls", icon: playInviteIcon(), attributes: "data-invite-unlock" })}
+        <p class="play-invite-meta">${remaining} invite ${remaining === 1 ? "unlock" : "unlocks"} left today</p>`;
 }
 
+function renderPlayInviteBlock() {
+    const block = $("#playInviteBlock");
+    if (block) block.innerHTML = renderInviteUnlock();
+}
+
+// PlayLockedView refreshes the invite status when it appears and every 60 s.
+const PLAY_INVITE_REFRESH_MS = 60_000;
+
+async function refreshPlayInviteStatus({ maxAgeMs = 0 } = {}) {
+    const userId = api.user?.id;
+    if (!userId) return;
+    if (maxAgeMs && state.inviteStatus && Date.now() - (state.playInviteStatusAt || 0) < maxAgeMs) {
+        state.playInviteStatusLoaded = true;
+        renderPlayInviteBlock();
+        return;
+    }
+    const status = await api.getInviteStatus(userId).catch(() => undefined);
+    if (api.user?.id !== userId) return;
+    if (status !== undefined) {
+        state.inviteStatus = status;
+        state.playInviteStatusAt = Date.now();
+    }
+    state.playInviteStatusLoaded = true;
+    renderPlayInviteBlock();
+}
+
+function stopPlayInviteRefresh() {
+    clearInterval(state.playInviteTimer);
+    state.playInviteTimer = null;
+}
+
+function startPlayInviteRefresh() {
+    stopPlayInviteRefresh();
+    void refreshPlayInviteStatus({ maxAgeMs: 10_000 });
+    state.playInviteTimer = setInterval(() => {
+        if (!$("#playInviteBlock")) return stopPlayInviteRefresh();
+        if (!document.hidden) void refreshPlayInviteStatus();
+    }, PLAY_INVITE_REFRESH_MS);
+}
+
+// PlayLockedView.swift formatTime: "1h 5m", "1h", "4m 30s", "4m", "12s".
+function formatLockRemaining(totalSeconds) {
+    const seconds = Math.max(0, Math.floor(totalSeconds));
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const rest = seconds % 60;
+    if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+    if (minutes > 0) return rest > 0 ? `${minutes}m ${rest}s` : `${minutes}m`;
+    return `${rest}s`;
+}
+
+function playChatsEnabled() {
+    return state.config?.enable_chats === true && state.config?.enable_web_chats === true;
+}
+
+// PlayLockedView (1.6034), top to bottom: headline, lock art, countdown, the
+// invite block, "Send a memento", then "Submit a school question" with its cost.
 function renderLockedPlay() {
+    setPlayHeaderVisible(false);
     const until = state.playLocked?.locked_until;
     clearInterval(state.playLockTimer);
-    state.playLockTimer = null;
+    state.playLockTimer = state.playLockTick = null;
+    const cost = Math.max(0, Number(state.config?.question_submission_aura_cost ?? 200));
+    const aura = Math.max(0, Number(state.profile?.aura_points || 0));
+    const canSubmit = aura >= cost;
     $("#playCard").innerHTML = `<article class="locked-play-card">
         <h3>Next Poll Set Locked</h3>
-        <img loading="lazy" decoding="async" class="lock-art" src="../assets/app/lock.webp" alt="">
-        <p id="playLockMessage">${until ? "Checking unlock time..." : "New polls drop soon."}</p>
-        ${renderInviteUnlock()}
-        <button class="question-secondary-action" type="button" data-open-question><img loading="lazy" decoding="async" src="../assets/app/pencil-clipboard.webp" alt="">Submit a school question</button>
+        <img decoding="async" class="lock-art" src="../assets/app/lock.webp" width="200" height="200" alt="">
+        <p id="playLockMessage" class="play-lock-message">${until ? "Checking unlock time..." : "New polls drop soon."}</p>
+        <div id="playInviteBlock" class="play-invite-block">${renderInviteUnlock()}</div>
+        ${playChatsEnabled() ? playLockedButton({ label: "Send a memento", icon: '<img src="../assets/app/memento-camera.webp" width="32" height="32" decoding="async" alt="">', attributes: "data-play-memento" }) : ""}
+        <div class="play-submit-question">
+            ${playLockedButton({ label: "Submit a school question", icon: '<img src="../assets/app/pencil-clipboard.webp" width="32" height="32" decoding="async" alt="">', attributes: "data-open-question", disabled: !canSubmit })}
+            <p class="play-invite-meta">${canSubmit ? `Create a poll for your school for ${cost.toLocaleString()} aura.` : `Costs ${cost.toLocaleString()} aura · you need ${(cost - aura).toLocaleString()} more`}</p>
+        </div>
     </article>`;
+    startPlayInviteRefresh();
     if (until) {
         const tick = () => {
             const remaining = Math.max(0, Math.ceil((new Date(until).getTime() - Date.now()) / 1000));
             const message = $("#playLockMessage");
             if (message) message.textContent = remaining
-                ? `Unlocks in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`
+                ? `Unlocks in ${formatLockRemaining(remaining)}`
                 : "Unlocking your next polls...";
             if (remaining > 0) return;
-            clearInterval(state.playLockTimer);
-            state.playLockTimer = null;
-            state.playLocked = null;
-            state.questions = [];
-            state.questionIndex = 0;
-            state.choicesByQuestion.clear();
-            state.skipsUsedInSet = 0;
-            loadPlay();
+            unlockPlay();
         };
         tick();
-        if (state.playLocked?.locked_until === until) state.playLockTimer = setInterval(tick, 1000);
+        // Ticks only while the page is visible (see the visibilitychange listener).
+        if (state.playLocked?.locked_until === until) {
+            state.playLockTick = tick;
+            if (!document.hidden) state.playLockTimer = setInterval(tick, 1000);
+        }
     }
 }
 
+// PlayViewModel.unlockGame: stop the timer, show "Loading polls..." and ask
+// for the next set. A server that is still locked answers 423, which redraws
+// the lock with its own unlock time.
+function unlockPlay() {
+    clearInterval(state.playLockTimer);
+    state.playLockTimer = state.playLockTick = null;
+    stopPlayInviteRefresh();
+    state.playLocked = null;
+    state.questions = [];
+    state.questionIndex = 0;
+    state.choicesByQuestion.clear();
+    state.skipsUsedInSet = 0;
+    return loadPlay();
+}
+
+// PlayViewModel.handleInviteSuccess: a sent invite re-checks the invite
+// status and tries the next set at once.
+async function handlePlayInviteSuccess() {
+    state.playInviteCheckPending = Date.now();
+    state.inviteStatus = await api.getInviteStatus(api.user.id).catch(() => state.inviteStatus);
+    state.playInviteStatusAt = Date.now();
+    await unlockPlay();
+}
+
+// An invite opened later (after the person came back to the app) can unlock
+// too: re-check whenever the lock screen becomes visible again, for 30 minutes
+// after a share.
+function recheckPlayInviteOnReturn() {
+    if (document.visibilityState !== "visible" || state.activePanel !== "play" || !$("#playInviteBlock")) return;
+    void refreshPlayInviteStatus();
+    if (state.playInviteCheckPending && Date.now() - state.playInviteCheckPending < 30 * 60_000) void unlockPlay();
+    else state.playInviteCheckPending = 0;
+}
+
+// One invite, shared the web way: the system share sheet, or a copied link
+// (iOS SnapchatInviteModal's fallback copies the link, then opens Snapchat).
+async function sharePlayInvite({ channel = "web", surface = "play_lock", button = null } = {}) {
+    if (button) setButtonLoading(button, true, "Opening…");
+    try {
+        const invite = await api.createInvite(api.user.id, channel, { surface });
+        if (navigator.share) {
+            await navigator.share({ title: "Join me on Valid", text: "Join Valid and unlock my next polls", url: invite.share_url });
+            void reportInviteSent(invite);
+            return true;
+        }
+        await navigator.clipboard.writeText(invite.share_url);
+        void reportInviteSent(invite);
+        if (channel === "snapchat" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+            showToast("Invite link copied. Paste it in Snapchat.");
+            setTimeout(() => { location.href = "snapchat://"; }, 220);
+        } else showToast("Invite link copied");
+        return true;
+    } catch (error) {
+        if (error?.name !== "AbortError") showToast(userMessage(error, "Couldn't create your invite link. Please try again."));
+        return false;
+    } finally {
+        if (button?.isConnected) setButtonLoading(button, false);
+    }
+}
+
+function playInviteRowMarkup(contact) {
+    const name = cleanDisplayName(contact.name) || "Unknown";
+    const letters = name.split(" ").map((part) => part[0]).filter(Boolean).slice(0, 2).join("").toUpperCase() || "S";
+    const mutuals = Math.max(0, Number(contact.recommendation_strength || 0));
+    const votes = Math.max(0, Number(contact.vote_count || 0));
+    return `<li class="play-invite-row" data-play-invite-row="${escapeHTML(playContactKey(contact))}">
+        <span class="play-invite-avatar" aria-hidden="true">${escapeHTML(letters)}</span>
+        <span class="play-invite-copy"><strong>${escapeHTML(name)}</strong><small>${mutuals ? `<span class="play-invite-mutuals">${uiIcon("person-2-fill")}${mutuals} mutual${mutuals === 1 ? "" : "s"}</span>` : ""}<span class="play-invite-votes ${votes ? "has-votes" : ""}">${uiIcon("heart")}${votes} vote${votes === 1 ? "" : "s"}</span></small></span>
+        <button class="play-invite-row-button" type="button" data-play-invite-contact="${escapeHTML(playContactKey(contact))}" aria-label="Invite ${escapeHTML(name)}">Invite</button>
+    </li>`;
+}
+
+// InviteFriendsView: "Unlock More Polls" from the lock screen, "Invite
+// Friends" after a set. Resolves when the sheet closes.
+function openPlayInviteDialog({ mode = "unlock" } = {}) {
+    document.querySelector("#playInviteDialog")?.close();
+    const unlock = mode === "unlock";
+    const surface = unlock ? "play_lock" : "play_congrats";
+    const contacts = invitablePlayContacts();
+    const dialog = document.createElement("dialog");
+    dialog.id = "playInviteDialog";
+    dialog.className = "ui-sheet play-invite-dialog";
+    dialog.setAttribute("aria-labelledby", "playInviteTitle");
+    const snapchat = `<div class="play-invite-snapchat"><img src="../assets/app/snapchat-logo.webp" width="40" height="40" decoding="async" alt=""><span><strong>Share on Snapchat</strong><small>Invite your friends to join</small></span><button type="button" data-play-invite-snapchat>Share</button></div>`;
+    dialog.innerHTML = `<div class="play-invite-sheet">
+        <div class="play-invite-toolbar"><span class="ui-sheet-grabber" aria-hidden="true"></span><button class="play-invite-done" type="button" data-play-invite-done>Done</button></div>
+        <header class="play-invite-header"><div><img src="../assets/app/letter_aligned.webp" width="96" height="96" decoding="async" alt=""><h2 id="playInviteTitle">${unlock ? "Unlock More Polls" : "Invite Friends"}</h2></div><p>${unlock ? "Invite one friend to earn an unlock for your next poll set." : "Valid is more fun when there are more classmates"}</p></header>
+        ${contacts.length
+            ? `<div class="play-invite-scroll">${snapchat}<ul class="play-invite-list" aria-label="Contacts to invite">${contacts.map(playInviteRowMarkup).join("")}</ul></div>`
+            : `<div class="play-invite-empty"><span class="play-invite-empty-icon" aria-hidden="true">${uiIcon("person-2-fill")}</span><strong>No contacts to invite</strong><p>Invite your friends to join Valid!</p><button class="play-invite-snapchat-button" type="button" data-play-invite-snapchat><img src="../assets/app/snapchat-logo.webp" width="28" height="28" decoding="async" alt="">Share on Snapchat</button><button class="play-invite-messages-button" type="button" data-play-invite-messages>${uiIcon("message-fill")}Invite via Messages</button></div>`}
+    </div>`;
+    return new Promise((resolve) => {
+        let succeeded = false;
+        const success = (contact = null) => {
+            if (contact?.invite_suggested) recordPlayInvited(contact);
+            if (!unlock) return;
+            succeeded = true;
+            dialog.close();
+        };
+        dialog.addEventListener("click", async (event) => {
+            if (event.target === dialog) {
+                const box = dialog.getBoundingClientRect();
+                if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
+                return;
+            }
+            if (event.target.closest("[data-play-invite-done]")) return dialog.close();
+            const snap = event.target.closest("[data-play-invite-snapchat]");
+            if (snap && await sharePlayInvite({ channel: "snapchat", surface, button: snap })) return success();
+            const messages = event.target.closest("[data-play-invite-messages]");
+            if (messages && await sharePlayInvite({ channel: "imessage", surface, button: messages })) return success();
+            const invite = event.target.closest("[data-play-invite-contact]");
+            if (!invite) return;
+            const contact = contacts.find((item) => playContactKey(item) === invite.dataset.playInviteContact);
+            if (!await sharePlayInvite({ channel: "web", surface, button: invite })) return;
+            invite.replaceWith(Object.assign(document.createElement("span"), { className: "play-invite-row-done", textContent: "Invited" }));
+            success(contact);
+        });
+        dialog.addEventListener("close", () => {
+            dialog.remove();
+            resolve(succeeded);
+            if (succeeded) void handlePlayInviteSuccess();
+        }, { once: true });
+        document.body.append(dialog);
+        dialog.showModal();
+        dialog.querySelector("[data-play-invite-done]").focus({ preventScroll: true });
+    });
+}
+
+// The lock screen's invite: the sheet with contacts and Snapchat when there
+// are contacts to invite, else straight to the share sheet (iOS: Messages).
+async function inviteAndUnlock(button) {
+    const locked = Boolean($("#playInviteBlock"));
+    if (locked && invitablePlayContacts().length) {
+        await openPlayInviteDialog({ mode: "unlock" });
+        return;
+    }
+    const shared = await sharePlayInvite({ channel: "web", surface: locked ? "play_lock" : "play_not_enough_friends", button });
+    if (shared && locked) await handlePlayInviteSuccess();
+}
+
+// PlayLockedView.inviteSuggestedFriend: one tap invites the named friend.
+async function inviteSuggestedPlayFriend(button) {
+    const friend = invitablePlayContacts().find((contact) => playContactKey(contact) === button.dataset.inviteSuggested);
+    if (!friend) return;
+    if (!await sharePlayInvite({ channel: "web", surface: "play_lock_suggestion", button })) return;
+    recordPlayInvited(friend);
+    await handlePlayInviteSuccess();
+}
+
+// MainTabView: "Send a memento" opens the Chats tab's new-chat flow.
+async function openMementoFromPlay() {
+    switchPanel("chats");
+    for (let attempt = 0; attempt < 40 && state.activePanel === "chats"; attempt += 1) {
+        const compose = document.querySelector("#chatsPanel [data-new-chat]");
+        if (compose && compose.offsetParent) {
+            compose.click();
+            return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 75));
+    }
+}
+
+// PlayCongratsView: "Congrats", the aura (with the crown and 2× for God
+// Mode), "you just earned N aura", "w aura", then "Play ‹game›".
 function renderPlayCongrats() {
-    $("#playProgress").textContent = "Complete";
-    $("#playCard").innerHTML = `<article class="play-congrats-card">
-        <h3>Congrats!</h3>
-        <img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="">
-        <p>You just earned <strong>${Number(state.playAuraEarned).toLocaleString()} aura</strong></p>
-        <button class="primary-button" type="button" data-finish-play>W aura</button>
+    setPlayHeaderVisible(false);
+    const godMode = api.user?.subscribed_user === true;
+    const game = postPlayWeeklyGame();
+    $("#playCard").innerHTML = `<article class="play-congrats">
+        <h3>Congrats</h3>
+        <div class="play-congrats-art">
+            <img class="play-congrats-aura" decoding="async" src="../assets/app/aura.webp" width="150" height="150" alt="">
+            ${godMode ? '<img class="play-congrats-crown" decoding="async" src="../assets/app/crown.webp" width="60" height="60" alt=""><img class="play-congrats-two-x" decoding="async" src="../assets/app/two-x.webp" width="80" height="80" alt="2x">' : ""}
+        </div>
+        <p>you just earned ${Number(state.playAuraEarned).toLocaleString()} aura</p>
+        <div class="play-congrats-actions">
+            <button class="primary-button" type="button" data-finish-play>w aura</button>
+            ${game ? `<button class="play-congrats-game" type="button" data-play-congrats-game>${weeklyGameArtMarkup(game.release, 32)}<span>Play ${escapeHTML(game.release.title || "Game of the Week")}</span>${uiIcon("arrow-right")}</button>` : ""}
+        </div>
     </article>`;
+    if (!game && !weeklyGameState.loadedAt) void refreshWeeklyGame().then(() => {
+        if (state.playComplete && postPlayWeeklyGame() && $("#playCard .play-congrats")) renderPlayCongrats();
+    });
 }
 
 function renderPlay() {
     const card = $("#playCard");
+    // Appear in polls is off: "Polls are off" instead of cards (iOS PlayPollsOffView).
+    if (pollsOff(api.user?.id)) return renderPollsOff();
+    delete card.dataset.pollsOff;
+    if (state.playNeedsFriends) return renderNotEnoughFriends();
     if (state.playLocked) return renderLockedPlay();
     if (state.playComplete) return renderPlayCongrats();
     const question = state.questions[state.questionIndex];
@@ -4140,60 +7927,282 @@ function renderPlay() {
         return;
     }
     const choices = choicesForQuestion(question);
-    if (choices.length < 4) {
-        card.innerHTML = `<div class="empty-card locked-card"><img loading="lazy" decoding="async" class="empty-state-art" src="../assets/app/lock.webp" alt=""><strong>Add more classmates to play Valid.</strong><span>You need at least four classmates before a poll can start.</span><button class="primary-button" type="button" data-find-classmates>Find classmates</button><button class="secondary-button" type="button" data-invite-unlock>Share an invite</button></div>`;
-        return;
-    }
+    if (choices.length < 4) return renderNotEnoughFriends();
+    setPlayHeaderVisible(true);
+    $("#playProgress").textContent = `Question ${Math.min(state.questionIndex + 1, state.questions.length)} of ${state.questions.length}`;
     const artworkURL = api.assetURL(question.image_url);
-    const attribution = question.is_user_submitted ? `<div class="question-attribution">${question.is_anonymous ? avatarMarkup({ first_name: "Anonymous", profile_picture_url: "../assets/app/anonymous.webp" }, "attribution-avatar") : avatarMarkup({ first_name: question.submitted_by_name || "A classmate", profile_picture_url: question.submitted_by_avatar_url }, "attribution-avatar")}<span><small>Question submitted by</small><strong>${escapeHTML(question.is_anonymous ? "Someone at your school" : question.submitted_by_name || "A classmate")}</strong></span><div class="detail-overflow play-overflow"><button class="detail-overflow-button play-overflow-button" type="button" data-toggle-play-menu aria-label="More question actions" aria-expanded="false">•••</button><div class="detail-overflow-menu hidden" role="menu" aria-label="Question actions"><button type="button" role="menuitem" data-play-question-action="report">Report question</button>${question.is_anonymous ? "" : `<button type="button" role="menuitem" data-play-question-action="block">Block submitter</button>`}</div></div></div>` : "";
+    const submitter = playQuestionAttribution(question, api.user?.id);
+    const reveal = submitter.kind === "anonymous" && !submitter.viewerIsAuthor && question.can_reveal_submitter
+        ? `<button class="play-reveal-submitter" type="button" data-play-reveal-submitter aria-label="Reveal who submitted this question"><img src="../assets/app/crown.webp" width="22" height="22" alt="" decoding="async"><span>Reveal</span></button>` : "";
+    const attribution = submitter.kind !== "none" ? `<div class="question-attribution">${submitterAttributionContent(submitter, question.submitted_by_avatar_url)}${reveal}<div class="detail-overflow play-overflow"><button class="detail-overflow-button play-overflow-button" type="button" data-toggle-play-menu aria-label="More question actions" aria-expanded="false">•••</button><div class="detail-overflow-menu hidden" role="menu" aria-label="Question actions"><button type="button" role="menuitem" data-play-question-action="report">${question.is_anonymous ? "Report a Safety Issue" : PERSON_SAFETY_COPY.report}</button>${question.is_anonymous ? "" : `<button type="button" role="menuitem" data-play-question-action="block">${PERSON_SAFETY_COPY.block}</button>`}</div></div></div>` : "";
     const remainingSkips = Math.max(0, Number(state.config?.max_skips_per_set ?? 3) - state.skipsUsedInSet);
+    const previousCard = card.dataset.questionId && card.dataset.questionId !== String(question.id) ? card.querySelector(":scope > .play-card") : null;
     card.innerHTML = `<article class="play-card">
-        <div class="play-question-copy"><h3>${escapeHTML(question.question_text)}</h3>${attribution}</div>
-        <div class="question-artwork">${artworkURL ? `<img loading="lazy" decoding="async" src="${escapeHTML(artworkURL)}" alt="">` : `<div class="artwork-placeholder"><img loading="lazy" decoding="async" src="../assets/app/pencil-clipboard.webp" alt=""><span>Question artwork</span></div>`}</div>
+        <div class="play-question-copy">${playFriendsLoaded?.tagMarkup(question.id) || ""}<h3>${escapeHTML(question.question_text)}</h3>${attribution}</div>
+        <div class="question-artwork">${artworkURL ? mediaImageMarkup(artworkURL, { loading: "eager", attributes: 'fetchpriority="high"' }) : `<div class="artwork-placeholder"><img decoding="async" src="../assets/app/pencil-clipboard.webp" alt=""><span>Question artwork</span></div>`}</div>
         <div class="choice-grid">${choices.map(choiceMarkup).join("")}</div>
         <div class="play-actions">
-            <button class="play-action-button" data-shuffle type="button"><span aria-hidden="true">↻</span> Shuffle</button>
+            <button class="play-action-button" data-shuffle type="button">${uiIcon("shuffle-circle")} Shuffle</button>
             <button class="play-action-button nominate" data-nominate type="button"><img loading="lazy" decoding="async" src="../assets/app/crown.webp" alt="">Nominate</button>
-            <button class="play-action-button" data-skip="${question.id}" type="button" ${remainingSkips < 1 ? "disabled" : ""}>Skip (${remainingSkips})</button>
+            <button class="play-action-button" data-skip="${question.id}" type="button" ${remainingSkips < 1 ? "disabled" : ""}>${uiIcon("forward")} Skip (${remainingSkips})</button>
         </div>
     </article>`;
+    // Short screens scroll the full poll; each new question starts at its prompt.
+    if (card.dataset.questionId !== String(question.id)) {
+        card.scrollTop = 0;
+        card.dataset.questionId = String(question.id);
+        crossFadePlayCard(card, previousCard);
+        preloadPlayArtwork(state.questions[state.questionIndex + 1]);
+    }
+}
+
+// PlayGameView.swift cross-fades the artwork and answer grid over 0.35 s when
+// the question changes. The outgoing card stays inert underneath while it fades.
+function crossFadePlayCard(card, previousCard) {
+    card.querySelectorAll(":scope > .play-card-leaving").forEach((node) => node.remove());
+    if (!previousCard || prefersReducedMotion()) return;
+    previousCard.classList.add("play-card-leaving");
+    previousCard.setAttribute("aria-hidden", "true");
+    previousCard.inert = true;
+    card.querySelector(":scope > .play-card")?.classList.add("play-card-entering");
+    card.append(previousCard);
+    setTimeout(() => previousCard.remove(), 400);
+}
+
+// PlayViewModel prefetches upcoming artwork so the next question never opens on an empty tile.
+function preloadPlayArtwork(question) {
+    const url = question?.image_url ? api.assetURL(question.image_url) : "";
+    const source = url ? imageCandidates(url)[0] : "";
+    if (!source || preloadPlayArtwork.loaded.has(source)) return;
+    preloadPlayArtwork.loaded.add(source);
+    const image = new Image();
+    image.decoding = "async";
+    image.src = source;
+}
+preloadPlayArtwork.loaded = new Set();
+
+const PLAY_CONFIG_FALLBACK = {
+    nomination_aura_cost: 100,
+    question_submission_aura_cost: 200,
+    max_custom_question_length: 280,
+    max_skips_per_set: 3,
+    play_lock_time_seconds: 60,
+};
+
+// PlayViewModel+QuestionLoading: count the pool first. GET /questions/unanswered
+// starts the server's play lock, so it is only requested once four people exist.
+function renderPollsOff() {
+    const card = $("#playCard");
+    setPlayHeaderVisible(false);
+    $("#playProgress").textContent = "";
+    if (card.dataset.pollsOff === "1") return;
+    card.dataset.pollsOff = "1";
+    // The refused vote's aura was taken back: Play's own "+N" may not keep flying over this screen.
+    document.querySelectorAll('.aura-flight[data-aura-source="play"]').forEach((flight) => flight.remove());
+    delete card.dataset.questionId;
+    const userId = api.user?.id;
+    // Precached, so it draws offline; the card stays as it is until it does.
+    void import("./safety/polls-off.js").then(({ mountPollsOff }) => mountPollsOff(card, {
+        api, userId,
+        onTurnedOn: () => {
+            if (api.user?.id !== userId) return;
+            delete card.dataset.pollsOff;
+            card.innerHTML = "";
+            state.questions = [];
+            state.questionIndex = 0;
+            state.playLocked = null;
+            void loadPlay();
+        },
+    })).catch(() => { delete card.dataset.pollsOff; });
 }
 
 async function loadPlay() {
+    if (pollsOff(api.user?.id)) return renderPollsOff();
     if (state.questions.length || state.playLocked) return renderPlay();
-    $("#playStatus").innerHTML = `<span class="play-loading-state"><img class="play-loading-gear" src="../assets/app/setting-gear.webp" width="58" height="58" decoding="async" alt=""><span>Finding questions and classmates…</span></span>`;
+    // One request chain at a time: a timer, an invite and a return to the
+    // page can all ask for the next set at once.
+    if (!state.playLoading) {
+        // Only this load clears its own marker: a late one for an account that
+        // left must not clear the next account's load in flight.
+        const loading = loadPlaySet().finally(() => { if (state.playLoading === loading) state.playLoading = null; });
+        state.playLoading = loading;
+    }
+    return state.playLoading;
+}
+
+// SnapAuraRewardLayer: a snap that paid aura (api.js tells), shown over every tab.
+addEventListener("valid:snap-aura-awarded", (event) => {
+    void import("./snap-aura.js").then(({ handleAward }) => handleAward(event.detail, {
+        getUserId: () => api?.user?.id || null,
+        applyTotal: (total, amount) => {
+            if (!state.profile) return;
+            state.profile.aura_points = Number.isFinite(total) ? total : Number(state.profile.aura_points || 0) + amount;
+            renderProfileHeader();
+        },
+    })).catch(() => null);
+});
+
+// The account and session a read started under: its answer is dropped when
+// either has changed since (a sign-out in place, another account signing in).
+function accountScope() {
+    const userId = api.user?.id;
+    const revision = api.sessionRevision;
+    return () => Boolean(userId) && api.user?.id === userId && api.sessionRevision === revision;
+}
+
+async function loadPlaySet() {
+    const current = accountScope();
+    renderPlayLoading();
     try {
-        const [questionBatch, classmates, inviteStatus, config] = await Promise.all([
-            api.getPlayQuestions(api.user.id),
-            api.getClassmates(api.user.id),
+        const [config, inviteStatus] = await Promise.all([
+            state.config ? Promise.resolve(state.config) : api.getConfig().catch(() => ({ ...PLAY_CONFIG_FALLBACK })),
             api.getInviteStatus(api.user.id).catch(() => null),
-            state.config ? Promise.resolve(state.config) : api.getConfig().catch(() => ({
-                nomination_aura_cost: 100,
-                question_submission_aura_cost: 200,
-                max_custom_question_length: 280,
-                max_skips_per_set: 3,
-                play_lock_time_seconds: 60,
-            })),
         ]);
-        state.questions = questionBatch.questions || [];
-        state.classmates = classmates || [];
-        state.inviteStatus = inviteStatus;
+        if (!current()) return;
         state.config = config;
+        state.inviteStatus = inviteStatus;
+        state.playInviteStatusAt = Date.now();
+        state.playInviteStatusLoaded = true;
+        await loadPlayRoster();
+        if (!current()) return;
+        state.choicesByQuestion.clear();
+        if (!canStartPlay(state.playPool)) {
+            state.playNeedsFriends = true;
+            $("#playStatus").textContent = "";
+            renderPlay();
+            return;
+        }
+        state.playNeedsFriends = false;
+        const questionBatch = await api.getPlayQuestions(api.user.id);
+        if (!current()) return;
+        state.questions = questionBatch.questions || [];
+        state.playChoiceHistory = [];
         $("#playStatus").textContent = "";
         renderPlay();
     } catch (error) {
+        if (!current()) return;
         if (error.status === 423) {
             state.playLocked = error.detail || {};
-            state.inviteStatus = await api.getInviteStatus(api.user.id).catch(() => null);
+            const inviteStatus = await api.getInviteStatus(api.user.id).catch(() => null);
+            if (!current()) return;
+            state.inviteStatus = inviteStatus;
+            state.playInviteStatusAt = Date.now();
+            state.playInviteStatusLoaded = true;
             $("#playStatus").textContent = "";
             renderLockedPlay();
-        } else $("#playStatus").textContent = error.message || "Could not load Play.";
+        } else renderPlayLoadFailure(userMessage(error, "Please try again."));
+    }
+}
+
+// PlayView.errorView: "Unable to Load Questions", the reason, "Try Again".
+function renderPlayLoadFailure(message) {
+    setPlayHeaderVisible(false);
+    $("#playStatus").textContent = "";
+    $("#playCard").innerHTML = `<div class="play-load-failure" role="alert"><span class="play-load-failure-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10.3 3.9 1.9 18.2A2 2 0 0 0 3.6 21h16.8a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path class="play-load-failure-mark" d="M12 9v4.5M12 17h.01"/></svg></span><h2>Unable to Load Questions</h2><p>${escapeHTML(message)}</p><button class="primary-button" type="button" data-retry-play-load>Try Again</button></div>`;
+}
+
+// PlayView.VoteFailureBanner + PlayViewModel.retryFailedVotes: a vote that
+// failed floats a banner over Play; "Try again" resends every retryable one
+// (same client_request_id, so a vote the server did store is not counted twice).
+const VOTE_INVALID_STATUS = 422;
+// VoteSubmitRetryPolicy + RetryDelayPolicy: before the banner, a vote is resent
+// on its own (same client_request_id), at most 3 attempts, only when it cannot
+// have reached the vote handler (no connection, 429, 503 with Retry-After),
+// after Retry-After plus a jittered 0.5 s then 1 s; a Retry-After over 10 s
+// fails now. A 409 means an earlier attempt (or device) stored it.
+const VOTE_MAX_ATTEMPTS = 3;
+const VOTE_RETRY_BASE_S = 0.5;
+const VOTE_RETRY_CAP_S = 2;
+const VOTE_MAX_RETRY_AFTER_S = 10;
+const voteAlreadyRecorded = (error) => Number(error?.status) === 409;
+function voteRejectedBeforeWrite(error) {
+    const status = Number(error?.status);
+    if (Number.isInteger(status) && status > 0) return status === 429 || (status === 503 && Number.isFinite(Number(error?.retryAfterSeconds)) && error?.retryAfterSeconds !== null);
+    return error?.name !== "AbortError";
+}
+function voteRetryDelayMs(attempt, retryAfterSeconds, random = Math.random) {
+    const floor = Number.isFinite(Number(retryAfterSeconds)) && retryAfterSeconds !== null ? Math.max(0, Number(retryAfterSeconds)) : 0;
+    if (floor > VOTE_MAX_RETRY_AFTER_S) return null;
+    const ceiling = Math.min(VOTE_RETRY_BASE_S * 2 ** Math.max(0, attempt - 1), VOTE_RETRY_CAP_S);
+    return Math.round((floor + random() * ceiling) * 1000);
+}
+/** { result } when stored, { alreadyRecorded: true } on a 409; throws the last failure. */
+async function submitVoteWithRetry(userId, payload, { sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+    for (let attempt = 1; ; attempt += 1) {
+        // A resend would carry the next account's session.
+        if (api.user?.id !== userId) throw Object.assign(new Error("The account changed."), { name: "AbortError" });
+        try {
+            return { result: await api.answerQuestion(userId, payload) };
+        } catch (error) {
+            if (voteAlreadyRecorded(error)) return { alreadyRecorded: true };
+            const delay = attempt < VOTE_MAX_ATTEMPTS && voteRejectedBeforeWrite(error) ? voteRetryDelayMs(attempt, error?.retryAfterSeconds) : null;
+            if (delay === null) throw error;
+            await sleep(delay);
+        }
+    }
+}
+
+function voteFailureRetryable(error) {
+    const status = Number(error?.status);
+    if (!Number.isInteger(status) || status === 0) return error?.name !== "AbortError";
+    return status === 408 || status === 429 || status >= 500;
+}
+
+function reportVoteFailure(payload, error) {
+    const userId = api.user?.id;
+    if (!userId) return;
+    state.failedVotes = (state.failedVotes || []).filter((vote) => vote.userId === userId);
+    if (voteFailureRetryable(error)) state.failedVotes.push({ userId, payload });
+    const message = Number(error?.status) === VOTE_INVALID_STATUS ? "This question was skipped." : userMessage(error, "Please try again.");
+    state.voteFailure = { userId, message, retryable: state.failedVotes.length };
+    renderVoteFailureBanner();
+}
+
+function renderVoteFailureBanner() {
+    const panel = $("#playPanel");
+    let banner = $("#voteFailureBanner");
+    const failure = state.voteFailure?.userId === api.user?.id ? state.voteFailure : null;
+    if (!failure) return void banner?.remove();
+    if (!banner) {
+        banner = document.createElement("div");
+        banner.id = "voteFailureBanner";
+        banner.className = "vote-failure-banner";
+        banner.setAttribute("role", "alert");
+        banner.addEventListener("click", (event) => {
+            if (event.target.closest("[data-retry-failed-votes]")) retryFailedVotes();
+            else if (event.target.closest("[data-dismiss-vote-failure]")) dismissVoteFailure();
+        });
+        panel.append(banner);
+    }
+    const count = failure.retryable;
+    banner.innerHTML = `<span class="vote-failure-icon" aria-hidden="true">!</span><span class="vote-failure-copy"><strong>${count > 1 ? `${count} votes didn't go through` : "Your vote didn't go through"}</strong><small>${escapeHTML(failure.message)}</small></span>${count > 0 ? `<button class="vote-failure-retry" type="button" data-retry-failed-votes>Try again</button>` : ""}<button class="vote-failure-dismiss" type="button" data-dismiss-vote-failure aria-label="Dismiss">${uiIcon("close")}</button>`;
+}
+
+function dismissVoteFailure() {
+    state.failedVotes = [];
+    state.voteFailure = null;
+    renderVoteFailureBanner();
+}
+
+function retryFailedVotes() {
+    const userId = api.user?.id;
+    const votes = (state.failedVotes || []).filter((vote) => vote.userId === userId);
+    dismissVoteFailure();
+    for (const vote of votes) {
+        void submitVoteWithRetry(userId, vote.payload).then(() => {
+            if (api.user?.id !== userId) return;
+            refreshProfile();
+            refreshFeedGateStatus();
+        }).catch((error) => {
+            if (api.user?.id === userId) reportVoteFailure(vote.payload, error);
+        });
     }
 }
 
 function shufflePlayChoices() {
     const question = state.questions[state.questionIndex];
     if (!question) return;
+    playFriendsLoaded?.markShuffled(question.id);
     state.choicesByQuestion.delete(question.id);
     renderPlay();
 }
@@ -4201,84 +8210,151 @@ function shufflePlayChoices() {
 function nominationCandidates() {
     const question = state.questions[state.questionIndex];
     if (!question) return [];
-    const shown = new Set(choicesForQuestion(question).map((choice) => String(choice.user_id)));
-    return state.classmates.filter((classmate) => String(classmate.user_id) !== String(api.user.id) && !shown.has(String(classmate.user_id)));
+    const shown = new Set(choicesForQuestion(question).map((choice) => choice.id));
+    return state.playPool.filter((choice) => choice.user_id !== String(api.user.id) && !shown.has(choice.id) && !choice.added_from_friends);
+}
+
+// NominationSearchView: "Classmates (N)" / "Not on Valid (N)" tabs. Classmates
+// rank by votes, contacts by mutual connections, then by name; without a
+// search each tab shows its first 50.
+function nominationTabLists() {
+    const byName = (first, second) => cleanDisplayName(first.name).toLowerCase().localeCompare(cleanDisplayName(second.name).toLowerCase());
+    const candidates = nominationCandidates();
+    const classmates = candidates.filter((candidate) => candidate.is_classmate)
+        .sort((first, second) => Number(second.vote_count || 0) - Number(first.vote_count || 0) || byName(first, second));
+    const contacts = candidates.filter((candidate) => !candidate.is_six7_user && cleanDisplayName(candidate.name))
+        .sort((first, second) => Number(second.mutual_strength || 0) - Number(first.mutual_strength || 0) || byName(first, second));
+    return { classmates, contacts };
+}
+
+function nominationRowMarkup(candidate, cost) {
+    const name = cleanDisplayName(candidate.name) || candidate.name;
+    const mutuals = Math.max(0, Number(candidate.mutual_strength || 0));
+    const detail = candidate.is_classmate
+        ? (candidate.grade ? formatGrade(candidate.grade) : "")
+        : mutuals ? `${mutuals} mutual connection${mutuals === 1 ? "" : "s"}` : "";
+    return `<button class="nomination-row" type="button" data-nomination="${escapeHTML(candidate.id)}">
+        ${avatarMarkup({ ...candidate, first_name: name, last_name: "" }, "choice-avatar")}<span class="nomination-row-copy"><strong>${escapeHTML(name)}</strong>${detail ? `<small>${escapeHTML(detail)}</small>` : ""}</span>
+        <span class="nomination-cost"><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="">${cost}</span>
+    </button>`;
 }
 
 function renderNominationList() {
     const query = $("#nominationSearch").value.trim().toLowerCase();
-    const candidates = nominationCandidates().filter((candidate) => displayName(candidate).toLowerCase().includes(query));
+    const lists = nominationTabLists();
+    const tab = state.nominationTab === "contacts" ? "contacts" : "classmates";
+    const tabs = $("#nominationTabs");
+    tabs.hidden = !lists.classmates.length && !lists.contacts.length;
+    tabs.querySelector('[data-nomination-tab="classmates"]').textContent = `Classmates (${lists.classmates.length})`;
+    tabs.querySelector('[data-nomination-tab="contacts"]').textContent = `Not on Valid (${lists.contacts.length})`;
+    tabs.querySelectorAll("[data-nomination-tab]").forEach((button) => {
+        const selected = button.dataset.nominationTab === tab;
+        button.classList.toggle("active", selected);
+        button.setAttribute("aria-selected", String(selected));
+    });
+    $("#nominationSearch").placeholder = tab === "classmates" ? "Search classmates" : "Search contacts";
+    const base = lists[tab];
+    const results = query ? base.filter((candidate) => cleanDisplayName(candidate.name).toLowerCase().includes(query)) : base.slice(0, 50);
     const cost = Number(state.config?.nomination_aura_cost ?? 100);
-    $("#nominationList").innerHTML = candidates.length ? candidates.map((candidate) => `<button class="nomination-row" type="button" data-nomination="${escapeHTML(candidate.user_id)}">
-        ${avatarMarkup(candidate, "choice-avatar")}<strong>${escapeHTML(displayName(candidate))}</strong>
-        <span class="nomination-cost"><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="">${cost}</span>
-    </button>`).join("") : `<div class="empty-card">${query ? "No matching classmates." : "Everyone else is already in this round. Shuffle for new choices."}</div>`;
+    $("#nominationList").innerHTML = results.length
+        ? results.map((candidate) => nominationRowMarkup(candidate, cost)).join("")
+        : query
+            ? `<div class="nomination-empty">${uiIcon("person-slash")}<strong>No results found</strong><span>Try a different search term</span></div>`
+            : `<div class="nomination-empty">${uiIcon("person-badge-plus")}<strong>No one available to nominate</strong></div>`;
 }
 
 function openNominationDialog() {
     $("#nominationSearch").value = "";
     $("#nominationStatus").textContent = "";
+    state.nominationTab = "classmates";
     renderNominationList();
     $("#nominationDialog").showModal();
     $("#nominationSearch").focus();
 }
 
-async function nominateClassmate(candidateId) {
+function nominateClassmate(candidateId) {
     const question = state.questions[state.questionIndex];
-    const candidate = state.classmates.find((item) => String(item.user_id) === candidateId);
+    const candidate = nominationCandidates().find((item) => item.id === candidateId);
     if (!question || !candidate) return;
-    const cost = Number(state.config?.nomination_aura_cost ?? 100);
+    const cost = auraCost("nominate");
     if (Number(state.profile?.aura_points || 0) < cost) {
-        $("#nominationStatus").textContent = `You need ${cost} aura to nominate someone.`;
+        $("#nominationStatus").textContent = `You need ${cost} aura to nominate someone. You have ${Number(state.profile?.aura_points || 0)} aura.`;
         return;
     }
-    if (!confirm(`Nominate ${displayName(candidate)} for ${cost} aura?`)) return;
-    const button = $(`[data-nomination="${CSS.escape(candidateId)}"]`);
-    if (button) setButtonLoading(button, true, "Nominating...");
-    try {
-        const result = await api.answerQuestion(api.user.id, {
-            question_id: question.id,
-            selected_contact_user_id: candidate.user_id,
-            selected_contact_name: displayName(candidate),
-            presented_options: choicesForQuestion(question).map((choice) => ({ phone: "", name: displayName(choice) })),
-            is_nomination: true,
-        });
-        clearOptimisticEarnedProfile();
-        if (state.profile && Number.isFinite(Number(result.total_aura_points))) {
-            state.profile.aura_points = Number(result.total_aura_points);
-            state.profile.current_streak = Math.max(0, Number(result.current_streak ?? state.profile.current_streak ?? 0));
-            state.profile.streak_multiplier = Math.max(1, Number(result.streak_multiplier ?? state.profile.streak_multiplier ?? 1));
-            renderProfileHeader();
-        }
-        $("#nominationDialog").close();
-        showToast(`You nominated ${displayName(candidate)}`);
-        animateAuraChange(-Math.max(0, Number(state.config?.nomination_aura_cost ?? 100)));
-        softHaptic();
+    $("#nominationStatus").textContent = "";
+    // Same confirm-and-spend sheet as boosts and reveals; it calls submitNomination.
+    openAuraSpend("nominate", { candidate, question });
+    // PlayGameView+Overlays: "This will cost N aura points." and a "Nominate" button.
+    if ($("#auraSpendDialog").open && state.pendingAuraPurchase?.kind === "nominate") {
+        $("#auraSpendMessage").textContent = `This will cost ${cost.toLocaleString()} aura points.`;
+        const confirm = $("#confirmAuraSpend");
+        confirm.dataset.label = "Nominate";
+        confirm.innerHTML = "<span>Nominate</span>";
+    }
+}
+
+async function submitNomination({ candidate, question }) {
+    const result = await api.answerQuestion(api.user.id, answerPayload({
+        questionId: question.id,
+        selected: candidate,
+        choices: choicesForQuestion(question),
+        isNomination: true,
+        clientRequestId: crypto.randomUUID?.(),
+    }));
+    clearOptimisticEarnedProfile();
+    if (state.profile && Number.isFinite(Number(result.total_aura_points))) {
+        state.profile.aura_points = Number(result.total_aura_points);
+        state.profile.current_streak = Math.max(0, Number(result.current_streak ?? state.profile.current_streak ?? 0));
+        state.profile.streak_multiplier = Math.max(1, Number(result.streak_multiplier ?? state.profile.streak_multiplier ?? 1));
+        renderProfileHeader();
+    }
+    $("#nominationDialog").close();
+    showToast(`You nominated ${candidate.name}`);
+    animateAuraChange(-auraCost("nominate"));
+    if (state.questions[state.questionIndex] === question) {
         state.questionIndex += 1;
         renderPlay();
-        refreshProfile();
-        refreshFeedGateStatus();
-    } catch (error) {
-        $("#nominationStatus").textContent = error.message || "Could not save your nomination.";
-        if (button) setButtonLoading(button, false);
     }
+    refreshProfile();
+    refreshFeedGateStatus();
+}
+
+// iOS PlayViewModel.selectAnswer: medium haptic, instant selection, every choice
+// locked, and a fixed 1.2 s hold before advancing whatever the network does
+// (scheduleAdvance ~1180). The server response only reconciles aura and streak.
+const PLAY_ANSWER_HOLD_MS = 1200;
+const PLAY_SKIP_HOLD_MS = 500;
+
+function beginPlayTransition(question) {
+    if (state.playTransition || !question) return false;
+    state.playTransition = { questionId: question.id };
+    $$("#playCard .choice-button, #playCard .play-action-button, #playCard .play-overflow-button").forEach((button) => { button.disabled = true; });
+    return true;
+}
+
+function schedulePlayAdvance(question, delay) {
+    setTimeout(() => {
+        if (state.playTransition?.questionId !== question.id) return;
+        state.playTransition = null;
+        if (state.questions[state.questionIndex] !== question) return;
+        state.questionIndex += 1;
+        renderPlay();
+    }, delay);
 }
 
 async function answerPlayQuestion(choiceId) {
     const question = state.questions[state.questionIndex];
+    if (!question || state.playTransition) return;
     const choices = choicesForQuestion(question);
-    const selected = choices.find((choice) => String(choice.user_id) === choiceId);
-    if (!selected) return;
+    const selected = choices.find((choice) => choice.id === choiceId);
+    if (!selected || !beginPlayTransition(question)) return;
     const selectedButton = $(`[data-choice="${CSS.escape(choiceId)}"]`);
     const previousAura = Math.max(0, Number(state.profile?.aura_points || 0));
     const previousStreak = Math.max(0, Number(state.profile?.current_streak || 0));
     const previousMultiplier = Math.max(1, Number(state.profile?.streak_multiplier || 1));
     const expectedAura = expectedAuraPerAnswer();
-    $$(".choice-button").forEach((button) => {
-        button.disabled = true;
-        button.classList.toggle("selected", button.dataset.choice === choiceId);
-    });
-    softHaptic();
+    $$(".choice-button").forEach((button) => button.classList.toggle("selected", button.dataset.choice === choiceId));
+    haptic("medium");
     if (state.profile && expectedAura > 0) {
         state.profile.aura_points = previousAura + expectedAura;
         state.playAuraEarned += expectedAura;
@@ -4286,49 +8362,108 @@ async function answerPlayQuestion(choiceId) {
         renderProfileHeader();
         animateAuraChange(expectedAura, selectedButton);
     }
+    // PlayViewModel+Answering: a vote for a contact who isn't on Valid asks to
+    // invite them, and the next question waits for that answer.
+    const invitePrompt = votePromptInvite(selected);
+    if (invitePrompt) void promptVoteInvite(question, invitePrompt);
+    else schedulePlayAdvance(question, PLAY_ANSWER_HOLD_MS);
+    const payload = answerPayload({
+        questionId: question.id,
+        selected,
+        choices,
+        clientRequestId: crypto.randomUUID?.(),
+        ...(playFriendsLoaded ? playFriendsLoaded.voteFields(selected, question.id) : playFriendsVoteFields(state.config, selected, { viewerId: api.user?.id })),
+    });
     try {
-        const result = await api.answerQuestion(api.user.id, {
-            question_id: question.id,
-            selected_contact_user_id: selected.user_id,
-            selected_contact_name: displayName(selected),
-            presented_options: choices.map((choice) => ({ phone: "", name: displayName(choice) })),
-            is_nomination: false,
-        });
-        const auraEarned = Math.max(0, Number(result.aura_points_earned || 0));
+        const submitted = await submitVoteWithRetry(api.user.id, payload);
+        if (submitted.alreadyRecorded) {
+            // PlayViewModel.handleAlreadyRecordedVote: stored already; the server's numbers come with the next read.
+            recordPollParticipation(api.user?.id, true);
+            refreshProfile();
+            refreshFeedGateStatus();
+            return;
+        }
+        const { result } = submitted;
+        const auraEarned = Math.max(0, Number(result.aura_points_earned ?? expectedAura));
         const earnedDifference = auraEarned - expectedAura;
-        state.playAuraEarned += earnedDifference;
+        state.playAuraEarned = Math.max(0, state.playAuraEarned + earnedDifference);
         if (state.profile) {
-            const reconciledAura = previousAura + auraEarned;
             const serverTotal = Number(result.total_aura_points);
+            const reconciledAura = Math.max(0, Number(state.profile.aura_points || 0) + earnedDifference);
             state.profile.aura_points = Number.isFinite(serverTotal) ? Math.max(reconciledAura, serverTotal) : reconciledAura;
-            state.profile.current_streak = Math.max(0, Number(result.current_streak ?? previousStreak));
-            state.profile.streak_multiplier = Math.max(1, Number(result.streak_multiplier ?? previousMultiplier));
+            state.profile.current_streak = Math.max(0, Number(result.current_streak ?? state.profile.current_streak ?? previousStreak));
+            state.profile.streak_multiplier = Math.max(1, Number(result.streak_multiplier ?? state.profile.streak_multiplier ?? previousMultiplier));
             protectOptimisticEarnedProfile(state.profile.aura_points, state.profile.current_streak, state.profile.streak_multiplier);
             renderProfileHeader();
         }
         if (earnedDifference !== 0) animateAuraChange(earnedDifference);
+        if (state.playComplete && !state.playTransition) renderPlayCongrats();
         if (Number(state.profile?.current_streak || 0) > previousStreak) {
             showStreakCelebration(state.profile.current_streak, state.profile.streak_multiplier);
         }
-        state.questionIndex += 1;
-        renderPlay();
+        // A vote went through: polls are on for this account.
+        recordPollParticipation(api.user?.id, true);
         refreshProfile();
         refreshFeedGateStatus();
     } catch (error) {
-        if (state.profile) {
-            state.profile.aura_points = previousAura;
-            state.profile.current_streak = previousStreak;
-            state.profile.streak_multiplier = previousMultiplier;
-            state.playAuraEarned = Math.max(0, state.playAuraEarned - expectedAura);
+        // A vote refused because polls are off: remember it and show "Polls are off" (iOS drops the card quietly).
+        if (isPollsOffRefusal(error)) recordPollParticipation(api.user?.id, false);
+        // Keep moving like iOS; only take back the aura this vote promised.
+        state.playAuraEarned = Math.max(0, state.playAuraEarned - expectedAura);
+        if (state.profile && expectedAura > 0) {
+            state.profile.aura_points = Math.max(previousAura, Number(state.profile.aura_points || 0) - expectedAura);
             clearOptimisticEarnedProfile();
             renderProfileHeader();
+            animateAuraChange(-expectedAura);
         }
-        showToast(error.message || "Could not save your answer.");
-        renderPlay();
+        if (state.playComplete && !state.playTransition) renderPlayCongrats();
+        if (isPollsOffRefusal(error)) return void renderPlay();
+        if (error?.name === "AbortError") return;
+        reportVoteFailure(payload, error);
     }
 }
 
-function finishPlaySet() {
+// enable_invite_after_vote; with enable_invite_suggestions on, only once the
+// friend has 3 votes (InvitePromptInfo.suggestionMinVotes), counting this one.
+function votePromptInvite(choice) {
+    if (state.config?.enable_invite_after_vote !== true || !choice || choice.user_id || choice.is_six7_user) return null;
+    const suggestionsOn = state.config?.enable_invite_suggestions !== false;
+    const votes = Math.max(0, Number(choice.vote_count || 0)) + 1;
+    if (suggestionsOn && votes < 3) return null;
+    return { name: cleanDisplayName(choice.name) || "your friend", votes: suggestionsOn ? votes : null };
+}
+
+// PlayGameView+Overlays' ConfirmationModal, then the invite, then the toast.
+async function promptVoteInvite(question, { name, votes }) {
+    const accepted = await confirmSheet({
+        title: `Invite ${name}?`,
+        message: votes ? `They have ${votes.toLocaleString()} votes waiting on Valid.` : "Valid is more fun with more people! :)",
+        confirmLabel: "Invite",
+        cancelLabel: "Cancel",
+    });
+    if (accepted && await sharePlayInvite({ channel: "web", surface: "vote_prompt" })) {
+        showToast(`\u{1F525} nice - ${name} can vote on you when they join`);
+    }
+    schedulePlayAdvance(question, 0);
+}
+
+// PlayCongratsView.handleContinue: "w aura" asks for notifications first,
+// then shows the invite sheet (when there are contacts to invite), and the
+// lock starts once that closes.
+async function finishPlaySet(button = null) {
+    if (state.playFinishing) return;
+    state.playFinishing = true;
+    if (button) button.disabled = true;
+    try {
+        await askForNotifications({ reason: "play_congrats" });
+        if (api.user?.id && state.playComplete && invitablePlayContacts().length) await openPlayInviteDialog({ mode: "congrats" });
+    } catch (_) { /* The lock still starts. */ }
+    finally { state.playFinishing = false; }
+    if (!state.playComplete) return;
+    beginPlayCooldown();
+}
+
+function beginPlayCooldown() {
     state.playComplete = false;
     state.playAuraEarned = 0;
     state.skipsUsedInSet = 0;
@@ -4340,56 +8475,113 @@ function finishPlaySet() {
     renderLockedPlay();
 }
 
-async function skipPlayQuestion(questionId) {
+// PlayViewModel.skipQuestion: shake the aura counter, record the skip in the
+// background, and advance after 0.5 s. Failed skips retry until they land.
+function skipPlayQuestion(questionId) {
+    const question = state.questions[state.questionIndex];
+    if (!question || String(question.id) !== String(questionId) || state.playTransition) return;
     const remaining = Math.max(0, Number(state.config?.max_skips_per_set ?? 3) - state.skipsUsedInSet);
     if (remaining < 1) return showToast("You've used all skips for this poll set.");
+    if (!beginPlayTransition(question)) return;
     state.skipsUsedInSet += 1;
-    state.questionIndex += 1;
-    renderPlay();
-    try { await api.skipQuestion(api.user.id, questionId); }
-    catch (_) { showToast("Skipped here. We'll sync it when the connection recovers."); }
+    restartChipAnimation($("#auraCount")?.closest(".play-aura-chip"), "aura-shake");
+    schedulePlayAdvance(question, PLAY_SKIP_HOLD_MS);
+    void recordPlaySkip(question.id);
+}
+
+const pendingPlaySkips = new Map();
+
+async function recordPlaySkip(questionId, attempt = 0) {
+    const userId = api.user?.id;
+    if (!userId) return;
+    try {
+        await api.skipQuestion(userId, questionId);
+        pendingPlaySkips.delete(questionId);
+    } catch (error) {
+        if (error?.status && error.status < 500 && error.status !== 408 && error.status !== 429) {
+            pendingPlaySkips.delete(questionId);
+            return;
+        }
+        if (!pendingPlaySkips.has(questionId) && attempt === 0) showToast("Skipped. We'll save it when your connection is back.");
+        pendingPlaySkips.set(questionId, { userId, attempt: attempt + 1 });
+        if (attempt < 4 && navigator.onLine !== false) {
+            setTimeout(() => {
+                const pending = pendingPlaySkips.get(questionId);
+                if (pending && api.user?.id === pending.userId) void recordPlaySkip(questionId, pending.attempt);
+            }, 2000 * 2 ** attempt);
+        }
+    }
+}
+
+function retryPendingPlaySkips() {
+    for (const [questionId, pending] of pendingPlaySkips) {
+        if (api.user?.id === pending.userId) void recordPlaySkip(questionId, pending.attempt);
+    }
 }
 
 async function moderatePlayQuestion(action) {
     const question = state.questions[state.questionIndex];
     if (!question?.is_user_submitted) return;
-    const prompt = action === "block"
-        ? "Block this question's submitter and skip the poll?"
-        : "Report this question to Valid and skip the poll?";
-    if (!confirm(prompt)) return;
+    if (action !== "block") {
+        // PlayGameView.reportConfiguration: categories, then details; sent from the sheet.
+        const flows = await safetyFlows();
+        if (!flows) return;
+        const { reportQuestion } = flows;
+        if (!await reportQuestion({ api, viewerId: api.user.id, questionId: question.id, surface: "play", userMessage })) return;
+        state.questionIndex += 1;
+        renderPlay();
+        showToast("Reported to Valid");
+        return;
+    }
+    // PlayGameView: a named sender's Block is the standard "Block {first}?".
+    if (!await confirmBlock(String(question.submitted_by_name || "").trim().split(/\s+/)[0])) return;
     try {
-        if (action === "block") await api.blockQuestionSubmitter(api.user.id, question.id);
-        else await api.reportQuestion(api.user.id, question.id);
+        await api.blockQuestionSubmitter(api.user.id, question.id);
         state.questionIndex += 1;
         renderPlay();
         showToast(action === "block" ? "Submitter blocked" : "Reported to Valid");
     } catch (error) {
-        showToast(error.message || `Could not ${action} this question.`);
+        showToast(userMessage(error, `Could not ${action} this question.`));
     }
 }
 
-async function inviteAndUnlock(button) {
-    setButtonLoading(button, true, "Making your invite...");
+// PlayGameView.anonymousSubmitterRow: God Mode's crown "Reveal" on an
+// anonymous question, with the reveal or aura confirm first.
+async function revealPlayQuestionSubmitter(button) {
+    const question = state.questions[state.questionIndex];
+    if (!question?.can_reveal_submitter || question.submitter_revealed) return;
+    if (api.user?.subscribed_user !== true) return openGodModePitch();
+    const remaining = Math.max(0, Number(state.profile?.remaining_reveals || 0));
+    const cost = Math.max(0, Number(state.config?.full_reveal_aura_cost ?? DEFAULT_FULL_REVEAL_AURA_COST));
+    if (remaining <= 0 && Number(state.profile?.aura_points || 0) < cost) return void alertSheet({ title: "Couldn't reveal this question", message: "You need another reveal or more aura to do that." });
+    const left = Math.max(0, remaining - 1);
+    if (!await confirmSheet(remaining > 0
+        ? { title: "Reveal who made this question?", message: `This uses 1 of your weekly reveals. You will have ${left} ${left === 1 ? "reveal" : "reveals"} left.`, confirmLabel: "Use 1 Reveal" }
+        : { title: "Reveal who made this question?", message: `Spend ${cost.toLocaleString()} aura to reveal the classmate who submitted it.`, confirmLabel: `Spend ${cost.toLocaleString()} aura` })) return;
+    button.disabled = true;
     try {
-        const invite = await api.createInvite(api.user.id, "web");
-        if (navigator.share) await navigator.share({ title: "Join me on Valid", text: "Join Valid and unlock my next polls", url: invite.share_url });
-        else {
-            await navigator.clipboard.writeText(invite.share_url);
-            showToast("Invite link copied");
+        const result = await api.revealQuestionSubmitter(api.user.id, question.id);
+        Object.assign(question, { submitter_revealed: true, submitted_by_name: result.full_name, submitted_by_user_id: result.submitted_by_user_id, submitted_by_avatar_url: result.profile_picture_url });
+        if (state.profile) {
+            state.profile.remaining_reveals = Math.max(0, Number(result.remaining_reveals || 0));
+            if (Number.isFinite(Number(result.total_aura_points))) state.profile.aura_points = Number(result.total_aura_points);
+            renderProfileHeader();
         }
+        if (state.questions[state.questionIndex] === question && !state.playTransition) renderPlay();
     } catch (error) {
-        if (error.name !== "AbortError") showToast(error.message || "Could not create an invite.");
-    } finally {
-        setButtonLoading(button, false);
+        void alertSheet({ title: "Couldn't reveal this question", message: userMessage(error, "Please try again.") });
+        if (button.isConnected) button.disabled = false;
     }
 }
 
 async function refreshProfile() {
+    const current = accountScope();
     try {
         const [profile, currentUser] = await Promise.all([
             api.getProfile(api.user.id),
             api.getUser(api.user.id).catch(() => api.user),
         ]);
+        if (!current()) return;
         state.profile = mergeOptimisticEarnedProfile(profile);
         api.user = { ...api.user, ...currentUser };
         renderProfileHeader();
@@ -4429,8 +8621,11 @@ function showNextAskSafetyNotice() {
     if (!dialog.open) dialog.showModal();
 }
 
-async function refreshAskSafetyState() {
-    if (!api.user?.id) return;
+async function refreshAskSafetyState({ force = false } = {}) {
+    // Three requests: refresh on foreground at most every 5 minutes.
+    if (!api.user?.id || state.askSafetyRefresh || (!force && Date.now() - (state.askSafetyRefreshedAt || 0) < 300_000)) return;
+    state.askSafetyRefresh = true;
+    state.askSafetyRefreshedAt = Date.now();
     try {
         const [access, notices, history] = await Promise.all([
             api.getAnonymousAskAccess(api.user.id),
@@ -4442,7 +8637,12 @@ async function refreshAskSafetyState() {
         state.askSafetyNoticeHistory = history;
         if (state.askLink) renderAskLink();
         showNextAskSafetyNotice();
-    } catch (_) { /* Keep the last authoritative safety state until the next refresh. */ }
+    } catch (_) {
+        // Keep the last authoritative safety state until the next refresh.
+        state.askSafetyRefreshedAt = 0;
+    } finally {
+        state.askSafetyRefresh = false;
+    }
 }
 
 async function acknowledgeAskSafetyNotice() {
@@ -4455,7 +8655,7 @@ async function acknowledgeAskSafetyNotice() {
         state.askSafetyNotices.shift();
         showNextAskSafetyNotice();
     } catch (error) {
-        $("#askSafetyNoticeStatus").textContent = error.message || "Could not save your acknowledgement.";
+        $("#askSafetyNoticeStatus").textContent = userMessage(error, "Could not save your acknowledgement.");
         setButtonLoading(button, false);
     }
 }
@@ -4482,7 +8682,7 @@ async function openAskSafetyHistory() {
         $("#askSafetyHistoryStatus").textContent = "";
         renderAskSafetyHistory();
     } catch (error) {
-        $("#askSafetyHistoryStatus").textContent = error.message || "Could not load safety notices.";
+        $("#askSafetyHistoryStatus").textContent = userMessage(error, "Could not load safety notices.");
     }
 }
 
@@ -4492,19 +8692,19 @@ function renderAskLink() {
     const restricted = askAccessRestricted();
     const inactiveCopy = restricted
         ? "Your link is off while your Ask Me access is restricted."
-        : "Ask Me is off. Turn it on whenever you're ready; you can switch it off again anytime.";
+        : "Turn this on when you are ready. You can switch it off again anytime.";
     const activeDescription = link.is_active && !restricted
         ? "People can ask from your profile or shared link."
         : "Your profile and shared links will not accept messages.";
     $("#askLinkCard").innerHTML = `<article class="ask-link-card">
         <div class="ask-link-heading"><div><strong>Ask Me</strong><span>Allow people with your Ask Me link to send you private questions. You'll see their grade and gender, but not their name. Nothing is posted to your school.</span></div></div>
-        ${restricted ? `<div class="ask-safety-restriction"><strong>Ask Me access restricted</strong><span>${escapeHTML(state.askAccess.message || "Your Ask Me access is currently unavailable.")}</span></div>` : ""}
+        ${restricted ? `<div class="ask-safety-restriction"><span>${escapeHTML(state.askAccess.message || "Your Ask Me access is currently unavailable.")}</span></div>` : ""}
         <button class="ask-link-toggle-row" type="button" role="switch" aria-label="Allow private questions" aria-checked="${link.is_active && !restricted}" data-toggle-link ${restricted ? "disabled" : ""}>
             <span><strong>${link.is_active && !restricted ? "Ask Me is on" : "Ask Me is off"}</strong><small>${escapeHTML(activeDescription)}</small></span>
             <span class="settings-switch" aria-hidden="true"><span></span></span>
         </button>
         ${link.is_active && !restricted ? `<button class="ask-url" type="button" data-copy-link aria-label="Copy ask link"><span class="ask-url-icon">${appSymbolMarkup("link")}</span><span>${escapeHTML(link.share_url.replace(/^https:\/\//, ""))}</span><strong>Copy</strong></button>` : ""}
-        ${link.is_active && !restricted ? `<div class="share-platform-row"><span class="share-platform-label">Open on:</span><button class="share-platform-button snapchat" type="button" data-share-link="snapchat" aria-label="Share ask link to Snapchat">${shareIconMarkup("snapchat")}</button><button class="share-platform-button instagram" type="button" data-share-link="instagram" aria-label="Share ask link to Instagram">${shareIconMarkup("instagram")}</button></div>` : ""}
+        ${link.is_active && !restricted ? `<div class="share-platform-row"><span class="share-platform-label">Open On:</span><button class="share-platform-button snapchat" type="button" data-share-link="snapchat" aria-label="Share ask link to Snapchat">${shareIconMarkup("snapchat")}</button><button class="share-platform-button instagram" type="button" data-share-link="instagram" aria-label="Share ask link to Instagram">${shareIconMarkup("instagram")}</button></div>` : ""}
         ${!link.is_active || restricted ? `<p class="ask-link-paused">${escapeHTML(inactiveCopy)}</p>` : ""}
         <div class="ask-link-controls"><button class="text-button icon-text-button" type="button" data-rotate-link>${appSymbolMarkup("reset")}<span>Reset ask link</span></button></div>
         ${state.askSafetyNoticeHistory.length ? `<button class="text-button ask-safety-history-button icon-text-button" type="button" data-ask-safety-history>${appSymbolMarkup("shield")}<span>Ask Me safety notices</span></button>` : ""}
@@ -4534,8 +8734,8 @@ function requestAskStoryShare(platform) {
 function renderAskStoryInstructions(platform, copied, imageHandled) {
     const label = askStoryPlatformLabel(platform);
     const steps = platform === "instagram"
-        ? ["Open Instagram", "Choose the saved photo", "Add a Link sticker and paste your Valid link"]
-        : ["Open Snapchat", "Go to Camera Roll", "Edit Photo + Add Link", "Tap the blue “Attach to Snap” button"];
+        ? ["Open Instagram", "Choose the saved photo", "Add a Link sticker"]
+        : ["Open Snapchat", "Go to Camera Roll", "Edit Photo + Add Link", "Tap the blue “Attach to Snap” button at the bottom"];
     $("#askStoryInstructionsPlatformIcon").innerHTML = shareIconMarkup(platform);
     $("#askStoryInstructionsStatus").textContent = `${imageHandled ? "Image ready" : "Save the image below"} • ${copied ? "Link copied" : "Tap Copy link below"}`;
     $("#askStoryInstructionsSteps").innerHTML = steps.map((step, index) => `<li><span>${index + 1}</span><strong>${escapeHTML(step)}</strong></li>`).join("");
@@ -4572,7 +8772,7 @@ async function prepareAskStoryShare() {
     try {
         const share = await api.trackAskShare(api.user.id, platform);
         const shareURL = share?.share_url || state.askLink.share_url;
-        const file = await createAskStoryFile(platform);
+        const file = await (await shareCards()).createAskStoryFile(platform);
         const copied = await copyShareLink(shareURL);
         state.askStoryFile = file;
         state.askStoryShareURL = shareURL;
@@ -4583,7 +8783,7 @@ async function prepareAskStoryShare() {
         } catch (_) { /* A direct Save image tap preserves Safari's user gesture. */ }
         openAskStoryInstructions(platform, copied, imageHandled);
     } catch (error) {
-        $("#askStoryConfirmStatus").textContent = error.message || "Could not create the story image.";
+        $("#askStoryConfirmStatus").textContent = userMessage(error, "Could not create the story image.");
     } finally {
         setButtonLoading(button, false);
     }
@@ -4611,6 +8811,64 @@ function openAskStoryApp() {
     if (!platform) return;
     if (state.askStoryShareURL) copyShareLink(state.askStoryShareURL);
     window.location.href = platform === "instagram" ? "instagram://" : "snapchat://";
+}
+
+/**
+ * The Ask Me card in its own sheet (iOS AskLinkSheet, the Inbox card's gear):
+ * Settings' own card (#askLinkSection), moved in while the sheet is open and
+ * put back after, so both places are one card with one set of handlers.
+ */
+let askLinkSettingsScreen = null;
+const askLinkSectionHome = document.createComment("askLinkSection");
+function openAskLinkSettings() {
+    const section = $("#askLinkSection");
+    if (!section || !state.askLink) return;
+    if (!askLinkSettingsScreen) {
+        askLinkSettingsScreen = document.createElement("section");
+        askLinkSettingsScreen.id = "askLinkSettingsScreen";
+        askLinkSettingsScreen.className = "detail-screen ask-link-settings-screen hidden";
+        askLinkSettingsScreen.setAttribute("role", "dialog");
+        askLinkSettingsScreen.setAttribute("aria-modal", "true");
+        askLinkSettingsScreen.setAttribute("aria-label", "Ask Me");
+        askLinkSettingsScreen.innerHTML = '<header class="detail-screen-header"><span></span><strong>Ask Me</strong><button class="detail-back-button sheet-text-control ask-link-settings-done" type="button" data-focus-on-open><span>Done</span></button></header><div class="detail-screen-content" data-ask-link-settings></div>';
+        askLinkSettingsScreen.querySelector(".ask-link-settings-done").addEventListener("click", () => closeDetailScreen(askLinkSettingsScreen));
+        // Closed by Done or Back: the card goes home.
+        new MutationObserver(() => {
+            if (!askLinkSettingsScreen.classList.contains("hidden") || !askLinkSectionHome.parentNode) return;
+            askLinkSectionHome.replaceWith(section);
+            asksView?.syncAskLink(state.askLink);
+        }).observe(askLinkSettingsScreen, { attributes: true, attributeFilter: ["class"] });
+        document.body.append(askLinkSettingsScreen);
+    }
+    if (!askLinkSectionHome.parentNode) section.before(askLinkSectionHome);
+    askLinkSettingsScreen.querySelector("[data-ask-link-settings]").append(section);
+    section.classList.remove("hidden");
+    renderAskLink();
+    openDetailScreen(askLinkSettingsScreen);
+}
+
+/**
+ * The Story share without its confirm step (the Ask Me prompt's Story
+ * buttons, AskLinkModel.shareDirectly): a tracked link, the card with
+ * `prompt`, the link copied, the share sheet or a download, then the posting
+ * steps. Throws for the caller's alert.
+ */
+async function startAskStoryShare(platform, { prompt, link } = {}) {
+    if (link) state.askLink = link;
+    state.pendingAskStoryPlatform = platform;
+    state.askStoryFile = null;
+    state.askStoryShareURL = null;
+    const share = await api.trackAskShare(api.user.id, platform);
+    const shareURL = share?.share_url || state.askLink?.share_url;
+    const file = await (await shareCards()).createAskStoryFile(platform, prompt);
+    const copied = await copyShareLink(shareURL);
+    state.askStoryFile = file;
+    state.askStoryShareURL = shareURL;
+    let imageHandled = false;
+    try {
+        imageHandled = await presentAskStoryFile(file, platform);
+    } catch (_) { /* A direct Save image tap preserves Safari's user gesture. */ }
+    openAskStoryInstructions(platform, copied, imageHandled);
 }
 
 async function shareAskLink(forceCopy, platform = "other") {
@@ -4641,16 +8899,18 @@ async function toggleAskLink() {
     try {
         state.askLink = await api.setAskLinkActive(api.user.id, !state.askLink.is_active);
         renderAskLink();
-    } catch (error) { showToast(error.message || "Could not update your link."); }
+        asksView?.syncAskLink(state.askLink);
+    } catch (error) { showToast(userMessage(error, "Could not update your link.")); }
 }
 
 async function rotateAskLink() {
-    if (!confirm("Replace your current ask link? The old link will stop working.")) return;
+    if (!await confirmSheet({ title: "Reset ask link?", message: "Your old link will stop working. Your Ask Me on/off setting will stay the same.", confirmLabel: "Reset link", destructive: true })) return;
     try {
         state.askLink = await api.rotateAskLink(api.user.id);
         renderAskLink();
+        asksView?.syncAskLink(state.askLink);
         showToast("New ask me link created");
-    } catch (error) { showToast(error.message || "Could not replace your link."); }
+    } catch (error) { showToast(userMessage(error, "Could not replace your link.")); }
 }
 
 function profileOriginalInformation() {
@@ -4661,7 +8921,41 @@ function profileOriginalInformation() {
         school_id: state.profile?.school_id ?? null,
         school_name: currentProfileSchoolName(),
         grade: String(state.profile?.grade || "").trim(),
+        gender: normalizedProfileGender(state.profile?.gender),
     };
+}
+
+// InformationEditSheet.swift: Boy / Girl / Non-binary, sent as male / female / non-binary.
+const PROFILE_GENDER_OPTIONS = [
+    { value: "male", label: "Boy" },
+    { value: "female", label: "Girl" },
+    { value: "non-binary", label: "Non-binary" },
+];
+
+function normalizedProfileGender(value) {
+    const gender = String(value || "").trim().toLowerCase();
+    if (gender === "boy" || gender === "male") return "male";
+    if (gender === "girl" || gender === "female") return "female";
+    if (["non-binary", "nonbinary", "nb"].includes(gender)) return "non-binary";
+    return "";
+}
+
+function profileGenderLabel(value) {
+    return PROFILE_GENDER_OPTIONS.find((option) => option.value === normalizedProfileGender(value))?.label || "Choose your gender";
+}
+
+function profileGenderIsValid(draft = state.profileDraft) {
+    return PROFILE_GENDER_OPTIONS.some((option) => option.value === draft?.gender);
+}
+
+function renderProfileGenderOptions() {
+    const selected = state.profileDraft?.gender || "";
+    $$("[data-profile-gender]").forEach((option) => {
+        const isSelected = option.dataset.profileGender === selected;
+        option.classList.toggle("selected", isSelected);
+        option.setAttribute("aria-checked", String(isSelected));
+    });
+    $('[data-profile-done="gender"]').disabled = !profileGenderIsValid();
 }
 
 function profileNameIsValid(draft = state.profileDraft) {
@@ -4682,7 +8976,19 @@ function availableProfileGrades() {
 }
 
 function profileGradeIsValid() {
-    return availableProfileGrades().some(({ name }) => name === state.profileDraft?.grade);
+    const grade = state.profileDraft?.grade;
+    const original = profileOriginalInformation();
+    // The grade the account already has stays valid at its own school: a
+    // college's "Class of 2029 (C/O 2029)", or "Junior (C/O 2028)" as iOS and
+    // web sign-up store it, neither of which is a bare label below.
+    if (grade && grade === original.grade && String(state.profileDraft?.school_id ?? "") === String(original.school_id ?? "")) return true;
+    return availableProfileGrades().some(({ name }) => name === profileGradeLabel(grade));
+}
+
+// "Junior" from either shape an account may hold: the bare label (web
+// sign-ups before 2026-12-16) or "Junior (C/O 2028)" (iOS, and web since).
+function profileGradeLabel(grade) {
+    return String(grade || "").split(" (C/O ")[0].trim();
 }
 
 function profileChangeFlags() {
@@ -4693,6 +8999,7 @@ function profileChangeFlags() {
         name: draft.first_name !== original.first_name || draft.last_name !== original.last_name,
         school: String(draft.school_id ?? "") !== String(original.school_id ?? ""),
         grade: draft.grade !== original.grade,
+        gender: draft.gender !== original.gender,
     };
 }
 
@@ -4711,6 +9018,7 @@ function profileDraftIsValid() {
         && usernameChecked
         && draft?.school_id != null
         && profileGradeIsValid()
+        && profileGenderIsValid(draft)
     );
 }
 
@@ -4735,47 +9043,204 @@ function renderProfileEditorHub() {
     $("#profileNameValue").textContent = `${draft.first_name} ${draft.last_name}`.trim() || "Add your name";
     $("#profileSchoolValue").textContent = draft.school_name || "Choose your school";
     $("#profileGradeValue").textContent = draft.grade || "Choose your grade";
+    $("#profileGenderValue").textContent = profileGenderLabel(draft.gender);
     setProfileBadge($("#profileUsernameBadge"), flags.username, !profileUsernameIsValid(draft) || (flags.username && state.profileCheckedUsername !== draft.username));
     setProfileBadge($("#profileNameBadge"), flags.name, !profileNameIsValid(draft));
     setProfileBadge($("#profileSchoolBadge"), flags.school, draft.school_id == null);
     setProfileBadge($("#profileGradeBadge"), flags.grade, !profileGradeIsValid());
+    setProfileBadge($("#profileGenderBadge"), flags.gender, !profileGenderIsValid(draft));
     $$('[data-profile-editor]').forEach((button) => { button.disabled = informationLocked; });
     const changeCount = profileChangedFieldCount();
     $("#profileReviewButton").textContent = changeCount === 1 ? "Review 1 change" : `Review ${changeCount} changes`;
     $("#profileReviewButton").disabled = !profileDraftIsValid();
-    const unsubscribeButton = $("#godModeUnsubscribeButton");
-    const cancellationScheduled = state.godModeCancellation?.cancel_at_period_end === true;
-    unsubscribeButton.classList.toggle("hidden", !hasActiveGodMode());
-    unsubscribeButton.disabled = cancellationScheduled;
-    $("#godModeUnsubscribeLabel").textContent = cancellationScheduled
-        ? "God Mode cancellation scheduled"
-        : "Unsubscribe from God Mode";
-    $("#godModeUnsubscribeBadge").textContent = cancellationScheduled ? "Scheduled" : "";
-    $("#godModeUnsubscribeBadge").className = cancellationScheduled ? "scheduled" : "";
+    $("#deleteAccountButton").classList.toggle("hidden", state.config?.enable_delete_account === false);
+    renderGodModeManageEntry();
+    // "Oct 20, 2026", as InformationEditSheet's .abbreviated date.
+    const nextChange = new Date(state.profile?.next_information_change_at || "");
+    const lockedMessage = Number.isNaN(nextChange.getTime())
+        ? "Username, name, school, grade, and gender are currently unavailable."
+        : `Username, name, school, grade, and gender will be available again ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(nextChange)}.`;
     $("#profileEditHint").innerHTML = informationLocked
-        ? `<strong>Profile changes are temporarily locked</strong><span>Username, name, school, and grade will be available again ${escapeHTML(relativeTime(state.profile.next_information_change_at))}.</span>`
+        ? `<strong>Profile changes are temporarily locked</strong><span>${escapeHTML(lockedMessage)}</span>`
         : "<strong>Profile changes are available every 14 days</strong><span>Change any combination below. Nothing is saved until you review and confirm everything.</span>";
 }
 
-async function unsubscribeFromGodMode() {
-    if (!hasActiveGodMode()) return;
-    const confirmed = confirm("Unsubscribe from God Mode? You’ll keep God Mode through the end of your current billing period, and then it won’t renew.");
-    if (!confirmed) return;
+// GodModeSubscriptionRow.swift, for web (Stripe) billing: a failed payment
+// shows the full "Payment failed — update your card" row; a healthy
+// subscription a quiet "Manage God Mode" (the plan sheet); one set to cancel
+// "God Mode ends Oct 8".
+function godModeEndsAt() {
+    if (state.godModeCancellation?.cancel_at_period_end !== true) return null;
+    return state.godModeCancellation.subscription_expires_at || state.godModeCancellation.expires_at || null;
+}
+
+function renderGodModeManageEntry() {
+    const needsPayment = godModeNeedsPaymentUpdate();
+    $("#godModeBillingRow").classList.toggle("hidden", !needsPayment);
+    const button = $("#godModeUnsubscribeButton");
+    const cancelling = state.godModeCancellation?.cancel_at_period_end === true;
+    button.classList.toggle("hidden", needsPayment || !hasStripeGodMode());
+    button.disabled = cancelling;
+    const endsAt = formatBillingShortDate(godModeEndsAt());
+    $("#godModeUnsubscribeLabel").textContent = cancelling
+        ? (endsAt ? `God Mode ends ${endsAt}` : "Won\u2019t renew")
+        : "Manage God Mode";
+}
+
+// GodModePlan.statusLine: "Renews Oct 15 · on the web" while Stripe says it
+// renews, "Active through Oct 15 · on the web" otherwise.
+function godModePlanStatusLine() {
+    const billing = state.godModeBilling;
+    const date = formatBillingShortDate(billing?.expiresAt || api.user?.subscription_expires_at);
+    const renews = ["active", "trialing"].includes(billing?.stripeStatus || "") && billing?.cancelAtPeriodEnd !== true;
+    const stateLine = date ? (renews ? `Renews ${date}` : `Active through ${date}`) : "Active";
+    return `${stateLine} \u00b7 on the web`;
+}
+
+function openGodModePlan() {
+    if (!hasStripeGodMode() || state.godModeCancellation?.cancel_at_period_end === true) return;
+    $("#godModePlanStatus").textContent = godModePlanStatusLine();
+    const unsubscribe = $("#godModePlanUnsubscribe");
+    unsubscribe.disabled = false;
+    unsubscribe.removeAttribute("aria-busy");
+    $("#godModePlanDialog").showModal();
+}
+
+async function openGodModeBillingPortal() {
+    const row = $("#godModeBillingRow");
+    const status = $("#profileGodModeStatus");
+    if (row.disabled) return;
+    row.disabled = true;
+    row.setAttribute("aria-busy", "true");
+    status.classList.remove("is-neutral");
+    status.textContent = "";
+    const portalWindow = window.open(STRIPE_WAIT_PAGE, "_blank");
+    try {
+        const { url } = await api.createGodModeBillingPortal(api.user.id);
+        if (portalWindow) portalWindow.location.replace(url);
+        else window.location.href = url;
+    } catch (error) {
+        portalWindow?.close();
+        status.textContent = friendlyErrorMessage(error, "Could not open billing. Try again.");
+    } finally {
+        row.disabled = false;
+        row.removeAttribute("aria-busy");
+    }
+}
+
+async function godModeRetentionOffer() {
+    if (typeof api.getGodModeRetentionOffer !== "function") return null;
+    const button = $("#godModeUnsubscribeButton");
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    try {
+        return await api.getGodModeRetentionOffer(api.user.id);
+    } catch {
+        return null;
+    } finally {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+    }
+}
+
+// "Oct 12", like the iOS billing copy.
+function formatBillingShortDate(value) {
+    if (!value) return "";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+// One free week, offered once, before the cancel goes through.
+// Returns true when the subscriber kept God Mode or backed out.
+async function offerGodModeFreeWeek(offer) {
+    const from = formatBillingShortDate(offer.next_charge_at);
+    const to = formatBillingShortDate(offer.offer_next_charge_at);
+    const first = formatBillingShortDate(offer.first_reveal_at);
+    const second = formatBillingShortDate(offer.second_reveal_at);
+    // The free week gets no weekly refill: two reveals (day 2, day 5), each
+    // only while still subscribed (granted by the server).
+    // GodModeRetentionOffer.offerTerms: "Then $9.99/week. Cancel before Oct 15
+    // and you'll lose your free week (God Mode ends Oct 8)."
+    const terms = from && to
+        ? `${offer.price_label ? `Then ${offer.price_label}. ` : ""}Cancel before ${to} and you'll lose your free week (God Mode ends ${from}).`
+        : "";
+    const choice = await choiceSheet({
+        title: "Stay for a free week?",
+        message: first && second ? "Your next week is on us, with 2 reveals." : "Your next week is on us.",
+        finePrint: terms,
+        confirmLabel: "Get my free week",
+        secondaryLabel: "Unsubscribe anyway",
+    });
+    if (choice === null) return true;
+    if (choice === "secondary") {
+        // The offer is shown once: turning it down uses it up. Never block
+        // the cancel on this.
+        try { await api.declineGodModeRetentionOffer(api.user.id); } catch { /* best effort */ }
+        return false;
+    }
     const button = $("#godModeUnsubscribeButton");
     const status = $("#profileGodModeStatus");
     button.disabled = true;
     button.setAttribute("aria-busy", "true");
+    status.classList.add("is-neutral");
+    status.textContent = "Adding your free week...";
+    try {
+        const result = await api.acceptGodModeRetentionOffer(api.user.id);
+        const next = formatBillingShortDate(result.next_charge_at);
+        const weekStarts = formatBillingShortDate(result.free_week_starts_at);
+        const firstReveal = formatBillingShortDate(result.first_reveal_at);
+        const secondReveal = formatBillingShortDate(result.second_reveal_at);
+        status.textContent = weekStarts && firstReveal && secondReveal
+            ? `Free week starts ${weekStarts}. Your reveals unlock ${firstReveal} and ${secondReveal}.`
+            : next ? `Free week added. Your next charge is ${next}.` : "Free week added.";
+        showToast("Free week of God Mode added");
+    } catch (error) {
+        status.classList.remove("is-neutral");
+        status.textContent = friendlyErrorMessage(error, "Could not add your free week.");
+    } finally {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+    }
+    return true;
+}
+
+async function unsubscribeFromGodMode() {
+    if (!hasStripeGodMode()) return;
+    const offer = await godModeRetentionOffer();
+    if (offer?.available === true) {
+        if (await offerGodModeFreeWeek(offer)) return;
+    } else {
+        // Cancelling during the free week takes it back (server-enforced).
+        const inFreeWeek = offer?.reason === "in_free_week";
+        // Keeping is the primary action; unsubscribing stays a full,
+        // clearly labeled button right below it.
+        const choice = await choiceSheet({
+            title: "Unsubscribe from God Mode?",
+            message: inFreeWeek
+                ? "You'll lose your free week."
+                : "You’ll keep God Mode through the end of your current billing period, and then it won’t renew.",
+            confirmLabel: "Keep God Mode",
+            secondaryLabel: "Unsubscribe",
+        });
+        if (choice !== "secondary") return;
+    }
+    const button = $("#godModeUnsubscribeButton");
+    const status = $("#profileGodModeStatus");
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    status.classList.add("is-neutral");
     status.textContent = "Updating your God Mode subscription...";
     try {
         const result = await api.unsubscribeFromGodMode(api.user.id);
         state.godModeCancellation = result;
-        const ending = formatSafetyNoticeDate(result.subscription_expires_at);
+        const ending = formatBillingShortDate(result.subscription_expires_at);
         status.textContent = ending
-            ? `Unsubscribed. God Mode stays active through ${ending}.`
+            ? `Unsubscribed. God Mode ends ${ending}.`
             : "Unsubscribed. God Mode stays active through the current billing period.";
         showToast("God Mode renewal canceled");
         renderProfileEditorHub();
     } catch (error) {
+        status.classList.remove("is-neutral");
         status.textContent = friendlyErrorMessage(error, "Could not unsubscribe from God Mode.");
         button.disabled = false;
     } finally {
@@ -4789,7 +9254,12 @@ function renderProfileGradeOptions() {
     $("#profileGradeHint").textContent = state.profileDraft?.school_name
         ? `Grades available at ${state.profileDraft.school_name}`
         : "Choose a school first.";
-    $("#profileGradeOptions").innerHTML = grades.map(({ name, gradeNumber }) => `<button class="signup-grade-option ${selected === name ? "selected" : ""}" type="button" role="radio" aria-checked="${selected === name}" data-profile-grade="${escapeHTML(name)}"><span><strong>${escapeHTML(name)}</strong><small>C/O ${signupGraduationYear(gradeNumber)}</small></span></button>`).join("");
+    // InformationEditSheet submits "Junior (C/O 2028)", as sign-up does.
+    $("#profileGradeOptions").innerHTML = grades.map(({ name, gradeNumber }) => {
+        const value = `${name} (C/O ${signupGraduationYear(gradeNumber)})`;
+        const isSelected = profileGradeLabel(selected) === name;
+        return `<button class="signup-grade-option ${isSelected ? "selected" : ""}" type="button" role="radio" aria-checked="${isSelected}" data-profile-grade="${escapeHTML(isSelected ? selected : value)}"><span><strong>${escapeHTML(name)}</strong><small>C/O ${signupGraduationYear(gradeNumber)}</small></span></button>`;
+    }).join("");
     $("#profileGrade").value = selected;
     $("#profileGradeStatus").textContent = profileGradeIsValid() ? "" : "Choose a grade available at this school.";
     $('[data-profile-done="grade"]').disabled = !profileGradeIsValid();
@@ -4808,7 +9278,7 @@ function renderProfileSchoolResults() {
         const logoURL = school.logo_url ? api.assetURL(school.logo_url) : "";
         const initials = String(school.name || "S").split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
         return `<button class="signup-school-result ${selected ? "selected" : ""}" type="button" role="option" aria-selected="${selected}" data-profile-school="${escapeHTML(school.id)}">
-            <span class="signup-school-logo">${logoURL ? `<img loading="lazy" decoding="async" src="${escapeHTML(logoURL)}" alt="">` : escapeHTML(initials)}</span>
+            <span class="signup-school-logo">${logoURL ? mediaImageMarkup(logoURL, { initials }) : escapeHTML(initials)}</span>
             <span><strong>${escapeHTML(school.name)}</strong><small>${escapeHTML(schoolLocationLabel(school))}${Number.isFinite(Number(school.distance_miles)) ? ` · ${Number(school.distance_miles).toFixed(1)} mi` : ""}</small></span>
             <span class="signup-school-check" aria-hidden="true">${selected ? "✓" : "›"}</span>
         </button>`;
@@ -4839,7 +9309,7 @@ async function lookupProfileSchools() {
             : "No schools were found near that ZIP code.";
     } catch (error) {
         if (generation !== state.profileSchoolLookupGeneration) return;
-        $("#profileSchoolStatus").textContent = error.message || "Couldn't load nearby schools.";
+        $("#profileSchoolStatus").textContent = userMessage(error, "Couldn't load nearby schools.");
     } finally { setButtonLoading(button, false); }
 }
 
@@ -4867,7 +9337,7 @@ async function requestProfileSchool() {
         const response = await api.resolveSchool({ school_name: schoolName, city, state: schoolState });
         selectProfileSchool(response.school);
     } catch (error) {
-        $("#profileSchoolStatus").textContent = error.message || "Could not use that school.";
+        $("#profileSchoolStatus").textContent = userMessage(error, "Could not use that school.");
     } finally { setButtonLoading(button, false); }
 }
 
@@ -4882,6 +9352,7 @@ function renderProfileReview() {
     if (flags.username) addRow("Username", `@${original.username}`, `@${draft.username}`);
     if (flags.school) addRow("School", original.school_name, draft.school_name);
     if (flags.grade) addRow("Grade", original.grade, draft.grade);
+    if (flags.gender) addRow("Gender", profileGenderLabel(original.gender), profileGenderLabel(draft.gender));
     $("#profileReviewRows").innerHTML = rows.join("");
     $("#profileSchoolChangeNote").classList.toggle("hidden", !flags.school);
     $("#profileInformationConfirmStatus").textContent = "";
@@ -4892,12 +9363,13 @@ function setProfileEditor(editor) {
     syncProfileDraftFromInputs();
     state.profileEditor = editor;
     $$('[data-profile-panel]').forEach((panel) => panel.classList.toggle("hidden", panel.dataset.profilePanel !== editor));
-    const titles = { hub: "Correct profile information", username: "Username", name: "Name", school: "School", grade: "Grade", review: "Review changes" };
+    const titles = { hub: "Correct profile information", username: "Username", name: "Name", school: "School", grade: "Grade", gender: "Gender", review: "Review changes" };
     $("#profileEditorTitle").textContent = titles[editor] || titles.hub;
     $("#profileEditorBack").classList.toggle("hidden", editor === "hub");
     $("#profileEditorCancel").classList.toggle("hidden", editor !== "hub");
     if (editor === "hub") renderProfileEditorHub();
     if (editor === "grade") renderProfileGradeOptions();
+    if (editor === "gender") renderProfileGenderOptions();
     if (editor === "review") renderProfileReview();
     const focusByEditor = { username: "#profileUsername", name: "#profileFirstName", school: "#profileSchoolZip" };
     requestAnimationFrame(() => $(focusByEditor[editor])?.focus({ preventScroll: true }));
@@ -4918,13 +9390,22 @@ function openProfileDialog() {
     $("#profileSchoolPicker").classList.add("hidden");
     $("#profileSchoolFallback").classList.add("hidden");
     $("#profileEditStatus").textContent = "";
+    $(".profile-name-hint").classList.remove("invalid");
     $("#profileGodModeStatus").textContent = "";
+    $("#profileGodModeStatus").classList.remove("is-neutral");
     setProfileEditor("hub");
     $("#profileDialog").showModal();
+    void refreshGodModeBilling();
 }
 
-function cancelProfileEditor() {
-    if (profileChangedFieldCount() && !confirm("Discard your profile information changes?")) return;
+async function cancelProfileEditor() {
+    if (profileChangedFieldCount() && !await confirmSheet({
+        title: "Discard your changes?",
+        message: "Your profile has not been changed yet.",
+        confirmLabel: "Discard",
+        cancelLabel: "Keep editing",
+        destructive: true,
+    })) return;
     state.profileDraft = null;
     state.pendingProfileInformation = null;
     $("#profileDialog").close();
@@ -4954,7 +9435,7 @@ async function finishProfileUsername() {
         state.profileCheckedUsername = username;
         setProfileEditor("hub");
     } catch (error) {
-        $("#profileUsernameStatus").textContent = error.message || "Couldn't check availability. Please try again.";
+        $("#profileUsernameStatus").textContent = userMessage(error, "Couldn't check availability. Please try again.");
     } finally { setButtonLoading(button, false); }
 }
 
@@ -4974,6 +9455,7 @@ async function saveProfile(event) {
         username: draft.username,
         grade: draft.grade,
         school_id: draft.school_id,
+        gender: draft.gender,
     };
     state.pendingProfileInformation = { payload: nextInfo, schoolName: draft.school_name, schoolChanged: flags.school };
     const button = $("#confirmProfileInformationSave");
@@ -4997,19 +9479,39 @@ async function saveProfile(event) {
         showToast("Profile updated");
         if (flags.school) await loadProfilePanel({ force: true });
     } catch (error) {
-        $("#profileInformationConfirmStatus").textContent = error.message || "Could not save all profile changes.";
+        $("#profileInformationConfirmStatus").textContent = userMessage(error, "Could not save all profile changes.");
     } finally { setButtonLoading(button, false); }
 }
 
+function renderBioCount() {
+    const bio = $("#profileBio");
+    if (bio.value.length > 160) bio.value = bio.value.slice(0, 160);
+    $("#profileBioCount").textContent = `${bio.value.length}/160`;
+    // BioEditSheet: Save Bio waits for a change and stays off while saving.
+    $("#saveBioButton").disabled = bioSaving || bio.value.trim() === (state.profile?.bio || "");
+}
+
+let bioSaving = false;
+
 function openBioDialog() {
-    $("#profileBio").value = state.profile?.bio || "";
+    // BioEditSheet: a hidden bio is still yours to see and fix (bio_review).
+    const review = state.profile?.bio_review;
+    $("#profileBio").value = state.profile?.bio || review?.hidden_bio || "";
+    $("#bioReviewNotice").textContent = review?.message || "";
+    $("#bioReviewNotice").hidden = !review?.message;
+    renderBioCount();
     $("#bioEditStatus").textContent = "";
     $("#bioDialog").showModal();
 }
 
 async function saveBio(event) {
     event.preventDefault();
+    if (bioSaving) return;
+    bioSaving = true;
     const button = event.currentTarget.querySelector("button[type=submit]");
+    const cancel = $("#bioDialog .bio-sheet-cancel");
+    // BioEditSheet: Cancel is off while the save runs, too.
+    cancel.disabled = true;
     setButtonLoading(button, true, "Saving...");
     $("#bioEditStatus").textContent = "";
     try {
@@ -5017,10 +9519,14 @@ async function saveBio(event) {
         renderProfileHeader();
         renderProfilePanel();
         $("#bioDialog").close();
-        showToast("Bio updated");
     } catch (error) {
-        $("#bioEditStatus").textContent = error.message || "Could not update your bio.";
-    } finally { setButtonLoading(button, false); }
+        $("#bioEditStatus").textContent = userMessage(error, "Failed to update bio. Please try again.");
+    } finally {
+        bioSaving = false;
+        cancel.disabled = false;
+        setButtonLoading(button, false);
+        renderBioCount();
+    }
 }
 
 function feedbackHistoryDate(value) {
@@ -5052,7 +9558,7 @@ function renderFeedbackHistory() {
             ? `${item.report_subject_type === "profile" ? "Profile" : "Question"} report update`
             : "Your feedback";
         const responseMarkup = responses.length
-            ? responses.map((response) => `<div class="feedback-team-response"><strong>Valid team</strong><p>${escapeHTML(response.response_text || "")}</p><time datetime="${escapeHTML(response.created_at || "")}">${escapeHTML(feedbackHistoryDate(response.created_at))}</time></div>`).join("")
+            ? responses.map((response) => `<div class="feedback-team-response"><strong class="valid-team-label">${uiIcon("seal-check")}Valid team</strong><p>${escapeHTML(response.response_text || "")}</p><time datetime="${escapeHTML(response.created_at || "")}">${escapeHTML(feedbackHistoryDate(response.created_at))}</time></div>`).join("")
             : `<p class="form-hint">No team reply yet.</p>`;
         return `<article class="feedback-history-card ${isTarget ? "notification-target" : ""}" data-feedback-history="${escapeHTML(item.id)}" tabindex="-1"><header><strong>${escapeHTML(label)}</strong><time datetime="${escapeHTML(item.created_at || "")}">${escapeHTML(feedbackHistoryDate(item.created_at))}</time></header><p>${escapeHTML(item.feedback_text || "")}</p>${responseMarkup}</article>`;
     }).join("");
@@ -5099,7 +9605,7 @@ async function submitFeedback(event) {
         return;
     }
     const button = $("#feedbackSubmitButton");
-    setButtonLoading(button, true, "Sending...");
+    setButtonLoading(button, true, "Sending…");
     status.textContent = "";
     try {
         await api.submitFeedback(text, photo);
@@ -5108,28 +9614,55 @@ async function submitFeedback(event) {
         $("#feedbackPhotoName").textContent = "No screenshot selected";
         showToast("Thanks — feedback sent");
     } catch (error) {
-        status.textContent = error.message || "Could not send your feedback.";
+        status.textContent = userMessage(error, "Could not send your feedback.");
     } finally {
         setButtonLoading(button, false);
+    }
+}
+
+// Profile photos go through the iOS circle crop and upload format (≤1024 px JPEG
+// 0.82), so large camera photos no longer hit a 5 MB wall. The new photo shows
+// at once with an uploading state, and a failed upload stays retryable.
+async function cropProfilePhoto(file, options = {}) {
+    try {
+        const { cropAvatar } = await import("./avatar-crop.js");
+        return await cropAvatar(file, options);
+    } catch (error) {
+        showToast(userMessage(error, "That photo could not be opened. Choose a JPEG or PNG."));
+        return null;
+    }
+}
+
+function setPendingProfilePhoto(next) {
+    if (state.pendingProfilePhoto?.url && state.pendingProfilePhoto.url !== next?.url) URL.revokeObjectURL(state.pendingProfilePhoto.url);
+    state.pendingProfilePhoto = next;
+    renderProfilePanel();
+}
+
+async function uploadProfilePhoto(file) {
+    const pending = { file, url: state.pendingProfilePhoto?.file === file ? state.pendingProfilePhoto.url : URL.createObjectURL(file), status: "uploading" };
+    setPendingProfilePhoto(pending);
+    try {
+        await api.uploadProfilePicture(api.user.id, file);
+        await refreshProfile();
+        if (state.pendingProfilePhoto === pending) setPendingProfilePhoto(null);
+        successHaptic();
+        showToast("Profile photo updated");
+    } catch (error) {
+        if (state.pendingProfilePhoto !== pending) return;
+        setPendingProfilePhoto({ ...pending, status: "failed" });
+        showToast(userMessage(error, "Couldn't upload your photo. Tap it to try again."));
     }
 }
 
 async function changeProfilePicture(event) {
     const input = event.currentTarget;
     const file = input.files[0];
+    input.value = "";
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-        input.value = "";
-        return showToast("Profile photos must be 5 MB or smaller.");
-    }
-    showToast("Uploading photo...");
-    try {
-        await api.uploadProfilePicture(api.user.id, file);
-        await refreshProfile();
-        showToast("Profile photo updated");
-    } catch (error) {
-        showToast(error.message || "Could not update your photo.");
-    } finally { input.value = ""; }
+    // SettingsView's circle cropper strings.
+    const cropped = await cropProfilePhoto(file, { title: "Choose your profile photo", instructions: "Pinch to zoom and drag to frame your photo." });
+    if (cropped) await uploadProfilePhoto(cropped);
 }
 
 function questionSubmissionCost() {
@@ -5179,7 +9712,7 @@ function resetQuestionArtworkPreview() {
     state.questionArtworkFile = null;
     state.questionArtworkSourceFile = null;
     state.questionArtworkProcessing = false;
-    $("#questionImagePreview").innerHTML = `<span class="question-image-placeholder"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"></rect><circle cx="9" cy="10" r="2"></circle><path d="m5.5 17 4.5-4 3 2.5 2.5-2 3 3.5"></path></svg><strong>Tap to add an image</strong></span>`;
+    $("#questionImagePreview").innerHTML = `<span class="question-image-placeholder"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"></rect><circle cx="9" cy="10" r="2"></circle><path d="m5.5 17 4.5-4 3 2.5 2.5-2 3 3.5"></path></svg><strong>Tap to add an image</strong><small>Square artwork works best.</small></span>`;
     $("#adjustQuestionCrop").classList.add("hidden");
     $(".question-image-change").textContent = "Choose image";
 }
@@ -5270,7 +9803,9 @@ async function openQuestionArtworkCrop(file) {
             $("#questionImage").value = "";
             resetQuestionArtworkPreview();
         }
-        $("#questionStatus").textContent = "That photo format could not be decoded by this browser. Choose a JPEG or PNG, or export the photo as Most Compatible.";
+        $("#questionStatus").textContent = /hei[cf]/i.test(`${file.type} ${file.name}`)
+            ? "This photo is HEIC; choose a JPEG/PNG or change the camera format."
+            : "That photo format could not be decoded by this browser. Choose a JPEG or PNG, or export the photo as Most Compatible.";
         updateQuestionSubmissionUI();
     }
 }
@@ -5438,10 +9973,10 @@ async function confirmQuestionSubmission() {
         if (definitive) {
             state.pendingQuestionSubmissionKey = null;
             state.pendingQuestionDraft = null;
-            $("#questionStatus").textContent = error.message || "Could not submit your question.";
+            $("#questionStatus").textContent = userMessage(error, "Could not submit your question.");
         } else {
             $("#questionStatus").textContent = error.status === 429
-                ? error.message
+                ? userMessage(error)
                 : "We couldn't confirm the result. Tap “Check submission” — you won't be charged twice.";
         }
     } finally {
@@ -5488,9 +10023,10 @@ function questionResultsProgress(voteCount, minimumVotes) {
     return `${voteCount} of ${minimumVotes} votes received. ${needed} more votes will reveal the results.`;
 }
 
+// QuestionSubmissionHistoryViews: the same three states and words as iOS.
 function questionSubmissionStateMarkup(question) {
     if (question.status === "pending") {
-        return `<div class="question-history-state pending"><strong>Waiting for review</strong><span>Your school’s moderators are reviewing it. We’ll notify you when they decide.</span></div>`;
+        return `<div class="question-history-state pending"><strong>Waiting for review</strong><span>Valid's moderation team is reviewing your question.</span></div>`;
     }
     if (question.status === "rejected") {
         const reason = String(question.rejection_reason || "").trim();
@@ -5535,7 +10071,7 @@ function renderQuestionSubmissions({ loading = false } = {}) {
         const removalLabel = question.status === "approved" ? "Deactivate question" : "Delete submission";
         return `<article class="question-history-card" data-question-submission="${escapeHTML(question.id)}" tabindex="-1">
             <header><span class="question-history-badge ${status.kind}">${escapeHTML(status.label)}</span><time datetime="${escapeHTML(question.submitted_at || "")}">Submitted ${escapeHTML(questionSubmissionDate(question.submitted_at))}</time></header>
-            <div class="question-history-summary">${imageURL ? `<img src="${escapeHTML(imageURL)}" alt="" loading="lazy" decoding="async">` : `<span class="question-history-image-placeholder" aria-hidden="true">▧</span>`}<div><strong>${escapeHTML(question.question_text || "Question")}</strong><small>${question.is_anonymous ? "Posted anonymously" : "Posted with your name"}</small></div></div>
+            <div class="question-history-summary">${imageURL ? mediaImageMarkup(imageURL) : `<span class="question-history-image-placeholder" aria-hidden="true">▧</span>`}<div><strong>${escapeHTML(question.question_text || "Question")}</strong><small>${question.is_anonymous ? "Posted anonymously" : "Posted with your name"}</small></div></div>
             ${questionSubmissionStateMarkup(question)}
             ${questionPollActivityMarkup(question)}
             ${canRemove ? `<button class="question-history-remove" type="button" data-remove-question-submission="${escapeHTML(question.id)}">${escapeHTML(removalLabel)}</button>` : ""}
@@ -5566,7 +10102,7 @@ async function loadQuestionSubmissions({ submissionId = state.highlightedQuestio
     } catch (error) {
         if (generation !== state.questionSubmissionsGeneration) return;
         if (!state.questionSubmissions.length) renderQuestionSubmissions();
-        $("#questionHistoryStatus").textContent = error.message || "Could not load your questions. Try again.";
+        $("#questionHistoryStatus").textContent = userMessage(error, "Could not load your questions. Try again.");
     }
 }
 
@@ -5618,7 +10154,7 @@ async function confirmQuestionRemoval() {
         $("#questionHistoryStatus").textContent = `${result.message || (approved ? "Question deactivated." : "Submission deleted.")}${Number(result.aura_refunded) > 0 ? ` ${Number(result.aura_refunded).toLocaleString()} aura refunded.` : ""}`;
         state.questionSubmissionToRemove = null;
     } catch (error) {
-        $("#questionRemovalStatus").textContent = error.message || (approved ? "Could not deactivate that question." : "Could not delete that submission.");
+        $("#questionRemovalStatus").textContent = userMessage(error, approved ? "Could not deactivate that question." : "Could not delete that submission.");
     } finally {
         setButtonLoading(button, false);
         button.textContent = approved ? "Deactivate question" : "Delete submission";
@@ -5637,30 +10173,28 @@ function openQuestionDialog({ section = "submit", submissionId = null } = {}) {
 }
 
 function resetSignupPhotoPreview() {
+    if (state.signupPhotoURL) URL.revokeObjectURL(state.signupPhotoURL);
+    state.signupPhotoURL = null;
+    state.signupPhotoFile = null;
     $("#signupPhotoPreview").innerHTML = `<span class="signup-photo-placeholder"><span class="signup-photo-person-icon"></span><small>Tap to add photo</small></span>`;
 }
 
-function previewSignupPhoto() {
+async function previewSignupPhoto() {
     const input = $("#signupPicture");
     const file = input.files[0];
-    const preview = $("#signupPhotoPreview");
-    if (!file) {
-        resetSignupPhotoPreview();
-        return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-        input.value = "";
-        resetSignupPhotoPreview();
-        $("#signupStatus").textContent = "Profile photos must be 5 MB or smaller.";
-        return;
-    }
-    const reader = new FileReader();
-    reader.addEventListener("load", () => { preview.innerHTML = `<img loading="lazy" decoding="async" src="${escapeHTML(reader.result)}" alt="">`; }, { once: true });
-    reader.addEventListener("error", resetSignupPhotoPreview, { once: true });
-    reader.readAsDataURL(file);
+    input.value = "";
+    if (!file) return;
+    // ProfilePhotoSelectionView's cropper copy.
+    const cropped = await cropProfilePhoto(file, { title: "Choose your profile photo", instructions: "Pinch to zoom and drag to frame your photo." });
+    if (!cropped) return;
+    if (state.signupPhotoURL) URL.revokeObjectURL(state.signupPhotoURL);
+    state.signupPhotoFile = cropped;
+    state.signupPhotoURL = URL.createObjectURL(cropped);
+    $("#signupPhotoPreview").innerHTML = `<img decoding="async" src="${escapeHTML(state.signupPhotoURL)}" alt="">`;
 }
 
 function contactsPickerSupported() {
+    if (demoMode && window.__demoNoContactPicker) return false;
     return demoMode || Boolean(navigator.contacts?.select);
 }
 
@@ -5687,9 +10221,7 @@ function renderInviteRewardCard() {
 async function openClassmatesDialog({ onboarding = false } = {}) {
     if (onboarding && !isAndroidDevice()) return;
     state.contactOnboarding = onboarding;
-    $("#classmatesStatus").textContent = contactsPickerSupported()
-        ? ""
-        : "The Google contact picker is available in Chrome on Android. You can skip this step.";
+    $("#classmatesStatus").textContent = contactsPickerSupported() ? "" : contactsPickerUnavailableMessage(onboarding);
     $("#chooseContactsButton").classList.toggle("hidden", !contactsPickerSupported());
     $("#skipContactsButton").textContent = onboarding ? "Skip for now" : "Not now";
     $("#contactInviteExtras").classList.toggle("hidden", onboarding);
@@ -5702,57 +10234,100 @@ async function openClassmatesDialog({ onboarding = false } = {}) {
     } catch (_) { /* Contact discovery remains usable when rewards are unavailable. */ }
 }
 
-function contactPayload(selectedContacts) {
-    const unique = new Map();
-    for (const contact of selectedContacts) {
-        const name = Array.isArray(contact.name) ? contact.name[0] : contact.name;
-        const phones = Array.isArray(contact.tel) ? contact.tel : [contact.tel];
-        for (const phone of phones) {
-            let digits = String(phone || "").replace(/\D/g, "");
-            if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
-            if (!name?.trim() || digits.length !== 10) continue;
-            unique.set(digits, { phone_number: digits, name: String(name).trim() });
-        }
+// The Contact Picker API exists only in Chrome on Android. Other browsers get
+// a reason and the invite share, never a file picker.
+function contactsPickerUnavailableMessage(onboarding) {
+    if (isAndroidDevice()) {
+        return onboarding
+            ? "Open Valid in Chrome to add friends from your contacts. You can skip this step."
+            : "Open Valid in Chrome to add friends from your contacts, or share your invite.";
     }
-    return [...unique.values()];
+    return onboarding
+        ? "This browser can't open your contacts. You can skip this step."
+        : "This browser can't open your contacts. Share your invite so friends can join you.";
+}
+
+const CONTACT_UPLOAD_CHUNK = 250;
+
+// POST /users/{id}/contacts in chunks. A failed chunk is retried once; the
+// rest still upload. Returns the rows the server accepted and the numbers that failed.
+async function uploadContactChunks(userId, contacts) {
+    const accepted = [];
+    const failedPhones = [];
+    for (let offset = 0; offset < contacts.length; offset += CONTACT_UPLOAD_CHUNK) {
+        const chunk = contacts.slice(offset, offset + CONTACT_UPLOAD_CHUNK);
+        let rows = null;
+        for (let attempt = 0; attempt < 2 && !rows; attempt += 1) {
+            try {
+                rows = await api.addContacts(userId, chunk);
+            } catch (error) {
+                if (attempt === 1 || (error?.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429)) break;
+                await new Promise((resolve) => setTimeout(resolve, demoMode ? 0 : 1000));
+            }
+        }
+        if (Array.isArray(rows)) accepted.push(...rows);
+        else failedPhones.push(...chunk.map((row) => row.phone_number));
+    }
+    return { accepted, failedPhones };
+}
+
+function contactSyncMessage({ synced, onValid, failed, skipped }) {
+    if (!synced) {
+        return failed
+            ? "Your contacts didn't sync. Check your connection and try again."
+            : "None of those contacts can be added. Choose friends with a US phone number.";
+    }
+    const parts = [`${synced} ${synced === 1 ? "contact" : "contacts"} synced.`];
+    if (onValid !== null) parts.push(onValid ? `${onValid} ${onValid === 1 ? "is" : "are"} on Valid.` : "None are on Valid yet.");
+    if (skipped) parts.push(`${skipped} skipped.`);
+    if (failed) parts.push(`${failed} didn't sync; try again.`);
+    parts.push("No messages were sent.");
+    return parts.join(" ");
 }
 
 async function chooseContacts() {
     const button = $("#chooseContactsButton");
+    const userId = api.user.id;
     setButtonLoading(button, true, "Opening contacts...");
     $("#classmatesStatus").textContent = "";
     try {
         const selected = demoMode
-            ? [{ name: ["Riley Demo"], tel: ["4155550111"] }, { name: ["Casey Demo"], tel: ["4155550112"] }]
+            ? (window.__demoPickedContacts || [{ name: ["Riley Demo"], tel: ["4155550111"] }, { name: ["Casey Demo"], tel: ["4155550112"] }])
             : await navigator.contacts.select(["name", "tel"], { multiple: true });
-        const contacts = contactPayload(selected);
-        if (!contacts.length) {
-            $("#classmatesStatus").textContent = selected.length ? "Choose contacts with a name and a US phone number." : "No contacts selected.";
+        const payload = contactUploadPayload(selected, state.config?.contact_filter_rules);
+        if (!payload.contacts.length) {
+            $("#classmatesStatus").textContent = selected.length ? "Choose friends with a name and a US phone number." : "No contacts selected.";
             return;
         }
-        setButtonLoading(button, true, "Finding classmates...");
-        let acceptedCount = 0;
-        for (let offset = 0; offset < contacts.length; offset += 250) {
-            const accepted = await api.addContacts(api.user.id, contacts.slice(offset, offset + 250));
-            acceptedCount += accepted.length;
-            for (const contact of accepted) {
-                if (contact.is_six7_user === false) continue;
-                const classmateId = contact.user_id || contact.matched_user_id || contact.contact_user_id;
-                if (classmateId) state.contactClassmateIds.add(String(classmateId));
-            }
+        setButtonLoading(button, true, "Syncing contacts...");
+        const { accepted, failedPhones } = await uploadContactChunks(userId, payload.contacts);
+        let serverContacts = null;
+        if (accepted.some((row) => row?.hashed_phone_number)) {
+            // The upload is processed in the background; matches show up on GET.
+            await new Promise((resolve) => setTimeout(resolve, demoMode ? 0 : 1200));
+            serverContacts = await api.getAllContacts(userId).catch(() => null);
         }
-        writeAppCache("contact-classmates", [...state.contactClassmateIds]);
-        $("#classmatesStatus").textContent = `${acceptedCount} ${acceptedCount === 1 ? "classmate" : "classmates"} added. No messages were sent.`;
-        await new Promise((resolve) => setTimeout(resolve, demoMode ? 0 : 900));
-        state.classmates = await api.getClassmates(api.user.id).catch(() => state.classmates);
+        if (api.user?.id !== userId) return;
+        const summary = summarizeContactSync({ ...payload, accepted, failedPhones, serverContacts });
+        $("#classmatesStatus").textContent = contactSyncMessage(summary);
+        if (Array.isArray(serverContacts)) {
+            state.playContacts = serverContacts;
+            rememberContactAccounts(serverContacts);
+        }
+        rebuildPlayPool();
         state.choicesByQuestion.clear();
-        if (state.contactOnboarding || state.classmates.length >= 4) {
+        const ready = canStartPlay(state.playPool);
+        if (state.contactOnboarding || (ready && summary.synced)) {
+            await new Promise((resolve) => setTimeout(resolve, demoMode ? 0 : 1500));
             $("#classmatesDialog").close();
-            showToast(state.contactOnboarding ? "Friends added" : "Classmates are ready for Play");
-            if (state.activePanel === "play") renderPlay();
+            showToast(state.contactOnboarding ? "Friends added" : "Friends are ready for Play");
+            if (state.activePanel === "play" && state.playNeedsFriends && ready) {
+                state.playNeedsFriends = false;
+                loadPlay();
+            } else if (state.activePanel === "play") renderPlay();
         }
     } catch (error) {
-        if (error.name !== "AbortError") $("#classmatesStatus").textContent = error.message || "Could not add those classmates.";
+        if (error.name !== "AbortError") $("#classmatesStatus").textContent = userMessage(error, "Could not sync those contacts.");
     } finally {
         setButtonLoading(button, false);
     }
@@ -5763,13 +10338,16 @@ async function shareClassmateInvite() {
     setButtonLoading(button, true, "Making your invite...");
     try {
         const invite = await api.createInvite(api.user.id, "web");
-        if (navigator.share) await navigator.share({ title: "Join me on Valid", text: "Join my school on Valid so we can play", url: invite.share_url });
-        else {
+        if (navigator.share) {
+            await navigator.share({ title: "Join me on Valid", text: "Join my school on Valid so we can play", url: invite.share_url });
+            void reportInviteSent(invite);
+        } else {
             await navigator.clipboard.writeText(invite.share_url);
+            void reportInviteSent(invite);
             showToast("Invite link copied");
         }
     } catch (error) {
-        if (error.name !== "AbortError") $("#classmatesStatus").textContent = error.message || "Could not create an invite.";
+        if (error.name !== "AbortError") $("#classmatesStatus").textContent = userMessage(error, "Could not create an invite.");
     } finally {
         setButtonLoading(button, false);
         state.inviteStatus = await api.getInviteStatus(api.user.id).catch(() => state.inviteStatus);
@@ -5777,73 +10355,235 @@ async function shareClassmateInvite() {
     }
 }
 
-function openDeleteAccountDialog() {
-    $("#deleteAccountForm").reset();
-    $("#deleteAccountStatus").textContent = "";
-    $("#deleteAccountDialog").showModal();
+// InformationEditSheet.swift "Delete account" → SettingsView: discard pending
+// edits first, warn accounts without a passkey, then confirm the 5-day deletion.
+async function beginAccountDeletion() {
+    if (profileChangedFieldCount() && !await confirmSheet({
+        title: "Discard edits and continue?",
+        message: "Your username, name, school, grade, and gender edits will not be saved.",
+        confirmLabel: "Discard",
+        cancelLabel: "Keep editing",
+        destructive: true,
+    })) return;
+    state.profileDraft = null;
+    state.pendingProfileInformation = null;
+    if ($("#profileDialog").open) $("#profileDialog").close();
+    // SettingsView.passkeyWarningMessage(.deleteAccount): "Set Up Passkey" is the main button.
+    if (accountNeedsPasskey()) {
+        const choice = await choiceSheet({
+            title: "Don't Lose Your Account",
+            message: "You don't have a passkey. If you delete the app and lose access to this phone number during the 5-day countdown, you won't be able to recover your account. Set up a passkey first.",
+            confirmLabel: "Set Up Passkey",
+            secondaryLabel: "Delete Anyway",
+        });
+        if (choice === "confirm") return void addBackupPasskey();
+        if (choice !== "secondary") return;
+    }
+    openDeleteAccountDialog();
 }
 
+const ACCOUNT_DELETION_GRACE_DAYS = 5;
+const accountDeletionHidesKey = (userId) => `valid:account-deletion-hides-from-polls:${userId}`;
+
+// GodModeDeletionNotice.lines: deleting never cancels a subscription.
+function accountDeletionBillingNotices() {
+    const billing = state.godModeBilling?.userId === api.user?.id ? state.godModeBilling : null;
+    const lines = [];
+    if (billing?.provider === "apple" || billing?.manage === "app_store") {
+        lines.push("Deleting your account doesn't cancel your App Store subscription. Manage it in Settings > Apple Account > Subscriptions.");
+    }
+    const webBilling = billing?.provider === "stripe" || billing?.manage === "stripe_portal"
+        || ["active", "trialing", "past_due", "unpaid", "paused", "incomplete"].includes(billing?.stripeStatus || "");
+    if (webBilling) lines.push("Deleting your account doesn't cancel your web subscription.");
+    return lines;
+}
+
+function renderDeleteAccountDialog() {
+    const hide = $("#deleteAccountHideFromPolls").getAttribute("aria-checked") === "true";
+    const voting = $("#deleteAccountVotingLine");
+    voting.textContent = hide
+        ? "No one will be able to vote for you in polls, even friends who have your number saved."
+        : "Once it's gone, friends who have your number saved can still vote for you in polls.";
+    voting.classList.toggle("emphasis", hide);
+    $("#deleteAccountHideFromPolls").classList.toggle("on", hide);
+    $("#deleteAccountBillingNotices").innerHTML = accountDeletionBillingNotices().map((line) => `<p>${escapeHTML(line)}</p>`).join("");
+}
+
+function openDeleteAccountDialog() {
+    $("#deleteAccountForm").reset();
+    // Off by default: hiding is opt-in (DeleteAccountModal.hideFromPollsByDefault).
+    $("#deleteAccountHideFromPolls").setAttribute("aria-checked", "false");
+    $("#deleteAccountStatus").textContent = "";
+    renderDeleteAccountDialog();
+    $("#deleteAccountDialog").showModal();
+    // The billing lines arrive with the billing status.
+    void refreshGodModeBilling().then(() => {
+        if ($("#deleteAccountDialog").open) renderDeleteAccountDialog();
+    });
+}
+
+// SettingsViewModel.requestAccountDeletion: the account stays signed in and
+// the countdown screen takes over.
 async function requestAccountDeletion(event) {
     event.preventDefault();
     const button = event.currentTarget.querySelector("button[type=submit]");
+    const hideFromPolls = $("#deleteAccountHideFromPolls").getAttribute("aria-checked") === "true";
     setButtonLoading(button, true, "Scheduling...");
     $("#deleteAccountStatus").textContent = "";
+    let result;
     try {
-        await preloadRoute("chats").then((route) => route?.beforeSessionEnd?.()).catch(() => null);
-        const result = await api.requestAccountDeletion(api.user.id);
-        const scheduled = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "short" }).format(new Date(result.scheduled_for));
-        $("#deleteAccountDialog").close();
-        await import("./chat/outbox.js")
-            .then(({ clearChatOutboxes }) => clearChatOutboxes(api.user.id))
-            .catch(() => null);
-        clearQuestionSubmissionState();
-        api.clearSession();
-        showSignedOut(`Account deletion is scheduled for ${scheduled}. Sign in with your passkey before then if you want to keep it.`);
+        result = await api.requestAccountDeletion(api.user.id, { hideFromPolls });
     } catch (error) {
-        $("#deleteAccountStatus").textContent = error.message || "Could not schedule account deletion.";
+        setButtonLoading(button, false);
+        $("#deleteAccountStatus").textContent = hideFromPolls
+            ? "We couldn't delete your account or hide your number. Nothing changed. Please try again."
+            : "We couldn't schedule deletion. Please try again.";
+        return;
+    }
+    setButtonLoading(button, false);
+    const hidden = result?.hidden_from_polls === true;
+    try { localStorage.setItem(accountDeletionHidesKey(api.user.id), hidden ? "1" : "0"); } catch { /* The note falls back to the default wording. */ }
+    api.user.deletion_requested_at = result?.requested_at || new Date().toISOString();
+    state.accountDeletionScheduledFor = result?.scheduled_for || null;
+    $("#deleteAccountDialog").close();
+    if (hideFromPolls && !hidden) {
+        // An older server, or one that skipped the hide: the account is still deleted.
+        await confirmSheet({ title: "Couldn't hide your number", message: `Your account will still be deleted in ${ACCOUNT_DELETION_GRACE_DAYS} days.`, confirmLabel: "OK", cancelLabel: "Close" });
+    }
+    showPendingDeletion();
+}
+
+function accountDeletionScheduledFor() {
+    const scheduled = new Date(state.accountDeletionScheduledFor || "");
+    if (!Number.isNaN(scheduled.getTime())) return scheduled;
+    const requestedAt = new Date(api.user?.deletion_requested_at || "");
+    return new Date(requestedAt.getTime() + ACCOUNT_DELETION_GRACE_DAYS * 86_400_000);
+}
+
+function renderPendingDeletionCountdown() {
+    const scheduled = accountDeletionScheduledFor();
+    if (Number.isNaN(scheduled.getTime())) return;
+    const total = Math.max(0, Math.ceil((scheduled.getTime() - Date.now()) / 1000));
+    const parts = { days: Math.floor(total / 86_400), hours: Math.floor((total % 86_400) / 3_600), minutes: Math.floor((total % 3_600) / 60), seconds: total % 60 };
+    const units = { days: "d", hours: "h", minutes: "m", seconds: "s" };
+    for (const [key, value] of Object.entries(parts)) {
+        $(`[data-countdown-unit="${key}"]`).textContent = `${String(value).padStart(2, "0")} ${units[key]}`;
+    }
+    $("#pendingDeletionCountdown").setAttribute("aria-label", `${parts.days} days, ${parts.hours} hours, ${parts.minutes} minutes, ${parts.seconds} seconds remaining`);
+    if (total <= 0) {
+        // AuthService.finishExpiredAccountDeletion: time's up, sign out here.
+        clearInterval(state.pendingDeletionTimer);
+        state.pendingDeletionTimer = null;
+        $("#pendingDeletionDialog").close();
+        api.clearSession();
+        showSignedOut("Your account has been deleted.");
+    }
+}
+
+function showPendingDeletion() {
+    let hides = false;
+    try { hides = localStorage.getItem(accountDeletionHidesKey(api.user?.id)) === "1"; } catch { hides = false; }
+    $("#pendingDeletionCopy").textContent = hides
+        ? "After deletion, you won't receive any more compliments in Valid. No one can vote for you in polls, even friends who have your number saved, until you come back."
+        : "After deletion, you won't receive any more compliments in Valid, but friends who have your number saved can still vote for you in polls.";
+    $("#pendingDeletionStatus").textContent = "";
+    clearInterval(state.pendingDeletionTimer);
+    renderPendingDeletionCountdown();
+    state.pendingDeletionTimer = setInterval(renderPendingDeletionCountdown, 1000);
+    const dialog = $("#pendingDeletionDialog");
+    if (!dialog.open) dialog.showModal();
+}
+
+async function cancelAccountDeletion() {
+    const button = $("#cancelDeletionButton");
+    setButtonLoading(button, true, "Keeping account…");
+    $("#pendingDeletionStatus").textContent = "";
+    try {
+        await api.cancelAccountDeletion(api.user.id);
+        api.user.deletion_requested_at = null;
+        state.accountDeletionScheduledFor = null;
+        clearInterval(state.pendingDeletionTimer);
+        state.pendingDeletionTimer = null;
+        try { localStorage.removeItem(accountDeletionHidesKey(api.user.id)); } catch { /* Nothing saved. */ }
+        $("#pendingDeletionDialog").close();
+        showToast("Your account is staying on Valid");
+    } catch (error) {
+        $("#pendingDeletionStatus").textContent = "We couldn't keep your account. Check your connection and try again.";
     } finally {
         setButtonLoading(button, false);
     }
 }
 
-function showPendingDeletion() {
-    const requestedAt = new Date(api.user.deletion_requested_at);
-    const scheduledAt = new Date(requestedAt.getTime() + 5 * 86_400_000);
-    const when = Number.isFinite(scheduledAt.getTime())
-        ? new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "short" }).format(scheduledAt)
-        : "after the five-day grace period";
-    $("#pendingDeletionCopy").textContent = `It will be permanently deleted ${when}. Keep it now to restore normal use.`;
-    $("#pendingDeletionStatus").textContent = "";
-    $("#pendingDeletionDialog").showModal();
-}
+const PASSKEY_SIGN_OUT_WARNING = "You don't have a passkey. If you lose access to this phone number after signing out, you won't be able to recover your account. Set up a passkey first.";
 
-async function cancelAccountDeletion() {
-    const button = $("#cancelDeletionButton");
-    setButtonLoading(button, true, "Restoring...");
+// SettingsView.beginPasskeyProtectedAction(.signOut): an account without a
+// passkey is warned first ("Set Up Passkey" is the main button); then unsent
+// chat items are counted (SignOutUnsentItemsAlert.swift) before signing out.
+async function confirmSignOut() {
+    const button = $("#profileSignOutButton");
+    if (button.disabled) return;
+    if (accountNeedsPasskey()) {
+        const choice = await choiceSheet({
+            title: "Don't Lose Your Account",
+            message: PASSKEY_SIGN_OUT_WARNING,
+            confirmLabel: "Set Up Passkey",
+            secondaryLabel: "Sign Out Anyway",
+        });
+        if (choice === "confirm") return void addBackupPasskey();
+        if (choice !== "secondary") return;
+    }
+    button.disabled = true;
     try {
-        await api.cancelAccountDeletion(api.user.id);
-        api.user.deletion_requested_at = null;
-        $("#pendingDeletionDialog").close();
-        showToast("Your account is staying on Valid");
-    } catch (error) {
-        $("#pendingDeletionStatus").textContent = error.message || "Could not keep your account.";
+        const userId = api.user?.id;
+        const unsent = userId ? await import("./chat/outbox.js")
+            .then(async ({ listChatTextOutbox, listChatMediaOutbox }) => (await listChatTextOutbox(userId)).length + (await listChatMediaOutbox(userId)).length)
+            .catch(() => 0) : 0;
+        if (unsent > 0 && !await confirmSheet({
+            title: "Sign out?",
+            message: unsent === 1 ? "You have 1 unsent item that will be discarded." : `You have ${unsent} unsent items that will be discarded.`,
+            confirmLabel: "Sign Out",
+            destructive: true,
+        })) return;
+        if (userId) {
+            try { localStorage.removeItem(notificationCategoryCacheKey(userId)); } catch { /* Nothing saved. */ }
+        }
+        await logoutAndReset();
     } finally {
-        setButtonLoading(button, false);
+        button.disabled = false;
     }
 }
 
 async function logoutAndReset() {
     const userId = api.user?.id;
+    state.webPushSigningOut = true;
     clearCachedAppState();
+    forgetSharedLink();
+    // Here, not in clearCachedAppState: a start that finds no session must keep
+    // a sign-up in progress (its draft is read when the sign-up opens).
+    clearSignupDraft();
+    // For You stops before anything else: no watch event is recorded after this.
+    await forYouPromise?.then((forYou) => forYou.reset()).catch(() => null);
+    if (addLinksPromise || addLinkWaiting()) await addLinks().then((links) => links.reset()).catch(() => null);
+    await presenceLifecycle?.stop();
     await preloadRoute("chats").then((route) => route?.beforeSessionEnd?.()).catch(() => null);
-    await detachWebPushSubscription().catch(() => null);
+    // While the session still works, so the server's row goes too.
+    const released = releaseDeviceForAccount();
+    await detachWebPushSubscription({ server: true }).catch(() => null);
+    await released;
     await api.logout().catch(() => null);
     await import("./chat/outbox.js")
         .then(({ clearChatOutboxes }) => clearChatOutboxes(userId))
         .catch(() => null);
+    await forgetForYouOutboxes();
     clearQuestionSubmissionState();
     api.clearSession();
     location.href = "./?signin=1";
+}
+
+async function stopCallListener() {
+    if (!callListenerStarted) return;
+    callListenerStarted = false;
+    await import("./calls/service.js").then(({ stopCallListener: stop }) => stop(api)).catch(() => null);
 }
 
 function switchPanel(panel, { historyMode = "push", restoreScroll = true } = {}) {
@@ -5851,8 +10591,9 @@ function switchPanel(panel, { historyMode = "push", restoreScroll = true } = {})
     if (panel === "chats" && !(state.config?.enable_chats === true && state.config?.enable_web_chats === true)) return;
     const previousPanel = state.activePanel;
     if (previousPanel !== panel) state.tabScrollPositions[previousPanel] = window.scrollY;
-    else if (historyMode === "push") state.tabScrollPositions[panel] = 0;
+    else if (historyMode !== "none") state.tabScrollPositions[panel] = 0;
     state.activePanel = panel;
+    if (panel !== "chats") chatPresence?.setWatched([]);
     document.body.classList.toggle("play-active", panel === "play");
     const direction = ["feed", "play", "chats", "profile"].indexOf(panel) >= ["feed", "play", "chats", "profile"].indexOf(previousPanel) ? "forward" : "back";
     $("#appView").dataset.navigationDirection = direction;
@@ -5867,6 +10608,10 @@ function switchPanel(panel, { historyMode = "push", restoreScroll = true } = {})
     if (historyMode !== "none") writeNavigationState(historyMode);
     const targetScroll = restoreScroll ? state.tabScrollPositions[panel] || 0 : 0;
     restorePanelScroll(panel, targetScroll);
+    renderTabBadges();
+    syncForYou();
+    // A return to the Inbox starts a new visit; redraw its chip counts.
+    if (panel === "feed" && previousPanel !== panel && state.feedItems.length) renderFeed();
     void activatePanelRoute(panel);
 }
 
@@ -5886,25 +10631,133 @@ function restorePanelScroll(panel, targetScroll) {
     });
 }
 
+// What the Chats view is built with, whether Chats or the Camera tab opens it first.
+function chatsRouteContext() {
+    return {
+        root: $("#chatsRoot"), api, presence: chatPresence,
+        getUser: () => api.user,
+        getConfig: () => state.config,
+        softHaptic, successHaptic, haptic, showToast,
+        installSwipeBack: edgeSwipeBackSupported() ? installEdgeSwipeBack : null,
+        onUnreadChange: renderChatUnreadBadge,
+        notifications: chatNotificationBridge,
+        onChatsLoaded: (chats) => mementoDay.setChats(chats),
+        // Chats → Requests: the Friends store's add requests beside the invitations.
+        getFriends: () => (friendsMayShow() ? friends() : null),
+        openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,
+        onPlay: async () => {
+            if (!state.profile?.school_id) return showToast('Join a school to play the Game of the Week.');
+            await openWeeklyGame({ launch: true });
+            void refreshWeeklyGame();
+        },
+    };
+}
+
+// MainTabView's middle Camera tab (CameraTabItem, CameraTabCover). It opens
+// the Memento camera while a chat still needs today's Memento, otherwise the
+// shoot-first camera; Send to picks where the capture goes.
+const mementoDay = createMementoDay();
+let chatsRouteModule = null;
+let mementoDayLoadedAt = 0;
+let mementoDayMidnightTimer = null;
+const chatsOn = () => state.config?.enable_chats === true && state.config?.enable_web_chats === true;
+const storiesOn = () => state.config?.enable_stories === true && state.config?.enable_web_stories === true;
+const mementosOn = () => chatsOn() && state.config?.enable_chat_daily_ledger === true && state.config?.enable_web_mementos === true;
+
+function renderCameraTab() {
+    const button = $("[data-camera-tab]");
+    if (!button) return;
+    button.classList.toggle("hidden", !(chatsOn() || storiesOn()));
+    const status = mementosOn() ? mementoDay.status() : null;
+    $("#cameraTabDot").classList.toggle("hidden", !status?.isDue);
+    button.setAttribute("aria-description", cameraTabHint(status));
+}
+
+// The first 50 chats (what iOS caches) say which still need today's Memento.
+async function refreshMementoDay({ force = false } = {}) {
+    if (!api.user?.id || !mementosOn()) return renderCameraTab();
+    if (!force && Date.now() - mementoDayLoadedAt < 5 * 60_000) return;
+    mementoDayLoadedAt = Date.now();
+    const current = accountScope();
+    try {
+        const response = await api.getChats(api.user.id, 50, 0);
+        if (!current()) return;
+        mementoDay.setChats(response?.items || response || []);
+    } catch (_) {
+        mementoDayLoadedAt = 0;
+    }
+    // Just after local midnight a new Memento is due.
+    clearTimeout(mementoDayMidnightTimer);
+    const midnight = new Date();
+    midnight.setHours(24, 0, 5, 0);
+    mementoDayMidnightTimer = setTimeout(() => void refreshMementoDay({ force: true }), midnight - Date.now());
+}
+
+// After the first feed paint, while the page is idle: fetch the Chats route,
+// which the camera also runs on, unless the browser asks to save data.
+function warmChatsRoute() {
+    if (navigator.connection?.saveData) return;
+    const warm = () => { void preloadCameraRoute().catch(() => null); };
+    if (typeof requestIdleCallback === "function") requestIdleCallback(warm, { timeout: 5_000 });
+    else setTimeout(warm, 1_000);
+}
+
+function preloadCameraRoute() {
+    if (chatsRouteModule) return Promise.resolve(chatsRouteModule);
+    return preloadRoute("chats").then((route) => (chatsRouteModule = route));
+}
+
+async function openCamera({ startsWithStory = false, day1 = null } = {}) {
+    if (!api.user?.id || !(chatsOn() || storiesOn())) return false;
+    const status = mementosOn() ? mementoDay.status() : null;
+    // CameraTabState.opening: no answer yet counts as due. The day-one step
+    // (memento/day-one.js) always opens the Memento camera.
+    const mementoAvailable = mementosOn() && !startsWithStory && (Boolean(day1) || (status?.isDue ?? true));
+    // Synchronous once loaded, so the camera is asked for inside the tap.
+    const route = chatsRouteModule || await preloadCameraRoute().catch(() => null);
+    if (!route) { showToast("The camera needs a connection to load. Try again."); return false; }
+    const view = route.ensureView(chatsRouteContext());
+    return view.openCaptureFlow({
+        mode: mementoAvailable ? "memento" : "snap",
+        startsWithStory, mementoAvailable, day1,
+        inviteNumbers: () => (state.mementoInviteNumbers?.userId === api.user?.id ? state.mementoInviteNumbers.byHash : null),
+        postedChatIds: () => mementoDay.postedChatIds(),
+        onMementoSent: (chatIds, choice) => { mementoDay.sendStarted(chatIds); day1?.sent(choice); },
+        onClose: () => {
+            void refreshMementoDay({ force: true });
+            void feedView?.refreshStories?.();
+            void day1?.closed();
+        },
+    });
+}
+
+// Tabs whose route code failed to load; the next visit or reconnect retries.
+const failedPanelRoutes = new Set();
+
 function activatePanelRoute(panel) {
     const context = { isCurrent: () => state.activePanel === panel };
     if (panel === "feed") Object.assign(context, {
         refreshGate: refreshFeedGateStatus,
         isLocked: isFeedVoteLocked,
         hasItems: () => state.feedItems.length > 0,
+        isStale: () => feedIsStale(FEED_TAB_RETURN_FRESHNESS_MS),
         load: loadFeed,
     });
     if (panel === "play") context.load = loadPlay;
-    if (panel === "chats") Object.assign(context, {
-        root: $("#chatsRoot"), api,
-        getUser: () => api.user,
-        getConfig: () => state.config,
-        softHaptic, successHaptic, showToast,
-        onUnreadChange: renderChatUnreadBadge,
-    });
+    if (panel === "chats") Object.assign(context, chatsRouteContext());
     if (panel === "profile") context.load = loadProfilePanel;
-    return activateRoute(panel, context).catch(() => {
+    if (panel === "chats" && friendsMayShow()) void friends().then((people) => people.mountChats($("#chatsRoot"))).catch(() => null);
+    if (panel === "chats") void activityInbox().then((inbox) => inbox.mountBell($("#chatsRoot"))).catch(() => null);
+    return activateRoute(panel, context).then(() => {
+        const recovered = failedPanelRoutes.delete(panel);
+        $(`#${panel}Panel [data-route-retry-card]`)?.remove();
+        // Rows loaded while the Feed's code was missing were never drawn.
+        if (recovered && panel === "feed" && context.isCurrent()) renderFeed();
+    }, () => {
         if (!context.isCurrent()) return;
+        failedPanelRoutes.add(panel);
+        // Chats is drawn only by its route; the other tabs still render from app.js.
+        if (panel === "chats") return showRouteRetryCard(panel);
         if (panel === "feed") return context.refreshGate().then(() => {
             if (!context.isLocked() && !context.hasItems()) return context.load(true);
         });
@@ -5912,8 +10765,25 @@ function activatePanelRoute(panel) {
     });
 }
 
+function showRouteRetryCard(panel) {
+    const root = panel === "chats" ? $("#chatsRoot") : $(`#${panel}Panel`);
+    if (!root || root.querySelector("[data-route-retry-card]")) return;
+    root.insertAdjacentHTML("afterbegin", `<div class="empty-card" data-route-retry-card role="status"><strong>Couldn't load chats</strong><p>Please try again.</p><button class="secondary-button" type="button" data-route-retry="${escapeHTML(panel)}">Try again</button></div>`);
+    root.querySelector("[data-route-retry]").addEventListener("click", () => {
+        root.querySelector("[data-route-retry-card]")?.remove();
+        void activatePanelRoute(panel);
+    });
+}
+
+function retryFailedPanelRoute() {
+    if (failedPanelRoutes.has(state.activePanel) && api.user?.id) {
+        $(`#${state.activePanel}Panel [data-route-retry-card]`)?.remove();
+        void activatePanelRoute(state.activePanel);
+    }
+}
+
 async function refreshActivePanel() {
-    softHaptic(12);
+    softHaptic("medium");
     if (state.activePanel === "feed") {
         await loadFeed(true);
         await (await prepareFeedView()).refreshStories?.();
@@ -5927,8 +10797,23 @@ async function refreshActivePanel() {
     successHaptic();
 }
 
+// A pull only refreshes when the drag starts on the page itself at the top:
+// not inside a scrolled container, and never inside a fixed-position layer
+// (the chat room is fixed, so window.scrollY stays 0 while its history scrolls).
+function pullRefreshAllowedFrom(target) {
+    for (let element = target instanceof Element ? target : null; element && element !== document.body; element = element.parentElement) {
+        if (element.scrollTop > 0) return false;
+        const style = getComputedStyle(element);
+        if (style.position === "fixed" || style.position === "sticky" && element.scrollHeight > element.clientHeight) return false;
+    }
+    return true;
+}
+
 function beginPullRefresh(event) {
-    if (!document.body.classList.contains("authenticated") || window.scrollY > 0 || $("dialog[open], .detail-screen:not(.hidden)")) return;
+    state.pullRefreshStartY = null;
+    // iOS refreshes only the Feed and Chats lists by pulling.
+    if (!document.body.classList.contains("authenticated") || !["feed", "chats"].includes(state.activePanel) || state.pullRefreshing || window.scrollY > 0
+        || $("dialog[open], .detail-screen:not(.hidden)") || event.touches?.length > 1 || !pullRefreshAllowedFrom(event.target)) return;
     state.pullRefreshStartY = event.touches?.[0]?.clientY ?? null;
     state.pullRefreshDistance = 0;
 }
@@ -5942,6 +10827,8 @@ function renderPullRefreshDistance() {
         "--pull-distance": `${state.pullRefreshDistance}px`,
         "--pull-opacity": String(Math.min(1, state.pullRefreshDistance / 50)),
     });
+    // Follow the finger exactly; the transition only animates the release.
+    indicator.classList.add("dragging");
     indicator.classList.toggle("ready", state.pullRefreshDistance >= 64);
 }
 
@@ -5953,7 +10840,7 @@ function movePullRefresh(event) {
     if (pullRefreshFrame === null) pullRefreshFrame = requestAnimationFrame(renderPullRefreshDistance);
 }
 
-function endPullRefresh() {
+async function endPullRefresh() {
     if (state.pullRefreshStartY === null) return;
     const shouldRefresh = state.pullRefreshDistance >= 64;
     state.pullRefreshStartY = null;
@@ -5961,20 +10848,47 @@ function endPullRefresh() {
     if (pullRefreshFrame !== null) cancelAnimationFrame(pullRefreshFrame);
     pullRefreshFrame = null;
     const indicator = $("#pullRefreshIndicator");
-    clearRuntimeStyles(indicator, "--pull-distance", "--pull-opacity");
-    indicator.classList.remove("ready");
-    if (shouldRefresh) refreshActivePanel();
+    indicator.classList.remove("ready", "dragging");
+    if (!shouldRefresh) {
+        clearRuntimeStyles(indicator, "--pull-distance", "--pull-opacity");
+        return;
+    }
+    // Hold a spinner at the threshold until the refresh finishes.
+    state.pullRefreshing = true;
+    indicator.classList.add("refreshing");
+    $("#pullRefreshStatus").textContent = "Refreshing…";
+    setRuntimeStyles(indicator, { "--pull-distance": "64px", "--pull-opacity": "1" });
+    try {
+        await refreshActivePanel();
+    } catch (_) {
+        // Each panel reports its own load errors inline.
+    } finally {
+        state.pullRefreshing = false;
+        indicator.classList.remove("refreshing");
+        $("#pullRefreshStatus").textContent = "Updated";
+        clearRuntimeStyles(indicator, "--pull-distance", "--pull-opacity");
+    }
+}
+
+// Screens that pop like a UINavigationController (detail screens, the chat room).
+function edgeSwipeBackSupported() {
+    return isAndroidDevice() || (isStandaloneApp() && isAppleTouchDevice());
 }
 
 function installNativeSheetGestures() {
-    if (!isAndroidDevice()) return;
-    for (const dialog of $$("dialog.modal")) {
+    if (edgeSwipeBackSupported()) {
+        for (const screen of $$(".detail-screen")) installEdgeSwipeBack(screen, () => closeDetailScreen(screen));
+    }
+    // Sheets drag down on every phone, iPhone included (styles.css: dialog.modal at <=470px).
+    for (const dialog of $$("dialog.modal, #godModePitchDialog")) {
         if (dialog.dataset.sheetGesture === "1" || dialog.classList.contains("reaction-picker-dialog")) continue;
         dialog.dataset.sheetGesture = "1";
         let startY = null;
         let dragDistance = 0;
         let dragFrame = null;
         dialog.addEventListener("pointerdown", (event) => {
+            // The God Mode paywall is a sheet at every width (GodModePitchView).
+            if (dialog.id !== "godModePitchDialog" && !matchMedia("(max-width: 470px)").matches) return;
             const rect = dialog.getBoundingClientRect();
             if (event.clientY - rect.top > 72 || event.target.closest("button, input, textarea, select, a")) return;
             startY = event.clientY;
@@ -6009,23 +10923,93 @@ function installNativeSheetGestures() {
         });
     }
 
-    for (const screen of $$(".detail-screen")) {
-        let startX = null;
-        screen.addEventListener("pointerdown", (event) => {
-            if (event.clientX <= 24 && !event.target.closest("input, textarea, select")) startX = event.clientX;
-        });
-        screen.addEventListener("pointerup", (event) => {
-            if (startX !== null && event.clientX - startX > 88) closeDetailScreen(screen);
-            startX = null;
-        });
-        screen.addEventListener("pointercancel", () => { startX = null; });
-    }
 }
 
+function isAppleTouchDevice() {
+    return /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+}
+
+// UIKit-style interactive pop: a drag from the left edge moves the screen with
+// the finger (rubber-banding past the edge) and completes past a third of the
+// width or on a fast flick. Installed iPhone apps have no browser back gesture.
+// `onTrack` runs when a drag is recognised (e.g. to reveal the screen below);
+// `onSettle(complete)` runs once it has finished, before `onBack`.
+function installEdgeSwipeBack(screen, onBack, { onTrack, onSettle } = {}) {
+    const EDGE = 24;
+    let gesture = null;
+    const setOffset = (x) => setRuntimeStyles(screen, { "--swipe-x": `${x}px` });
+    const finish = (complete) => {
+        const width = screen.getBoundingClientRect().width;
+        const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        screen.classList.remove("swipe-tracking");
+        const settle = () => {
+            screen.classList.remove("swipe-settling");
+            clearRuntimeStyles(screen, "--swipe-x");
+            onSettle?.(complete);
+            if (complete) onBack();
+        };
+        if (reduceMotion) return settle();
+        screen.classList.add("swipe-settling");
+        setOffset(complete ? width : 0);
+        setTimeout(settle, 240);
+    };
+    screen.addEventListener("touchstart", (event) => {
+        const touch = event.touches[0];
+        if (event.touches.length !== 1 || touch.clientX > EDGE || screen.classList.contains("swipe-settling")
+            || event.target.closest("input, textarea, select, [contenteditable='true']")) return;
+        gesture = { x: touch.clientX, y: touch.clientY, dx: 0, tracking: false, samples: [[touch.clientX, event.timeStamp]] };
+    }, { passive: true });
+    screen.addEventListener("touchmove", (event) => {
+        if (!gesture) return;
+        const touch = event.touches[0];
+        const dx = touch.clientX - gesture.x;
+        const dy = touch.clientY - gesture.y;
+        if (!gesture.tracking) {
+            // Decide once: a mostly vertical drag is a scroll, not a back swipe.
+            if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { gesture = null; return; }
+            if (dx < 8) return;
+            gesture.tracking = true;
+            screen.classList.add("swipe-tracking");
+            onTrack?.();
+        }
+        event.preventDefault();
+        // Past the left edge the screen resists like a rubber band.
+        gesture.dx = dx >= 0 ? dx : -Math.sqrt(-dx) * 2;
+        gesture.samples = [...gesture.samples.slice(-4), [touch.clientX, event.timeStamp]];
+        setOffset(gesture.dx);
+    }, { passive: false });
+    const end = (event) => {
+        if (!gesture) return;
+        const { tracking, dx, samples } = gesture;
+        gesture = null;
+        if (!tracking) return;
+        const [[firstX, firstTime], [lastX, lastTime]] = [samples[0], samples.at(-1)];
+        const velocity = (lastX - firstX) / Math.max(1, lastTime - firstTime);
+        const width = screen.getBoundingClientRect().width;
+        finish(event.type === "touchend" && dx > 0 && (dx > width / 3 || velocity > 0.5));
+    };
+    screen.addEventListener("touchend", end, { passive: true });
+    screen.addEventListener("touchcancel", end, { passive: true });
+}
+
+// ConnectionIndicatorModel: "Connecting…" floats over the Feed once the
+// network has been gone 1.5 s (a blip never shows) and goes when it returns.
+const CONNECTING_SHOW_AFTER_MS = 1500;
+let connectingTimer = 0;
 function updateNetworkStatus() {
     const offline = !navigator.onLine;
-    $("#networkBanner").classList.toggle("hidden", !offline);
-    if (!offline) showToast("Back online");
+    const banner = $("#networkBanner");
+    clearTimeout(connectingTimer);
+    if (offline) {
+        connectingTimer = setTimeout(() => banner.classList.toggle("hidden", navigator.onLine), CONNECTING_SHOW_AFTER_MS);
+        return;
+    }
+    banner.classList.add("hidden");
+    // Whatever the Feed couldn't load offline loads again now.
+    if (state.feedFailedOffline) {
+        state.feedFailedOffline = false;
+        if (api.user?.id) void loadFeed(true);
+    }
 }
 
 function isStandaloneApp() {
@@ -6072,6 +11056,7 @@ function finishAndroidInstall() {
 }
 
 async function installWebApp() {
+    if (iosInstallAvailable()) return openIOSInstall();
     if (!state.installPrompt) {
         if ($("#androidInstallDialog").open) {
             $("#androidInstallStatus").textContent = "Open Chrome’s ⋮ menu and choose Install app or Add to Home screen.";
@@ -6092,28 +11077,336 @@ async function installWebApp() {
     }
 }
 
+// The "Valid is ready to update" card. It must stay tappable over anything the
+// app shows: an open modal <dialog> (every Android bottom sheet, the passkey
+// prompt) makes the rest of the document inert, so a card outside it can be
+// seen through the backdrop but not tapped (web-v114 support case). The card
+// is a manual popover that lives inside the topmost open modal dialog, where it
+// is not inert, and is re-shown there so it paints above the dialog itself.
+const APP_UPDATE_RETRY_MS = 2000;
+const APP_UPDATE_AUTO_KEY = "valid:auto-update-attempt";
+const APP_UPDATE_AUTO_COOLDOWN_MS = 10 * 60_000;
+// Set before every update reload: the browser may still be activating the new
+// worker (it waits for the old one's in-flight requests), so the next page
+// keeps asking for it and reloads once it takes over.
+const APP_UPDATE_PENDING_KEY = "valid:app-update-pending";
+const APP_UPDATE_PENDING_MS = 60_000;
+const APP_UPDATE_GIVE_UP_MS = 15_000;
+// Browsers re-check the worker only on a navigation, so an installed app that
+// is resumed from the background would never hear of a new version. Check on
+// resume and every 30 minutes while visible; a found update only shows the
+// card (it never reloads by itself mid-use).
+const APP_UPDATE_CHECK_INTERVAL_MS = 30 * 60_000;
+const APP_UPDATE_CHECK_MIN_GAP_MS = 60_000;
+let appUpdateCheckedAt = 0;
+const modalDialogOpenOrder = new Map();
+let modalDialogOpenCounter = 0;
+let appUpdatePlacementQueued = false;
+let appUpdateRetryTimers = [];
+let appUserInteracted = false;
+const watchedAppUpdateWorkers = new WeakSet();
+
+function appUpdatePromptVisible() {
+    return !$("#appUpdatePrompt").classList.contains("hidden");
+}
+
+function topmostModalDialog() {
+    let topmost = null;
+    let topmostOrder = -1;
+    for (const dialog of document.querySelectorAll("dialog[open]")) {
+        let modal = false;
+        try { modal = dialog.matches(":modal"); } catch (_) { modal = false; }
+        if (!modal) continue;
+        if (!modalDialogOpenOrder.has(dialog)) modalDialogOpenOrder.set(dialog, ++modalDialogOpenCounter);
+        const order = modalDialogOpenOrder.get(dialog);
+        if (order > topmostOrder) {
+            topmost = dialog;
+            topmostOrder = order;
+        }
+    }
+    return topmost;
+}
+
+function placeAppUpdatePrompt() {
+    appUpdatePlacementQueued = false;
+    const prompt = $("#appUpdatePrompt");
+    if (!prompt || !appUpdatePromptVisible()) return;
+    const host = topmostModalDialog() || document.body;
+    if (prompt.parentElement !== host) host.append(prompt);
+    prompt.classList.toggle("in-dialog", host !== document.body);
+    if (typeof prompt.showPopover !== "function" || !prompt.hasAttribute("popover")) return;
+    try {
+        if (prompt.matches(":popover-open")) prompt.hidePopover();
+        prompt.showPopover();
+    } catch (_) { /* The fixed-position card still shows inside the host. */ }
+}
+
+function scheduleAppUpdatePromptPlacement() {
+    if (appUpdatePlacementQueued) return;
+    appUpdatePlacementQueued = true;
+    queueMicrotask(placeAppUpdatePrompt);
+}
+
+function watchModalDialogsForAppUpdate() {
+    new MutationObserver((records) => {
+        for (const record of records) {
+            const dialog = record.target;
+            if (!(dialog instanceof HTMLDialogElement)) continue;
+            if (dialog.open) modalDialogOpenOrder.set(dialog, ++modalDialogOpenCounter);
+            else modalDialogOpenOrder.delete(dialog);
+        }
+        if (appUpdatePromptVisible()) scheduleAppUpdatePromptPlacement();
+    }).observe(document.body, { attributes: true, attributeFilter: ["open"], subtree: true });
+    // A closing dialog may be removed from the DOM right after (ui-dialogs.js);
+    // move the card back out before it goes with it.
+    document.addEventListener("close", () => {
+        if (appUpdatePromptVisible()) placeAppUpdatePrompt();
+    }, true);
+    const prompt = $("#appUpdatePrompt");
+    // Keep sheet drag and backdrop-dismiss handlers on the host dialog from
+    // treating a tap on the card as a tap on the sheet or its backdrop.
+    for (const type of ["pointerdown", "click"]) {
+        prompt.addEventListener(type, (event) => event.stopPropagation());
+    }
+}
+
+function setAppUpdateButton(mode) {
+    const button = $("#applyAppUpdate");
+    const busy = mode === "busy";
+    button.disabled = busy;
+    button.setAttribute("aria-busy", busy ? "true" : "false");
+    button.textContent = busy ? "Updating…" : mode === "retry" ? "Try again" : "Update";
+}
+
+function hideAppUpdatePrompt() {
+    const prompt = $("#appUpdatePrompt");
+    try { if (prompt.matches(":popover-open")) prompt.hidePopover(); } catch (_) { /* Not a popover. */ }
+    prompt.classList.add("hidden");
+    prompt.classList.remove("in-dialog");
+    if (prompt.parentElement !== document.body) document.body.append(prompt);
+}
+
 function showAppUpdatePrompt(worker) {
     if (!worker) return;
+    watchAppUpdateWorker(worker);
     state.waitingServiceWorker = worker;
+    // A newer worker arrived while an update was already under way: send it on.
+    if (state.appUpdateRequested) {
+        worker.postMessage({ type: "SKIP_WAITING" });
+        return;
+    }
+    setAppUpdateButton("idle");
     $("#appUpdatePrompt").classList.remove("hidden");
+    placeAppUpdatePrompt();
+}
+
+function watchAppUpdateWorker(worker) {
+    if (watchedAppUpdateWorkers.has(worker)) return;
+    watchedAppUpdateWorkers.add(worker);
+    worker.addEventListener("statechange", () => {
+        if (worker.state === "activated" && state.appUpdateRequested) reloadForAppUpdate();
+        if (worker.state !== "redundant" || state.waitingServiceWorker !== worker) return;
+        // The worker the card points at was replaced; follow the newest one.
+        navigator.serviceWorker.getRegistration().then((registration) => {
+            if (registration?.waiting && registration.waiting !== worker) showAppUpdatePrompt(registration.waiting);
+            else if (!registration?.waiting && !registration?.installing && !state.appUpdateRequested) hideAppUpdatePrompt();
+        }).catch(() => null);
+    });
+}
+
+let appUpdateReloading = false;
+function reloadForAppUpdate() {
+    if (appUpdateReloading) return;
+    appUpdateReloading = true;
+    for (const timer of appUpdateRetryTimers) clearTimeout(timer);
+    appUpdateRetryTimers = [];
+    // A reload can race the activation and come back from the old worker;
+    // the next page checks and finishes the job (see resumePendingAppUpdate).
+    try { sessionStorage.setItem(APP_UPDATE_PENDING_KEY, `${Date.now()}:${appUpdateReloadCount + 1}`); } catch (_) { /* Reload anyway. */ }
+    location.reload();
+}
+
+async function currentWaitingWorker() {
+    try {
+        const registration = await navigator.serviceWorker.getRegistration();
+        return registration?.waiting || null;
+    } catch (_) {
+        return null;
+    }
+}
+
+async function applyAppUpdate({ automatic = false } = {}) {
+    if (state.appUpdateRequested) return;
+    state.appUpdateRequested = true;
+    if (!automatic) setAppUpdateButton("busy");
+    const worker = await currentWaitingWorker() || state.waitingServiceWorker;
+    if (!worker || worker.state === "redundant" || worker.state === "activated") {
+        // Nothing left to activate: the new worker already controls this page
+        // (or the update vanished). A reload loads whatever is current.
+        reloadForAppUpdate();
+        return;
+    }
+    watchAppUpdateWorker(worker);
+    state.waitingServiceWorker = worker;
+    worker.postMessage({ type: "SKIP_WAITING" });
+    // controllerchange normally reloads within a few hundred ms. If it never
+    // comes, ask whichever worker is waiting now, then reload regardless: a
+    // fresh launch shows the card again if the worker is still waiting.
+    appUpdateRetryTimers.push(setTimeout(async () => {
+        const retryWorker = await currentWaitingWorker();
+        if (retryWorker) {
+            watchAppUpdateWorker(retryWorker);
+            state.waitingServiceWorker = retryWorker;
+            retryWorker.postMessage({ type: "SKIP_WAITING" });
+        }
+    }, APP_UPDATE_RETRY_MS));
+    appUpdateRetryTimers.push(setTimeout(reloadForAppUpdate, APP_UPDATE_RETRY_MS * 2));
+}
+
+// After a fallback reload: keep the update request alive for a few seconds so
+// a late activation still reloads onto the new version, then hand control back
+// to the card (enabled) if nothing happened.
+// How many update reloads led to this page (0 = none pending). Capped so a
+// page that keeps coming back stale can never reload in a loop.
+const APP_UPDATE_MAX_RELOADS = 3;
+let appUpdateReloadCount = 0;
+
+function takePendingAppUpdate() {
+    try {
+        const [since, count] = String(sessionStorage.getItem(APP_UPDATE_PENDING_KEY) || "").split(":").map(Number);
+        sessionStorage.removeItem(APP_UPDATE_PENDING_KEY);
+        if (!(since > 0) || Date.now() - since > APP_UPDATE_PENDING_MS) return 0;
+        return Math.max(1, Number.isFinite(count) ? count : 1);
+    } catch (_) {
+        return 0;
+    }
+}
+
+// The hashed release this document was built from (dist only), e.g. the
+// "<release>" in /app/_static/<release>/app.js.
+function pageRelease() {
+    const entry = document.querySelector('script[type="module"][src]')?.src || "";
+    return entry.match(/\/_static\/([0-9a-f]{8,})\//)?.[1] || null;
+}
+
+// True when the active worker's app-shell cache is a different release than
+// this document: the reload raced the activation and the old worker served it.
+async function pageIsBehindActiveWorker() {
+    const release = pageRelease();
+    if (!release || typeof caches === "undefined") return false;
+    const registration = await navigator.serviceWorker.getRegistration();
+    const active = registration?.active;
+    if (!active) return false;
+    if (active.state !== "activated") {
+        await new Promise((resolve) => {
+            const timer = setTimeout(resolve, 5000);
+            active.addEventListener("statechange", () => {
+                if (active.state === "activated" || active.state === "redundant") {
+                    clearTimeout(timer);
+                    resolve();
+                }
+            });
+        });
+    }
+    const shells = (await caches.keys()).filter((name) => name.startsWith("valid-web-"));
+    return shells.length > 0 && !shells.some((name) => name.includes(release));
+}
+
+// After a fallback reload: keep the update request alive for a while so a late
+// activation still reloads onto the new version, then hand control back to the
+// card (enabled) if nothing happened. The flag is consumed, so this reloads at
+// most once more.
+function resumePendingAppUpdate(registration) {
+    const worker = registration.waiting || registration.installing;
+    if (worker) {
+        watchAppUpdateWorker(worker);
+        state.waitingServiceWorker = worker;
+        if (worker === registration.waiting) worker.postMessage({ type: "SKIP_WAITING" });
+    } else {
+        // Nothing waiting: either this page is current (done) or it came back
+        // from the old worker while the new one activated (reload once more).
+        pageIsBehindActiveWorker().catch(() => false).then((behind) => {
+            if (behind && appUpdateReloadCount < APP_UPDATE_MAX_RELOADS) {
+                reloadForAppUpdate();
+                return;
+            }
+            for (const timer of appUpdateRetryTimers) clearTimeout(timer);
+            appUpdateRetryTimers = [];
+            state.appUpdateRequested = false;
+        });
+    }
+    appUpdateRetryTimers.push(setTimeout(() => {
+        if (appUpdateReloading) return;
+        state.appUpdateRequested = false;
+        if (registration.waiting) showAppUpdatePrompt(registration.waiting);
+    }, APP_UPDATE_GIVE_UP_MS));
+}
+
+function checkForAppUpdate(registration) {
+    if (document.visibilityState !== "visible" || navigator.onLine === false || state.appUpdateRequested) return;
+    if (Date.now() - appUpdateCheckedAt < APP_UPDATE_CHECK_MIN_GAP_MS) return;
+    appUpdateCheckedAt = Date.now();
+    registration.update().catch(() => null);
+}
+
+function watchForAppUpdates(registration) {
+    const check = () => checkForAppUpdate(registration);
+    document.addEventListener("visibilitychange", check);
+    addEventListener("online", check);
+    setInterval(check, APP_UPDATE_CHECK_INTERVAL_MS);
+}
+
+function noteAppUserInteraction() {
+    appUserInteracted = true;
+}
+
+// At a cold start nothing is on screen yet, so a worker that is already waiting
+// is applied straight away instead of asking. Guarded against reload loops.
+function maybeApplyAppUpdateAtLaunch(registration) {
+    if (!registration.waiting || !navigator.serviceWorker.controller || appUserInteracted) return false;
+    if (document.visibilityState !== "visible" || performance.now() > 15_000) return false;
+    try {
+        const last = Number(localStorage.getItem(APP_UPDATE_AUTO_KEY) || 0);
+        if (Date.now() - last < APP_UPDATE_AUTO_COOLDOWN_MS) return false;
+        localStorage.setItem(APP_UPDATE_AUTO_KEY, String(Date.now()));
+    } catch (_) {
+        return false;
+    }
+    state.waitingServiceWorker = registration.waiting;
+    void applyAppUpdate({ automatic: true });
+    return true;
 }
 
 function registerAppServiceWorker() {
+    // Set before register() resolves: the new worker can take control (and
+    // fire controllerchange) while this page is still starting.
+    appUpdateReloadCount = takePendingAppUpdate();
+    const resumingUpdate = appUpdateReloadCount > 0;
+    if (resumingUpdate) state.appUpdateRequested = true;
+    for (const type of ["pointerdown", "keydown"]) addEventListener(type, noteAppUserInteraction, { capture: true, once: true });
+    watchModalDialogsForAppUpdate();
     navigator.serviceWorker.register("./service-worker.js", { updateViaCache: "none" }).then((registration) => {
         refreshWebPushStatus();
-        if (registration.waiting) showAppUpdatePrompt(registration.waiting);
+        if (resumingUpdate) {
+            resumePendingAppUpdate(registration);
+        } else if (registration.waiting && !maybeApplyAppUpdateAtLaunch(registration)) {
+            showAppUpdatePrompt(registration.waiting);
+        }
         registration.addEventListener("updatefound", () => {
             const worker = registration.installing;
             worker?.addEventListener("statechange", () => {
                 if (worker.state === "installed" && navigator.serviceWorker.controller) showAppUpdatePrompt(worker);
             });
         });
+        watchForAppUpdates(registration);
     }).catch(() => null);
-    let refreshing = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (refreshing || !state.appUpdateRequested) return;
-        refreshing = true;
-        location.reload();
+        if (!state.appUpdateRequested) return;
+        // The new version controls the page now. A fallback reload started
+        // while it was taking over can be dropped by Chrome (the page then
+        // stayed on the old version), so this reload always goes ahead.
+        appUpdateReloading = false;
+        reloadForAppUpdate();
     });
 }
 
@@ -6133,31 +11426,12 @@ function urlBase64ToUint8Array(value) {
 }
 
 function renderWebPushStatus() {
-    const button = $("#notificationButton");
-    if (!webPushSupported()) {
-        button.classList.add("hidden");
-        renderProfileActionsVisibility();
-        renderFeedNotificationPrompt();
-        return;
-    }
-    button.classList.remove("hidden");
-    renderProfileActionsVisibility();
-    const status = $("#notificationStatusText");
-    const enabled = Boolean(state.webPushSubscription && state.webPushRegistrationState === "on");
-    button.setAttribute("aria-checked", String(enabled));
-    button.classList.toggle("on", enabled);
-    if (Notification.permission === "denied") {
-        status.textContent = "Blocked in browser settings";
-    } else if (state.webPushSubscription && state.webPushRegistrationState === "on") {
-        status.textContent = "On · tap to turn off";
-    } else if (state.webPushSubscription && state.webPushRegistrationState === "syncing") {
-        status.textContent = "Finishing setup…";
-    } else if (state.webPushSubscription && state.webPushRegistrationState === "error") {
-        status.textContent = "Setup incomplete · tap to retry";
-    } else {
-        status.textContent = "Off · tap to turn on";
-    }
+    // Settings → Notifications: the row's summary and the sheet's banner
+    // follow permission and subscription changes.
+    renderNotificationSettings();
     renderFeedNotificationPrompt();
+    // The chat notification cards follow permission and subscription changes.
+    dispatchEvent(new CustomEvent("valid:web-push-status"));
 }
 
 function subscriptionUsesVapidKey(subscription, publicKey) {
@@ -6202,10 +11476,28 @@ async function syncWebPushSubscription(subscription) {
     state.webPushSubscription = current;
     state.webPushRegistrationState = "on";
     state.webPushRegistrationError = "";
+    webPushSyncedAt = Date.now();
+    rememberPushOwner(api.user.id);
+    // The push service rejected this endpoint since (404/410: the server
+    // pruned it), so this browser holds a dead subscription. Only `pruned`
+    // says so: `created` is also true after a suspension or the per-account
+    // cap removed a healthy row. A server that sends neither never heals.
+    if (result.pruned === true) void healDeadWebPushSubscription(current);
     return current;
 }
 
-async function refreshWebPushStatus({ sync = false } = {}) {
+// focus and visibilitychange both fire on return; share one status read.
+function refreshWebPushStatus(options = {}) {
+    if (!options.sync && state.webPushStatusRefresh) return state.webPushStatusRefresh;
+    const refresh = readWebPushStatus(options).finally(() => {
+        if (state.webPushStatusRefresh === refresh) state.webPushStatusRefresh = null;
+    });
+    if (!options.sync) state.webPushStatusRefresh = refresh;
+    return refresh;
+}
+
+async function readWebPushStatus({ sync = false } = {}) {
+    await state.deviceRelease?.catch?.(() => null);
     if (!webPushSupported()) {
         renderWebPushStatus();
         return;
@@ -6220,6 +11512,9 @@ async function refreshWebPushStatus({ sync = false } = {}) {
     if (!state.webPushSubscription) {
         state.webPushRegistrationState = "off";
         state.webPushRegistrationError = "";
+        // Allowed but not subscribed (cleared site data, an expired or revoked
+        // subscription, another account signed out here): subscribe again.
+        void resubscribeWebPushQuietly();
     }
     if (sync && state.webPushSubscription && api.user?.id) {
         state.webPushRegistrationState = "syncing";
@@ -6228,7 +11523,7 @@ async function refreshWebPushStatus({ sync = false } = {}) {
             await syncWebPushSubscription(state.webPushSubscription);
         } catch (error) {
             state.webPushRegistrationState = "error";
-            state.webPushRegistrationError = error.message || "Could not finish notification setup.";
+            state.webPushRegistrationError = userMessage(error, "Could not finish notification setup.");
         }
     } else if (state.webPushSubscription && state.webPushRegistrationState === "off") {
         state.webPushRegistrationState = "syncing";
@@ -6236,21 +11531,127 @@ async function refreshWebPushStatus({ sync = false } = {}) {
     renderWebPushStatus();
 }
 
-async function detachWebPushSubscription() {
-    if (!webPushSupported() || !api.user?.id) return;
+// `server`: also delete the server's row, which needs the account's session
+// (a sign-out in place has none left: see releaseDeviceForAccount).
+async function detachWebPushSubscription({ server = true } = {}) {
+    const userId = api.user?.id;
+    if (!webPushSupported() || (server && !userId)) return;
     const registration = state.webPushSubscription ? null : await readyServiceWorker(1_500);
     const subscription = state.webPushSubscription || await registration?.pushManager.getSubscription();
     if (!subscription) return;
     const endpoint = subscription.endpoint;
     await subscription.unsubscribe();
+    rememberPushOwner(null);
     state.webPushSubscription = null;
     state.webPushRegistrationState = "off";
     state.webPushRegistrationError = "";
-    await api.deleteWebPushSubscription(api.user.id, endpoint).catch(() => null);
+    if (server) await api.deleteWebPushSubscription(userId, endpoint).catch(() => null);
     renderWebPushStatus();
 }
 
+// Which account this browser's push subscription is registered for (the id
+// only, beside the session hint): kept through a sign-out in place, so the
+// same account signing back in keeps its notifications without a new
+// subscribe; another account signing in removes it first.
+const PUSH_OWNER_KEY = "valid:pwa:v1:push-owner";
+
+function pushOwner() {
+    try { return localStorage.getItem(PUSH_OWNER_KEY) || null; } catch (_) { return null; }
+}
+
+function rememberPushOwner(userId) {
+    try {
+        if (userId) localStorage.setItem(PUSH_OWNER_KEY, String(userId));
+        else localStorage.removeItem(PUSH_OWNER_KEY);
+    } catch (_) { /* Without storage, another account's sign-in keeps the old behaviour. */ }
+    reportPushOwner();
+}
+
+// The worker registers a replaced subscription (pushsubscriptionchange) for
+// this account on its own, so it is told whose it is.
+function reportPushOwner() {
+    if (!("serviceWorker" in navigator)) return;
+    const message = () => ({ type: "VALID_PUSH_OWNER", userId: pushOwner() });
+    navigator.serviceWorker.controller?.postMessage(message());
+    void navigator.serviceWorker.ready.then((registration) => registration?.active?.postMessage(message())).catch(() => null);
+}
+
+// A subscription the push service rejected (the server answers `pruned`) is
+// replaced: unsubscribed, then subscribed again without a prompt (permission
+// is already granted). If the browser refuses that without a tap (iPhone may),
+// the existing "Turn on" card shows. At most once per start and once an hour,
+// and only for the signed-in account the subscription belongs to.
+const PUSH_HEAL_KEY = "valid:pwa:v1:push-heal-at";
+const PUSH_HEAL_INTERVAL_MS = 60 * 60_000;
+let pushHealedThisStart = false;
+let webPushSyncedAt = 0;
+
+async function healDeadWebPushSubscription(subscription) {
+    const userId = api.user?.id;
+    if (!userId || pushHealedThisStart || pushOwner() !== String(userId) || Notification.permission !== "granted"
+        || webPushTurnedOff(userId)) return false;
+    let last = 0;
+    try { last = Number(localStorage.getItem(PUSH_HEAL_KEY) || 0); } catch (_) { /* Treated as never. */ }
+    if (Date.now() - last < PUSH_HEAL_INTERVAL_MS) return false;
+    pushHealedThisStart = true;
+    try { localStorage.setItem(PUSH_HEAL_KEY, String(Date.now())); } catch (_) { /* This start's marker still holds. */ }
+    await subscription.unsubscribe().catch(() => false);
+    rememberPushOwner(null);
+    state.webPushSubscription = null;
+    state.webPushRegistrationState = "off";
+    state.webPushRegistrationError = "";
+    renderWebPushStatus();
+    return resubscribeWebPushQuietly();
+}
+
+// Re-registered on return to the app at most hourly, so a row the server
+// lost comes back (and a dead endpoint is noticed) without waiting for a sign-in.
+function webPushResyncDue() {
+    return Boolean(api.user?.id) && Date.now() - webPushSyncedAt >= PUSH_HEAL_INTERVAL_MS;
+}
+
+// An account leaving this device (logout, or a sign-out in place: session
+// expiry, account deletion, "use another account", a start that finds no
+// session, another account signing in). Synchronous first, so none of it can
+// land after the next account's first render: the icon badge and the
+// worker's count reset, private media leaves the worker's cache, and the
+// worker shows only a neutral notice for pushes until someone signs in.
+// Then the call listener (and any ring) stops. The push subscription is
+// handled by the callers (it may serve the same account again).
+// Whether an account is signed in on this page, as last told to the worker
+// (null until the session check or a sign-in decides it).
+let deviceSignedIn = null;
+
+// Tells the worker whether an account is signed in here (its push notices
+// depend on it). Sent to the controller at once and to the active worker once
+// it is ready, so a page with no controller (a hard reload, a worker just
+// registered again) still reaches it; re-sent on controllerchange and at
+// start-up. Never waits: sign-in and departures go on.
+function reportSignedInState(signedIn = deviceSignedIn) {
+    if (signedIn === null || !("serviceWorker" in navigator)) return;
+    deviceSignedIn = signedIn;
+    const message = () => ({ type: deviceSignedIn ? "VALID_SIGNED_IN" : "VALID_SIGNED_OUT" });
+    navigator.serviceWorker.controller?.postMessage(message());
+    // The current state when it lands, not the one when it was asked for.
+    void navigator.serviceWorker.ready.then((registration) => registration?.active?.postMessage(message())).catch(() => null);
+}
+
+function releaseDeviceForAccount() {
+    const worker = navigator.serviceWorker?.controller;
+    worker?.postMessage({ type: "VALID_CLEAR_MEDIA_CACHE" });
+    // A worker that is active but not controlling this page (a hard reload) holds the keys too.
+    void navigator.serviceWorker?.ready.then((registration) => {
+        if (registration?.active && registration.active !== worker) registration.active.postMessage({ type: "VALID_CLEAR_MEDIA_CACHE" });
+    }).catch(() => null);
+    worker?.postMessage({ type: "VALID_BADGE_SYNC", count: 0 });
+    reportSignedInState(false);
+    state.syncedBadgeCount = null;
+    if ("clearAppBadge" in navigator) Promise.resolve(navigator.clearAppBadge()).catch(() => null);
+    return stopCallListener();
+}
+
 async function toggleWebPush() {
+    if (!webPushSupported() && iosInstallAvailable()) return openIOSInstall();
     const button = $("#notificationButton");
     if (state.webPushBusy || !webPushSupported()) return;
     if (Notification.permission === "denied") {
@@ -6272,9 +11673,12 @@ async function toggleWebPush() {
         const existing = state.webPushSubscription || await registration.pushManager.getSubscription();
         if (existing) {
             if (state.webPushRegistrationState === "on") {
+                // Turned off here on purpose: the quiet re-subscribe must not undo it.
+                setWebPushTurnedOff(api.user?.id, true);
                 await detachWebPushSubscription();
                 showToast("Notifications turned off");
             } else {
+                setWebPushTurnedOff(api.user?.id, false);
                 state.webPushSubscription = existing;
                 state.webPushRegistrationState = "syncing";
                 renderWebPushStatus();
@@ -6292,29 +11696,18 @@ async function toggleWebPush() {
             showToast("Notifications were not enabled.");
             return;
         }
-        if (!config?.enabled || !config.vapid_public_key) {
-            throw new Error("Notifications are not configured yet.");
-        }
-
-        state.webPushRegistrationState = "syncing";
-        renderWebPushStatus();
-        const subscription = await registration.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: urlBase64ToUint8Array(config.vapid_public_key),
-        });
-        state.webPushSubscription = subscription;
-        await syncWebPushSubscription(subscription);
-        renderWebPushStatus();
+        setWebPushTurnedOff(api.user?.id, false);
+        await subscribeWebPush(registration, config);
         showToast("Notifications are on");
     } catch (error) {
         if (state.webPushSubscription) {
             state.webPushRegistrationState = "error";
-            state.webPushRegistrationError = error.message || "Could not finish notification setup.";
+            state.webPushRegistrationError = userMessage(error, "Could not finish notification setup.");
         } else {
             state.webPushRegistrationState = "off";
         }
         renderWebPushStatus();
-        showToast(error.message || "Could not enable notifications.");
+        showToast(userMessage(error, "Could not enable notifications."));
     } finally {
         state.webPushBusy = false;
         button.disabled = false;
@@ -6322,17 +11715,232 @@ async function toggleWebPush() {
     }
 }
 
+async function subscribeWebPush(registration, config) {
+    if (!config?.enabled || !config.vapid_public_key) {
+        throw new Error("Notifications are not configured yet.");
+    }
+    state.webPushRegistrationState = "syncing";
+    renderWebPushStatus();
+    const subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(config.vapid_public_key),
+    });
+    state.webPushSubscription = subscription;
+    await syncWebPushSubscription(subscription);
+    renderWebPushStatus();
+    return subscription;
+}
+
+const webPushTurnedOffKey = (userId) => `valid:web-push-turned-off:${userId}`;
+
+// Also kept in memory: with storage blocked, the next focus would otherwise
+// quietly undo an "off" chosen a moment ago in this page.
+const webPushTurnedOffThisPage = new Set();
+
+function webPushTurnedOff(userId) {
+    if (!userId) return false;
+    if (webPushTurnedOffThisPage.has(userId)) return true;
+    try { return localStorage.getItem(webPushTurnedOffKey(userId)) === "1"; }
+    catch (_) { return false; }
+}
+
+function setWebPushTurnedOff(userId, off) {
+    if (!userId) return;
+    if (off) webPushTurnedOffThisPage.add(userId);
+    else webPushTurnedOffThisPage.delete(userId);
+    try {
+        if (off) localStorage.setItem(webPushTurnedOffKey(userId), "1");
+        else localStorage.removeItem(webPushTurnedOffKey(userId));
+    } catch (_) { /* Without storage, a turned-off switch can come back on a later visit. */ }
+}
+
+const QUIET_RESUBSCRIBE_RETRY_MS = 10 * 60_000;
+let quietResubscribe = null;
+
+// Permission is already "granted" but this browser has no subscription, so
+// pushes for this account go nowhere. Subscribe again without asking (no
+// prompt is shown for a granted permission). One attempt at a time; after a
+// failure, wait before trying again so focus/visibility events cannot loop.
+function resubscribeWebPushQuietly(source = null) {
+    const userId = api.user?.id;
+    if (!userId || state.webPushSigningOut || state.webPushBusy || !webPushSupported()
+        || Notification.permission !== "granted" || state.webPushSubscription || webPushTurnedOff(userId)) {
+        return Promise.resolve(false);
+    }
+    if (quietResubscribe?.running) return quietResubscribe.running;
+    if (quietResubscribe?.userId === userId && Date.now() - quietResubscribe.failedAt < QUIET_RESUBSCRIBE_RETRY_MS) {
+        return Promise.resolve(false);
+    }
+    const attempt = { userId, failedAt: 0, running: null };
+    quietResubscribe = attempt;
+    attempt.running = (async () => {
+        try {
+            await state.deviceRelease?.catch?.(() => null);
+            const registration = await readyServiceWorker();
+            if (!registration) throw new Error("Notification setup is not ready.");
+            const [existing, config] = await Promise.all([registration.pushManager.getSubscription(), api.getWebPushConfig()]);
+            // The account, permission or another path may have changed meanwhile.
+            if (api.user?.id !== userId || state.webPushSigningOut || state.webPushBusy
+                || Notification.permission !== "granted" || state.webPushSubscription
+                || webPushTurnedOff(userId)) return false;
+            if (existing) {
+                state.webPushSubscription = existing;
+                state.webPushRegistrationState = "syncing";
+                await syncWebPushSubscription(existing);
+                renderWebPushStatus();
+                return false;
+            }
+            await subscribeWebPush(registration, config);
+            void api.recordNotificationPreferencesAction("web_resubscribed", source).catch(() => null);
+            return true;
+        } catch (_) {
+            attempt.failedAt = Date.now();
+            state.webPushRegistrationState = state.webPushSubscription ? "error" : "off";
+            renderWebPushStatus();
+            return false;
+        } finally {
+            attempt.running = null;
+        }
+    })();
+    return attempt.running;
+}
+
+// The chat card's "Notify me". The browser is asked first, synchronously
+// inside the tap: mobile Chrome needs the user gesture, and awaiting the
+// service worker first can consume it.
+function enableWebPushFromPrompt() {
+    if (!webPushSupported()) return Promise.resolve({ permission: "unsupported", prompted: false, subscribed: false });
+    const prompted = Notification.permission === "default";
+    const permissionPromise = prompted ? Notification.requestPermission() : Promise.resolve(Notification.permission);
+    return finishWebPushFromPrompt(prompted, permissionPromise);
+}
+
+async function finishWebPushFromPrompt(prompted, permissionPromise) {
+    if (state.webPushBusy) {
+        return { permission: await permissionPromise.catch(() => Notification.permission), prompted, subscribed: false };
+    }
+    const button = $("#notificationButton");
+    state.webPushBusy = true;
+    button.disabled = true;
+    let permission = Notification.permission;
+    try {
+        permission = await permissionPromise;
+        if (permission !== "granted") return { permission, prompted, subscribed: false };
+        setWebPushTurnedOff(api.user?.id, false);
+        const registration = await readyServiceWorker();
+        if (!registration) throw new Error("Notification setup is not ready. Try again in a moment.");
+        const existing = state.webPushSubscription || await registration.pushManager.getSubscription();
+        if (existing) {
+            state.webPushSubscription = existing;
+            state.webPushRegistrationState = "syncing";
+            renderWebPushStatus();
+            await syncWebPushSubscription(existing);
+        } else {
+            await subscribeWebPush(registration, await api.getWebPushConfig());
+        }
+        return { permission, prompted, subscribed: true };
+    } catch (error) {
+        if (state.webPushSubscription) {
+            state.webPushRegistrationState = "error";
+            state.webPushRegistrationError = userMessage(error, "Could not finish notification setup.");
+        } else {
+            state.webPushRegistrationState = "off";
+        }
+        return { permission: Notification.permission, prompted, subscribed: false, error };
+    } finally {
+        state.webPushBusy = false;
+        button.disabled = false;
+        renderWebPushStatus();
+    }
+}
+
+// What the chat notification cards need. iPhone Safari outside the Home
+// Screen app has no Web Push; it keeps the Add to Home Screen sheet instead.
+const chatNotificationBridge = {
+    // iPhone Safari outside the Home Screen app cannot get Web Push: the chat
+    // card still shows there, offering "Add to Home Screen".
+    permission() {
+        if (!webPushSupported()) return iosInstallAvailable() ? "install" : "unsupported";
+        return Notification.permission;
+    },
+    install: () => openIOSInstall(),
+    enable: enableWebPushFromPrompt,
+    ensureSubscribed: (source) => resubscribeWebPushQuietly(source),
+    record: (action, source) => api.recordNotificationPreferencesAction(action, source),
+};
+
+// The notification soft prompt (Play congrats, onboarding) uses the same
+// Web Push path as the chat cards. The localhost demo has no push service:
+// ?push=default|denied fakes a browser there (?pushanswer= what it answers).
+function demoNotificationBridge() {
+    const params = new URLSearchParams(location.search);
+    let permission = params.get("push");
+    if (!["default", "denied", "granted"].includes(permission)) return null;
+    return {
+        permission: () => permission,
+        enable() {
+            const prompted = permission === "default";
+            if (prompted) permission = ["granted", "denied", "default"].includes(params.get("pushanswer")) ? params.get("pushanswer") : "granted";
+            return new Promise((resolve) => setTimeout(() => resolve({ permission, prompted, subscribed: permission === "granted" }), 150));
+        },
+        ensureSubscribed: () => Promise.resolve(false),
+        record: () => Promise.resolve(null),
+    };
+}
+configureNotificationSoftPrompt((demoMode && demoNotificationBridge()) || chatNotificationBridge);
+
 function bindEvents() {
     $("#passkeyButton").addEventListener("click", handlePasskeySignIn);
-    $("#createAccountButton").addEventListener("click", openSignupDialog);
-    $('#signupRecoverAccount').addEventListener('click', async () => {
-        $('#signupDialog').close();
-        await handlePasskeySignIn();
+    // A profile's "Ask anonymously": the in-app composer (iOS UserProfileView
+    // askAction), not the public page; the link stays as the fallback.
+    $("#classmateProfileCard").addEventListener("click", (event) => {
+        const link = event.target.closest(".classmate-ask-button");
+        const publicToken = state.selectedClassmateAskTarget?.public_token;
+        if (!link || !publicToken || event.metaKey || event.ctrlKey || event.shiftKey) return;
+        event.preventDefault();
+        void asks().then((module) => module.openComposer({ publicToken, shareToken: null })).catch(() => { location.href = link.href; });
     });
-    $("[data-signup-login]").addEventListener("click", () => {
-        $("#signupDialog").close();
-        handlePasskeySignIn();
+    $('#signupRecoverAccount').addEventListener('click', () => openSignInSheet({ startPasskey: true }));
+    // "Already have an account? Log in" opens the sheet and, in the same tap,
+    // the passkey prompt (iOS starts Face ID as the sheet appears).
+    $("[data-signup-login]").addEventListener("click", () => openSignInSheet({ startPasskey: true }));
+    $("#signInDialog").addEventListener("click", (event) => {
+        if (event.target.closest("[data-sign-in-cancel]")) closeSignInSheet();
+        if (event.target.closest("[data-sign-in-phone]")) showSignInSection("phone");
+        if (event.target.closest("[data-sign-in-passkey]")) showSignInSection("passkey");
+        if (event.target.closest("[data-sign-in-change-phone]")) {
+            clearInterval(state.signInResendTimer);
+            state.signInPhone = null;
+            showSignInSection("phone");
+        }
     });
+    $("#signInDialog").addEventListener("close", () => clearInterval(state.signInResendTimer));
+    $("#signInPhone").addEventListener("input", (event) => {
+        event.currentTarget.value = formatSignupPhone(event.currentTarget.value);
+        $("#signInSendCode").disabled = signupPhoneDigits(event.currentTarget.value).length !== 10;
+        $("#signInPhoneStatus").textContent = "";
+    });
+    $("#signInPhone").addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !$("#signInSendCode").disabled) {
+            event.preventDefault();
+            sendSignInCode();
+        }
+    });
+    $("#signInSendCode").addEventListener("click", () => sendSignInCode());
+    $("#signInResend").addEventListener("click", (event) => sendSignInCode(event.currentTarget));
+    $("#signInCode").addEventListener("input", (event) => {
+        event.currentTarget.value = event.currentTarget.value.replace(/\D/g, "").slice(0, 6);
+        $("#signInVerify").disabled = event.currentTarget.value.length !== 6;
+        $("#signInCodeStatus").textContent = "";
+    });
+    $("#signInCode").addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !$("#signInVerify").disabled) {
+            event.preventDefault();
+            verifySignInCode();
+        }
+    });
+    $("#signInVerify").addEventListener("click", verifySignInCode);
+    $("#useAnotherAccountButton").addEventListener("click", useAnotherAccount);
     $("#signupForm").addEventListener("submit", createAccount);
     $("#signupPicture").addEventListener("change", previewSignupPhoto);
     $("#signupPhone").addEventListener("input", (event) => {
@@ -6340,6 +11948,7 @@ function bindEvents() {
         const digits = signupPhoneDigits(event.currentTarget.value);
         if (state.signupVerifiedPhone !== digits) {
             state.signupPhoneVerified = false;
+            state.signupPhoneProof = null;
             state.signupVerifiedPhone = null;
             $("#signupPhoneCode").value = "";
         }
@@ -6352,20 +11961,23 @@ function bindEvents() {
     $("#signupUsername").addEventListener("input", (event) => {
         const input = event.currentTarget;
         const cursor = input.selectionStart;
-        input.value = input.value.toLowerCase();
-        if (cursor !== null) input.setSelectionRange(cursor, cursor);
+        input.value = input.value.toLowerCase().replace(/[^a-z0-9_]/g, "");
+        if (cursor !== null) input.setSelectionRange(Math.min(cursor, input.value.length), Math.min(cursor, input.value.length));
+        state.signupUsernameChecked = null;
         $("#signupStatus").textContent = "";
+        scheduleSignupUsernameCheck();
+    });
+    $("#signupUsernameStatus").addEventListener("click", (event) => {
+        const use = event.target.closest("[data-signup-use-username]");
+        if (!use) return;
+        $("#signupUsername").value = use.dataset.signupUseUsername;
+        state.signupUsernameChecked = null;
+        advanceSignup($("#signupUsernameContinue"));
     });
     $("#signupZip").addEventListener("input", (event) => {
         event.currentTarget.value = event.currentTarget.value.replace(/\D/g, "").slice(0, 5);
-        state.signupSchoolLookupGeneration += 1;
-        state.signupNearbySchools = [];
-        state.signupSelectedSchool = null;
-        state.signupSchoolFallback = false;
-        $("#signupSchoolPicker").classList.add("hidden");
-        $("#signupSchoolFallback").classList.add("hidden");
-        $("#signupSchoolContinue").disabled = true;
         $("#signupStatus").textContent = "";
+        renderSignupSchoolStep();
         if (event.currentTarget.value.length === 5) lookupSignupSchools();
     });
     $("#signupZip").addEventListener("keydown", (event) => {
@@ -6374,13 +11986,42 @@ function bindEvents() {
             lookupSignupSchools();
         }
     });
-    $("#signupSchoolSearch").addEventListener("input", renderSignupSchoolResults);
-    $("#signupSchoolResults").addEventListener("click", (event) => {
+    $("#signupFindSchools").addEventListener("click", () => lookupSignupSchools());
+    $("#signupZipAlt").addEventListener("click", openAddSchoolSheet);
+    $("#signupSchoolSearch").addEventListener("input", (event) => {
+        const query = event.currentTarget.value.trim();
+        $("#signupStatus").textContent = "";
+        // A ZIP typed in the search box finds the schools around it.
+        if (/^\d{5}$/.test(query) && query !== state.signupLastZip) void lookupSignupSchools(query);
+        else renderSignupSchoolStep();
+    });
+    $("#signupSchoolSearch").addEventListener("keydown", (event) => {
+        if (event.key === "Enter") event.preventDefault();
+    });
+    $(".signup-school-step").addEventListener("click", (event) => {
         const school = event.target.closest("[data-signup-school]");
         if (school) selectSignupSchool(school.dataset.signupSchool);
+        if (event.target.closest("[data-signup-zip-again]")) showSignupZipCard("before-adding");
+        if (event.target.closest("[data-signup-add-school]")) openAddSchoolSheet();
     });
-    $("#signupShowSchoolFallback").addEventListener("click", () => showSignupSchoolFallback(true));
-    $("#signupBackToNearby").addEventListener("click", () => showSignupSchoolFallback(false));
+    $("#addSchoolForm").addEventListener("submit", submitAddSchool);
+    $("#addSchoolMinGrade").addEventListener("change", (event) => syncAddSchoolGrades(event.currentTarget));
+    $("#addSchoolMaxGrade").addEventListener("change", (event) => syncAddSchoolGrades(event.currentTarget));
+    $("#addSchoolZip").addEventListener("input", (event) => { event.currentTarget.value = event.currentTarget.value.replace(/\D/g, "").slice(0, 5); });
+    $("#addSchoolState").addEventListener("input", (event) => { event.currentTarget.value = event.currentTarget.value.replace(/[^A-Za-z]/g, "").slice(0, 2).toUpperCase(); });
+    $("#addSchoolSelect").addEventListener("click", selectAddedSchool);
+    $("#signupChooseFriends").addEventListener("click", (event) => chooseSignupContacts(event.currentTarget));
+    $("#signupInviteFriends").addEventListener("click", (event) => shareSignupInvite(event.currentTarget));
+    $("#signupLetsGo").addEventListener("click", (event) => finishSignupOnboarding(event.currentTarget));
+    $("#friendsClassmatesDialog").addEventListener("cancel", (event) => event.preventDefault());
+    $("#friendsClassmatesDialog").addEventListener("click", (event) => {
+        const invite = event.target.closest("[data-onboarding-invite]");
+        if (invite) inviteFromOnboarding(invite);
+    });
+    $("#friendsClassmatesContinue").addEventListener("click", showHowToPlayPanel);
+    $("#howToPlayGetStarted").addEventListener("click", showInviteFriendsPanel);
+    $("#inviteFriendsShare").addEventListener("click", (event) => shareOnboardingInvite(event.currentTarget));
+    $("#inviteFriendsDone").addEventListener("click", () => $("#friendsClassmatesDialog").close());
     let signupAgeScrollFrame = null;
     $("#signupAgeWheel").addEventListener("scroll", (event) => {
         const wheel = event.currentTarget;
@@ -6388,12 +12029,13 @@ function bindEvents() {
         signupAgeScrollFrame = requestAnimationFrame(() => {
             // Hiding the age step can reset the scroller and emit a late event.
             // Never let that overwrite the age the user already committed.
-            if (state.signupStep !== 0) {
+            if (state.signupStep !== SIGNUP_STEP.age) {
                 signupAgeScrollFrame = null;
                 return;
             }
-            const age = 13 + Math.round(wheel.scrollTop / 40);
-            selectSignupAge(age, { scroll: false });
+            const rows = $$('[data-signup-age]');
+            const row = rows[Math.max(0, Math.min(rows.length - 1, Math.round(wheel.scrollTop / 40)))];
+            selectSignupAge(row.dataset.signupAge, { scroll: false });
             signupAgeScrollFrame = null;
         });
     }, { passive: true });
@@ -6401,7 +12043,14 @@ function bindEvents() {
         if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
         event.preventDefault();
         const direction = event.key === 'ArrowDown' ? 1 : -1;
-        selectSignupAge(Number($("#signupAge").value) + direction);
+        const rows = $$('[data-signup-age]');
+        const index = rows.findIndex((option) => option.getAttribute("aria-selected") === "true");
+        selectSignupAge(rows[Math.max(0, Math.min(rows.length - 1, index + direction))].dataset.signupAge);
+    });
+    $("#signupDialog").addEventListener("cancel", (event) => {
+        // The age screen is the signed-out root: Escape never closes it.
+        event.preventDefault();
+        if (state.signupStep > SIGNUP_STEP.age && !$(".signup-back-button").classList.contains("hidden")) signupStepBack();
     });
     $("#signupDialog").addEventListener("click", (event) => {
         const age = event.target.closest("[data-signup-age]");
@@ -6414,9 +12063,14 @@ function bindEvents() {
         if (gender) selectSignupGender(gender.dataset.signupGender);
         const next = event.target.closest("[data-signup-next]");
         if (next) advanceSignup(next);
+        if (event.target.closest("[data-signup-skip-photo]")) {
+            resetSignupPhotoPreview();
+            setSignupStep(SIGNUP_STEP.passkey);
+        }
         const resendCode = event.target.closest("[data-signup-resend-code]");
         if (resendCode) resendSignupPhoneCode(resendCode);
-        if (event.target.closest("[data-signup-back]")) setSignupStep(state.signupStep - 1);
+        if (event.target.closest("[data-signup-change-phone]")) changeSignupPhone();
+        if (event.target.closest("[data-signup-back]")) signupStepBack();
     });
     $("#logoutButton").addEventListener("click", logoutAndReset);
     $$(".segment").forEach((button) => button.addEventListener("click", () => {
@@ -6424,12 +12078,8 @@ function bindEvents() {
         state.myVotesOnly = false;
         state.schoolFeedContent = "all";
         $$(".segment").forEach((segment) => segment.classList.toggle("active", segment === button));
-        $("#myVotesFilter").classList.add("hidden");
         $("#schoolFeedControls").classList.toggle("hidden", state.feedType !== "school");
         $("#personalInboxControls").classList.toggle("hidden", state.feedType !== "personal");
-        $("#myVotesFilter").classList.remove("active");
-        $("#myVotesFilter").setAttribute("aria-pressed", "false");
-        $("#myVotesFilter").textContent = "○ My Votes";
         loadFeed(true);
     }));
     $("#personalInboxControls").addEventListener("click", (event) => {
@@ -6456,15 +12106,17 @@ function bindEvents() {
         }
         if (sort || content) loadFeed(true);
     });
-    $("#myVotesFilter").addEventListener("click", (event) => {
-        state.myVotesOnly = !state.myVotesOnly;
-        event.currentTarget.classList.toggle("active", state.myVotesOnly);
-        event.currentTarget.setAttribute("aria-pressed", String(state.myVotesOnly));
-        event.currentTarget.textContent = `${state.myVotesOnly ? "✓" : "○"} My Votes`;
-        loadFeed(true);
+    $("#feedSearch").addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" || event.isComposing) return;
+        event.preventDefault();
+        void inboxSearch().then((search) => search.submit()).catch(() => null);
     });
     $("#feedSearch").addEventListener("input", (event) => {
         state.feedSearch = event.currentTarget.value;
+        state.inboxSearch = null;
+        // The search module (and the words under the results) loads at the first keystroke.
+        const firstLoad = !inboxSearchModule;
+        void inboxSearch().then((search) => { search.drop(); if (firstLoad) renderFeed(); }).catch(() => null);
         state.feedClassmateResults = [];
         renderFeed();
         scheduleFeedSearch();
@@ -6473,7 +12125,30 @@ function bindEvents() {
         const classmate = event.target.closest("[data-feed-classmate]");
         if (classmate) selectFeedClassmate(classmate.dataset.feedClassmate);
     });
-    $("#loadMoreFeed").addEventListener("click", () => loadFeed(false));
+    $("#giveTbhList").addEventListener("click", (event) => {
+        const request = event.target.closest("[data-give-tbh-request]");
+        if (!request) return;
+        $("#giveTbhDialog").close();
+        openTbhComposer(request.dataset.giveTbhRequest);
+    });
+    // FeedView+PersonalInbox pages ahead on its own: a sentinel below the list.
+    if ("IntersectionObserver" in window) {
+        new IntersectionObserver((entries) => {
+            if (entries.some((entry) => entry.isIntersecting)) maybeLoadMoreFeed();
+        }, { rootMargin: "0px 0px 600px 0px" }).observe($("#loadMoreFeed"));
+    }
+    for (const root of [$('#feedDetailDialog'), $('#tbhDetailDialog')]) root.addEventListener('click', event => {
+        const send = event.target.closest('[data-send-content]');
+        if (send) void sendContentLink(send);
+        const reveal = event.target.closest('[data-reveal-question-submitter]');
+        if (reveal) void revealQuestionSubmitter(reveal);
+        const picker = event.target.closest('[data-reaction-picker]');
+        const reactors = event.target.closest('[data-reactors]');
+        if (picker) openReactionPicker(picker.dataset.reactionPicker, picker);
+        if (reactors) openReactorList(reactors.dataset.reactors);
+        const share = event.target.closest('[data-share-tbh]');
+        if (share) void shareTbhDetail(share.dataset.shareTbh);
+    });
     $("#feedList").addEventListener("click", (event) => {
         const commentsTarget = event.target.closest("[data-comments-target]");
         if (commentsTarget) return void openCommentsFromValue(commentsTarget.dataset.commentsTarget);
@@ -6481,6 +12156,9 @@ function bindEvents() {
         const reactors = event.target.closest("[data-reactors]");
         if (reactionPicker) return openReactionPicker(reactionPicker.dataset.reactionPicker, reactionPicker);
         if (reactors) return openReactorList(reactors.dataset.reactors);
+        if (event.target.closest("[data-give-tbh]")) return openGiveTbhSheet();
+        const feedProfile = event.target.closest("[data-feed-profile]");
+        if (feedProfile) return void openFeedRowProfile(feedProfile.dataset.feedProfile);
         const tbhRequest = event.target.closest("[data-tbh-request]");
         const tbhDismiss = event.target.closest("[data-tbh-dismiss]");
         const tbhSuppress = event.target.closest("[data-tbh-suppress]");
@@ -6490,25 +12168,11 @@ function bindEvents() {
         if (tbhRequest) return openTbhComposer(tbhRequest.dataset.tbhRequest);
         if (tbhDetail) return openTbhDetail(tbhDetail.dataset.tbhDetail);
         const anonymousQuestion = event.target.closest("[data-anonymous-question]");
-        const anonymousAnswer = event.target.closest("[data-anonymous-answer]");
         if (anonymousQuestion) return openAnonymousQuestionDialog(anonymousQuestion.dataset.anonymousQuestion);
-        if (anonymousAnswer) return openAnonymousAnswerDialog(anonymousAnswer.dataset.anonymousAnswer);
+        const searchResult = event.target.closest("[data-search-result]");
+        if (searchResult) return void inboxSearch().then((search) => search.open(searchResult.dataset.searchResult, searchResult.dataset.searchKey)).catch(() => null);
         const detail = event.target.closest("[data-feed-detail]");
         if (detail) openFeedDetail(detail.dataset.feedDetail);
-    });
-    $("#feedList").addEventListener("keydown", (event) => {
-        if (!["Enter", " "].includes(event.key)) return;
-        const detail = event.target.closest("[data-feed-detail]");
-        const tbhDetail = event.target.closest("[data-tbh-detail]");
-        if (tbhDetail) {
-            event.preventDefault();
-            openTbhDetail(tbhDetail.dataset.tbhDetail);
-            return;
-        }
-        if (detail) {
-            event.preventDefault();
-            openFeedDetail(detail.dataset.feedDetail);
-        }
     });
     $("#feedDetailDialog").addEventListener("click", (event) => {
         const commentsTarget = event.target.closest("[data-comments-target]");
@@ -6537,12 +12201,10 @@ function bindEvents() {
     });
     $("#feedGateLock").addEventListener("click", (event) => {
         if (event.target.closest("[data-vote-to-unlock]")) switchPanel("play");
-        if (event.target.closest("[data-enable-feed-notifications]")) toggleWebPush();
+        if (event.target.closest("[data-enable-feed-notifications]")) handleFeedNotificationCard();
     });
-    $("#feedNotificationButton").addEventListener("click", toggleWebPush);
     $("#anonymousAnswerForm").addEventListener("submit", answerAnonymousQuestion);
     $("#anonymousAnswerText").addEventListener("input", updateAnonymousAnswerButton);
-    $("#anonymousReportForm").addEventListener("submit", submitAnonymousReport);
     $("#acknowledgeAskSafetyNotice").addEventListener("click", acknowledgeAskSafetyNotice);
     $("#askSafetyNoticeDialog").addEventListener("cancel", (event) => event.preventDefault());
     $("#anonymousQuestionDialog").addEventListener("click", (event) => {
@@ -6563,20 +12225,39 @@ function bindEvents() {
     document.addEventListener("click", (event) => {
         if (!event.target.closest(".detail-overflow")) closeDetailActionMenus();
     });
-    $$(".nav-item").forEach((button) => {
+    mementoDay.subscribe(renderCameraTab);
+    $("[data-camera-tab]").addEventListener("pointerdown", () => { void preloadCameraRoute().catch(() => null); }, { passive: true });
+    $("[data-camera-tab]").addEventListener("click", (event) => {
+        if (event.detail > 0) event.currentTarget.blur();
+        void openCamera();
+    });
+    $$(".nav-item[data-panel]").forEach((button) => {
+        // The outlined icon, and the filled one shown while the tab is selected (TabIcon).
+        const wrap = button.querySelector("[data-tab-icon]");
+        if (wrap && !wrap.querySelector("svg")) wrap.insertAdjacentHTML("afterbegin", uiIcon(wrap.dataset.tabIcon) + uiIcon(`${wrap.dataset.tabIcon}-filled`));
         const preload = () => { void preloadRoute(button.dataset.panel); };
         button.addEventListener("pointerenter", preload, { passive: true });
         button.addEventListener("focus", preload);
         button.addEventListener("click", (event) => {
-            let historyMode = "push";
-            if (button.dataset.panel === "chats" && state.activePanel === "chats" && new URLSearchParams(location.search).has("chat")) {
-                const url = new URL(location.href);
-                url.searchParams.delete("chat");
-                history.pushState({ validApp: true, panel: "chats" }, "", `${url.pathname}${url.search}`);
-                historyMode = "none";
-            }
-            switchPanel(button.dataset.panel, { historyMode });
+            const panel = button.dataset.panel;
             if (event.detail > 0) button.blur();
+            if (panel === state.activePanel) {
+                // Re-tap: back to the tab's root and top, without a new history entry.
+                if (panel === "chats" && new URLSearchParams(location.search).has("chat")) {
+                    const url = new URL(location.href);
+                    url.searchParams.delete("chat");
+                    url.searchParams.delete("message");
+                    url.searchParams.delete("call");
+                    history.replaceState({ ...history.state, validApp: true, panel: "chats" }, "", `${url.pathname}${url.search}`);
+                }
+                switchPanel(panel, { historyMode: "replace", restoreScroll: false });
+                return;
+            }
+            if (panel === "feed" && history.state?.tabOverFeed === true) {
+                history.back();
+                return;
+            }
+            switchPanel(panel, { historyMode: state.activePanel === "feed" ? "push" : "replace" });
         });
     });
     $("#playCard").addEventListener("click", (event) => {
@@ -6589,6 +12270,7 @@ function bindEvents() {
         if (skip) skipPlayQuestion(Number(skip.dataset.skip));
         if (invite) inviteAndUnlock(invite);
         if (event.target.closest("[data-find-classmates]")) openClassmatesDialog();
+        if (event.target.closest("[data-retry-play-load]")) void loadPlay();
         if (event.target.closest("[data-shuffle]")) shufflePlayChoices();
         if (event.target.closest("[data-nominate]")) openNominationDialog();
         const safetyAction = event.target.closest("[data-play-question-action]");
@@ -6596,10 +12278,46 @@ function bindEvents() {
             closeDetailActionMenus();
             moderatePlayQuestion(safetyAction.dataset.playQuestionAction);
         }
-        if (event.target.closest("[data-finish-play]")) finishPlaySet();
+        const finish = event.target.closest("[data-finish-play]");
+        if (finish) finishPlaySet(finish);
         if (event.target.closest("[data-open-question]")) openQuestionDialog();
+        const revealSubmitter = event.target.closest("[data-play-reveal-submitter]");
+        if (revealSubmitter) revealPlayQuestionSubmitter(revealSubmitter);
+        const suggested = event.target.closest("[data-invite-suggested]");
+        if (suggested) inviteSuggestedPlayFriend(suggested);
+        if (event.target.closest("[data-play-memento]")) openMementoFromPlay();
+        if (event.target.closest("[data-play-congrats-game]")) openWeeklyGame();
     });
+    document.addEventListener("visibilitychange", recheckPlayInviteOnReturn);
+    $("#weeklyGameRoot").addEventListener("click", (event) => {
+        if (event.target.closest("[data-weekly-game-hide]")) {
+            setWeeklyGameHidden(true);
+            softHaptic();
+            return renderWeeklyGameEntry();
+        }
+        if (event.target.closest("[data-weekly-game-restore]")) {
+            setWeeklyGameHidden(false);
+            softHaptic();
+            return renderWeeklyGameEntry();
+        }
+        if (event.target.closest("[data-open-quiz]")) return void showSchoolQuiz();
+        const tile = event.target.closest("[data-weekly-game-tile]");
+        if (tile) return void openWeeklyGame({ release: weeklyGameState.slots[Number(tile.dataset.weeklyGameTile)]?.release || null });
+        if (event.target.closest("[data-weekly-game-open]")) void openWeeklyGame();
+    });
+    $("#weeklyGameRoot").addEventListener("error", event => {
+        if (event.target.matches?.("[data-open-quiz] img") && !event.target.src.endsWith("/quiz/brain.svg")) {
+            event.target.src = "/quiz/brain.svg";
+        }
+    }, true);
     $("#nominationSearch").addEventListener("input", renderNominationList);
+    $("#nominationTabs").addEventListener("click", (event) => {
+        const tab = event.target.closest("[data-nomination-tab]");
+        if (!tab || state.nominationTab === tab.dataset.nominationTab) return;
+        state.nominationTab = tab.dataset.nominationTab;
+        softHaptic();
+        renderNominationList();
+    });
     $("#nominationList").addEventListener("click", (event) => {
         const candidate = event.target.closest("[data-nomination]");
         if (candidate) nominateClassmate(candidate.dataset.nomination);
@@ -6627,14 +12345,23 @@ function bindEvents() {
     });
     $("#profilePanel").addEventListener("click", (event) => {
         if (event.target.closest("[data-open-god-mode]")) openGodModePitch();
-        if (event.target.closest("[data-edit-photo]")) $("#profilePictureInput").click();
+        if (event.target.closest("[data-edit-photo]")) {
+            if (state.pendingProfilePhoto?.status === "uploading") return;
+            if (state.pendingProfilePhoto?.status === "failed") return void uploadProfilePhoto(state.pendingProfilePhoto.file);
+            $("#profilePictureInput").click();
+        }
         if (event.target.closest("[data-edit-bio]")) openBioDialog();
         if (event.target.closest("[data-edit-profile]")) openProfileDialog();
+        if (event.target.closest("[data-votes-are-in-entry]")) void votesAreIn().then((recap) => recap.open({ source: "settings" }));
         if (event.target.closest("#viewClassmatesButton")) openClassmateDirectory();
         if (event.target.closest("#findContactsButton")) openClassmatesDialog();
-        if (event.target.closest("#profileSignOutButton")) logoutAndReset();
+        if (event.target.closest("#profileSignOutButton")) void confirmSignOut();
         const invite = event.target.closest("[data-profile-invite]");
         if (invite) shareProfileInvite(invite, invite.dataset.profileInvite);
+        if (event.target.closest("[data-open-creator-program]")) openCreatorProgram();
+        const schoolUnlock = event.target.closest("[data-school-unlock]");
+        if (schoolUnlock?.dataset.schoolUnlock === "vote") switchPanel("play");
+        if (schoolUnlock?.dataset.schoolUnlock === "invite") shareProfileInvite(schoolUnlock, "imessage");
         const rankedClassmate = event.target.closest("[data-school-classmate]");
         if (rankedClassmate) openClassmateProfile(rankedClassmate.dataset.schoolClassmate);
         const poll = event.target.closest("[data-top-poll]");
@@ -6703,6 +12430,11 @@ function bindEvents() {
             $("#godModePitchDialog").close();
             return;
         }
+        const planButton = event.target.closest("[data-god-mode-plan]");
+        if (planButton) {
+            selectGodModePlan(planButton.dataset.godModePlan);
+            return;
+        }
         const checkoutButton = event.target.closest("[data-start-god-mode]");
         if (checkoutButton) {
             startGodModeCheckout(checkoutButton);
@@ -6711,6 +12443,13 @@ function bindEvents() {
         if (!event.target.closest("[data-earn-god-mode]")) return;
         $("#godModePitchDialog").close();
         openEarnGodModeDialog();
+    });
+    $("#godModeEarnChooserDialog").addEventListener("click", (event) => {
+        const option = event.target.closest("[data-earn-option]")?.dataset.earnOption;
+        if (!option) return;
+        $("#godModeEarnChooserDialog").close();
+        if (option === "invite") void openInviteFriendsDialog();
+        if (option === "creator") openCreatorProgram();
     });
     $("#earnGodModeDialog").addEventListener("click", (event) => {
         const button = event.target.closest("[data-share-god-mode-invite]");
@@ -6728,6 +12467,26 @@ function bindEvents() {
     $("#profilePictureInput").addEventListener("change", changeProfilePicture);
     $("#addPasskeyButton").addEventListener("click", () => addBackupPasskey($("#addPasskeyButton")));
     $("#enrollPasskeyButton").addEventListener("click", () => addBackupPasskey($("#enrollPasskeyButton")));
+    $("#privacyButton").addEventListener("click", async () => {
+        const userId = api.user?.id;
+        if (!userId) return;
+        try {
+            const { openPrivacy } = await safety();
+            await openPrivacy({
+                api, userId,
+                showsActivityStatus: state.config?.enable_chats === true && state.config?.enable_web_chats === true,
+                presence: chatPresence,
+                openBlocked: async () => {
+                    try {
+                        const { openBlockedUsers } = await import("./blocked-users.js");
+                        if (api.user?.id === userId) openBlockedUsers({ api, userId, backLabel: "Back to Privacy", hiddenAskers: (section) => void asks().then((module) => module.mountHiddenAskers(section)).catch(() => null) });
+                    } catch (_) { showToast("Blocked users could not be loaded. Please try again."); }
+                },
+                // PrivacySettingsView: Blocked For You profiles, while For You is on (its module is loaded).
+                openForYouBlocks: forYouPromise ? () => void forYouPromise.then((forYou) => forYou.openBlocks()).catch(() => null) : null,
+            });
+        } catch (_) { showToast("Privacy couldn’t be loaded. Please try again."); }
+    });
     $("#feedbackButton").addEventListener("click", () => openFeedbackDialog());
     $("#feedbackForm").addEventListener("submit", submitFeedback);
     $("#feedbackPhoto").addEventListener("change", (event) => {
@@ -6754,8 +12513,10 @@ function bindEvents() {
         const row = event.target.closest("[data-targeted-boost]");
         const target = state.targetedBoostClassmates?.find((classmate) => String(classmate.user_id) === String(row?.dataset.targetedBoost));
         if (target) {
+            const targetBack = state.targetBackPicker;
             $("#targetedBoostDialog").close();
             openAuraSpend("targeted", target);
+            if (targetBack && state.pendingAuraPurchase?.kind === "targeted") state.pendingAuraPurchase.targetBack = true;
         }
     });
     $("#confirmAuraSpend").addEventListener("click", confirmAuraSpend);
@@ -6763,17 +12524,35 @@ function bindEvents() {
         state.pendingAuraPurchase = null;
     });
     $("#deleteAccountForm").addEventListener("submit", requestAccountDeletion);
+    $("#deleteAccountButton").addEventListener("click", () => void beginAccountDeletion());
     $("#cancelDeletionButton").addEventListener("click", cancelAccountDeletion);
-    $("#pendingDeletionLogout").addEventListener("click", logoutAndReset);
+    $("#deleteAccountHideFromPolls").addEventListener("click", (event) => {
+        const button = event.currentTarget;
+        button.setAttribute("aria-checked", String(button.getAttribute("aria-checked") !== "true"));
+        haptic("selection");
+        renderDeleteAccountDialog();
+    });
     $("#installAppButton").addEventListener("click", installWebApp);
     $("#androidInstallButton").addEventListener("click", installWebApp);
     $("#androidInstallDialog").addEventListener("cancel", (event) => event.preventDefault());
     $("#applyAppUpdate").addEventListener("click", () => {
-        $("#applyAppUpdate").disabled = true;
-        state.appUpdateRequested = true;
-        state.waitingServiceWorker?.postMessage({ type: "SKIP_WAITING" });
+        applyAppUpdate().catch(() => {
+            state.appUpdateRequested = false;
+            setAppUpdateButton("retry");
+        });
     });
-    $("#notificationButton").addEventListener("click", toggleWebPush);
+    $("#notificationButton").addEventListener("click", openNotificationSettings);
+    $("#notificationPermissionButton").addEventListener("click", () => {
+        // Asked inside the tap: mobile browsers need the user gesture.
+        void toggleWebPush().finally(renderNotificationSettings);
+        renderNotificationSettings();
+    });
+    $("#notificationCategoryCard").addEventListener("click", (event) => {
+        const row = event.target.closest("[data-notification-category]");
+        if (!row) return;
+        haptic("selection");
+        void setNotificationCategory(row.dataset.notificationCategory, row.getAttribute("aria-checked") !== "true");
+    });
     $("#questionForm").addEventListener("submit", reviewQuestionSubmission);
     $("#questionForm").addEventListener("input", resetQuestionSubmissionIfDraftChanged);
     $("#questionForm").addEventListener("change", resetQuestionSubmissionIfDraftChanged);
@@ -6814,7 +12593,13 @@ function bindEvents() {
     $("#profileEditorBack").addEventListener("click", () => setProfileEditor("hub"));
     $("#profileEditorCancel").addEventListener("click", cancelProfileEditor);
     $("#profileReviewButton").addEventListener("click", () => setProfileEditor("review"));
-    $("#godModeUnsubscribeButton").addEventListener("click", unsubscribeFromGodMode);
+    $("#godModeUnsubscribeButton").addEventListener("click", openGodModePlan);
+    $("#godModeBillingRow").addEventListener("click", () => void openGodModeBillingPortal());
+    $("#godModePlanUnsubscribe").addEventListener("click", () => {
+        // "Unsubscribe" is the final intent: only now is the free-week offer checked.
+        $("#godModePlanDialog").close();
+        void unsubscribeFromGodMode();
+    });
     $("#profileSchoolLookup").addEventListener("click", lookupProfileSchools);
     $("#profileSchoolSearch").addEventListener("input", renderProfileSchoolResults);
     $("#profileShowSchoolFallback").addEventListener("click", () => {
@@ -6843,20 +12628,26 @@ function bindEvents() {
         if (done?.dataset.profileDone === "username") finishProfileUsername();
         if (done?.dataset.profileDone === "name") {
             syncProfileDraftFromInputs();
-            $("#profileNameStatus").textContent = profileNameIsValid() ? "" : "Use at least two letters for each name. Hyphens and apostrophes are okay.";
+            $(".profile-name-hint").classList.toggle("invalid", !profileNameIsValid());
             if (profileNameIsValid()) setProfileEditor("hub");
         }
         if (done?.dataset.profileDone === "grade" && profileGradeIsValid()) setProfileEditor("hub");
+        const gender = event.target.closest("[data-profile-gender]");
+        if (gender && state.profileDraft) {
+            state.profileDraft.gender = gender.dataset.profileGender;
+            renderProfileGenderOptions();
+        }
+        if (done?.dataset.profileDone === "gender" && profileGenderIsValid()) setProfileEditor("hub");
     });
     $("#profileFirstName").addEventListener("input", (event) => {
         event.target.value = event.target.value.replace(/[^\p{L}' -]/gu, "");
         syncProfileDraftFromInputs();
-        $("#profileNameStatus").textContent = profileNameIsValid() ? "" : "Use at least two letters for each name. Hyphens and apostrophes are okay.";
+        $(".profile-name-hint").classList.toggle("invalid", !profileNameIsValid());
     });
     $("#profileLastName").addEventListener("input", (event) => {
         event.target.value = event.target.value.replace(/[^\p{L}' -]/gu, "");
         syncProfileDraftFromInputs();
-        $("#profileNameStatus").textContent = profileNameIsValid() ? "" : "Use at least two letters for each name. Hyphens and apostrophes are okay.";
+        $(".profile-name-hint").classList.toggle("invalid", !profileNameIsValid());
     });
     $("#profileUsername").addEventListener("input", (event) => {
         event.target.value = event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "");
@@ -6870,24 +12661,48 @@ function bindEvents() {
     });
     $("#streakCelebration").addEventListener("click", hideStreakCelebration);
     $("#bioForm").addEventListener("submit", saveBio);
-    document.addEventListener("error", handleAvatarImageError, true);
+    $("#profileBio").addEventListener("input", renderBioCount);
     $$("[data-close-dialog]").forEach((button) => button.addEventListener("click", () => button.closest("dialog").close()));
     addEventListener("valid:session-expired", () => showSignedOut("Your session expired. Sign in with your passkey again."));
-    addEventListener("valid:feed-update", (event) => applyFeedRealtimeEvent(event.detail));
     addEventListener("popstate", handleAppPopState);
     addEventListener("offline", updateNetworkStatus);
     addEventListener("online", updateNetworkStatus);
+    addEventListener("online", retryFailedPanelRoute);
+    addEventListener("online", retryPendingPlaySkips);
+    addEventListener("online", () => { if (sessionRestorePending) void restoreOrStartAuthFlow(); });
+    $("#retrySessionButton").addEventListener("click", restoreOrStartAuthFlow);
     addEventListener("focus", checkStripeCheckout);
-    addEventListener("focus", () => refreshWebPushStatus());
+    addEventListener("focus", () => refreshWebPushStatus({ sync: webPushResyncDue() }));
     document.addEventListener("visibilitychange", () => {
+        clearInterval(state.playLockTimer);
+        state.playLockTimer = null;
+        const tick = state.playLockTick;
+        if (!document.hidden && tick) {
+            tick();
+            if (state.playLockTick === tick) state.playLockTimer = setInterval(tick, 1000);
+        }
         if (document.visibilityState === "visible") {
             refreshWebPushStatus();
             refreshAskSafetyState();
+            refreshFeedIfStale(FEED_FOREGROUND_REFRESH_MS);
+            void refreshMementoDay();
+            void refreshConfig();
+            void refreshBanner();
+            // Reset the worker's push counter to what the app shows now.
+            state.syncedBadgeCount = null;
+        }
+        if (document.body.classList.contains("authenticated")) {
+            renderTabBadges();
+            if (state.activePanel === "feed") renderFeed();
         }
     });
     $("#appView").addEventListener("touchstart", beginPullRefresh, { passive: true });
     $("#appView").addEventListener("touchmove", movePullRefresh, { passive: true });
     $("#appView").addEventListener("touchend", endPullRefresh, { passive: true });
+    $("#appView").addEventListener("touchcancel", () => {
+        state.pullRefreshDistance = 0;
+        void endPullRefresh();
+    }, { passive: true });
     addEventListener("beforeinstallprompt", (event) => {
         event.preventDefault();
         state.installPrompt = event;
@@ -6903,63 +12718,124 @@ function bindEvents() {
     });
 }
 
-$$('[data-share-anonymous], [data-share-feed-platform]').forEach((button) => {
-    const platform = button.dataset.shareAnonymous || button.dataset.shareFeedPlatform;
-    const label = platform ? `${platform[0].toUpperCase()}${platform.slice(1)}` : "Share";
-    button.innerHTML = `${shareIconMarkup(platform)}${button.classList.contains("expanded") ? `<span>Share on ${escapeHTML(label)}</span>` : ""}`;
-});
-syncVisualViewport();
-window.visualViewport?.addEventListener("resize", scheduleVisualViewportSync);
-window.visualViewport?.addEventListener("scroll", scheduleVisualViewportSync);
-addEventListener("resize", scheduleVisualViewportSync);
-document.addEventListener("focusin", () => {
-    scheduleVisualViewportSync();
-    setTimeout(keepFocusedControlVisible, 250);
-});
-document.addEventListener("focusout", scheduleVisualViewportSync);
-bindEvents();
-installNativeSheetGestures();
-initializeParkedUI();
-if (!navigator.onLine) updateNetworkStatus();
-if ("serviceWorker" in navigator && !demoMode) {
-    registerAppServiceWorker();
-    navigator.serviceWorker.addEventListener("message", (event) => {
-        if (event.data?.type !== "VALID_NOTIFICATION_CLICK") return;
-        const target = new URL(event.data.url || "./", location.origin);
-        if (target.origin === location.origin && target.pathname.startsWith("/app/")) location.href = target.href;
-    });
-}
-if (!passkeysSupported() && !demoMode) {
-    $("#passkeyButton").disabled = true;
-    $("#authStatus").textContent = "This browser does not support passkeys. Try current Chrome, Safari, or Edge.";
-    showAuthBrowserHelp({ code: 'passkeys_unavailable' }, false);
-}
-
 let authFlowStarted = false;
+let sessionRestorePending = false;
+let sessionRestoreInFlight = false;
+
+function startApp() {
+    followBlockChanges();
+    // Start the session check before wiring the UI so a returning user's
+    // request is on the network as early as possible; its result lands after
+    // this synchronous setup.
+    applyDeviceAuthCopy();
+    if (!passkeysSupported() && !demoMode) {
+        $("#passkeyButton").disabled = true;
+        $("#authStatus").textContent = "This browser does not support passkeys. Try current Chrome, Safari, or Edge.";
+        showAuthBrowserHelp({ code: 'passkeys_unavailable' }, false);
+    }
+    const androidInstallGate = androidInstallRequested();
+    if (!androidInstallGate) restoreOrStartAuthFlow();
+    $$('[data-share-anonymous], [data-share-feed-platform]').forEach((button) => {
+        const platform = button.dataset.shareAnonymous || button.dataset.shareFeedPlatform;
+        const label = platform ? `${platform[0].toUpperCase()}${platform.slice(1)}` : "Share";
+        button.innerHTML = `${shareIconMarkup(platform)}${button.classList.contains("expanded") ? `<span>Share on ${escapeHTML(label)}</span>` : ""}`;
+    });
+    syncVisualViewport();
+    window.visualViewport?.addEventListener("resize", scheduleVisualViewportSync);
+    window.visualViewport?.addEventListener("scroll", scheduleVisualViewportSync);
+    addEventListener("resize", scheduleVisualViewportSync);
+    document.addEventListener("focusin", () => {
+        scheduleVisualViewportSync();
+        setTimeout(keepFocusedControlVisible, 250);
+    });
+    document.addEventListener("focusout", () => {
+        scheduleVisualViewportSync();
+        scheduleStaleViewportCheck();
+    });
+    window.visualViewport?.addEventListener("resize", scheduleStaleViewportCheck);
+    window.visualViewport?.addEventListener("scroll", scheduleStaleViewportCheck);
+    addEventListener("pageshow", scheduleStaleViewportCheck);
+    addEventListener("orientationchange", scheduleStaleViewportCheck);
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState !== "visible") return;
+        scheduleStaleViewportCheck();
+        // iOS AskMePromptHost offers again each time the app becomes active.
+        if (document.body.classList.contains("authenticated")) offerAskMePrompt();
+    });
+    bindEvents();
+    installNativeSheetGestures();
+    initializeParkedUI();
+    if (!navigator.onLine) updateNetworkStatus();
+    if ("serviceWorker" in navigator) {
+        if (!demoMode) registerAppServiceWorker();
+        navigator.serviceWorker.addEventListener("message", handleServiceWorkerMessage);
+        addEventListener("valid:active-chat", reportActiveChat);
+        document.addEventListener("visibilitychange", reportActiveChat);
+        navigator.serviceWorker.addEventListener("controllerchange", reportActiveChat);
+        // A swapped or late worker learns whether anyone is signed in here, and whose subscription it holds.
+        navigator.serviceWorker.addEventListener("controllerchange", () => { reportSignedInState(); reportPushOwner(); });
+        void navigator.serviceWorker.ready.then(() => { reportSignedInState(); reportPushOwner(); }).catch(() => null);
+    }
+    renderIOSInstallRow();
+    if (androidInstallGate) {
+        showAuthView();
+        showAndroidInstallGate();
+    } else if (iosInstallAvailable() && new URLSearchParams(location.search).get("install") === "1") void openIOSInstall();
+}
 
 async function restoreOrStartAuthFlow() {
-    if (authFlowStarted) return;
+    if (sessionRestoreInFlight || (authFlowStarted && !sessionRestorePending)) return;
     authFlowStarted = true;
     if (!demoMode) {
-        $("#authStatus").textContent = "Checking your session…";
+        sessionRestoreInFlight = true;
+        // Keep the launch splash while the session is unknown; a very slow check
+        // falls back to the recovery card with its "Checking your session" status.
+        clearTimeout(state.launchSplashTimer);
+        state.launchSplashTimer = setTimeout(() => showSessionRecovery("Checking your session…", { checking: true }), 6_000);
+        const revision = api.sessionRevision;
+        $("#retrySessionButton").disabled = true;
+        $("#retrySessionButton").textContent = "Loading account…";
+        if (!$("#sessionRecoveryCard").classList.contains("hidden")) $("#sessionRecoveryStatus").textContent = "Checking your session…";
+        if (!sessionRestorePending) showPendingSessionFrame();
         try {
             const session = await api.restoreSession();
+            // An explicit sign-in completed while this older read was in flight.
+            if (api.sessionRevision !== revision) return;
+            if (!session?.user?.id) throw new Error("Incomplete session response");
             api.saveSession(session);
-            $("#authStatus").textContent = "";
             await showSignedIn();
             return;
         } catch (error) {
-            api.clearSession();
-            $("#authStatus").textContent = error.status && error.status !== 401
-                ? error.message || "Could not restore your session."
-                : "";
+            if (api.hasSession()) return;
+            if (!error.confirmedSessionInvalid) {
+                sessionRestorePending = true;
+                showSessionRecovery(navigator.onLine === false
+                    ? "You’re offline. Reconnect to restore your session."
+                    : "We couldn’t check your session. Reconnect and try again; you don’t need to create another account.");
+                return;
+            }
+            sessionRestorePending = false;
+            hideSessionRecovery();
+            // No session: the last account's cache and the frame hint go.
+            forgetSignedInAccount();
+        } finally {
+            sessionRestoreInFlight = false;
+            $("#retrySessionButton").disabled = false;
+            $("#retrySessionButton").textContent = "Try again";
         }
     }
+    // GettingStartedView is the root for new and returning visitors alike;
+    // ?signin=1 (sign-out, push links) opens the sign-in sheet over it.
+    // The localhost demo also opens it by default (its fixtures sign in with
+    // one tap); ?signup=1 shows the bare age screen there.
     const authParams = new URLSearchParams(window.location.search);
-    if (authParams.get("signup") === "1" || (!demoMode && authParams.get("signin") !== "1")) {
-        requestAnimationFrame(openSignupDialog);
-    }
+    const signIn = authParams.get("signup") !== "1" && (authParams.get("signin") === "1" || demoMode);
+    showSignedOutRoot({ signIn });
 }
 
-if (androidInstallRequested()) showAndroidInstallGate();
-else restoreOrStartAuthFlow();
+if (demoMode) {
+    import("./demo-api.js").then(({ DemoAPI }) => {
+        api = new DemoAPI();
+        startApp();
+    });
+} else startApp();

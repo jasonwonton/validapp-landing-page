@@ -1,0 +1,140 @@
+// Watch history (six7 ios Views/Settings/WatchHistoryScreen.swift,
+// ViewModels/Settings/WatchHistoryModel.swift, Services/Networking/
+// WatchHistoryAPI.swift): Settings → Your activity → Watch history. The
+// posts watched in For You, newest first, grouped by day ("Today",
+// "Yesterday", a weekday this week, then "Nov 3"), each opening the feed's
+// player; Clear asks first. The web reads the server's copy only (the phone
+// also keeps one of its own). Words are the iPhone's.
+//
+// Server dependency: `GET /users/{u}/watched-posts` must hand a browser
+// playable media (the backend's PR E); until then this screen stays off.
+
+import { confirmSheet } from "../ui-dialogs.js";
+import { COPY } from "./model.js";
+import { ICONS, esc } from "./view.js";
+import { createPostPlayer } from "./controller.js";
+import { screenElement, whenHidden } from "./profile.js";
+
+export const WATCH_COPY = Object.freeze({
+    title: "Watch history",
+    rowSubtitle: "Videos and photos you watched in For You",
+    onlyYou: "Only you can see your watch history",
+    emptyTitle: "No watch history yet",
+    emptyMessage: (days) => `Videos and photos you watch in For You show up here for ${days} days. Only you can see them.`,
+    clear: "Clear",
+    confirmTitle: "Clear watch history?",
+    confirmMessage: "This removes the list. It doesn't change what For You shows you.",
+    confirmAction: "Clear watch history",
+    loadFailed: "Couldn't load older history.",
+    loading: "Loading watch history",
+    loadingOlder: "Loading older history",
+});
+const DEFAULT_DAYS = 180;
+
+/** WatchHistoryModel.title: "Today", "Yesterday", a weekday this week, then "Nov 3" (year when not this year). */
+export function dayTitle(day, now = new Date()) {
+    const start = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    const days = Math.round((start(now) - start(day)) / 86_400_000);
+    if (days <= 0) return "Today";
+    if (days === 1) return "Yesterday";
+    if (days < 7) return day.toLocaleDateString("en-US", { weekday: "long" });
+    const sameYear = day.getFullYear() === now.getFullYear();
+    return day.toLocaleDateString("en-US", sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+}
+
+export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selection, sound, hooks, playable, openScreen, closeScreen }) {
+    async function openPlayer(posts, index) {
+        const screen = screenElement("fy-list-screen", WATCH_COPY.title);
+        screen.innerHTML = `<div class="fy-pager" data-fy-pager role="feed" aria-label="${WATCH_COPY.title}" tabindex="-1"></div>
+            <header class="fy-list-bar"><button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button><strong>${WATCH_COPY.title}</strong><span></span></header>`;
+        const root = screen.querySelector("[data-fy-pager]");
+        const player = createPostPlayer({ root, api, mediaKeys, outbox, selection, visits: null, sound, hooks: { ...hooks, nearEnd: () => null, retryEnd: () => null } });
+        screen.addEventListener("click", (event) => { if (event.target.closest("[data-fy-close]")) closeScreen(screen); });
+        openScreen(screen);
+        player.setPosts(posts.slice(), { end: null });
+        requestAnimationFrame(() => { player.pager.scrollToIndex(index, { smooth: false }); requestAnimationFrame(() => { if (!document.hidden) player.show(); }); });
+        await whenHidden(screen);
+        player.destroy();
+        screen.remove();
+    }
+
+    async function open() {
+        const owner = getUserId();
+        const screen = screenElement("fy-screen fy-watch-screen", WATCH_COPY.title);
+        const state = { items: [], cursor: null, loaded: false, loading: false, failed: false, days: DEFAULT_DAYS };
+        screen.innerHTML = `<header class="fy-screen-bar"><button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button><strong>${WATCH_COPY.title}</strong>
+            <span class="fy-screen-bar-end"><button class="fy-sheet-text-button" type="button" data-fy-watch-clear hidden>${WATCH_COPY.clear}</button></span></header>
+            <div class="fy-watch-body" data-fy-watch></div>`;
+        const host = screen.querySelector("[data-fy-watch]");
+        function render() {
+            screen.querySelector("[data-fy-watch-clear]").hidden = !state.items.length;
+            if (!state.items.length) {
+                host.innerHTML = state.loaded && !state.failed
+                    ? `<div class="fy-watch-empty">${ICONS.clock}<strong>${WATCH_COPY.emptyTitle}</strong><p>${esc(WATCH_COPY.emptyMessage(state.days))}</p></div>`
+                    : state.failed ? `<button class="fy-sheet-text-button fy-watch-older" type="button" data-fy-watch-retry>${WATCH_COPY.loadFailed}</button>`
+                    : `<span class="fy-spinner fy-spinner-dark fy-discover-loading" role="status" aria-label="${WATCH_COPY.loading}"></span>`;
+                return;
+            }
+            const sections = [];
+            for (const [index, item] of state.items.entries()) {
+                const title = dayTitle(item.at);
+                if (sections.at(-1)?.title !== title) sections.push({ title, tiles: [] });
+                const media = item.post.media?.[0] || {};
+                const image = media.thumbnail_url || (item.post.kind === "carousel" ? media.url : null);
+                sections.at(-1).tiles.push(`<button class="fy-tile" type="button" data-fy-watch-tile="${index}" aria-label="${esc(`Post by @${item.post.owner?.username || ""}`)}">${image ? `<img src="${esc(image)}" alt="" decoding="async" loading="lazy" width="240" height="320">` : ""}${item.post.kind === "carousel" && (item.post.media || []).length > 1 ? `<span class="fy-tile-stack">${ICONS.stack}</span>` : ""}</button>`);
+            }
+            host.innerHTML = `<p class="fy-watch-only-you">${ICONS.lock}<span>${WATCH_COPY.onlyYou}</span></p>
+                ${sections.map((section) => `<h2 class="fy-watch-day">${esc(section.title)}</h2><div class="fy-grid" role="list">${section.tiles.join("")}</div>`).join("")}
+                ${state.loading ? `<span class="fy-spinner fy-spinner-dark fy-more-spinner" role="status" aria-label="${WATCH_COPY.loadingOlder}"></span>`
+                    : state.failed ? `<button class="fy-sheet-text-button fy-watch-older" type="button" data-fy-watch-retry>${WATCH_COPY.loadFailed}</button>`
+                    : state.cursor ? `<span class="fy-more-spinner" data-fy-watch-more></span>` : ""}`;
+            const more = host.querySelector("[data-fy-watch-more]");
+            if (more) new IntersectionObserver((entries, observer) => { if (entries.some((entry) => entry.isIntersecting)) { observer.disconnect(); void load(); } }, { root: screen }).observe(more);
+        }
+        async function load() {
+            if (state.loading || (state.loaded && !state.cursor)) return;
+            state.loading = true;
+            state.failed = false;
+            render();
+            try {
+                const page = await api.watchedPosts(state.cursor);
+                if (getUserId() !== owner) return;
+                const keep = await playable(page);
+                const times = page?.watched_at || {};
+                const seen = new Set(state.items.map((item) => item.post.id));
+                for (const post of (page?.posts || []).filter(keep)) {
+                    const at = new Date(times[post.id] || Date.now());
+                    if (!seen.has(post.id) && !Number.isNaN(at.getTime())) state.items.push({ post, at });
+                }
+                state.cursor = page?.next_cursor || null;
+                if (Number(page?.retention_days) > 0) state.days = Number(page.retention_days);
+                state.loaded = true;
+            } catch (_) {
+                state.failed = true;
+            } finally {
+                state.loading = false;
+                render();
+            }
+        }
+        screen.addEventListener("click", async (event) => {
+            if (event.target.closest("[data-fy-close]")) return closeScreen(screen);
+            if (event.target.closest("[data-fy-watch-retry]")) return void load();
+            const tile = event.target.closest("[data-fy-watch-tile]");
+            if (tile) return void openPlayer(state.items.map((item) => item.post), Number(tile.dataset.fyWatchTile));
+            if (event.target.closest("[data-fy-watch-clear]")) {
+                const ok = await confirmSheet({ title: WATCH_COPY.confirmTitle, message: WATCH_COPY.confirmMessage, confirmLabel: WATCH_COPY.confirmAction, cancelLabel: COPY.cancel, destructive: true });
+                if (!ok) return;
+                try {
+                    await api.clearWatchedPosts();
+                    Object.assign(state, { items: [], cursor: null, loaded: true, failed: false });
+                    render();
+                } catch (_) { /* the list stays */ }
+            }
+        });
+        openScreen(screen);
+        void load();
+        await whenHidden(screen);
+        screen.remove();
+    }
+    return { open };
+}

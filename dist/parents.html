@@ -3,14 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>FAQ for Parents | Valid</title>
+    <title>Valid App FAQ for Parents: Safety, Privacy &amp; Polls</title>
     <meta name="description" content="Learn about Valid's parental controls: Parent access, text chats, polls, teen privacy settings, and how to link your account. See screenshots and answers for parents.">
     <link rel="canonical" href="https://validapp.lol/parents.html">
     <link rel="icon" type="image/png" href="assets/AppIconV2.png">
     <style>
         @font-face {
             font-family: "Jua-Regular";
-            src: url("assets/Jua-Regular.ttf") format("truetype");
+            src: url("assets/Jua-Latin.woff2") format("woff2");
             font-display: swap;
         }
         :root {
@@ -67,6 +67,78 @@
         h2 { margin: 0 0 18px; font-size: 1.8rem; }
         p { color: var(--muted); margin: 0 0 16px; }
         .intro { max-width: 720px; font-size: 1.1rem; }
+        .parent-setup {
+            margin: 30px 0;
+            padding: clamp(22px, 4vw, 34px);
+            border: 3px solid var(--text);
+            border-radius: 20px;
+            background: #fff;
+            scroll-margin-top: 24px;
+        }
+        .parent-setup h2 { margin-bottom: 12px; }
+        .parent-setup label { display: block; margin-bottom: 8px; color: var(--text); }
+        .parent-setup input, .parent-setup button {
+            font: inherit;
+            border: 2px solid var(--text);
+            border-radius: 12px;
+            padding: 12px 16px;
+            min-height: 48px;
+        }
+        .parent-setup input { width: 100%; background: #fff; color: var(--text); }
+        .parent-setup button { cursor: pointer; background: var(--accent); color: var(--text); }
+        .parent-setup button:disabled { opacity: 0.65; cursor: wait; }
+        .parent-setup input:focus-visible, .parent-setup button:focus-visible {
+            outline: 3px solid #0749ad; outline-offset: 3px;
+        }
+        .setup-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+        .setup-account { flex: 1 1 240px; }
+        .setup-help { font-size: 0.95rem; margin: 12px 0 0; }
+        #parent-setup-error { color: #a02020; margin: 12px 0 0; }
+        #parent-setup-error:empty { display: none; }
+        #parent-link-steps { scroll-margin-top: 24px; }
+        #parent-link-steps:focus { outline: none; }
+        #parent-link-steps h3 { margin: 0 0 8px; font-size: 1.5rem; font-weight: 400; line-height: 1.3; }
+        .link-steps { list-style: none; counter-reset: step; margin: 24px 0; padding: 0; }
+        .link-steps > li {
+            counter-increment: step;
+            display: grid;
+            grid-template-columns: 1fr 160px;
+            gap: 20px;
+            align-items: start;
+            padding: 20px 0;
+            border-top: 1px solid var(--border);
+        }
+        .link-steps h4 { margin: 0 0 8px; font-size: 1.15rem; font-weight: 400; color: var(--text); }
+        .link-steps h4::before {
+            content: counter(step);
+            display: inline-grid;
+            place-items: center;
+            width: 30px;
+            height: 30px;
+            margin-right: 10px;
+            border-radius: 50%;
+            background: var(--accent);
+            border: 2px solid var(--text);
+            font-size: 1rem;
+        }
+        .link-steps p { margin: 0 0 8px; }
+        .link-steps img {
+            display: block;
+            width: 100%;
+            height: auto;
+            border: 1px solid var(--border);
+            border-radius: 14px;
+        }
+        .step-device {
+            display: inline-block;
+            margin-bottom: 6px;
+            padding: 2px 10px;
+            border-radius: 999px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            color: var(--text);
+            font-size: 0.85rem;
+        }
         .mission {
             margin: 30px 0;
             padding: clamp(22px, 4vw, 34px);
@@ -148,9 +220,13 @@
             .nav { align-items: flex-start; flex-direction: column; padding: 16px 0; }
             .answer { padding-left: 0; }
             .parent-screenshots { grid-template-columns: 1fr; }
+            .link-steps > li { grid-template-columns: 1fr; }
+            .link-steps img { width: min(200px, 100%); }
             .parent-screenshots figure { width: min(320px, 100%); margin: 0 auto; }
         }
     </style>
+<script defer src="/assets/public-analytics.js"></script>
+<script defer src="/assets/parent-controls.js"></script>
 </head>
 <body>
     <header class="site-header">
@@ -167,6 +243,72 @@
     <main>
         <h1>FAQ for Parents</h1>
         <p class="intro">You deserve to understand the apps your child uses. Valid includes <a href="#parental-controls">parental controls through Parent access</a>, so linked parents can stay involved from their own phone.</p>
+
+        <section class="parent-setup" id="setup-parent-access" aria-labelledby="setup-title">
+            <h2 id="setup-title">Set up parental controls</h2>
+            <p>Enter your child's Valid username or phone number to turn on Parent access for their account. We'll then walk you through linking your phone, step by step.</p>
+            <form id="parent-setup-form" hidden novalidate>
+                <div class="setup-fields">
+                    <div class="setup-account">
+                        <label for="child-account">Your child's @username or phone number</label>
+                        <input id="child-account" name="account" type="text" placeholder="@username or (555) 555-0123" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" required aria-describedby="account-help parent-setup-error">
+                    </div>
+                    <button type="submit" id="enable-parent-access">Turn on Parent access</button>
+                </div>
+                <p class="setup-help" id="account-help">Their @username is on their Valid profile. Parent access is for accounts under 18, and you'll need your child's iPhone for the next steps.</p>
+                <p id="parent-setup-error" role="alert"></p>
+            </form>
+            <noscript><p>To turn on Parent access, email <a href="mailto:support@validapp.lol?subject=Parent%20access">support@validapp.lol</a> with your child's username.</p></noscript>
+            <div id="parent-link-steps" hidden tabindex="-1" role="region" aria-labelledby="parent-link-ready">
+                <h3 id="parent-link-ready">Next, link your phone</h3>
+                <p>If <strong id="enabled-account"></strong> is a Valid account under 18, Parent access is now on. Have your child's iPhone and your own phone with you, then follow these steps.</p>
+                <ol class="link-steps">
+                    <li>
+                        <div>
+                            <span class="step-device">Your child's iPhone</span>
+                            <h4>Open Parent access</h4>
+                            <p>Open Valid and go to their profile. Tap the <strong>⚙︎ Settings</strong> button, then <strong>Privacy</strong>, then <strong>Parent access</strong>.</p>
+                            <p>If Privacy was already open, close it and open it again.</p>
+                        </div>
+                        <img src="assets/parent-step-privacy.webp" width="804" height="600" loading="lazy" decoding="async" alt="Valid's Privacy settings on a teen's iPhone, with Parent access: Let a parent see your account.">
+                    </li>
+                    <li>
+                        <div>
+                            <span class="step-device">Your child's iPhone</span>
+                            <h4>Enter your phone number</h4>
+                            <p>Read what you'll be able to see together, then tap <strong>Continue</strong>. Enter <strong>your own</strong> phone number (not your child's) and tap <strong>Send code</strong>.</p>
+                        </div>
+                        <img src="assets/parent-step-link.webp" width="804" height="1748" loading="lazy" decoding="async" alt="The Share your account with a parent screen listing what a parent sees, with Continue and Not now.">
+                    </li>
+                    <li>
+                        <div>
+                            <span class="step-device">Your child's iPhone</span>
+                            <h4>Type the code from your phone</h4>
+                            <p>We text a code to your phone. Type it on your child's iPhone, check the box, and tap <strong>Link parent</strong>.</p>
+                        </div>
+                        <img src="assets/parent-step-code.webp" width="804" height="1093" loading="lazy" decoding="async" alt="Enter your parent's code screen with the code field, a confirmation checkbox and the Link parent button.">
+                    </li>
+                    <li>
+                        <div>
+                            <span class="step-device">Your phone</span>
+                            <h4>Sign in as a parent</h4>
+                            <p><a href="https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062">Download Valid</a> on your own iPhone, tap <strong>Log in</strong>, and use the same phone number. Tap <strong>Open parent view</strong>.</p>
+                        </div>
+                        <img src="assets/parent-step-sign-in.webp" width="804" height="1440" loading="lazy" decoding="async" alt="You're signing in as a parent screen with the Open parent view button.">
+                    </li>
+                    <li>
+                        <div>
+                            <span class="step-device">Your phone</span>
+                            <h4>Choose their settings</h4>
+                            <p>Open the <strong>Settings</strong> tab in parent view to choose who can add, message, and see your child, and more. A safer choice stays in place while you're linked.</p>
+                        </div>
+                        <img src="assets/parent-step-settings.webp" width="804" height="1286" loading="lazy" decoding="async" alt="Parent view Settings tab listing the teen's privacy controls.">
+                    </li>
+                </ol>
+                <p>Don't see Parent access on your child's iPhone? Check the username or number you entered, update Valid from the App Store, and reopen Privacy. Still stuck? <a href="mailto:support@validapp.lol?subject=Parent%20access">Email support</a>.</p>
+                <button type="button" id="setup-another-child">Set up another child</button>
+            </div>
+        </section>
 
         <section class="mission" aria-labelledby="mission-title">
             <h2 id="mission-title">Our mission</h2>
@@ -190,27 +332,52 @@
                 <summary>Does Valid have parental controls?</summary>
                 <div class="answer">
                     <p><strong>Yes. Valid has parental controls through Parent access on iPhone.</strong> Once linked, a parent signs in with their own phone number on their own phone to read their child's text chats and see polls about their child and their school's feed.</p>
-                    <p>For linked teen accounts (ages 13–17), parents can choose <strong>who can add them</strong>, <strong>who can message them</strong>, and whether others can see their <strong>activity status</strong>. Choosing the more restrictive setting keeps that choice in place while the parent is linked.</p>
-                    <p><strong>To link a teen account:</strong> email <a href="mailto:support@validapp.lol?subject=Parent%20access">support@validapp.lol</a> to request Parent access. Once enabled, open <strong>Settings → Privacy → Parent access</strong> on your child's iPhone and confirm your own phone number with a text code. If you are already linked, choose <strong>Log in</strong> in Valid on your phone and use that number.</p>
+                    <p>For linked teen accounts (ages 13–17), parents can choose:</p>
+                    <ul>
+                        <li><strong>Who can add them</strong>, <strong>who can message them</strong>, and who can <strong>find them by username</strong></li>
+                        <li><strong>Who can see their posts and Stories</strong> and <strong>who can comment on their posts</strong></li>
+                        <li>Whether they <strong>appear in polls</strong> and whether others can see <strong>when they're active</strong></li>
+                        <li>Whether the <strong>For You</strong> feed and For You profiles are on</li>
+                    </ul>
+                    <p>Choosing the safer setting keeps it in place while the parent is linked; your child can't change it back. Parents can also see their child's profile and posts.</p>
+                    <p><strong>To link an account:</strong> <a href="#setup-parent-access">enter your child's username or phone number above</a>, then follow the steps to link your phone with a text code on your child's iPhone. If you are already linked, choose <strong>Log in</strong> in Valid on your phone and use that number.</p>
                     <p>Parent access shows text messages, not chat photos, videos, or voice notes. Parents can report concerns, but cannot send messages, post, or vote as their child. Parent access ends when the child turns 18.</p>
-                    <div class="parent-screenshots" aria-label="Screenshots of Valid's parent view and teen privacy controls">
+                    <div class="parent-screenshots" aria-label="Screenshots of Valid's parent view and parental controls">
                         <figure>
-                            <a href="assets/parent-view-chats.png" aria-label="Enlarge screenshot of the parent chat view">
-                                <img src="assets/parent-view-chats.png" width="1206" height="2622" loading="lazy" alt="Valid parent view showing Maya's text chats with Ava, a school soccer group, and Jordan.">
+                            <a href="assets/parent-view-chats.webp" aria-label="Enlarge screenshot of the parent chats">
+                                <img src="assets/parent-view-chats.webp" width="804" height="1748" loading="lazy" decoding="async" alt="Parent view showing Maya's text chats with Ava, a soccer group and Jordan, and her For You chats.">
                             </a>
-                            <figcaption><strong>Read text chats.</strong> See conversations from your own phone. Reading here does not mark messages as read.</figcaption>
+                            <figcaption><strong>Read text chats.</strong> See their chats from your own phone, including For You chats. Reading here doesn't mark anything as read.</figcaption>
                         </figure>
                         <figure>
-                            <a href="assets/parent-who-can-add.png" aria-label="Enlarge screenshot of who can add a linked teen">
-                                <img src="assets/parent-who-can-add.png" width="1206" height="2622" loading="lazy" alt="Parent control for who can add Maya, with School &amp; contacts selected instead of Everyone.">
+                            <a href="assets/parent-view-feed.webp" aria-label="Enlarge screenshot of the parent feed">
+                                <img src="assets/parent-view-feed.webp" width="804" height="1748" loading="lazy" decoding="async" alt="Parent view of Maya's feed with polls she was voted in.">
                             </a>
-                            <figcaption><strong>Choose who can add them.</strong> Linked teen accounts can be limited to school and contact connections, including people who have their number.</figcaption>
+                            <figcaption><strong>See their feed.</strong> Polls about your child and their school's feed.</figcaption>
                         </figure>
                         <figure>
-                            <a href="assets/parent-who-can-message.png" aria-label="Enlarge screenshot of who can message a linked teen">
-                                <img src="assets/parent-who-can-message.png" width="1206" height="2622" loading="lazy" alt="Parent control for who can message Maya, with People Maya knows selected so everyone else waits for an accepted friend request.">
+                            <a href="assets/parent-view-profile.webp" aria-label="Enlarge screenshot of the parent profile view">
+                                <img src="assets/parent-view-profile.webp" width="804" height="1748" loading="lazy" decoding="async" alt="Parent view of Maya's profile with her For You profiles listed.">
                             </a>
-                            <figcaption><strong>Choose who can message them.</strong> Require other people to wait until your teen accepts their friend request.</figcaption>
+                            <figcaption><strong>See their profiles.</strong> Their profile and posts, plus any For You profiles they post as.</figcaption>
+                        </figure>
+                        <figure>
+                            <a href="assets/parent-view-settings.webp" aria-label="Enlarge screenshot of the parent privacy controls">
+                                <img src="assets/parent-view-settings.webp" width="804" height="1748" loading="lazy" decoding="async" alt="Parent Settings tab with Maya's privacy: Add them, Message them, See their posts and stories, Comment on their posts, and Find them by username.">
+                            </a>
+                            <figcaption><strong>Choose who can reach them.</strong> Who can add them, message them, see their posts and Stories, comment, and find them by username.</figcaption>
+                        </figure>
+                        <figure>
+                            <a href="assets/parent-view-settings-more.webp" aria-label="Enlarge screenshot of the more parent controls">
+                                <img src="assets/parent-view-settings-more.webp" width="804" height="1748" loading="lazy" decoding="async" alt="More parent controls: Appear in polls, Show when they're active, For You, For You profiles, and Keep For You profiles private.">
+                            </a>
+                            <figcaption><strong>Turn features off.</strong> Polls, active status, For You and For You profiles. A safer choice can't be changed back while you're linked.</figcaption>
+                        </figure>
+                        <figure>
+                            <a href="assets/parent-who-can-comment.webp" aria-label="Enlarge screenshot of the who can comment">
+                                <img src="assets/parent-who-can-comment.webp" width="804" height="1748" loading="lazy" decoding="async" alt="Who can comment on their posts, with Friends selected instead of School &amp; contacts or Everyone.">
+                            </a>
+                            <figcaption><strong>Pick an audience.</strong> For example, only friends can comment on their posts.</figcaption>
                         </figure>
                     </div>
                     <p>Screenshots show example names and conversations. Tap a screenshot to see it full size.</p>
@@ -218,21 +385,6 @@
             </details>
 
             <details open>
-                <summary>Are votes really anonymous? Can someone find out who voted?</summary>
-                <div class="answer">
-                    <p>Voter identities are hidden by default, but anonymity is not absolute. Valid has reveal features that can show a voter's name and profile photo to the person who received the vote. Eligible anonymous question authors can also be revealed. We want to encourage positive statements that students can stand behind, which is why Valid does not offer complete anonymity.</p>
-                </div>
-            </details>
-
-            <details>
-                <summary>Does Valid make money from curiosity about who voted?</summary>
-                <div class="answer">
-                    <p>Yes. Valid offers a paid subscription called God Mode, which includes reveal benefits. Those benefits can disclose an identity, rather than just provide a clue. Reveal allowances and any additional in-app point costs are explained in the app.</p>
-                    <p>Wanting to know who voted can create pressure to spend. We encourage families to discuss that before a purchase. Review the price, renewal period, and included benefits together; paying for a feature should never be treated as a measure of someone's worth or friendships.</p>
-                </div>
-            </details>
-
-            <details>
                 <summary>Can an app built around compliments still be used for bullying?</summary>
                 <div class="answer">
                     <p>We care deeply about students' experience on Valid, and we do our best to make it a kind, welcoming place. <strong>Every poll is reviewed by a human moderator before it is published.</strong> Our rules prohibit bullying, harassment, impersonation, and manipulating votes. Students also have reporting and blocking tools to help protect their experience.</p>
@@ -242,9 +394,11 @@
             </details>
 
             <details>
-                <summary>What should we do about an upsetting question, comment, or user?</summary>
+                <summary>What information does Valid collect, and is it sold?</summary>
                 <div class="answer">
-                    <p>Use the report or block controls available on the relevant content or profile. You can also email <a href="mailto:support@validapp.lol">support@validapp.lol</a> with the username, what happened, and where it appeared. Avoid posting a child's personal information in public comments.</p>
+                    <p><strong>We do NOT buy or sell data, nor will we ever.</strong></p>
+                    <p>Valid handles account and school details, shared contacts, activity and purchase information, uploaded content, and technical information needed to operate the service. Our <a href="privacy-policy.html">Privacy Policy</a> explains sharing with service providers and other circumstances, such as legal requests.</p>
+                    <p>This parent FAQ explains the product. The Privacy Policy contains the fuller information about data use, sharing, and retention.</p>
                 </div>
             </details>
 
@@ -262,16 +416,17 @@
             </details>
 
             <details>
-                <summary>Can someone be included or receive a text before joining?</summary>
+                <summary>What should we do about an upsetting question, comment, or user?</summary>
                 <div class="answer">
-                    <p>All texts from Valid are user-initiated. Someone who knows you took an action on Valid that prompted the text — Valid doesn’t send unsolicited messages or independently reach out to people who haven’t joined.</p>
-                    <p>You received the text because of that user’s action, not because Valid created an account for you or contacted you on its own.</p>
-                    <p>Here is an example of the invite prompt a user can see after voting for someone who hasn't joined. Tapping <strong>Invite</strong> opens a text message composer, where the user can review the invitation and choose whether to send it.</p>
-                    <figure class="safety-preview">
-                        <img src="assets/text-invite-prompt.png" width="1170" height="900" loading="lazy" alt="Valid invite prompt: Invite Alex? Valid is more fun with more people! :) Buttons: Cancel and Invite.">
-                        <figcaption>An example of a user-initiated invitation in Valid.</figcaption>
-                    </figure>
-                    <p>If you or your child do not want to participate, email <a href="mailto:support@validapp.lol?subject=Remove%20my%20information%20and%20stop%20contact">support@validapp.lol</a> and ask for information removal, text opt-out, and suppression from voting. We usually respond within five minutes. We're also working on a self-service way to delete your information and opt out.</p>
+                    <p>Use the report or block controls available on the relevant content or profile. You can also email <a href="mailto:support@validapp.lol">support@validapp.lol</a> with the username, what happened, and where it appeared. Avoid posting a child's personal information in public comments.</p>
+                </div>
+            </details>
+
+            <details>
+                <summary>What should I ask my child before they use Valid?</summary>
+                <div class="answer">
+                    <p>Start with what they want from it: connecting with friends, joining conversations, or seeing poll results. Then discuss who may see their activity, what identity reveals mean, which contacts they are sharing, and whether purchases are allowed.</p>
+                    <p>Make a plan for what they will do if someone is unkind or they feel pressure to participate. They should know they can come to you, report a problem, or leave without having to defend that choice.</p>
                 </div>
             </details>
 
@@ -284,29 +439,57 @@
             </details>
 
             <details>
-                <summary>What information does Valid collect, and is it sold?</summary>
+                <summary>Are votes really anonymous? Can someone find out who voted?</summary>
                 <div class="answer">
-                    <p><strong>We do NOT buy or sell data, nor will we ever.</strong></p>
-                    <p>Valid handles account and school details, shared contacts, activity and purchase information, uploaded content, and technical information needed to operate the service. Our <a href="privacy-policy.html">Privacy Policy</a> explains sharing with service providers and other circumstances, such as legal requests.</p>
-                    <p>This parent FAQ explains the product. The Privacy Policy contains the fuller information about data use, sharing, and retention.</p>
+                    <p>Voter identities are hidden by default, but anonymity is not absolute. Valid has reveal features that can show a voter's name and profile photo to the person who received the vote. Eligible anonymous question authors can also be revealed. We want to encourage positive statements that students can stand behind, which is why Valid does not offer complete anonymity.</p>
+                </div>
+            </details>
+
+            <details>
+                <summary>Does Valid make money from curiosity about who voted?</summary>
+                <div class="answer">
+                    <p>Yes. Valid offers a paid subscription called God Mode, which includes reveal benefits. Those benefits can disclose an identity, rather than just provide a clue. Reveal allowances and any additional in-app point costs are explained in the app.</p>
+                    <p>Wanting to know who voted can create pressure to spend. We encourage families to discuss that before a purchase. Review the price, renewal period, and included benefits together; paying for a feature should never be treated as a measure of someone's worth or friendships.</p>
                 </div>
             </details>
 
             <details>
                 <summary>How do we cancel a subscription or leave Valid?</summary>
                 <div class="answer">
-                    <p>For a subscription purchased through Apple, manage or cancel it in the Apple account's subscription settings. Deleting the app or a Valid account does not cancel that subscription.</p>
+                    <p>In Valid, go to your profile and tap <strong>Profile information</strong>. Tap <strong>Manage God Mode</strong>, then <strong>Unsubscribe</strong>. If an offer appears, choose <strong>Unsubscribe anyway</strong>, then follow the prompts to confirm cancellation.</p>
+                    <p>On the web app, choose <strong>Unsubscribe from God Mode</strong> in Profile information. You can also use our <a href="/manage-subscription.html">Manage God Mode page</a> for web billing or App Store subscriptions. To stop future charges, cancel your subscription using the steps above before deleting your account. Uninstalling Valid does not cancel your subscription.</p>
                     <p>Use the account-deletion option in Valid where available, or contact <a href="mailto:support@validapp.lol">support@validapp.lol</a>. If your child has never joined, you can still request removal of their information. Tell support separately if you also want messages stopped and the phone number excluded from voting.</p>
                 </div>
             </details>
 
             <details>
-                <summary>What should I ask my child before they use Valid?</summary>
+                <summary>Can someone be included or receive a text before joining?</summary>
                 <div class="answer">
-                    <p>Start with what they want from it: connecting with friends, joining conversations, or seeing poll results. Then discuss who may see their activity, what identity reveals mean, which contacts they are sharing, and whether purchases are allowed.</p>
-                    <p>Make a plan for what they will do if someone is unkind or they feel pressure to participate. They should know they can come to you, report a problem, or leave without having to defend that choice.</p>
+                    <p>Texts about Valid can include invitations shared by members and activity notifications sent by Valid. People saved in a member’s contacts can be included in polls before they create an account.</p>
+                    <p>Receiving a text does not mean you have created a Valid account. Read <a href="/text-messages.html">why you received a text from Valid</a> for the different message types and how to stop messages or request removal.</p>
+                    <p>Here is an example of the invite prompt a user can see after voting for someone who hasn't joined. Tapping <strong>Invite</strong> opens a text message composer, where the user can review the invitation and choose whether to send it.</p>
+                    <figure class="safety-preview">
+                        <img src="assets/text-invite-prompt.png" width="1170" height="900" loading="lazy" alt="Valid invite prompt: Invite Alex? Valid is more fun with more people! :) Buttons: Cancel and Invite.">
+                        <figcaption>An example of a user-initiated invitation in Valid.</figcaption>
+                    </figure>
+                    <p>If you or your child do not want to participate, email <a href="mailto:support@validapp.lol?subject=Remove%20my%20information%20and%20stop%20contact">support@validapp.lol</a> and ask for information removal, text opt-out, and suppression from voting. We usually respond within five minutes. We're also working on a self-service way to delete your information and opt out.</p>
                 </div>
             </details>
+
+            <details id="contact-list">
+                <summary>Does Valid automatically text everyone in my child’s contacts?</summary>
+                <div class="answer"><p><strong>No. Installing Valid or granting contact access does not automatically invite everyone in your contacts.</strong> On iPhone, members review invitations in the Messages composer and choose whether to send. Every Valid text is personally sent by a classmate. <a href="/text-messages.html#contact-list">See how contact access, invitations, and service texts differ</a>, including how to stop messages.</p><p>People can be included in polls before they join. A concern about an unwanted Valid message should be investigated even when there is no evidence of an entire contact list being texted. You can request text opt-out, information removal, and exclusion from voting without installing Valid.</p></div>
+            </details>
+
+            <details id="peek-affiliation">
+                <summary>Is Valid affiliated with Peek: Secret Compliment?</summary>
+                <div class="answer">
+                    <p><strong>No. Valid — Compliment Classmates is not affiliated with Peek: Secret Compliment.</strong> They are separate apps. <strong>Valid does not automatically send invitations to your entire contact list when you install the app or grant contact access.</strong> Members choose whether to send invitations through their phone’s message composer. Valid also sends separate activity notifications through its messaging service. <a href="/text-messages.html">Read how Valid texts work and how to stop them.</a></p>
+                    <p>We’re clarifying this because <a href="https://www.nwahomepage.com/news/featured-stories/what-arkansas-parents-should-know-about-the-compliment-text-targeting-students/" target="_blank" rel="noopener">KNWA/FOX24’s coverage of compliment texts</a> identifies Peek and quotes a school superintendent’s concerns about messages spreading through users’ contact lists. That reporting concerns Peek.</p>
+                    <p>This FAQ explains Valid’s safety practices and privacy commitments. For details about messages from Valid and how to stop them, read <a href="/text-messages.html">why you received a text from Valid</a>.</p>
+                </div>
+            </details>
+
         </section>
 
         <section class="support" aria-labelledby="support-title">
@@ -320,5 +503,6 @@
             <span><a href="index.html">Home</a> &nbsp; <a href="privacy-policy.html">Privacy</a> &nbsp; <a href="terms.html">Terms</a> &nbsp; <a href="contact.html">Contact</a></span>
         </div>
     </footer>
+<script>function openLinkedAnswer(){var d=location.hash&&document.getElementById(location.hash.slice(1));if(d&&d.tagName==="DETAILS"){d.open=true;}}addEventListener("hashchange",openLinkedAnswer);openLinkedAnswer();</script>
 </body>
 </html>

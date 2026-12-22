@@ -1,11 +1,28 @@
+import { confirmsInvalidSession, fetchSessionRequest } from './session-recovery.js';
 import { permitsAuthRouteRecovery, fetchAuthWithRecovery } from './auth-route-recovery.js';
 import { reportAuthFailure } from './auth-reliability.js';
 import { authStage, authRejectionCode } from './auth-diagnostics.js';
+import { apiErrorMessage, validationMessage } from './user-message.js';
+import { CLIENT_INSTANCE_HEADER, clientInstanceHash, readyClientInstanceHash } from './installation-id.js';
+import { chatReportBody, reportQuery } from './safety/report-model.js';
+import { measuringFetch } from './server-clock.js';
 
 function apiBaseURL() {
     // Browser auth is first-party: production hosting must reverse-proxy this
     // path to the API just like the local HTTPS server does.
     return window.VALID_API_BASE_URL || `${window.location.origin}/api/v1`;
+}
+
+// After a block, report (the server blocks too) or unblock succeeds: lists that
+// hide blocked people (the feed, Play) follow it, wherever it started.
+// `detail.viewerId` is the account the request was made for (a late answer
+// after a sign-out belongs to no one else); `detail.personId` is null when
+// the client doesn't know who (a poll's hidden sender): read the list again.
+export const BLOCK_CHANGE_EVENT = "valid:block-change";
+
+export function announceBlockChange(viewerId, personId, blocked) {
+    if (typeof globalThis.dispatchEvent !== "function" || typeof CustomEvent !== "function") return;
+    globalThis.dispatchEvent(new CustomEvent(BLOCK_CHANGE_EVENT, { detail: { viewerId: viewerId == null ? null : String(viewerId), personId: personId == null ? null : String(personId), blocked } }));
 }
 
 export class APIError extends Error {
@@ -34,6 +51,16 @@ function retryMessage(seconds) {
     return `Too many requests. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
 }
 
+let cachedWebClientVersion;
+
+function webClientVersion() {
+    if (cachedWebClientVersion === undefined) {
+        const version = globalThis.document?.querySelector('meta[name="valid-app-version"]')?.content || "";
+        cachedWebClientVersion = /^web-v\d{1,6}$/.test(version) ? version : null;
+    }
+    return cachedWebClientVersion;
+}
+
 export class ValidAPI {
     constructor() {
         this.baseURL = apiBaseURL();
@@ -41,6 +68,8 @@ export class ValidAPI {
         // so no reusable browser credential is stored or exposed to JavaScript.
         this.token = null;
         this.user = null;
+        this.sessionRevision = 0;
+        this.sessionValidation = null;
     }
 
     hasSession() {
@@ -48,27 +77,45 @@ export class ValidAPI {
     }
 
     saveSession(loginResponse) {
+        this.sessionRevision++;
         this.token = loginResponse.access_token || null;
         this.user = loginResponse.user;
     }
 
     clearSession() {
+        this.sessionRevision++;
         this.token = null;
         this.user = null;
+        // Private chat/Story photos cached by the worker leave with the session.
+        globalThis.navigator?.serviceWorker?.controller?.postMessage({ type: "VALID_CLEAR_MEDIA_CACHE" });
     }
 
     async request(path, options = {}) {
+        // Which device this account is used on: the hashed installation id, as
+        // iOS sends it. Detection only. Without it the request goes as before;
+        // only the first request can wait, and at most 100 ms.
+        let instance = readyClientInstanceHash();
+        if (instance === undefined) instance = await clientInstanceHash();
+        const requestRevision = this.sessionRevision;
         const includeResponseHeaders = options.includeResponseHeaders === true;
         const silentAuthFailure = options.silentAuthFailure === true;
         const fetchOptions = { ...options };
         delete fetchOptions.includeResponseHeaders;
         delete fetchOptions.silentAuthFailure;
+        delete fetchOptions.validationOnly;
+        // An early challenge (fetched before the tap) is not the person's
+        // attempt: its failure is not reported; the tap's own fetch reports.
+        const reportFailure = options.quietDiagnostics !== true;
+        delete fetchOptions.quietDiagnostics;
         const headers = new Headers(options.headers || {});
         headers.set("Accept", "application/json");
-        if (authStage(path)) {
-            const version = document.querySelector('meta[name="valid-app-version"]')?.content;
-            if (/^web-v\d{1,6}$/.test(version || '')) headers.set('X-Client-Version', version);
-        }
+        // Every call says which web build it is (web-v<N>), as iOS sends its
+        // version: the server then knows a browser for flag targeting, banners
+        // and metrics. Version gates (version_at_least) still read web-v<N>
+        // as below every iOS minimum, exactly as with no header.
+        const version = webClientVersion();
+        if (version) headers.set('X-Client-Version', version);
+        if (instance) headers.set(CLIENT_INSTANCE_HEADER, instance);
 
         if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
             headers.set("Content-Type", "application/json");
@@ -77,49 +124,62 @@ export class ValidAPI {
             headers.set("Authorization", `Bearer ${this.token}`);
         }
 
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), options.timeoutMs || 15_000);
-        if (options.signal) {
-            if (options.signal.aborted) controller.abort();
-            else options.signal.addEventListener("abort", () => controller.abort(), { once: true });
-        }
-        let response;
+        let response, payload;
         try {
             const recover = permitsAuthRouteRecovery(path, options, this.baseURL, window.location.origin);
-            const fetcher = recover
-                ? (url, init) => fetchAuthWithRecovery(url, init, { signal: options.signal, timeoutMs: options.timeoutMs || 10000 })
-                : fetch;
-            response = await fetcher(`${this.baseURL}${path}`, {
-                ...fetchOptions,
-                headers,
-                signal: controller.signal,
-                credentials: "include",
-            });
+            // Each response also measures the server's clock (server-clock.js).
+            const fetcher = measuringFetch(recover
+                ? (url, init) => fetchAuthWithRecovery(url, init, { signal: init.signal, timeoutMs: options.timeoutMs || 10000 })
+                : fetch);
+            // Only safe first-party reads retry. Consumed assertions, SMS, votes,
+            // uploads and other writes are sent once, even if the response is lost.
+            const retry = !recover && this.baseURL === `${window.location.origin}/api/v1`
+                && ['GET', 'HEAD', 'OPTIONS'].includes((options.method || 'GET').toUpperCase());
+            ({ response, payload } = await fetchSessionRequest(`${this.baseURL}${path}`, {
+                ...fetchOptions, headers, credentials: "include",
+            }, { fetcher, retry, signal: options.signal, timeoutMs: options.timeoutMs || 15000 }));
         } catch (error) {
             if (options.signal?.aborted) throw error;
             const failure = ['AbortError', 'TimeoutError'].includes(error.name)
                 ? new APIError('That request took too long. Check your connection and try again.', 408)
                 : new APIError(navigator.onLine === false ? 'You’re offline. Reconnect, then try again.' : 'Could not reach Valid. Check your connection and try again.', 0);
             failure.routeRecoveryAttempted = error.routeRecoveryAttempted === true;
+            failure.path = path;
             if (authStage(path)) {
                 failure.stage = authStage(path);
                 failure.code = navigator.onLine === false ? 'offline' : failure.status === 408 ? 'request_timeout' : 'network_failure';
-                reportAuthFailure(failure);
+                if (reportFailure) reportAuthFailure(failure);
             }
             throw failure;
-        } finally {
-            clearTimeout(timeout);
         }
 
         const contentType = response.headers.get("content-type") || "";
-        const payload = contentType.includes("application/json")
-            ? await response.json().catch(() => null)
-            : await response.text().catch(() => "");
-
         if (!response.ok) {
-            if (response.status === 401) {
-                this.clearSession();
-                if (!silentAuthFailure) window.dispatchEvent(new CustomEvent("valid:session-expired"));
+            let sessionInvalid = false;
+            const sessionCheck = path === '/auth/session';
+            if ((sessionCheck || options.auth !== false) && requestRevision === this.sessionRevision
+                && confirmsInvalidSession(response, payload)) {
+                if (sessionCheck) {
+                    sessionInvalid = true;
+                } else {
+                    // A late 401 may belong to an old cookie (including another
+                    // tab's sign-in). Confirm against the current first-party cookie.
+                    let validation = this.sessionValidation;
+                    if (!validation || validation.revision !== requestRevision) {
+                        validation = { revision: requestRevision, promise: this.request('/auth/session', {
+                            auth: false, silentAuthFailure: true, validationOnly: true,
+                        }) };
+                        this.sessionValidation = validation;
+                    }
+                    try { await validation.promise; }
+                    catch (error) { sessionInvalid = error.confirmedSessionInvalid === true; }
+                    finally { if (this.sessionValidation === validation) this.sessionValidation = null; }
+                }
+                sessionInvalid = sessionInvalid && requestRevision === this.sessionRevision;
+                if (sessionInvalid && !options.validationOnly) {
+                    this.clearSession();
+                    if (!silentAuthFailure) window.dispatchEvent(new CustomEvent("valid:session-expired"));
+                }
             }
             const detail = payload?.detail ?? payload;
             const waitSeconds = response.status === 429
@@ -132,17 +192,28 @@ export class ValidAPI {
                 ? retryMessage(waitSeconds)
                 : typeof detail === "string"
                 ? detail
-                : detail?.message || `Request failed (${response.status})`;
+                : Array.isArray(detail)
+                ? validationMessage(detail) || "Some details aren’t valid. Check them and try again."
+                : apiErrorMessage(response.status, detail?.message);
             const failure = new APIError(message, response.status, detail, waitSeconds);
-            if (authStage(path)) {
+            failure.fromJSON = contentType.includes("application/json");
+            failure.confirmedSessionInvalid = sessionInvalid;
+            failure.path = path;
+            failure.requestId = response.headers.get('x-request-id');
+            if (authStage(path) && !sessionInvalid) {
                 failure.stage = authStage(path);
                 failure.code = authRejectionCode(response.status, detail);
                 failure.requestId = response.headers.get('x-request-id');
-                reportAuthFailure(failure);
+                if (reportFailure) reportAuthFailure(failure);
             }
             throw failure;
         }
 
+        // SnapAuraAwards: a chat response that paid snap aura tells the app once (snap-aura.js shows it).
+        if (Number(payload?.aura_awarded) > 0 && typeof dispatchEvent === "function") {
+            const owner = /^\/users\/([^/]+)\/chats\//.exec(String(path))?.[1];
+            if (owner) dispatchEvent(new CustomEvent("valid:snap-aura-awarded", { detail: { userId: decodeURIComponent(owner), amount: Number(payload.aura_awarded), total: Number.isFinite(Number(payload.total_aura_points)) && payload.total_aura_points !== null ? Number(payload.total_aura_points) : null } }));
+        }
         return includeResponseHeaders ? { data: payload, headers: response.headers } : payload;
     }
 
@@ -155,8 +226,31 @@ export class ValidAPI {
         }
     }
 
-    getPasskeyChallenge() {
-        return this.request("/auth/passkey/authenticate/challenge", { auth: false });
+    getWeeklyGame(options = {}) {
+        return this.request('/easter-egg/featured', {
+            // Keep in sync with CAMERA_MODES in weekly-game/compat.js.
+            ...options, headers: { 'X-Easter-Egg-Camera-Modes': 'hand-package-v1,hand-package-v2' },
+        });
+    }
+
+    unlockWeeklyGame(options = {}) {
+        return this.request('/easter-egg/unlock', { ...options, method: 'POST' });
+    }
+
+    startWeeklyGameRun(releaseId, options = {}) {
+        return this.request(`/easter-egg/releases/${encodeURIComponent(releaseId)}/runs`, { ...options, method: 'POST' });
+    }
+
+    finishWeeklyGameRun(releaseId, runId, evidence, options = {}) {
+        return this.request(`/easter-egg/releases/${encodeURIComponent(releaseId)}/results`, { ...options, method: 'POST', body: JSON.stringify({ run_id: runId, evidence }) });
+    }
+
+    getWeeklyGameLeaderboard(releaseId, options = {}) {
+        return this.request(`/easter-egg/releases/${encodeURIComponent(releaseId)}/leaderboard`, options);
+    }
+
+    getPasskeyChallenge({ quietDiagnostics = false } = {}) {
+        return this.request("/auth/passkey/authenticate/challenge", { auth: false, quietDiagnostics });
     }
 
     authenticatePasskey(assertion) {
@@ -204,6 +298,31 @@ export class ValidAPI {
 
     confirmPhoneVerification(phoneNumber, code) {
         return this.request("/auth/phone/confirm", {
+            method: "POST",
+            auth: false,
+            // Ask for a phone proof: the approval then counts at sign-up
+            // only for this browser (completeWebSignup's phoneProof).
+            body: JSON.stringify({ phone_number: phoneNumber, code, want_signup_proof: true }),
+        });
+    }
+
+    // Text-code sign-in for browsers. Shown only when config sets
+    // enable_web_phone_login: the send needs Turnstile and the confirm must
+    // answer with the HttpOnly session cookie, like passkey sign-in.
+    requestLoginVerification(phoneNumber, turnstileToken) {
+        return this.request("/auth/login/request/web", {
+            method: "POST",
+            auth: false,
+            body: JSON.stringify({
+                phone_number: phoneNumber,
+                channel: "sms",
+                turnstile_token: turnstileToken,
+            }),
+        });
+    }
+
+    confirmLoginVerification(phoneNumber, code) {
+        return this.request("/auth/login/confirm/web", {
             method: "POST",
             auth: false,
             body: JSON.stringify({ phone_number: phoneNumber, code }),
@@ -312,12 +431,90 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/reactions/${questionAnswerId}${query}`);
     }
 
+    /** POST keeps search terms out of URLs (APIClient.searchUserContent). */
+    searchContent(userId, body) {
+        return this.request(`/users/${userId}/search`, { method: "POST", body: JSON.stringify(body) });
+    }
+
+    /** The account's own Creator program submissions (CreatorSubmissionsStore.load). */
+    getCreatorSubmissions(userId) {
+        return this.request(`/users/${userId}/creator-submissions`);
+    }
+
+    /** { platform, handle, post_url, track }: the account comes from the session. */
+    submitCreatorPost(userId, submission) {
+        return this.request(`/users/${userId}/creator-submissions`, { method: "POST", body: JSON.stringify(submission) });
+    }
+
     getFeedItem(userId, questionAnswerId) {
         return this.request(`/users/${userId}/feed/item/${questionAnswerId}`);
     }
 
+    /** A shared poll link's token → { question_answer_id } (RootModel.openSharedPoll). */
+    resolveSharedPoll(token) {
+        return this.request(`/polls/shared/${encodeURIComponent(token)}`);
+    }
+
+    /** A shared TBH link's token → { activity_id, tbh_response_id }. */
+    resolveSharedTbh(token) {
+        return this.request(`/tbhs/shared/${encodeURIComponent(token)}`);
+    }
+
+    /** ForYouShareOpens.report: a shared post link opened signed in, with its share's token. */
+    reportPostShareOpen(shareToken, postId) {
+        return this.request("/post-share-opens", { method: "POST", body: JSON.stringify({ share_token: shareToken, post_id: postId }) });
+    }
+
     getCommentModerationState(userId) {
         return this.request(`/users/${userId}/comment-moderation/notice`);
+    }
+
+    /** A comment pause's one "Ask for a review" (409 not_paused / appeal_already_requested). */
+    appealCommentModeration(userId) {
+        return this.request(`/users/${userId}/comment-moderation/appeal`, { method: "POST", body: JSON.stringify({}) });
+    }
+
+    // Privacy: Appear in polls (GET answers {in_polls, available, locked_by_parent}).
+    getPollParticipation(userId) {
+        return this.request(`/users/${userId}/poll-participation`);
+    }
+
+    setPollParticipation(userId, inPolls) {
+        return this.request(`/users/${userId}/poll-participation`, { method: "PUT", body: JSON.stringify({ in_polls: inPolls }) });
+    }
+
+    // Privacy: Texts (GET answers {available, pick_texts, texts_to_me}; PUT sends only the choices given).
+    getTextSettings(userId) {
+        return this.request(`/users/${userId}/text-settings`);
+    }
+
+    setTextSettings(userId, changes) {
+        return this.request(`/users/${userId}/text-settings`, { method: "PUT", body: JSON.stringify(changes) });
+    }
+
+    // Privacy: Who can add me (school_contacts_only), message me, see my posts and stories, comment on my posts.
+    getFriendReach(userId) { return this.request(`/users/${userId}/friend-reach`); }
+
+    setFriendReach(userId, schoolContactsOnly) {
+        return this.request(`/users/${userId}/friend-reach`, { method: "PUT", body: JSON.stringify({ school_contacts_only: schoolContactsOnly }) });
+    }
+
+    getMessageRequestSettings(userId) { return this.request(`/users/${userId}/message-requests`); }
+
+    setMessageRequestAudience(userId, audience) {
+        return this.request(`/users/${userId}/message-requests`, { method: "PUT", body: JSON.stringify({ audience }) });
+    }
+
+    getContentAudience(userId) { return this.request(`/users/${userId}/content-audience`); }
+
+    setContentAudience(userId, audience) {
+        return this.request(`/users/${userId}/content-audience`, { method: "PUT", body: JSON.stringify({ audience }) });
+    }
+
+    getCommentAudience(userId) { return this.request(`/users/${userId}/comment-audience`); }
+
+    setCommentAudience(userId, audience) {
+        return this.request(`/users/${userId}/comment-audience`, { method: "PUT", body: JSON.stringify({ audience }) });
     }
 
     acknowledgeCommentModerationNotice(userId, noticeId) {
@@ -331,9 +528,6 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/polls/${questionAnswerId}/comments?${params}`);
     }
 
-    getPollComment(userId, questionAnswerId, commentId) {
-        return this.request(`/users/${userId}/feed/polls/${questionAnswerId}/comments/${commentId}`);
-    }
 
     listPollCommentReplies(userId, questionAnswerId, rootCommentId, after = null, limit = 50) {
         const params = new URLSearchParams({ limit: String(limit) });
@@ -401,9 +595,6 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/activities/${activityId}/comments?${params}`);
     }
 
-    getFeedActivityComment(userId, activityId, commentId) {
-        return this.request(`/users/${userId}/feed/activities/${activityId}/comments/${commentId}`);
-    }
 
     listFeedActivityCommentReplies(userId, activityId, rootCommentId, after = null, limit = 50) {
         const params = new URLSearchParams({ limit: String(limit) });
@@ -461,34 +652,101 @@ export class ValidAPI {
         });
     }
 
-    reportQuestion(userId, questionId, reason = "inappropriate") {
-        const params = new URLSearchParams({ reason });
-        return this.request(`/users/${userId}/questions/${questionId}/report-question?${params}`, { method: "POST" });
+    createFeedShareLink(userId, type, id) {
+        return this.request(`/users/${userId}/feed/${type === 'poll' ? 'polls' : 'activities'}/${id}/share-link`, {
+            method: 'POST', ...(type === 'poll' ? {} : { body: JSON.stringify({ channel: 'native_share' }) }),
+        });
+    }
+
+    revealQuestionSubmitter(userId, questionId) {
+        return this.request(`/users/${userId}/question-submitter-reveals/${questionId}`, { method: 'POST' });
+    }
+
+    // Report categories (safety/report-model.js): `{ reason, category }`;
+    // a bare string is the old reason-only call.
+    // The details go in a JSON body, never the URL, once the server says it
+    // reads them there (/config `report_details_in_body`, six7 #2408); until
+    // then exactly the old query. No retry: a report is never filed twice.
+    reportQuestion(userId, questionId, report = {}) {
+        const details = typeof report === "string" ? { reason: report } : report;
+        return this.sendReport(`/users/${userId}/questions/${questionId}/report-question`, details, ["reason", "category"]);
+    }
+
+    sendReport(path, details, fields) {
+        if (this.config?.report_details_in_body !== true) {
+            const query = reportQuery(details).toString();
+            return this.request(`${path}${query ? `?${query}` : ""}`, { method: "POST" });
+        }
+        const body = Object.fromEntries(Object.entries({
+            reason: String(details?.reason || "").trim() || undefined,
+            category: details?.category || undefined,
+            photo_id: details?.photoId || undefined,
+        }).filter(([key, value]) => fields.includes(key) && value !== undefined));
+        return this.request(path, { method: "POST", body: JSON.stringify(body) });
     }
 
     dismissFeedQuestion(userId, questionId) {
         return this.request(`/users/${userId}/feed/questions/${questionId}/dismiss`, { method: "POST" });
     }
 
-    blockQuestionSubmitter(userId, questionId) {
-        return this.request(`/users/${userId}/questions/${questionId}/block-submitter`, { method: "POST" });
+    async blockQuestionSubmitter(userId, questionId) {
+        const result = await this.request(`/users/${userId}/questions/${questionId}/block-submitter`, { method: "POST" });
+        announceBlockChange(userId, null, true);
+        return result;
     }
 
-    reportUser(userId, reportedUserId, reason = "inappropriate") {
-        const params = new URLSearchParams({ reason });
-        return this.request(`/users/${userId}/reports/users/${reportedUserId}?${params}`, { method: "POST" });
+    // `{ reason, category, photoId }`: the server reports and blocks.
+    async reportUser(userId, reportedUserId, report = {}) {
+        const details = typeof report === "string" ? { reason: report } : report;
+        const result = await this.sendReport(`/users/${userId}/reports/users/${reportedUserId}`, details, ["reason", "category", "photo_id"]);
+        announceBlockChange(userId, reportedUserId, true);
+        return result;
     }
 
-    blockUser(userId, blockedUserId) {
-        return this.request(`/users/${userId}/blocks/${blockedUserId}`, { method: "POST" });
+    /** A report's optional photo (user and chat reports), uploaded first; resolves `{ photo_id }`. */
+    uploadReportPhoto(userId, blob) {
+        const form = new FormData();
+        form.append("photo", blob, "report.jpg");
+        return this.request(`/users/${userId}/report-photos`, { method: "POST", body: form, timeoutMs: 30000 });
+    }
+
+    async blockUser(userId, blockedUserId) {
+        const result = await this.request(`/users/${userId}/blocks/${blockedUserId}`, { method: "POST" });
+        announceBlockChange(userId, blockedUserId, true);
+        return result;
+    }
+
+    getBlockedUsers(userId) {
+        return this.request(`/users/${userId}/blocks/profiles`);
+    }
+
+    async unblockUser(userId, blockedUserId) {
+        const result = await this.request(`/users/${userId}/blocks/${blockedUserId}`, { method: "DELETE" });
+        announceBlockChange(userId, blockedUserId, false);
+        return result;
     }
 
     getPlayQuestions(userId) {
         return this.request(`/users/${userId}/questions/unanswered`);
     }
 
-    getConfig() {
-        return this.request("/config", { auth: false });
+    async getConfig() {
+        // Media code reads the latest /config (photo quality, ingest flag) from here.
+        this.config = await this.request("/config", { auth: false });
+        return this.config;
+    }
+
+    // Public, optionally authenticated. The web client identifies itself so the
+    // server never sends it an iOS force-update (min_app_version) banner.
+    async getActiveBanner() {
+        try {
+            return await this.request("/banner-notifications/active", {
+                silentAuthFailure: true,
+            });
+        } catch (error) {
+            if (error.status === 404) return null;
+            throw error;
+        }
     }
 
     getWebPushConfig() {
@@ -506,6 +764,32 @@ export class ValidAPI {
         return this.request(`/users/${userId}/web-push-subscriptions`, {
             method: "DELETE",
             body: JSON.stringify({ endpoint }),
+        });
+    }
+
+    // Analytics for notification prompts (the iOS NotificationPreferences
+    // actions). Callers fire and forget: an older API answers 422 for the
+    // web sources, which must never surface.
+    recordNotificationPreferencesAction(action, source = null) {
+        return this.request("/notification-preferences", {
+            method: "POST",
+            body: JSON.stringify(source ? { action, source } : { action }),
+            keepalive: true,
+        });
+    }
+
+    // Settings → Notifications: the four switches iOS shows
+    // (NotificationCategoriesStore). GET returns `categories`; a missing one
+    // (older server) means everything is on.
+    getNotificationPreferences() {
+        return this.request("/notification-preferences");
+    }
+
+    // Sends only the switches that changed; the answer has all four as saved.
+    updateNotificationCategories(changes, source = "web_settings") {
+        return this.request("/notification-preferences/categories", {
+            method: "PUT",
+            body: JSON.stringify({ ...changes, source }),
         });
     }
 
@@ -536,6 +820,23 @@ export class ValidAPI {
 
     getClassmatesStatus(userId) {
         return this.request(`/users/${userId}/classmates/status`);
+    }
+
+    getContacts(userId, { limit = 250, offset = 0 } = {}) {
+        const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+        return this.request(`/users/${userId}/contacts?${params}`);
+    }
+
+    // APIClient+Contacts.swift getAllUserContacts: pages of 250, stops at 10,000.
+    async getAllContacts(userId) {
+        const contacts = [];
+        for (let offset = 0; offset < 10_000; offset += 250) {
+            const page = await this.getContacts(userId, { limit: 250, offset });
+            if (!Array.isArray(page)) break;
+            contacts.push(...page);
+            if (page.length < 250) break;
+        }
+        return contacts;
     }
 
     addContacts(userId, contacts) {
@@ -576,10 +877,21 @@ export class ValidAPI {
         return this.request(`/users/${userId}/invites/status`);
     }
 
-    createInvite(userId, shareChannel = "web") {
+    createInvite(userId, shareChannel = "web", { surface = null } = {}) {
         return this.request(`/users/${userId}/invites`, {
             method: "POST",
-            body: JSON.stringify({ share_channel: shareChannel }),
+            // invite_surface names the screen for the invite funnel (play_lock, vote_prompt…).
+            body: JSON.stringify(surface ? { share_channel: shareChannel, invite_surface: surface } : { share_channel: shareChannel }),
+        });
+    }
+
+    // A completed share (the share sheet resolved, or the link was copied).
+    // The server credits a signup to an invite only once its send is
+    // recorded; the same sendEventId makes a retry a no-op.
+    recordInviteSent(userId, inviteId, { sendEventId = crypto.randomUUID(), recipientCount = 1 } = {}) {
+        return this.request(`/users/${userId}/invites/${inviteId}/sent`, {
+            method: "POST",
+            body: JSON.stringify({ send_event_id: sendEventId, recipient_count: recipientCount, recipient_phone_numbers: [] }),
         });
     }
 
@@ -659,16 +971,89 @@ export class ValidAPI {
         });
     }
 
-    createGodModeCheckout(userId) {
-        return this.request(`/users/${userId}/stripe/checkout-session`, { method: "POST" });
+    createGodModeCheckout(userId, plan = null) {
+        // No plan (the server offers no choice): exactly the request older builds sent.
+        const options = plan ? { method: "POST", body: JSON.stringify({ plan }) } : { method: "POST" };
+        return this.request(`/users/${userId}/stripe/checkout-session`, options);
     }
 
     confirmGodModeCheckout(userId, sessionId) {
         return this.request(`/users/${userId}/stripe/checkout-session/${encodeURIComponent(sessionId)}`);
     }
 
+    getGodModeBilling(userId) {
+        return this.request(`/users/${userId}/god-mode/billing`);
+    }
+
+    getGodModeRetentionOffer(userId) {
+        return this.request(`/users/${userId}/god-mode/retention-offer`);
+    }
+
+    acceptGodModeRetentionOffer(userId) {
+        return this.request(`/users/${userId}/god-mode/retention-offer`, { method: "POST" });
+    }
+
+    declineGodModeRetentionOffer(userId) {
+        return this.request(`/users/${userId}/god-mode/retention-offer/decline`, { method: "POST" });
+    }
+
+    // Stripe's Customer Portal (a failed payment's card update).
+    createGodModeBillingPortal(userId) {
+        return this.request(`/users/${userId}/god-mode/billing-portal`, { method: "POST" });
+    }
+
     unsubscribeFromGodMode(userId) {
         return this.request(`/users/${userId}/god-mode/unsubscribe`, { method: "POST" });
+    }
+
+    // The votes are in (six7 docs/votes-are-in.md): the recap, the share
+    // mark (idempotent) and the one reveal (asking again returns the same voter).
+    getVotesAreIn(userId) {
+        return this.request(`/users/${userId}/votes-are-in`);
+    }
+
+    shareVotesAreIn(userId) {
+        return this.request(`/users/${userId}/votes-are-in/share`, { method: "POST" });
+    }
+
+    revealVotesAreIn(userId) {
+        return this.request(`/users/${userId}/votes-are-in/reveal`, { method: "POST" });
+    }
+
+    // The Memento share card's link (POST /memento-shares; MementoTimeAPI.swift).
+    createMementoShare(userId, { destination, timezone, ledger_date = null, owner_user_id = null }) {
+        const body = { destination, timezone };
+        if (ledger_date) body.ledger_date = ledger_date;
+        if (owner_user_id) body.owner_user_id = owner_user_id;
+        return this.request(`/users/${userId}/memento-shares`, { method: "POST", body: JSON.stringify(body) });
+    }
+
+    // The share finished (idempotent): what credits sign-ups to it.
+    markMementoShareSent(userId, shareId) {
+        return this.request(`/users/${userId}/memento-shares/${encodeURIComponent(shareId)}/sent`, { method: "POST" });
+    }
+
+    // Contacts not on Valid for a Memento's Send To (hashed numbers; MementoContactInvitesLive).
+    getMementoInviteContacts(userId) {
+        return this.request(`/users/${userId}/memento-invite-contacts`);
+    }
+
+    // Waiting chats for up to five contacts; Valid texts each once the Memento is in it.
+    prepareMementoContactInvites(userId, { recipient_phone_numbers, client_request_id, timezone }) {
+        return this.request(`/users/${userId}/memento-contact-invites`, {
+            method: "POST",
+            body: JSON.stringify({ recipient_phone_numbers, client_request_id, timezone, delivery: "sms" }),
+        });
+    }
+
+    // The day-one Memento step's picks (Day1MementoStep.swift).
+    getFirstMementoFriends(userId) {
+        return this.request(`/users/${userId}/first-memento-friends`);
+    }
+
+    // Client counts, as the iOS app sends them (always 204; unknown names dropped).
+    sendOnboardingEvents(body) {
+        return this.request("/onboarding-events", { method: "POST", body: JSON.stringify(body), silentAuthFailure: true });
     }
 
     trackAskShare(userId, platform) {
@@ -737,6 +1122,17 @@ export class ValidAPI {
         return this.request(`/users/${userId}/tbh-school-feed?${params}`);
     }
 
+    /** The Feed's four TBH surfaces in one read (FeedCoordinator.loadTbhResponses). */
+    getTbhOverview(userId, sort = "recent") {
+        const params = new URLSearchParams({ sort });
+        return this.request(`/users/${userId}/tbh-overview?${params}`);
+    }
+
+    /** A TBH as this viewer sees it: { viewer_context: received|sent|school, received?, sent?, school? }. */
+    getSharedTbhDetail(userId, responseId) {
+        return this.request(`/users/${userId}/tbh-shared-detail/${encodeURIComponent(responseId)}`);
+    }
+
     getTbhResponse(userId, responseId) {
         return this.request(`/users/${userId}/tbh-responses/${responseId}`);
     }
@@ -788,7 +1184,7 @@ export class ValidAPI {
         return this.request(`/users/${userId}/story-uploads/${mediaAssetId}/finalize`, { method: "POST", timeoutMs: 60_000 });
     }
 
-    publishStory(userId, mediaAssetId, { caption = null, overlay = null, clientRequestId = crypto.randomUUID() } = {}) {
+    publishStory(userId, mediaAssetId, { caption = null, overlay = null, clientRequestId = crypto.randomUUID(), captureId = null, taggedUserIds = null } = {}) {
         const overlayText = overlay?.text?.trim() || null;
         return this.request(`/users/${userId}/stories`, {
             method: "POST",
@@ -799,6 +1195,9 @@ export class ValidAPI {
                 text_overlay: overlayText,
                 text_overlay_x: overlayText ? Number(overlay.x ?? 0.5) : null,
                 text_overlay_y: overlayText ? Number(overlay.y ?? 0.5) : null,
+                ...(captureId ? { capture_id: captureId } : {}),
+                // "Tag classmates" in Send To (StoryTags.limit = 5).
+                ...(taggedUserIds?.length ? { tagged_user_ids: taggedUserIds.slice(0, 5) } : {}),
             }),
         });
     }
@@ -837,7 +1236,7 @@ export class ValidAPI {
         return this.request(`/users/${userId}/chats-unread-count`);
     }
 
-    createChat(userId, memberUserIds, name = null, clientRequestId = crypto.randomUUID()) {
+    createChat(userId, memberUserIds, name = null, clientRequestId = crypto.randomUUID(), createdFrom = null) {
         return this.request(`/users/${userId}/chats`, {
             method: "POST",
             body: JSON.stringify({
@@ -845,8 +1244,18 @@ export class ValidAPI {
                 name: name?.trim() || null,
                 client_request_id: clientRequestId,
                 timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+                ...(createdFrom ? { created_from: createdFrom } : {}),
             }),
         });
+    }
+
+    // Friends on Valid the viewer has never messaged (SayHiModel).
+    getSayHiSuggestions(userId, limit = 5) {
+        return this.request(`/users/${userId}/chats/say-hi-suggestions?limit=${Number(limit) || 5}`);
+    }
+
+    acknowledgeMissedCall(userId, callId) {
+        return this.request(`/users/${userId}/calls/${callId}/acknowledge-missed`, { method: "POST" });
     }
 
     getChat(userId, chatId) {
@@ -898,11 +1307,46 @@ export class ValidAPI {
         });
     }
 
+    updateChatPresence(userId, payload, { signal, keepalive = false } = {}) {
+        return this.request(`/users/${userId}/chat-presence`, {
+            method: "POST", body: JSON.stringify(payload), signal, keepalive,
+            timeoutMs: 10_000,
+        });
+    }
+
+    getActivityStatus(userId) {
+        return this.request(`/users/${userId}/activity-status`, {});
+    }
+
+    setActivityStatus(userId, enabled) {
+        return this.request(`/users/${userId}/activity-status`, {
+            method: "PUT", body: JSON.stringify({ enabled }),
+        });
+    }
+
     setChatTyping(userId, chatId, isTyping) {
         return this.request(`/users/${userId}/chats/${chatId}/typing`, {
             method: "POST",
             body: JSON.stringify({ is_typing: Boolean(isTyping) }),
         });
+    }
+
+    getChatHistory(userId, chatId, afterSequence = 0) {
+        return this.request(`/users/${userId}/chats/${chatId}/history?after_sequence=${afterSequence}`);
+    }
+
+    setChatHistory(userId, chatId, mode) {
+        return this.request(`/users/${userId}/chats/${chatId}/history`, { method: "PUT", body: JSON.stringify({ mode }) });
+    }
+
+    recordChatHistoryViews(userId, chatId, sequences, ended) {
+        return this.request(`/users/${userId}/chats/${chatId}/history/viewed`, { method: "POST", keepalive: true,
+            body: JSON.stringify({ sequences, ended, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }) });
+    }
+
+    saveChatMessage(userId, chatId, messageId, saved) {
+        return this.request(`/users/${userId}/chats/${chatId}/messages/${messageId}/saved`, { method: "PUT",
+            body: JSON.stringify({ saved, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }) });
     }
 
     getChatMessages(userId, chatId, { limit = 50, beforeSequence = null, afterSequence = null } = {}) {
@@ -939,7 +1383,7 @@ export class ValidAPI {
         });
     }
 
-    createChatMediaUpload(userId, { contentType, sizeBytes, thumbnailSizeBytes = null, durationMs = null, viewOnce = false, clientRequestId = crypto.randomUUID() }) {
+    createChatMediaUpload(userId, { contentType, sizeBytes, thumbnailSizeBytes = null, durationMs = null, previewHash = null, viewOnce = false, clientRequestId = crypto.randomUUID() }) {
         const payload = {
             content_type: contentType,
             size_bytes: sizeBytes,
@@ -948,6 +1392,7 @@ export class ValidAPI {
         };
         if (thumbnailSizeBytes !== null) payload.thumbnail_size_bytes = thumbnailSizeBytes;
         if (durationMs !== null) payload.duration_ms = durationMs;
+        if (previewHash && contentType === "image/jpeg") payload.preview_hash = previewHash;
         return this.request(`/users/${userId}/chat-media-uploads`, {
             method: "POST",
             body: JSON.stringify(payload),
@@ -1062,8 +1507,8 @@ export class ValidAPI {
         return this.request(`/users/${userId}/calls/${callId}/accept`, { method: "POST" });
     }
 
-    declineCall(userId, callId) {
-        return this.request(`/users/${userId}/calls/${callId}/decline`, { method: "POST" });
+    declineCall(userId, callId, { keepalive = false } = {}) {
+        return this.request(`/users/${userId}/calls/${callId}/decline`, { method: "POST", keepalive });
     }
 
     joinCall(userId, callId) {
@@ -1095,10 +1540,10 @@ export class ValidAPI {
         return this.request(`/users/${userId}/calls/${callId}/leave`, { method: "POST", keepalive });
     }
 
-    reportChat(userId, chatId, reason) {
+    reportChat(userId, chatId, reason, { category, photoId } = {}) {
         return this.request(`/users/${userId}/chats/${chatId}/report`, {
             method: "POST",
-            body: JSON.stringify({ reason }),
+            body: JSON.stringify(chatReportBody({ reason, category, photoId })),
         });
     }
 
@@ -1109,31 +1554,54 @@ export class ValidAPI {
             client_request_id: clientRequestId,
         };
         if (secondarySizeBytes !== null && secondarySizeBytes !== undefined) body.secondary_size_bytes = secondarySizeBytes;
-        return this.request(`/users/${userId}/daily-highlight-uploads?delivery=proxy`, {
+        // Direct to storage; each part also gets a same-origin relay URL
+        // (proxy_*) that putDirectUpload falls back to when R2 is unreachable.
+        return this.request(`/users/${userId}/daily-highlight-uploads`, {
             method: "POST",
             body: JSON.stringify(body),
         });
     }
 
-    async putDirectUpload(file, session, { onProgress } = {}) {
+    async putDirectUpload(file, session, { onProgress, signal } = {}) {
         if (session.already_finalized) return;
-        await new Promise((resolve, reject) => {
+        try {
+            await this.putUpload(file, session.upload_url, session.upload_method, session.required_headers, { onProgress, signal });
+        } catch (error) {
+            // A filtered network or missing CORS rule fails at the network
+            // level (status 0) or with 403; the same object can go via the relay.
+            const relay = session.proxy_upload_url;
+            if (!relay || signal?.aborted || error.cancelled || (error.status !== 0 && error.status !== 403)) throw error;
+            const headers = { "Content-Type": file.type || "image/jpeg" };
+            if (this.token) headers.Authorization = `Bearer ${this.token}`;
+            await this.putUpload(file, relay, "PUT", headers, { onProgress, signal });
+        }
+    }
+
+    putUpload(file, url, method, headers, { onProgress, signal } = {}) {
+        return new Promise((resolve, reject) => {
+            const cancelled = () => Object.assign(new APIError("The media upload was cancelled.", 0), { cancelled: true });
+            if (signal?.aborted) return reject(cancelled());
             const request = new XMLHttpRequest();
-            const uploadURL = new URL(session.upload_url, location.href);
-            request.open(session.upload_method || "PUT", uploadURL.href, true);
-            request.timeout = 60_000;
+            const uploadURL = new URL(url, location.href);
+            request.open(method || "PUT", uploadURL.href, true);
+            // A minute plus a second per 100 KB, so large videos on slow
+            // networks are not cut off while they are still moving.
+            request.timeout = 60_000 + Math.floor(Number(file.size || 0) / 100_000) * 1000;
             request.withCredentials = uploadURL.origin === location.origin;
-            for (const [name, value] of Object.entries(session.required_headers || {})) request.setRequestHeader(name, value);
+            for (const [name, value] of Object.entries(headers || {})) request.setRequestHeader(name, value);
             request.upload.addEventListener("progress", (event) => {
                 if (event.lengthComputable) onProgress?.(event.loaded / event.total);
             });
-            request.addEventListener("load", () => {
+            const abort = () => request.abort();
+            signal?.addEventListener("abort", abort, { once: true });
+            const settle = (callback) => () => { signal?.removeEventListener("abort", abort); callback(); };
+            request.addEventListener("load", settle(() => {
                 if (request.status >= 200 && request.status < 300) resolve();
                 else reject(new APIError("The media could not be uploaded. Please try again.", request.status));
-            });
-            request.addEventListener("error", () => reject(new APIError("The media could not be uploaded. Check your connection.", 0)));
-            request.addEventListener("abort", () => reject(new APIError("The media upload was cancelled.", 0)));
-            request.addEventListener("timeout", () => reject(new APIError("The upload timed out. Your saved photo can be retried.", 0)));
+            }));
+            request.addEventListener("error", settle(() => reject(new APIError("The media could not be uploaded. Check your connection.", 0))));
+            request.addEventListener("abort", settle(() => reject(signal?.aborted ? cancelled() : new APIError("The media upload was cancelled.", 0))));
+            request.addEventListener("timeout", settle(() => reject(new APIError("The upload timed out. Your saved media can be retried.", 0))));
             request.send(file);
         });
     }
@@ -1145,11 +1613,13 @@ export class ValidAPI {
         });
     }
 
+    // One Memento can go to several chats at once (MementoAudiencePicker);
+    // /config daily_entry_max_audience_chats is how many the app offers.
     publishDailyHighlight(userId, mediaAssetId, chatIds, caption = null, clientRequestId = crypto.randomUUID()) {
-        if (!Array.isArray(chatIds) || chatIds.length !== 1 || !chatIds[0]) {
-            throw new APIError("A Memento must be shared to exactly one chat.", 400);
+        const scopedChatIds = [...new Set((Array.isArray(chatIds) ? chatIds : []).filter(Boolean).map(String))];
+        if (!scopedChatIds.length) {
+            throw new APIError("Choose a chat for your Memento.", 400);
         }
-        const scopedChatIds = [chatIds[0]];
         return this.request(`/users/${userId}/daily-entries`, {
             method: "POST",
             body: JSON.stringify({
@@ -1181,8 +1651,13 @@ export class ValidAPI {
         return url.href;
     }
 
-    requestAccountDeletion(userId) {
-        return this.request(`/users/${userId}/delete`, { method: "POST" });
+    // `hideFromPolls` also hides the number from polls in the same request
+    // (DeleteAccountModal on iOS); older servers ignore the body.
+    requestAccountDeletion(userId, { hideFromPolls = false } = {}) {
+        return this.request(`/users/${userId}/delete`, {
+            method: "POST",
+            body: JSON.stringify({ hide_from_polls: hideFromPolls === true }),
+        });
     }
 
     cancelAccountDeletion(userId) {

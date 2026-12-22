@@ -1,0 +1,377 @@
+// Friends and Add: the markup (styles in ./styles.css). Pure functions of the
+// state index.js hands over; every word comes from model.js (the iOS copy).
+// No inline styles (the CSP allows none).
+//
+// Hooks the controllers listen for:
+//   Chats header   [data-open-friends], its count [data-friends-badge]
+//   Friends page   [data-friends-action] close | dismiss-error | open-list | see-all | retry
+//                  [data-friends-segment] friends | suggested; input [data-friends-search]
+//                  [data-friends-act] follow | follow-back | remove-request | more | chat | dismiss
+//                  (with data-person-id); [data-friends-person] opens a profile
+//   Friends list   [data-friends-list-action] close | retry | more; input [data-friends-list-search];
+//                  [data-friends-list-act="unfriend"]; [data-friends-person]
+//   Quick Add      [data-quick-add-act] hide | see-all | follow | follow-back | dismiss | open
+//   Profile        [data-friend-profile-act] add | cancel | unfollow | remove | accept | chat
+
+import { uiIcon } from "../ui-icons.js";
+import { mediaImageMarkup } from "../media-url.js";
+import {
+    COPY, badgeText, cardName, compactTime, displayName, firstName, friendsCount, handle,
+    mutualFriends, profileLabel, profileTitle, quickAddLines, reasonText, requestDetails,
+    requestPreview, requestsLayout, warningLines,
+} from "./model.js";
+
+export function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    })[character]);
+}
+
+const attr = escapeHTML;
+
+/** A round face: the photo, or the first letter. */
+export function faceMarkup(person, { url = null, size = "row", name = null } = {}) {
+    const label = name ?? displayName(person);
+    const letter = Array.from(String(label).replace(/^@/, ""))[0]?.toLocaleUpperCase() || "?";
+    const image = url ? mediaImageMarkup([url], { alt: "", initials: letter }) : "";
+    return `<span class="friends-face friends-face-${size}" aria-hidden="true">${image || `<span>${escapeHTML(letter)}</span>`}</span>`;
+}
+
+// MARK: - Chats header
+
+/** The Chats header's Add friends button (ChatsTopBar), its red count hidden at 0. */
+export function headerButtonMarkup({ label, count }) {
+    const text = badgeText(count);
+    return `<button class="chat-icon-button friends-header-button" type="button" data-open-friends aria-label="${attr(label)}" title="${attr(COPY.addFriendsHint)}">
+        <span class="nav-icon-wrap">${uiIcon("person-badge-plus")}<span class="tab-badge friends-header-badge${text ? "" : " hidden"}" data-friends-badge aria-hidden="true">${escapeHTML(text)}</span></span>
+    </button>`;
+}
+
+// MARK: - Pills
+
+/** A row's pill (FriendAddButton). `act` is the data-*-act attribute name. */
+export function pillMarkup(pill, { personId, act = "data-friends-act", busy = false } = {}) {
+    if (!pill || pill.kind === "none") return "";
+    if (busy) return `<span class="friends-pill friends-pill-busy" role="status" aria-label="${attr(COPY.loading)}"><span class="friends-spinner" aria-hidden="true"></span></span>`;
+    const id = attr(personId);
+    switch (pill.kind) {
+    case "follow":
+        return `<button class="friends-pill friends-pill-follow" type="button" ${act}="follow" data-person-id="${id}" aria-label="${attr(pill.ariaLabel)}"${pill.disabled ? ` disabled aria-description="${attr(pill.ariaValue || "")}"` : ""}>${uiIcon("person-badge-plus")}<span>${escapeHTML(pill.label)}</span></button>`;
+    case "follow_back":
+        return `<button class="friends-pill friends-pill-accept" type="button" ${act}="follow-back" data-person-id="${id}" aria-label="${attr(pill.ariaLabel)}">${uiIcon("check")}<span>${escapeHTML(pill.label)}</span></button>`;
+    default:
+        return `<span class="friends-pill friends-pill-quiet">${escapeHTML(pill.label)}</span>`;
+    }
+}
+
+// MARK: - The Friends page
+
+export function pageFrameMarkup() {
+    return `<header class="detail-screen-header friends-screen-header">
+        <button class="detail-back-button friends-back" type="button" data-friends-action="close" aria-label="Back" data-focus-on-open>${uiIcon("back")}</button>
+        <h1 id="friendsScreenTitle">${escapeHTML(COPY.title)}</h1>
+        <span aria-hidden="true"></span>
+    </header>
+    <div class="friends-page">
+        <label class="friends-search"><span aria-hidden="true">${uiIcon("search")}</span><input type="search" data-friends-search placeholder="${attr(COPY.searchPrompt)}" aria-label="${attr(COPY.searchPrompt)}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" enterkeyhint="search"></label>
+        <div class="friends-segments" role="tablist" aria-label="${attr(COPY.title)}" data-friends-segments></div>
+        <div class="friends-notices" data-friends-notices></div>
+        <div class="friends-content" data-friends-content aria-live="polite"></div>
+    </div>`;
+}
+
+export function segmentsMarkup({ segment, showsSuggested }) {
+    const chip = (value, label) => `<button class="friends-segment${segment === value ? " is-selected" : ""}" type="button" role="tab" aria-selected="${segment === value}" data-friends-segment="${value}">${escapeHTML(label)}</button>`;
+    return chip("friends", COPY.friendsSegment) + (showsSuggested ? chip("suggested", COPY.suggestedSegment) : "");
+}
+
+/** The add-limit notice (clock) and the dismissible error banner. */
+export function noticesMarkup({ limit, error }) {
+    const limitMarkup = limit
+        ? `<p class="friends-limit" data-friends-limit>${uiIcon("clock")}<span>${escapeHTML(limit)}</span></p>` : "";
+    const errorMarkup = error && error !== limit
+        ? `<button class="friends-error" type="button" data-friends-action="dismiss-error" aria-description="${attr(COPY.dismissesMessage)}"><span class="friends-error-mark" aria-hidden="true">!</span><span>${escapeHTML(error)}</span>${uiIcon("close")}</button>` : "";
+    return limitMarkup + errorMarkup;
+}
+
+export function spinnerMarkup() {
+    return `<div class="friends-loading" role="status" aria-label="${attr(COPY.loading)}"><span class="friends-spinner" aria-hidden="true"></span></div>`;
+}
+
+export function emptyCardMarkup({ icon, title, detail = null, retry = false }) {
+    return `<div class="friends-empty-card">
+        <span class="friends-empty-icon" aria-hidden="true">${uiIcon(icon)}</span>
+        <strong>${escapeHTML(title)}</strong>
+        ${detail ? `<p>${escapeHTML(detail)}</p>` : ""}
+        ${retry ? `<button class="secondary-button friends-retry" type="button" data-friends-action="retry">${escapeHTML(COPY.tryAgain)}</button>` : ""}
+    </div>`;
+}
+
+function sectionTitle(text, count = null, { red = false, label = null } = {}) {
+    const badge = count == null ? "" : red
+        ? `<span class="tab-badge friends-count-badge" aria-hidden="true">${escapeHTML(badgeText(count))}</span>`
+        : `<span class="friends-count-plain" aria-hidden="true">${escapeHTML(String(count))}</span>`;
+    return `<h2 class="friends-section-title"${label ? ` aria-label="${attr(label)}"` : ""}>${escapeHTML(text)}${badge}</h2>`;
+}
+
+function warningBox(lines) {
+    if (!lines.length) return "";
+    return `<div class="friends-warning" role="note">${lines.map((line) => `<p>${escapeHTML(line)}</p>`).join("")}</div>`;
+}
+
+/** One incoming request (ChatRequestRow): face, name, details, preview, warning, Remove / Follow back, … */
+export function requestRowMarkup(card, { face, busy = false, now = new Date() }) {
+    const id = attr(card.user_id);
+    const name = cardName(card);
+    const preview = requestPreview(card);
+    const time = preview && card.latest_message_at ? compactTime(card.latest_message_at, now) : null;
+    return `<article class="friends-card friends-request" data-friends-request="${id}">
+        <button class="friends-request-person" type="button" data-friends-person="${id}" aria-description="${attr(COPY.opensTheirProfile)}">
+            ${faceMarkup(card, { url: face, size: "large", name })}
+            <span class="friends-person-text">
+                <strong class="friends-name">${escapeHTML(name)}</strong>
+                ${requestDetails(card).map((line) => `<small>${escapeHTML(line)}</small>`).join("")}
+                ${preview ? `<span class="friends-preview"><span class="friends-preview-text">${escapeHTML(preview)}</span>${time ? `<span class="friends-preview-time"> · ${escapeHTML(time)}</span>` : ""}</span>` : ""}
+            </span>
+        </button>
+        ${warningBox(warningLines(card))}
+        <div class="friends-request-actions">
+            <button class="friends-decision friends-decision-remove" type="button" data-friends-act="remove-request" data-person-id="${id}" aria-label="${attr(`${COPY.remove} ${name}`)}" ${busy ? "disabled" : ""}>${escapeHTML(COPY.remove)}</button>
+            <button class="friends-decision friends-decision-accept" type="button" data-friends-act="follow-back" data-person-id="${id}" aria-label="${attr(`${COPY.followBack} ${name}`)}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? '<span class="friends-spinner" aria-hidden="true"></span>' : escapeHTML(COPY.followBack)}</button>
+            <button class="friends-more" type="button" data-friends-act="more" data-person-id="${id}" aria-label="${attr(COPY.moreFor(name))}">${uiIcon("more")}</button>
+        </div>
+    </article>`;
+}
+
+export function requestsSectionMarkup({ cards, expanded, faceOf, busyOf, now }) {
+    const layout = requestsLayout(cards.length, expanded);
+    if (!layout.shown) return "";
+    return `<section class="friends-section friends-requests" aria-label="${attr(COPY.requestsTitle)}">
+        ${sectionTitle(COPY.requestsTitle, cards.length, { red: true, label: COPY.requestsLabel(cards.length) })}
+        ${cards.slice(0, layout.shown).map((card) => requestRowMarkup(card, { face: faceOf(card), busy: busyOf(card), now })).join("")}
+        ${layout.seeAll ? `<button class="friends-card friends-see-all" type="button" data-friends-action="see-all"><span>${escapeHTML(COPY.seeAll(layout.seeAll))}</span>${uiIcon("down")}</button>` : ""}
+    </section>`;
+}
+
+/** "Your friends" / "N friends" with three faces (FriendsListLinkRow). */
+export function friendsLinkRowMarkup({ total, faces }) {
+    const countText = friendsCount(total);
+    return `<button class="friends-card friends-link-row" type="button" data-friends-action="open-list" aria-label="${attr(COPY.yourFriendsLabel(countText))}" aria-description="${attr(COPY.opensFriendsList)}">
+        <span class="friends-faces" aria-hidden="true">${faces.map(({ person, url }) => faceMarkup(person, { url, size: "stack" })).join("")}</span>
+        <span class="friends-person-text"><strong>${escapeHTML(COPY.yourFriends)}</strong><small>${escapeHTML(countText)}</small></span>
+        <span class="friends-chevron" aria-hidden="true">${uiIcon("next")}</span>
+    </button>`;
+}
+
+/** A plain person row (PeoplePersonRow): face, name, @handle or school, then a trailing slot. */
+export function personRowMarkup(person, { face, subtitle = null, trailing = "", opens = true, extraClass = "" }) {
+    const id = attr(person.user_id);
+    const name = displayName(person);
+    const sub = subtitle ?? handle(person) ?? (String(person.school_name || "").trim() || null);
+    const body = `${faceMarkup(person, { url: face })}<span class="friends-person-text"><strong class="friends-name">${escapeHTML(name)}</strong>${sub ? `<small>${escapeHTML(sub)}</small>` : ""}</span>`;
+    return `<div class="friends-card friends-row ${extraClass}" data-friends-row="${id}">
+        ${opens ? `<button class="friends-row-person" type="button" data-friends-person="${id}" aria-description="${attr(COPY.opensTheirProfile)}">${body}</button>` : `<span class="friends-row-person">${body}</span>`}
+        <span class="friends-row-trailing">${trailing}</span>
+    </div>`;
+}
+
+export function sentSectionMarkup({ people, faceOf }) {
+    if (!people.length) return "";
+    return `<section class="friends-section friends-sent" aria-label="${attr(`${COPY.sentRequestsTitle}, ${people.length}`)}">
+        ${sectionTitle(COPY.sentRequestsTitle, people.length)}
+        ${people.map((person) => personRowMarkup(person, {
+            face: faceOf(person),
+            trailing: `<span class="friends-pill friends-pill-quiet">${escapeHTML(COPY.requested)}</span>`,
+        })).join("")}
+    </section>`;
+}
+
+/** One suggestion (FriendSuggestionRow): reason, mutual friends, school, the pill and the X. */
+export function suggestionRowMarkup(suggestion, { face, pill, busy }) {
+    const id = attr(suggestion.user_id);
+    const name = displayName(suggestion);
+    const reason = reasonText(suggestion);
+    const mutual = mutualFriends(suggestion.mutual_count);
+    const school = String(suggestion.school_name || "").trim();
+    return `<div class="friends-card friends-row friends-suggestion" data-friends-row="${id}">
+        <button class="friends-row-person" type="button" data-friends-person="${id}" aria-description="${attr(COPY.opensTheirProfile)}">
+            ${faceMarkup(suggestion, { url: face })}
+            <span class="friends-person-text">
+                <strong class="friends-name">${escapeHTML(name)}</strong>
+                ${reason ? `<small>${escapeHTML(reason)}</small>` : ""}
+                ${mutual ? `<small class="friends-mutual">${escapeHTML(mutual)}</small>` : ""}
+                ${school ? `<small class="friends-school">${escapeHTML(school)}</small>` : ""}
+            </span>
+        </button>
+        <span class="friends-row-trailing">
+            ${pillMarkup(pill, { personId: suggestion.user_id, busy })}
+            ${busy ? "" : `<button class="friends-dismiss" type="button" data-friends-act="dismiss" data-person-id="${id}" aria-label="${attr(COPY.hideSuggestion(name))}">${uiIcon("close")}</button>`}
+        </span>
+    </div>`;
+}
+
+/** A friend while searching (FriendRow): the Chat pill and the … */
+export function friendSearchRowMarkup(friend, { face, busy, opening }) {
+    const name = displayName(friend);
+    const id = attr(friend.user_id);
+    const chat = `<button class="friends-pill friends-pill-chat" type="button" data-friends-act="chat" data-person-id="${id}" aria-label="${attr(COPY.chatWith(name))}" ${opening ? 'disabled aria-busy="true"' : ""}>${opening ? '<span class="friends-spinner" aria-hidden="true"></span>' : `${uiIcon("chat")}<span>${escapeHTML(COPY.chat)}</span>`}</button>`;
+    const more = busy
+        ? '<span class="friends-spinner" aria-hidden="true"></span>'
+        : `<button class="friends-more" type="button" data-friends-act="more" data-person-id="${id}" aria-label="${attr(COPY.moreFor(name))}">${uiIcon("more")}</button>`;
+    return personRowMarkup(friend, { face, trailing: chat + more });
+}
+
+export function searchResultsMarkup({ friends, people, loading, query, usernameNotFound, faceOf, pillOf, busyOf, openingId }) {
+    let html = "";
+    if (friends.length) {
+        html += sectionTitle(COPY.friendsSection);
+        html += friends.map((friend) => friendSearchRowMarkup(friend, { face: faceOf(friend), busy: busyOf(friend), opening: openingId != null && String(openingId) === String(friend.user_id) })).join("");
+    }
+    if (people.length) {
+        html += sectionTitle(COPY.peopleSection);
+        html += people.map((person) => personRowMarkup(person, {
+            face: faceOf(person),
+            trailing: pillMarkup(pillOf(person), { personId: person.user_id, busy: busyOf(person) }),
+        })).join("");
+    }
+    if (!friends.length && !people.length) {
+        html += loading ? spinnerMarkup() : emptyCardMarkup({
+            icon: "search", title: COPY.noMatches,
+            detail: usernameNotFound ? COPY.usernameNotFound(usernameNotFound) : COPY.noFriendsMatch(query),
+        });
+    }
+    return `<div class="friends-search-results">${html}</div>`;
+}
+
+// MARK: - The friends list (MyFollowsScreen, Friends)
+
+export function listFrameMarkup() {
+    return `<header class="detail-screen-header friends-screen-header">
+        <button class="detail-back-button friends-back" type="button" data-friends-list-action="close" aria-label="Back" data-focus-on-open>${uiIcon("back")}</button>
+        <h1>${escapeHTML(COPY.title)}</h1>
+        <span aria-hidden="true"></span>
+    </header>
+    <div class="friends-page friends-list-page">
+        <div class="friends-segments friends-follow-tabs" role="tablist" aria-label="${attr(COPY.title)}" data-friends-list-tabs hidden></div>
+        <p class="friends-explainer" data-friends-list-explainer>${escapeHTML(COPY.friendsExplainer)}</p>
+        <label class="friends-search"><span aria-hidden="true">${uiIcon("search")}</span><input type="search" data-friends-list-search placeholder="${attr(COPY.listSearchPrompt)}" aria-label="${attr(COPY.listSearchPrompt)}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" enterkeyhint="search"></label>
+        <div class="friends-notices" data-friends-list-notices></div>
+        <div class="friends-content" data-friends-list-content aria-live="polite"></div>
+    </div>`;
+}
+
+// MARK: - Quick Add (QuickAddStrip)
+
+export function quickAddMarkup({ cards, limit, error, faceOf, pillOf, busyOf }) {
+    const cardMarkup = (suggestion) => {
+        const id = attr(suggestion.user_id);
+        const [first, second] = quickAddLines(suggestion);
+        const pill = pillOf(suggestion);
+        return `<article class="quick-add-card" data-quick-add-card="${id}">
+            <button class="quick-add-person" type="button" data-quick-add-act="open" data-person-id="${id}" aria-description="${attr(COPY.opensTheirProfile)}">
+                ${faceMarkup(suggestion, { url: faceOf(suggestion), size: "quick" })}
+                <strong class="friends-name">${escapeHTML(firstName(suggestion))}</strong>
+                <small>${escapeHTML(first)}</small>
+                <small class="quick-add-second">${escapeHTML(second)}</small>
+            </button>
+            ${pillMarkup(pill, { personId: suggestion.user_id, act: "data-quick-add-act", busy: busyOf(suggestion) })}
+            <button class="quick-add-dismiss" type="button" data-quick-add-act="dismiss" data-person-id="${id}" aria-label="${attr(COPY.hideSuggestion(displayName(suggestion)))}">${uiIcon("close")}</button>
+        </article>`;
+    };
+    return `<header class="quick-add-header">
+            <h2>${escapeHTML(COPY.quickAdd)}</h2>
+            <button class="quick-add-hide" type="button" data-quick-add-act="hide" aria-label="${attr(COPY.hideQuickAdd)}" aria-description="${attr(COPY.hidesForAWeek)}">${escapeHTML(COPY.hide)}</button>
+        </header>
+        ${limit ? `<p class="quick-add-limit">${uiIcon("clock")}<span>${escapeHTML(limit)}</span></p>` : ""}
+        ${error ? `<p class="quick-add-error" role="status">${escapeHTML(error)}</p>` : ""}
+        <div class="quick-add-rail">
+            ${cards.map(cardMarkup).join("")}
+            <button class="quick-add-card quick-add-see-all" type="button" data-quick-add-act="see-all" aria-label="${attr(COPY.seeAllSuggestions)}">
+                <span class="quick-add-see-all-icon" aria-hidden="true">${uiIcon("group")}</span>
+                <span>${escapeHTML(COPY.seeAllShort)}</span>
+            </button>
+        </div>`;
+}
+
+// MARK: - The profile's friend action
+
+/** The button row under the profile header (ProfileFriendActions, classic layout). */
+export function profileActionMarkup({ action, name, isPublic = false, busy = false, chatAvailable = false, opening = false, error = null }) {
+    const title = profileTitle(action, { isPublic });
+    const spinner = '<span class="friends-spinner" aria-hidden="true"></span>';
+    const errorLine = error ? `<p class="friend-profile-error" role="status">${escapeHTML(error)}</p>` : "";
+    switch (action) {
+    case "loading":
+        return `<div class="friend-profile-actions"><span class="friend-profile-placeholder" role="status" aria-label="${attr(COPY.loading)}">${spinner}</span></div>`;
+    case "add":
+        return `<div class="friend-profile-actions"><button class="primary-button friend-profile-button is-add" type="button" data-friend-profile-act="add" aria-label="${attr(profileLabel(action, name, { isPublic }))}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? spinner : `${uiIcon(isPublic ? "plus" : "person-badge-plus")}<span>${escapeHTML(title)}</span>`}</button></div>${errorLine}`;
+    case "requested":
+    case "following":
+        return `<div class="friend-profile-actions"><button class="secondary-button friend-profile-button is-quiet" type="button" data-friend-profile-act="${action === "following" ? "unfollow" : "cancel"}" aria-description="${attr(action === "following" ? COPY.unfollow : COPY.cancelYourRequest)}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? spinner : `${uiIcon(action === "following" ? "check" : "clock")}<span>${escapeHTML(title)}</span>`}</button></div>${errorLine}`;
+    case "accept":
+        return `<div class="friend-profile-actions is-pair">
+            <button class="secondary-button friend-profile-button is-remove" type="button" data-friend-profile-act="remove" aria-label="${attr(COPY.removeLabel(name))}" ${busy ? "disabled" : ""}>${escapeHTML(COPY.remove)}</button>
+            <button class="primary-button friend-profile-button is-accept" type="button" data-friend-profile-act="accept" aria-label="${attr(profileLabel(action, name))}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? spinner : `${uiIcon("check")}<span>${escapeHTML(title)}</span>`}</button>
+        </div>${errorLine}`;
+    case "friends":
+        return `<div class="friend-profile-actions is-friends">
+            <span class="friend-profile-badge">${uiIcon("check")}<span>${escapeHTML(COPY.friendsBadge)}</span></span>
+            ${chatAvailable ? `<button class="secondary-button friend-profile-button is-quiet" type="button" data-friend-profile-act="chat" aria-label="${attr(COPY.chatWith(name))}" ${opening ? 'disabled aria-busy="true"' : ""}>${opening ? spinner : `${uiIcon("chat")}<span>${escapeHTML(COPY.chat)}</span>`}</button>` : ""}
+        </div>${errorLine}`;
+    case "unavailable":
+        return `<div class="friend-profile-actions"><span class="friend-profile-button is-unavailable" aria-disabled="true">${escapeHTML(title)}</span></div>`;
+    default:
+        return "";
+    }
+}
+
+// MARK: - Followers | Following | Friends (MyFollowsScreen)
+
+/** The switch at the top: "12 Followers", "Following", "4 Friends"… */
+export function followTabsMarkup({ tabs, selected }) {
+    return tabs.map(({ tab, title }) => `<button class="friends-segment${tab === selected ? " is-selected" : ""}" type="button" role="tab" aria-selected="${tab === selected}" data-friends-list-tab="${attr(tab)}">${escapeHTML(title)}</button>`).join("");
+}
+
+/**
+ * One person (MyFollowPersonRow): photo, name and "· Follow back" for an add
+ * you haven't answered, @username or why they're here, and the one button.
+ */
+export function followRowMarkup(row, { face, detail, label, busy, followBack }) {
+    const person = row.person;
+    const id = attr(person.user_id);
+    const name = displayName(person);
+    const sub = detail ?? handle(person) ?? (String(person.school_name || "").trim() || null);
+    const back = followBack
+        ? `<button class="friends-name-link" type="button" data-friends-list-act="follow-back" data-person-id="${id}" aria-label="${attr(COPY.followBackLabel(name))}">· ${escapeHTML(COPY.followBack)}</button>` : "";
+    const trailing = busy
+        ? '<span class="friends-spinner" aria-hidden="true"></span>'
+        : label ? `<button class="friends-pill friends-pill-quiet friends-pill-button" type="button" data-friends-list-act="row" data-person-id="${id}" aria-label="${attr(`${label}, ${name}`)}">${escapeHTML(label)}</button>` : "";
+    return `<div class="friends-card friends-row friends-follow-row" data-friends-row="${id}" data-follow-kind="${attr(row.kind)}">
+        <button class="friends-row-person" type="button" data-friends-person="${id}" aria-description="${attr(COPY.opensTheirProfile)}">${faceMarkup(person, { url: face })}<span class="friends-person-text"><strong class="friends-name">${escapeHTML(name)}</strong>${sub ? `<small>${escapeHTML(sub)}</small>` : ""}</span></button>
+        ${back ? `<span class="friends-follow-back">${back}</span>` : ""}
+        <span class="friends-row-trailing">${trailing}</span>
+    </div>`;
+}
+
+export function followContentMarkup({ phase, rows, empty, failedText, query, noMatchesText, rowOf, hasMore, moreFailed, loadingMore }) {
+    if (phase === "loading" && !rows.length) return spinnerMarkup();
+    if (phase === "failed" && !rows.length) {
+        return `<div class="friends-empty-card">
+            <span class="friends-empty-icon" aria-hidden="true">${uiIcon("person")}</span>
+            <strong>${escapeHTML(failedText)}</strong>
+            <button class="secondary-button friends-retry" type="button" data-friends-list-action="retry">${escapeHTML(COPY.tryAgain)}</button>
+        </div>`;
+    }
+    if (!rows.length) {
+        if (query && hasMore && !moreFailed) return spinnerMarkup();
+        return query
+            ? emptyCardMarkup({ icon: "search", title: COPY.noMatches, detail: noMatchesText })
+            : emptyCardMarkup(empty);
+    }
+    const more = hasMore && !query
+        ? loadingMore ? spinnerMarkup()
+            : moreFailed ? `<p class="friends-more-failed">${escapeHTML(COPY.loadMoreFailed)} <button class="friends-link-button" type="button" data-friends-list-action="more">${escapeHTML(COPY.tryAgain)}</button></p>`
+                : '<div class="friends-sentinel" data-friends-list-sentinel aria-hidden="true"></div>'
+        : "";
+    return `<div class="friends-list friends-follows-list">${rows.map(rowOf).join("")}</div>${more}`;
+}

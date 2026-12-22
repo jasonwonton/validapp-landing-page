@@ -1,0 +1,220 @@
+// The Chats tab's Requests screen, as iOS 1.6072 draws it
+// (Views/Chats/ChatList/ChatRequestsView.swift, ViewModels/Chats/
+// ChatRequestsModel.swift): every incoming request in one list, add requests
+// (the Friends store's incoming cards) and chat invitations joined so each
+// request shows once, with Remove / Follow back (Decline / Join for a group),
+// the warning when the viewer has no connection with the sender, and "…"
+// (Report, Block). Loaded when Requests opens; it needs the network.
+import { createFlows } from "../friends/flows.js";
+import { requestRowMarkup, faceMarkup, escapeHTML } from "../friends/view.js";
+import { COPY as FRIENDS_COPY } from "../friends/model.js";
+import { userMessage } from "../user-message.js";
+import { requestEntries } from "./models.js";
+
+export const REQUESTS_EXPLAINER = "Accept to add each other and start chatting.";
+export const REQUESTS_EMPTY = "No requests right now";
+
+const sameId = (a, b) => a != null && b != null && String(a).toLowerCase() === String(b).toLowerCase();
+const isGroup = (chat) => chat?.name != null || Number(chat?.accepted_count || 0) + Number(chat?.pending_count || 0) >= 3;
+
+// SF Symbol tray, for the empty card.
+const TRAY = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v6H3v-6Z"/></svg>';
+
+/**
+ * @param {object} options
+ * @param {HTMLElement} options.screen the [data-chat-screen="requests"] section
+ */
+export function createChatRequests({
+    screen, api, getUserId, getConfig, friends, chatStore, faceURL, inviterName,
+    openInvitation, openProfile, onAnswered, onBlocked, showToast, feedback, safety,
+}) {
+    const flows = friends ? createFlows({
+        store: friends.store, getAPI: () => api, getUserId, safety, getConfig, userMessage,
+        onBlocked: (personId) => onBlocked?.(personId),
+    }) : null;
+    // Answered here, hidden until both lists catch up (ChatRequestsModel.handledKeys).
+    const handled = new Set();
+    const busy = new Set();
+    let entriesCache = [];
+
+    function entries() {
+        const chats = chatStore.state.chats;
+        const store = friends?.store;
+        const incoming = (store?.incoming?.() || []).filter((card) => !store.isForgotten?.(card.user_id));
+        // Added since (this session or the friends list): answered with their add request.
+        const added = new Set([...(store?.friendItems?.() || []).map((item) => String(item.user_id)),
+            ...incoming.filter((card) => store.relation?.(card.user_id) === "added").map((card) => String(card.user_id))]);
+        const list = requestEntries({
+            invitedChats: chats.filter((chat) => chat.membership_status === "invited"),
+            incoming,
+            addedIds: added,
+            joinedChatIds: new Set(chats.filter((chat) => chat.membership_status === "accepted").map((chat) => String(chat.id))),
+        });
+        return list.filter((entry) => !keysOf(entry).some((key) => handled.has(key)));
+    }
+
+    function keysOf(entry) {
+        const keys = [entry.key];
+        if (entry.chat) keys.push(`chat:${entry.chat.id}`);
+        if (entry.card?.chat_id) keys.push(`chat:${entry.card.chat_id}`);
+        if (entry.chat && !isGroup(entry.chat)) keys.push(`person:${entry.chat.owner_user_id}`);
+        return keys;
+    }
+
+    function answer(entry) {
+        const keys = keysOf(entry).filter((key) => !handled.has(key));
+        keys.forEach((key) => handled.add(key));
+        render();
+        return () => { keys.forEach((key) => handled.delete(key)); render(); };
+    }
+
+    // ChatRequestRow for a chat invitation that is no add request: a group
+    // (Decline / Join), or a plain 1:1 invite (Remove / Follow back, "…").
+    function chatRowMarkup(entry) {
+        const chat = entry.chat;
+        const group = isGroup(chat);
+        const title = group ? chat.display_name : inviterName(chat);
+        const details = group
+            ? [`${inviterName(chat)} invited you · ${Number(chat.accepted_count || 0) + Number(chat.pending_count || 0)} people`]
+            : chat.invited_by_username ? [`@${chat.invited_by_username}`] : [];
+        const preview = String(chat.invitation_preview || "").trim();
+        const decline = group ? "Decline" : FRIENDS_COPY.remove;
+        const accept = group ? "Join" : FRIENDS_COPY.followBack;
+        const working = busy.has(entry.key);
+        const face = faceURL(group ? chat.chat_photo_url : chat.pair_profile_picture_url);
+        return `<article class="friends-card friends-request chat-request-row" data-request-key="${escapeHTML(entry.key)}">
+            <button class="friends-request-person" type="button" data-request-open="${escapeHTML(entry.key)}" aria-description="Opens the request">
+                ${faceMarkup({ display_name: title }, { url: face, size: "large", name: title })}
+                <span class="friends-person-text">
+                    <strong class="friends-name">${escapeHTML(title)}</strong>
+                    ${details.map((line) => `<small>${escapeHTML(line)}</small>`).join("")}
+                    ${preview ? `<span class="friends-preview"><span class="friends-preview-text">${escapeHTML(preview)}</span></span>` : ""}
+                </span>
+            </button>
+            <div class="friends-request-actions">
+                <button class="friends-decision friends-decision-remove" type="button" data-request-ignore="${escapeHTML(entry.key)}" aria-label="${escapeHTML(`${decline} ${title}`)}" ${working ? "disabled" : ""}>${escapeHTML(decline)}</button>
+                <button class="friends-decision friends-decision-accept" type="button" data-request-accept="${escapeHTML(entry.key)}" aria-label="${escapeHTML(`${accept} ${title}`)}" ${working ? 'disabled aria-busy="true"' : ""}>${working ? '<span class="friends-spinner" aria-hidden="true"></span>' : escapeHTML(accept)}</button>
+                ${group ? "" : `<button class="friends-more" type="button" data-request-more="${escapeHTML(entry.key)}" aria-label="${escapeHTML(FRIENDS_COPY.moreFor(title))}">${moreIcon()}</button>`}
+            </div>
+        </article>`;
+    }
+
+    const moreIcon = () => '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+
+    function render() {
+        const body = screen.querySelector(".chat-requests-body");
+        if (!body) return;
+        entriesCache = entries();
+        const rows = entriesCache.map((entry) => entry.card
+            // The one request row, as on the Friends page; its keys say which entry.
+            ? requestRowMarkup(entry.card, { face: faceURL(entry.card.profile_picture_url || entry.chat?.pair_profile_picture_url), busy: busy.has(entry.key) })
+                .replace('<article class="friends-card friends-request"', `<article class="friends-card friends-request" data-request-key="${escapeHTML(entry.key)}"`)
+            : chatRowMarkup(entry));
+        body.innerHTML = `<p class="chat-requests-explainer">${escapeHTML(REQUESTS_EXPLAINER)}</p>${rows.length ? rows.join("")
+            : `<div class="friends-card chat-requests-empty"><span class="chat-requests-empty-icon">${TRAY}</span><strong>${escapeHTML(REQUESTS_EMPTY)}</strong></div>`}`;
+    }
+
+    // ChatRequestsView's alert ("Couldn't update", the server's reason): a
+    // Join or Decline the server refused (ChatRequestsModel.accept/ignore).
+    async function refused(error) {
+        const { alertSheet } = await import("../ui-dialogs.js");
+        await alertSheet({ title: "Couldn't update", message: userMessage(error, "Try again.") });
+    }
+
+    const entryFor = (key) => entriesCache.find((entry) => entry.key === key) || null;
+    const entryForPerson = (personId) => entriesCache.find((entry) => entry.card && sameId(entry.card.user_id, personId)) || null;
+
+    async function accept(entry) {
+        if (!entry || busy.has(entry.key)) return;
+        if (entry.card) {
+            // Follow back: "Do you know {first}?" first when the card warns.
+            busy.add(entry.key); render();
+            try {
+                const result = await flows.followBack(entry.card);
+                if (result?.ok) {
+                    answer(entry);
+                    feedback?.("success");
+                    onAnswered?.(entry.chat?.id || result.chat_id || entry.card.chat_id || null, true);
+                } else if (result?.message) showToast?.(result.message);
+            } finally { busy.delete(entry.key); render(); }
+            return;
+        }
+        busy.add(entry.key);
+        const restore = answer(entry);
+        try {
+            const chat = await api.acceptChatInvitation(getUserId(), entry.chat.membership_id);
+            feedback?.("success");
+            onAnswered?.(chat?.id || entry.chat.id, true, chat);
+        } catch (error) {
+            restore();
+            void refused(error);
+        } finally { busy.delete(entry.key); render(); }
+    }
+
+    async function ignore(entry) {
+        if (!entry || busy.has(entry.key)) return;
+        if (entry.card) {
+            // Remove asks first (FollowersCopy); quiet on the server.
+            const result = await flows.removeRequest(entry.card);
+            if (result?.ok) { answer(entry); onAnswered?.(entry.chat?.id || entry.card.chat_id || null, false); }
+            else if (result?.message) showToast?.(result.message);
+            return;
+        }
+        busy.add(entry.key);
+        const restore = answer(entry);
+        try {
+            await api.declineChatInvitation(getUserId(), entry.chat.membership_id);
+            onAnswered?.(entry.chat.id, false);
+        } catch (error) {
+            restore();
+            void refused(error);
+        } finally { busy.delete(entry.key); render(); }
+    }
+
+    async function more(entry) {
+        if (!entry || busy.has(entry.key)) return;
+        const person = entry.card || {
+            user_id: entry.chat.owner_user_id, first_name: entry.chat.invited_by_first_name || "",
+            last_name: entry.chat.invited_by_last_name || "", username: entry.chat.invited_by_username || null,
+            display_name: inviterName(entry.chat), profile_picture_url: entry.chat.pair_profile_picture_url || null,
+        };
+        const result = await flows.personMenu(person);
+        // Report (which blocks) and Block end the request.
+        if (result?.ok) { answer(entry); onAnswered?.(entry.chat?.id || entry.card?.chat_id || null, false); }
+        else if (result?.message) showToast?.(result.message);
+    }
+
+    function open(entry) {
+        if (!entry) return;
+        // A request with its room opens the request; one the inbox doesn't hold yet, the profile.
+        if (entry.chat) return openInvitation(entry.chat);
+        return openProfile?.(entry.card);
+    }
+
+    screen.addEventListener("click", (event) => {
+        const target = event.target.closest("button");
+        if (!target || !screen.contains(target)) return;
+        const key = target.dataset.requestOpen || target.dataset.requestAccept || target.dataset.requestIgnore || target.dataset.requestMore;
+        if (target.dataset.requestOpen) return void open(entryFor(key));
+        if (target.dataset.requestAccept) return void accept(entryFor(key));
+        if (target.dataset.requestIgnore) return void ignore(entryFor(key));
+        if (target.dataset.requestMore) return void more(entryFor(key));
+        // The Friends page's row (requestRowMarkup): its own data attributes.
+        const personId = target.dataset.personId || target.dataset.friendsPerson;
+        const entry = personId ? entryForPerson(personId) : null;
+        if (target.dataset.friendsPerson) return void open(entry);
+        if (target.dataset.friendsAct === "follow-back") return void accept(entry);
+        if (target.dataset.friendsAct === "remove-request") return void ignore(entry);
+        if (target.dataset.friendsAct === "more") return void more(entry);
+    });
+
+    friends?.store?.events?.addEventListener("change", () => render());
+
+    return {
+        render,
+        entries,
+        /** Pull the requests list again (the screen opening, a push). */
+        refresh: () => friends?.store?.loadRequests?.({ force: true }),
+        reset() { handled.clear(); busy.clear(); entriesCache = []; },
+    };
+}

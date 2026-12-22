@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { BUNDLED, modulePath, moduleRoute } from "./fixtures/app-modules.js";
 
 async function signInToDemo(page, query = "") {
     await page.goto(`/app/?demo=1&signin=1${query}`);
@@ -6,9 +7,18 @@ async function signInToDemo(page, query = "") {
     await expect(page.getByRole("button", { name: "Feed", exact: true })).toBeVisible();
 }
 
+async function openSignup(page) {
+    await page.goto("/app/?demo=1&signup=1");
+    const dialog = page.locator("#signupDialog");
+    await expect(dialog.getByRole("button", { name: "Get Started!" })).toBeVisible();
+    return dialog;
+}
+
 async function fillSignupThroughUsername(dialog, username = "taylor_j") {
     await expect(dialog.getByLabel("Birthday")).toHaveCount(0);
     await dialog.locator('[data-signup-age="16"]').click();
+    await dialog.getByRole("button", { name: "Get Started!" }).click();
+    await dialog.getByRole("button", { name: "Choose Friends" }).click();
     await dialog.getByRole("button", { name: "Continue" }).click();
     await dialog.getByLabel("ZIP code").fill("90210");
     await expect(dialog.locator("[data-signup-school]")).toHaveCount(50);
@@ -26,76 +36,86 @@ async function fillSignupThroughUsername(dialog, username = "taylor_j") {
     await dialog.getByRole("button", { name: "Continue" }).click();
 }
 
-test("signed-out experience goes straight to the passkey actions", async ({ page }) => {
+test("signed-out experience offers the passkey sign-in sheet over the age screen", async ({ page }) => {
     await page.goto("/app/?demo=1");
     await expect(page.getByText("VALID, EVERYWHERE", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Your feed is ready.", { exact: true })).toHaveCount(0);
     await expect(page.getByText(/Use the same passkey as the Valid iPhone app/i)).toHaveCount(0);
     const signInButton = page.getByRole("button", { name: /^sign in$/i });
     await expect(signInButton).toBeVisible();
-    await expect(signInButton).toHaveText("Sign in with a passkey");
-    await expect(signInButton.locator("span")).toHaveCount(0);
+    await expect(signInButton).toHaveText(/^Sign in with (a passkey|Face ID)$/);
     await expect(page.getByText(/fingerprint or face stays on your device/i)).toHaveCount(0);
+    await expect(page.locator("#signupDialog")).toBeVisible();
 });
 
 test("authenticated users without a credential are prompted to enroll a passkey", async ({ page }) => {
     await signInToDemo(page, "&passkeys=0");
-    const enrollment = page.getByRole("dialog", { name: "Secure your Valid account" });
+    const enrollment = page.getByRole("dialog", { name: "Keep your account" });
     await expect(enrollment).toBeVisible();
-    await enrollment.getByRole("button", { name: "Create a passkey" }).click();
+    await expect(enrollment.getByText(/Create a passkey so you can always sign back in/)).toBeVisible();
+    await enrollment.getByRole("button", { name: "Create passkey" }).click();
     await expect(enrollment).toBeHidden();
     await page.getByRole("button", { name: "Profile", exact: true }).click();
-    await expect(page.locator("#passkeyStatusText")).toHaveText("1 passkey registered");
+    // SettingsView: the passkey CTA shows only while the account has no passkey.
+    await expect(page.locator("#addPasskeyButton")).toBeHidden();
 });
 
 test("new users can complete passkey-only school onboarding", async ({ page }) => {
-    await page.goto("/app/?demo=1");
-    await page.getByRole("button", { name: "Create an account" }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = await openSignup(page);
     await fillSignupThroughUsername(dialog);
     await dialog.getByRole("radio", { name: "Non-binary" }).click();
     await dialog.getByRole("button", { name: "Continue" }).click();
     await expect(dialog.getByRole("heading", { name: "Add a profile photo" })).toBeVisible();
-    await expect(dialog.getByText(/receive 2-3x more votes/i)).toBeVisible();
+    await expect(dialog.getByText(/Profiles with a photo get 2–3x more votes/i)).toBeVisible();
     await expect(dialog.getByText("No password. No phone number.", { exact: true })).toHaveCount(0);
     await expect(dialog.getByText("Choose from Library", { exact: true })).toBeVisible();
     await dialog.getByLabel(/Profile photo/).setInputFiles("assets/valid_logo.png");
+    // Profile photos go through the iOS circle crop before they are used.
+    const crop = page.locator(".avatar-crop-dialog");
+    await expect(crop.getByText("Choose your profile photo")).toBeVisible();
+    await crop.getByRole("button", { name: "Use photo" }).click();
+    await expect(dialog.locator("#signupPhotoPreview img")).toHaveAttribute("src", /^blob:/);
     await dialog.getByRole("button", { name: "Continue" }).click();
+    await dialog.getByRole("button", { name: "Create passkey" }).click();
+    await dialog.getByRole("button", { name: "Let's Go!" }).click();
     await expect(page.locator("#appView")).toBeVisible();
-    const contacts = page.locator("#classmatesDialog");
-    if (await contacts.isVisible()) await contacts.getByRole("button", { name: "Close" }).click();
+    const friends = page.locator("#friendsClassmatesDialog");
+    await friends.getByRole("button", { name: "Continue" }).click();
+    await friends.getByRole("button", { name: "Get Started!" }).click();
+    await friends.getByRole("button", { name: "Done" }).click();
     await expect(page.getByRole("button", { name: "Profile", exact: true })).toBeVisible();
 });
 
 test("signup rejects unavailable profile language before creating a passkey", async ({ page }) => {
-    await page.goto("/app/?demo=1");
-    await page.getByRole("button", { name: "Create an account" }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = await openSignup(page);
     await fillSignupThroughUsername(dialog, "f4gg0t_sn1gger");
-    await expect(dialog.locator("#signupStatus")).toHaveText("That username is not available. Try another one.");
-    await expect(dialog.getByText("Pick a username")).toBeVisible();
+    await expect(dialog.locator("#signupUsernameStatus")).toHaveText("Username 'f4gg0t_sn1gger' is already taken");
+    await expect(dialog.getByText("Choose a username")).toBeVisible();
 });
 
 test("onboarding keeps every action reachable on compact phones", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 640 });
-    await page.goto("/app/?demo=1");
-    await page.getByRole("button", { name: "Create an account" }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = await openSignup(page);
     await expect(dialog.locator(".signup-step .eyebrow")).toHaveCount(0);
-    await expect(dialog.getByText("How old are you?")).toBeInViewport();
+    await expect(dialog.getByText(/By entering your age/)).toBeInViewport();
     await expect(dialog.getByLabel("Birthday")).toHaveCount(0);
     await expect(dialog.getByRole("listbox", { name: "Age" })).toBeVisible();
     await expect(dialog.locator('[data-signup-age="13"]')).toHaveCSS("font-family", /Jua/);
-    await expect(dialog.getByRole("button", { name: "Continue" })).toBeInViewport();
+    await expect(dialog.getByRole("button", { name: "Get Started!" })).toBeInViewport();
+    await dialog.locator('[data-signup-age="16"]').click();
+    await dialog.getByRole("button", { name: "Get Started!" }).click();
+    await expect(dialog.getByRole("button", { name: "Choose Friends" })).toBeInViewport();
+    await dialog.getByRole("button", { name: "Choose Friends" }).click();
     await dialog.getByRole("button", { name: "Continue" }).click();
-    await expect(dialog.getByText("What school do you go to?")).toBeInViewport();
+    await expect(dialog.getByText("Pick your school")).toBeInViewport();
     await expect(dialog.getByLabel("ZIP code")).toBeInViewport();
     await dialog.getByLabel("ZIP code").fill("90210");
     const schoolResults = dialog.locator("#signupSchoolResults");
+    await expect(dialog.locator("[data-signup-school]")).toHaveCount(50);
     const schoolScroll = await schoolResults.evaluate((element) => ({ clientHeight: element.clientHeight, scrollHeight: element.scrollHeight }));
     expect(schoolScroll.scrollHeight).toBeGreaterThan(schoolScroll.clientHeight);
-    await expect(dialog.locator("#signupSchoolContinue")).toBeInViewport();
     await dialog.getByRole("option", { name: /Westview High School/ }).click();
+    await expect(dialog.locator("#signupSchoolContinue")).toBeInViewport();
     await dialog.getByRole("button", { name: "Continue" }).click();
     await expect(dialog.getByText("What grade are you in?")).toBeInViewport();
     const seniorGrade = dialog.getByRole("radio", { name: /Senior/ });
@@ -121,23 +141,29 @@ test("onboarding keeps every action reachable on compact phones", async ({ page 
     await expect(dialog.getByText("Add a profile photo")).toBeInViewport();
     await expect(dialog.getByRole("button", { name: "Continue" })).toBeInViewport();
     await expect(dialog.getByRole("button", { name: "Skip for now" })).toBeInViewport();
+    await dialog.getByRole("button", { name: "Skip for now" }).click();
+    await expect(dialog.getByRole("button", { name: "Create passkey" })).toBeInViewport();
+    await dialog.getByRole("button", { name: "Create passkey" }).click();
+    await expect(dialog.getByRole("button", { name: "Let's Go!" })).toBeInViewport();
 });
 
-test("signup ZIP picker lists, filters, and falls back from 50 nearby schools", async ({ page }) => {
-    await page.goto("/app/?demo=1");
-    await page.getByRole("button", { name: "Create an account" }).click();
-    const dialog = page.getByRole("dialog");
+test("signup school search lists, filters, and falls back from 50 nearby schools", async ({ page }) => {
+    const dialog = await openSignup(page);
+    await dialog.locator('[data-signup-age="16"]').click();
+    await dialog.getByRole("button", { name: "Get Started!" }).click();
+    await dialog.getByRole("button", { name: "Choose Friends" }).click();
     await dialog.getByRole("button", { name: "Continue" }).click();
-    await dialog.getByLabel("ZIP code").fill("90210");
+    await dialog.getByPlaceholder("School, city, or ZIP").fill("90210");
     await expect(dialog.locator("[data-signup-school]")).toHaveCount(50);
-    await dialog.getByLabel("Search nearby schools").fill("Central High School 2 Beverly Hills");
+    await dialog.getByPlaceholder("School, city, or ZIP").fill("Central High School 2 Beverly Hills");
     await expect(dialog.locator("[data-signup-school]")).toHaveCount(1);
-    await dialog.getByRole("button", { name: "Can't find your school?" }).click();
-    await expect(dialog.getByLabel("School name")).toBeVisible();
-    await expect(dialog.getByLabel("School name")).toBeEnabled();
-    await dialog.getByRole("button", { name: "Back to nearby schools" }).click();
-    await expect(dialog.getByLabel("School name")).toBeHidden();
-    await expect(dialog.getByLabel("Search nearby schools")).toBeVisible();
+    await dialog.getByRole("button", { name: /Can't find your school\?/ }).click();
+    await expect(dialog.getByText("One more way to find it")).toBeVisible();
+    await dialog.getByLabel("ZIP code").fill("90211");
+    await expect(dialog.locator("[data-signup-school]")).toHaveCount(50);
+    // After a second ZIP the list ends with "Add a school".
+    await dialog.getByRole("button", { name: /Add a school/ }).click();
+    await expect(page.getByRole("dialog", { name: "Add Your School" }).getByLabel("School Name")).toBeVisible();
 });
 
 test("mobile shell stays within interaction performance budgets", async ({ page }) => {
@@ -188,15 +214,16 @@ test("strict production CSP permits dynamic progress UI", async ({ page }) => {
     });
     await page.goto("/app/?demo=1&locked=1");
     await page.getByRole("button", { name: /^sign in$/i }).click();
-    await expect(page.locator(".feed-gate-progress")).toBeVisible();
+    await expect(page.locator(".feed-gate-votes-cast")).toBeVisible();
     expect(violations).toEqual([]);
 });
 
 test("android shell surfaces connectivity and install affordances", async ({ page, context }) => {
     await signInToDemo(page);
     await context.setOffline(true);
+    // ConnectingBanner: "Connecting…" floats over the Feed after 1.5 s offline.
     await expect(page.locator("#networkBanner")).toBeVisible();
-    await expect(page.locator("#networkBanner")).toContainText("offline");
+    await expect(page.locator("#networkBanner")).toHaveText("Connecting…");
     await context.setOffline(false);
     await expect(page.locator("#networkBanner")).toBeHidden();
 
@@ -212,6 +239,35 @@ test("android shell surfaces connectivity and install affordances", async ({ pag
     await expect(page.getByRole("button", { name: "Install Valid" })).toBeHidden();
 });
 
+test("offline floats Connecting… over the Feed only, and the Feed reloads when it returns", async ({ page, context }) => {
+    await signInToDemo(page);
+    await expect(page.locator("#feedList [data-feed-detail]").first()).toBeVisible();
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const original = DemoAPI.prototype.getSchoolFeed;
+        DemoAPI.prototype.getSchoolFeed = async function (...args) {
+            if (!navigator.onLine) throw new TypeError("Failed to fetch");
+            return original.apply(this, args);
+        };
+    });
+    await context.setOffline(true);
+    await expect(page.locator("#networkBanner")).toBeVisible();
+    // Not over the other tabs (the Chats title says it there).
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await expect(page.locator("#networkBanner")).toBeHidden();
+    await page.getByRole("button", { name: "Feed", exact: true }).click();
+    await expect(page.locator("#networkBanner")).toBeVisible();
+    await page.getByRole("button", { name: "School", exact: true }).click();
+    // FeedViewModel: the school feed's own alert, with the connection reason.
+    const alert = page.locator(".ui-sheet-alert");
+    await expect(alert).toContainText("Error");
+    await alert.getByRole("button", { name: "OK" }).click();
+    await context.setOffline(false);
+    await expect(page.locator("#networkBanner")).toBeHidden();
+    await expect(page.locator("#toast")).not.toContainText("Back online");
+    await expect(page.locator("[data-feed-detail='9003']")).toBeVisible();
+});
+
 test("installed Chromium shell opens a previously unvisited Chats overlay journey offline", async ({ page, context, browserName }) => {
     test.skip(browserName !== "chromium", "Service workers are intentionally blocked in this project");
     await page.goto("/app/");
@@ -225,12 +281,13 @@ test("installed Chromium shell opens a previously unvisited Chats overlay journe
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await page.getByRole("button", { name: /Noah Williams/ }).click();
-    await page.getByRole("button", { name: "Send photo or video" }).click();
+    await page.getByRole("button", { name: "Open camera" }).click();
     const dialog = page.getByRole("dialog", { name: "Send media" });
     await dialog.locator(".chat-media-file-input").setInputFiles("assets/AppIconV2.png");
-    await dialog.getByRole('button', { name: 'Add text', exact: true }).click();
-    await dialog.getByLabel("Text overlay").fill("Offline draft");
-    await expect(dialog.locator("[data-media-overlay-position]")).toHaveAccessibleName(/50% from left, 50% from top/);
+    await dialog.getByRole('button', { name: 'Add or edit caption', exact: true }).click();
+    await dialog.getByRole("textbox", { name: "Caption" }).fill("Offline draft");
+    await dialog.getByRole("textbox", { name: "Caption" }).press("Enter");
+    await expect(dialog.getByRole("button", { name: /Media text: Offline draft/ })).toBeVisible();
     await context.setOffline(false);
 });
 
@@ -251,11 +308,21 @@ test("Android landing handoff requires native installation before signup", async
     });
     await page.route("**/api/v1/**", (route) => route.fulfill({
         status: 401,
+        headers: { "WWW-Authenticate": "Bearer" },
         contentType: "application/json",
         body: JSON.stringify({ detail: "Authentication required" }),
     }));
     await page.goto("/");
-    await page.getByRole("link", { name: "Download on Android" }).click();
+    const androidLink = page.getByRole("link", { name: "Use on Android" });
+    await expect(androidLink).toHaveAttribute("href", "https://validapp.lol/app/?install=1&signup=1");
+    await expect(androidLink).toHaveAttribute("target", "_blank");
+    // Exercise the production handoff path on the local fixture origin.
+    await androidLink.evaluate(link => {
+        const destination = new URL(link.href);
+        link.href = destination.pathname + destination.search;
+        link.target = "_self";
+    });
+    await androidLink.click();
     await expect(page).toHaveURL(/\/app\/\?install=1&signup=1$/);
     const installDialog = page.getByRole("dialog", { name: "Install Valid on Android" });
     await expect(installDialog).toBeVisible();
@@ -295,14 +362,19 @@ test("PWA ships install icons and Web Push worker handlers", async ({ request })
     expect(worker).toContain('addEventListener("notificationclick"');
     expect(worker).toContain("safeNotificationURL");
     expect(worker).toContain("SKIP_WAITING");
-    expect(worker).toContain('{ action: "play", title: "Play" }');
+    expect(worker).toContain('/assets/pwa/badge-96.png');
+    expect(worker).not.toContain('title: "Play"');
     expect(worker).toContain('url.pathname.startsWith("/api/")');
-    expect(worker).not.toContain("cache.put(");
+    // The only runtime writes are the bounded photo cache (never view-once, never /api/).
+    expect(worker.match(/cache\.put\(/g)).toHaveLength(2);
+    expect(worker).toContain('const MEDIA_CACHE = "valid-media-v1"');
+    expect(worker).toContain('url.pathname.includes("/chat-ephemeral/")) return null');
     expect(worker).not.toContain("Jua-Regular.ttf");
     expect(worker).toContain("Jua-Latin.woff2");
-    expect(worker).toContain("./routes/route-loader.js");
-    expect(worker).toContain("./realtime-list.js");
-    expect(worker).toContain("./runtime-style.js");
+    // Unbundled, the precache lists the modules; bundled, the chunks that hold them.
+    for (const source of ["routes/route-loader.js", "realtime-list.js", "runtime-style.js"]) {
+        expect(worker).toContain(BUNDLED ? modulePath(source) : `./${source}`);
+    }
 });
 
 test("Android back and forward follow the in-app detail stack", async ({ page }) => {
@@ -386,7 +458,7 @@ test("Android modals present as draggable bottom sheets", async ({ page }, testI
     test.skip(testInfo.project.name !== "android", "Android-only presentation behavior");
     await signInToDemo(page);
     await page.getByRole("button", { name: "Profile", exact: true }).click();
-    await page.getByRole("button", { name: /Choose a crush/ }).click();
+    await page.getByRole("button", { name: /Target a classmate/ }).click();
     const dialog = page.locator("#targetedBoostDialog");
     const geometry = await dialog.evaluate((element) => {
         const rect = element.getBoundingClientRect();
@@ -408,10 +480,10 @@ test("feed navigation, filtering, and reactions work", async ({ page }) => {
     await expect(page.locator("#feedList .feed-section-heading")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Recent", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "My Votes", exact: true })).toBeVisible();
-    await page.getByPlaceholder("Search names, questions...").fill("company");
+    await page.getByPlaceholder("Search your school...").fill("company");
     await expect(page.getByText("Who is most likely to start a company?")).toBeVisible();
     await expect(page.getByText("Who has the best music taste?")).toBeHidden();
-    await page.getByPlaceholder("Search names, questions...").fill("");
+    await page.getByPlaceholder("Search your school...").fill("");
     const poll = page.locator("[data-feed-detail='9003']");
     await poll.locator("[data-reaction-picker]").click();
     await page.getByRole("dialog", { name: "Choose a reaction" }).getByRole("button", { name: "Love" }).click();
@@ -426,12 +498,14 @@ test("God Mode first-letter hints appear in the personal feed and poll detail", 
     const poll = page.locator("[data-feed-detail='9001']");
     await expect(poll.locator(".feed-answer")).toHaveText("from a 👧💗 Sophomore (M)");
     await poll.click();
-    await expect(page.locator("#feedDetailDialog .feed-detail-first-letter-hint")).toHaveText("Hint: starts with M");
+    // QuestionDetailView keeps the hint on the row only; the detail has no hint line.
+    await expect(page.locator("#feedDetailDialog")).toBeVisible();
+    await expect(page.locator("#feedDetailDialog .feed-detail-first-letter-hint")).toHaveCount(0);
 });
 
 test("feed search includes classmates and filters their school activity", async ({ page }) => {
     await signInToDemo(page);
-    await page.getByPlaceholder("Search names, questions...").fill("Maya");
+    await page.getByPlaceholder("Search your inbox...").fill("Maya");
     await expect(page.locator("#feedList [data-anonymous-question]")).toHaveCount(0);
     const classmateResult = page.locator("[data-feed-classmate='classmate-1']");
     await expect(classmateResult).toContainText("Maya Chen");
@@ -447,7 +521,9 @@ test("own school votes show the iOS-style you marker", async ({ page }) => {
     const ownVote = page.locator("[data-feed-detail='9004']");
     await expect(ownVote).toContainText("from Jules Rivera (you 🫵)");
     await ownVote.click();
-    await expect(page.locator("#feedDetailDialog .detail-screen-header > strong")).toHaveText("Jules Rivera said");
+    // Like iOS, the poll title stays the anonymous descriptor even for your own vote.
+    await expect(page.locator("#feedDetailDialog .detail-screen-header > strong")).toHaveText(/said$/);
+    await expect(page.locator("#feedDetailDialog .detail-screen-header > strong")).not.toContainText("Jules");
     await expect(page.locator("#feedDetailDialog")).not.toContainText("(you");
 });
 
@@ -456,24 +532,28 @@ test("feed polls open the iOS-style detail and moderation flow", async ({ page }
     await page.locator("[data-feed-detail='9001']").click();
     const dialog = page.locator("#feedDetailDialog");
     await expect(dialog).toHaveCSS("position", "fixed");
-    await expect(dialog.locator(".detail-screen-header > strong")).toContainText("Sophomore");
+    // QuestionDetailView voterInfoText hides the grade until it is safe, like the feed row.
+    await expect(dialog.locator(".detail-screen-header > strong")).toHaveText("A 👧💗 Girl said");
     await expect(dialog.locator(".feed-detail-result")).toHaveCount(0);
     await expect(dialog.locator(".feed-detail-art")).toBeVisible();
     await expect(dialog.locator(".feed-detail-option")).toHaveCount(4);
     await expect(dialog.getByText("Jules Rivera").first()).toBeVisible();
     await expect(dialog.locator(".feed-detail-option.selected")).toContainText("Jules Rivera");
-    await expect(dialog.locator('.feed-detail-selection-indicator [data-ui-icon="check"]')).toBeVisible();
+    await expect(dialog.locator(".feed-detail-selection-indicator")).toHaveText("👆");
     await expect(dialog.getByRole("button", { name: "Share poll to Snapchat" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Share poll to Instagram" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Share poll to TikTok" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Get God Mode to Reveal who sent this" })).toBeVisible();
     await expect(dialog.getByRole("menuitem", { name: "Delete This Question" })).toBeHidden();
-    await expect(dialog.getByRole("menuitem", { name: "Report question" })).toBeHidden();
+    await expect(dialog.getByRole("menuitem", { name: "Report a Safety Issue" })).toBeHidden();
     await dialog.getByRole("button", { name: "More poll actions" }).click();
     await expect(dialog.getByRole("menuitem", { name: "Delete This Question" })).toBeVisible();
-    await expect(dialog.getByRole("menuitem", { name: "Report question" })).toBeVisible();
-    page.once("dialog", (confirmation) => confirmation.accept());
-    await dialog.getByRole("menuitem", { name: "Report question" }).click();
+    await expect(dialog.getByRole("menuitem", { name: "Report a Safety Issue" })).toBeVisible();
+    await dialog.getByRole("menuitem", { name: "Report a Safety Issue" }).click();
+    await expect(page.getByRole("dialog", { name: "Report this question" })).toBeVisible();
+    const report = page.locator("dialog.report-flow");
+    await report.getByRole("button", { name: "Threats or feeling unsafe" }).click();
+    await report.getByRole("button", { name: "Send Report" }).click();
     await expect(dialog).toBeHidden();
     await expect(page.locator("#toast")).toContainText("Question reported");
     await expect(page.locator("[data-feed-detail='9001']")).toHaveCount(0);
@@ -485,11 +565,9 @@ test("feed polls can be privately deleted without reporting", async ({ page }) =
     const dialog = page.locator("#feedDetailDialog");
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "More poll actions" }).click();
-    page.once("dialog", async (confirmation) => {
-        expect(confirmation.message()).toContain("It won't be reported or affect anyone else.");
-        await confirmation.accept();
-    });
     await dialog.getByRole("menuitem", { name: "Delete This Question" }).click();
+    await expect(page.locator(".ui-sheet")).toContainText("It won't be reported or affect anyone else.");
+    await page.locator(".ui-sheet").getByRole("button", { name: "Delete" }).click();
     await expect(dialog).toBeHidden();
     await expect(page.locator("#toast")).toContainText("Question deleted");
     await expect(page.locator("[data-feed-detail='9002']")).toHaveCount(0);
@@ -551,7 +629,7 @@ test("poll share buttons generate the iOS-style 9:16 photo", async ({ page }) =>
     expect(sharedPoll.artworkPixels).toBeGreaterThan(5_000);
 });
 
-test("poll sharing still creates a photo when CDN artwork cannot be read", async ({ page }) => {
+test("polls without artwork still create a photo", async ({ page }) => {
     await page.addInitScript(() => {
         Object.defineProperty(navigator, "canShare", { configurable: true, value: () => true });
         Object.defineProperty(navigator, "share", {
@@ -587,14 +665,20 @@ test("non-subscribers can reach God Mode from a received vote", async ({ page })
     await signInToDemo(page);
     await page.locator("[data-feed-detail='9001']").click();
     await page.getByRole("button", { name: "Get God Mode to Reveal who sent this" }).click();
-    const pitch = page.getByRole("dialog", { name: "God Mode" });
+    const pitch = page.getByRole("dialog", { name: "God Mode", exact: true });
     await expect(pitch.getByText("See who likes you with")).toBeVisible();
     await expect(pitch.getByText("2 Reveals / Week")).toBeVisible();
-    await expect(pitch.getByRole("button", { name: /Earn God Mode/ })).toBeVisible();
+    await expect(pitch.getByRole("button", { name: /Invite friends to earn God Mode/ })).toBeVisible();
     await expect(pitch.getByRole("button", { name: /Start God Mode/ })).toBeVisible();
     await expect(page.locator("#feedDetailDialog")).toBeVisible();
-    await pitch.getByRole("button", { name: /Earn God Mode/ }).click();
+    await pitch.getByRole("button", { name: /Invite friends to earn God Mode/ }).click();
     await expect(pitch).toBeHidden();
+    // GodModeEarnView: choose invites or the Creator program first.
+    const earn = page.getByRole("dialog", { name: "Earn God Mode" });
+    await expect(earn.getByText("Choose how you want to unlock reveals.")).toBeVisible();
+    await expect(earn.getByRole("button", { name: /Join our Creator program/ })).toBeVisible();
+    await earn.getByRole("button", { name: /Invite 5 friends/ }).click();
+    await expect(earn).toBeHidden();
     const inviteFriends = page.getByRole("dialog", { name: "Invite Friends" });
     await expect(inviteFriends).toBeVisible();
     await inviteFriends.getByRole("button", { name: "Close" }).click();
@@ -607,9 +691,11 @@ test("non-subscribers can reach God Mode from a received vote", async ({ page })
 test("new users vote to unlock Feed just like iOS", async ({ page }) => {
     await page.goto("/app/?demo=1&locked=1&signin=1");
     await page.getByRole("button", { name: /^sign in$/i }).click();
-    await expect(page.getByRole("heading", { name: "84 votes" })).toBeVisible();
-    await expect(page.getByText("Cast 2 more votes to unlock your Feed and see what classmates said.")).toBeVisible();
-    await expect(page.locator(".feed-gate-lock")).toHaveAttribute("src", "../assets/app/lock.webp");
+    // FeedVoteLockedView: the unread count, not lifetime votes.
+    await expect(page.getByText("2 NEW VOTES")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "You got voted for" })).toBeVisible();
+    await expect(page.getByText("See what people are saying.")).toBeVisible();
+    await expect(page.locator(".feed-gate-lock-symbol [data-ui-icon='lock-filled']")).toBeVisible();
     await expect(page.getByText("1 / 3 votes cast")).toBeVisible();
     await page.getByRole("button", { name: "Vote now to unlock Feed" }).click();
     await expect(page.getByText("Who would survive longest on a deserted island?")).toBeVisible();
@@ -617,18 +703,18 @@ test("new users vote to unlock Feed just like iOS", async ({ page }) => {
     await page.locator("[data-choice]").first().click();
     await page.getByRole("button", { name: "Feed", exact: true }).click();
     await expect(page.getByRole("button", { name: /What is something you are genuinely proud/ })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "84 votes" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "You got voted for" })).toHaveCount(0);
 });
 
 test("anonymous inbox supports private answers and safety controls", async ({ page }) => {
     await signInToDemo(page);
-    await expect(page.locator("#feedList [data-anonymous-answer]")).toHaveCount(1);
+    await expect(page.locator("#feedList [data-ask-sent-row]")).toHaveCount(1);
     await expect(page.locator("#feedList [data-anonymous-question]")).toHaveCount(2);
     await expect(page.locator("#feedList [data-feed-detail]")).toHaveCount(2);
     await expect(page.getByText("Maya wants a TBH")).toBeVisible();
     await expect(page.getByText("Who always knows how to make people laugh?")).toBeVisible();
     await expect(page.locator("[data-anonymous-question='ask-demo-1']")).toBeVisible();
-    await expect(page.locator("[data-anonymous-answer='answer-demo-1']")).toBeVisible();
+    await expect(page.locator("[data-ask-sent-row='answer-demo-1']")).toBeVisible();
     await expect(page.locator("[data-anonymous-question='ask-demo-2']")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Anonymous questions" })).toHaveCount(0);
     await page.getByRole("button", { name: /What is something you are genuinely proud/ }).click();
@@ -646,23 +732,23 @@ test("anonymous inbox supports private answers and safety controls", async ({ pa
     await expect(page.locator("#auraCount")).toHaveText("1,290");
     await answerDialog.getByRole("button", { name: "Done" }).click();
 
-    await page.getByRole("button", { name: /Maya Chen replied to you/ }).click();
-    const replyDialog = page.getByRole("dialog");
+    await page.locator("[data-ask-sent-row='answer-demo-1'] .ask-sent-open").click();
+    const replyDialog = page.getByRole("dialog", { name: "Reply", exact: true });
     await expect(replyDialog.getByText("What always makes you laugh in class?")).toBeVisible();
     await expect(replyDialog.getByText("Your impressions of our history teacher 😂")).toBeVisible();
-    await replyDialog.getByRole("button", { name: "Close" }).click();
+    await replyDialog.getByRole("button", { name: "Done" }).click();
 
     await page.getByRole("button", { name: /Who has been making school better lately/ }).click();
     const safetyMenu = page.locator("#anonymousQuestionDialog");
-    await expect(safetyMenu.getByRole("menuitem", { name: "Report" })).toBeHidden();
+    await expect(safetyMenu.getByRole("menuitem", { name: "Report a safety issue" })).toBeHidden();
     await safetyMenu.getByRole("button", { name: "More message actions" }).click();
-    await expect(safetyMenu.getByRole("menuitem", { name: "Report" })).toBeVisible();
-    await expect(safetyMenu.getByRole("menuitem", { name: "Block sender" })).toBeVisible();
-    await expect(safetyMenu.getByRole("menuitem", { name: "Delete" })).toBeVisible();
-    await page.locator("#anonymousQuestionDialog").getByRole("menuitem", { name: "Report" }).click();
-    const reportDialog = page.getByRole("dialog", { name: "Report and block sender" });
-    await reportDialog.getByRole("radio", { name: "Harassment or bullying" }).check();
-    await reportDialog.getByRole("button", { name: "Report and block sender" }).click();
+    await expect(safetyMenu.getByRole("menuitem", { name: "Report a safety issue" })).toBeVisible();
+    await expect(safetyMenu.getByRole("menuitem", { name: "Remove from inbox" })).toBeVisible();
+    await page.locator("#anonymousQuestionDialog").getByRole("menuitem", { name: "Report a safety issue" }).click();
+    // AnonymousQuestionDetailView: "Report a safety issue", one tap per reason.
+    const reportDialog = page.getByRole("dialog", { name: "Report a safety issue" });
+    await expect(reportDialog).toContainText("the hidden asker will be blocked.");
+    await reportDialog.getByRole("button", { name: "Harassment or bullying" }).click();
     await expect(page.locator("#toast")).toContainText("Reported and sender blocked");
     await expect(page.getByRole("button", { name: /Who has been making school better lately/ })).toHaveCount(0);
 });
@@ -677,12 +763,15 @@ test("play answers a poll and advances", async ({ page }) => {
     await expect(page.locator("#auraCount")).toHaveText("1,280");
     const artworkBox = await page.locator("#playCard .question-artwork").boundingBox();
     expect(Math.abs(artworkBox.width - artworkBox.height)).toBeLessThan(1);
-    await expect(page.locator("#playCard .choice-button").first()).toHaveCSS("min-height", "90px");
+    const choiceHeight = page.viewportSize().height < 670 ? 65 : page.viewportSize().height < 815 ? 85 : 90;
+    await expect(page.locator("#playCard .choice-button").first()).toHaveCSS("min-height", `${choiceHeight}px`);
     for (const name of [/Shuffle/, /Nominate/, /Skip \(3\)/]) {
         const button = page.getByRole("button", { name });
         await expect(button).toBeVisible();
     }
     const playCardBox = await page.locator("#playCard .play-card").boundingBox();
+    const contentFits = await page.locator("#playCard").evaluate(el => el.scrollHeight <= el.clientHeight + 1);
+    expect(contentFits).toBe(true);
     const bottomNavBox = await page.locator("#bottomNav").boundingBox();
     expect(playCardBox.y + playCardBox.height).toBeLessThanOrEqual(bottomNavBox.y + 1);
     await expect(page.getByText("Who would survive longest on a deserted island?")).toBeVisible();
@@ -698,12 +787,13 @@ test("play supports shuffle and paid classmate nominations", async ({ page }) =>
     await page.getByRole("button", { name: /Shuffle/ }).click();
     await page.getByRole("button", { name: /Nominate/ }).click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("heading", { name: "Nominate someone" })).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: "Nominate Someone" })).toBeVisible();
     await expect(dialog.getByText("100").first()).toBeVisible();
     const candidate = dialog.locator("[data-nomination]").first();
     const name = await candidate.locator("strong").textContent();
-    page.once("dialog", (confirmation) => confirmation.accept());
     await candidate.click();
+    await expect(page.locator("#auraSpendTitle")).toHaveText(`Nominate ${name}?`);
+    await page.locator("#confirmAuraSpend").click();
     await expect(page.locator("#toast")).toContainText(`You nominated ${name}`);
 });
 
@@ -722,13 +812,17 @@ test("play exposes safety controls for classmate-submitted polls", async ({ page
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await page.locator("[data-choice]").first().click();
     await expect(page.getByText("Who should plan the senior trip?")).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: "Report question" })).toBeHidden();
-    await expect(page.getByRole("menuitem", { name: "Block submitter" })).toBeHidden();
+    // PlayGameView: a named sender's rows are Report and Block.
+    await expect(page.getByRole("menuitem", { name: "Report", exact: true })).toBeHidden();
+    await expect(page.getByRole("menuitem", { name: "Block", exact: true })).toBeHidden();
     await page.getByRole("button", { name: "More question actions" }).click();
-    await expect(page.getByRole("menuitem", { name: "Report question" })).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: "Block submitter" })).toBeVisible();
-    page.once("dialog", (confirmation) => confirmation.accept());
-    await page.getByRole("menuitem", { name: "Report question" }).click();
+    await expect(page.getByRole("menuitem", { name: "Report", exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Block", exact: true })).toBeVisible();
+    await page.getByRole("menuitem", { name: "Report", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Report this question" })).toBeVisible();
+    const report = page.locator("dialog.report-flow");
+    await report.getByRole("button", { name: "Spam or scam" }).click();
+    await report.getByRole("button", { name: "Send Report" }).click();
     await expect(page.locator("#toast")).toContainText("Reported to Valid");
     await expect(page.getByText("Who gives the best advice?")).toBeVisible();
 });
@@ -739,12 +833,12 @@ test("completing a poll set celebrates earned aura before cooldown", async ({ pa
     for (let answered = 0; answered < 4; answered += 1) {
         await page.locator("[data-choice]").first().click();
     }
-    await expect(page.getByRole("heading", { name: "Congrats!" })).toBeVisible();
-    await expect(page.getByText("You just earned 20 aura")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Congrats", exact: true })).toBeVisible();
+    await expect(page.getByText("you just earned 20 aura")).toBeVisible();
     await expect(page.locator("#auraCount")).toHaveText("1,300");
-    await page.getByRole("button", { name: "W aura" }).click();
+    await page.getByRole("button", { name: "w aura" }).click();
     await expect(page.getByRole("heading", { name: "Next Poll Set Locked" })).toBeVisible();
-    await expect(page.locator("#playLockMessage")).toContainText(/Unlocks in (0:5\d|1:00)/);
+    await expect(page.locator("#playLockMessage")).toContainText(/Unlocks in (\d+s|1m)$/);
 });
 
 test("profile information matches the iOS correction and school-change flow", async ({ page }) => {
@@ -781,12 +875,13 @@ test("profile exposes iOS-style editing, ask link, purchases, invites, and sign 
     await signInToDemo(page);
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Jules Rivera" })).toBeVisible();
-    await expect(page.getByText("Ask Me", { exact: true })).toBeVisible();
+    // The Inbox's Ask Me card says "Ask Me" too: this is Settings' card.
+    await expect(page.getByLabel("Anonymous ask link").getByText("Ask Me", { exact: true })).toBeVisible();
     await expect(page.locator("#askLinkCard .ask-link-heading img")).toHaveCount(0);
     await expect(page.getByText("God Mode", { exact: true }).first()).toBeVisible();
     await expect(page.locator("#purchasesSection")).toHaveCSS("border-top-width", "3px");
     await page.getByRole("button", { name: /Start God Mode/ }).click();
-    const pitch = page.getByRole("dialog", { name: "God Mode" });
+    const pitch = page.getByRole("dialog", { name: "God Mode", exact: true });
     await expect(pitch.getByRole("button", { name: /Start God Mode/ })).toBeVisible();
     await pitch.getByRole("button", { name: "Maybe later" }).click();
     await expect(page.locator("#purchasesSection .settings-aura-balance")).toHaveCount(0);
@@ -800,10 +895,9 @@ test("profile exposes iOS-style editing, ask link, purchases, invites, and sign 
     await expect(page.getByRole("button", { name: "Contacts", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Classmates", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Invite Friends" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Sign Out", exact: true })).toBeVisible();
-    await expect(page.locator("#addPasskeyButton")).toBeVisible();
-    await expect(page.locator("#addPasskeyButton")).toContainText("Add another passkey");
-    await expect(page.locator("#passkeyStatusText")).toHaveText("1 passkey registered");
+    await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+    // With a passkey, SettingsView shows no passkey CTA.
+    await expect(page.locator("#addPasskeyButton")).toBeHidden();
     await page.getByRole("button", { name: "Profile information" }).click();
     const informationDialog = page.getByRole("dialog");
     await expect(informationDialog.getByRole("heading", { name: "Correct profile information" })).toBeVisible();
@@ -811,9 +905,11 @@ test("profile exposes iOS-style editing, ask link, purchases, invites, and sign 
     await expect(informationDialog.getByRole("button", { name: /School Westview High School/ })).toBeVisible();
     await informationDialog.getByRole("button", { name: "Cancel" }).click();
     await page.locator("[data-edit-bio]").click();
-    const bioDialog = page.getByRole("dialog").filter({ hasText: "EDIT BIO" });
-    await bioDialog.getByLabel("Bio").fill("Senior year, good music, better people.");
-    await bioDialog.getByRole("button", { name: "Save bio" }).click();
+    const bioDialog = page.getByRole("dialog", { name: "Bio" });
+    await expect(bioDialog.getByPlaceholder("Say a little about yourself…")).toBeVisible();
+    await bioDialog.getByRole("textbox", { name: "Bio" }).fill("Senior year, good music, better people.");
+    await expect(bioDialog.getByText("39/160")).toBeVisible();
+    await bioDialog.getByRole("button", { name: "Save Bio" }).click();
     await expect(page.locator("[data-edit-bio]")).toHaveText("Senior year, good music, better people.");
     await page.getByRole("button", { name: /Submit a school question for/i }).click();
     await expect(page.getByRole("dialog", { name: "School Questions" })).toBeVisible();
@@ -857,16 +953,19 @@ test("God Mode subscribers can reveal a vote sender and consume one weekly revea
     const detail = page.locator("#feedDetailDialog");
     await expect(detail.getByRole("button", { name: "Reveal who sent this (2 remaining)" })).toBeVisible();
     await detail.getByRole("button", { name: "Reveal who sent this (2 remaining)" }).click();
+    // QuestionDetailRevealConfirmations: a free reveal asks first.
+    await page.getByRole("dialog", { name: "Reveal who sent this?" }).getByRole("button", { name: "Use 1 Reveal" }).click();
     const sender = detail.locator(".revealed-sender-row");
     await expect(sender.getByText("Sent by Maya Chen", { exact: true })).toBeVisible();
     await expect(sender).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(sender).toHaveCSS("border-top-width", "0px");
     expect((await sender.boundingBox()).height).toBeLessThanOrEqual(48);
     await expect(page.locator("#toast")).toContainText("Revealed: Maya Chen");
-    await detail.getByRole("button", { name: "Close" }).click();
+    await detail.getByRole("button", { name: "Back" }).click();
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await expect(page.getByText("God Mode Active")).toBeVisible();
-    await expect(page.getByText(/1 weekly reveal left/)).toBeVisible();
+    // GodModeCard has no reveals-left line or store-billing paragraph.
+    await expect(page.locator("#godModeCard")).not.toContainText("Billing stays with the store");
 });
 
 test("God Mode subscribers can unsubscribe from edit profile details", async ({ page }) => {
@@ -874,13 +973,78 @@ test("God Mode subscribers can unsubscribe from edit profile details", async ({ 
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await page.getByRole("button", { name: "Profile information" }).click();
+    const informationDialog = page.locator("#profileDialog");
+    const manage = informationDialog.getByRole("button", { name: /Manage God Mode/ });
+    await expect(manage).toBeVisible();
+    // Quiet footnote styling, matching Delete account directly below it.
+    const deleteAccount = informationDialog.getByRole("button", { name: "Delete account" });
+    await expect(manage).toHaveClass(/profile-delete-account-button/);
+    expect(await manage.evaluate((el) => el.nextElementSibling?.id)).toBe("deleteAccountButton");
+    const [manageColor, deleteColor] = await Promise.all([
+        manage.evaluate((el) => getComputedStyle(el).color),
+        deleteAccount.evaluate((el) => getComputedStyle(el).color),
+    ]);
+    expect(manageColor).toBe(deleteColor);
+    await manage.click();
+    // GodModePlanSheet first; "Unsubscribe" then checks the free-week offer.
+    const plan = page.getByRole("dialog", { name: "God Mode", exact: true });
+    await plan.getByRole("button", { name: "Unsubscribe", exact: true }).click();
+    const offer = page.locator(".ui-sheet");
+    await expect(offer.getByRole("heading", { name: "Stay for a free week?" })).toBeVisible();
+    await offer.getByRole("button", { name: "Unsubscribe anyway" }).click();
+    await expect(informationDialog.getByText(/Unsubscribed\. God Mode ends/)).toBeVisible();
+    await expect(informationDialog.getByRole("button", { name: /^God Mode ends/ })).toBeDisabled();
+});
+
+test("God Mode subscribers can take one free week instead of unsubscribing", async ({ page }) => {
+    await page.goto("/app/?demo=1&godmode=1");
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.getByRole("button", { name: "Profile information" }).click();
+    const informationDialog = page.locator("#profileDialog");
+    const manage = informationDialog.getByRole("button", { name: /Manage God Mode/ });
+    const plan = page.getByRole("dialog", { name: "God Mode", exact: true });
+    const unsubscribe = async () => {
+        await manage.click();
+        await plan.getByRole("button", { name: "Unsubscribe", exact: true }).click();
+    };
+
+    // Dismissing the offer changes nothing.
+    await unsubscribe();
+    const offerSheet = page.locator(".ui-sheet");
+    await expect(offerSheet.locator(".ui-sheet-message")).toHaveText("Your next week is on us, with 2 reveals.");
+    // GodModeRetentionOffer.offerTerms.
+    await expect(offerSheet.locator(".ui-sheet-fineprint")).toContainText(/^Then \$9\.99\/week\. Cancel before .+ and you'll lose your free week \(God Mode ends .+\)\.$/);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".ui-sheet")).toHaveCount(0);
+    await expect(informationDialog.getByText(/Unsubscribed/)).toHaveCount(0);
+
+    await unsubscribe();
+    await page.locator(".ui-sheet").getByRole("button", { name: "Get my free week" }).click();
+    await expect(informationDialog.getByText(/Free week starts .+\. Your reveals unlock .+ and .+\./)).toBeVisible();
+    await expect(manage).toBeEnabled();
+
+    // Once only, and cancelling during the free week loses it.
+    await unsubscribe();
+    const sheet = page.locator(".ui-sheet");
+    await expect(sheet.getByRole("heading", { name: "Unsubscribe from God Mode?" })).toBeVisible();
+    await expect(sheet).toContainText("You'll lose your free week.");
+    await sheet.getByRole("button", { name: "Keep God Mode" }).click();
+    await expect(informationDialog.getByText(/Unsubscribed/)).toHaveCount(0);
+
+    await unsubscribe();
+    await page.locator(".ui-sheet").getByRole("button", { name: "Unsubscribe", exact: true }).click();
+    await expect(informationDialog.getByText(/Unsubscribed\. God Mode ends/)).toBeVisible();
+});
+
+test("App Store God Mode subscribers get no unsubscribe button", async ({ page }) => {
+    await page.goto("/app/?demo=1&godmode=1&godmodeprovider=apple");
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.getByRole("button", { name: "Profile information" }).click();
     const informationDialog = page.getByRole("dialog");
-    const unsubscribe = informationDialog.getByRole("button", { name: /Unsubscribe from God Mode/ });
-    await expect(unsubscribe).toBeVisible();
-    page.once("dialog", (dialog) => dialog.accept());
-    await unsubscribe.click();
-    await expect(informationDialog.getByText(/Unsubscribed\. God Mode stays active through/)).toBeVisible();
-    await expect(informationDialog.getByRole("button", { name: /God Mode cancellation scheduled/ })).toBeDisabled();
+    await expect(informationDialog.getByRole("button", { name: "Delete account" })).toBeVisible();
+    await expect(informationDialog.getByRole("button", { name: /Manage God Mode/ })).toHaveCount(0);
 });
 
 test("settings removes the Find classmates shortcut", async ({ page }) => {
@@ -895,4 +1059,35 @@ test("settings hides account deletion and policy shortcuts", async ({ page }) =>
     await expect(page.getByRole("button", { name: "Delete account" })).toHaveCount(0);
     await expect(page.getByText("Privacy policy", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Safety & support", { exact: true })).toHaveCount(0);
+});
+
+test("a Chats route that fails to load shows a retry state and recovers on reconnect", async ({ page, context }) => {
+    let blocked = true;
+    await context.route(moduleRoute("routes/chats.js"), (route) => (blocked ? route.abort("internetdisconnected") : route.continue()));
+    await signInToDemo(page);
+    await page.getByRole("button", { name: "Chats", exact: true }).click();
+    const retry = page.locator("#chatsRoot [data-route-retry-card]");
+    await expect(retry).toContainText("Couldn't load chats");
+    await expect(page.getByRole("button", { name: /Noah Williams/ })).toHaveCount(0);
+
+    // Try again while still failing keeps the retry state.
+    await retry.getByRole("button", { name: "Try again" }).click();
+    await expect(page.locator("#chatsRoot [data-route-retry-card]")).toBeVisible();
+
+    // Reconnecting retries the import without another tap.
+    blocked = false;
+    await page.evaluate(() => dispatchEvent(new Event("online")));
+    await expect(page.getByRole("button", { name: /Noah Williams/ })).toBeVisible();
+    await expect(page.locator("#chatsRoot [data-route-retry-card]")).toHaveCount(0);
+});
+
+test("a Feed route that fails to load draws the feed once it reconnects", async ({ page, context }) => {
+    let blocked = true;
+    await context.route(moduleRoute("routes/feed.js"), (route) => (blocked ? route.abort("internetdisconnected") : route.continue()));
+    await signInToDemo(page);
+    await expect(page.locator("#feedList [data-feed-detail]")).toHaveCount(0);
+
+    blocked = false;
+    await page.evaluate(() => dispatchEvent(new Event("online")));
+    await expect(page.locator("#feedList [data-feed-detail]").first()).toBeVisible();
 });

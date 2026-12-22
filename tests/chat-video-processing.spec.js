@@ -14,7 +14,9 @@ async function videoFixture() {
 async function seedVideos(page) {
     await page.goto("/app/?demo=1&signin=1");
     await page.evaluate(async () => {
-        const { DemoAPI } = await import("/app/demo-api.js");
+        // A built release loads its modules from a hashed path.
+        const manifest = await fetch("/app/build-manifest.json").then((response) => response.ok ? response.json() : null).catch(() => null);
+        const { DemoAPI } = await import(manifest?.assets?.["/app/demo-api.js"] || "/app/demo-api.js");
         window.__renditionReady = false;
         window.__videoReads = {};
         const base = { chat_id: "chat-noah", sender_user_id: "classmate-2", sender_first_name: "Noah", kind: "video",
@@ -61,6 +63,8 @@ test("a processing video waits, then plays its H.264 rendition", async ({ page }
     await bubble.click();
     const video = page.locator("[data-chat-media-viewer] video");
     await expect(video).toHaveAttribute("src", "https://media.example/renditions/web.mp4");
+    // A kept video loops in the viewer like iOS (AVPlayerLooper).
+    await expect(video).toHaveJSProperty("loop", true);
     const playback = await video.evaluate(async (element) => {
         element.muted = true;
         if (element.readyState < 3) await new Promise((resolve, reject) => {

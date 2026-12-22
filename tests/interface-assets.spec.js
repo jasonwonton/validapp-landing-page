@@ -5,11 +5,62 @@ import { createHash } from 'node:crypto';
 test('interface source has no decorative emoji; product reactions remain intact', async () => {
     const root = new URL('../app/', import.meta.url);
     const paths = await readdir(root, { recursive: true });
-    for (const path of paths.filter(p => /\.(js|html)$/.test(p) && p !== 'demo-api.js')) {
+    // Demo fixtures (demo-api.js, */demo*.js) hold server payloads, such as the
+    // majors catalog's emoji that the server sends and the app shows as data.
+    for (const path of paths.filter(p => /\.(js|html)$/.test(p) && !/(^|\/)demo[^/]*\.js$/.test(p))) {
         let source = await readFile(new URL(path, root), 'utf8');
         // Explicit native product labels requested in the feed follow-up, not
         // decorative interface emoji. Keep this exception exact and file-scoped.
         if (path === 'feed-sender.js') source = source.replace(/👦💙|👧💗|🧑💛|🫵/gu, '');
+        // The selected-poll finger and nomination celebration are native product artwork.
+        if (path === 'app.js') source = source
+            .replace('aria-label="Picked">👆</span>', 'aria-label="Picked"></span>')
+            .replace('<span aria-hidden="true">🎉</span></div>', '<span aria-hidden="true"></span></div>');
+        // iOS ParentApprovalView draws these four as the steps' artwork (emoji("📸") etc.).
+        if (path === 'signup/parent-approval/view.js') source = source.replace(/emoji\("(?:📸|📱|⏳|🎉)"\)/gu, 'emoji("")');
+        // Content copied from the iPhone app's models, emoji for emoji: Activity
+        // row symbols (Six7Core ActivityModels.swift), request previews and the
+        // follow-back warning (PeopleRequestCard.swift, PeopleRequestWarning.swift)
+        // and the Pokes list's empty state (EmptyFilteredView.swift).
+        const iosEmoji = {
+            'activity/model.js': [
+                'newFriendSymbol: "🤝"',
+                'love: "❤️", funny: "😂", eyes: "👀", fire: "🔥"',
+                'surprised: "😮", thumbs_down: "👎", legacy_agree: "👍"',
+                'case "targeted_by_boost": return "💘";',
+                'case "poke": case "poke_back": return "👉";',
+                'case "free_week_reveal": return "👀";',
+                'case "vote_upvoted": case "voted_for_upvoted": return "❤️";',
+                'case "aura_gifted": return "🔥";',
+                'case "boost_expired": case "target_voted": return "🚀";',
+                'case "question_approved": return "🎉";',
+                'case "camera_filter_ready": return "✨";',
+                'case "story_tagged": case "story_capture": return "📸";',
+                'case "profile_post_liked": return "❤️";',
+                'case "profile_follow_approved": return "➕";',
+                'case "profile_follow_requested": return "🔒";',
+                'case "profile_mentioned": return "📣";',
+                'case "plan_time_suggested": return "📅";',
+                'case "plan_hangout_added": return "📸";',
+                '? "💬" : "✨";',
+            ],
+            'friends/model.js': [
+                'lines.push(`⚠️ ${notConnected(',
+                "the request's lines without the ⚠️.",
+                'line.startsWith("⚠️ ") ? line.slice("⚠️ ".length)',
+                'return "📷 Photo";', 'return "🎥 Video";', 'return "🎤 Voice note";', 'return "📸 Memento";',
+            ],
+            'pokes/view.js': ['<span class="pokes-message-emoji" aria-hidden="true">👉</span>'],
+            // TargetBackSheet: the sheet's title and NeedsMoreAuraCard's artwork.
+            'app.js': ['"Target someone back 💘"'],
+            'target-back/index.js': ['<span class="target-back-emoji" aria-hidden="true">💘</span>'],
+        }[path] || [];
+        for (const exact of iosEmoji) {
+            expect(source, `${path} no longer has: ${exact}`).toContain(exact);
+            source = source.replaceAll(exact, '');
+        }
+        // The poll share image (drawn by the lazy share-cards module) paints the same finger.
+        if (path === 'share-cards.js') source = source.replace('context.fillText("👆", selectedPointer.x, selectedPointer.y);', '');
         // Allow only the existing reaction enum definitions, never arbitrary UI text.
         const withoutReactions = source
             .replace(/\{ type: "(?:thumbs_down|surprised|fire|eyes|funny|love|legacy_agree)", emoji: "[^"]+", label: "[^"]+" \}/g, '')
@@ -27,7 +78,7 @@ test('interface source has no decorative emoji; product reactions remain intact'
 test('imported iOS artwork has pinned provenance and stays outside the offline shell', async () => {
     const manifest = JSON.parse(await readFile(new URL('../assets/app/ios-interface-provenance.json', import.meta.url), 'utf8'));
     const worker = await readFile(new URL('../app/service-worker.js', import.meta.url), 'utf8');
-    expect(manifest).toHaveLength(3);
+    expect(manifest).toHaveLength(8);
     for (const entry of manifest) {
         const bytes = await readFile(new URL(`../${entry.web}`, import.meta.url));
         expect(createHash('sha256').update(bytes).digest('hex')).toBe(entry.webSHA256);
@@ -51,6 +102,8 @@ for (const theme of ['light', 'dark']) {
         await expect(page.locator('.heart [data-ui-icon="heart"]')).toBeVisible();
         await page.getByRole('button', { name: 'Play', exact: true }).click();
         await expect(page.locator('.play-streak-chip [data-ui-icon="fire"]')).toBeVisible();
+        await expect(page.locator('.play-streak-chip [data-ui-icon="fire"]')).toHaveCSS('color', theme === 'dark' ? 'rgb(255, 168, 82)' : 'rgb(255, 149, 0)');
+        await expect(page.locator('.play-streak-chip [data-ui-icon="fire"]')).toHaveCSS('fill', theme === 'dark' ? 'rgb(255, 168, 82)' : 'rgb(255, 149, 0)');
         await page.getByRole('button', { name: 'Chats', exact: true }).click();
         await page.getByRole('button', { name: /Noah Williams/ }).click();
         const sticker = page.getByRole('button', { name: 'Send a sticker', exact: true }).locator('.native-sticker-icon');

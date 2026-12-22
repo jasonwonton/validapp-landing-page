@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+// The installed app starts offline only when every module in its static import
+// graph is in the service-worker APP_SHELL: one missing file (for example a chat
+// helper imported by chat/index.js) fails the whole module graph.
+//
+// Policy for dynamic import(): a lazily loaded module either joins APP_SHELL
+// (route modules, comments, chat outbox...) or is listed below as deliberately
+// network-only. The worker never runtime-caches unlisted responses.
+const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
+    ["school-quiz.js", "live Smartest School questions, clocks and rankings require the API"],
+    ["demo-api.js", "localhost-only demo fixtures; never used in production"],
+    ["weekly-game/index.js", "the weekly game needs the live release, CDN package and camera"],
+    ["weekly-game/compat.js", "checked only after the live weekly release was fetched"],
+    ["weekly-game/web-game.js", "loaded by the weekly game"],
+    ["weekly-game/camera.js", "loaded by the weekly game"],
+    ["weekly-game/home.js", "the game home (Best, Rank, Play, leaderboard) reads the live leaderboard"],
+    ["weekly-game/demo-release.js", "demo fixture"],
+    ["calls/livekit.bundle.js", "built at package time and loaded only when a call starts"],
+    ["calls/index.js", "the call controller loads when a call starts or rings; calls need the network"],
+    ["vault/index.js", "Memories and Vault read signed media from the API"],
+    ["chat/requests.js", "the Requests screen reads and answers the live requests list"],
+    ["memento/days.js", "the Mementos page reads each day's row and signed photos from the API before it shows anything"],
+    ["chat/row-menu.js", "a Chats row's long-press menu: every action (read, mute, report, block, leave) needs the network"],
+    ["chat/row-menu.js", "a Chats row's long-press menu: every action (read, mute, report, block, leave) needs the network"],
+    ["memento/day-one.js", "the day-one step starts only after GET first-memento-friends answers, right after sign-up"],
+    ["memento/days.js", "the Mementos page reads each day's row and signed photos from the API before it shows anything"],
+    ["memento/share.js", "the Memento share card mints its link (POST /memento-shares) before anything is drawn"],
+    ["chat/block-sheet.js", "Block runs only online: the sheet blocks in place and says a failure there"],
+    ["friends/model.js", "a friend request's card (warning, first message) is read from the live requests list"],
+    ["chat/draft.js", "a draft chat asks the server what messaging someone does and sends the first message with the request"],
+    ["settings/school-details.js", "Privacy's School and grade reads the server's choice; until it answers (or offline) the profile shows school and grade, as on the iPhone"],
+    ["chat/phone-warning.js", "the phone-number warning's sheet opens only after the server's 409 answer, which needs the network"],
+    ["share-cards.js", "share images are drawn only when sharing, which needs the network"],
+    ["votes-are-in/index.js", "the year-end recap reads the server's recap before it shows anything"],
+    ["push-recipient.js", "checks a tapped push's recipient before For You's open= destinations, which all read the server"],
+    ["activity/index.js", "the bell's count and Notifications list read the server's Activity before they show anything"],
+    ["asks/index.js", "Ask Me Received / Sent and Hidden askers load with the inbox, which needs the network"],
+    ["asks/prompt-model.js", "the one-time Ask Me prompt's due check runs after sign-in reads /config and the profile from the server"],
+    ["asks/prompt.js", "the one-time Ask Me prompt reads the link and sender access and turns the link on through the server; offline it waits for the next open"],
+    ["routes/deep-links.js", "a shared link (poll, TBH, profile, post, filter) is resolved through the server before it opens anything; offline it waits for the next start"],
+    ["search/index.js", "searching all inbox history is a server search (POST /users/{id}/search); offline the loaded results stay and Enter says the search didn’t finish"],
+    ["creator/index.js", "the Creator program reads and sends the account's submissions through the server"],
+    ["snap-aura.js", "it reacts to a chat response that paid snap aura, which only comes from the network"],
+    ["target-back/index.js", "the secret-admirer sheet decides from the account's aura and buys the boost through the server; offline the push opens nothing to act on"],
+    ["for-you/index.js", "For You plays network media from the server's feed; it loads only while /config turns it on"],
+    ["for-you/post.js", "Post to For You in Send To posts to the server; the row loads only while /config turns For You on"],
+    ["avatar-crop.js", "the crop step precedes an upload"],
+    ["settings/god-mode-benefits.js", "Memify's God Mode line waits for the server's /ai-photo-edits/policy yes; offline the card shows the other four"],
+    ["notification-soft-prompt.js", "the notification ask ends in a Web Push subscription, which needs the network"],
+    ["media-delivery.js", "delivers queued media; runs only online"],
+    ["settings/notification-controls.js", "the fine notification controls load with the server's /notification-preferences answer and save through it; offline the sheet keeps the switches it last drew"],
+    ["chat/room-tools.js", "reporting and voice playback in an open chat need the network"],
+    ["chat/viewer-gestures.js", "the media viewer shows network media"],
+    ["stories/viewer.js", "Stories are network media"],
+    ["stories/sequence.js", "a chat's Story opens in its person's run from the live Stories feed"],
+    ["lenses/index.js", "face lenses need the MediaPipe model download"],
+    ["safety/index.js", "report sheets and Privacy send to the API; they open only online"],
+    ["friends/index.js", "Friends and Add read and write people links on the server; nothing shows offline"],
+    ["add-link/index.js", "Add me links resolve the person a link names, and read the account's own link, on the server; nothing shows offline"],
+    ["play-friends/index.js", "Friends in Play reads GET /play/friends; offline, Play goes on without friends"],
+    ["pokes/index.js", "Poke on a profile and the Pokes list read the server's pokes before they show anything"],
+    ["signup/index.js", "the grade step asks the server for the school's kind and the majors list before it shows anything"],
+    ["signup/parent-approval/index.js", "under-13 parent approval (off: localhost demo only) talks to the approval routes at every step"],
+]);
+
+const appRoot = fileURLToPath(new URL("../../app/", import.meta.url));
+const worker = readFileSync(path.join(appRoot, "service-worker.js"), "utf8");
+const shell = new Set([...worker.match(/const APP_SHELL = \[([\s\S]*?)\];/)[1].matchAll(/"([^"]+)"/g)]
+    .map(([, entry]) => entry === "./" ? "index.html" : path.posix.normalize(entry.replace(/^\.\//, ""))));
+
+const relative = (from, specifier) => path.posix.normalize(path.posix.join(path.posix.dirname(from), specifier));
+const STATIC_IMPORT = /(?:^|[\s;}])(?:import|export)\s*(?:[\w$*{}\s,]+?\s*from\s*)?["']([^"']+)["']/g;
+const DYNAMIC_IMPORT = /\bimport\(\s*["']([^"']+)["']\s*\)/g;
+
+function imports(file, pattern) {
+    const source = readFileSync(path.join(appRoot, file), "utf8");
+    return [...source.matchAll(pattern)].map(([, specifier]) => specifier)
+        .filter((specifier) => specifier.startsWith("."))
+        .map((specifier) => relative(file, specifier));
+}
+
+function entryPoints() {
+    const html = readFileSync(path.join(appRoot, "index.html"), "utf8");
+    const scripts = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src);
+    const styles = [...html.matchAll(/<link\b[^>]*rel="(?:stylesheet|manifest)"[^>]*href="([^"]+)"/g)].map(([, href]) => href);
+    return [...scripts, ...styles]
+        .filter((url) => !/^[a-z]+:/i.test(url) && url !== "local-config.js")
+        .map((url) => path.posix.normalize(url));
+}
+
+test("index.html loads only precached scripts and styles", () => {
+    const missing = entryPoints().filter((file) => !shell.has(file));
+    assert.deepEqual(missing, [], `Add these startup files to APP_SHELL: ${missing.join(", ")}`);
+});
+
+test("every precached module's static imports are precached too", () => {
+    const missing = [];
+    const seen = new Set();
+    const queue = [...shell].filter((file) => file.endsWith(".js"));
+    while (queue.length) {
+        const file = queue.shift();
+        if (seen.has(file)) continue;
+        seen.add(file);
+        assert.ok(existsSync(path.join(appRoot, file)), `APP_SHELL lists a missing file: ${file}`);
+        for (const dependency of imports(file, STATIC_IMPORT)) {
+            if (!shell.has(dependency)) missing.push(`${dependency} (imported by ${file})`);
+            queue.push(dependency);
+        }
+    }
+    assert.deepEqual([...new Set(missing)], [], "Statically imported modules missing from APP_SHELL");
+});
+
+test("every dynamic import is either precached or deliberately network-only", () => {
+    const undecided = [];
+    const files = [...shell].filter((file) => file.endsWith(".js"));
+    for (const file of files) {
+        for (const dependency of imports(file, DYNAMIC_IMPORT)) {
+            if (!shell.has(dependency) && !NETWORK_ONLY_DYNAMIC_IMPORTS.has(dependency)) undecided.push(`${dependency} (from ${file})`);
+        }
+    }
+    assert.deepEqual(undecided, [], "Precache these lazy modules or add them to NETWORK_ONLY_DYNAMIC_IMPORTS with a reason");
+});
+
+test("the graph walker sees multi-line and side-effect imports", () => {
+    const sample = `import {\n  a,\n  b\n} from "./x.js";\nimport "./y.js";\nexport { c } from './z.js';\nconst lazy = () => import("./lazy.js");`;
+    assert.deepEqual([...sample.matchAll(STATIC_IMPORT)].map(([, s]) => s), ["./x.js", "./y.js", "./z.js"]);
+    assert.deepEqual([...sample.matchAll(DYNAMIC_IMPORT)].map(([, s]) => s), ["./lazy.js"]);
+});

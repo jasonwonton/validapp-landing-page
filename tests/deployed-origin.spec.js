@@ -56,7 +56,8 @@ test("signed-out shell boots under the deployed response policy", async ({ page 
     await expect(page).toHaveTitle("Valid");
     await expect(page.getByRole("heading", { name: "Welcome Back" })).toBeVisible();
     await expect(page.getByRole("button", { name: /^sign in$/i })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Create an account" })).toBeVisible();
+    // The age screen (sign-up) sits under the sign-in sheet.
+    await expect(page.locator("#signupDialog")).toBeAttached();
     await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveCount(1);
     expect(pageErrors).toEqual([]);
 });
@@ -76,8 +77,9 @@ test("Chromium installs the service worker without persistent private responses"
     expect(result.scope).toBe(new URL("/app/", test.info().project.use.baseURL).href);
     expect(result.cacheNames).toEqual(["valid-web-v67"]);
     expect(result.cachedURLs.length).toBeGreaterThan(0);
-    expect(result.cachedURLs).toContain(new URL("/app/media-overlay-positioner.js", test.info().project.use.baseURL).href);
-    expect(result.cachedURLs).toContain(new URL("/app/camera-effects.js", test.info().project.use.baseURL).href);
+    expect(result.cachedURLs).toContain(new URL("/app/camera/memento-day.js", test.info().project.use.baseURL).href);
+    // Camera, review editing and media uploads load on demand, outside the shell.
+    expect(result.cachedURLs).not.toContain(new URL("/app/camera-effects.js", test.info().project.use.baseURL).href);
     expect(result.cachedURLs).toContain(new URL("/app/chat/message-window.js", test.info().project.use.baseURL).href);
     expect(result.cachedURLs).toContain(new URL("/app/chat/appearance.js", test.info().project.use.baseURL).href);
     expect(result.cachedURLs).toContain(new URL("/app/chat/sticker-maker.js", test.info().project.use.baseURL).href);

@@ -16,7 +16,7 @@ test('only anonymous safe production requests can change origin', () => {
 
 test('network fallback keeps exact body and omits credentials on alternate', async () => {
     const calls=[];
-    const r=await fetchAuthWithRecovery(url,{method:'POST',body:'{"phone_number":"test"}',headers:{Authorization:'Bearer must-not-forward'}},{fetcher:async(u,o)=>{
+    const r=await fetchAuthWithRecovery(url,{method:'POST',body:'{"phone_number":"test"}',headers:{Authorization:'Bearer must-not-forward','X-Client-Instance-ID':'a'.repeat(64)}},{fetcher:async(u,o)=>{
         calls.push([u,o]); if(calls.length<2) throw new TypeError('network');
         return new Response('{"ok":true}',{headers:{'Content-Type':'application/json'}});
     }});
@@ -25,6 +25,8 @@ test('network fallback keeps exact body and omits credentials on alternate', asy
     assert.equal(calls[1][1].body,calls[0][1].body);
     assert.equal(calls[1][1].credentials,'omit');
     assert.equal(calls[1][1].headers.has('Authorization'),false);
+    assert.equal(calls[0][1].headers.get('X-Client-Instance-ID'),'a'.repeat(64));
+    assert.equal(calls[1][1].headers.has('X-Client-Instance-ID'),false);
     assert.equal(calls[1][1].redirect,'error');
 });
 
@@ -49,9 +51,9 @@ test('exhaustion is bounded and prevents the outer challenge retry', async () =>
 });
 
 test('overall deadline cancels a stalled fetch', async () => {
-    let calls=0;const start=Date.now();
-    await assert.rejects(fetchAuthWithRecovery(url,{},{timeoutMs:25,fetcher:async(u,o)=>{
-        calls++; return new Promise((resolve,reject)=>o.signal.addEventListener('abort',()=>reject(new DOMException('abort','AbortError'))));
+    let calls=0, elapsed=0;const start=Date.now();
+    await assert.rejects(fetchAuthWithRecovery(url,{},{timeoutMs:25,now:()=>elapsed,fetcher:async(u,o)=>{
+        calls++; return new Promise((resolve,reject)=>o.signal.addEventListener('abort',()=>{elapsed=25;reject(new DOMException('abort','AbortError'));}));
     }}));
     assert.equal(calls,1);assert.ok(Date.now()-start<500);
 });

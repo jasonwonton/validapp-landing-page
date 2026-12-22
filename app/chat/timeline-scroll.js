@@ -10,16 +10,24 @@ export function createTimelineScroll(timeline, { onEdge, onPosition } = {}) {
     const atBottom = () => timeline.scrollHeight - timeline.clientHeight - timeline.scrollTop < 48;
     function capture() {
         const top = timeline.getBoundingClientRect().top;
-        const anchors = rows().filter(row => !row.dataset.listKey.startsWith('window:') && row.getBoundingClientRect().bottom > top)
-            .slice(0, 3).map(row => ({ key: row.dataset.listKey, offset: row.getBoundingClientRect().top - top }));
+        // Anchor on messages only: history edges and day separators come and go.
+        // The first three on screen are enough, so rows below them are not measured.
+        const anchors = [];
+        for (const row of rows()) {
+            if (/^(window|sep):/.test(row.dataset.listKey)) continue;
+            const box = row.getBoundingClientRect();
+            if (box.bottom > top && anchors.push({ key: row.dataset.listKey, offset: box.top - top }) === 3) break;
+        }
         return { anchors, top: timeline.scrollTop, bottom: following && atBottom() };
     }
     function remember() { snapshot = capture(); lastTop = timeline.scrollTop; }
     function restore(saved, { bottom = false } = {}) {
         if (bottom) timeline.scrollTop = timeline.scrollHeight;
         else if (saved) {
-            const anchor = saved.anchors.find(item => rows().some(row => row.dataset.listKey === item.key));
-            const row = anchor && rows().find(row => row.dataset.listKey === anchor.key);
+            const byKey = new Map();
+            for (const row of rows()) if (!byKey.has(row.dataset.listKey)) byKey.set(row.dataset.listKey, row);
+            const anchor = saved.anchors.find(item => byKey.has(item.key));
+            const row = anchor && byKey.get(anchor.key);
             timeline.scrollTop = row ? timeline.scrollTop + row.getBoundingClientRect().top - timeline.getBoundingClientRect().top - anchor.offset : saved.top;
         }
         suppressedTop = timeline.scrollTop;
