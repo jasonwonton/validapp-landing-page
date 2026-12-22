@@ -57,7 +57,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
         screen('Smartest School', `<div class="sq-center sq-hero"><div class="sq-emblem">${logo}</div>
             <h1>${challenge ? 'Beat my score' : 'Which school is the smartest?'}</h1>
             ${challenge ? '' : `<p class="sq-pitch">Represent your school in Trivia!</p>`}</div>
-            ${challenge ? '' : '<div class="sq-current"></div>'}
+            ${challenge && !member ? '' : '<div class="sq-current"></div>'}
             <small>5 questions · 10 seconds each</small>
             ${btn('join',challenge ? 'Play challenge' : 'Play 1v1','sq-main')}
             ${member && !challenge ? btn('board','Rankings') : ''}`);
@@ -81,6 +81,9 @@ export function mount(root, {request, member = false, photo, close, profile, des
             }
             if (!current || !Number.isInteger(data.rating)) return;
             current.textContent = (member ? 'Your Elo ' : 'Guest Elo ') + data.rating;
+            if (member && challenge && data.challenger?.name?.trim() && Number.isInteger(data.challenger.rating)) {
+                current.textContent += ' · ' + data.challenger.name.trim() + '’s Elo ' + data.challenger.rating;
+            }
         }).catch(()=>{ /* Play remains available if the optional rating read fails. */ });
     };
     function error(err, retry) {

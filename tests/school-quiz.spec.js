@@ -1164,7 +1164,8 @@ test('Valid chat opens a challenge inside the signed-in game and returns to the 
             const action=JSON.parse(options.body);
             if (action.op==='rating') {
                 window.quizPreview=action;
-                return {rating:1288,challenger:{name:'Maya',profile_picture_url:'/quiz/brain.svg'}};
+                return {rating:1288,challenger:{name:'Maya',profile_picture_url:'/quiz/brain.svg',
+                    ...(window.hideCreatorRating ? {} : {rating:1364})}};
             }
             window.quizJoin=action;
             return {phase:'result',mode:'friend',match:'ticket',score:410,rival_score:320,correct:4};
@@ -1173,6 +1174,7 @@ test('Valid chat opens a challenge inside the signed-in game and returns to the 
     const game=page.getByRole('dialog',{name:'Smartest School'});
     await page.getByRole('link',{name:url}).click();
     await expect(game.getByText('Beat Maya’s score')).toBeVisible();
+    await expect(game.locator('.sq-current')).toHaveText('Your Elo 1288 · Maya’s Elo 1364');
     await expect(game.locator('.sq-hero .sq-avatar img')).toHaveAttribute('src',/brain.svg/);
     expect(await page.evaluate(()=>window.quizPreview)).toEqual({op:'rating',challenge:code});
     expect(await page.evaluate(()=>window.quizJoin)).toBeUndefined();
@@ -1180,6 +1182,11 @@ test('Valid chat opens a challenge inside the signed-in game and returns to the 
     await expect.poll(()=>page.evaluate(()=>window.quizJoin)).toEqual({op:'join',challenge:code});
     await game.getByRole('button',{name:'Close'}).click();
     await expect(page.locator('.chat-room-title strong')).toHaveText('Noah Williams');
+    await page.evaluate(()=>{ window.hideCreatorRating=true; });
+    await page.getByRole('link',{name:url}).click();
+    await expect(game.getByText('Beat Maya’s score')).toBeVisible();
+    await expect(game.locator('.sq-current')).toHaveText('Your Elo 1288');
+    await game.getByRole('button',{name:'Close'}).click();
     await page.locator('.chat-composer textarea').fill('validapp.lol/quiz');
     await page.getByRole('button',{name:'Send message',exact:true}).click();
     await page.getByRole('link',{name:'validapp.lol/quiz',exact:true}).click();
