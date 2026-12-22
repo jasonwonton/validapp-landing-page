@@ -81,7 +81,7 @@ for (const [name,type,device] of targets) {
         await page.goto(`${origin}/app/?signin=1`);
         await page.getByRole('heading', {name:'Welcome Back'}).waitFor();
         await page.getByRole('button', {name:/^sign in$/i}).waitFor();
-        if (origin.startsWith('https:')) await page.getByRole('button', {name:'Create an account'}).waitFor();
+        await page.getByRole('dialog', {name:'Welcome Back'}).getByRole('button', {name:'Cancel', exact:true}).waitFor();
         assert.deepEqual(errors, [], `${name} runtime errors`);
         if (type === chromium) {
             // Registration visibility alone does not mean installation and
@@ -107,7 +107,11 @@ for (const [name,type,device] of targets) {
             assert(cacheState.urls.every(url => new URL(url).origin === origin && !new URL(url).pathname.startsWith('/api/')));
             await context.setOffline(true);
             await page.reload();
-            await page.getByRole('heading', {name:'Welcome Back'}).waitFor();
+            // Offline session recovery can replace sign-in until the API returns.
+            await page.getByRole('heading', {name:/^(Welcome Back|Reconnecting to your account)$/}).waitFor();
+            if (await page.getByRole('heading', {name:'Reconnecting to your account'}).isVisible()) {
+                await page.getByRole('button', {name:'Try again', exact:true}).waitFor();
+            }
             assert.deepEqual(errors, [], `${name} offline runtime errors`);
         }
         console.log(`PASS ${name}: signed-out startup${type === chromium ? ', correct offline shell, no API responses cached' : ''}`);
