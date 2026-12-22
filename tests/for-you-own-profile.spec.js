@@ -242,3 +242,29 @@ test("production config unlocks Search and watch history without local preview s
     await page.locator("[data-fy-watch-history]").click({ timeout: 4000 });
     await expect(page.locator(".fy-watch-screen:not(.hidden)")).toBeVisible();
 });
+
+test("a changed For You profile cancels TikTok posting before start", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1");
+    await page.evaluate(async (path) => {
+        const { importTikTok } = await import(path);
+        let checks = 0;
+        window.importWrites = [];
+        const api = {
+            userId: () => "u1",
+            profileSelection: async () => ({ identity_id: ++checks === 1 ? "p1" : "p2", for_you_mode: "profile" }),
+            request: async (url, opts = {}) => {
+                if (url.endsWith("/current")) return null;
+                if (opts.method === "POST") window.importWrites.push(url);
+                return { import_id: "i1", state: "ready", kind: "videos", can_import: true, preselected_ids: ["v1"],
+                    items: [{ state: "listed", caption: "Check destination", source_video_id: "v1" }] };
+            },
+        };
+        void importTikTok({ api, current: () => true, identity: { id: "p1", username: "original", allowed_post_audiences: ["followers"] } });
+    }, modulePath("for-you/tiktok-import.js"));
+    const dialog = page.getByRole("dialog", { name: "Import from TikTok" });
+    await dialog.getByRole("textbox").fill("@test.demo");
+    await dialog.getByRole("button", { name: "Preview" }).click();
+    await dialog.getByRole("button", { name: "Import 1 video" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(await page.evaluate(() => window.importWrites)).toEqual(["/users/u1/tiktok-imports"]);
+});

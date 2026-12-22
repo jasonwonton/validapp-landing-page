@@ -84,3 +84,5 @@
 .visitor-v4 .classmate-profile-page-content { display: flex; flex-direction: column; }
 .visitor-v4 .classmate-profile-polls:has(#classmateWeeklyPolls) { order: 1; }
 .visitor-v4 #classmateAllTimePolls.known-tiles { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
+[data-profile-prompt]:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 12px; text-align: left; background: var(--aqua); }
+[data-profile-prompt] small { color: var(--muted); text-decoration: underline; }

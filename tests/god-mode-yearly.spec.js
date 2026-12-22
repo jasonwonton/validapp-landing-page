@@ -58,12 +58,12 @@ test("the real adapter sends { plan } only when a plan was picked", async ({ pag
         await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: "cs_1", url: "https://checkout.stripe.com/x" }) });
     });
     await page.goto("/");
-    await page.evaluate(async (path) => {
-        const { ValidAPI } = await import(path);
+    await page.evaluate(async () => {
+        const { ValidAPI } = await import("/app/api.js");
         const api = new ValidAPI();
         await api.createGodModeCheckout("u1", "yearly");
         await api.createGodModeCheckout("u1");
-    }, modulePath("api.js"));
+    });
     expect(bodies).toEqual([JSON.stringify({ plan: "yearly" }), null]);
 });
 

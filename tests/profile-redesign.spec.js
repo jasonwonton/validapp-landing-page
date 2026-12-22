@@ -56,3 +56,14 @@ test("Request a TBH opens the eligible classmate's prompt before any spending", 
     await expect(page.locator("#tbhRequestBody")).toContainText("Asking Maya");
     await expect(page.locator("[data-send-tbh-request]")).toContainText("aura");
 });
+
+test("the Ask Me prompt cycles and keeps the Story confirmation", async ({ page }) => {
+    await profile(page);
+    const prompt = page.locator("#askLinkCard [data-profile-prompt]");
+    await expect(prompt).toContainText("send me anonymous messages", { timeout: 2500 });
+    await prompt.click();
+    await expect(prompt).toContainText("be honest, first impression of me?");
+    await page.locator('#askLinkCard [data-share-link="instagram"]').click();
+    await expect(page.locator("#askStoryConfirmDialog")).toBeVisible();
+    await expect(page.locator("#askStoryConfirmMessage")).toContainText("be honest, first impression of me?");
+});

@@ -1012,25 +1012,28 @@ test("the + camera keeps both edges of a portrait feed on a tall phone, even aft
     await page.setViewportSize({ width: 390, height: 844 });
     await openWithIngest(page);
     await page.evaluate(() => {
-        navigator.mediaDevices.getUserMedia = async ({ video }) => {
-            const canvas = document.createElement("canvas");
-            canvas.width = 720;
-            canvas.height = video.facingMode === "user" ? 960 : 1280;
-            const ctx = canvas.getContext("2d");
-            const stream = canvas.captureStream(10);
-            const draw = () => {
-                ctx.fillStyle = "#186269";
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-                ctx.fillStyle = "#ffae94";
-                for (const x of [0, 696]) ctx.fillRect(x, 0, 24, canvas.height);
-                ctx.beginPath();
-                ctx.arc(360, canvas.height / 2, 118, 0, Math.PI * 2);
-                ctx.fill();
-                if (stream.active) requestAnimationFrame(draw);
-            };
-            draw();
-            return stream;
-        };
+        // Retain the mock on Navigator even if WebKit collects a MediaDevices wrapper.
+        Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+            getUserMedia: async ({ video }) => {
+                const canvas = document.createElement("canvas");
+                canvas.width = 720;
+                canvas.height = video.facingMode === "user" ? 960 : 1280;
+                const ctx = canvas.getContext("2d");
+                const stream = canvas.captureStream(10);
+                const draw = () => {
+                    ctx.fillStyle = "#186269";
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    ctx.fillStyle = "#ffae94";
+                    for (const x of [0, 696]) ctx.fillRect(x, 0, 24, canvas.height);
+                    ctx.beginPath();
+                    ctx.arc(360, canvas.height / 2, 118, 0, Math.PI * 2);
+                    ctx.fill();
+                    if (stream.active) requestAnimationFrame(draw);
+                };
+                draw();
+                return stream;
+            },
+        } });
     });
     await plus(page).click();
     const video = page.locator("[data-fy-rec-preview]");

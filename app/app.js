@@ -476,6 +476,8 @@ const state = {
     askSafetyNotices: [],
     askSafetyNoticeHistory: [],
     pendingAskStoryPlatform: null,
+    profilePrompt: 0,
+    pendingAskPrompt: null,
     askStoryFile: null,
     askStoryShareURL: null,
     anonymousInbox: null,
@@ -585,7 +587,7 @@ const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults"
     "profilePanelLoadedAt", "feedbackHistory", "feedLoadedAt", "personalFeedItems", "personalFeedHasMore",
     "personalFeedLoaded", "tabScrollPositions", "feedSearch", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
     "pendingQuestionDraft", "questionArtworkFile", "questionArtworkSourceFile", "questionArtworkPreviewURL", "questionArtworkProcessing",
-    "pendingProfilePhoto", "askStoryFile", "askStoryShareURL", "pendingAuraPurchase", "selectedAnonymousQuestionId", "anonymousInbox",
+    "pendingProfilePhoto", "askStoryFile", "askStoryShareURL", "profilePrompt", "pendingAskPrompt", "pendingAuraPurchase", "selectedAnonymousQuestionId", "anonymousInbox",
     "blockedPeopleLoadedFor", "blockedPeopleAccount"];
 const ACCOUNT_STATE_DEFAULTS = structuredClone(Object.fromEntries(ACCOUNT_STATE_KEYS.map((key) => [key, state[key]])));
 const ACCOUNT_STATE_GENERATIONS = ["feedGeneration", "tbhGeneration", "questionSubmissionsGeneration", "classmateProfileGeneration",
@@ -8826,6 +8828,24 @@ async function openAskSafetyHistory() {
     }
 }
 
+async function mountProfilePrompt(button) {
+    const current = accountScope();
+    const { THEMES, nextTheme, askMeCardShown } = await import("./asks/prompt-model.js");
+    const { showsStories, COPY } = await import("./asks/inbox-card-model.js");
+    if (!current() || !askMeCardShown(state.config) || !await showsStories(api.user.id, state.config)) return;
+    if (!current() || !button.isConnected) return;
+    const draw = () => {
+        button.querySelector("strong").textContent = THEMES[state.profilePrompt].headline;
+        button.querySelector("small").textContent = COPY.switchLabel;
+    };
+    button.addEventListener("click", () => {
+        state.profilePrompt = nextTheme(state.profilePrompt);
+        draw();
+    });
+    draw();
+    button.hidden = false;
+}
+
 function renderAskLink() {
     const link = state.askLink;
     if (!link) return;
@@ -8844,11 +8864,14 @@ function renderAskLink() {
             <span class="settings-switch" aria-hidden="true"><span></span></span>
         </button>
         ${link.is_active && !restricted ? `<button class="ask-url" type="button" data-copy-link aria-label="Copy ask link"><span class="ask-url-icon">${appSymbolMarkup("link")}</span><span>${escapeHTML(link.share_url.replace(/^https:\/\//, ""))}</span><strong>Copy</strong></button>` : ""}
+        ${profileRedesign() && link.is_active && !restricted ? '<button type="button" class="secondary-button" data-profile-prompt hidden><strong></strong><small></small></button>' : ""}
         ${link.is_active && !restricted ? `<div class="share-platform-row"><span class="share-platform-label">Open On:</span><button class="share-platform-button snapchat" type="button" data-share-link="snapchat" aria-label="Share ask link to Snapchat">${shareIconMarkup("snapchat")}</button><button class="share-platform-button instagram" type="button" data-share-link="instagram" aria-label="Share ask link to Instagram">${shareIconMarkup("instagram")}</button></div>` : ""}
         ${!link.is_active || restricted ? `<p class="ask-link-paused">${escapeHTML(inactiveCopy)}</p>` : ""}
         <div class="ask-link-controls"><button class="text-button icon-text-button" type="button" data-rotate-link>${appSymbolMarkup("reset")}<span>Reset ask link</span></button></div>
         ${state.askSafetyNoticeHistory.length ? `<button class="text-button ask-safety-history-button icon-text-button" type="button" data-ask-safety-history>${appSymbolMarkup("shield")}<span>Ask Me safety notices</span></button>` : ""}
     </article>`;
+    const prompt = $("#askLinkCard [data-profile-prompt]");
+    if (prompt) void mountProfilePrompt(prompt).catch(() => null);
 }
 
 function askStoryPlatformLabel(platform) {
@@ -8864,6 +8887,8 @@ function requestAskStoryShare(platform) {
     $("#askStoryConfirmTitle").textContent = `Share on ${label}?`;
     $("#askStoryConfirmMessage").textContent = "Valid will create a story image and copy your ask link. On iPhone, choose Save Image in the next share sheet.";
     $("#askStoryConfirmStatus").textContent = "";
+    state.pendingAskPrompt = $("#askLinkCard [data-profile-prompt]:not([hidden]) strong")?.textContent;
+    if (state.pendingAskPrompt) $("#askStoryConfirmMessage").textContent += ` “${state.pendingAskPrompt}”`;
     const button = $("#confirmAskStoryShare");
     button.dataset.label = "Continue";
     button.textContent = "Continue";
@@ -8905,14 +8930,18 @@ async function presentAskStoryFile(file, platform) {
 
 async function prepareAskStoryShare() {
     const platform = state.pendingAskStoryPlatform;
-    if (!state.askLink || !platform) return;
+    if (!state.askLink?.is_active || !platform || askAccessRestricted()) return;
+    const current = accountScope();
+    const prompt = state.pendingAskPrompt;
     const button = $("#confirmAskStoryShare");
     setButtonLoading(button, true, "Creating story…");
     $("#askStoryConfirmStatus").textContent = "";
     try {
         const share = await api.trackAskShare(api.user.id, platform);
         const shareURL = share?.share_url || state.askLink.share_url;
-        const file = await (await shareCards()).createAskStoryFile(platform);
+        if (!current()) return;
+        const file = await (await shareCards()).createAskStoryFile(platform, prompt);
+        if (!current()) return;
         const copied = await copyShareLink(shareURL);
         state.askStoryFile = file;
         state.askStoryShareURL = shareURL;
