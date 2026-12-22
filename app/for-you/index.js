@@ -12,6 +12,7 @@ import { createForYouAPI } from "./api.js";
 import { createMediaKeys, forYouEnabled, isOffAnswer, isWebOff, needsMediaKey, pickVideo } from "./contract.js";
 import { ProfileDwell, Visits } from "./measure.js";
 import { COPY, FeedList, isAltOwner, isVideoPost, ownerLine, watchOnlyLine } from "./model.js";
+import { createReposts } from "./reposts.js";
 import { createOutbox } from "./outbox.js";
 import { createPostPlayer } from "./controller.js";
 import { connectProfileGate, profileRequired, requireForYouProfile, resetProfileGate } from "./profile-gate.js";
@@ -121,7 +122,12 @@ export async function createForYou(context) {
     // Posting (post.js): the header's + "Post to For You", its queue and pill.
     const posting = import("./post.js").then((module) => module.connectPosting({ layer, context, ensureSelection: () => ensureSelection() }));
 
+    const reposts = createReposts({
+        api, config: () => enabled() ? getConfig() : null, selection: () => selection, turnOff,
+        onChange: (id, state) => profiles?.repostsChanged(id, state),
+    });
     const hooks = {
+        reposts,
         // Posting (post.js), for the comments' Reply with video.
         loadPostFlow: () => import("./post.js"),
         removePost,
@@ -178,6 +184,7 @@ export async function createForYou(context) {
     function sync() {
         // Once /config itself says off, a later "on" is the server's word again.
         if (off && !forYouEnabled(getConfig())) off = false;
+        reposts.sync();
         if (getUserId() && settingsFor !== getUserId() && forYouEnabled(getConfig())) { settingsFor = getUserId(); void settings.load(); }
         renderSwitch();
         const want = enabled() && mode === "for-you" && context.feedTabActive();
@@ -697,6 +704,7 @@ export async function createForYou(context) {
             failures = 0;
             retryAt = 0;
             // Its queued events go with it: never sent under another account.
+            reposts.reset();
             outbox?.clear();
             outbox = null;
             list = new FeedList();

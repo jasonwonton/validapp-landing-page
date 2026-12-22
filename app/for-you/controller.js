@@ -59,7 +59,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             hooks.nearEnd?.(index, posts.length);
         },
         onVideoEvent: handleVideoEvent,
-        onFilled: (page) => {
+        onFilled: (page, post) => {
+            paintRepost(post, hooks.reposts.preview(post.id), page);
             const caption = page.querySelector("[data-fy-caption]");
             if (caption) clampObserver.observe(caption);
         },
@@ -331,6 +332,27 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }
 
     // ---- actions -------------------------------------------------------------------
+    function paintRepost(post, state, page = pager.page(post.id)) {
+        if (state) hooks.reposts.apply(post, state);
+        const button = page?.querySelector("[data-fy-action=repost]");
+        if (!button) return;
+        const retry = page.querySelector("[data-fy-action=retry-repost]");
+        button.hidden = !hooks.reposts.enabled();
+        retry.hidden = button.hidden || !state?.failed;
+        retry.repostRequest = state?.retry;
+        if (button.hidden) return;
+        const saved = Boolean(post.saved_by_me);
+        button.setAttribute("aria-label", saved ? COPY.removeRepost : COPY.repost);
+        button.setAttribute("aria-pressed", String(saved));
+        button.setAttribute("aria-description", spokenCount(post.counts?.saves, "repost"));
+        button.querySelector(".fy-rail-count").textContent = formatShort(post.counts?.saves);
+        if (!retry.hidden) retry.querySelector("span").textContent = saved ? COPY.removeRepostFailed : COPY.repostFailed;
+    }
+
+    const unsubscribeReposts = hooks.reposts.subscribe((id, state) => {
+        for (const post of posts) if (!id || post.id === id) paintRepost(post, state);
+    });
+
     /** Optimistic, serialised; a failure goes back to the last state the server agreed. */
     function toggleLike(post, like = !post.liked_by_me) {
         if (watchOnlyLine(selection()) || Boolean(post.liked_by_me) === like) return Promise.resolve();
@@ -488,6 +510,15 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const page = pager.page(post.id);
         if (event.target.closest("[data-fy-tap]")) return handleTap(event, page, post);
         if (action === "like") return void (post.liked_by_me ? toggleLike(post, false) : likeAsProfile(post));
+        if (action === "repost" || action === "retry-repost") {
+            const button = page.querySelector("[data-fy-action=repost]");
+            if (action === "retry-repost") button.focus({ preventScroll: true });
+            if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                button.querySelector("svg").animate({ transform: ["scale(1)", "scale(1.2)", "scale(1)"] }, 220);
+            }
+            const retry = action === "retry-repost" ? event.target.closest("button").repostRequest : undefined;
+            return void hooks.reposts.toggle(post, retry);
+        }
         if (action === "follow") return void followFromPost(post);
         if (action === "comments") return void openComments(post);
         if (action === "share") return void openShare(post);
@@ -568,6 +599,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         },
         destroy() {
             this.hide();
+            unsubscribeReposts();
             clampObserver.disconnect();
             pager.destroy();
         },

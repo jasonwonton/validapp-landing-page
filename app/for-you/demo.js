@@ -119,6 +119,8 @@ export function createDemoBackend({ getUserId }) {
     const blocked = new Set();
     const bells = new Map();
     const savedSounds = new Set();
+    const removedSaves = new Set();
+    let failSave = params.get("fysave") === "fail";
     let watchCleared = false;
     const feedSettings = { enabled: true, available: true, locked_by_parent: state === "parentlocked" };
     const visible = () => posts.filter((post) => !blocked.has(post.owner.user_id));
@@ -146,7 +148,24 @@ export function createDemoBackend({ getUserId }) {
             return structuredClone(tiktok);
         }
         const answered = await setupDemo.request(p, url, { method, body });
-        if (answered !== NOT_MINE) return answered;
+        if (answered !== NOT_MINE) {
+            if (url.searchParams.get("tab") === "reposts" || p.endsWith("/saved-posts")) {
+                const saved = posts.filter((post) => post.saved_by_me).map((post) => structuredClone(post));
+                answered.posts = [...saved, ...answered.posts.filter((post) => !removedSaves.has(post.id))];
+            }
+            return answered;
+        }
+        if ((match = p.match(/\/posts\/([^/]+)\/save$/))) {
+            if (failSave) { failSave = false; throw error(503, "Unavailable"); }
+            const post = posts.find((item) => item.id === match[1]);
+            const saved = method === "PUT";
+            if (saved) removedSaves.delete(match[1]); else removedSaves.add(match[1]);
+            if (post && post.saved_by_me !== saved) {
+                post.saved_by_me = saved;
+                post.counts.saves += saved ? 1 : -1;
+            }
+            return null;
+        }
         if (p.endsWith("/for-you")) {
             if (state === "webOff") throw error(404, { code: "for_you_web_off", message: "Not found" });
             if (state === "off" || !feedSettings.enabled || feedSettings.locked_by_parent) return { posts: [], next_cursor: null, for_you_off: true };

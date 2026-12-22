@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createReposts } from "../../app/for-you/reposts.js";
+
+function setup() {
+    const config = { for_you_saves_enabled: true, for_you_reposts_public: true };
+    const selection = { identity_id: "a", for_you_mode: "profile" };
+    const post = { id: "post", saved_by_me: false, counts: { saves: 7, likes: 1 } };
+    const calls = [], states = [], changes = [];
+    let off = false;
+    const api = {
+        userId: () => "viewer",
+        async setRepost(...args) { calls.push(args); },
+    };
+    const reposts = createReposts({ api, config: () => config, selection: () => selection, onChange: () => changes.push(true), turnOff: () => { off = true; } });
+    reposts.subscribe((id, state) => states.push(state));
+    return { api, config, selection, post, calls, states, changes, reposts, isOff: () => off };
+}
+
+test("rapid taps serialize across players and a failed undo restores only the confirmed count", async () => {
+    const { api, post, calls, states, changes, reposts } = setup();
+    let release;
+    api.setRepost = async (...args) => {
+        calls.push(args);
+        if (calls.length === 1) return new Promise((resolve) => { release = resolve; });
+        throw new Error("offline");
+    };
+    reposts.toggle(post);
+    const last = reposts.toggle(structuredClone(post));
+    await Promise.resolve();
+    assert.deepEqual(calls, [["post", true, true]]);
+    assert.deepEqual(states.map(({ count }) => count), [8, 7]);
+    release();
+    await last;
+    assert.deepEqual(calls[1], ["post", false, false]);
+    assert.equal(changes.length, 1);
+    assert.equal(states.at(-1).failed, true);
+    assert.equal(states.at(-1).count, 8);
+    assert.equal(states.at(-1).saved, true);
+    assert.equal(reposts.preview(post.id), undefined);
+});
+
+test("an earlier error can't change the final tap or double count it", async () => {
+    const { api, post, states, reposts } = setup();
+    let attempts = 0;
+    api.setRepost = async () => { if (++attempts === 2) throw new Error("offline"); };
+    reposts.toggle(post);
+    reposts.toggle(post);
+    await reposts.toggle(post);
+    assert.deepEqual(states.map(({ count }) => count), [8, 7, 8, 8]);
+    assert.equal(states.at(-1).failed, false);
+});
+
+test("a closed player keeps its cached post correct after a failed write", async () => {
+    const { api, post, reposts } = setup();
+    api.setRepost = async () => { throw new Error("offline"); };
+    const unsubscribe = reposts.subscribe((id, state) => reposts.apply(post, state));
+    const task = reposts.toggle(post);
+    assert.equal(post.saved_by_me, true);
+    unsubscribe();
+    await task;
+    assert.equal(post.saved_by_me, false);
+    assert.deepEqual(post.counts, { saves: 7, likes: 1 });
+});
+
+test("queued writes stop on sign-out, profile change or a disabled switch", async () => {
+    for (const change of ["logout", "profile", "disabled", "viewer"]) {
+        const { api, calls, config, selection, post, reposts } = setup();
+        const task = reposts.toggle(post);
+        if (change === "logout") reposts.reset();
+        if (change === "profile") selection.identity_id = "b";
+        if (change === "disabled") config.for_you_saves_enabled = false;
+        if (change === "viewer") api.userId = () => "another";
+        await task;
+        assert.deepEqual(calls, []);
+    }
+});
+
+test("a private tap cannot turn public while queued or on retry", async () => {
+    const { api, calls, config, post, states, reposts } = setup();
+    config.for_you_reposts_public = false;
+    api.setRepost = async (...args) => { calls.push(args); throw new Error("offline"); };
+    const task = reposts.toggle(post);
+    config.for_you_reposts_public = true;
+    await task;
+    await reposts.toggle(post, states.at(-1).retry);
+    assert.deepEqual(calls, [["post", true, false], ["post", true, false]]);
+});
+
+test("a parent restriction turns the player off, and a late answer after reset is ignored", async () => {
+    for (const reset of [false, true]) {
+        const { api, post, changes, reposts, isOff } = setup();
+        api.setRepost = async () => {
+            if (reset) reposts.reset();
+            throw { detail: { code: "for_you_parent_off" } };
+        };
+        await reposts.toggle(post);
+        assert.equal(isOff(), !reset);
+        assert.deepEqual(changes, []);
+    }
+});

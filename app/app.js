@@ -632,7 +632,8 @@ async function refreshConfig({ force = false } = {}) {
             if (state.activePanel === "profile" && previousLayout !== profileRedesign()) renderProfilePanel();
             const changed = ["enable_web_comments", "enable_stories", "enable_web_stories", "enable_tbh_requests", "enable_web_media_ingest"]
                 .some((key) => before[key] !== state.config[key]);
-            if (before.enable_web_for_you !== state.config.enable_web_for_you || before.for_you_enabled !== state.config.for_you_enabled) syncForYou();
+            if (before.enable_web_for_you !== state.config.enable_web_for_you || before.for_you_enabled !== state.config.for_you_enabled
+                || before.for_you_saves_enabled !== state.config.for_you_saves_enabled) syncForYou();
             if (changed && document.body.classList.contains("authenticated")) {
                 if (state.activePanel === "feed") renderFeed();
                 void feedView?.refreshStories?.();
