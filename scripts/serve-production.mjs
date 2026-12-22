@@ -60,6 +60,7 @@ function requestPath(rawURL = "/") {
 }
 
 async function resolveFile(root, pathname) {
+    if (pathname === "/quiz") pathname = "/quiz/";
     const candidatePath = pathname.endsWith("/") ? `${pathname}index.html` : pathname;
     const resolved = path.resolve(root, `.${candidatePath}`);
     if (resolved !== root && !resolved.startsWith(`${root}${path.sep}`)) return null;
@@ -90,7 +91,7 @@ export async function createStaticOrigin({ root = defaultRoot } = {}) {
     const appHeaders = await readAppHeaders(absoluteRoot);
     return createServer(async (request, response) => {
         const pathname = requestPath(request.url);
-        const securityHeaders = pathname?.startsWith("/app/") ? appHeaders : {};
+        const securityHeaders = (pathname?.startsWith("/app/") || pathname === "/quiz" || pathname?.startsWith("/quiz/")) ? appHeaders : {};
         if (!pathname) return sendText(response, 400, "Bad request\n", securityHeaders);
         if (!new Set(["GET", "HEAD"]).has(request.method || "GET")) {
             return sendText(response, 405, "Method not allowed\n", { Allow: "GET, HEAD", ...securityHeaders });

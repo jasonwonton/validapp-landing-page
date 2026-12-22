@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "valid-web-";
-const CACHE_NAME = `${CACHE_PREFIX}v127`;
+const CACHE_NAME = `${CACHE_PREFIX}v128`;
 // Every module the startup graph imports statically must be listed here, or the
 // installed app cannot start offline; scripts/tests/service-worker-shell.test.mjs
 // walks the import graph and enforces it. Dynamic imports that need the network
@@ -138,6 +138,8 @@ self.addEventListener("fetch", (event) => {
     // user-scoped snapshots that are safe to restore offline.
     if (url.pathname.startsWith("/api/")) return;
 
+    // The standalone guest link needs its own document, never the cached signed-in shell.
+    if (url.pathname.startsWith("/app/quiz/")) return;
     if (event.request.mode === "navigate") {
         // Embedded game documents must receive their own HTML, never the PWA
         // shell. This also keeps non-app navigations out of offline routing.
