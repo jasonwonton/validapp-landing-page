@@ -96,6 +96,18 @@ export function createSetupAPI({ forYouAPI, getAPI, getUserId }) {
         removeRequest(identityId, requesterId) {
             return raw(`/users/${u()}/posting-identities/${enc(identityId)}/follow-requests/${enc(requesterId)}`, { method: "DELETE" });
         },
+        /** Your profile's own grid: Posts, or (`tab: "reposts"`) its Reposts. */
+        ownPosts(identityId, { cursor = null, tab = null } = {}) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/posts${query({ tab, cursor })}`);
+        },
+        /** What this profile liked (`/liked-posts?identity_id=`). */
+        likedPosts(identityId, { cursor = null } = {}) {
+            return raw(`/users/${u()}/liked-posts${query({ identity_id: identityId, cursor })}`);
+        },
+        /** The account's saved posts: Reposts on a server before public reposts. */
+        savedPosts({ cursor = null } = {}) {
+            return raw(`/users/${u()}/saved-posts${query({ cursor })}`);
+        },
         /** What deleting it removes, and the Manage cards' counts (`{posts, followers, following, likes}`). */
         stats(identityId) {
             return raw(`/users/${u()}/posting-identities/${enc(identityId)}/delete-impact`);

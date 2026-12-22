@@ -6,11 +6,8 @@
 // is the cover) and the selected photo's tools: Crop (Fit or Fill, on this
 // photo or all, Reset, Zoom, and drag or pinch the photo), Rotate, Filter,
 // Cover and Delete. × asks before discarding; Next goes to the post step.
-//
-// Not here yet, each with its slice: Text on photos and the sound chip
-// (slice 4, with Drafts and Save draft). Memify is left out on the web: it
-// waits for the owner with Make a Filter.
 
+import { GENERIC_ERROR_MESSAGE } from "../user-message.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { addPhoto, drawPreview, LOOKS, releasePhoto } from "./post-render.js";
 import { PHOTO_LIMIT, POST_COPY, allPhotosLine, failedPhotosLine, fitsByDefault, movedCrop } from "./post-model.js";
@@ -403,12 +400,26 @@ export function createCarousel(flow, { files = [], notice = null, onClose, model
     async function close() {
         if (busy()) return;
         if (!model.photos.length) return onClose();
+        const { DRAFT_COPY, removeDrafts, saveDraft } = await import("./post-drafts.js");
+        // Edits a draft opened from Drafts are its own: Delete draft, not Discard.
         const choice = await actionSheet({
             title: POST_COPY.closeTitle,
-            actions: [{ label: POST_COPY.discard, value: "discard", role: "destructive" }],
+            message: DRAFT_COPY.savedWhere,
+            actions: [
+                { label: DRAFT_COPY.saveDraft, value: "save" },
+                { label: model.opensSaved ? DRAFT_COPY.deleteDraft : POST_COPY.discard, value: "discard", role: "destructive" },
+            ],
             cancelLabel: POST_COPY.keepEditing,
         });
-        if (choice !== "discard") return;
+        if (choice === "save") {
+            try { await saveDraft(flow.userId, model); } catch (error) { return setMessage(error.userMessage); }
+        } else if (choice === "discard") {
+            if (model.draftId) {
+                try { await removeDrafts([model.draftId]); } catch (_) { return setMessage(GENERIC_ERROR_MESSAGE); }
+            }
+        } else {
+            return;
+        }
         for (const photo of model.photos) releasePhoto(photo);
         model.photos = [];
         onClose();

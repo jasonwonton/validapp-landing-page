@@ -366,6 +366,35 @@
 .fy-cover-frames img { flex: 1; min-width: 0; height: 100%; object-fit: cover; opacity: .6; pointer-events: none; }
 .fy-cover-box { position: absolute; top: 0; left: 0; width: 48px; height: 100%; border: 3px solid #fff; border-radius: 10px; box-shadow: 0 0 0 999px rgba(0,0,0,.25); pointer-events: none; }
 
+/* ---- Drafts (ForYouDraftsScreen.swift) ---- */
+.fy-step-top-end { display: grid; justify-items: end; gap: 8px; }
+.fy-step-capsule:disabled { opacity: .5; cursor: default; }
+.fy-rec-drafts-host { margin-left: auto; display: flex; }
+.fy-rec-drafts { display: grid; justify-items: center; gap: 4px; width: 60px; min-height: 64px; padding: 0; border: 0; background: none; color: #fff; font-size: 12px; cursor: pointer; }
+.fy-rec-drafts-cover { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; overflow: hidden; background: rgba(255,255,255,.2); box-shadow: inset 0 0 0 2px #fff; }
+.fy-rec-drafts-cover img { width: 100%; height: 100%; object-fit: cover; }
+.fy-rec-drafts-cover svg { width: 18px; height: 18px; }
+.fy-drafts { display: grid; align-content: start; gap: 12px; padding: 8px 0 calc(env(safe-area-inset-bottom) + 12px); background: var(--aqua); color: var(--ink); min-height: 60vh; }
+.fy-drafts .fy-step-sheet-bar { padding: 0 8px; }
+.fy-drafts .fy-step-sheet-bar button:last-child { justify-self: end; }
+.fy-drafts .fy-step-sheet-bar button:disabled { opacity: .4; }
+.fy-drafts-note { margin: 0 16px; font-size: 13px; color: var(--muted); }
+.fy-drafts-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
+.fy-draft { position: relative; aspect-ratio: 9 / 16; padding: 0; border: 0; overflow: hidden; background: #000; color: #fff; cursor: pointer; }
+.fy-draft img { width: 100%; height: 100%; object-fit: cover; }
+.fy-draft::after { content: ""; position: absolute; inset: auto 0 0; height: 56px; background: linear-gradient(transparent, rgba(0,0,0,.55)); pointer-events: none; }
+.fy-draft.is-selected::before { content: ""; position: absolute; inset: 0; z-index: 2; background: rgba(255,255,255,.25); }
+.fy-draft-empty { position: absolute; inset: 0; display: grid; place-items: center; opacity: .6; }
+.fy-draft-kind { position: absolute; z-index: 1; top: 7px; left: 7px; filter: drop-shadow(0 0 2px rgba(0,0,0,.5)); }
+.fy-draft-kind svg { width: 12px; height: 12px; }
+.fy-draft-words { position: absolute; z-index: 1; left: 7px; bottom: 7px; display: grid; gap: 1px; text-align: left; }
+.fy-draft-words b { font-weight: 400; font-size: 13px; }
+.fy-draft-words small { font-size: 12px; opacity: .8; }
+.fy-draft-mark { position: absolute; z-index: 3; top: 6px; right: 6px; color: var(--peach); }
+.fy-drafts-empty { margin: 40px 24px; text-align: center; font-size: 16px; color: var(--muted); }
+.fy-drafts-delete { margin: 8px 16px 0; min-height: 50px; border: 0; border-radius: 25px; background: var(--danger-text); color: #fff; font: inherit; font-size: 17px; cursor: pointer; }
+.fy-drafts-delete:disabled { opacity: .5; }
+
 /* ---- Recording (slice 3) ---- */
 .fy-rec-progress { position: absolute; z-index: 2; top: calc(env(safe-area-inset-top) + 8px); left: 12px; right: 12px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.28); overflow: hidden; }
 .fy-rec-progress i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--peach); }
@@ -391,3 +420,31 @@
 .fy-rec-next { margin-left: auto; display: grid; place-items: center; width: 60px; height: 60px; padding: 0; border: 0; background: none; cursor: pointer; }
 .fy-rec-next svg { width: 52px; height: 52px; padding: 13px; border-radius: 50%; background: var(--peach); color: var(--on-peach); box-sizing: border-box; }
 @media (prefers-reduced-motion: reduce) { .fy-rec-shutter > span { transition: none; } }
+
+/* ---- The camera send sheet's "Post to For You" row (CaptureSendSheet.swift) ---- */
+.fy-send { display: grid; gap: 10px; color: var(--ink); }
+.fy-send svg { width: 22px; height: 22px; flex: none; }
+.fy-send-row {
+    display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 0 14px; border-radius: 19px;
+    background: var(--white); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); cursor: pointer;
+}
+.fy-send-row.is-on { background: color-mix(in srgb, var(--peach) 45%, var(--white)); box-shadow: inset 0 0 0 2px var(--dark-teal); }
+.fy-send-row:focus-visible { outline: 3px solid var(--peach); outline-offset: 2px; }
+.fy-send-icon { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 50%; background: var(--white); color: var(--dark-teal); }
+.fy-send-words { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.fy-send-words strong { font-size: 17px; font-weight: 400; }
+.fy-send-words small, .fy-send-change { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-send-change { justify-self: start; max-width: 100%; min-height: 44px; margin: -12px 0; padding: 0; border: 0; background: none; text-align: left; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
+.fy-send-change b { font-weight: inherit; color: var(--dark-teal); }
+.fy-send-mark { color: var(--dark-teal); display: grid; }
+.fy-send-row:not(.is-on) .fy-send-mark { color: var(--muted); }
+.fy-send-options { display: grid; gap: 10px; }
+.fy-send-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border-radius: 16px; background: color-mix(in srgb, var(--dark-teal) 10%, var(--white)); font-size: 14px; }
+.fy-send-notice p { flex: 1 1 200px; margin: 0; }
+.fy-send-notice button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--peach); color: var(--on-peach); font: inherit; font-size: 15px; cursor: pointer; }
+.fy-send-caption textarea {
+    box-sizing: border-box; width: 100%; min-height: 64px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+    border-radius: 16px; background: var(--white); color: var(--ink); font: inherit; font-size: 16px; resize: vertical;
+}
+.fy-send-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.fy-send-heading { margin: 2px 4px 0; font-size: 15px; font-weight: 400; color: var(--dark-teal); }

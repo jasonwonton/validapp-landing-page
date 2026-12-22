@@ -60,6 +60,47 @@ export const NUDGE = Object.freeze({
     message: "Comments like this can hurt the person who posted. Want to change it before it goes up?",
 });
 
+/** ForYouCommentImages and ForYouCommentImageError. */
+export const IMAGES = Object.freeze({
+    pausedDefault: "Photo comments are paused for your account",
+    unreadable: "That photo couldn't be added. Try another one.",
+    blockedTitle: "Can't post this image",
+    blockedMessage: "This image can't be posted.",
+    unavailableTitle: "Couldn't check this image",
+    unavailableMessage: "Try again.",
+    pausedCode: "comment_images_paused",
+    rateLimitedCode: "comment_image_rate_limited",
+    tooLargeCode: "comment_image_too_large",
+    /** The stored image's long side: a photo is shrunk to it before it is uploaded. */
+    maxPixels: 1024,
+});
+
+export class CommentImageError extends Error {
+    constructor(kind) {
+        super(kind === "blocked" ? IMAGES.blockedMessage : IMAGES.unavailableMessage);
+        this.kind = kind;
+        this.title = kind === "blocked" ? IMAGES.blockedTitle : IMAGES.unavailableTitle;
+    }
+}
+
+/** ForYouGifRefusal, ForYouGifPickerModel. */
+export const GIFS = Object.freeze({
+    refusals: {
+        gif_unavailable: "That GIF isn't available anymore. Pick another one.",
+        giphy_gifs_off: "GIFs are off right now.",
+        giphy_gifs_age: "GIFs aren't available on your account.",
+    },
+    busySearch: "GIF search is busy. Here's what's trending.",
+    busy: "GIFs are busy right now. Try again in a bit.",
+    refused: "Try another search",
+    attribution: "Powered by GIPHY",
+});
+/** Accounts the server said GIFs aren't for, while the app runs. */
+const GIFS_BLOCKED = new Set();
+const gifRefusal = (error) => (Object.hasOwn(GIFS.refusals, errorCode(error) || "") ? errorCode(error) : null);
+const attachmentKey = (attachment) => (!attachment ? null : attachment.kind === "photo" ? `photo:${attachment.url}` : `sticker:${attachment.sticker?.id}`);
+const stickerImage = (sticker) => ({ url: sticker.image_url, width: sticker.pixel_width, height: sticker.pixel_height, kind: "sticker" });
+
 /** ForYouProfileGate: a refusal for the active profile, or null. */
 export function profileRefusal(error) {
     const code = errorCode(error);
@@ -227,6 +268,14 @@ export class CommentsModel {
         this.profileRefusal = null;
         this.needsProfileToSend = false;
         this.support = null;
+        /** The comment's image or sticker (ForYouCommentImages): checked on Send. */
+        this.images = {
+            attachment: null, preparing: false, errorMessage: null, paused: false, pausedMessage: IMAGES.pausedDefault,
+            showsStickers: false, stickers: [], stickersLoaded: false, stickersFailed: false,
+            passed: null, failed: null,
+        };
+        /** The comment's GIPHY GIF (ForYouCommentGifs): sent instead of an image. */
+        this.gifs = { attachment: null, picking: false, blocked: GIFS_BLOCKED.has(String(userId)), errorMessage: null };
         if (cached) this.#apply(cached);
     }
 
@@ -243,7 +292,9 @@ export class CommentsModel {
 
     get draftIsSendable() {
         const text = this.draft.trim();
-        return this.canComment && !this.isSending && text.length > 0 && graphemeCount(text) <= MAX_CHARACTERS;
+        const attached = Boolean(this.images.attachment || this.gifs.attachment);
+        return this.canComment && !this.isSending && !this.images.preparing && (text.length > 0 || attached)
+            && graphemeCount(text) <= MAX_CHARACTERS;
     }
 
     get canSend() { return this.draftIsSendable && (!this.requiresProfile || Boolean(this.identity)); }
@@ -473,7 +524,12 @@ export class CommentsModel {
         const text = this.draft.trim();
         const target = this.replyTarget;
         const identityId = this.identity?.id ? String(this.identity.id) : null;
-        const key = JSON.stringify([text, target ? String(target.id) : null, identityId]);
+        // A GIF goes out instead of an image, never with one.
+        const gif = this.gifs.attachment;
+        this.gifs.attachment = null;
+        const attachment = gif ? null : this.images.attachment;
+        this.images.attachment = null;
+        const key = JSON.stringify([text, target ? String(target.id) : null, identityId, gif?.id || null, attachmentKey(attachment)]);
         const requestId = this.pendingSend?.key === key ? this.pendingSend.requestId : newRequestId();
         this.pendingSend = { key, requestId };
         this.isSending = true;
@@ -481,13 +537,20 @@ export class CommentsModel {
         this.replyTarget = null;
         const answer = this.nudgeAnswer;
         const sending = this.#placeholder(text, target, requestId);
+        if (gif) sending.gif = gif;
+        if (attachment?.kind === "photo") sending._localImage = attachment;
+        if (attachment?.kind === "sticker") sending.image = stickerImage(attachment.sticker);
         this.#insertSending(sending);
         this.scrollIntent = { target: rowId(sending), reason: "sent", atTop: !isReply(sending) };
         this.changed();
         try {
+            // The image's check first (1-3 s), while the row says "Posting…".
+            const imageId = attachment ? await this.#passedImageId(attachment) : null;
             const comment = await this.data.add(this.postId, {
                 body: text, parentId: target ? String(target.id) : null, requestId, identityId, nudge: answer,
+                imageId, gifId: gif?.id || null,
             });
+            if (attachment && this.images.passed?.key === attachmentKey(attachment)) this.images.passed = null;
             this.pendingSend = null;
             this.nudgeAnswer = "ask";
             this.#settle(sending, comment);
@@ -496,8 +559,14 @@ export class CommentsModel {
             this.#takeBack(sending);
             if (!this.draft) this.draft = text;
             if (!this.replyTarget && target && this.find(target.id)) this.replyTarget = target;
+            if (attachment) this.#putBackImage(attachment, error);
+            if (gif && !gifRefusal(error) && !this.gifs.attachment) this.gifs.attachment = gif;
             const code = errorCode(error);
-            if (code === NUDGE.code) {
+            if (this.#absorbImageRefusal(error) || this.#absorbGifRefusal(error)) {
+                // Under the composer, not an alert; the words are back in the field.
+            } else if (error instanceof CommentImageError) {
+                this.alert = { title: error.title, message: error.message };
+            } else if (code === NUDGE.code) {
                 // Nothing was posted: the words wait for Edit or Post anyway.
                 const message = serverDetail(error).trim();
                 this.nudge = { text, message: message || NUDGE.message };
@@ -516,9 +585,172 @@ export class CommentsModel {
                 }
             }
         } finally {
+            // A retry owns its preview until the user removes it or the send settles.
+            if (attachment?.kind === "photo" && attachment !== this.images.attachment && !this.#rowsUse(attachment.url)) {
+                URL.revokeObjectURL?.(attachment.url);
+            }
             this.isSending = false;
             this.changed();
         }
+    }
+
+    // ---- the image or sticker (ForYouCommentImages) ----------------------------------
+
+    /** A photo picked: shrunk and re-encoded first (`prepare`: no metadata). */
+    async attachPhoto(file, prepare) {
+        if (this.images.paused) return;
+        this.images.preparing = true;
+        this.changed();
+        let prepared = null;
+        try { prepared = await prepare(file); } catch (_) { prepared = null; }
+        this.images.preparing = false;
+        if (!prepared) {
+            this.images.errorMessage = IMAGES.unreadable;
+        } else {
+            this.images.errorMessage = null;
+            this.#dropAttachment();
+            this.images.attachment = { kind: "photo", ...prepared };
+            this.gifs.attachment = null;
+        }
+        this.changed();
+    }
+
+    attachSticker(sticker) {
+        this.images.errorMessage = null;
+        this.#dropAttachment();
+        this.images.attachment = { kind: "sticker", sticker };
+        this.images.showsStickers = false;
+        this.gifs.attachment = null;
+        this.changed();
+    }
+
+    removeImage() {
+        this.#dropAttachment();
+        this.images.attachment = null;
+        this.images.errorMessage = null;
+        this.changed();
+    }
+
+    #dropAttachment() {
+        const old = this.images.attachment;
+        if (old?.kind === "photo" && old.url && !this.#rowsUse(old.url)) URL.revokeObjectURL?.(old.url);
+    }
+
+    #rowsUse(url) {
+        return [...this.comments, ...[...this.replies.values()].flat()].some((comment) => comment._localImage?.url === url);
+    }
+
+    async toggleStickers() {
+        this.images.showsStickers = !this.images.showsStickers;
+        this.changed();
+        if (!this.images.showsStickers || this.images.stickersLoaded) return;
+        try {
+            this.images.stickers = await this.data.savedStickers();
+            this.images.stickersLoaded = true;
+            this.images.stickersFailed = false;
+        } catch (_) {
+            this.images.stickersFailed = true;
+        }
+        this.changed();
+    }
+
+    #pauseImages(message) {
+        this.#dropAttachment();
+        const text = String(message || "").trim();
+        Object.assign(this.images, {
+            paused: true, pausedMessage: text || IMAGES.pausedDefault, attachment: null, passed: null, failed: null,
+            showsStickers: false, errorMessage: null,
+        });
+        this.changed();
+    }
+
+    /** The id of this image once it passed the check: uploaded now, the earlier pass reused, or a failed check run again. */
+    async #passedImageId(attachment) {
+        const key = attachmentKey(attachment);
+        if (this.images.passed?.key === key) return this.images.passed.id;
+        let result;
+        if (this.images.failed?.key === key) result = await this.data.retryCheck(this.images.failed.id);
+        else if (attachment.kind === "photo") result = await this.data.uploadPhoto(attachment.blob);
+        else result = await this.data.useSticker(String(attachment.sticker.id));
+        const state = ["passed", "blocked", "failed", "checking"].includes(result?.state) ? result.state : "failed";
+        if (state === "passed") {
+            this.images.passed = { key, id: String(result.id) };
+            this.images.failed = null;
+            return String(result.id);
+        }
+        if (state === "blocked") {
+            this.images.failed = null;
+            throw new CommentImageError("blocked");
+        }
+        this.images.failed = { key, id: String(result.id) };
+        throw new CommentImageError("unavailable");
+    }
+
+    /** A send that didn't go out: the image comes back, unless it was blocked, too large, or images are now paused. */
+    #putBackImage(attachment, error) {
+        if (error instanceof CommentImageError && error.kind === "blocked") return;
+        const code = errorCode(error);
+        if (code === IMAGES.pausedCode || code === IMAGES.tooLargeCode) return;
+        if (!this.images.attachment) this.images.attachment = attachment;
+    }
+
+    #absorbImageRefusal(error) {
+        const code = errorCode(error);
+        if (code === IMAGES.pausedCode) {
+            this.#pauseImages(null);
+            return true;
+        }
+        if (code === IMAGES.rateLimitedCode || code === IMAGES.tooLargeCode) {
+            this.images.errorMessage = serverDetail(error).trim() || IMAGES.blockedMessage;
+            return true;
+        }
+        return false;
+    }
+
+    // ---- the GIF (ForYouCommentGifs) -----------------------------------------------
+
+    toggleGifPicker() {
+        if (this.gifs.blocked) return;
+        this.gifs.picking = !this.gifs.picking;
+        if (this.gifs.picking) this.gifs.errorMessage = null;
+        this.changed();
+    }
+
+    closeGifPicker() {
+        if (!this.gifs.picking) return;
+        this.gifs.picking = false;
+        this.changed();
+    }
+
+    /** A GIF tapped: attached (an image goes), the picker closed; the sheet sends it at once. */
+    attachGif(gif) {
+        this.gifs.errorMessage = null;
+        this.gifs.attachment = gif;
+        this.gifs.picking = false;
+        this.#dropAttachment();
+        this.images.attachment = null;
+        this.changed();
+    }
+
+    removeGif() {
+        this.gifs.attachment = null;
+        this.gifs.errorMessage = null;
+        this.changed();
+    }
+
+    /** GIFs aren't for this account (age, a parent's switch, off): the button goes, while the app runs. */
+    blockGifs() {
+        GIFS_BLOCKED.add(this.userId);
+        Object.assign(this.gifs, { blocked: true, picking: false, attachment: null });
+        this.changed();
+    }
+
+    #absorbGifRefusal(error) {
+        const refusal = gifRefusal(error);
+        if (!refusal) return false;
+        if (refusal !== "gif_unavailable") this.blockGifs();
+        this.gifs.errorMessage = GIFS.refusals[refusal];
+        return true;
     }
 
     /** ForYouSentComment.placeholder */

@@ -483,6 +483,15 @@ export class ValidAPI {
         return this.request(`/users/${userId}/poll-participation`, { method: "PUT", body: JSON.stringify({ in_polls: inPolls }) });
     }
 
+    // Privacy: Texts (GET answers {available, pick_texts, texts_to_me}; PUT sends only the choices given).
+    getTextSettings(userId) {
+        return this.request(`/users/${userId}/text-settings`);
+    }
+
+    setTextSettings(userId, changes) {
+        return this.request(`/users/${userId}/text-settings`, { method: "PUT", body: JSON.stringify(changes) });
+    }
+
     // Privacy: Who can add me (school_contacts_only), message me, see my posts and stories, comment on my posts.
     getFriendReach(userId) { return this.request(`/users/${userId}/friend-reach`); }
 

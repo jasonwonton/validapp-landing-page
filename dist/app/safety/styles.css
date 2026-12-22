@@ -330,6 +330,7 @@
 
 .privacy-section-title,
 .privacy-footer,
+.privacy-card-note,
 .privacy-sheet-footers,
 .privacy-locked-row,
 .privacy-loading,
@@ -345,6 +346,7 @@
 
 .privacy-section-title,
 .privacy-footer { padding-inline: 12px; }
+.privacy-card-note { padding-inline: 4px; }
 .privacy-section-title { font-size: 16px; }
 
 .privacy-card {

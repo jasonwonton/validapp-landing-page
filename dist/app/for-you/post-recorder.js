@@ -80,12 +80,15 @@ export function createRecorder(flow, { entry = null } = {}) {
     // One recording across takes: a canvas fed from the preview, and (unless
     // it records without sound) a Web Audio mix the microphone joins per take.
     let canvas = null;
+    let capture = null;
     let drawing = 0;
     let audioContext = null;
     let audioDestination = null;
     let micSource = null;
     let silent = false;
     let torch = false;
+    let draftList = [];
+    let draftCover = null;
 
     const canRecordHere = () => Boolean(flow.recordingAvailable?.()) && recorderType() !== null;
     const recordedSeconds = () => takes.reduce((sum, take) => sum + take, 0) + (recorder?.state === "recording" ? (performance.now() - takeStartedAt) / 1000 : 0);
@@ -118,6 +121,7 @@ export function createRecorder(flow, { entry = null } = {}) {
                     <span id="fy-rec-upload-hint" hidden>${POST_COPY.uploadHint}</span>
                     ${record ? `<button type="button" class="fy-rec-shutter" data-fy-rec-shutter aria-label="Record"><span></span><b class="fy-rec-mic-off" data-fy-rec-mic-badge hidden aria-label="${MIC.badge}">${POST_ICONS.micOff}</b></button>
                     <button type="button" class="fy-rec-next" data-fy-rec-next aria-label="Next" hidden>${POST_ICONS.check}</button>` : ""}
+                    <span class="fy-rec-drafts-host" data-fy-rec-drafts-host></span>
                 </div>
             </div>
             <input type="file" accept="${isReply ? "video/*" : "image/*,video/*"}" ${isReply ? "" : "multiple"} hidden data-fy-rec-file>
@@ -174,7 +178,41 @@ export function createRecorder(flow, { entry = null } = {}) {
     }
 
     // ---- the takes ---------------------------------------------------------------------
+    /** Drafts, where Next goes before a take (ForYouRecorderView.swift:467-469); never on the reply camera. */
+    function renderDrafts() {
+        const host = root?.querySelector("[data-fy-rec-drafts-host]");
+        if (!host) return;
+        const show = !isReply && draftList.length > 0 && !hasTakes() && countdown === null;
+        if (!show) { host.innerHTML = ""; return; }
+        if (host.dataset.count === String(draftList.length) && host.firstElementChild) return;
+        host.dataset.count = String(draftList.length);
+        void import("./post-drafts.js").then(({ draftsButtonMarkup }) => { if (root) host.innerHTML = draftsButtonMarkup(draftList, draftCover); });
+    }
+
+    async function loadDrafts() {
+        if (isReply) return;
+        const { listDrafts } = await import("./post-drafts.js");
+        draftList = await listDrafts(flow.userId).catch(() => []);
+        if (!root) return;
+        if (draftCover) URL.revokeObjectURL(draftCover);
+        draftCover = draftList[0]?.cover ? URL.createObjectURL(draftList[0].cover) : null;
+        renderDrafts();
+    }
+
+    async function openDrafts() {
+        const { draftsSheet, openDraft, editDraft, DRAFT_COPY } = await import("./post-drafts.js");
+        const picked = await draftsSheet(flow.userId);
+        if (!root) return;
+        if (!picked) return void loadDrafts();
+        const model = await openDraft(flow.userId, picked.id);
+        if (!model) return showMessage(DRAFT_COPY.cantOpen);
+        stopCamera();
+        releaseMic();
+        return editDraft(flow, model, () => flow.show(createRecorder(flow, { entry })));
+    }
+
     function render() {
+        renderDrafts();
         if (!root || !canRecordHere()) return;
         const recording = isRecording();
         root.classList.toggle("is-recording", recording);
@@ -312,6 +350,7 @@ export function createRecorder(flow, { entry = null } = {}) {
             canvas.height = Math.round(((video.videoHeight || 1280) * scale) / 2) * 2;
             drawFrame();
             const output = canvas.captureStream(30);
+            capture = output;
             silent = !audio;
             if (!silent) {
                 audioContext = new AudioContext();
@@ -365,11 +404,9 @@ export function createRecorder(flow, { entry = null } = {}) {
         render();
     }
 
-    async function finishRecording() {
-        if (!recorder || isRecording() || recordedSeconds() < MINIMUM_SECONDS) return;
-        const busy = root.querySelector("[data-fy-rec-busy]");
-        busy.querySelector("[data-fy-rec-busy-text]").textContent = "Getting your video ready…";
-        busy.hidden = false;
+    /** The takes as one file (the recorder stops). */
+    async function stopRecording() {
+        if (!recorder) return null;
         const done = new Promise((resolve) => recorder.addEventListener("stop", resolve, { once: true }));
         recorder.stop();
         await done;
@@ -377,7 +414,16 @@ export function createRecorder(flow, { entry = null } = {}) {
         const blob = new Blob(chunks, { type });
         const durationMs = Math.round(takes.reduce((sum, take) => sum + take, 0) * 1000);
         endRecording();
-        const file = new File([blob], type.includes("mp4") ? "recording.mp4" : "recording.webm", { type, lastModified: Date.now() });
+        takes = [];
+        return { file: new File([blob], type.includes("mp4") ? "recording.mp4" : "recording.webm", { type, lastModified: Date.now() }), durationMs };
+    }
+
+    async function finishRecording() {
+        if (!recorder || isRecording() || recordedSeconds() < MINIMUM_SECONDS) return;
+        const busy = root.querySelector("[data-fy-rec-busy]");
+        busy.querySelector("[data-fy-rec-busy-text]").textContent = "Getting your video ready…";
+        busy.hidden = false;
+        const { file, durationMs } = await stopRecording();
         busy.hidden = true;
         // Every browser recording is converted by the server (MediaRecorder never makes a plain MP4).
         await openPostStep(file, { path: "ingest", durationMs });
@@ -388,6 +434,9 @@ export function createRecorder(flow, { entry = null } = {}) {
         cancelAnimationFrame(drawing);
         recorder = null;
         chunks = [];
+        // The canvas capture's own tracks (and the mix's) end with the recording.
+        capture?.getTracks().forEach((track) => track.stop());
+        capture = null;
         if (canvas) canvas.width = canvas.height = 0;
         canvas = null;
         releaseMic();
@@ -409,8 +458,18 @@ export function createRecorder(flow, { entry = null } = {}) {
 
     async function close() {
         if (!hasTakes()) return flow.close();
-        // "Save this video?": Drafts come with slice 4; until then Discard or Keep recording.
-        const choice = await actionSheet({ title: "Save this video?", actions: [{ label: "Discard", value: "discard", role: "destructive" }], cancelLabel: "Keep recording" });
+        const { DRAFT_COPY } = await import("./post-drafts.js");
+        const choice = await actionSheet({
+            title: "Save this video?", message: DRAFT_COPY.savedWhere,
+            actions: [{ label: DRAFT_COPY.saveDraft, value: "save" }, { label: "Discard", value: "discard", role: "destructive" }],
+            cancelLabel: "Keep recording",
+        });
+        if (choice === "save") {
+            if (isRecording()) stopTake();
+            const recording = await stopRecording();
+            if (!recording) return;
+            return openPostStep(recording.file, { path: "ingest", durationMs: recording.durationMs, save: true });
+        }
         if (choice !== "discard") return;
         await discardTakes();
         flow.close();
@@ -451,7 +510,7 @@ export function createRecorder(flow, { entry = null } = {}) {
     }
 
     /** A video (picked or recorded) to the post step, on the path it can take. */
-    async function openPostStep(file, { path, durationMs = null }) {
+    async function openPostStep(file, { path, durationMs = null, save = false }) {
         importing = true;
         showMessage(null);
         const busy = root?.querySelector("[data-fy-rec-busy]");
@@ -468,9 +527,21 @@ export function createRecorder(flow, { entry = null } = {}) {
             }
             stopCamera();
             releaseMic();
+            const model = { video: opened, videoPath: way.path, caption: "", audience: null, commentsByProfile: {}, reply: isReply ? entry : null };
+            if (save) {
+                const { saveDraft } = await import("./post-drafts.js");
+                try {
+                    await saveDraft(flow.userId, model);
+                    opened.release();
+                    return flow.close();
+                } catch (error) {
+                    // The recorder has stopped. Keep the file in the editor for retry.
+                    model.draftError = error.userMessage;
+                }
+            }
             const { createPostStep } = await import("./post-step.js");
             await flow.show(createPostStep(flow, {
-                model: { video: opened, videoPath: way.path, caption: "", audience: null, commentsByProfile: {}, reply: isReply ? entry : null },
+                model,
                 back: () => { opened.release(); return flow.show(createRecorder(flow, { entry })); },
             }));
         } catch (_) {
@@ -494,6 +565,7 @@ export function createRecorder(flow, { entry = null } = {}) {
         if (target.closest("[data-fy-rec-retry]")) { showMessage(null); return void startCamera(); }
         if (target.closest("[data-fy-rec-upload]")) return root.querySelector("[data-fy-rec-file]").click();
         if (target.closest("[data-fy-rec-next]")) return void finishRecording();
+        if (target.closest("[data-fy-rec-drafts]")) return void openDrafts();
         if (target.closest("[data-fy-rec-timer]")) { timer = TIMERS[(TIMERS.indexOf(timer) + 1) % TIMERS.length]; return render(); }
         const lengthChip = target.closest("[data-fy-rec-length]");
         if (lengthChip && !hasTakes()) { length = Number(lengthChip.dataset.fyRecLength); return render(); }
@@ -557,6 +629,7 @@ export function createRecorder(flow, { entry = null } = {}) {
             document.addEventListener("visibilitychange", onVisibility);
             if (message) showMessage(message, canRetry);
             render();
+            void loadDrafts();
             root.querySelector("[data-fy-rec-close]").focus({ preventScroll: true });
             // The camera only with a shutter: Upload alone otherwise, never a preview that can do nothing.
             if (canRecordHere()) void startCamera();
@@ -568,6 +641,7 @@ export function createRecorder(flow, { entry = null } = {}) {
             if (recorder) { try { recorder.stop(); } catch (_) { /* stopped */ } }
             endRecording();
             stopCamera();
+            if (draftCover) URL.revokeObjectURL(draftCover);
             root = null;
         },
     };
