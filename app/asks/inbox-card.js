@@ -27,7 +27,7 @@ const GEAR = uiIcon("gear");
  * @param {() => object|null} options.getConfig
  * @param {(value: unknown) => string} options.escapeHTML
  * @param {(platform: string) => string} options.shareIconMarkup
- * @param {(platform: "instagram"|"snapchat"|"tiktok", share: { prompt: string, link: object }) => Promise<void>} options.shareStory
+ * @param {(platform: "instagram"|"snapchat", share: { prompt: string, link: object }) => Promise<void>} options.shareStory
  * @param {(text: string) => Promise<boolean>} options.copyText
  * @param {(link: object) => void} options.onLinkChange app.js keeps state.askLink
  * @param {() => void} options.openSettings the Ask Me card in its own sheet (AskLinkSheet)
@@ -77,7 +77,7 @@ export function createAskCard({
     function storyRow(platform) {
         const working = card.busy === platform;
         const icon = working ? '<span class="ask-card-spinner" aria-hidden="true"></span>' : `<span class="ask-card-platform ${platform}" aria-hidden="true">${shareIconMarkup(platform)}</span>`;
-        const label = `${platform === "instagram" ? "Instagram" : platform === "tiktok" ? "TikTok" : "Snapchat"} Story`;
+        const label = `${platform === "instagram" ? "Instagram" : "Snapchat"} Story`;
         return `<button class="ask-card-story" type="button" data-ask-card-story="${platform}" aria-label="${label}" ${canStartStoryShare(card) ? "" : "disabled"} ${working ? 'aria-busy="true"' : ""}>${icon}<span>${label}</span></button>`;
     }
 
@@ -90,7 +90,7 @@ export function createAskCard({
             return `<div class="ask-card-legacy">${copy.replace("ask-card-copy", "ask-card-copy ask-card-pill")}<button class="ask-card-pill filled" type="button" data-ask-card-share>${uiIcon("forward")}<span>${COPY.share}</span></button>${gear.replace("ask-card-settings", "ask-card-settings ask-card-pill")}</div>`;
         }
         return `<button class="ask-card-theme" type="button" data-ask-card-theme ${share ? "" : "disabled"}>${DICE}<span class="ask-card-theme-label">${escapeHTML(PILL_LABELS[card.theme])}</span><small>${COPY.switchLabel}</small></button>
-            <div class="ask-card-stories">${storyRow("instagram")}${storyRow("snapchat")}${getConfig()?.enable_share_on_tiktok === true && getConfig()?.enable_web_for_you === true ? storyRow("tiktok") : ""}</div>
+            <div class="ask-card-stories">${storyRow("instagram")}${storyRow("snapchat")}</div>
             <div class="ask-card-row">${copy}${gear}</div>`;
     }
 
@@ -193,9 +193,9 @@ export function createAskCard({
 
 // ProfileAskMeCard shares the Inbox's prompt order and the actual Story artwork.
 // Keep the previous picture visible until the next one is ready.
-export function mountProfileAsk(host, { active, theme, onTheme, shareIconMarkup, preview, busy, tikTok }) {
+export function mountProfileAsk(host, { active, theme, onTheme, shareIconMarkup, preview, busy }) {
     const story = (platform, label) => `<button type="button" data-share-link="${platform}" aria-label="${label} Story" ${busy ? "disabled" : ""}>
-        <span class="ask-card-platform ${platform}" aria-hidden="true">${shareIconMarkup(platform)}</span>${platform === "tiktok" ? "TikTok Story" : "Story"}</button>`;
+        <span class="ask-card-platform ${platform}" aria-hidden="true">${shareIconMarkup(platform)}</span>Story</button>`;
     host.innerHTML = `<article class="profile-ask">
         <header>
             <span class="ask-card-badge" aria-hidden="true">?<i class="ask-card-dot ${active ? "on" : ""}"></i></span>
@@ -210,7 +210,7 @@ export function mountProfileAsk(host, { active, theme, onTheme, shareIconMarkup,
             <div class="profile-ask-actions">
                 <span class="profile-ask-headline" aria-hidden="true"></span>
                 <button type="button" data-profile-prompt>${DICE}Switch prompt</button>
-                ${story("instagram", "Instagram")}${story("snapchat", "Snapchat")}${tikTok ? story("tiktok", "TikTok") : ""}
+                ${story("instagram", "Instagram")}${story("snapchat", "Snapchat")}
             </div>
         </div>
     </article>`;

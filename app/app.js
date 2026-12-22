@@ -8912,7 +8912,6 @@ function renderAskLink() {
     if (profileRedesign() && !restricted && !askLinkSectionHome.parentNode && state.config?.enable_ngl_link !== false) {
         const draw = (module) => module.mountProfileAsk(host, {
             active: Boolean(link.is_active), busy: state.askLinkBusy, theme: state.profilePrompt,
-            tikTok: state.config?.enable_share_on_tiktok === true,
             onTheme: (theme) => { state.profilePrompt = theme; }, shareIconMarkup,
             preview: async (prompt) => (await shareCards()).askStoryCanvas("instagram", prompt, 0.25),
         });
@@ -8955,7 +8954,7 @@ function renderAskSettings(link, restricted) {
 }
 
 function askStoryPlatformLabel(platform) {
-    return platform === "instagram" ? "Instagram" : platform === "tiktok" ? "TikTok" : "Snapchat";
+    return platform === "instagram" ? "Instagram" : "Snapchat";
 }
 
 function requestAskStoryShare(platform) {
@@ -8984,12 +8983,9 @@ function requestAskStoryShare(platform) {
 
 function renderAskStoryInstructions(platform, copied, imageHandled) {
     const label = askStoryPlatformLabel(platform);
-    const steps = platform === "tiktok"
-        ? ["Choose TikTok or save the image", "Upload the photo in TikTok", "Paste your link and choose Your Story"]
-        : platform === "instagram"
+    const steps = platform === "instagram"
         ? ["Open Instagram", "Choose the saved photo", "Add a Link sticker"]
         : ["Open Snapchat", "Go to Camera Roll", "Edit Photo + Add Link", "Tap the blue “Attach to Snap” button at the bottom"];
-    $("#askStoryInstructionsTitle").textContent = platform === "tiktok" ? "Share your photo on TikTok" : "Add your link to the story";
     $("#askStoryInstructionsPlatformIcon").innerHTML = shareIconMarkup(platform);
     $("#askStoryInstructionsStatus").textContent = `${imageHandled ? "Image ready" : "Save the image below"} • ${copied ? "Link copied" : "Tap Copy link below"}`;
     $("#askStoryInstructionsSteps").innerHTML = steps.map((step, index) => `<li><span>${index + 1}</span><strong>${escapeHTML(step)}</strong></li>`).join("");
@@ -9089,7 +9085,7 @@ function openAskStoryApp() {
     const platform = state.pendingAskStoryPlatform;
     if (!platform) return;
     if (state.askStoryShareURL) copyShareLink(state.askStoryShareURL);
-    window.location.href = platform === "instagram" ? "instagram://" : platform === "tiktok" ? "snssdk1233://" : "snapchat://";
+    window.location.href = platform === "instagram" ? "instagram://" : "snapchat://";
 }
 
 /**
@@ -9163,7 +9159,7 @@ async function shareAskLink(forceCopy, platform = "other") {
         showToast(state.askAccess.message || "Your Ask Me access is restricted.");
         return;
     }
-    if (!forceCopy && (["snapchat", "instagram"].includes(platform) || (platform === "tiktok" && state.config?.enable_share_on_tiktok === true))) {
+    if (!forceCopy && ["snapchat", "instagram"].includes(platform)) {
         requestAskStoryShare(platform);
         return;
     }

@@ -526,7 +526,7 @@ export async function askStoryCanvas(platform, prompt = "send me anonymous messa
         context.font = '35px "Jua", sans-serif';
         context.textAlign = "center";
         context.textBaseline = "middle";
-        context.fillText(platform === "tiktok" ? "ASK ME ON VALID" : "ADD LINK STICKER HERE", centerX, targetY + targetHeight / 2 + 2);
+        context.fillText("ADD LINK STICKER HERE", centerX, targetY + targetHeight / 2 + 2);
     }
 
     const logo = await loadShareArtwork(new URL("/assets/valid_logo.png", import.meta.url).href);

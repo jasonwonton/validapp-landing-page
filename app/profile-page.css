@@ -192,9 +192,3 @@
 .floating-tabs .nav-item.active { background: color-mix(in srgb,var(--ink) 8%,transparent); }
 .floating-tabs .nav-item:active { background: color-mix(in srgb,var(--ink) 14%,transparent); }
 @media (prefers-reduced-transparency: reduce) { .bottom-nav.floating-tabs::before { background: var(--aqua); } }
-.profile-ask-actions [data-share-link="tiktok"] { grid-column: 1/-1; }
-.profile-ask-actions:has([data-share-link="tiktok"]) { gap: 10px 8px; }
-.profile-ask-actions:has([data-share-link="tiktok"]) .profile-ask-headline { font-size: 15px; }
-@container (max-width: 290px) {
-    .profile-ask-story:has([data-share-link="tiktok"]) { grid-template-columns: 40% minmax(0,1fr); align-items: center; }
-}

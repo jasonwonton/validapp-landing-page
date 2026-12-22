@@ -98,7 +98,7 @@ for (const width of [320, 390]) test(`profile and navigation fit ${width}px with
     await profile(page);
     await expect(page.locator("#askLinkCard canvas")).toBeVisible();
     const targets = page.locator("#askLinkCard button, #bottomNav .nav-item:visible");
-    await expect(page.locator("#askLinkCard button")).toHaveCount(7);
+    await expect(page.locator("#askLinkCard button")).toHaveCount(6);
     expect(await targets.evaluateAll(nodes => nodes.filter(node => {
         const rect = node.getBoundingClientRect();
         return rect.width < 44 || rect.height < 44 || rect.left < 0 || rect.right > innerWidth;
@@ -110,7 +110,7 @@ for (const width of [320, 390]) test(`profile and navigation fit ${width}px with
     await expect(page.locator("#devicePreferencesHeading")).toBeInViewport();
 });
 
-test("TikTok Story hands off one image file, no text or URL, and retries with a fresh tap", async ({ page }) => {
+test("Instagram Story hands off one image file, no text or URL, and retries with a fresh tap", async ({ page }) => {
     await page.addInitScript(() => {
         window.attempts = [];
         Object.defineProperty(navigator, "canShare", {value: ({files}) => files.length === 1});
@@ -120,10 +120,13 @@ test("TikTok Story hands off one image file, no text or URL, and retries with a 
         }});
     });
     await profile(page);
-    await page.locator("#askLinkCard").getByRole("button", {name:"TikTok Story"}).click({timeout:2500});
+    const card = page.locator("#askLinkCard");
+    await expect(card.locator("[data-share-link]")).toHaveCount(2);
+    await expect(card.locator('[data-share-link="tiktok"]')).toHaveCount(0);
+    await card.getByRole("button", { name: "Instagram Story" }).click();
     await page.locator("#confirmAskStoryShare").click();
     await expect(page.locator("#askStoryInstructionsDialog")).toBeVisible();
     await page.locator("#saveAskStoryImage").click();
-    const image = [["files"], "valid-ask-tiktok.png", "image/png"];
+    const image = [["files"], "valid-ask-instagram.png", "image/png"];
     await expect.poll(() => page.evaluate(() => window.attempts)).toEqual([image, image]);
 });
