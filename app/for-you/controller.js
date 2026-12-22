@@ -197,7 +197,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         return new Map([...page.posts, ...singles].map(post => [post.id, post]));
     }
 
-    async function refreshPosts(ids) {
+    async function refreshPosts(ids, recover = false) {
         const wanted = ids.map(id => posts.find(item => item.id === id)).filter(item => item && !refreshing.has(item));
         if (!wanted.length) return [];
         wanted.forEach(item => refreshing.add(item));
@@ -210,7 +210,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 const post = fresh.get(target.id);
                 if (!post) { hooks.removePost(target.id); continue; }
                 if (needsMediaKey(post)) {
-                    mediaKeys.hand(post);
+                    mediaKeys.hand(post, recover);
                     await mediaKeys.ready();
                     if (!posts.includes(target) || viewer !== api.userId()) continue;
                 }
@@ -233,7 +233,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (!post || refreshing.has(post)) return;
         if (!retried.has(postId)) {
             retried.add(postId);
-            const [updated] = await refreshPosts([postId]);
+            const [updated] = await refreshPosts([postId], true);
             if (!posts.includes(post)) return;
             if (updated) return pager.reloadVideo(post);
         }
@@ -433,6 +433,9 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             let missingProfile = false;
             try {
                 if (entry.liked !== like) {
+                    const check = hooks.actorCheck();
+                    if (check && !await check) throw new Error("Profile changed");
+                    if (!valid() || entry.promise !== promise) return;
                     await (like ? api.like(post) : api.unlike(post));
                     if (!valid()) return;
                     entry.likes = count();
@@ -470,7 +473,10 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
 
     /** A like needs a For You profile (ForYouProfileGate.act): setup first when there is none. */
     async function likeAsProfile(post) {
-        if (!hasForYouProfile(selection()) && !(await requireForYouProfile("like"))) return;
+        if (!hasForYouProfile(selection())) {
+            const check = hooks.actorCheck();
+            if ((check && !await check) || !await requireForYouProfile("like")) return;
+        }
         await toggleLike(post, true);
     }
 
@@ -710,16 +716,20 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         /** A post's comments, opened on a link's comment and its thread (index.js `openCommentsFor`). */
         openComments,
         paintLike,
-        selectionChanged(wasActive) {
+        selectionChanged(previous) {
             cancelTapPair();
             likeQueues.clear();
             readingHearts = new WeakMap();
-            staleHearts = new WeakSet(wasActive ? posts : []);
+            // Leaving watch-only or choosing a profile can restore an old
+            // identity with existing hearts, even when there was no actor.
+            const actorChanged = previous?.identity_id !== selection()?.identity_id;
+            staleHearts = new WeakSet(actorChanged || previous?.identity_id ? posts : []);
+            const modeChanged = watchOnlyLine(previous) !== watchOnlyLine(selection());
             for (const post of posts) {
-                if (post.liked_by_me) {
-                    post.liked_by_me = false;
-                    paintLike(post);
-                }
+                const liked = post.liked_by_me;
+                post.liked_by_me = false;
+                if (modeChanged) pager.replacePage(post);
+                else if (liked) paintLike(post);
                 if (!staleFollow(post)) continue;
                 pager.page(post.id)?.querySelector("[data-fy-follow-slot]")?.replaceChildren();
             }

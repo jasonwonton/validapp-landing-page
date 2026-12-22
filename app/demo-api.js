@@ -1043,7 +1043,7 @@ export class DemoAPI {
     }
     // Media routes without a named method (the ingest) go to the demo media fixtures.
     async request(path, options = {}) {
-        if (/^\/users\/[^/]+\/(plans|whos-down|hangouts|plan-mutes)(\/|\?|$)/.test(path)
+        if (/^\/users\/[^/]+\/(plans|whos-down|hangouts|plan-mutes|plan-links|plan-contact-invites)(\/|\?|$)/.test(path)
             || (/^\/users\/[^/]+\/chats\/[^/]+\/clip-messages$/.test(path) && JSON.parse(options.body || "{}").plan_id))
             return (await import("./plans/demo.js")).demoPlansRequest(this, path, options);
         if (path.includes("/repeat-picks/")) {

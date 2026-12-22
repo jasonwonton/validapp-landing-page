@@ -15,7 +15,7 @@ import { COPY, FeedList, isAltOwner, isVideoPost, ownerLine, watchOnlyLine } fro
 import { createReposts } from "./reposts.js";
 import { createOutbox } from "./outbox.js";
 import { createPostPlayer } from "./controller.js";
-import { connectProfileGate, profileRequired, requireForYouProfile, resetProfileGate } from "./profile-gate.js";
+import { connectProfileGate, profileRequired, profilesChanged, requireForYouProfile, resetProfileGate } from "./profile-gate.js";
 import { reportSheet, reportThanksSheet } from "./sheets.js";
 import { listenForSupportPrompts } from "./support.js";
 import { createForYouSettings } from "./settings.js";
@@ -88,6 +88,9 @@ export async function createForYou(context) {
     let retryAt = 0;
     let selection;
     let selectionRead;
+    let selectionDirty = false;
+    let channel;
+    try { channel = new BroadcastChannel("valid:forYou.selection"); } catch (_) { /* Foreground events still revalidate. */ }
     let outbox = null;
     let visits = new Visits();
     let profiles = null;
@@ -124,11 +127,11 @@ export async function createForYou(context) {
     const posting = import("./post.js").then((module) => module.connectPosting({ layer, context, ensureSelection: () => ensureSelection() }));
 
     const reposts = createReposts({
-        api, ensureSelection, config: () => enabled() ? getConfig() : null, selection: () => selection, turnOff,
+        api, ensureSelection, actorCheck, config: () => enabled() ? getConfig() : null, selection: () => selection, turnOff,
         onChange: (id, state) => profiles?.repostsChanged(id, state),
     });
     const hooks = {
-        reposts,
+        reposts, actorCheck,
         // Posting (post.js), for the comments' Reply with video.
         loadPostFlow: () => import("./post.js"),
         removePost,
@@ -273,6 +276,7 @@ export async function createForYou(context) {
     }
 
     function onVisibility() {
+        recheckSelection(document.hidden);
         if (document.hidden) {
             for (const player of players()) if (player.isShown()) { player.hide({ leftApp: true }); player.wasShown = true; }
             visits.stopped(now());
@@ -313,6 +317,8 @@ export async function createForYou(context) {
     });
     document.addEventListener("visibilitychange", onVisibility);
     addEventListener("pagehide", onPageHide);
+    addEventListener("pageshow", event => { if (event.persisted) recheckSelection(); });
+    channel?.addEventListener("message", () => recheckSelection(true));
     document.addEventListener("click", (event) => {
         const button = event.target.closest("[data-fy-mode]");
         if (button) setMode(button.dataset.fyMode);
@@ -347,11 +353,7 @@ export async function createForYou(context) {
     connectProfileGate({
         ensureSelection: () => ensureSelection(),
         setSelection: (next) => {
-            const wasActive = Boolean(selection?.identity_id);
-            const changed = selection?.identity_id !== next?.identity_id;
-            selectionRead = null;
-            selection = next;
-            if (changed) for (const player of players()) player.selectionChanged(wasActive);
+            if (acceptSelection(next)) channel?.postMessage(null);
         },
         setupAPI: async () => (setupAPI ||= await import("./setup-api.js").then(({ createSetupAPI }) => createSetupAPI({ forYouAPI: api, getAPI, getUserId }))),
         // The main profile (username, bio, photo), as the iPhone's userProfile.
@@ -374,8 +376,34 @@ export async function createForYou(context) {
     });
     // Your For You profile in the header (the profile slot before Search).
     void import("./profile-switcher.js").then(({ mountHeaderProfile }) => mountHeaderProfile(layer, api, enabled)).catch(() => null);
+    function acceptSelection(next) {
+        const previous = selection;
+        selectionRead = null;
+        selectionDirty = false;
+        if (previous?.identity_id === next?.identity_id && previous?.for_you_mode === next?.for_you_mode
+            && (previous?.for_you_mode_reason ?? null) === (next?.for_you_mode_reason ?? null)) return false;
+        selection = next;
+        for (const player of players()) player.selectionChanged(previous);
+        return true;
+    }
+
+    // The server attributes hearts and public reposts to its current selection.
+    // Other tabs send only an invalidation. Read our own session before writing.
+    function recheckSelection(invalidateRead = false) {
+        if (!enabled() || (!selection && !selectionRead && !selectionDirty)) return;
+        if (invalidateRead) selectionRead = null;
+        selectionDirty = true;
+        if (!document.hidden) void ensureSelection();
+    }
+
+    function actorCheck() {
+        if (!selectionDirty) return;
+        const before = selection;
+        return ensureSelection().then(next => Boolean(next && next === before && !selectionDirty));
+    }
+
     async function ensureSelection() {
-        if (selection !== undefined) return selection;
+        if (!selectionDirty && selection !== undefined) return selection;
         const owner = getUserId();
         // Feed, header and Settings share one read. A late response must
         // never overwrite an explicit selection or cross a session reset.
@@ -384,9 +412,13 @@ export async function createForYou(context) {
         if (!sameAccount(owner)) return null;
         if (selectionRead === pending) {
             selectionRead = null;
-            if (read) selection = read;
+            if (read) {
+                if (selectionDirty) {
+                    if (acceptSelection(read)) profilesChanged();
+                } else selection = read;
+            }
         }
-        return selection ?? null;
+        return selectionDirty ? null : selection ?? null;
     }
 
     async function waitForWorker() {
@@ -791,6 +823,7 @@ export async function createForYou(context) {
             feed.reset();
             selectionRead = null;
             selection = undefined;
+            selectionDirty = false;
             off = false;
             sound.set(true);
             Object.assign(visits, new Visits());

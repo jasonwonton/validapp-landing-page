@@ -3,7 +3,7 @@ import { hasForYouProfile } from "./setup-model.js";
 
 // One queue per post across the feed, profile lists and linked posts. A save
 // belongs to the viewer, even when the selected profile can't repost publicly.
-export function createReposts({ api, config, selection, ensureSelection, onChange, turnOff }) {
+export function createReposts({ api, config, selection, ensureSelection, actorCheck, onChange, turnOff }) {
     const pending = new Map();
     const listeners = new Set();
     const enabled = () => config()?.for_you_saves_enabled === true;
@@ -56,6 +56,9 @@ export function createReposts({ api, config, selection, ensureSelection, onChang
                     if (!selection() || !config()?.for_you_reposts_public) throw new Error("Repost unavailable");
                     profile = publicProfile();
                 }
+                const check = profile && actorCheck?.();
+                if (check && !await check) throw new Error("Repost unavailable");
+                if (!current()) return;
                 // A queued tap must never publish under a different profile.
                 if (!enabled() || (profile && profile !== publicProfile())) throw new Error("Repost unavailable");
                 await api.setRepost(id, saved, Boolean(profile));
@@ -72,7 +75,7 @@ export function createReposts({ api, config, selection, ensureSelection, onChang
             // Earlier failures can't roll back a more recent tap.
             if (entry.preview !== preview) return;
             pending.delete(id);
-            const state = { saved: entry.saved, count: entry.count, failed: failed && saved !== entry.saved };
+            const state = { saved: entry.saved, count: entry.count, failed: failed && saved !== entry.saved && (!profile || profile === publicProfile()) };
             if (state.failed) state.retry = { saved, profile };
             for (const copy of entry.copies) apply(copy, state);
             publish(id, state);

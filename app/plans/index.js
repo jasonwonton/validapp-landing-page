@@ -2,10 +2,11 @@ import { getFriends } from "../friends/api.js";
 import { timeZone } from "../friends/model.js";
 import { confirmBlock, PERSON_SAFETY_COPY } from "../safety/person-safety.js";
 import { confirmSheet } from "../ui-dialogs.js";
+import { isPlanToken } from "../routes/plan-link.js";
 import { userMessage } from "../user-message.js";
 import { escapeChatHTML as esc } from "../chat/models.js";
 import { actions, appendUnique, canShowHangout, createPayload, mergePage, selectionLimit, whenPayload } from "./model.js";
-import { action, album, canAdd, changeView, detail, editor, frame, historyView, home, isMember, media, peopleView, photoView } from "./view.js";
+import { action, album, canAdd, changeView, detail, editor, frame, historyView, home, isMember, linkMessage, media, peopleView, photoView } from "./view.js";
 
 const encode = encodeURIComponent;
 const cursor = value => value ? "?cursor=" + encode(value) : "";
@@ -96,7 +97,9 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         const key = opening, user = getUserId();
         if (!user || !enabled()) return;
         await ensureStyles();
-        if (key !== opening || user !== getUserId() || !enabled()) return;
+        // Resolving can create a real ask. Check the originating visit one last
+        // time before this sheet takes over navigation and owns its session.
+        if (key !== opening || user !== getUserId() || !enabled() || options.isCurrent?.() === false) return;
         const s = session = { api:getAPI(),user,flags:flags(),abort:new AbortController(),history:true };
         screen = document.createElement("section");
         screen.id = "plansScreen";
@@ -126,7 +129,8 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         });
         observer.observe(screen,{attributes:true,attributeFilter:["class"]});
         s.abort.signal.addEventListener("abort",() => observer.disconnect(),{once:true});
-        const first = () => options.hangoutId ? showAlbum(s,options.hangoutId)
+        const first = () => "inviteToken" in options ? openLink(s,options.inviteToken)
+            : options.hangoutId ? showAlbum(s,options.hangoutId)
             : options.planId ? showPlan(s,options.planId)
             : options.history ? history(s)
             : options.compose || options.chatId || options.userId ? compose(s,options)
@@ -146,6 +150,7 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         catch (error) { if (error.status === 404) return null; throw error; }
     }
     async function list(s) {
+        s.linkPlanId = null;
         s.loading = () => list(s);
         const [response,strip] = await Promise.all([
             request(s,"plans"), getConfig().plans_whos_down_enabled ? optional(s,"whos-down").catch(() => null) : null,
@@ -160,6 +165,40 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         if (more) page.hangouts = appendUnique(s.historyData.hangouts,page.hangouts,"plan_id");
         s.historyData = page;
         paint(s,"Hangouts",historyView(page,s.api),null,"",more);
+    }
+    async function openLink(s,token) {
+        const unavailable = () => paint(s,"Plans",linkMessage("This plan isn't available"),null,action("exit","Done","pl-primary"));
+        if (!s.linkPlanId && !isPlanToken(token)) return unavailable();
+        s.retry = null;
+        paint(s,"Plans",linkMessage("Loading…"),null);
+        try {
+            if (token?.startsWith("pi.")) {
+                // The verified number owns the ask. A forwarded contact link grants no access.
+                await request(s,"plan-contact-invites/claim","POST");
+                if (valid(s)) return list(s);
+                return;
+            }
+            if (!s.linkPlanId) {
+                const result = await request(s,"plan-links/resolve","POST",{token});
+                if (!valid(s)) return;
+                const id = result?.plan_id;
+                if (typeof id !== "string" || !(demoMode ? /^[a-z0-9-]+$/i : /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i).test(id)) return unavailable();
+                s.linkPlanId = id;
+            }
+            const plan = await request(s,planPath(s.linkPlanId));
+            if (!valid(s)) return;
+            if (plan?.id !== s.linkPlanId) return unavailable();
+            const permissions = actions(plan);
+            if (!permissions.manage && !permissions.answer) return unavailable();
+            showPlanResult(s,plan);
+        } catch (error) {
+            if (!valid(s)) return;
+            // Don't identify blocked, expired, full or rate-limited links. Resolve
+            // creates an ask, so retry only the plan read once it has succeeded.
+            if (error?.status && error.status !== 408 && error.status < 500) return unavailable();
+            s.retry = () => openLink(s,s.linkPlanId ? undefined : token);
+            paint(s,"Plans",linkMessage("Couldn't open this link. Check your connection and try again.",true),null);
+        }
     }
     async function showPlan(s,id,card) {
         const p = card || await request(s,planPath(id));
@@ -327,7 +366,7 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         s.planId = p.id;
         s.fromStrip = false;
         s.draft = s.change = null;
-        paint(s,"Plan",detail(p,false,s.history,s.api),() => list(s));
+        paint(s,"Plan",detail(p,false,s.history,s.api,s.user),s.linkPlanId === p.id ? null : () => list(s));
     }
     async function write(s,path,method = "POST",body) {
         s.writing = true;
@@ -358,6 +397,10 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
     async function answer(s,suggested_when) {
         if (!s.fromStrip && !actions(s.plan).answer) return returnToPlan(s);
         const result = await write(s,planPath(s.planId,"/accept"),"POST",{timezone:timeZone(),suggested_when});
+        if (s.linkPlanId === s.planId && result.chat_id) {
+            reset();
+            return openChat(result.chat_id);
+        }
         showPlanResult(s,result.plan);
     }
     async function end(s,key) {
@@ -369,6 +412,7 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         const label = pass ? "Not now" : key === "leave" ? "I can't make it" : "Cancel plan";
         if (!await confirmSheet({title,message,confirmLabel:label,destructive:!pass})) return;
         await write(s,s.fromStrip ? "whos-down/"+encode(s.planId)+"/hide" : planPath(s.planId,"/"+key));
+        if (s.linkPlanId === s.planId) return reset(false);
         return list(s);
     }
     async function school(s,remove) {

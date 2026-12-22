@@ -3,7 +3,9 @@ import { isWebOff } from "../for-you/contract.js";
 import { screenElement, whenHidden } from "../for-you/profile.js";
 import { avatarMarkup, esc, ICONS } from "../for-you/view.js";
 import { showToast } from "../toast.js";
+import { newMessage } from "./new-message.js";
 import { openRoom } from "./room.js";
+import { invalidateUnread } from "./unread.js";
 import { listen } from "./signals.js";
 import { updateOpeners } from "./safety.js";
 
@@ -56,20 +58,52 @@ const enc = encodeURIComponent;
 function start(host, owner, profile, options) {
     const actor = profile.id;
     const base = `/users/${enc(owner)}/for-you-chats`;
-    const screen = screenElement("fy-dm", "For You messages");
+    const stack = [];
     const session = { close };
     let dispose, visit = 0;
     let folder = options.folder === "requests" ? "requests" : "inbox";
     const direct = options.chatId || options.peerId;
+    const search = { query: "", requestIds: new Map() };
 
     function close() {
         if (active === session) active = null;
         visit++;
         dispose?.();
-        if (!screen.classList.contains("hidden")) host.closeScreen(screen);
-        screen.remove();
+        dispose = null;
+        for (const { screen } of stack.splice(0).reverse()) {
+            if (!screen.classList.contains("hidden")) host.closeScreen(screen);
+            screen.remove();
+        }
     }
-    function show(chat) {
+
+    // Each level needs its own detail entry for Android Back. Keep only
+    // the active level subscribed, and rebuild its parent from fresh data.
+    function push({ chat, preview, searching = false }) {
+        const parent = stack.at(-1);
+        if (parent) {
+            dispose?.();
+            dispose = null;
+            parent.screen.hidden = true;
+            parent.screen.classList.remove("fy-dm");
+            parent.screen.replaceChildren();
+        }
+        const screen = screenElement("fy-dm", searching ? "New message" : "For You messages");
+        const entry = { screen, chat, preview, searching };
+        stack.push(entry);
+        host.openScreen(screen);
+        whenHidden(screen).then(() => {
+            if (!stack.includes(entry)) return;
+            if (!parent || entry !== stack.at(-1) || parent.screen.classList.contains("hidden")) return close();
+            stack.pop();
+            screen.remove();
+            parent.screen.hidden = false;
+            parent.screen.classList.add("fy-dm");
+            render(parent);
+        });
+        render(entry);
+    }
+
+    function render({ screen, chat, preview, searching }) {
         dispose?.();
         const run = ++visit;
         const valid = () => run === visit && !screen.classList.contains("hidden") && host === forYouScreens()
@@ -79,38 +113,41 @@ function start(host, owner, profile, options) {
             try {
                 const result = await host.api.request(path, options);
                 if (!valid()) throw new Error("Stale chat");
+                if (options?.method && /\/(read|unread|accept|decline|block|for-me)([?]|$)/.test(path)) invalidateUnread(actor);
                 return result;
             } catch (error) {
                 if (valid() && isWebOff(error)) host.turnOff();
-                if (valid() && ["for_you_profile_required", "for_you_profile_age"].includes(error.detail?.code)) {
+                if (valid() && ["for_you_profile_required", "for_you_profile_age", "for_you_profile_parent_off"].includes(error.detail?.code)) {
                     profilesChanged({ selection: undefined });
                 }
                 throw error;
             }
         };
         const read = (path, params = {}) => request(base + path + "?" + new URLSearchParams({ identity_id: actor, ...params }));
-        const write = (path, data = {}, method = "POST") => method === "DELETE"
+        const write = (path, data = {}, method = "POST", signal) => method === "DELETE"
             ? request(base + path + "?identity_id=" + enc(actor), { method })
-            : request(base + path, { method, body: { ...data, identity_id: actor } });
-        const back = () => chat && !direct ? show() : close();
+            : request(base + path, { method, signal, body: { ...data, identity_id: actor } });
+        const find = () => { if (valid()) push({ searching: true }); };
+        const show = (room, initial) => { if (valid()) push({ chat: room, preview: initial }); };
+        const back = () => host.closeScreen(screen);
         screen.innerHTML = `<header class="fy-screen-bar">
             <button type="button" class="fy-icon-button" aria-label="Back" data-dm-back>${ICONS.back}</button>
-            <strong><span data-title>${chat ? "@" + esc(chat.peerHandle || "…") : "For You messages"}</span>
+            <strong><span data-title>${chat ? "@" + esc(chat.peerHandle || "…") : searching ? "New message" : "For You messages"}</span>
             <small>As @${esc(profile.username)}</small></strong>
             <button type="button" class="fy-icon-button" aria-label="Chat options" data-options hidden>${ICONS.more}</button>
         </header><div class="dm-pane"></div>`;
         screen.querySelector("[data-dm-back]").onclick = back;
         const context = { actor, screen, host, valid, read, write, back, show, request, base };
-        dispose = chat ? openRoom(context, chat) : inbox(context, folder, next => { folder = next; show(); });
+        if (searching) dispose = newMessage(context, search, profile.username);
+        else if (chat) dispose = openRoom(context, chat, preview);
+        else dispose = inbox(context, folder, next => { folder = next; render(stack.at(-1)); }, find);
     }
-    host.openScreen(screen);
-    whenHidden(screen).then(close);
-    show(direct ? options : null);
+    push({ chat: direct ? options : null });
     void host.api.request("/for-you/chats/opener-rules").then(updateOpeners).catch(() => {});
     return session;
 }
 
-function inbox(context, folder, select) {
+function inbox(context, folder, select, find) {
     const { actor, screen, valid, read, show, base, request } = context;
     const pane = screen.querySelector(".dm-pane");
     const received = folder === "requests";
@@ -118,9 +155,11 @@ function inbox(context, folder, select) {
         <button type="button" aria-pressed="${!received}" data-folder="inbox">Chats</button>
         <button type="button" aria-pressed="${received}" data-folder="requests">Requests<span></span></button>
     </nav><div class="dm-scroll">
+        ${received ? "" : `<button type="button" data-new-message class="dm-find" aria-label="New message" data-haptic="selection">${ICONS.search}Search For You profiles</button>`}
         <div data-pause></div><div data-list></div>
         <p role="status"></p><button class="fy-follow-button" data-more hidden></button>
     </div>`;
+    if (!received) pane.querySelector("[data-new-message]").onclick = find;
     const list = pane.querySelector("[data-list]");
     const more = pane.querySelector("[data-more]");
     const status = pane.querySelector('[role="status"]');

@@ -146,7 +146,8 @@ export function createDemoBackend({ getUserId }) {
         requests.push({ method, path, body: body ?? null, version: headers["X-Client-Version"] || null });
         await delay(Number(params.get("foryoudelay") || 60));
         const p = url.pathname;
-        if (p.includes("/for-you-chats") || p.includes("/for-you-messaging-pause")) return chatDemo(url, method, body, selection.identity_id);
+        if (p.endsWith("/activity/for-you")) return { enabled: true, profiles: [], groups: [] };
+        if (p.endsWith("/for-you-profiles/search") || p.includes("/for-you-chats") || p.includes("/for-you-messaging-pause")) return chatDemo(url, method, body, selection.identity_id);
         if (p === "/for-you/chats/opener-rules") return null;
         let match;
         if (switchedOff && (p.endsWith("/for-you") || p.endsWith("/for-you-profile-posts/refresh") || (method === "GET" && /\/posting-identities\/|\/posts\/[^/]+$|\/hashtags\/|\/sounds\/|\/discover/.test(p)))) {
