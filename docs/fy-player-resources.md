@@ -16,3 +16,11 @@ In Android Chromium, 18 swipes left 21 full card subtrees while the existing vid
 Run `PLAYWRIGHT_PORT=4683 npx playwright test --project=android --workers=1 --retries=0 tests/fy-resources.spec.js tests/fy-actor-sync.spec.js`. Additional focused tests in `for-you.spec.js` and `for-you-links.spec.js` cover media grants, retry, account transitions, hearts, backdrop playback and watch time. These are synthetic browser checks. Physical device memory pressure, OS eviction, battery usage and process memory were not measured.
 
 The existing For You gates remain authoritative. Revert the web change to restore the earlier playback lifecycle. There are no saved-data migrations or server changes.
+
+## Pending likes across players
+
+Before this change, closing a profile player discarded its pending likes. In a synthetic Android run against `e6ff60f`, the reopened tile kept a rejected heart, a successful like never reached the feed, and tapping Like then Undo then Back sent only PUT. These three tests failed before the fix. A fourth test caught Undo being lost when a reply replaced the button between pointer press and release during development.
+
+The feed, profile lists, Discover, watch history and linked posts now share pending writes for the current viewer and selected profile. Once an in-flight write finishes, the last requested change for that post can run. A rejected write restores the last confirmed state in the grid too. Buttons keep their DOM identity and focus. The original player can show a refusal only while that same post is still open. Changing profiles or signing out discards the queue and prevents replay. A request already sent may still have reached the server. The client cannot undo a request already committed under an old session.
+
+Six delayed-response tests in `tests/fy-actor-sync.spec.js` cover those cases plus a profile change and a session reset. All 31 focused Android Chromium checks passed across the actor, For You, own profile and setup specs. The tests used local demo accounts. They establish these races and their fixes, without attributing every report to the same cause. Existing server eligibility rules, public and private repost behavior, user-facing copy, settings and event types stay unchanged.

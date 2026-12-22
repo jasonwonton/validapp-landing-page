@@ -223,3 +223,98 @@ test("a previous profile's heart read cannot overwrite the new actor", async ({ 
     await heart.click();
     await expect.poll(async () => (await writes(page)).map(row => row.method)).toEqual(["PUT"]);
 });
+
+const gridHeart = page => page.locator(".fy-list-screen .fy-page").first().locator("[data-fy-action=like]");
+const feedHeart = page => page.locator(".fy-layer .fy-page").first().locator("[data-fy-action=like]");
+const reopen = page => page.locator(".fy-profile-screen [data-fy-tile]").first().click();
+const pressed = (heart, value) => expect(heart).toHaveAttribute("aria-pressed", String(value), { timeout: 1500 });
+
+// The grid and its player share the same card. Hold the *response* so Back
+// occurs after the server has seen the tap and before the player knows the result.
+async function holdProfileLike(page, refused = false) {
+    await open(page, refused ? "&fylike=followers" : "");
+    await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        const send = api.like;
+        api.like = post => {
+            api.like = send;
+            const hold = new Promise(resolve => window.respond = resolve);
+            return window.reply = send(post).finally(() => hold);
+        };
+    }, modulePath("for-you/profile-gate.js"));
+    await page.locator(".fy-layer .fy-avatar-button").first().click();
+    await reopen(page);
+    await pressed(gridHeart(page), false);
+    await gridHeart(page).tap();
+    await expect.poll(async () => (await writes(page)).map(r => r.method)).toEqual(["PUT"]);
+    await pressed(gridHeart(page), true);
+}
+
+async function backToGrid(page) {
+    await page.locator(".fy-list-screen [data-fy-close]").click();
+    await expect(page.locator(".fy-list-screen")).toHaveCount(0);
+}
+
+test("a delayed profile heart refusal restores the reopened tile without a stale sheet", async ({ page }) => {
+    await holdProfileLike(page, true);
+    await backToGrid(page);
+    await reopen(page);
+    await pressed(gridHeart(page), true);
+    await page.evaluate(() => window.respond());
+    await pressed(gridHeart(page), false);
+    await expect(gridHeart(page)).toHaveText("41");
+    await expect(page.locator("dialog.fy-sheet[open]")).toHaveCount(0);
+});
+
+test("a delayed profile heart updates the feed after Back", async ({ page }) => {
+    await holdProfileLike(page);
+    await backToGrid(page);
+    await page.locator(".fy-profile-screen [data-fy-close]").click();
+    await page.evaluate(() => window.respond());
+    await pressed(feedHeart(page), true);
+    await expect(feedHeart(page)).toHaveText("42");
+});
+
+test("a delayed profile heart preserves undo across closing and reopening the player", async ({ page }) => {
+    await holdProfileLike(page);
+    await gridHeart(page).tap();
+    await backToGrid(page);
+    await reopen(page);
+    await pressed(gridHeart(page), false);
+    await page.evaluate(() => window.respond());
+    await expect.poll(async () => (await writes(page)).map(r => r.method), { timeout: 1500 }).toEqual(["PUT", "DELETE"]);
+    await pressed(gridHeart(page), false);
+    await expect(gridHeart(page)).toHaveText("41");
+});
+
+test("a delayed profile heart response between press and release preserves the undo tap", async ({ page }) => {
+    await holdProfileLike(page);
+    const bounds = await gridHeart(page).boundingBox();
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    await page.evaluate(async () => { window.respond(); await window.reply; });
+    await page.mouse.up();
+    await expect.poll(async () => (await writes(page)).map(r => r.method), { timeout: 1500 }).toEqual(["PUT", "DELETE"]);
+    await pressed(gridHeart(page), false);
+});
+
+test("a delayed profile heart cannot cross a profile change or run a queued undo under a new actor", async ({ page }) => {
+    await holdProfileLike(page);
+    await gridHeart(page).tap();
+    await backToGrid(page);
+    await switchOnServer(page, true);
+    await page.evaluate(async () => { window.respond(); await window.reply; });
+    await reopen(page);
+    await pressed(gridHeart(page), false);
+    expect((await writes(page)).map(r => r.method)).toEqual(["PUT"]);
+    expect((await state(page)).sent.filter(e => e.type === "like")).toEqual([]);
+});
+
+test("a delayed profile heart drops queued writes and events on sign-out", async ({ page }) => {
+    await holdProfileLike(page);
+    await gridHeart(page).tap();
+    await page.evaluate(async () => { window.__validForYou.reset(); window.respond(); await window.reply; });
+    expect((await writes(page)).map(r => r.method)).toEqual(["PUT"]);
+    expect((await state(page)).pending).toEqual([]);
+    await expect(page.locator(".fy-list-screen")).toHaveCount(0);
+});
