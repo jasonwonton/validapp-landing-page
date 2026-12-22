@@ -85,7 +85,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const screen = screenElement("fy-profile-screen", handle);
         const commentId = sourcePost ? null : sourceCommentId || sourceComment?.id || null;
         const visit = {
-            screen, identityId, profile: null, posts: [], cursor: null, loadingPosts: false, dwell,
+            screen, identityId, profile: null, posts: [], cursor: null, loadingPosts: null, loaded: false, dwell,
+            removed: new Set(), blocked: new Set(),
             sourcePostId: sourcePost?.id || null, sourceCommentId: commentId, onReportComment,
             tab: "posts", byTab: {}, privateRepostIds: new Set(), own: null, bellNotice: null, isMine: Boolean(owner.is_mine), actingHandle: null, fromHeader: Boolean(owner.fromHeader),
         };
@@ -108,6 +109,9 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const closed = whenHidden(screen);
         void loadProfile(visit);
         await closed;
+        visit.loadingPosts = null;
+        visit.read = null;
+        visit.tileObserver?.disconnect();
         open.delete(visit);
         dwell?.settle(performance.now());
         screen.remove();
@@ -128,7 +132,10 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (profile?.avatar_url) mediaKeys.handHeaders(profile.avatar_url, profile.avatar_request_headers);
             renderHeader(visit);
             void loadActing(visit);
-            if (visit.isMine) void setUpOwn(visit).then(() => { if (visit.read === read) void loadPosts(visit, true); });
+            if (visit.isMine) {
+                await setUpOwn(visit, read);
+                if (visit.read === read) void loadPosts(visit, true);
+            }
             else if (profile?.is_private && !profile.can_view_posts && !profile.is_following) renderPrivate(visit);
             else void loadPosts(visit, true);
         } catch (error) {
@@ -201,8 +208,9 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                 : `<div>${inner}</div>`;
         };
         screen.querySelector("[data-fy-bell-slot]").innerHTML = visit.isMine ? "" : bellMarkup(profile);
+        const share = `<button class="fy-share-profile-button" type="button" data-fy-share-profile>${PROFILE_MORE_COPY.shareProfile}</button>`;
         let actions;
-        if (visit.isMine) actions = `<button class="fy-follow-button" type="button" data-fy-edit-profile>${esc("Edit profile")}</button>`;
+        if (visit.isMine) actions = `<div class="fy-own-actions"><button class="fy-follow-button" type="button" data-fy-edit-profile>Edit profile</button>${share}</div>`;
         else if (watchOnly) actions = `<p class="fy-profile-note">${esc(watchOnly)}</p>`;
         else actions = followMarkup(visit);
         const header = `<div class="fy-profile-header">
@@ -214,7 +222,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             ${favoriteSongMarkup(profile.favorite_song)}
             ${actions}
             ${visit.bellNotice ? `<p class="fy-profile-note" role="status">${esc(visit.bellNotice)}</p>` : ""}
-            <button class="fy-share-profile-button" type="button" data-fy-share-profile>${PROFILE_MORE_COPY.shareProfile}</button>
+            ${visit.isMine ? "" : share}
         </div>`;
         const body = screen.querySelector("[data-fy-profile-body]");
         const existing = body.querySelector(".fy-profile-header");
@@ -262,13 +270,15 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
 
     // ---- your own profile (OwnForYouProfileScreen) -------------------------------
     /** Your counts, your profile's views, and (with saves) Reposts and Liked. */
-    async function setUpOwn(visit) {
+    async function setUpOwn(visit, read) {
+        const { identityId } = visit;
         const config = forYouConfig();
         visit.own = { saves: config.for_you_saves_enabled === true, repostsPublic: config.for_you_reposts_public === true, identity: null };
         const setupAPI = await forYouSetupAPI();
         const [list, stats] = await Promise.all([
-            setupAPI?.profiles().catch(() => null), setupAPI?.stats(visit.identityId).catch(() => null),
+            setupAPI?.profiles().catch(() => null), setupAPI?.stats(identityId).catch(() => null),
         ]);
+        if (visit.read !== read) return;
         visit.own.identity = (Array.isArray(list) ? list : list?.identities || []).find((item) => item.id === visit.identityId) || null;
         if (visit.profile && stats) Object.assign(visit.profile, { posts: stats.posts, followers: stats.followers, following: stats.following, likes: stats.likes ?? visit.profile.likes });
         if (visit.profile) renderHeader(visit);
@@ -310,26 +320,30 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
 
     async function loadPosts(visit, first = false) {
         if (visit.loadingPosts || (!first && !visit.cursor)) return;
-        visit.loadingPosts = true;
+        const request = Symbol("grid");
+        visit.loadingPosts = request;
         const host = visit.screen.querySelector("[data-fy-grid-host]");
         try {
             const tab = visit.tab;
             const page = await fetchTab(visit, tab, first ? null : visit.cursor);
-            if (tab !== visit.tab) return;
+            if (visit.loadingPosts !== request) return;
             for (const id of page?.private_repost_ids || []) visit.privateRepostIds.add(id);
             const keep = await playable(page);
-            const fresh = (page?.posts || []).filter(keep).filter((post) => !visit.posts.some((item) => item.id === post.id));
+            if (visit.loadingPosts !== request) return;
+            visit.loaded = true;
+            const fresh = (page?.posts || []).filter(keep).filter((post) => visible(visit, post)).filter((post) => !visit.posts.some((item) => item.id === post.id));
             visit.posts.push(...fresh);
             visit.cursor = page?.next_cursor || null;
             renderGrid(visit);
             for (const player of listPlayers) if (player.visit === visit) player.setPosts(visit.posts.slice(), { end: null });
         } catch (error) {
+            if (visit.loadingPosts !== request) return;
             const code = error?.detail?.code || error?.detail?.detail?.code;
             if (isWebOff(error)) hooks.turnOff();
             else if (code === "for_you_profile_private") renderPrivate(visit);
             else if (first) host.innerHTML = `<div class="fy-notice"><p>${COPY.gridFailed}</p><button class="fy-state-button fy-state-button-dark" type="button" data-fy-retry-grid>${COPY.tryAgain}</button></div>`;
         } finally {
-            visit.loadingPosts = false;
+            if (visit.loadingPosts === request) visit.loadingPosts = null;
         }
     }
 
@@ -379,14 +393,24 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             }, { root: visit.screen, rootMargin: "0px 0px 400px 0px" });
             visit.tileObserver.observe(host.querySelector("[data-fy-grid-sentinel]"));
         }
+        if (note && !host.querySelector(".fy-only-you")) grid.insertAdjacentHTML("beforebegin", noteMarkup);
         const have = grid.childElementCount;
         grid.insertAdjacentHTML("beforeend", visit.posts.slice(have).map((post, offset) => tileMarkup(post, have + offset, handle, Boolean(own) && visit.tab === "reposts" && visit.privateRepostIds.has(post.id))).join(""));
         [...grid.children].slice(have).forEach((tile) => visit.tileObserver.observe(tile));
     }
 
-    function redrawGrid(visit) {
-        const grid = visit.screen.querySelector("[data-fy-grid]");
-        if (grid) grid.replaceChildren();
+    function visible(visit, post) {
+        return !visit.removed.has(post.id) && !visit.blocked.has(post.owner?.user_id);
+    }
+
+    // A report or block also applies to cached tabs and any page already in flight.
+    function purgeGrid(visit) {
+        const keep = (post) => visible(visit, post);
+        for (const tab of Object.values(visit.byTab)) tab.posts = tab.posts.filter(keep);
+        if (visit.posts.every(keep)) return;
+        visit.posts = visit.posts.filter(keep);
+        visit.tileObserver?.disconnect();
+        visit.screen.querySelector("[data-fy-grid-host]").replaceChildren();
         renderGrid(visit);
     }
 
@@ -422,7 +446,9 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                     visit.identityId = active.id;
                     visit.profile = null;
                     visit.actingHandle = null;
-                    Object.assign(visit, { posts: [], cursor: null, tab: "posts", byTab: {}, privateRepostIds: new Set(), own: null });
+                    Object.assign(visit, { loadingPosts: null, loaded: false, posts: [], cursor: null, tab: "posts", byTab: {}, privateRepostIds: new Set(), own: null });
+                    screen.querySelector("[data-fy-views-note]")?.remove();
+                    screen.querySelector("[data-fy-views]").setAttribute("aria-expanded", "false");
                     renderViews(visit);
                     visit.tileObserver?.disconnect();
                     visit.screen.querySelector("[data-fy-grid-host]").innerHTML = `<span class="fy-spinner fy-spinner-dark" role="status" aria-label="${COPY.loadingProfile}"></span>`;
@@ -436,9 +462,11 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
 
     function switchTab(visit, tab) {
         if (tab === visit.tab) return;
-        visit.byTab[visit.tab] = { posts: visit.posts, cursor: visit.cursor, loaded: true };
+        visit.byTab[visit.tab] = { posts: visit.posts, cursor: visit.cursor, loaded: visit.loaded };
+        visit.loadingPosts = null;
         visit.tab = tab;
         const saved = visit.byTab[tab];
+        visit.loaded = Boolean(saved?.loaded);
         visit.posts = saved?.posts || [];
         visit.cursor = saved?.cursor || null;
         visit.tileObserver?.disconnect();
@@ -545,8 +573,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             root, api, mediaKeys, outbox, selection, visits: null, sound,
             hooks: {
                 ...hooks,
-                // The author of every post here is this profile: back to it.
-                openProfile: () => closeScreen(screen),
+                // Likes and reposts can belong to another author.
+                openProfile: (post) => post.owner?.user_id === visit.identityId ? closeScreen(screen) : hooks.openProfile(post),
                 nearEnd: (at, total) => { if (at >= total - 4) void loadPosts(visit); },
                 retryEnd: () => null,
             },
@@ -584,8 +612,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                     for (const player of listPlayers) if (player.visit === visit) closeScreen(player.screen);
                     closeScreen(visit.screen);
                 } else {
-                    visit.posts = visit.posts.filter((post) => post.owner?.user_id !== identityId);
-                    redrawGrid(visit);
+                    visit.blocked.add(identityId);
+                    purgeGrid(visit);
                 }
             }
         },
@@ -594,9 +622,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         },
         postRemoved(postId) {
             for (const visit of open) {
-                if (!visit.posts.some((post) => post.id === postId)) continue;
-                visit.posts = visit.posts.filter((post) => post.id !== postId);
-                redrawGrid(visit);
+                visit.removed.add(postId);
+                purgeGrid(visit);
             }
         },
         followChanged(identityId, state) {

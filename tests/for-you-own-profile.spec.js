@@ -72,3 +72,52 @@ test("Reposts on a server before public reposts read your saved posts", async ({
     await expect(mine(page).locator(".fy-tile")).toHaveCount(2);
     expect((await debug(page)).requests.some((request) => request.path.endsWith("/saved-posts"))).toBe(true);
 });
+
+test("a quick change of grid loads the selected tab and leaves the other tab retryable", async ({ page }) => {
+    await signIn(page, "foryou=1", SAVES);
+    await openMine(page);
+    const screen = mine(page);
+    await expect(screen.locator(".fy-tile")).toHaveCount(5);
+    // Switch before the first tab's request has resolved.
+    await screen.evaluate((node) => {
+        node.querySelector('[data-fy-grid-tab="reposts"]').click();
+        node.querySelector('[data-fy-grid-tab="liked"]').click();
+    });
+    await expect(screen.locator(".fy-tile")).toHaveCount(3);
+    await screen.getByRole("tab", { name: "Reposts" }).click();
+    await expect(screen.locator(".fy-tile")).toHaveCount(4);
+    await expect(screen.locator(".fy-tile-lock")).toHaveCount(1);
+});
+
+test("a report or block removes posts from cached tabs and late pages", async ({ page }) => {
+    await signIn(page, "foryou=1", SAVES);
+    await page.evaluate(async ([profile, gate]) => {
+        const { createProfileScreens } = await import(profile);
+        const { forYouSetupAPI } = await import(gate);
+        const setup = await forYouSetupAPI();
+        const [me] = await setup.profiles();
+        const post = (id, user_id) => ({ id, owner: { user_id, username: "demo" }, media: [], counts: {} });
+        const posts = [post("reported", "a"), post("ok", "a"), post("blocked", "b")];
+        setup.ownPosts = async () => ({ posts });
+        setup.likedPosts = () => new Promise((resolve) => { window.finishLikes = () => resolve({ posts }); });
+        const screens = createProfileScreens({
+            api: { profile: async () => me, userId: () => "demo" },
+            selection: () => null, playable: async () => () => true, mediaKeys: { handHeaders() {} },
+            openScreen: (screen) => screen.classList.remove("hidden"), hooks: {},
+        });
+        window.profileTest = screens;
+        void screens.open({ owner: { user_id: me.id, username: me.username, is_mine: true } });
+    }, [modulePath("for-you/profile.js"), modulePath("for-you/profile-gate.js")]);
+    const screen = mine(page);
+    await expect(screen.locator(".fy-tile")).toHaveCount(3);
+    await screen.getByRole("tab", { name: "Liked" }).click();
+    await page.waitForFunction(() => Boolean(window.finishLikes));
+    await page.evaluate(() => {
+        window.profileTest.postRemoved("reported");
+        window.profileTest.ownerBlocked("b");
+        window.finishLikes();
+    });
+    await expect(screen.locator(".fy-tile")).toHaveCount(1);
+    await screen.getByRole("tab", { name: "Posts", exact: true }).click();
+    await expect(screen.locator(".fy-tile")).toHaveCount(1);
+});
