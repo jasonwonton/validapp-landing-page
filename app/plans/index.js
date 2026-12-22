@@ -1,3 +1,4 @@
+import { allPlans, cardsForViewer, ensureStyles, friendCards, live } from "./strip.js";
 import { getFriends } from "../friends/api.js";
 import { timeZone } from "../friends/model.js";
 import { confirmBlock, PERSON_SAFETY_COPY } from "../safety/person-safety.js";
@@ -6,28 +7,16 @@ import { isPlanToken } from "../routes/plan-link.js";
 import { userMessage } from "../user-message.js";
 import { escapeChatHTML as esc } from "../chat/models.js";
 import { actions, appendUnique, canShowHangout, createPayload, mergePage, schoolChoice, selectionLimit, sentNotice, whenPayload } from "./model.js";
-import { action, album, canAdd, changeView, detail, editor, frame, historyView, home, isMember, linkMessage, media, peopleView, photoView } from "./view.js";
+import { action, album, canAdd, changeView, detail, editor, frame, friendView, historyView, home, isMember, linkMessage, media, peopleView, photoView } from "./view.js";
 
 const encode = encodeURIComponent;
 const cursor = value => value ? "?cursor=" + encode(value) : "";
 const haptic = () => window.ValidPreferences?.haptic?.("success");
-let styles;
-function ensureStyles() {
-    return styles ||= new Promise((resolve,reject) => {
-        const link = document.createElement("link");
-        link.href = new URL("./styles.css", import.meta.url).href;
-        link.rel = "stylesheet";
-        link.onload = resolve;
-        link.onerror = () => { styles = null; link.remove(); reject(new Error()); };
-        document.head.append(link);
-    });
-}
-
-export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,closeScreen,demoMode}) {
+export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfig,openChat,openScreen,closeScreen,demoMode}) {
     let screen, session, opening = 0;
     const enabled = () => canShowHangout(getConfig()) && getConfig().enable_chats && getConfig().enable_web_chats;
     const flags = () => [getConfig()?.plans_whos_down_enabled,getConfig()?.plans_memento_enabled].join(",");
-    const valid = s => s && s === session && s.user === getUserId() && s.api === getAPI() && s.flags === flags()
+    const valid = s => s && s === session && s.user === getUserId() && s.api === getAPI() && s.revision === s.api.sessionRevision && s.flags === flags()
         && (!s.draft?.open || !!s.draft.schoolChoice === (getConfig()?.plans_school_post_enabled === true))
         && enabled() && !s.abort.signal.aborted && !screen.classList.contains("hidden");
     function releasePreview(s) {
@@ -37,12 +26,14 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
     function reset(leaving = true) {
         ++opening;
         if (!session) return;
+        const changed = session.changed;
         session.abort.abort();
         releasePreview(session);
         session = null;
         if (!screen.classList.contains("hidden")) closeScreen(screen,{leaving});
         screen.remove();
         screen = null;
+        if (changed) queueMicrotask(() => getDiscovery()?.refresh());
     }
     function sync() { if (session && !valid(session)) reset(); }
     const request = (s,path,method = "GET",body) => {
@@ -79,6 +70,10 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
             if (!valid(s)) return;
             const message = userMessage(error,"Couldn't load. Try again.");
             if (s.loading || [403,404,409,410].includes(error?.status)) {
+                if (s.fromStrip || s.down) {
+                    s.changed = true;
+                    getDiscovery()?.invalidate();
+                }
                 releasePreview(s);
                 const retry = s.loading || (() => list(s));
                 s.retry = retry;
@@ -101,7 +96,8 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         // Resolving can create a real ask. Check the originating visit one last
         // time before this sheet takes over navigation and owns its session.
         if (key !== opening || user !== getUserId() || !enabled() || options.isCurrent?.() === false) return;
-        const s = session = { api:getAPI(),user,flags:flags(),abort:new AbortController(),history:true };
+        const api = getAPI();
+        const s = session = { api,revision:api.sessionRevision,user,flags:flags(),abort:new AbortController(),history:true };
         screen = document.createElement("section");
         screen.id = "plansScreen";
         screen.className = "detail-screen plans-screen hidden";
@@ -115,6 +111,33 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
             if (plan === "exit" || (plan === "back" && !s.back)) return void exit(s);
             void run(s,() => click(s,plan,id));
         });
+        function pageBy(delta) {
+            if (!valid(s) || !screen.querySelector(".pl-friend")) return;
+            void run(s,()=>pageFriend(s,delta));
+        }
+        screen.addEventListener("keydown",event=>{
+            if (event.altKey || event.ctrlKey || event.metaKey || !screen.querySelector(".pl-friend")) return;
+            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                event.preventDefault();
+                pageBy(event.key === "ArrowLeft" ? -1 : 1);
+            }
+        });
+        let start;
+        screen.addEventListener("touchstart",event=>{
+            // Reserve the left edge for the app's swipe-back gesture.
+            start = event.touches.length === 1 && event.touches[0].clientX > 24 && event.target.closest(".pl-friend") ? event.touches[0] : null;
+        },{passive:true});
+        screen.addEventListener("touchcancel",()=>{ start = null; });
+        screen.addEventListener("touchend",event=>{
+            const end = event.changedTouches[0];
+            if (!start || !end) return;
+            const x = end.clientX-start.clientX, y = end.clientY-start.clientY;
+            start = null;
+            if (Math.abs(x)>50 && Math.abs(x)>Math.abs(y)*1.6) {
+                if (event.cancelable) event.preventDefault();
+                pageBy(x<0 ? 1 : -1);
+            }
+        },{passive:false});
         screen.addEventListener("input", event => input(s,event.target));
         screen.addEventListener("change", event => {
             const field = event.target;
@@ -130,7 +153,8 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         });
         observer.observe(screen,{attributes:true,attributeFilter:["class"]});
         s.abort.signal.addEventListener("abort",() => observer.disconnect(),{once:true});
-        const first = () => "inviteToken" in options ? openLink(s,options.inviteToken)
+        const first = () => options.down ? fromChats(s,options)
+            : "inviteToken" in options ? openLink(s,options.inviteToken)
             : options.hangoutId ? showAlbum(s,options.hangoutId)
             : options.planId ? showPlan(s,options.planId)
             : options.history ? history(s)
@@ -151,14 +175,18 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         catch (error) { if (error.status === 404) return null; throw error; }
     }
     async function list(s) {
-        s.linkPlanId = null;
+        s.linkPlanId = s.down = s.all = s.fromStrip = null;
         s.loading = () => list(s);
+        s.readingList = true;
         const [response,strip] = await Promise.all([
-            request(s,"plans"), getConfig().plans_whos_down_enabled ? optional(s,"whos-down").catch(() => null) : null,
+            request(s,"plans"), getConfig().plans_whos_down_enabled === true
+                ? getDiscovery()?.read() ?? optional(s,"whos-down").catch(() => null) : null,
         ]);
-        s.strip = strip;
+        if (!valid(s)) return;
+        s.readingList = false;
+        s.strip = cardsForViewer(strip,s.user);
         s.draft = s.change = s.plan = null;
-        paint(s,"Plans",home({plans:response.plans,strip,history:s.history},s.api),null);
+        paint(s,"Plans",home({plans:response.plans,strip:s.strip,history:s.history},s.api),null);
     }
     async function history(s,more = false) {
         const page = await optional(s,"hangouts"+cursor(more && s.historyData.next_cursor));
@@ -201,15 +229,55 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
             paint(s,"Plans",linkMessage("Couldn't open this link. Check your connection and try again.",true),null);
         }
     }
+    function showAll(s,own = false) {
+        s.all = own ? "mine" : "all";
+        const cards = s.strip.plans.filter(card=>live(card) && (!own || card.mine));
+        if (!cards.length) return s.down ? reset(false) : list(s);
+        paint(s,own ? "Your plans" : "Who's down?",allPlans(cards,s.api),s.down ? null : () => list(s));
+    }
+    function parent(s) {
+        if (s.all) return () => showAll(s,s.all === "mine");
+        return s.down ? null : () => list(s);
+    }
+    async function fromChats(s,{down,id,strip}) {
+        if (getConfig().plans_whos_down_enabled !== true) return reset(false);
+        s.strip = cardsForViewer(strip,s.user);
+        s.down = true;
+        if (down === "mine" || down === "all") return showAll(s,down === "mine");
+        const card = s.strip?.plans.find(c=>c.plan_id === id);
+        if (!card) return reset(false);
+        if (down === "hangout") return showAlbum(s,id);
+        if (down === "plan") return showPlan(s,id);
+        await showPlan(s,id,card);
+        if (!valid(s)) return;
+        // Retry can re-read the list, never repeat a one-tap write.
+        s.loading = null;
+        if (down === "join") return answer(s);
+        if (down === "hide") return end(s,"pass");
+    }
+    function pageFriend(s,delta) {
+        const cards = friendCards(s.strip.plans,s.plan.organizer.user_id);
+        const index = cards.findIndex(c=>c.plan_id === s.planId);
+        if (index < 0) return afterRemoval(s,0);
+        const next = cards[index+delta];
+        if (next) return showPlan(s,next.plan_id,next);
+    }
+    function afterRemoval(s,index) {
+        const cards = friendCards(s.strip.plans,s.plan.organizer.user_id);
+        const next = cards[Math.min(index,cards.length-1)];
+        if (next) return showPlan(s,next.plan_id,next);
+        return s.down ? reset(false) : list(s);
+    }
     async function showPlan(s,id,card) {
-        const p = card || await request(s,planPath(id));
-        if (!card) return showPlanResult(s,p);
-        s.plan = p;
-        s.room = p.chat_id;
+        if (!card) return showPlanResult(s,await request(s,planPath(id)));
+        const cards = friendCards(s.strip.plans,card.organizer.user_id);
+        if (!cards.includes(card)) return s.down ? reset(false) : list(s);
+        s.plan = card;
+        s.room = null;
         s.planId = id;
         s.fromStrip = true;
         s.draft = s.change = null;
-        paint(s,"Who's down?",detail(p,true,s.history,s.api),() => list(s));
+        paint(s,"Who's down?",friendView(card,cards,s.api),parent(s));
     }
     function returnToPlan(s) {
         return showPlan(s,s.planId,s.fromStrip ? s.plan : null);
@@ -222,7 +290,8 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
     }
     function drawAlbum(s,keep = false) {
         releasePreview(s);
-        paint(s,"Hangout",album(s.album,s.api,getConfig()),s.plan && s.planId === s.album.plan_id ? () => returnToPlan(s) : () => history(s),"",keep);
+        paint(s,"Hangout",album(s.album,s.api,getConfig()),s.plan && !s.fromStrip && s.planId === s.album.plan_id ? () => returnToPlan(s)
+            : s.down || s.all ? parent(s) : () => history(s),"",keep);
     }
     function viewPic(s,index) {
         if (!media(s.album)[index]) return;
@@ -387,7 +456,7 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         s.planId = p.id;
         s.fromStrip = false;
         s.draft = s.change = null;
-        paint(s,"Plan",detail(p,false,s.history,s.api,s.user),s.linkPlanId === p.id ? null : () => list(s));
+        paint(s,"Plan",detail(p,s.history,s.api,s.user),s.linkPlanId === p.id ? null : parent(s));
     }
     async function write(s,path,method = "POST",body) {
         s.writing = true;
@@ -395,6 +464,16 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         try {
             const result = await request(s,path,method,body);
             if (!valid(s)) throw new DOMException("Closed","AbortError");
+            const consumed = /\/(accept|leave|pass|cancel)$/.test(path);
+            if (consumed || path === "plans" || path.startsWith("whos-down/") || path.startsWith("plan-mutes/")) {
+                s.changed = true;
+                // The all-plans sheet retains its own snapshot behind the
+                // detail screen. Back must not offer a consumed card again.
+                if (s.strip && consumed) {
+                    s.strip.plans = s.strip.plans.filter(card => card.plan_id !== s.planId);
+                }
+                getDiscovery()?.invalidate();
+            }
             haptic();
             return result;
         } finally { s.writing = false; }
@@ -416,9 +495,10 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         notice(s,sentNotice(body,p));
     }
     async function answer(s,suggested_when) {
+        if (s.fromStrip && !live(s.plan)) return afterRemoval(s,0);
         if (!s.fromStrip && !actions(s.plan).answer) return returnToPlan(s);
         const result = await write(s,planPath(s.planId,"/accept"),"POST",{timezone:timeZone(),suggested_when});
-        if (s.linkPlanId === s.planId && result.chat_id) {
+        if ((s.linkPlanId === s.planId || s.down) && result.chat_id) {
             reset();
             return openChat(result.chat_id);
         }
@@ -432,7 +512,20 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
             : p.status === "pending" ? "It just ends. Nobody's told why." : "Everyone in the chat sees it was cancelled. The chat stays.";
         const label = pass ? "Not now" : key === "leave" ? "I can't make it" : "Cancel plan";
         if (!await confirmSheet({title,message,confirmLabel:label,destructive:!pass})) return;
-        await write(s,s.fromStrip ? "whos-down/"+encode(s.planId)+"/hide" : planPath(s.planId,"/"+key));
+        if (s.fromStrip) {
+            if (!valid(s)) return;
+            const index = friendCards(s.strip.plans,p.organizer.user_id).indexOf(p);
+            if (index < 0) return afterRemoval(s,0);
+            try { await write(s,"whos-down/"+encode(s.planId)+"/hide"); }
+            catch (error) {
+                if (error.status !== 404 || !valid(s)) throw error;
+                getDiscovery()?.invalidate();
+                s.changed = true;
+            }
+            s.strip.plans = s.strip.plans.filter(c=>c.plan_id !== s.planId);
+            return afterRemoval(s,index);
+        }
+        await write(s,planPath(s.planId,"/"+key));
         if (s.linkPlanId === s.planId) return reset(false);
         return list(s);
     }
@@ -452,10 +545,12 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         const safety = await import("../safety/index.js");
         if (!valid(s) || !who?.user_id || who.user_id === s.user) return;
         const choice = await safety.actionSheet({title:who.first_name,actions:[
+            ...(s.fromStrip ? [{value:"mute",label:(s.plan.organizer_muted ? "Unmute" : "Mute")+" plans from "+who.first_name}] : []),
             {value:"report",label:PERSON_SAFETY_COPY.report,icon:"flag"},
             {value:"block",label:PERSON_SAFETY_COPY.block,icon:"block",destructive:true},
         ]});
         if (!valid(s)) return;
+        if (choice === "mute") return click(s,"mute");
         if (choice === "report") {
             if (!await safety.reportPerson({api:s.api,viewerId:s.user,reportedUserId:who.user_id,firstName:who.first_name,
                 photosEnabled:getConfig()?.enable_report_photos === true,userMessage})) return;
@@ -488,7 +583,17 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         case "hangouts": return history(s);
         case "more-history": return history(s,true);
         case "plan": return showPlan(s,id);
-        case "friend": return showPlan(s,id,s.strip.plans.find(p => p.plan_id === id));
+        case "friend": {
+            const card = s.strip?.plans.find(p => p.plan_id === id);
+            if (card) return showPlan(s,id,card);
+            return;
+        }
+        case "all": case "mine": return showAll(s,key === "mine");
+        case "previous-plan": case "next-plan": return pageFriend(s,key === "next-plan" ? 1 : -1);
+        case "swap-photo": {
+            const photo = screen.querySelector(".pl-friend-photo");
+            return photo.prepend(photo.lastElementChild);
+        }
         case "hangout": return showAlbum(s,id);
         case "more-album": return showAlbum(s,s.album.plan_id,true);
         case "photo": return viewPic(s,media(s.album).findIndex(pic => pic.item_id === id));
@@ -527,6 +632,10 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
             const p = s.plan;
             const muted = s.fromStrip ? p.organizer_muted : p.asker_muted;
             await write(s,"plan-mutes/"+encode((p.invited_by || p.organizer).user_id),muted ? "DELETE" : "PUT");
+            if (s.fromStrip) {
+                for (const card of s.strip.plans) if (card.organizer.user_id === p.organizer.user_id) card.organizer_muted = !muted;
+                return returnToPlan(s);
+            }
             return list(s);
         }
         case "chat": {
@@ -537,5 +646,8 @@ export function createPlans({getAPI,getUserId,getConfig,openChat,openScreen,clos
         }
         }
     }
-    return {open,reset,sync};
+    function closeDiscovery() {
+        if (session && (session.readingList || (!session.draft && (session.strip || session.down)))) reset(false);
+    }
+    return {open,reset,sync,closeDiscovery};
 }

@@ -239,7 +239,7 @@ export function createChatsView({ demoMode, openChatFromElsewhere, openDetailScr
                 <div class="chat-requests-slot"></div>
                 <section class="chat-repeat-picks hidden" aria-live="polite"></section>
                 <section class="chat-say-hi hidden" aria-labelledby="chatSayHiTitle"></section>
-                <section class="chat-recent hidden" aria-label="Recent conversations"><h2>Recent</h2><div class="chat-recent-rail"></div></section>
+                <section class="chat-recent hidden" aria-label="Recent conversations"><h2>Recent</h2><div class="chat-recent-rail"></div><div class="pl-inbox" hidden></div></section>
                 <div class="chat-list" aria-label="Conversations"></div>
             </section>
             <section class="chat-create-screen hidden" data-chat-screen="create">
@@ -1157,7 +1157,10 @@ export function createChatsView({ demoMode, openChatFromElsewhere, openDetailScr
             const { createChatSocial } = await import("./social.js");
             if (epoch !== socialEpoch) return;
             social ||= createChatSocial({ $, api, userId, getConfig, getForYou, softHaptic, openChat, demoMode,
-                openChatFromElsewhere, openDetailScreen, closeDetailScreen, store, showToast });
+                openChatFromElsewhere, openDetailScreen, closeDetailScreen, store, showToast,
+                refreshRecent: renderRecentConversations,
+                listVisible: () => activation?.isCurrent?.() && !store.state.activeChatId &&
+                    !new URLSearchParams(location.search).has("chat") && !$(".chat-list-screen").classList.contains("hidden") });
             await social.sync(refresh);
         } catch { /* A failed optional module must leave ordinary chats usable. */ }
     }
@@ -1242,7 +1245,10 @@ export function createChatsView({ demoMode, openChatFromElsewhere, openDetailScr
 
     async function refresh() {
         if (store.state.activeChatId) await openChat(store.state.activeChatId, { updateHistory: false, force: true });
-        else await loadChats();
+        else {
+            social?.refreshDiscovery(true);
+            await loadChats();
+        }
     }
 
     function showScreen(name) {
@@ -1254,6 +1260,7 @@ export function createChatsView({ demoMode, openChatFromElsewhere, openDetailScr
         const listWasShown = !listScreen.classList.contains("hidden");
         if (name !== "list" && listWasShown && listScreen.getClientRects().length) chatListPlace = { top: window.scrollY, list: window.scrollY - chatListTop(), drawn: chatListDrawn, at: 0 };
         $$('[data-chat-screen]').forEach((screen) => screen.classList.toggle("hidden", screen.dataset.chatScreen !== name));
+        if (name === "list") social?.refreshDiscovery();
         if (name === "list" && !listWasShown && chatListPlace) {
             chatListPlace.at = performance.now();
             restoreChatListPlace();
@@ -1466,8 +1473,9 @@ export function createChatsView({ demoMode, openChatFromElsewhere, openDetailScr
 
     function renderRecentConversations() {
         const chats = recentStripOrder(recentConversations(store.state.chats));
-        $(".chat-recent").classList.toggle("hidden", !chats.length || !$(".chat-search-results").classList.contains("hidden"));
-        reconcileKeyedElements($(".chat-recent-rail"), chats.map(chat => {
+        const down = social?.recentItems() || [];
+        $(".chat-recent").classList.toggle("hidden", (!chats.length && !down.length) || !$(".chat-search-results").classList.contains("hidden"));
+        const entries = chats.map(chat => {
             const isGroup = isGroupChatSummary(chat);
             const name = isGroup ? chat.display_name : (chat.pair_display_name || chat.display_name).split(/\s+/)[0];
             const unread = Math.max(0, Number(chat.unread_count) || 0);
@@ -1481,7 +1489,8 @@ export function createChatsView({ demoMode, openChatFromElsewhere, openDetailScr
             url.searchParams.set('chat', chat.id);
             const html = `<a class="chat-recent-link ${attentionPriority(chat) > 1 ? "attention" : ""}" aria-describedby="chat-presence-${escapeChatHTML(chat.id)}" data-presence-watch="${escapeChatHTML(chat.id)}" data-list-key="${escapeChatHTML(chat.id)}" data-open-chat="${escapeChatHTML(chat.id)}" href="${escapeChatHTML(url.pathname + url.search)}" aria-label="${escapeChatHTML(chat.display_name)}${hint ? `, ${escapeChatHTML(hint)}` : ""}"><span class="chat-recent-avatar">${conversationAvatarMarkup(chat)}<i class="chat-presence-dot" role="img" data-presence-dot="${escapeChatHTML(chat.id)}" aria-label="Active now" hidden></i>${unread ? '<i class="chat-recent-unread" aria-hidden="true"></i>' : ''}</span><span class="chat-recent-name">${escapeChatHTML(name)}</span><small id="chat-presence-${escapeChatHTML(chat.id)}" class="chat-presence-label" data-presence-label="${escapeChatHTML(chat.id)}" hidden></small></a>`;
             return { key: chat.id, html };
-        }));
+        });
+        reconcileKeyedElements($(".chat-recent-rail"), [...down,...entries]);
     }
 
     // ---- Say hi (SayHiInboxCard / SayHiModel) -----------------------------
