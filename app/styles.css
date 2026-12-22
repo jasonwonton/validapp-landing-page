@@ -2480,12 +2480,23 @@ body:not(.play-active) .vote-failure-banner { display: none; }
 .weekly-game-tile-row:has(> :nth-child(4)) {
     display:flex; overflow-x:auto; scroll-snap-type:x mandatory; padding:6px 0; scrollbar-width:none;
 }
-.weekly-game-tile-row:has(> :nth-child(4)) .weekly-game-tile { flex:0 0 29%; scroll-snap-align:start; }
+.weekly-game-tile-row:has(> :nth-child(4)) .weekly-game-tile { flex:0 0 max(76px, calc((100% - 12px) / 3.55)); scroll-snap-align:start; }
+.weekly-game-controls { display:grid; justify-items:center; flex:none; }
+.weekly-game-advance {
+    display:grid; place-items:center; width:44px; height:44px; padding:0; border:0;
+    background:none; cursor:pointer; color:var(--on-peach);
+}
+.weekly-game-advance .ui-icon {
+    box-sizing:border-box; width:28px; height:28px; padding:4px;
+    background:var(--peach); border:2px solid currentColor; border-radius:50%; stroke-width:3;
+}
+.weekly-game-advance.at-end .ui-icon { transform:rotate(180deg); }
 .weekly-game-tile-icon.quiz-featured { outline:3px solid var(--peach,#ffb15e); outline-offset:2px; }
 @media(prefers-reduced-motion:no-preference) {
     .weekly-game-tile-icon.quiz-featured { animation:quiz-glow 1.5s ease-in-out 2; }
     @keyframes quiz-glow { 50%{outline-color:#fa7489;outline-offset:4px} }
 }
+.weekly-game-tile-row:has(> :nth-child(4)) .weekly-game-tile-name,
 .weekly-game-tile[data-open-quiz] .weekly-game-tile-name {
     white-space:normal; text-wrap:balance; line-height:1.08; font-size:13px;
 }

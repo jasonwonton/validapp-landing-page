@@ -214,6 +214,30 @@ function weeklyGamePledge(release) {
     return home.mode === "campaign" && home.title && home.cta && Array.isArray(home.chips) ? home.chips[0] || "" : "";
 }
 
+function weeklyGameSlotLabel(slot) {
+    const tag = weeklyGameSlotTag(slot);
+    return [slot.release.title, weeklyGamePledge(slot.release), tag === "Play" ? "" : tag].filter(Boolean).join(", ");
+}
+
+function wireGameAdvance(row, button) {
+    const atEnd = () => row.scrollLeft + row.clientWidth >= row.scrollWidth - 1;
+    const update = () => {
+        const back = atEnd();
+        if (button.classList.contains('at-end') === back) return;
+        button.classList.toggle('at-end', back);
+        button.setAttribute('aria-label', back ? 'Back to first game' : 'More games');
+    };
+    row.addEventListener('scroll', update, {passive:true});
+    update();
+    button.addEventListener('click', () => {
+        // Start with the partially visible tile, including after a manual swipe.
+        const viewport = row.getBoundingClientRect();
+        const next = Array.from(row.children).find(tile => tile.getBoundingClientRect().right > viewport.right + 1);
+        const left = atEnd() || !next ? 0 : row.scrollLeft + next.getBoundingClientRect().left - viewport.left;
+        row.scrollTo({left, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+    });
+}
+
 function renderWeeklyGameEntry() {
     const root = document.querySelector("#weeklyGameRoot");
     if (!root) return;
@@ -232,6 +256,7 @@ function renderWeeklyGameEntry() {
     }
     const slots = weeklyGameState.slots;
     if (slots.length >= 2 || hasQuiz) {
+        const offset = root.querySelector('.weekly-game-tile-row')?.scrollLeft;
         root.innerHTML = `<div class="weekly-game-row weekly-game-tiles">
             <div class="weekly-game-tile-row">${slots.map((slot, index) => {
                 if (slot.quiz) {
@@ -243,12 +268,17 @@ function renderWeeklyGameEntry() {
                 }
                 const caption = weeklyGameSlotCaption(slot);
                 const pledge = weeklyGamePledge(slot.release);
-                const tag = weeklyGameSlotTag(slot);
-                const label = [slot.release.title, pledge, tag === "Play" ? "" : tag].filter(Boolean).join(", ");
+                const label = weeklyGameSlotLabel(slot);
                 return `<button class="weekly-game-tile" type="button" data-weekly-game-tile="${index}" aria-label="${escapeHTML(label)}"><span class="weekly-game-tile-icon">${weeklyGameArtMarkup(slot.release, 44)}${pledge ? `<span class="weekly-game-pledge">${escapeHTML(pledge)}</span>` : ""}</span><span class="weekly-game-tile-name">${escapeHTML(slot.release.title || "Game")}</span>${caption ? `<small>${escapeHTML(caption)}</small>` : ""}</button>`;
             }).join("")}</div>
-            ${hideButton("Hide games")}
+            ${slots.length > 3 ? `<div class="weekly-game-controls">
+                ${hideButton("Hide games")}
+                <button type="button" class="weekly-game-advance" aria-label="More games">${uiIcon('next')}</button>
+            </div>` : hideButton("Hide games")}
         </div>`;
+        const row = root.querySelector('.weekly-game-tile-row');
+        if (offset) row.scrollLeft = offset;
+        if (slots.length > 3) wireGameAdvance(row, root.querySelector('.weekly-game-advance'));
         return;
     }
     const home = weeklyGameHome(release);
@@ -265,6 +295,8 @@ function renderWeeklyGameEntry() {
 async function refreshWeeklyGameRanks(generation, { force = false } = {}) {
     const releases = (weeklyGameState.slots.length >= 2 || weeklyGameState.slots[0]?.quiz ? weeklyGameState.slots.map((slot) => slot.release) : [weeklyGameState.featured?.release])
         .filter((release) => release?.id && weeklyGameShowsScore(release))
+        // Leave offscreen leaderboards to the game home. Keep the existing Inbox request budget.
+        .slice(0, 3)
         .filter((release) => force || Date.now() - (weeklyGameState.ranks.get(release.id)?.at || 0) > WEEKLY_GAME_RANK_MAX_AGE_MS);
     if (!releases.length || !api.getWeeklyGameLeaderboard) return;
     await Promise.all(releases.map(async (release) => {
@@ -272,7 +304,17 @@ async function refreshWeeklyGameRanks(generation, { force = false } = {}) {
         if (generation !== weeklyGameGeneration || !board) return;
         weeklyGameState.ranks.set(release.id, { rank: board.unlocked === false ? null : board.me?.rank || null, at: Date.now() });
     }));
-    if (generation === weeklyGameGeneration) renderWeeklyGameEntry();
+    if (generation !== weeklyGameGeneration) return;
+    // On a scrolling row only the accessibility labels use ranks. Updating them
+    // in place keeps focus and momentum when a slow rank request completes.
+    if (weeklyGameState.slots.length > 3) {
+        document.querySelectorAll('#weeklyGameRoot [data-weekly-game-tile]').forEach(button => {
+            const slot = weeklyGameState.slots[Number(button.dataset.weeklyGameTile)];
+            if (slot?.release) button.setAttribute('aria-label', weeklyGameSlotLabel(slot));
+        });
+    } else {
+        renderWeeklyGameEntry();
+    }
 }
 
 async function refreshWeeklyGame({ forceRanks = false } = {}) {
@@ -291,7 +333,7 @@ async function refreshWeeklyGame({ forceRanks = false } = {}) {
         weeklyGameState.entry = weeklyGameEntry(result?.release);
         weeklyGameState.slots = (Array.isArray(result?.games) ? result.games : [])
             .filter((slot) => slot?.release && weeklyGameEntry(slot.release))
-            .slice(0, 3);
+            .slice(0, 10);
         if (result?.school_quiz) {
             if (weeklyGameState.entry && !weeklyGameState.slots.length) weeklyGameState.slots.push({ release:result.release, kind:'weekly' });
             weeklyGameState.slots = weeklyGameState.slots.filter(slot => slot.release.game_id !== "hand-ninja");

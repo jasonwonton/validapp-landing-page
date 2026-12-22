@@ -229,7 +229,10 @@ export class ValidAPI {
     getWeeklyGame(options = {}) {
         return this.request('/easter-egg/featured', {
             // Keep in sync with CAMERA_MODES in weekly-game/compat.js.
-            ...options, headers: { 'X-Easter-Egg-Camera-Modes': 'hand-package-v1,hand-package-v2' },
+            ...options, headers: {
+                'X-Easter-Egg-Camera-Modes': 'hand-package-v1,hand-package-v2',
+                'X-Easter-Egg-Features': 'games-row-10-v1',
+            },
         });
     }
 
