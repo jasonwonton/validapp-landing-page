@@ -5,6 +5,13 @@ const release=JSON.parse(readFileSync('tests/fixtures/weekly-game/release.json')
 const school={id:1,name:'East High'};
 test.use({serviceWorkers:'block',viewport:{width:390,height:844}});
 
+// Install clocks and API observers only after the protected play page has loaded.
+async function visitGuest(page) {
+    const response = await page.goto('/quiz/', {waitUntil: 'commit'});
+    await page.waitForURL('**/app/quiz/', {waitUntil: 'load'});
+    return response;
+}
+
 test('guest starts without sign-in, answers once, sees scores and enters Valid after play',async({page})=>{
     const requests=[];
     await page.route('**/api/v1/school-quiz/guest',route=>{
@@ -20,7 +27,7 @@ test('guest starts without sign-in, answers once, sees scores and enters Valid a
         return route.fulfill({json:{...round,phase:'result',score:500,rival_score:320,correct:5,change:0,rating:1200}});
     });
     await page.route('**/highschools/search?*',route=>route.fulfill({json:{schools:[school]}}));
-    const open=await page.goto('/quiz/');
+    const open=await visitGuest(page);
     expect(open.status()).toBe(200);
     await page.getByRole('button',{name:'Play 1v1'}).click();
     await expect(page.locator('.sq-scores')).toContainText('Girl · 10th');
@@ -102,7 +109,7 @@ for (const colorScheme of ['light','dark']) {
             opponent:{gender:'male',grade:8},rival:{name:'Oak Hill Middle'},
             question:{category:'Science',prompt:'Which planet has the most prominent rings?',flags:[],options:['Venus','Earth','Saturn','Mars']}
         }}));
-        await page.goto('/quiz/');
+        await visitGuest(page);
         await page.getByRole('button',{name:'Play 1v1',exact:true}).click();
         await expect(page.getByText('Saturn')).toBeInViewport();
         await page.evaluate(()=>document.fonts.ready);
@@ -157,7 +164,7 @@ test('server milliseconds decide equal points and explain the result',async({pag
         phase:'result',mode:'human',score:560,rival_score:560,correct:5,
         result:'win',tiebreak_ms:37,change:16,rating:1216
     }}));
-    await page.goto('/quiz/');
+    await visitGuest(page);
     await page.getByRole('button',{name:'Play 1v1',exact:true}).click();
     await expect(page.getByText('You won')).toBeVisible();
     await expect(page.getByText('Faster by 37 ms on correct answers')).toBeVisible();
@@ -286,7 +293,7 @@ for (const colorScheme of ['light','dark']) {
     test('one second matchup, private lock and both picks '+colorScheme,async({page},info)=>{
         await page.emulateMedia({colorScheme});
         await page.clock.install({time:new Date('2026-12-21T20:00:00Z')});
-        await page.goto('/quiz/');
+        await visitGuest(page);
         await page.clock.pauseAt(new Date('2026-12-21T20:00:30Z'));
         const calls=[];
         await page.route('**/api/v1/school-quiz/guest',route=>{
@@ -334,7 +341,7 @@ for (const colorScheme of ['light','dark']) {
             expect(route.request().postDataJSON()).toEqual({op:'rating'});
             return route.fulfill({json:{rating:1200}});
         });
-        await page.goto('/quiz/');
+        await visitGuest(page);
         await expect(page.locator('h1')).toHaveText('Which school is the smartest?');
         await expect(page.locator('.sq-pitch')).toHaveText('Represent your school in Trivia!');
         await expect(page.locator('.sq-main')).toBeInViewport();
@@ -389,7 +396,7 @@ for(const method of ['native','clipboard','cancel','manual','copy']){
                 rival_score:418,correct:5,result:'win',change:16,rating:1216}});
         });
         await page.emulateMedia({colorScheme:method==='native'?'dark':'light'});
-        await page.goto('/quiz/');
+        await visitGuest(page);
         const url=new URL('/quiz/?c='+code,page.url()).href;
         await page.getByRole('button',{name:'Play 1v1'}).click();
         const invite=page.getByRole('button',{name:'Challenge a friend'});
@@ -428,7 +435,7 @@ for(const method of ['native','clipboard','cancel','manual','copy']){
 }
 
 test('leaving a quiz cancels late clipboard fallback',async({page})=>{
-    await page.goto('/quiz/');
+    await visitGuest(page);
     await page.evaluate(async()=>{
         const {mount}=await import('/quiz/game.js');
         const root=document.createElement('dialog');
@@ -458,7 +465,7 @@ for (const mode of ['bot','human','friend']) {
     test('countdown stays live after lock against '+mode,async({page},info)=>{
         await page.emulateMedia({colorScheme:mode==='bot'?'dark':'light'});
         await page.clock.install({time:new Date('2026-12-21T20:00:00Z')});
-        await page.goto('/quiz/');
+        await visitGuest(page);
         await page.clock.pauseAt(new Date('2026-12-21T20:00:30Z'));
         const responses=[];
         const base={phase:'question',match:'duel',mode,index:0,score:0,rival_score:0,
@@ -519,7 +526,7 @@ for(const [outcome,change,label] of [['win',24,'+24 Elo'],['loss',-8,'−8 Elo']
             phase:'result',mode:'human',score:450,rival_score:{win:448,loss:471,draw:450}[outcome],
             correct:4,result:outcome,change,starting_rating:1200,rating:1200+change
         }}));
-        await page.goto('/quiz/');
+        await visitGuest(page);
         await page.getByRole('button',{name:'Play 1v1'}).click();
         await expect(page.locator('.sq-change strong')).toHaveText(label);
         await expect(page.locator('.sq-change small')).toHaveText('1200 → '+(1200+change));
@@ -543,7 +550,7 @@ test('home rating cannot delay play or replace a matchup',async({page})=>{
         return route.fulfill({json:{phase:'matched',match:'live',mode:'human',matchup:true,
             starting_rating:1248,rival_rating:1278,remaining:10000,score:0,rival_score:0}});
     });
-    await page.goto('/quiz/');
+    await visitGuest(page);
     const rating=await started;
     await page.evaluate(()=>localStorage.setItem('valid:quiz-guest','c'.repeat(64)));
     await page.getByRole('button',{name:'Play 1v1'}).click();
@@ -573,7 +580,7 @@ test('geography adds a flag to each named choice without replacing its label',as
         question:{category:'Capitals',prompt:'Which country has Tokyo as its capital?',options:names,
             flags:[],option_flags:['ca','jp','kr','gb']}
     }}));
-    await page.goto('/quiz/');
+    await visitGuest(page);
     await page.getByRole('button',{name:'Play 1v1',exact:true}).click();
     const buttons=page.locator('.sq-grid button');
     await expect(buttons).toHaveText(names);
@@ -653,7 +660,7 @@ test('a pending state ranking cannot share a player score as a school rating',as
 });
 
 test('only a fresh signup can claim this tab’s Elo and retry as that account',async({page})=>{
-    await page.goto('/quiz/');
+    await visitGuest(page);
     const sent = await page.evaluate(async()=>{
         const {claimGuestElo} = await import('/app/school-quiz.js');
         const key='a'.repeat(64), slot='valid:quiz-claim';
