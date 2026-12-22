@@ -14,6 +14,7 @@ async function openChats(page, preview, { failSend = null } = {}) {
         DemoAPI.prototype.getConfig = async function (...args) { return { ...(await getConfig.apply(this, args)), friends_enabled: true }; };
         const request = DemoAPI.prototype.request;
         DemoAPI.prototype.request = async function (path, options = {}) {
+            window.__demo = this;
             const url = String(path);
             if (url.includes("/direct-chats/")) { window.draftCalls.push(["preview", url.split("/").pop()]); return preview; }
             if (url.endsWith("/chats") && options.method === "POST") {
@@ -60,7 +61,7 @@ test("a person who isn't a friend opens a draft: Say hi, the note, and nothing i
     await expect(page.locator(".chat-room-title strong")).toHaveText("Sofia Kim");
     await expect(page.locator(".chat-message.mine")).toContainText("hey! it's jules from bio");
     const create = (await page.evaluate(() => window.draftCalls)).find(([kind]) => kind === "create")[1];
-    expect(create).toMatchObject({ member_user_ids: ["classmate-5"], created_from: "new_chat", initial_message: { body: "hey! it's jules from bio" } });
+    expect(create).toMatchObject({ member_user_ids: ["classmate-5"], created_from: "new_chat_draft", initial_message: { body: "hey! it's jules from bio" } });
     expect(create.initial_message.client_request_id).toBeTruthy();
 });
 
@@ -92,4 +93,16 @@ test("unreachable: the server's sentence, no draft", async ({ page }) => {
     await openChats(page, { state: "unavailable", message: "You can only chat with people you know." });
     await expect(page.getByText("You can only chat with people you know.")).toBeVisible();
     await expect(draft(page)).toBeHidden();
+});
+
+test("a draft and its typed text never outlive the account", async ({ page }) => {
+    await openChats(page, { state: "message" });
+    await draft(page).getByPlaceholder("Send a chat").fill("my private words");
+    await page.evaluate(() => {
+        window.__demo.user = { ...window.__demo.user, id: "second-account" };
+        history.pushState({ validApp: true, panel: "chats" }, "", "/app/?demo=1&tab=chats");
+        window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+    });
+    await expect(draft(page)).toBeHidden();
+    await expect(page.locator(".chat-draft-body textarea")).toHaveCount(0);
 });
