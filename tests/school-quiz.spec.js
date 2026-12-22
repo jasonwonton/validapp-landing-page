@@ -30,9 +30,8 @@ test('guest starts without sign-in, answers once, sees scores and enters Valid a
     const open=await visitGuest(page);
     expect(open.status()).toBe(200);
     await page.getByRole('button',{name:'Play 1v1'}).click();
-    await expect(page.locator('.sq-scores')).toContainText('Girl · 10th');
-    await expect(page.locator('.sq-scores')).toContainText('CPU');
-    await expect(page.locator('.sq-scores')).not.toContainText(/Secret|Hidden|bot|Simulated match/i);
+    await expect(page.locator('.sq-scores')).toContainText('Rival');
+    await expect(page.locator('.sq-scores')).not.toContainText(/Secret|Hidden|bot|Simulated match|CPU|Girl|10th/i);
     await expect(page.locator('.sq-avatar img')).toHaveCount(0);
     const buttons=page.locator('.sq-grid button');
     await expect(buttons).toHaveCount(4);
@@ -150,7 +149,7 @@ for (const colorScheme of ['light','dark']) {
         await tiles.first().click();
         await page.locator('.sq-main').click();
         await expect(page.locator('dialog.sq')).toContainText('West High');
-        await expect(page.locator('.sq-scores')).toContainText('CPU');
+        await expect(page.locator('.sq-scores')).toContainText('Rival');
         await expect(page.locator('.sq-grid button')).toHaveCount(4);
         await page.evaluate(()=>document.fonts.ready);
         await page.screenshot({path:info.outputPath('member-'+colorScheme+'.png')});
@@ -783,11 +782,12 @@ for(const colorScheme of ['light','dark']){
         });
         await visitGuest(page);
         await page.getByRole('button',{name:'Play 1v1',exact:true}).click();
-        await expect(page.locator('.sq-elo')).toHaveText(['~1200 Elo']);
+        await expect(page.locator('.sq-elo')).toHaveText(['1200 Elo']);
         await expect(page.locator('.sq-pick')).toHaveCount(0);
         const japan=page.getByRole('button',{name:/Japan/});
         await japan.click();
         await expect(japan.locator('.sq-pick')).toHaveText(['You','Rival']);
+        await expect(page.locator('.sq-scores')).not.toContainText(/CPU|Girl|10th|simulated/i);
         const fits=await japan.evaluate(button=>{
             const [you,rival]=button.querySelectorAll('.sq-pick');
             const range=document.createRange();
@@ -842,7 +842,7 @@ test('CPU result shows personal Elo only when confirmed by the server',async({pa
     await expect(page.locator('.sq-change strong')).toHaveText('+16 Elo');
     await expectResultActions(page.locator('main'), false);
     expect(features).toBe('school-quiz-cpu-elo-v1');
-    await expect(page.locator('main')).not.toContainText(/Simulated match|Unranked/);
+    await expect(page.locator('main')).not.toContainText(/Simulated match|CPU|Unranked|Girl|10th/);
     await expect(page.locator('.sq-move')).toHaveCount(0);
     await page.screenshot({path:info.outputPath('cpu-result-dark.png')});
     rated=false;
@@ -871,3 +871,18 @@ async function expectResultActions(quiz, member) {
         await expect(button).not.toHaveCSS('background-color','rgba(0, 0, 0, 0)');
     }
 }
+
+test('fallback matchup shows school, Rival and rating without a student identity',async({page},info)=>{
+    await page.route('**/api/v1/school-quiz/guest',route=>route.fulfill({json:{
+        phase:'matched',match:'demo',mode:'bot',matchup:true,remaining:10000,starting_rating:1270,
+        bot_level:1200,rival:{name:'West High'},opponent:{name:'Sam',gender:'male',grade:11}
+    }}));
+    await visitGuest(page);
+    await page.getByRole('button',{name:'Play 1v1'}).click();
+    const cards=page.locator('.sq-matchup');
+    await expect(cards).toContainText('West High');
+    await expect(cards).toContainText('Rival');
+    await expect(cards).not.toContainText(/CPU|Sam|Boy|11th|simulated/i);
+    await expect(cards.locator('.sq-elo')).toHaveText(['1270 Elo','1200 Elo']);
+    await page.screenshot({path:info.outputPath('rival-intro.png')});
+});
