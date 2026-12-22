@@ -164,3 +164,35 @@ test("a waiting worker upgrades and rolls back without losing a pending send", a
         if (ownsSource) await rm(sourceRoot, { recursive: true, force: true });
     }
 });
+
+test("offline startup still loads same-origin shell modules when the CDN varies by Origin", async ({ browserName, context, page }) => {
+    test.skip(browserName !== "chromium", "The service worker runs in Chromium projects");
+    const ownsSource = !process.env.PLAYWRIGHT_DIST;
+    const root = ownsSource ? await freshStaticRoot() : path.resolve(process.env.PLAYWRIGHT_DIST);
+    const server = await createStaticOrigin({ root });
+    server.prependListener("request", (request, response) => {
+        if (request.url.startsWith("/app/_static/")) {
+            response.setHeader("Vary", "Origin, Access-Control-Request-Headers, Access-Control-Request-Method");
+        }
+    });
+    const origin = await listen(server);
+    try {
+        await page.goto(origin + "/app/?signin=1");
+        const startup = page.getByRole("heading", { name: "Reconnecting to your account" });
+        await expect(startup).toBeVisible();
+        await page.waitForFunction(() => navigator.serviceWorker.controller?.state === "activated");
+        const entry = await page.locator('script[type="module"][src]').first().evaluate(el => el.src);
+        expect(await page.evaluate(async url => (await caches.match(url))?.headers.get("Vary"), entry)).toContain("Origin");
+        await context.setOffline(true);
+        await page.reload();
+        await expect(startup).toBeVisible();
+        const miss = await page.evaluate(async url => {
+            try { await fetch(url + "?unlisted"); return false; } catch { return true; }
+        }, entry);
+        expect(miss).toBe(true);
+    } finally {
+        await context.setOffline(false);
+        await close(server);
+        if (ownsSource) await rm(root, { recursive: true, force: true });
+    }
+});

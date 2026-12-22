@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "valid-web-";
-const CACHE_NAME = `${CACHE_PREFIX}v130`;
+const CACHE_NAME = `${CACHE_PREFIX}v131`;
 // Every module the startup graph imports statically must be listed here, or the
 // installed app cannot start offline; scripts/tests/service-worker-shell.test.mjs
 // walks the import graph and enforces it. Dynamic imports that need the network
@@ -154,7 +154,12 @@ self.addEventListener("fetch", (event) => {
     // Only files explicitly listed in APP_SHELL can ever be read from Cache
     // Storage. Unlisted same-origin media and other runtime responses stay on
     // the network even when an origin accidentally omits a private directive.
-    event.respondWith(caches.open(CACHE_NAME).then((cache) => cache.match(event.request)).then((cached) => cached || fetch(event.request)));
+    // The CDN varies by Origin. Module requests include it but cache.addAll
+    // does not. Only versioned shell scripts have identical bytes either way.
+    const shellScript = event.request.destination === "script" && url.pathname.startsWith("/app/_static/");
+    event.respondWith(caches.open(CACHE_NAME)
+        .then(cache => cache.match(event.request, { ignoreVary: shellScript }))
+        .then(cached => cached || fetch(event.request)));
 });
 
 // Runtime media cache: chat photos, Mementos, Story photos, thumbnails, video
