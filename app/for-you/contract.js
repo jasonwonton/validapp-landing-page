@@ -106,9 +106,22 @@ export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceW
         const controller = serviceWorker?.controller;
         if (!controller) return false;
         const value = JSON.stringify(headers);
-        if (sent.get(origin) === value) return true;
-        controller.postMessage({ type: "VALID_MEDIA_KEY", origin, headers });
-        sent.set(origin, value);
+        const prior = sent.get(origin);
+        if (prior?.controller === controller && prior.value === value) return true;
+        // A media fetch can overtake postMessage on a cold worker. Wait once
+        // per key and controller, with a bound for older workers that never reply.
+        const { port1, port2 } = new MessageChannel();
+        const ready = new Promise((resolve) => {
+            const finish = () => {
+                clearTimeout(timer);
+                port1.close();
+                resolve();
+            };
+            const timer = setTimeout(finish, 1500);
+            port1.onmessage = finish;
+        });
+        controller.postMessage({ type: "VALID_MEDIA_KEY", origin, headers }, [port2]);
+        sent.set(origin, { controller, value, ready });
         return true;
     }
     return {
@@ -121,6 +134,7 @@ export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceW
             return ok;
         },
         handHeaders,
+        ready: () => Promise.all(Array.from(sent.values(), (entry) => entry.ready)),
         controlled: () => Boolean(serviceWorker?.controller),
         reset: () => sent.clear(),
     };

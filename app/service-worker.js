@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "valid-web-";
-const CACHE_NAME = `${CACHE_PREFIX}v128`;
+const CACHE_NAME = `${CACHE_PREFIX}v129`;
 // Every module the startup graph imports statically must be listed here, or the
 // installed app cannot start offline; scripts/tests/service-worker-shell.test.mjs
 // walks the import graph and enforces it. Dynamic imports that need the network
@@ -236,7 +236,9 @@ async function storeLoadedMedia(value) {
 
 self.addEventListener("message", (event) => {
     if (event.data?.type === "VALID_MEDIA_LOADED") event.waitUntil(storeLoadedMedia(event.data.url));
-    else if (event.data?.type === "VALID_MEDIA_KEY") { if (fromThisApp(event.source)) event.waitUntil(storeMediaKey(event.data)); }
+    else if (event.data?.type === "VALID_MEDIA_KEY" && fromThisApp(event.source)) {
+        event.waitUntil(storeMediaKey(event.data).then(() => event.ports?.[0]?.postMessage(true)));
+    }
     else if (event.data?.type === "VALID_CLEAR_MEDIA_KEYS") event.waitUntil(clearMediaKeys());
     else if (event.data?.type === "VALID_CLEAR_MEDIA_CACHE") {
         event.waitUntil(clearMediaKeys());

@@ -100,6 +100,7 @@ export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selectio
                 const page = await api.watchedPosts(state.cursor);
                 if (getUserId() !== owner) return;
                 const keep = await playable(page);
+                if (getUserId() !== owner) return;
                 const times = page?.watched_at || {};
                 const seen = new Set(state.items.map((item) => item.post.id));
                 for (const post of (page?.posts || []).filter(keep)) {

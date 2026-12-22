@@ -428,3 +428,25 @@ test("a chat send is refused once its account has signed out", async () => {
     await assert.rejects(api.sendToChat("c2", "link", "r2", owner), (error) => error.staleAccount === true);
     assert.deepEqual(sent, [["account-a", "c1"]]);
 });
+
+test("the first viewer-bound video waits for its worker, including after a controller change", async () => {
+    const replies = [];
+    const controller = () => ({ postMessage(_message, ports) { replies.push(ports?.[0]); } });
+    const serviceWorker = { controller: controller() };
+    const keys = createMediaKeys({ serviceWorker });
+    const post = { media: [{ url: "https://stories.validappcdn.com/a.mp4?v=1", request_headers: { "x-valid-media-key": "fixture" } }] };
+    for (let count = 1; count <= 2; count++) {
+        serviceWorker.controller = controller();
+        keys.hand(post);
+        keys.hand(post);
+        assert.equal(replies.length, count);
+        let ready = false;
+        const pending = keys.ready().then(() => { ready = true; });
+        await new Promise(resolve => setTimeout(resolve, 5));
+        assert.equal(ready, false);
+        replies.at(-1).postMessage(true);
+        await pending;
+        assert.equal(ready, true);
+        replies.at(-1).close();
+    }
+});
