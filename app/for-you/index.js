@@ -210,6 +210,7 @@ export async function createForYou(context) {
     };
     const feed = createPostPlayer({
         root: pagerRoot, feedCards: () => list.cards, api, mediaKeys, outbox: () => outbox, selection: () => selection, visits, hooks, sound,
+        openFeed: () => setMode("feed"),
     });
     let pickedFromFeed;
     const rows = createFeedRows({

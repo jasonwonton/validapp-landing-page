@@ -123,6 +123,7 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
     min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: #fff;
     font-size: 17px; text-align: left; text-shadow: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
 }
+span.fy-owner { cursor: default; line-height: 44px; }
 .fy-relation { flex: none; padding: 3px 8px; border: 1px solid rgba(255,255,255,.55); border-radius: 999px; background: rgba(255,255,255,.22); font-size: 13px; line-height: 1; }
 .fy-caption-text { margin: 0; color: rgba(255,255,255,.9); font-size: 15px; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .fy-caption.is-open .fy-caption-text { display: block; max-height: min(26dvh, 220px); overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px; border-radius: 12px; background: rgba(0,0,0,.66); }

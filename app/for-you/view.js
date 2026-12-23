@@ -142,6 +142,7 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, d
     const photos = post.kind === "carousel" ? (post.media || []).length : 0;
     const dots = photos > 1 && photos <= 10
         ? `<span class="fy-dots" data-fy-dots aria-hidden="true">${post.media.map((_, index) => `<i${index === 0 ? ' class="is-current"' : ""}></i>`).join("")}</span>` : "";
+    const opensProfile = owner.user_id && (owner.identity_kind === "alt" || (owner.identity_kind === "main" && !owner.is_mine));
     const profileLabel = owner.identity_kind === "alt" ? `Open @${owner.username || "For You"} profile${owner.creator_badge ? ", Verified" : ""}` : handle;
     return `<article class="fy-page" data-fy-page="${esc(post.id)}" aria-roledescription="post" aria-label="${esc(handle ? `Post by ${handle}` : "Post")}">
         ${mediaMarkup(post)}
@@ -155,7 +156,7 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, d
             ${dots}
             ${friendsLikedMarkup(likes)}
             <div class="fy-owner-row">
-                <button class="fy-owner" type="button" data-fy-action="profile">${esc(handle)}</button>
+                ${opensProfile ? `<button class="fy-owner" type="button" data-fy-action="profile">${esc(handle)}</button>` : `<span class="fy-owner">${esc(handle)}</span>`}
                 ${owner.identity_kind === "alt" && owner.creator_badge ? CREATOR_MARK : ""}
                 ${tag ? `<span class="fy-relation">${esc(tag)}</span>` : ""}
             </div>
@@ -165,7 +166,7 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, d
         </div>
         <div class="fy-rail">
             <div class="fy-rail-avatar">
-                <button class="fy-avatar-button" type="button" data-fy-action="profile" aria-label="${esc(profileLabel)}">${avatarMarkup(owner)}</button>
+                ${opensProfile ? `<button class="fy-avatar-button" type="button" data-fy-action="profile" aria-label="${esc(profileLabel)}">${avatarMarkup(owner)}</button>` : avatarMarkup(owner)}
                 <span data-fy-follow-slot>${canFollow ? followBadgeMarkup(post) : ""}</span>
             </div>
             ${railLikeMarkup(post, { watchOnly: Boolean(watchOnlyLine) })}

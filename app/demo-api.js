@@ -665,6 +665,10 @@ export class DemoAPI {
     }
 
     async getProfile(userId = "demo-user") {
+        // The main author in the For You demo is outside the classmate list.
+        if (userId === "b2000000-0000-4000-8000-000000000001") {
+            return { user_id: userId, first_name: "Jordan", last_name: "Lee", username: "jordan" };
+        }
         if (userId !== "demo-user") {
             const classmate = this.classmates.find((candidate) => candidate.user_id === userId);
             if (classmate) return { ...classmate };

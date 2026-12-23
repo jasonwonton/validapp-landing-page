@@ -30,9 +30,10 @@ const REFRESH_BEFORE_MS = 60_000;
  * @param {() => object|null} options.outbox the events outbox
  * @param {() => object|null} options.selection the viewer's For You profile selection
  * @param {object|null} options.visits the feed's visits (null in a list player)
+ * @param {() => void} [options.openFeed] only on the For You tab, never a pushed player
  * @param {object} options.hooks { removePost, blockOwner, openProfile, follow, report, turnOff, nearEnd, retryEnd }
  */
-export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visits = null, hooks, sound, feedCards = null }) {
+export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visits = null, hooks, sound, feedCards = null, openFeed = null }) {
     const now = () => performance.now();
     let posts = [];
     let shown = false;
@@ -303,6 +304,50 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     function carouselIndex(page) {
         const carousel = page?.querySelector("[data-fy-carousel]");
         return carousel ? Number(carousel.dataset.index || 0) : 0;
+    }
+
+    // Observe the native pan without taking it over. A swipe *to* the last
+    // photo stays there. Only a new drag past its edge can open Feed.
+    if (openFeed) {
+        const passive = { passive: true, signal };
+        function onLastPhoto(strip) {
+            if (!shown || !current || document.hidden || sheetsOpen || !root.contains(strip)) return false;
+            const page = strip.closest("[data-fy-page]");
+            return page?.dataset.fyPage === current.post.id && carouselIndex(page) === strip.childElementCount - 1
+                && strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 1
+                && !document.querySelector("dialog[open], .detail-screen:not(.hidden)");
+        }
+        // Even a second finger outside the carousel turns this into a pinch.
+        document.addEventListener("touchstart", event => {
+            if (!shown || !current) return;
+            current.photoSwipe = null;
+            if (event.touches?.length !== 1) return;
+            const strip = event.target.closest?.("[data-fy-carousel]");
+            if (!strip || !onLastPhoto(strip)) return;
+            const { identifier, clientX, clientY } = event.touches[0];
+            current.photoSwipe = { strip, identifier, clientX, clientY };
+        }, { ...passive, capture: true });
+        root.addEventListener("touchmove", event => {
+            const drag = current?.photoSwipe;
+            if (!drag || drag.horizontal) return;
+            const dx = drag.clientX - event.touches[0].clientX;
+            const dy = Math.abs(drag.clientY - event.touches[0].clientY);
+            if (Math.max(Math.abs(dx), dy) < 8) return;
+            if (dx > dy * 1.5) drag.horizontal = true;
+            else current.photoSwipe = null;
+        }, passive);
+        root.addEventListener("touchcancel", () => { if (current) current.photoSwipe = null; }, passive);
+        root.addEventListener("touchend", event => {
+            const drag = current?.photoSwipe;
+            if (!drag) return;
+            current.photoSwipe = null;
+            const finger = event.changedTouches[0];
+            if (event.touches.length || drag.identifier !== finger?.identifier) return;
+            const dx = drag.clientX - finger.clientX;
+            if (dx <= 60 || dx <= Math.abs(drag.clientY - finger.clientY) * 1.5 || !onLastPhoto(drag.strip)) return;
+            cancelTapPair();
+            openFeed();
+        }, passive);
     }
 
     // Photos leave the overlay transparent to touches for native swiping.
@@ -592,26 +637,38 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         try { return await open(); } finally { sheetsOpen--; }
     }
 
-    async function openLikers(post) {
+    // The main-author shortcut and the friends list use the same classmate
+    // screen. Leave the originating player in charge of its pause and return.
+    async function openPerson(post, authorButton = null) {
         const showing = current, viewer = api.userId();
         // Returning from the background starts a new showing of the same post.
         const active = () => shown && !document.hidden && current?.post.id === post.id
             && viewer === api.userId() && posts.includes(post);
-        if (!active() || sheetsOpen) return;
-        const likes = likers(post);
-        if (!likes) return;
+        if (!viewer || !active() || sheetsOpen || post.owner?.identity_kind !== "main") return;
+        const likes = authorButton ? null : likers(post);
+        const { user_id, first_name, last_name, username, profile_picture_url, is_mine } = post.owner;
+        if (authorButton ? !user_id || is_mine || user_id === viewer || hooks.friendBlocked(user_id) : !likes) return;
         const playing = pager.activeVideo()?.paused === false;
         if (playing) pager.pause();
         try {
-            const friend = await withSheet(() => friendsLikedSheet(showing, likes));
-            if (friend && current === showing && active() && likers(post)?.friends.some(item => item.user_id === friend.user_id)) {
-                friendProfileOpen = true;
-                await withSheet(() => hooks.openFriend(friend.user_id, friend));
+            let person;
+            if (authorButton) {
+                person = { user_id, first_name, last_name, username, profile_picture_url };
+                intent(post, "profile_open");
+            } else {
+                person = await withSheet(() => friendsLikedSheet(showing, likes));
+                if (!person || current !== showing || !active()
+                    || !likers(post)?.friends.some(item => item.user_id === person.user_id)) return;
             }
+            friendProfileOpen = true;
+            await withSheet(() => hooks.openFriend(person.user_id, person));
         } finally {
             friendProfileOpen = false;
             showing.friendsSheet = null;
-            if (playing && active()) pager.resume();
+            if (active()) {
+                if (authorButton?.isConnected) authorButton.focus({ preventScroll: true });
+                if (playing) pager.resume();
+            }
         }
     }
 
@@ -780,12 +837,15 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             return void toggleRepost(post, retry, event.isTrusted);
         }
         if (action === "follow") return void followFromPost(post);
-        if (action === "friends-liked") return void openLikers(post);
+        if (action === "friends-liked") return void openPerson(post);
         if (action === "comments") return void openComments(post);
         if (action === "share") return void openShare(post);
         if (action === "options") return void openPostOptions(post);
         if (action === "sound" && post.sound?.id) return void hooks.openSound?.(post.sound.id);
-        if (action === "profile") return void hooks.openProfile(post);
+        if (action === "profile") {
+            if (isAltOwner(post)) return void hooks.openProfile(post);
+            return void openPerson(post, event.target.closest("[data-fy-action=profile]"));
+        }
         const tag = event.target.closest("[data-fy-tag]");
         if (tag) {
             if (current?.post.id === post.id) current.session?.tagTapped();
