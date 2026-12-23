@@ -67,7 +67,9 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     let cameraReservationId = null;
     let cameraRequestId = null;
     let cameraEnabled = false;
-    let muted = false;
+    // The mic starts unpublished. Only an explicit unmuted intent can publish
+    // it, including after connecting or recovering a silent microphone.
+    let muted = true, muteRequested = false, changingMic = false;
     let operationInFlight = false;
     let ending = false;
     let lifecycleTimer = null;
@@ -108,7 +110,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     // In-call audio checks (audio-health.js): sampled while connected.
     let audioHealth = null, audioTimer = null, audioSampling = false, audioCall = null;
     let soundBlocked = false, micSilent = false, audioWarning = null, autoMicRestarts = { ended: 0, silent: 0 };
-    let micRestarting = false, pendingMuteToggle = false;
+    let micRestarting = false;
     // A capture seen ended at the last sample: LiveKit restarts an ended mic
     // itself (LocalParticipant handleTrackEnded), so the page restarts it only
     // if it is still the same ended capture one sample later.
@@ -424,29 +426,34 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         activeActions.classList.toggle("hidden", incoming);
         minimizeButton.hidden = incoming;
         if (!incoming) stopIncomingAlert();
+        updateControls();
     }
 
+    // Never claim a live mic is muted until the provider confirms it.
+    const confirmedMute = () => muted && muteRequested && !changingMic;
+    const canToggleMute = () => !ending && (currentCall || outgoing) && currentCall?.viewer_invitation_state !== 'invited';
+
     function updateControls() {
-        microphoneButton.innerHTML = uiIcon(muted ? 'mic-off' : 'mic');
-        microphoneButton.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
-        microphoneButton.setAttribute("aria-pressed", String(muted));
+        const showMuted = confirmedMute();
+        for (const button of [microphoneButton, compactBar.querySelector('[data-call-compact-mute]')]) {
+            button.innerHTML = uiIcon(showMuted ? 'mic-off' : 'mic');
+            button.setAttribute('aria-label', showMuted ? 'Unmute' : 'Mute');
+            button.setAttribute('aria-pressed', String(showMuted));
+            button.setAttribute('aria-busy', String(changingMic || micRestarting));
+            button.disabled = !canToggleMute();
+        }
         cameraButton.innerHTML = uiIcon(cameraEnabled ? 'video' : 'video-off');
         cameraButton.setAttribute('aria-label', cameraEnabled ? 'Turn camera off' : 'Turn camera on');
         cameraButton.setAttribute("aria-pressed", String(cameraEnabled));
         cameraButton.disabled = operationInFlight || !room;
-        microphoneButton.disabled = (operationInFlight && !micRestarting) || !room;
         incomingActions.querySelectorAll('button').forEach(button => { button.disabled = operationInFlight; });
         const output = dialog.querySelector('[data-call-output]');
         output.hidden = !(navigator.mediaDevices?.selectAudioOutput && HTMLMediaElement.prototype.setSinkId);
         output.disabled = operationInFlight || !room;
         flipButton.hidden = !cameraEnabled;
         flipButton.disabled = operationInFlight || !room;
-        restartMicButton.disabled = operationInFlight || !room;
+        restartMicButton.disabled = operationInFlight || changingMic || !room;
         renderAudioWarning();
-        const compactMute = compactBar.querySelector('[data-call-compact-mute]');
-        compactMute.innerHTML = uiIcon(muted ? 'mic-off' : 'mic');
-        compactMute.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
-        compactMute.disabled = (operationInFlight && !micRestarting) || !room;
     }
 
     // Every way this fails is before the server hears of the call, so each one
@@ -752,7 +759,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             const ended = endedNow && endedCapture === capture;
             endedCapture = endedNow ? capture : null;
             const retry = ended ? autoMicRestarts.ended < 2 : !endedNow && result.micSilent && autoMicRestarts.silent < 1;
-            if (retry && !document.hidden && !operationInFlight) {
+            if (retry && !document.hidden && !operationInFlight && !changingMic && !muteRequested) {
                 autoMicRestarts[ended ? 'ended' : 'silent'] += 1;
                 void restartMicrophone({ quiet: true });
                 return;
@@ -765,10 +772,9 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
 
     // Another app may have let go of the mic: ask the browser for it again.
     async function restartMicrophone({ quiet = false } = {}) {
-        if (!room || operationInFlight) return;
+        if (!room || operationInFlight || changingMic || muteRequested) return;
         const token = generation;
         operationInFlight = true;
-        // Mute stays available: a tap meanwhile is applied when this finishes.
         micRestarting = true;
         updateControls();
         try {
@@ -776,7 +782,8 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             if (track?.restartTrack) await track.restartTrack();
             else {
                 await room.localParticipant.setMicrophoneEnabled(false);
-                await room.localParticipant.setMicrophoneEnabled(true);
+                if (!isCurrent(token)) return;
+                muted = true;
             }
             if (!isCurrent(token)) return;
             audioHealth?.micRestarted();
@@ -784,12 +791,12 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         } catch (error) {
             if (isCurrent(token) && !quiet) showToast?.(permissionMessage(error, 'audio'));
         } finally {
-            micRestarting = false;
             if (isCurrent(token)) {
+                micRestarting = false;
                 operationInFlight = false;
                 updateControls();
-                if (pendingMuteToggle) { pendingMuteToggle = false; void toggleMute(); }
-            } else pendingMuteToggle = false;
+                void applyMicrophoneIntent();
+            }
         }
     }
 
@@ -879,9 +886,8 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         await room.connect(credentials.server_url, credentials.access_token, { autoSubscribe: true });
         if (!isCurrent(token)) { await connectingRoom.disconnect(); return; }
         callStage = 'microphone_publish';
-        await room.localParticipant.setMicrophoneEnabled(true);
+        await applyMicrophoneIntent({ connecting: true });
         if (!isCurrent(token)) { await connectingRoom.disconnect(); return; }
-        muted = false;
         mediaReady = true;
         mediaReadyAt = Date.now();
         outputDeviceId = '';
@@ -912,7 +918,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         audioUnlock.prime();
         const token = ++generation, callerId = userId();
         titleNode.textContent = chat.display_name || 'Call';
-        setStatus('Connecting…'); setIncomingMode(false); renderParticipants(); showDialog(); updateControls();
+        setStatus('Connecting…'); setIncomingMode(false); renderParticipants(); showDialog();
         void acquireWakeLock();
         const key = `${chat.id}:${mediaType}`;
         const requestId = startRequestIds.get(key) || crypto.randomUUID();
@@ -1217,18 +1223,43 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         }
     }
 
-    async function toggleMute() {
-        if (room && micRestarting) { pendingMuteToggle = !pendingMuteToggle; return; }
-        if (!room || operationInFlight) return;
-        const token = generation;
-        operationInFlight = true;
+    function toggleMute() {
+        if (!canToggleMute()) return;
+        // A repeat tap on a still-pending Mute must never queue an unmute.
+        muteRequested = !confirmedMute();
+        updateControls();
+        void applyMicrophoneIntent();
+    }
+
+    async function applyMicrophoneIntent({ connecting = false } = {}) {
+        if (!room || (!mediaReady && !connecting) || changingMic || micRestarting || muted === muteRequested) return;
+        const token = generation, participant = room.localParticipant;
+        changingMic = true;
+        updateControls();
         try {
-            await room.localParticipant.setMicrophoneEnabled(muted);
+            while (muted !== muteRequested) {
+                const next = muteRequested;
+                await participant.setMicrophoneEnabled(!next);
+                if (!isCurrent(token)) {
+                    // An unmute may have completed after disconnect. Never touch
+                    // the room of a subsequent call while retiring this capture.
+                    if (!next) await participant.setMicrophoneEnabled(false);
+                    return;
+                }
+                muted = next;
+            }
+        } catch (error) {
             if (!isCurrent(token)) return;
-            muted = !muted;
-            renderParticipants();
-        } catch (error) { showToast?.(userMessage(error, "Could not change the microphone.")); }
-        finally { if (isCurrent(token)) { operationInFlight = false; updateControls(); } }
+            if (connecting) throw error;
+            muteRequested = muted;
+            showToast?.(userMessage(error, "Could not change the microphone."));
+        } finally {
+            if (isCurrent(token)) {
+                changingMic = false;
+                updateControls();
+                if (!connecting) renderParticipants();
+            }
+        }
     }
 
     async function finish({ notifyBackend = true, keepalive = false, outcome = null } = {}) {
@@ -1290,7 +1321,8 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         cameraReservationId = null;
         cameraRequestId = null;
         cameraEnabled = false;
-        muted = false;
+        muted = true;
+        muteRequested = changingMic = micRestarting = false;
         outputDeviceId = '';
         operationInFlight = false;
         if (outcome && sameViewer()) {

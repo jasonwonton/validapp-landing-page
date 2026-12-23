@@ -1696,3 +1696,159 @@ test("active deadline accepts a new server measurement after a clock jump", asyn
     await page.clock.runFor(1);
     expect(await page.evaluate(() => __calls.isActive())).toBe(false);
 });
+
+const micChanges = page => page.evaluate(() => __callLog.filter(([name]) => name === "microphone").map(([, enabled]) => enabled));
+
+for (const colorScheme of ["light", "dark"]) test("mute safety during delayed camera setup from full and compact controls in " + colorScheme, async ({ page }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await installCallHarness(page, { chatUI: true });
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.locator("#signInDialog")).toBeHidden();
+    await page.evaluate(() => {
+        const enable = __callAPI.enableCallCamera;
+        __callAPI.enableCallCamera = (...args) => new Promise(resolve => { window.finishCamera = () => resolve(enable(...args)); });
+        window.starting = __calls.start("video", { id: "chat-1", display_name: "Maya", accepted_count: 2 });
+    });
+    await expect.poll(() => page.evaluate(() => typeof window.finishCamera)).toBe("function");
+    const mute = page.locator("[data-call-audio]:visible");
+    const compact = page.locator("[data-call-compact-mute]:visible");
+    await expect(mute).toBeEnabled({ timeout: 1200 });
+    await mute.click();
+    await expect(mute).toHaveAttribute("aria-label", "Unmute");
+    expect(await micChanges(page)).toEqual([true, false]);
+    await page.screenshot({ path: test.info().outputPath("call-mute-full-" + colorScheme + ".png"), animations: "disabled", scale: "css" });
+    await page.locator("[data-call-minimize]:visible").click();
+    await expect(compact).toHaveAttribute("aria-label", "Unmute");
+    await compact.click({ timeout: 2000 });
+    await expect(compact).toHaveAttribute("aria-label", "Mute");
+    await compact.click({ timeout: 2000 });
+    await expect(compact).toHaveAttribute("aria-label", "Unmute");
+    await page.evaluate(async () => { finishCamera(); await starting; });
+    await page.screenshot({ path: test.info().outputPath("call-mute-compact-" + colorScheme + ".png"), animations: "disabled", scale: "css" });
+    await page.locator("[data-call-restore]:visible").click();
+    await expect(mute).toHaveAttribute("aria-label", "Unmute");
+    expect(await micChanges(page)).toEqual([true, false, true, false]);
+});
+
+for (const incoming of [true, false]) test("mute safety before publish on " + (incoming ? "answer" : "start"), async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(async incoming => {
+        window.__delayConnect = true;
+        if (incoming) await __calls.open("incoming-1");
+        else window.starting = __calls.start("audio", { id: "chat-1", accepted_count: 2 });
+    }, incoming);
+    if (incoming) await page.locator("[data-call-accept]").click();
+    await expect.poll(() => page.evaluate(() => typeof window.__resolveConnect)).toBe("function");
+    const mute = page.locator("[data-call-audio]");
+    await expect(mute).toBeEnabled({ timeout: 1200 });
+    await mute.click();
+    await expect(mute).toHaveAttribute("aria-label", "Unmute");
+    await page.evaluate(() => __resolveConnect());
+    await expect(page.locator("[data-call-video]")).toBeEnabled();
+    expect(await micChanges(page)).not.toContain(true);
+    await mute.click();
+    await expect(mute).toHaveAttribute("aria-label", "Mute");
+    expect(await micChanges(page)).toEqual([true]);
+});
+
+test("mute safety while unmute is pending honors the latest choice and recovers from failure", async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(async () => {
+        await __calls.start("audio", { id: "chat-1", accepted_count: 2 });
+        const local = __fakeRoom.localParticipant;
+        const apply = local.setMicrophoneEnabled;
+        local.setMicrophoneEnabled = async enabled => {
+            await apply(enabled);
+            if (enabled) await new Promise(resolve => { window.completeUnmute = resolve; });
+        };
+    });
+    const mute = page.locator("[data-call-audio]");
+    await mute.click();
+    await mute.click();
+    await expect.poll(() => page.evaluate(() => typeof window.completeUnmute)).toBe("function");
+    await expect(mute).toBeEnabled({ timeout: 1200 });
+    await mute.click();
+    await page.evaluate(() => completeUnmute());
+    await expect.poll(() => micChanges(page)).toEqual([true, false, true, false]);
+    await expect(mute).toHaveAttribute("aria-label", "Unmute");
+    await page.evaluate(() => {
+        __fakeRoom.localParticipant.setMicrophoneEnabled = async () => { throw new Error("offline"); };
+    });
+    await mute.click();
+    await expect.poll(() => page.evaluate(() => __callLog.some(([name]) => name === "toast"))).toBe(true);
+    await expect(mute).toHaveAttribute("aria-label", "Unmute");
+});
+
+for (const leave of [false, true]) test("mute safety never reopens a fallback restart after " + (leave ? "leave" : "mute"), async ({ page }) => {
+    await installCallHarness(page);
+    await page.clock.install();
+    await page.evaluate(() => __calls.start("audio", { id: "chat-1", accepted_count: 2 }));
+    await installFakeMicrophone(page, { silent: true });
+    await page.evaluate(() => {
+        const local = __fakeRoom.localParticipant;
+        delete local.trackPublications.get("mic").track.restartTrack;
+        const apply = local.setMicrophoneEnabled;
+        local.setMicrophoneEnabled = async enabled => {
+            await apply(enabled);
+            if (!enabled) await new Promise(resolve => { window.closedMic = resolve; });
+        };
+    });
+    await page.clock.runFor(10_000);
+    await expect.poll(() => page.evaluate(() => typeof window.closedMic)).toBe("function");
+    if (leave) {
+        await page.locator("[data-call-hangup]").click();
+        await expect(page.locator(".call-overlay")).toBeHidden();
+        await page.evaluate(() => __calls.start("audio", { id: "chat-2", accepted_count: 2 }));
+    }
+    const mute = page.locator("[data-call-audio]");
+    await mute.click();
+    await page.evaluate(() => closedMic());
+    await expect(mute).toHaveAttribute("aria-label", "Unmute", { timeout: 1200 });
+    expect(await micChanges(page)).toEqual(leave ? [true, false, true, false] : [true, false]);
+});
+
+test("mute safety retires a late unmute against its original participant only", async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(async () => {
+        await __calls.start("audio", { id: "chat-1", accepted_count: 2 });
+        const first = __fakeRoom.localParticipant;
+        window.firstChanges = [];
+        first.setMicrophoneEnabled = async enabled => {
+            if (enabled) await new Promise(resolve => { window.lateMic = resolve; });
+            firstChanges.push(enabled);
+        };
+    });
+    const mute = page.locator("[data-call-audio]");
+    await mute.click();
+    await mute.click();
+    await expect.poll(() => page.evaluate(() => typeof window.lateMic)).toBe("function");
+    await page.locator("[data-call-hangup]").click();
+    await expect(page.locator(".call-overlay")).toBeHidden();
+    await page.evaluate(() => __calls.start("audio", { id: "chat-2", accepted_count: 2 }));
+    await page.evaluate(() => lateMic());
+    await expect.poll(() => page.evaluate(() => firstChanges)).toEqual([false, true, false]);
+    expect(await micChanges(page)).toEqual([true, true]);
+    await expect(mute).toHaveAttribute("aria-label", "Mute");
+});
+
+test("mute safety reports a rejected mute and keeps both repeat taps from queuing an unmute", async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(async () => {
+        await __calls.start("audio", { id: "chat-1", accepted_count: 2 });
+        const local = __fakeRoom.localParticipant;
+        const apply = local.setMicrophoneEnabled;
+        local.setMicrophoneEnabled = async enabled => {
+            await apply(enabled);
+            await new Promise((_, reject) => { window.failMute = () => reject(new Error("offline")); });
+        };
+    });
+    const mute = page.locator("[data-call-audio]");
+    await mute.click();
+    await expect(mute).toHaveAttribute("aria-busy", "true");
+    await mute.click();
+    await page.evaluate(() => failMute());
+    await expect(mute).toHaveAttribute("aria-busy", "false");
+    await expect(mute).toHaveAttribute("aria-label", "Mute");
+    expect(await micChanges(page)).toEqual([true, false]);
+    expect(await page.evaluate(() => __callLog.some(([name]) => name === "toast"))).toBe(true);
+});
