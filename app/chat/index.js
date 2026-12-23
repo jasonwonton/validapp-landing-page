@@ -9,7 +9,7 @@ import { planTokenFromURL } from "../routes/plan-link.js";
 import { bindMessageActions, messageActionsMarkup } from './actions.js';
 import { HISTORY_MODES, canSaveMessage, historyVisible, createHistoryReceipts } from './history.js';
 import { viewOncePresentation } from './view-once.js';
-import { bindOpenedTimes, openedStatusMarkup, readStatusMarkup, withViewOnceReceipts } from "./message-status.js";
+import { bindOpenedTimes, createRoomClock, openedStatusMarkup, quoteAuthor, quoteMarkup, readStatusMarkup, sendingStatusMarkup, withViewOnceReceipts } from "./message-status.js";
 import { presenceLabel } from "./presence.js";
 import { reconcileKeyedElements } from "../keyed-list.js";
 import { ingestEnabled, ingestSegmentCount, photoPipeline, prepareChatMedia, prepareMementoImages } from "./media.js";
@@ -19,9 +19,9 @@ import { displayRow, groupMarkup, groupOf, groupStatusMarkup, photoGroupsEnabled
 import { createPhotoStickers } from './photo-stickers.js';
 import { bindVoiceGesture, createVoiceWaveform, voicePath, voicePlaceholder, voiceWaveMarkup, VOICE_GLYPH, VOICE_LOCKED_HINT } from './voice-interaction.js';
 import {
-    chatAttentionPriority, chatInboxStatus, chatSeparatorBefore, displayMember, escapeChatHTML,
+    chatAttentionPriority, chatInboxStatus, dayHeaderMarkup, displayMember, escapeChatHTML,
     friendInvitationOpener, invitedByDisplayName, isGroupChatSummary, KNOWN_MESSAGE_KINDS, linkifyChatText, mementoIsHidden,
-    messageTime, normalizeMessage, recentConversations, requestEntries, requestsRowSubtitle, newFollowersLine, closePhoneNumberWarning, isPhoneNumberHeld, isPhoneNumberWarning, PHONE_HELD_REASON, phoneNumberNoticeMarkup, safeMediaURL, SAY_HI_WAVE, streakAtRisk, streakBroken,
+    messageTime, normalizeMessage, quotePreview, startsNewDay, recentConversations, requestEntries, requestsRowSubtitle, newFollowersLine, closePhoneNumberWarning, isPhoneNumberHeld, isPhoneNumberWarning, PHONE_HELD_REASON, phoneNumberNoticeMarkup, safeMediaURL, SAY_HI_WAVE, streakAtRisk, streakBroken,
     streakCountdown, streakAccessibilityLabel, streakIsFinalHour, streakTimeLeft,
     VIDEO_PROCESSING_MESSAGE, VIDEO_UNAVAILABLE_MESSAGE, videoPlaybackState, videoRefreshDelay,
 } from "./models.js";
@@ -365,7 +365,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 <div class="group-friends-slot" hidden aria-live="polite"></div>
                 <div class="chat-room-status" role="status"></div>
                 <div class="chat-timeline" role="list" aria-live="polite" aria-label="Messages"></div>
-                <button class="chat-jump-latest hidden" type="button" data-jump-latest aria-label="Jump to latest messages"><span>Latest</span>${uiIcon('down')}</button>
+                <button class="chat-jump-latest hidden" type="button" data-jump-latest aria-label="Jump to the latest message"><span></span>${uiIcon('down')}</button>
                 <div class="chat-typing hidden" aria-live="polite"><span class="chat-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="chat-typing-text"></span></div>
                 <div class="chat-notification-nudge-slot" data-nudge-slot="conversation" hidden></div>
                 <div class="chat-memento-capture hidden"><button type="button" class="chat-memento-capture-button" data-open-memento aria-describedby="chatMementoCaptureHint"><img src="${MEMENTO_CAMERA_ART}" alt="" width="28" height="28" decoding="async"><span>Take a Memento</span></button><span class="visually-hidden" id="chatMementoCaptureHint">Opens the camera to share a photo with this chat</span></div>
@@ -1311,6 +1311,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     // Looked up once: these are read on every scroll frame of a room.
     const timelineElement = $('.chat-timeline');
     bindOpenedTimes(timelineElement);
+    const watchRoomClock = createRoomClock(() => { if (store.state.activeChatId && activation?.isCurrent()) renderMessages(false); });
     const jumpLatest = $('[data-jump-latest]');
     const jumpLatestText = $('[data-jump-latest] span');
     const timelineScroll = createTimelineScroll(timelineElement, {
@@ -2761,11 +2762,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const dividerId = unreadDividerId(items, mineMessage);
         visible.items.forEach((message, visibleIndex) => {
             const index = visible.start + visibleIndex;
-            const separator = chatSeparatorBefore(message, items[index - 1]);
-            if (separator) entries.push({
-                key: `sep:${rowKey(message)}`,
-                html: `<div class="chat-day-separator" role="presentation" data-list-key="sep:${escapeChatHTML(rowKey(message))}"><time datetime="${escapeChatHTML(separator.at)}"><strong>${escapeChatHTML(separator.day)}</strong> ${escapeChatHTML(separator.time)}</time></div>`,
-            });
+            const header = dayHeaderMarkup(message, items[index - 1], page && !page.next_before_sequence, `sep:${rowKey(message)}`);
+            if (header) entries.push({ key: `sep:${rowKey(message)}`, html: header });
             if (message.id === dividerId) entries.push({
                 key: "unread:divider",
                 html: `<div class="chat-unread-divider" role="separator" aria-label="New messages" data-list-key="unread:divider"><span>New messages</span></div>`,
@@ -2819,6 +2817,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         scheduleVisibleHistory();
         scheduleVideoRefreshes();
         scheduleHistorySweep();
+        watchRoomClock(items);
     }
 
     // ChatMementoRevealPolicy.revealsToday: the viewer's own post today
@@ -2981,13 +2980,18 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     function updateLatestButton() {
         scheduleVisibleHistory();
         const visible = messageWindow.range(store.state.activeChatId, roomRows(store.messages()));
-        jumpLatest.classList.toggle('hidden', !store.state.activeChatId || chatAccessUnavailable()
-            || (!historyHasNewer && !visible.hiddenAfter && timelineScroll.atBottom()));
-        // ChatRoomNewMessagesPill: "New message" / "3 new messages", else "Latest".
         const read = Math.max(unreadAnchor.chatId === store.state.activeChatId ? unreadAnchor.boundary : 0, readWatermark.chatId === store.state.activeChatId ? readWatermark.sequence : 0);
         const fresh = roomRows(store.messages()).filter(item => rowSequence(item) > read && !(item.viewer_is_sender || String(item.sender_user_id) === String(userId())) && item.kind !== 'system').length;
-        const label = fresh === 1 ? 'New message' : fresh > 1 ? `${fresh} new messages` : 'Latest';
-        if (jumpLatestText.textContent !== label) jumpLatestText.textContent = label;
+        // ChatRoomPills: "New message" / "3 new messages" for what came in
+        // meanwhile, else a plain arrow more than a few rows from the newest.
+        const beyond = historyHasNewer || visible.hiddenAfter > 0;
+        jumpLatest.classList.toggle('hidden', !store.state.activeChatId || chatAccessUnavailable()
+            || !(beyond || (fresh ? !timelineScroll.atBottom() : timelineScroll.gap() > 240)));
+        const label = fresh === 1 ? 'New message' : fresh ? `${fresh} new messages` : '';
+        if (jumpLatestText.textContent !== label) {
+            jumpLatestText.textContent = label;
+            jumpLatest.setAttribute('aria-label', fresh ? `${fresh === 1 ? 'One new message' : label}. Jump to latest.` : 'Jump to the latest message');
+        }
         // Reads wait for the unread anchor's decision (ChatUnreadAnchorState.holdsReadPosition).
         const deciding = unreadAnchor.chatId === store.state.activeChatId && unreadAnchor.active && !unreadAnchor.decided;
         if (!store.state.loadingRoom && !deciding && !historyHasNewer && !visible.hiddenAfter && timelineScroll.atBottom()) void markRoomRead();
@@ -3098,10 +3102,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
         if (message.kind === "system") return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}"><span>${escapeChatHTML(message.body || "Chat updated")}</span></article>`;
         const mine = message.viewer_is_sender || String(message.sender_user_id) === String(userId());
-        const sharesSequence = (other) => other && other.kind !== "system" && other.status === "active" && String(other.sender_user_id) === String(message.sender_user_id) && Math.abs(new Date(other.created_at) - new Date(message.created_at)) <= 5 * 60 * 1000;
+        const sharesSequence = (other) => other && other.kind !== "system" && other.status === "active" && String(other.sender_user_id) === String(message.sender_user_id) && Math.abs(new Date(other.created_at) - new Date(message.created_at)) <= 5 * 60 * 1000
+            && !startsNewDay(message.created_at, other.created_at) && !startsNewDay(other.created_at, message.created_at); // Midnight splits a run.
         const startsSequence = !sharesSequence(previous);
         const endsSequence = !sharesSequence(next);
-        const replyMarkup = reply ? `<button type="button" class="chat-reply-preview" data-scroll-message="${escapeChatHTML(reply.id)}"><strong>${escapeChatHTML(reply.sender_first_name || "Message")}</strong><span>${escapeChatHTML(reply.kind === "memento" ? "Memento" : reply.kind === "story" ? "Story" : reply.body || "Media")}</span></button>` : "";
+        const replyMarkup = quoteMarkup(message, reply, quoteStates.get(String(message.reply_to_message_id)), userId());
         const mediaURL = safeMediaURL(message.kind === "memento" ? message.memento_image_url : message.kind === "story" ? message.story_thumbnail_url || message.story_media_url : message.sticker_image_url || message.photo_image_url || message.video_thumbnail_url, api);
         const mementoSwappedURL = message.kind === "memento" ? safeMediaURL(message.memento_swapped_image_url, api) : null;
         const overlay = message.kind === "story" ? { text: message.story_text_overlay, x: message.story_text_overlay_x, y: message.story_text_overlay_y } : message.media_text_overlay;
@@ -3120,11 +3125,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const reactions = reactionCount > 0 ? `<span class="chat-reaction-cluster" aria-hidden="true">${stickerReactions.clusterMarkup(message)}</span> <span class="chat-reaction-count">${reactionCount}</span>` : '';
         const latestOutgoingId = context.latestOutgoingId ?? null;
         const readers = mine && message.delivery_state === "sent" ? readReceiptMembers(message) : [];
-        const status = !mine || message.delivery_state !== "sent" ? ""
+        const status = message.delivery_state === "sending" && !message.group_photos ? sendingStatusMarkup(message) : !mine || message.delivery_state !== "sent" ? ""
             : (message.view_once && openedStatusMarkup(message, person => person.user_id && !person.is_blocked_by_viewer && !isBlocked(userId(), person.user_id), api))
             || (message.id === latestOutgoingId ? readStatusMarkup(message, readers, api) : "");
         const mediaOnly = persistentMedia && !body && !replyMarkup && !message.saved_in_chat && ["photo", "video", "sticker"].includes(message.kind) && (message.delivery_state === "sent" || Boolean(message.group_photos));
-        return `<article class="chat-message ${mine ? "mine" : "theirs"} ${mediaOnly ? "media-only" : ""} ${hasCard ? "has-card" : ""} ${startsSequence ? "starts-sequence" : ""} ${endsSequence ? "ends-sequence" : ""} ${message.delivery_state || ""} ${message.view_once ? "ephemeral" : ""}" ${position} data-list-key="${escapeChatHTML(message.id)}" data-message-id="${escapeChatHTML(message.id)}"><div class="chat-message-meta">${!mine && startsSequence ? `<strong>${escapeChatHTML(message.sender_first_name || "Student")}</strong>` : ""}</div><div class="chat-bubble" data-message-bubble="${escapeChatHTML(message.id)}">${replyMarkup}${media}${message.saved_in_chat ? `<small class="chat-saved-label">Saved by ${escapeChatHTML(message.saved_by?.first_name || "a member")}</small>` : ""}${message.kind === "memento" ? `<small class="memento-label">Memento</small>` : message.kind === "story" && !storyCard ? `<small class="memento-label">${message.story_share_context === "reply" ? "Story reply" : "Shared Story"}</small>` : ""}${body}${phoneNumberNoticeMarkup(message, mine)}${message.group_photos || (message.delivery_state === "failed" && ["text", "memento"].includes(message.kind) && message.client_request_id && !message.follows_group) ? "" : `<time>${escapeChatHTML(message.delivery_state === "sending" ? "Sending…" : message.delivery_state === "failed" ? "Not sent" : messageTime(message.created_at))}</time>`}<button class="chat-message-menu-button" type="button" data-message-menu="${escapeChatHTML(message.id)}" aria-label="Message actions" aria-expanded="false">${uiIcon("more")}</button></div>${message.delivery_state === 'sent' ? `<time class="chat-reveal-time" datetime="${escapeChatHTML(message.created_at || '')}">${escapeChatHTML(messageTime(message.created_at))}</time>` : ''}${message.group_photos ? groupStatusMarkup(message) : message.delivery_state === "failed" && !message.follows_group ? (message.refused_reason && message.client_request_id ? `<div class="chat-send-failure refused"><span class="chat-retry" role="status">${escapeChatHTML(`Can't send · ${message.refused_reason}`)}</span></div>` : ["text", "memento"].includes(message.kind) && message.client_request_id ? `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-message="${escapeChatHTML(message.client_request_id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button></div>` : `<div class="chat-send-failure"><span class="chat-retry" role="status">${escapeChatHTML(message.error_message || "Not sent")}</span><button class="chat-discard" type="button" data-discard-pending="${escapeChatHTML(message.id)}" aria-label="Remove unsent media">Delete</button></div>`) : ""}${messageActionsMarkup(message, { mine, hasLink: body.includes("<a "), olderReaders: readers.length && message.id !== latestOutgoingId && !message.view_once })}${reactions ? `<button type="button" class="chat-reaction-summary ${message.current_user_reaction ? 'has-own-reaction' : ''}" data-view-reactions="${escapeChatHTML(message.id)}" aria-label="View reactions" aria-description="${stickerReactions.pillLabel(message, reactionCount)}">${reactions}</button>` : ""}${status}</article>`;
+        return `<article class="chat-message ${mine ? "mine" : "theirs"} ${mediaOnly ? "media-only" : ""} ${hasCard ? "has-card" : ""} ${startsSequence ? "starts-sequence" : ""} ${endsSequence ? "ends-sequence" : ""} ${message.delivery_state || ""} ${message.view_once ? "ephemeral" : ""}" ${position} data-list-key="${escapeChatHTML(message.id)}" data-message-id="${escapeChatHTML(message.id)}"><div class="chat-message-meta">${!mine && startsSequence ? `<strong>${escapeChatHTML(message.sender_first_name || "Student")}</strong>` : ""}</div><div class="chat-bubble" data-message-bubble="${escapeChatHTML(message.id)}">${replyMarkup}${media}${message.saved_in_chat ? `<small class="chat-saved-label">Saved by ${escapeChatHTML(message.saved_by?.first_name || "a member")}</small>` : ""}${message.kind === "memento" ? `<small class="memento-label">Memento</small>` : message.kind === "story" && !storyCard ? `<small class="memento-label">${message.story_share_context === "reply" ? "Story reply" : "Shared Story"}</small>` : ""}${body}${phoneNumberNoticeMarkup(message, mine)}${message.group_photos || message.delivery_state === "sending" || (message.delivery_state === "failed" && ["text", "memento"].includes(message.kind) && message.client_request_id && !message.follows_group) ? "" : `<time>${escapeChatHTML(message.delivery_state === "failed" ? "Not sent" : messageTime(message.created_at))}</time>`}<button class="chat-message-menu-button" type="button" data-message-menu="${escapeChatHTML(message.id)}" aria-label="Message actions" aria-expanded="false">${uiIcon("more")}</button></div>${message.delivery_state === 'sent' ? `<time class="chat-reveal-time" datetime="${escapeChatHTML(message.created_at || '')}">${escapeChatHTML(messageTime(message.created_at))}</time>` : ''}${message.group_photos ? groupStatusMarkup(message) : message.delivery_state === "failed" && !message.follows_group ? (message.refused_reason && message.client_request_id ? `<div class="chat-send-failure refused"><span class="chat-retry" role="status">${escapeChatHTML(`Can't send · ${message.refused_reason}`)}</span></div>` : ["text", "memento"].includes(message.kind) && message.client_request_id ? `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-message="${escapeChatHTML(message.client_request_id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button></div>` : `<div class="chat-send-failure"><span class="chat-retry" role="status">${escapeChatHTML(message.error_message || "Not sent")}</span><button class="chat-discard" type="button" data-discard-pending="${escapeChatHTML(message.id)}" aria-label="Remove unsent media">Delete</button></div>`) : ""}${messageActionsMarkup(message, { mine, hasLink: body.includes("<a "), olderReaders: readers.length && message.id !== latestOutgoingId && !message.view_once })}${reactions ? `<button type="button" class="chat-reaction-summary ${message.current_user_reaction ? 'has-own-reaction' : ''}" data-view-reactions="${escapeChatHTML(message.id)}" aria-label="View reactions" aria-description="${stickerReactions.pillLabel(message, reactionCount)}">${reactions}</button>` : ""}${status}</article>`;
     }
 
     function readReceiptMembers(message) {
@@ -3583,6 +3588,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     async function jumpToLatest() {
         if (historyHasNewer) await openChat(store.state.activeChatId, { updateHistory: false, force: true, latest: true });
         else {
+            softHaptic?.();
             renderMessages(true);
             await markRoomRead();
         }
@@ -6738,15 +6744,43 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         timeline.scrollTo({ top: timeline.scrollTop + delta, behavior });
     }
 
-    function revealMessageWithinTimeline(messageId, behavior = "auto") {
-        const id = messageId && rowFor(store.messages(), messageId)?.id;
-        if (!id) return;
-        let message = $(`[data-message-id="${CSS.escape(String(id))}"]`);
-        if (!message) {
-            renderMessages(false, { focusMessageId: String(id) });
-            message = $(`[data-message-id="${CSS.escape(String(id))}"]`);
-        }
-        requestAnimationFrame(() => scrollMessageWithinTimeline(message, behavior));
+    // Where the search for each quote's original stands (./quote-jump.js).
+    const quoteStates = new Map();
+    let quoteJump = null;
+
+    async function openQuote(messageId) {
+        const generation = roomGeneration;
+        const { createQuoteJumps } = await import("./quote-jump.js").catch(() => ({}));
+        if (!createQuoteJumps || generation !== roomGeneration) return;
+        quoteJump ||= createQuoteJumps({
+            timeline: timelineElement, states: quoteStates,
+            scope: () => `${userId()}:${api.sessionRevision}:${roomGeneration}:${store.state.activeChatId}`,
+            busy: () => Boolean(historyLoading || store.state.loadingRoom),
+            has: id => Boolean(rowFor(store.messages(), id)),
+            cursor: () => store.state.messagePageByChat.get(String(store.state.activeChatId))?.next_before_sequence || null,
+            fetchOlder: beforeSequence => api.getChatMessages(userId(), store.state.activeChatId, { limit: 50, beforeSequence }),
+            denied: () => loadHistory('older'), // Asks again, and clears the room if it is refused again.
+            merge(items, next) {
+                const chatId = store.state.activeChatId, before = store.messages();
+                const merged = new Set(store.mergeMessages(chatId, items, { prepend: true }).map(item => item.id));
+                historyHasNewer ||= before.some(item => !merged.has(item.id));
+                store.state.messagePageByChat.set(String(chatId), { ...store.state.messagePageByChat.get(String(chatId)), next_before_sequence: next });
+                messagesRevision++;
+            },
+            rowOf(id) {
+                const row = rowFor(store.messages(), id);
+                const element = () => row && timelineElement.querySelector(`:scope > [data-list-key="${CSS.escape(String(rowKey(row)))}"]`);
+                if (row && !element()) renderMessages(false, { focusMessageId: String(row.id) });
+                return element();
+            },
+            settle: () => timelineScroll.restore(timelineScroll.capture()),
+            describe(id) {
+                const message = store.messages().find(item => String(item.id) === id);
+                return message ? `${quoteAuthor(message, userId())}: ${quotePreview(message)}` : "";
+            },
+            render: () => { if (store.state.activeChatId) renderMessages(false); },
+        });
+        await quoteJump(messageId);
     }
 
     function shiftMessageWindow(direction) {
@@ -7172,7 +7206,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             if (linkHandler?.(event, link)) return;
         }
         const target = event.target.closest("button, a[data-open-chat], [data-view-memento]");
-        if (!target) { if (!event.target.closest(".chat-message-actions")) closeMessageActions(); return; }
+        if (!target) {
+            if (!event.target.closest(".chat-message-actions")) closeMessageActions();
+            // A failed message's own bubble retries it, not just the line under it.
+            const failed = !event.target.closest("a") && event.target.closest(".chat-message.failed [data-message-bubble]")?.parentElement.querySelector("[data-retry-message]");
+            if (failed) await sendMessage(null, failed.dataset.retryMessage);
+            return;
+        }
         if (!target.matches("[data-message-menu]")) closeMessageActions();
         if (target.matches("[data-more-chats]")) return loadMoreChats();
         if (target.matches("[data-new-chat]")) return openCreateChat();
@@ -7353,7 +7393,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (target.dataset.retryPhotoGroup) return photoGroups?.retry(target.dataset.retryPhotoGroup);
         if (target.dataset.discardPhotoGroup) return photoGroups?.discard(target.dataset.discardPhotoGroup);
         if (target.dataset.discardPending) return dropPendingMessage(store.state.activeChatId, target.dataset.discardPending);
-        if (target.dataset.scrollMessage) return revealMessageWithinTimeline(target.dataset.scrollMessage, "smooth");
+        if (target.dataset.scrollMessage) return openQuote(target.dataset.scrollMessage);
         if (target.matches("[data-report-current-chat]")) return reportCurrentChat();
         if (target.dataset.notificationLevel) return updateNotificationLevel(target.dataset.notificationLevel);
         if (target.matches("[data-clear-history]")) return clearUnsavedHistory();

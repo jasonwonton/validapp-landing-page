@@ -10,19 +10,6 @@ import { voiceBars, voicePath } from "./voice-interaction.js";
 const VOICE_SPEEDS = [1, 1.5, 2];
 
 // Matches iOS RelativeDateTimeFormatter (.numeric, .abbreviated) for the swipe-to-reveal lane.
-export function relativeSentTime(value, now = Date.now()) {
-    const at = Date.parse(value);
-    if (!Number.isFinite(at)) return "";
-    const seconds = Math.round((at - now) / 1000);
-    const format = new Intl.RelativeTimeFormat(undefined, { numeric: "always", style: "short" });
-    const abs = Math.abs(seconds);
-    if (abs < 60) return format.format(seconds, "second");
-    if (abs < 3600) return format.format(Math.round(seconds / 60), "minute");
-    if (abs < 86_400) return format.format(Math.round(seconds / 3600), "hour");
-    if (abs < 7 * 86_400) return format.format(Math.round(seconds / 86_400), "day");
-    return format.format(Math.round(seconds / (7 * 86_400)), "week");
-}
-
 const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function formatClock(seconds) {
@@ -122,10 +109,7 @@ export function bindTimelineGestures(timeline, { width = 86, actionsFor }) {
                 if (g.x <= 24 || !g.actions?.reply) return finish();
                 g.mode = "reply";
                 g.row.classList.add("is-replying");
-            } else {
-                g.mode = "time";
-                for (const time of timeline.querySelectorAll(".chat-reveal-time[datetime]")) time.textContent = relativeSentTime(time.dateTime);
-            }
+            } else g.mode = "time";
             try { timeline.setPointerCapture(event.pointerId); } catch (_) { /* Already released. */ }
         }
         if (g.mode === "reply") setRuntimeStyles(g.row, { "--chat-reply-offset": Math.min(Math.max(0, dx * .72), 68) + "px" });

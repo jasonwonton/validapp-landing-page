@@ -35,7 +35,7 @@ for (const colorScheme of ["light", "dark"]) test(`web links are readable and op
     await expect(page.getByRole("link", { name: "https://example.com/notes" })).toHaveCSS("color", colorScheme === "dark" ? "rgb(143, 227, 230)" : "rgb(0, 63, 66)");
     const opened = page.locator('[data-message-id="msg-n5"] .chat-opened-status');
     await expect(opened).toContainText("+2");
-    await expect(opened).toHaveCSS("height", "32px");
+    await expect(opened).toHaveCSS("height", "35px");
     await page.screenshot({ path: `artifacts/room/links-opened-${colorScheme}.png`, scale: "css" });
     await page.setViewportSize({ width: 320, height: 640 });
     await page.screenshot({ path: `artifacts/room/links-opened-${colorScheme}-320.png`, scale: "css" });

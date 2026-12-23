@@ -1,5 +1,5 @@
 import { mediaImageMarkup } from "../media-url.js";
-import { displayMember, escapeChatHTML as esc, safeMediaURL } from "./models.js";
+import { displayMember, escapeChatHTML as esc, quotePreview, safeMediaURL } from "./models.js";
 
 // The line under a sent message (ChatMessageBubble+Status on iPhone): who saw
 // it, or who opened view-once media and when. Its height is fixed in CSS, so
@@ -69,4 +69,41 @@ export function withViewOnceReceipts(message, receipts) {
         view_once_opened_at: opened.map(member => member.opened_at).filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) || null,
         view_once_opened_by: opened.slice(0, 3),
     };
+}
+
+// ChatSendStallPolicy: a send in flight looks sent; one that takes too long
+// says so. A block of photos has its own line (./photo-groups.js).
+const STALLED_MS = { text: 5_000, media: 10_000 };
+const NOUNS = { memento: " Memento", sticker: " sticker", video: " video", audio: " voice message", text: "" };
+const sendingNoun = (kind) => NOUNS[kind] ?? " photo";
+const stallsAt = (message) => message.viewer_is_sender && message.delivery_state === "sending" && !message.group_photos && !message.follows_group
+    ? Date.parse(message.created_at) + (STALLED_MS[message.kind] || STALLED_MS.media) : NaN;
+
+export function sendingStatusMarkup(message, now = Date.now()) {
+    return stallsAt(message) <= now ? `<small class="chat-stalled-status">Still sending${sendingNoun(message.kind)}…</small>`
+        : `<span class="visually-hidden">Sending${sendingNoun(message.kind)}…</span>`;
+}
+
+/** One timer for the open room: the next send to call stuck, else midnight, when "Today" is over. */
+export function createRoomClock(redraw) {
+    let timer = 0;
+    return (messages) => {
+        clearTimeout(timer);
+        const now = Date.now(), midnight = new Date();
+        midnight.setHours(24, 0, 0, 0);
+        const next = messages.map(stallsAt).filter((at) => at > now).reduce((soonest, at) => Math.min(soonest, at), midnight.getTime());
+        timer = setTimeout(redraw, next - now + 20);
+    };
+}
+
+// ChatQuotedMessage: the message a reply answers. `state` is where the search
+// for one that isn't loaded stands (./quote-jump.js).
+const MISSING = { loading: "Loading…", failed: "Tap to retry", unavailable: "Original message unavailable" };
+export const quoteAuthor = (message, viewer) => message.viewer_is_sender || String(message.sender_user_id) === String(viewer)
+    ? "You" : [message.sender_first_name, message.sender_last_name].filter(Boolean).join(" ").trim() || "Student";
+export function quoteMarkup(message, original, state, viewer) {
+    if (!message.reply_to_message_id) return "";
+    const author = original ? quoteAuthor(original, viewer) : "Earlier message";
+    const preview = original ? quotePreview(original) : MISSING[state] || "Tap to view";
+    return `<button type="button" class="chat-reply-preview" data-scroll-message="${esc(message.reply_to_message_id)}" aria-label="${esc(`${author}: ${preview}`)}" aria-description="Goes to the original message"><strong>${esc(author)}</strong><span>${esc(preview)}</span></button>`;
 }
