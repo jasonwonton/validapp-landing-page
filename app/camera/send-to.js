@@ -524,9 +524,9 @@ export function openSendTo({
         state.blocked = new Set(blocked.value.map(person => String(blockedId(person))));
         const chatRows = state.chats;
         state.peopleFailed = classmates.status === "rejected";
-        if (classmates.status === "fulfilled") state.read.classmates = (classmates.value || []).filter(person => person?.user_id || person?.id);
-        if (contacts.status === "fulfilled") state.read.contacts = Array.isArray(contacts.value) ? contacts.value : [];
-        const { classmates: classmateRows, contacts: contactRows } = state.read;
+        if (classmates.status === "fulfilled") state.lastRead.classmates = (classmates.value || []).filter(person => person?.user_id || person?.id);
+        if (contacts.status === "fulfilled") state.lastRead.contacts = Array.isArray(contacts.value) ? contacts.value : [];
+        const { classmates: classmateRows, contacts: contactRows } = state.lastRead;
         state.classmates = classmateRows.filter(person => !state.blocked.has(String(person.user_id || person.id)));
         if (allowsChats) {
             const partners = new Set(chatRows.filter((chat) => !isGroupChatSummary(chat))
