@@ -404,7 +404,10 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (!trusted || !failure || !shown || current !== showing || current?.post.id !== post.id) return;
         if (sheetsOpen || document.querySelector("dialog[open]")) return;
         const button = pager.page(post.id)?.querySelector("[data-fy-action=retry-repost]");
-        if (button?.repostRequest === failure && button.getClientRects().length) window.ValidPreferences?.haptic?.("light");
+        // Double speed and scrubbing leave Retry in the layout under inert controls.
+        if (button?.repostRequest === failure && !button.closest("[inert]") && button.getClientRects().length) {
+            window.ValidPreferences?.haptic?.("light");
+        }
     }
 
     function paintRepost(post, state, page = pager.page(post.id)) {

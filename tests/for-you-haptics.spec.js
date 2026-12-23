@@ -192,6 +192,22 @@ for (const mode of ["disabled", "synthetic", "offscreen", "covered"]) test("A re
     expect(await pulses(page)).toEqual([]);
 });
 
+test("A repost failure stays silent when double speed hides Retry", async ({ page }) => {
+    const retry = await pendingRepost(page);
+    const post = page.locator(".fy-layer .fy-page").first();
+    await expect.poll(() => post.locator("video").evaluate(v => !v.paused && v.duration > 0)).toBe(true);
+    await post.getByRole("button", { name: "Play at double speed" }).press("Enter");
+    await expect(post.locator(".fy-info[inert]")).toHaveCSS("opacity", "0");
+    await clearTicks(page);
+    await page.evaluate(() => window.failRepost());
+    await expect(retry).toHaveJSProperty("hidden", false);
+    expect(await pulses(page)).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(retry).toBeVisible();
+    await tick(page, retry);
+    await expect(retry).toBeHidden();
+});
+
 async function ownProfile(page) {
     await page.locator(".fy-layer [data-fy-header-profile]").click();
     return page.locator(".fy-profile-screen:not(.hidden)");
