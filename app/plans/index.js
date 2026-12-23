@@ -343,7 +343,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         });
         if (focus === "next" || focus === "prev") {
             const same = screen.querySelector("[data-plan="+focus+"]:enabled");
-            (same || screen.querySelector(".pl-pager button:enabled"))?.focus({preventScroll:true});
+            (same || screen.querySelector(".pl-album-pager button:enabled"))?.focus({preventScroll:true});
         }
     }
     async function pagePic(s,delta) {

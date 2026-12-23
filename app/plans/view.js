@@ -254,7 +254,7 @@ export function photoView(page,index,api) {
     const content = pic.kind === "video" ? videos.filter(url => src(url,api)).map(url =>
         `<video controls playsinline preload="metadata" src="${src(url,api)}"></video>`).join("")
         : [pic.image_url,pic.second_image_url].filter(url => src(url,api)).map(url => `<img src="${src(url,api)}" alt="${esc(pic.first_name)}">`).join("");
-    return `<div class="pl-pager">
+    return `<div class="pl-album-pager">
             ${action("prev","Previous","pl-bordered","",!index)}
             <span class="pl-position" aria-live="polite"><span class="visually-hidden">Album position </span>${index+1} / ${items.length}</span>
             ${action("next","Next","pl-bordered","",index === items.length - 1 && !page.next_cursor)}

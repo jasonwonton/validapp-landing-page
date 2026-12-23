@@ -673,6 +673,13 @@ test("Hangout viewer pages once, keeps controls focused and returns to the selec
         await page.emulateMedia({colorScheme});
         await expect(page.locator("html")).toHaveAttribute("data-theme",colorScheme);
         expect(await screen.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+        const controls = await screen.locator("[data-plan=prev], .pl-position, [data-plan=next]").evaluateAll(nodes => nodes.map(node => {
+            const {color,backgroundColor} = getComputedStyle(node);
+            const text = document.createRange();
+            text.selectNodeContents(node.lastChild);
+            return { legible:color !== backgroundColor, lines:text.getClientRects().length };
+        }));
+        expect(controls).toEqual(Array(3).fill({legible:true,lines:1}));
         await page.screenshot({path:info.outputPath("hangout-viewer-320-"+colorScheme+".png"),scale:"css"});
     }
     await page.keyboard.press("ArrowLeft");
