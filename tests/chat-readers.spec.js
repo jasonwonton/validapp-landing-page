@@ -106,9 +106,9 @@ test("wrong message receipts never display, retry keeps the original target", as
 
 test("unavailable block data cannot expose names", async ({ page }) => {
     await room(page, "offline");
-    await openViews(page);
-    await expect(sheet(page)).toContainText("Try again");
-    await expect(sheet(page)).not.toContainText(/Noah|Maya/);
+    // Nobody is shown as having opened it until the block list is known.
+    await expect(page.locator('[data-message-id="msg-n5"]')).toBeVisible();
+    await expect(page.locator('[data-view-once-receipts="msg-n5"]')).toHaveCount(0);
     expect(await page.evaluate(() => reads)).toEqual([]);
 });
 
@@ -174,14 +174,36 @@ for (const theme of ["light", "dark"]) test("inline reader count and list exclud
     await count.click();
     await expect(sheet(page)).toContainText("Seen by 2");
     await done(page);
-    await expect.soft(count).toHaveText("Read by 2", { timeout: 1100 });
+    await expect.soft(count).toHaveAccessibleName(/^Seen by 2 people: /, { timeout: 1100 });
     await page.evaluate(() => dispatchEvent(new CustomEvent("valid:block-change", {
         detail: { viewerId: "demo-user", personId: "classmate-1", blocked: true },
     })));
-    await expect(count).toHaveText("Read by 1", { timeout: 1100 });
+    await expect(count).toHaveAccessibleName(/^Seen by Noah/, { timeout: 1100 });
     await count.scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath("inline-" + theme + ".png"), scale: "css" });
     await count.click();
     await expect(sheet(page)).toContainText("Seen by 1");
     await expect(sheet(page)).not.toContainText("Maya");
+});
+
+test("a view-once photo shows who opened it and when, and nothing before that", async ({ page }, info) => {
+    await room(page);
+    const row = page.locator('[data-message-id="msg-n5"]');
+    await expect(row.locator(".chat-receipt-faces .chat-avatar")).toHaveCount(1);
+    await expect(row).toContainText("Opened 5 min. ago");
+    await page.screenshot({ path: info.outputPath("view-once.png"), scale: "css" });
+    // Not opened yet: no line at all.
+    await page.locator(".chat-room-header:visible button").first().click();
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const read = DemoAPI.prototype.getChatMessages;
+        DemoAPI.prototype.getChatMessages = async function (...args) {
+            const answer = await read.apply(this, args);
+            for (const item of answer.items) Object.assign(item, { view_once_opened_by: [], view_once_opened_count: 0, view_once_opened_at: null });
+            return answer;
+        };
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: /Noah Williams/ }).first().click();
+    await expect(row).toBeVisible();
+    await expect(page.locator("[data-view-once-receipts]")).toHaveCount(0);
 });

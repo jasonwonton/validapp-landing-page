@@ -726,7 +726,12 @@
    (The hover-only ⋯ button stays small: touch opens actions with a long press.) */
 .chat-reaction-summary, .chat-read-receipt { position: relative; }
 .chat-reaction-summary::after, .chat-read-receipt::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); }
-.chat-read-receipt { min-height: 24px; padding: 2px 8px; }
+.chat-read-receipt { min-height: 24px; padding: 2px 4px; display: grid; justify-items: end; gap: 3px; }
+.chat-receipt-faces { display: flex; align-items: center; }
+.chat-receipt-faces .chat-avatar { flex: none; width: 18px; height: 18px; border: 1.5px solid var(--aqua); font-size: 8px; }
+.chat-receipt-faces .chat-avatar + .chat-avatar { margin-left: -5px; }
+.chat-receipt-faces b { margin-left: 3px; }
+.chat-receipt-faces b, .chat-read-receipt small { font: 400 9px/1.2 var(--chat-appearance-font); }
 
 /* Day and gap separators (Today · Yesterday · Mon · Sep 7). */
 .chat-day-separator { align-self: center; margin: 14px 0 6px; color: var(--muted); font-size: 11px; line-height: 1.3; text-align: center; }

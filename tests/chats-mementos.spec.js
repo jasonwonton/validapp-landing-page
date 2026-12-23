@@ -639,7 +639,7 @@ test("view-once senders can inspect authoritative recipient receipts", async ({ 
     await signInToDemo(page);
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await page.getByRole("button", { name: /Noah Williams/ }).click();
-    await page.locator('[data-message-id="msg-n5"]').getByRole("button", { name: "View receipts" }).click();
+    await page.locator('[data-message-id="msg-n5"]').getByRole("button", { name: /^Opened by/ }).click();
     const receipts = page.getByRole("dialog", { name: "Read receipts" });
     await expect(receipts).toContainText("Noah Williams");
     await expect(receipts).toContainText("1×");
