@@ -88,6 +88,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         root, pager, signal, sample,
         active: id => shown && !sheetsOpen && current?.post.id === id,
         interrupt() { clearTimeout(lastTap?.commit); cancelTapPair(); },
+        zoomed() { current.session?.zoomed(); },
         scrubbed() {
             current.seeking = true;
             current.session?.stallEnded(now());

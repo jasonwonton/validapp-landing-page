@@ -197,9 +197,9 @@ span.fy-owner { cursor: default; line-height: 44px; }
 }
 .fy-seek-time small { font-size: 13px; }
 .fy-page :is(.fy-info,.fy-rail,.fy-progress,.fy-scrim), .fy-header, .fy-list-bar { transition: opacity .4s ease-in-out; }
-.fy-page:is(.is-fast,.is-scrubbing) :is(.fy-info,.fy-rail,.fy-sound-hint,.fy-paused),
-.fy-page.is-fast :is(.fy-progress,.fy-scrim),
-:is(.fy-layer,.fy-list-screen):has(.fy-page:is(.is-fast,.is-scrubbing)) > :is(.fy-header,.fy-list-bar) {
+.fy-page:is(.is-fast,.is-scrubbing,.is-zooming) :is(.fy-info,.fy-rail,.fy-sound-hint,.fy-paused),
+.fy-page:is(.is-fast,.is-zooming) :is(.fy-progress,.fy-scrim),
+:is(.fy-layer,.fy-list-screen):has(.fy-page:is(.is-fast,.is-scrubbing,.is-zooming)) > :is(.fy-header,.fy-list-bar) {
     opacity: 0; pointer-events: none; transition: opacity .35s ease-out;
 }
 @media (prefers-reduced-motion: reduce) {
