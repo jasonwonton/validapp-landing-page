@@ -19,7 +19,7 @@ test("picks add up over several trips to the picker, once per person", () => {
     assert.deepEqual(pendingRows(both, new Map([["4155550111", hash("a")], ["4155550112", ""]])).map((row) => row.phone_number.slice(-10)), ["4155550114", "4155550113"]);
 });
 
-test("only what the server said is claimed about the picked people", () => {
+test("everyone picked who isn't shown on Valid is one list, in the order picked, with nothing to tell them apart", () => {
     const people = addPicks([], pick(["Riley Demo", "4155550111"], ["Casey Demo", "4155550112"], ["Theo Demo", "4155550113"], ["Blocked Demo", "4155550114"]));
     const hashes = new Map([["4155550111", hash("a")], ["4155550112", hash("b")], ["4155550113", hash("c")], ["4155550114", hash("d")]]);
     const rows = [
@@ -29,11 +29,11 @@ test("only what the server said is claimed about the picked people", () => {
     ];
     const sorted = sortPicks({ people, hashes, rows, userId: "me", isBlocked: (id) => id === "blocked" });
     assert.deepEqual(sorted.onValid.map((friend) => friend.id), ["riley"]);
-    assert.deepEqual(sorted.notOnValid.map((person) => person.name), ["Casey Demo"]);
-    assert.deepEqual(sorted.unknown, []);
-    // An older server gives a browser an empty list: nobody is called "not on Valid".
+    // Not on Valid, left out by the server, blocked by the viewer: all here.
+    assert.deepEqual(sorted.others.map((person) => person.name), ["Casey Demo", "Theo Demo", "Blocked Demo"]);
+    // An older server gives a browser an empty list.
     const silent = sortPicks({ people, hashes, rows: [], userId: "me" });
-    assert.deepEqual([silent.onValid.length, silent.notOnValid.length, silent.unknown.length], [0, 0, 4]);
+    assert.deepEqual([silent.onValid.length, silent.others.length], [0, 4]);
     assert.deepEqual(friendsOnValid(rows, { userId: "riley", isBlocked: () => false }).map((friend) => friend.id), ["blocked"]);
 });
 

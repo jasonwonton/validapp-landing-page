@@ -20,7 +20,6 @@ export const COPY = Object.freeze({
     selected: "Friends Selected!",
     checking: "Finding friends and classmates...",
     onValid: "Friends on Valid",
-    notOnValid: "Not on Valid yet",
     invite: "Invite",
     invited: "Invited",
     done: "Done",
@@ -99,36 +98,30 @@ export function acceptedHashes(rows) {
 const hashOf = (row) => String(row?.hashed_phone_number || row?.phone_number || "").toLowerCase();
 
 /** A contact row that is somebody's account (never the viewer's own, or someone they blocked). */
-function account(row, { userId, isBlocked }) {
-    if (row?.is_six7_user !== true || !row.user_id) return null;
-    if (String(row.user_id) === String(userId) || isBlocked(row.user_id)) return "hidden";
-    return row;
-}
+const isFriend = (row, { userId, isBlocked }) => row?.is_six7_user === true && Boolean(row.user_id)
+    && String(row.user_id) !== String(userId) && !isBlocked(row.user_id);
 
 /**
- * What GET /contacts says about the picked people. Only what the server
- * answered is claimed: with none of them in its list (an older server gives a
- * browser an empty one) everybody is `unknown`, and nobody is called "not on
- * Valid". Once it knows some of them, someone it leaves out is left out here.
+ * The picked people on Valid, and everyone else in the order they were picked.
+ * The server leaves out somebody who blocked the viewer, so nothing may tell
+ * the others apart: not on Valid, left out and not checked are one list, and a
+ * person there carries nothing to show but the name they were picked with.
  */
 export function sortPicks({ people, hashes, rows, userId, isBlocked = () => false }) {
     const byHash = new Map((Array.isArray(rows) ? rows : []).map((row) => [hashOf(row), row]));
-    const onValid = [], notOnValid = [], unknown = [];
+    const onValid = [], others = [];
     const seen = new Set();
-    let known = false;
     for (const person of people) {
         const found = person.phones.map((phone) => hashes.get(phoneKey(phone))).map((hash) => hash && byHash.get(hash)).filter(Boolean);
-        if (!found.length) { unknown.push(person); continue; }
-        known = true;
-        const match = found.map((row) => account(row, { userId, isBlocked })).find(Boolean);
-        if (match === "hidden") continue;
-        if (match) {
-            if (seen.has(String(match.user_id))) continue;
-            seen.add(String(match.user_id));
-            onValid.push(friendOf(match));
-        } else notOnValid.push({ ...person, row: found[0] });
+        const friend = found.find((row) => isFriend(row, { userId, isBlocked }));
+        // `row` only keeps the next suggested invite from naming them again.
+        if (!friend) others.push({ ...person, row: found.find((row) => row.is_six7_user !== true) });
+        else if (!seen.has(String(friend.user_id))) {
+            seen.add(String(friend.user_id));
+            onValid.push(friendOf(friend));
+        }
     }
-    return { onValid, notOnValid, unknown: known ? [] : unknown };
+    return { onValid, others };
 }
 
 /** The person card the shared Add button takes (chat/creation-friends.js personActions). */
@@ -144,8 +137,7 @@ export function friendOf(row) {
 export function friendsOnValid(rows, { userId, isBlocked = () => false }) {
     const seen = new Set();
     return (Array.isArray(rows) ? rows : [])
-        .map((row) => account(row, { userId, isBlocked }))
-        .filter((row) => row && row !== "hidden" && !seen.has(String(row.user_id)) && seen.add(String(row.user_id)))
+        .filter((row) => isFriend(row, { userId, isBlocked }) && !seen.has(String(row.user_id)) && seen.add(String(row.user_id)))
         .map(friendOf)
         .sort((a, b) => b.mutuals - a.mutuals || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }

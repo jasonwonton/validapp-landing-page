@@ -5,7 +5,7 @@
 // answer over, so this module may load beside it.
 //
 //   ask      once per account: why, the upload note, Choose Friends
-//   picks    their names at once, then who is on Valid (Add) and who isn't (Invite)
+//   picks    their names at once, then who is on Valid (Add) and everyone else (Invite)
 //
 // Closing the picker says nothing. Numbers stay in memory for this tab and
 // account; nothing here stores, logs or shows one.
@@ -13,7 +13,7 @@
 import { createFeatureRequest } from "../feature-request.js";
 import { connectAdds } from "./adds.js";
 import { inviteByText } from "./invite.js";
-import { COPY, addPicks, pendingRows, phoneKey, readSettings, rowCounts, countsLine, sortPicks } from "./model.js";
+import { COPY, addPicks, pendingRows, phoneKey, readSettings, sortPicks } from "./model.js";
 import { createContactsScreen } from "./screen.js";
 import { ensureContactsStylesheet } from "./stylesheet.js";
 import { uploadContacts } from "./upload.js";
@@ -217,7 +217,7 @@ export function createContacts(host) {
     }
 
     function inviteRow(person, invites = true) {
-        return inviteRowMarkup({ id: person.id, name: person.name, invited: picks.invited.has(person.id), invites, lines: [countsLine(rowCounts(person.row))] });
+        return inviteRowMarkup({ id: person.id, name: person.name, invited: picks.invited.has(person.id), invites });
     }
 
     function render() {
@@ -228,15 +228,14 @@ export function createContacts(host) {
         const limited = picks.error?.detail?.code === "contacts_rate_limited" && picks.error.detail.message;
         status.innerHTML = statusMarkup({ phase, message: limited || "" });
         dialog.dataset.phase = phase;
-        const sorted = picks.sorted || { onValid: [], notOnValid: [], unknown: [] };
+        const sorted = picks.sorted || { onValid: [], others: [] };
         const waiting = picks.people.filter((person) => !picks.placed.has(person.id));
         const list = dialog.querySelector("[data-contacts-list]");
         const top = list.scrollTop;
-        list.innerHTML = sectionMarkup("", waiting.map((person) => inviteRow(person, Boolean(limited))))
+        // Past the daily limit nobody more is checked: they join the others, with Invite.
+        list.innerHTML = sectionMarkup("", limited ? [] : waiting.map((person) => inviteRow(person, false)))
             + sectionMarkup(sorted.onValid.length ? `${COPY.onValid} (${sorted.onValid.length})` : "", sorted.onValid.map(friendRow))
-            + sectionMarkup(COPY.notOnValid, sorted.notOnValid.map((person) => inviteRow(person)))
-            // The server didn't say: no claim either way.
-            + sectionMarkup("", sorted.unknown.map((person) => inviteRow(person)));
+            + sectionMarkup(COPY.inviteFriends, [...(limited ? waiting : []), ...sorted.others].map((person) => inviteRow(person)));
         list.scrollTop = top;
         if (phase === "done" && sorted.onValid.length) {
             status.innerHTML = `<span class="visually-hidden">${escapeHTML(`${COPY.onValid} (${sorted.onValid.length})`)}</span>`;
@@ -254,7 +253,7 @@ export function createContacts(host) {
     // MARK: - Invite
 
     async function invitePick(button) {
-        const person = [...(picks.sorted?.notOnValid || []), ...(picks.sorted?.unknown || []), ...picks.people].find((item) => item.id === button.dataset.contactsInvite);
+        const person = [...(picks.sorted?.others || []), ...picks.people].find((item) => item.id === button.dataset.contactsInvite);
         if (!person) return;
         const mine = picks;
         await invite(button, { phone: person.phones[0], row: person.row, done: () => mine.invited.add(person.id) });

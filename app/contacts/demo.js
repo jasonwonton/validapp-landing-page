@@ -23,6 +23,8 @@ const PEOPLE = [
     person("24", "Theo Lindqvist"),
     person("25", "Mila Fontaine", null, { recommendation_strength: 1 }),
 ];
+// Picked and uploaded, but never in the server's list: what it does with somebody who blocked the viewer.
+const LEFT_OUT = "4155550126";
 const FIRST = ["Alex", "Bea", "Cam", "Dee", "Eden", "Finn", "Gia", "Hugo", "Indie", "Jules", "Koa", "Lux"];
 const LAST = ["Demo", "Sample", "Tester", "Example", "Fixture"];
 
@@ -53,7 +55,7 @@ export function install(api, mode) {
         ...LAST.flatMap((last, group) => FIRST.map((first, index) => row(person(String(30 + index), `${first} ${last}`), false)).map((item, index) => ({ ...item, phone_number: `demo${group}-${index}`.padStart(64, "0") }))),
     ];
     let enabled = mode !== "iphone";
-    const visible = () => (mode === "old" ? [] : rows.filter((item) => enabled || item.fromBrowser));
+    const visible = () => (mode === "old" ? [] : rows.filter((item) => (enabled || item.fromBrowser) && item.phone_number !== hashOf(LEFT_OUT)));
     if (mode !== "old") settings = {
         read: () => ({ web_contacts_enabled: enabled, contact_count: rows.length, picked_contact_count: rows.filter((item) => item.fromBrowser).length }),
         write(value) {

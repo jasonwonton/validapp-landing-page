@@ -32,7 +32,7 @@ test("Choose Friends: names at once, then Add and Invite, and everyone is in the
 
     await expect(sheet.getByRole("heading", { name: "Friends Selected!" })).toBeVisible();
     await expect(sheet.getByRole("heading", { name: "Friends on Valid (3)" })).toBeVisible();
-    await expect(sheet.getByRole("heading", { name: "Not on Valid yet" })).toBeVisible();
+    await expect(sheet.getByRole("heading", { name: "Invite Friends" })).toBeVisible();
     // No number is in the page.
     expect(await sheet.innerHTML()).not.toMatch(/555-?01/);
 
@@ -80,7 +80,7 @@ test("a failed upload keeps the picks with one Try again", async ({ page }) => {
     await sheet.getByRole("button", { name: "Choose Friends" }).click();
     await expect(sheet.getByText("Your contacts didn't sync. Check your connection and try again.")).toBeVisible();
     await expect(sheet.getByText("Zara Novak")).toBeVisible();
-    await expect(sheet).not.toContainText("Not on Valid yet");
+    await expect(sheet.getByRole("heading", { name: "Invite Friends" })).toHaveCount(0);
     await sheet.getByRole("button", { name: "Try again" }).click();
     await expect(sheet.getByRole("heading", { name: "Friends on Valid (3)" })).toBeVisible();
     await expect(sheet.getByRole("button", { name: "Try again" })).toHaveCount(0);
@@ -95,6 +95,29 @@ test("a server that says nothing about the picks is never read as nobody on Vali
     await sheet.getByRole("button", { name: "Choose Friends" }).click();
     await expect(sheet.getByRole("button", { name: "Invite Lena Ortiz" })).toBeVisible();
     await expect(sheet).not.toContainText("on Valid");
+});
+
+test("somebody the server leaves out looks exactly like somebody who isn't on Valid", async ({ page }) => {
+    await signIn(page, "web");
+    const screen = await openContacts(page);
+    // Sol is uploaded and never listed. Zara is listed, with mutuals and votes.
+    await page.evaluate(() => {
+        window.__demoPickedContacts = [["Lena Ortiz", 120], ["Sol Reyes", 126], ["Zara Novak", 123], ["Theo Lindqvist", 124]].map(([name, last]) => ({ name: [name], tel: [`4155550${last}`] }));
+    });
+    await screen.getByRole("button", { name: "Choose Friends" }).click();
+    const sheet = page.locator("#contactsSheet");
+    await sheet.getByRole("button", { name: "Choose Friends" }).click();
+    const others = sheet.getByRole("region", { name: "Invite Friends" }).getByRole("listitem");
+    await expect(others.locator("strong")).toHaveText(["Sol Reyes", "Zara Novak", "Theo Lindqvist"]);
+    await expect(sheet.getByRole("region")).toHaveCount(2);
+    const rows = () => others.evaluateAll((items) => items.map((item) => item.outerHTML
+        .replaceAll(item.querySelector("strong").textContent, "NAME").replace(/pick-\d+/g, "ID").replace(/>[A-Z]{2}</, ">AB<")));
+    expect(new Set(await rows()).size).toBe(1);
+    for (const name of ["Sol Reyes", "Zara Novak", "Theo Lindqvist"]) {
+        await sheet.getByRole("button", { name: `Invite ${name}` }).click();
+        await expect(others.filter({ hasText: name })).toContainText("Invited");
+    }
+    expect(new Set(await rows()).size).toBe(1);
 });
 
 test("with the switch off only the picks show, everyone with it on, nobody after it is turned off", async ({ page }) => {
