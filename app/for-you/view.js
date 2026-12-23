@@ -161,7 +161,13 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, d
                 : `<button class="fy-rail-button fy-share" type="button" data-fy-action="share" aria-label="${COPY.share}">${ICONS.share}<span class="fy-rail-count">${Number(post.counts?.shares) > 0 ? formatShort(post.counts.shares) : COPY.share}</span></button>`}
             ${discover && post.sound?.id ? `<button class="fy-sound-disc" type="button" data-fy-action="sound" aria-label="${esc(`Sound: ${soundRowText(post.sound)}`)}"><span class="fy-sound-disc-art">${post.sound.artwork_url ? `<img src="${esc(post.sound.artwork_url)}" alt="" decoding="async" loading="lazy">` : ICONS.music}</span></button>` : ""}
         </div>
-        ${isVideoPost(post) ? '<div class="fy-progress" aria-hidden="true"><span data-fy-progress></span></div>' : ""}
+        ${isVideoPost(post) ? `
+            <button type="button" data-fy-speed data-haptic="manual">Play at double speed</button>
+            <span class="fy-2x" aria-hidden="true">2×</span>
+            <div class="fy-progress" role="slider" tabindex="0" aria-label="Video position" aria-valuemin="0" aria-valuenow="0">
+                <span data-fy-progress></span>
+                <div class="fy-seek-time" aria-hidden="true"><small></small><b></b></div>
+            </div>` : ""}
         <span class="fy-burst" data-fy-burst aria-hidden="true">${ICONS.heart}</span>
     </article>`;
 }
