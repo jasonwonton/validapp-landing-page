@@ -1,7 +1,7 @@
 /* Friends and Add (friends/). Tokens from app/styles.css only; the two
    colours below are the ones the app already uses for them (iOS systemGreen
    on Play's invite, systemOrange for warnings). */
-.friends-screen, .chat-people-list, .chat-search-people, .chat-requests-screen, .quick-add, .friend-profile-slot, .friends-header-button {
+.friends-screen, .chat-people-list, .chat-search-people, .chat-requests-screen, .chat-fans-screen, .quick-add, .friend-profile-slot, .friends-header-button {
     --friends-accept: #34c759;
     --friends-warning: #ff9500;
 }

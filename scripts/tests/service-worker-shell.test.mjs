@@ -15,6 +15,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["memento/school-feed.js", "School Memento cards need a fresh audience-filtered feed response"],
     ["memento/school-offer.js", "Sharing a daily Memento to School requires a live eligibility check"],
     ["chat/request-preview.js", "Request conversation previews require a live pending request and must never be cached"],
+    ["settings/screen.js", "only dresses Settings as the iPhone's; offline the plain rows, switches and Sign out still work"],
     ["settings/graduation.js", "school moves and grade choices need a live school kind check and authenticated profile"],
     ["repeat-picks/play.js", "the offer requires a live vote receipt and an eligible chat recipient"],
     ["school-quiz.js", "live Smartest School questions, clocks and rankings require the API"],

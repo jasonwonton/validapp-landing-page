@@ -67,3 +67,4 @@
 
 /* No passkey to add: neither row (app.js keeps #addPasskeyButton's state). */
 .profile-v4:has(#addPasskeyButton.hidden) [data-settings-action="passkey"] { display: none; }
+@media (max-width: 350px) { #profileSettingsScreen .settings-ios .app-look button { padding-inline: 2px; overflow-wrap: normal; word-break: normal; font-size: 13px; } }

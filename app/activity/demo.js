@@ -13,6 +13,8 @@
 //   ?activity=read     every row already read, no new friends (no count)
 //   ?activity=many     140 unread on the server (the count caps at 99)
 //   &activityfriends=0 friends_enabled false (no new-friend rows)
+//   &missedvotes=5     unread votes in the summary (the weekly re-prompt;
+//                      &reprompt=1&push=default|denied|granted shows it)
 //   &activityhold=1    the first first-page request waits until the test
 //                      calls window.__validActivityDemo.releaseFirstPage()
 //
@@ -157,7 +159,7 @@ export function createDemo() {
             activity_unread_events: enabled ? unread.reduce((sum, entry) => sum + entry.event_count, 0) : 0,
             by_family: byFamily,
             by_kind: enabled ? byKind : {},
-            inbox: { votes: 0, tbhs: 0, asks: 0, read_through: null },
+            inbox: { votes: Number(params().get("missedvotes")) || 0, tbhs: 0, asks: 0, read_through: null },
             friend_requests: 0,
             badge_total: activityUnread,
             latest_unread_at: unread[0]?.latest_at || null,

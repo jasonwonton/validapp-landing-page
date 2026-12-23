@@ -1433,12 +1433,13 @@
 .chat-requests-screen.hidden { display: none; }
 .chat-requests-body .chat-fans-row { min-height: 0; padding: 14px; border-width: 3px; text-align: start; }
 .chat-fans-row .chat-requests-text strong { font-weight: 400; }
-.chat-fans-screen .detail-screen-header { grid-template-columns: minmax(84px, 1fr) auto minmax(84px, 1fr); }
+.chat-fans-screen .detail-screen-header { grid-template-columns: minmax(76px, 1fr) auto minmax(76px, 1fr); gap: 4px; }
 .chat-fans-screen .detail-screen-header strong { align-self: center; padding: 0; font-size: 20px; font-weight: 400; }
 .chat-fans-screen .detail-back-button .ui-icon { width: 23px; height: 23px; }
 .chat-fans-remove-all { justify-self: end; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; cursor: pointer; }
 .chat-fans-remove-all:disabled { opacity: .5; }
 .chat-fans-screen .detail-screen-content { padding-top: 12px; }
+@media (max-width: 350px) { .chat-fans-screen .detail-screen-header strong { font-size: 17px; } }
 .chat-fans-list { display: grid; gap: 10px; }
 .chat-fans-none { margin: 0; padding: 24px; color: var(--muted); font-size: 16px; text-align: center; }
 .chat-fans-more { display: grid; place-items: center; padding: 16px; }
