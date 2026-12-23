@@ -13152,7 +13152,7 @@ function bindEvents() {
                 openBlocked: async () => {
                     try {
                         const { openBlockedUsers } = await import("./blocked-users.js");
-                        if (api.user?.id === userId) openBlockedUsers({ api, userId, backLabel: "Back to Privacy", hiddenAskers: (section) => void asks().then((module) => module.mountHiddenAskers(section)).catch(() => null) });
+                        if (api.user?.id === userId) openBlockedUsers({ api, userId, backLabel: "Back to Privacy", hiddenAskers: (section) => asks().then((module) => module.mountHiddenAskers(section)) });
                     } catch (_) { showToast("Blocked users could not be loaded. Please try again."); }
                 },
                 // PrivacySettingsView: Blocked For You profiles, while For You is on (its module is loaded).
