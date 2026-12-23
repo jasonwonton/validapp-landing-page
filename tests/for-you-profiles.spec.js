@@ -198,7 +198,10 @@ for (const scheme of ["light", "dark"]) {
             else start.append(Object.assign(document.createElement("button"), { type: "button", ariaLabel: "Post to For You" }));
             document.querySelector(".fy-layer [data-fy-header-end]").append(Object.assign(document.createElement("button"), { type: "button", ariaLabel: "Search" }));
         });
-        await page.waitForTimeout(300);
+        // Wrapping takes two ResizeObserver deliveries and an animation frame.
+        // Measure once the wrapped height has reached the post and its controls.
+        await expect(page.locator(".fy-layer .fy-header-row")).toHaveClass(/\bis-compact\b/);
+        await expect(page.locator(".fy-layer")).toHaveCSS("--fy-header-extra", /[1-9]\d*px/);
         const boxes = await page.evaluate(() => {
             const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
             const layer = document.querySelector(".fy-layer");
