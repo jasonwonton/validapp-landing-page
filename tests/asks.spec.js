@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { modulePath, moduleRoute } from "./fixtures/app-modules.js";
 
 // Ask Me Received / Sent (Feed > Inbox > Ask Me) and Settings > Blocked's
 // Hidden askers, against the demo fixtures in app/asks/demo.js.
@@ -134,9 +135,10 @@ test("a reply push opens Sent and that reply, fetching it when the page lacks it
     await expect(page.getByRole("group", { name: "Ask Me messages" }).getByRole("button", { name: "Sent" })).toHaveAttribute("aria-pressed", "true");
 });
 
-async function openBlocked(page, extra) {
+async function openBlocked(page, extra, prepare) {
     await page.goto(`/app/?demo=1&signin=1&recap=off&tab=profile${extra}`);
     await page.getByRole("button", { name: /^sign in$/i }).click();
+    await prepare?.();
     await page.locator("#privacyButton").click();
     await page.getByRole("dialog", { name: "Privacy", exact: true }).getByRole("button", { name: /^Blocked/ }).click();
     return page.getByRole("dialog", { name: "Blocked", exact: true });
@@ -309,4 +311,106 @@ test("on a narrow phone the selected Ask Me chip scrolls fully into view", async
         return chip.left >= rail.left - 1 && chip.right <= rail.right + 1;
     });
     await expect.poll(inside).toBe(true);
+});
+
+// Intercept only the anonymous list. Keep the actual demo routes and record
+// the two independent reads so Retry can never silently resend an unblock.
+async function interruptedAskers(page, mode, named = false) {
+    const demo = modulePath("asks/demo.js");
+    await page.route(moduleRoute("asks/demo.js"), route => {
+        if (route.request().url().endsWith("?original")) return route.continue();
+        return route.fulfill({ contentType: "text/javascript", body: `
+            import { createDemo as original } from "${demo}?original";
+            export function createDemo(api) {
+                const demo = original(api);
+                return { async request(path, options) {
+                    if (path.endsWith("/anonymous-asks/blocked-senders") && ++window.hiddenReads === (window.askerMode === "refresh" ? 2 : 1)) {
+                        if (window.askerMode === "slow") await new Promise(resolve => { window.finishAskers = resolve; });
+                        else if (window.askerMode === "invalid") return {};
+                        else throw { status: 503 };
+                    }
+                    return demo.request(path, options);
+                }};
+            }` });
+    });
+    return openBlocked(page, mode === "refresh" ? "&askers=1&unblock=404" : "&askers=1", () => page.evaluate(async ({ path, mode, named }) => {
+        const { DemoAPI } = await import(path);
+        window.hiddenReads = window.namedReads = 0;
+        window.askerMode = mode;
+        DemoAPI.prototype.getBlockedUsers = async () => {
+            ++window.namedReads;
+            if (mode === "both" && window.namedReads === 1) throw Error("offline");
+            return named ? [{ user_id: "demo-1", first_name: "Maya", last_name: "Chen" }] : [];
+        };
+    }, { path: modulePath("demo-api.js"), mode, named }));
+}
+
+test("Hidden askers waits for the anonymous list before showing an empty state", async ({ page }) => {
+    const dialog = await interruptedAskers(page, "slow");
+    await page.waitForFunction(() => window.finishAskers && window.namedReads === 1);
+    await expect(dialog.getByText("Loading blocked users…")).toBeVisible({ timeout: 1500 });
+    await expect(dialog.getByText("No one blocked")).toBeHidden();
+    await page.evaluate(() => window.finishAskers());
+    await expect(dialog.locator("[data-hidden-asker]")).toHaveCount(3);
+    await expect(dialog.getByText("Loading blocked users…")).toBeHidden();
+});
+
+for (const colorScheme of ["light", "dark"]) {
+    test("Hidden askers recovers with one read and preserves the named list in " + colorScheme, async ({ page }, info) => {
+        await page.setViewportSize({ width: 393, height: 852 });
+        await page.emulateMedia({ colorScheme });
+        const dialog = await interruptedAskers(page, "offline", true);
+        const named = dialog.getByRole("button", { name: "Unblock Maya Chen" });
+        await expect(named).toBeEnabled();
+        const retry = dialog.getByRole("button", { name: "Try again" });
+        await expect(retry).toBeVisible({ timeout: 1500 });
+        await expect(dialog.getByText("No one blocked")).toBeHidden();
+        await page.screenshot({ path: info.outputPath("askers-retry-" + colorScheme + ".png"), scale: "css" });
+        await retry.evaluate(button => { button.click(); button.click(); });
+        const section = dialog.locator("[data-hidden-askers]");
+        await expect(section.locator("[data-hidden-asker]")).toHaveCount(3);
+        await expect(retry).toBeHidden();
+        await expect(named).toBeEnabled();
+        expect(await page.evaluate(() => [window.namedReads, window.hiddenReads])).toEqual([1, 2]);
+        await section.screenshot({ path: info.outputPath("askers-list-" + colorScheme + ".png"), scale: "css" });
+        await section.getByRole("button", { name: "Unblock" }).first().click();
+        const confirm = page.getByRole("dialog", { name: "Unblock this asker?" });
+        await confirm.screenshot({ path: info.outputPath("askers-confirm-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
+        await confirm.getByRole("button", { name: "Cancel" }).click();
+        expect((await requests(page)).some(line => line.startsWith("DELETE"))).toBe(false);
+    });
+}
+
+for (const mode of ["both", "invalid"]) {
+    test("Hidden askers retries failed lists without reporting a false empty state for " + mode, async ({ page }) => {
+        const dialog = await interruptedAskers(page, mode);
+        await page.waitForFunction(() => window.hiddenReads === 1);
+        const retry = dialog.getByRole("button", { name: "Try again" });
+        await expect(retry).toBeVisible({ timeout: 1500 });
+        await expect(dialog.getByText("No one blocked")).toBeHidden();
+        await retry.click();
+        await expect(dialog.locator("[data-hidden-asker]")).toHaveCount(3, { timeout: 1500 });
+        expect(await page.evaluate(() => [window.namedReads, window.hiddenReads])).toEqual([mode === "both" ? 2 : 1, 2]);
+    });
+}
+
+test("Hidden askers offers retry when its screen module fails to load", async ({ page }) => {
+    await page.route(moduleRoute("asks/index.js"), route => route.abort());
+    const dialog = await openBlocked(page, "&askers=1");
+    await expect(dialog.getByRole("button", { name: "Try again" })).toBeVisible();
+    await expect(dialog.getByText("No one blocked")).toBeHidden();
+});
+
+test("Hidden askers retries a failed safety refresh without replaying the unblock", async ({ page }) => {
+    const dialog = await interruptedAskers(page, "refresh");
+    const alert = await confirmFirstUnblock(page, dialog);
+    await alert.getByRole("button", { name: "OK" }).click();
+    const retry = dialog.getByRole("button", { name: "Try again" });
+    await expect(retry).toBeVisible({ timeout: 1500 });
+    await retry.click();
+    const first = dialog.locator("[data-hidden-asker]").first();
+    await expect(first).toContainText("Blocked after a report");
+    await expect(first.getByRole("button")).toHaveCount(0);
+    expect((await requests(page)).filter(line => line.startsWith("DELETE"))).toHaveLength(1);
+    expect(await page.evaluate(() => [window.namedReads, window.hiddenReads])).toEqual([1, 3]);
 });

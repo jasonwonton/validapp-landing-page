@@ -9,18 +9,32 @@ export function openBlockedUsers({ api, userId, backLabel = 'Back to profile', h
     const dialog = document.createElement('dialog');
     dialog.className = 'blocked-users-dialog';
     dialog.setAttribute('aria-label', 'Blocked');
-    dialog.innerHTML = `<header><button type="button" data-close aria-label="${backLabel}">‹</button><h2>Blocked</h2></header><div class="blocked-users-list"></div><div class="blocked-users-empty" hidden><strong>No one blocked</strong><p>People you block show up here.</p></div><p role="status">Loading blocked users…</p><button type="button" class="secondary-button" data-retry hidden>Try again</button>`;
+    dialog.innerHTML = `<header><button type="button" data-close aria-label="${backLabel}">‹</button><h2>Blocked</h2></header><div class="blocked-users-list"></div><div class="blocked-users-empty" hidden><strong>No one blocked</strong><p>People you block show up here.</p></div><p role="status" class="inline-status">Loading blocked users…</p><button type="button" class="secondary-button" data-retry hidden>Try again</button>`;
     document.body.append(dialog); dialog.showModal();
     const list = dialog.querySelector('.blocked-users-list'), empty = dialog.querySelector('.blocked-users-empty'), status = dialog.querySelector('[role="status"]'), retry = dialog.querySelector('[data-retry]');
-    const current = () => dialog.isConnected && api.user?.id === userId;
-    let profiles = [], pending = false, loaded = false;
+    const current = () => dialog.open && dialog.isConnected && api.user?.id === userId;
+    let profiles = [], pending = false;
+    let namedState = 'loading', hiddenState = hiddenAskers ? 'loading' : 'ready';
     // Hidden askers (asks/index.js) under the named people; hidden while it has no rows.
     const askers = document.createElement('section'); askers.hidden = true; list.after(askers);
-    hiddenAskers?.({ root: askers, isCurrent: current, onChange: () => { if (loaded) render(); } });
+    // Keep unblock progress separate from a retry for a failed read.
+    const action = document.createElement('p');
+    action.className = 'inline-status';
+    action.setAttribute('role', 'status');
+    askers.after(action);
+    // Both lists must have answered before we can say nobody is blocked.
+    // An anonymous-list update needn't replace a named row under a finger.
+    function updateStatus() {
+        const failed = namedState === 'failed' || hiddenState === 'failed';
+        const loading = namedState === 'loading' || hiddenState === 'loading';
+        empty.hidden = loading || failed || profiles.length > 0 || !askers.hidden;
+        retry.hidden = !failed;
+        status.textContent = failed ? 'Couldn’t load blocked users. Please try again.'
+            : loading ? 'Loading blocked users…' : '';
+    }
     function render() {
         list.replaceChildren();
-        status.textContent = '';
-        empty.hidden = profiles.length > 0 || !askers.hidden;
+        updateStatus();
         for (const profile of profiles) {
             const row = document.createElement('article'), name = document.createElement('strong'), detail = document.createElement('small'), text = document.createElement('span'), avatar = document.createElement('span'), button = document.createElement('button');
             row.className = 'blocked-user-row'; avatar.className = 'blocked-user-avatar';
@@ -38,28 +52,51 @@ export function openBlockedUsers({ api, userId, backLabel = 'Back to profile', h
                 // Opened from Privacy: closes with it on a sign-out (privacy-confirm); the account is checked again below.
                 if (!await confirmUnblock({ firstName: (profile.first_name || '').trim() || 'them', anonymousSender: profile.anonymous_sender === true, className: 'privacy-confirm' })) return;
                 if (pending || !current()) return;
-                pending = true; render(); status.textContent = 'Unblocking…';
+                pending = true; render(); action.textContent = 'Unblocking…';
                 try {
                     await api.unblockUser(userId, profile.user_id);
                     if (!current()) return;
                     profiles = profiles.filter(p => p.user_id !== profile.user_id);
-                    pending = false; render();
-                } catch (_) { if (current()) { pending = false; render(); status.textContent = 'Couldn’t unblock this person. Please try again.'; } }
+                    pending = false; render(); action.textContent = '';
+                } catch (_) { if (current()) { pending = false; render(); action.textContent = 'Couldn’t unblock this person. Please try again.'; } }
             };
             row.append(avatar,text,button); list.append(row);
         }
     }
-    async function load() {
-        retry.hidden = true; empty.hidden = true; status.textContent = 'Loading blocked users…';
+    async function loadNamed() {
+        namedState = 'loading';
+        updateStatus();
         try {
             const result = await api.getBlockedUsers(userId);
             if (!current()) return;
             if (!Array.isArray(result)) throw Error('Invalid blocked users response');
-            profiles = result.sort((a,b) => `${a.first_name} ${a.last_name}`.localeCompare(`${b.first_name} ${b.last_name}`)); loaded = true; render();
-        } catch (_) { if (current()) { status.textContent = 'Couldn’t load blocked users. Please try again.'; retry.hidden = false; } }
+            profiles = result.sort((a,b) => `${a.first_name} ${a.last_name}`.localeCompare(`${b.first_name} ${b.last_name}`));
+            namedState = 'ready';
+            render();
+        } catch (_) { if (current()) { namedState = 'failed'; updateStatus(); } }
     }
-    retry.onclick = load;
+    function hiddenFailed() {
+        if (!current()) return;
+        hiddenState = 'failed';
+        updateStatus();
+    }
+    async function loadHidden() {
+        hiddenState = 'loading';
+        updateStatus();
+        try {
+            await hiddenAskers({ root: askers, isCurrent: current, onChange: updateStatus, onLoadError: hiddenFailed });
+            if (!current()) return;
+            hiddenState = 'ready';
+            updateStatus();
+        } catch (_) { hiddenFailed(); }
+    }
+    retry.onclick = () => {
+        if (!current()) return;
+        if (namedState === 'failed') void loadNamed();
+        if (hiddenState === 'failed') void loadHidden();
+    };
     dialog.querySelector('[data-close]').onclick = () => dialog.close();
     dialog.addEventListener('close', () => { if (!dialog.open) dialog.remove(); });
-    void load();
+    void loadNamed();
+    if (hiddenAskers) void loadHidden();
 }
