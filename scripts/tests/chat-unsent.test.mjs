@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createDrafts, forgetDrafts } from "../../app/chat/unsent.js";
+import { createDrafts, forgetDrafts, latestSequence, unsentPlace } from "../../app/chat/unsent.js";
 
 function tab() {
     const data = new Map();
@@ -50,4 +50,19 @@ test("sign-out removes drafts, and blocked or damaged storage only costs the rel
     const blocked = createDrafts({ getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); }, removeItem() { throw new Error("blocked"); } });
     blocked.set("ana", "one", { text: "kept here" });
     assert.equal(blocked.get("ana", "one").text, "kept here");
+});
+
+test("only the server's messages say how far a room goes; unsent bubbles keep their order after them", () => {
+    const messages = [{ id: "m-41", room_sequence: 41 }, { id: "m-42", room_sequence: 42 }];
+    for (const id of ["a", "b", "c"]) messages.push({ id: `pending:${id}`, room_sequence: unsentPlace(messages) });
+    assert.equal(latestSequence(messages), 42);
+    const places = messages.slice(2).map((message) => message.room_sequence);
+    assert.deepEqual(places, [...places].sort((left, right) => left - right));
+    assert.equal(new Set(places).size, 3);
+    assert.ok(places.every((place) => place > 42 && place < 43));
+    // A new message arrived meanwhile: the next unsent one goes below it.
+    messages.push({ id: "m-43", room_sequence: 43 });
+    assert.ok(unsentPlace(messages) > 43);
+    assert.equal(latestSequence([]), 0);
+    assert.equal(unsentPlace([]), 0.5);
 });
