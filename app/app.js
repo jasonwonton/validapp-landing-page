@@ -1316,7 +1316,6 @@ function appSymbolMarkup(symbol, className = "app-symbol") {
         ask: `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5.2 3h13.6A3.2 3.2 0 0 1 22 6.2v8.1a3.2 3.2 0 0 1-3.2 3.2h-7.2L6 21.3v-3.8h-.8A3.2 3.2 0 0 1 2 14.3V6.2A3.2 3.2 0 0 1 5.2 3Z"/><g transform="translate(0 -1.5)"><path d="M9.3 8.6A2.9 2.9 0 0 1 12 7.1c1.7 0 3 1 3 2.5 0 1.3-.7 2-1.8 2.6-.9.5-1.2.9-1.2 1.8" fill="none" stroke="white" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="15.8" r="1" fill="white"/></g></svg>`,
         tbh: `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5.2 3h13.6A3.2 3.2 0 0 1 22 6.2v8.1a3.2 3.2 0 0 1-3.2 3.2h-7.2L6 21.3v-3.8h-.8A3.2 3.2 0 0 1 2 14.3V6.2A3.2 3.2 0 0 1 5.2 3Z"/><g transform="translate(0 -1.5)"><path fill="white" d="M6.8 8h4.4v3.4c0 2.4-1.2 4-3.6 4.8l-.9-1.7c1.2-.4 1.8-1.1 1.9-2H6.8V8Zm6 0h4.4v3.4c0 2.4-1.2 4-3.6 4.8l-.9-1.7c1.2-.4 1.8-1.1 1.9-2h-1.8V8Z"/></g></svg>`,
         link: `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 14.5 14.5 9M8 17H6.5a4.5 4.5 0 0 1 0-9H10M16 7h1.5a4.5 4.5 0 0 1 0 9H14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-        message: `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4.8 3h14.4A3.8 3.8 0 0 1 23 6.8v8.4a3.8 3.8 0 0 1-3.8 3.8h-8.1L5 22v-3.2A3.8 3.8 0 0 1 1 15V6.8A3.8 3.8 0 0 1 4.8 3Z"/><path d="M6.5 9h11M6.5 13h7" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round"/></svg>`,
         reset: `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 8.2A8 8 0 1 1 12 4M16 4h4v4" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
         shield: `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 20 6v5.4c0 4.8-3.1 8.1-8 9.8-4.9-1.7-8-5-8-9.8V6l8-3.2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8.3 8.2h7.4v7.2H8.3zM8.3 11.8h7.4M12 8.2v7.2" fill="none" stroke="currentColor" stroke-width="1.25"/></svg>`,
     };
@@ -4840,8 +4839,9 @@ function showAuthBrowserHelp(error, signup) {
     const recoverable = ['embedded_browser', 'passkeys_unavailable', 'related_origins_unavailable', 'unsupported_origin', 'secure_context', 'passkey_security'].includes(error?.code)
         && error?.passkeyContext !== 'webauthn.related_origin_unreachable';
     if (signup) {
-        // A new browser cannot read the in-app browser's tab storage.
-        const carry = recoverable && error.code === "embedded_browser" && Boolean(signupInviteURL(state.inviteToken));
+        // Chrome cannot read another browser's tab storage. Keep the
+        // invitation in an explicit copy, never in the Android intent.
+        const carry = recoverable && isAndroidDevice() && Boolean(signupInviteURL(state.inviteToken));
         $("#signupCopyInvite").classList.toggle("hidden", !carry);
         if (carry) {
             link.classList.add("hidden");
@@ -6017,10 +6017,10 @@ async function createAccount(event) {
             state.signupRetryAt = Date.now() + error.retryAfterSeconds * 1000;
             state.signupRetryMessage = userMessage(error, "Could not create your account.");
         }
-        showAuthBrowserHelp(error, true);
         state.signupCompletionUncertain = error.code === 'signup_result_unknown';
         $('#signupRecoverAccount').classList.toggle('hidden', !state.signupCompletionUncertain);
         $("#signupStatus").textContent = userMessage(error, "Could not create your account.");
+        showAuthBrowserHelp(error, true);
     } finally {
         setButtonLoading(button, false);
         submitButtons.forEach((candidate) => { candidate.disabled = state.signupCompletionUncertain; });
@@ -11406,7 +11406,7 @@ function activatePanelRoute(panel, tabTap) {
         if (!context.isCurrent()) return;
         failedPanelRoutes.add(panel);
         // Chats is drawn only by its route; the other tabs still render from app.js.
-        if (panel === "chats") return showRouteRetryCard(panel);
+        if (panel === "chats") return showChatsRetry();
         if (panel === "feed") return context.refreshGate().then(() => {
             if (!context.isLocked() && !context.hasItems()) return context.load(true);
         });
@@ -11414,14 +11414,15 @@ function activatePanelRoute(panel, tabTap) {
     });
 }
 
-function showRouteRetryCard(panel) {
-    const root = panel === "chats" ? $("#chatsRoot") : $(`#${panel}Panel`);
-    if (!root || root.querySelector("[data-route-retry-card]")) return;
-    root.insertAdjacentHTML("afterbegin", `<div class="empty-card" data-route-retry-card role="status"><strong>Couldn't load chats</strong><p>Please try again.</p><button class="secondary-button" type="button" data-route-retry="${escapeHTML(panel)}">Try again</button></div>`);
-    root.querySelector("[data-route-retry]").addEventListener("click", () => {
-        root.querySelector("[data-route-retry-card]")?.remove();
-        void activatePanelRoute(panel);
-    });
+function showChatsRetry() {
+    const root = $("#chatsRoot");
+    if (root.querySelector("[data-route-retry-card]")) return;
+    const card = $("#chatsRetryTemplate").content.firstElementChild.cloneNode(true);
+    card.querySelector("button").onclick = () => {
+        card.remove();
+        void activatePanelRoute("chats");
+    };
+    root.prepend(card);
 }
 
 function retryFailedPanelRoute() {

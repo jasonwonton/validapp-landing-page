@@ -9,7 +9,11 @@ async function open(page, mode, slowProfile = false) {
     await page.goto("/app/?demo=1&signin=1&recap=off");
     await page.evaluate(async ({ path, api, mode }) => {
         const { DemoAPI } = await import(path);
-        const { ValidAPI } = await import(api);
+        // The production bundle minifies shared export names. Resolve the
+        // real serializer before installing any of the demo overrides.
+        const ValidAPI = Object.values(await import(api)).find(value =>
+            typeof value?.prototype?.createInvite === "function" && typeof value.prototype.recordInviteSent === "function");
+        if (!ValidAPI) throw new Error("Invite API missing from the tested build");
         const read = DemoAPI.prototype.getInviteStatus;
         window.inviteMode = mode;
         window.reads = 0;

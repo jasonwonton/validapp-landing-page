@@ -215,6 +215,15 @@ export async function bundleApp({ repositoryRoot: checkout, outputRoot, exposeMo
         const preloads = startupChunks.map((name) => `\n${indent}<link rel="modulepreload" href="${prefix}${name}">`).join("");
         return `\n${indent}<link rel="stylesheet" href="${prefix}${shellCSS}">${preloads}`;
     });
+    // Failed imports need a new module identity in the same release. Supply
+    // just the local filenames, so retries never fetch a newer manifest.
+    for (const [source, file] of Object.entries(exportingOutput)) {
+        const route = /^routes\/(feed|play|chats|profile)\.js$/.exec(source);
+        if (!route) continue;
+        if (!/^chunk-[A-Z0-9]+\.js$/.test(file)) throw new Error("Unexpected route chunk: " + file);
+        html = html.replace(/<html(?=[\s>])/, `<html data-route-${route[1]}="${file}"`);
+        if (!html.includes(`data-route-${route[1]}="${file}"`)) throw new Error("Missing route chunk: " + file);
+    }
     const scripts = { "preferences.js": preferencesName, "local-config.js": localConfigName, "app.js": entryChunk };
     html = html.replace(/<script (type="module" )?src="([^"]+)"><\/script>/g, (match, module, src) => {
         if (!scripts[src]) throw new Error(`index.html loads an unknown script: ${src}`);
