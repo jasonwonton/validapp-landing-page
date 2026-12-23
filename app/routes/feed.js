@@ -1,3 +1,4 @@
+import { createSayHi, dismissSayHiButton } from "../chat/say-hi.js";
 import { uiIcon } from "../ui-icons.js";
 import { reconcileKeyedElements } from "../keyed-list.js";
 import { createStoriesView } from "../stories/index.js";
@@ -19,6 +20,21 @@ export function createFeedView(context) {
     // later config refresh (the Feed view itself is built once).
     let storiesView = null;
     let schoolPosts;
+    // The previous Inbox rows can remain mounted while School is loading.
+    const schoolActive = () => state.activePanel === "feed" && state.feedType === "school" && !state.feedSearch.trim()
+        && state.schoolPageGeneration === state.feedGeneration
+        && !context.isLocked?.() && !document.hidden && !document.body.classList.contains("fy-showing");
+    const sayHi = createSayHi({
+        api, userId: () => api.user?.id, getConfig: () => state.config, isBlocked: context.isBlocked,
+        feed: true, active: schoolActive, render: () => renderFeed({ stories: false }),
+        deliver: context.deliverWave, feedback: context.softHaptic,
+    });
+    $("#feedList").addEventListener("click", event => {
+        const button = event.target.closest(".feed-say-hi button");
+        if (button?.dataset.sayHi) void sayHi.send(button.dataset.sayHi);
+        else if (button?.matches("[data-dismiss-say-hi]")) sayHi.dismiss();
+    });
+
     async function schoolPage({ reset, generation, search, schoolSort }) {
         const recent = schoolSort === "recent";
         const viewer = api.user?.id;
@@ -250,6 +266,12 @@ export function createFeedView(context) {
                 });
             }
         }
+        // Above the first School entry, outside sorting and preview positions.
+        if (schoolActive()) {
+            void sayHi.load();
+            const [friend] = sayHi.visible();
+            if (friend) entries.unshift({ key: "school-say-hi", html: `<article class="feed-say-hi">${sayHi.row(friend)}${dismissSayHiButton}</article>` });
+        }
         reconcileKeyedElements(list, entries);
         if (preview) void context.getForYou?.()?.then(view => view?.renderFeedRows()).catch(() => {});
         context.observeSearchPager?.(list.querySelector(".inbox-search-more"));
@@ -313,6 +335,7 @@ export function createFeedView(context) {
         resetStories() {
             storiesView?.resetForAccount();
             schoolPosts?.reset();
+            sayHi.reset();
         },
     };
 }

@@ -460,6 +460,7 @@ const state = {
     feedOffset: 0,
     feedCursor: null,
     feedGeneration: 0,
+    schoolPageGeneration: null,
     selectedFeedItemId: null,
     tbhPendingRequests: [],
     tbhSending: new Map(),
@@ -679,7 +680,7 @@ async function refreshConfig({ force = false } = {}) {
                 if (state.activePanel === "profile") renderProfilePanel();
                 if (state.askLink) renderAskLink();
             }
-            const changed = ["enable_web_comments", "enable_stories", "enable_web_stories", "enable_tbh_requests", "enable_web_media_ingest"]
+            const changed = ["enable_chats", "enable_web_chats", "enable_web_comments", "enable_stories", "enable_web_stories", "enable_tbh_requests", "enable_web_media_ingest"]
                 .some((key) => before[key] !== state.config[key]);
             if (previousLayout !== profileRedesign() || before.enable_web_for_you !== state.config.enable_web_for_you || before.for_you_enabled !== state.config.for_you_enabled
                 || before.for_you_chat_enabled !== state.config.for_you_chat_enabled
@@ -6413,6 +6414,11 @@ function prepareFeedView() {
                 askInbox: () => asksView,
                 openStoryCamera: () => openCamera({ startsWithStory: true }),
                 openPersonProfile: (person) => openClassmateProfile(person.user_id, person),
+                isBlocked: repeatPartnerBlocked, isLocked: isFeedVoteLocked,
+                deliverWave: async entry => {
+                    const route = await preloadCameraRoute();
+                    return entry.current() && route.ensureView(chatsRouteContext()).deliverWave(entry);
+                },
                 hidesBlockedFeedRow, softHaptic, demoMode, reloadSchool: () => loadFeed(true), getForYou: () => forYouPromise,
                 openChat: openChatFromElsewhere, openScreen: openDetailScreen, closeScreen: closeDetailScreen,
             });
@@ -7558,6 +7564,7 @@ async function loadFeed(reset = false) {
         const currentSearch = currentRawSearch.length >= 2 ? currentRawSearch : "";
         if (generation !== state.feedGeneration || feedType !== state.feedType || myVotesOnly !== state.myVotesOnly || schoolSort !== state.schoolFeedSort || schoolContent !== state.schoolFeedContent || search !== currentSearch) return;
         commitFeedItems(items, { reset });
+        if (feedType === "school") state.schoolPageGeneration = generation;
         if (reset) state.feedLoadedAt = Date.now();
         if (feedType === "personal") state.feedOffset += items.length;
         else if (items.length) {

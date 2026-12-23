@@ -151,3 +151,23 @@ body.play-active .play-progress { font-size: clamp(.875rem, 4.6vw, 1.125rem); wh
 @media (max-height: 669px) {
     .feed-detail-option { padding-top: 4px; gap: 3px; font-size: 1rem; }
 }
+
+.feed-say-hi {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    gap: 4px;
+    align-items: center;
+    padding: 10px 8px 10px 14px;
+    background: var(--white);
+    color: var(--ink);
+    border: 2px solid var(--outline);
+    border-radius: 12px;
+}
+.feed-say-hi .chat-say-hi-dismiss { margin: 0; }
+.feed-say-hi .chat-say-hi-button { height: 44px; }
+.feed-say-hi .chat-say-hi-button::after { inset: 0; }
+@media (max-width: 360px) {
+    .feed-say-hi { padding-inline: 8px 2px; gap: 0; }
+    .feed-say-hi .chat-say-hi-row { gap: 6px; }
+    .feed-say-hi .chat-say-hi-button { min-width: 84px; padding-inline: 6px; }
+}

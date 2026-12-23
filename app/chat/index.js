@@ -1,3 +1,4 @@
+import { createSayHi, dismissSayHiButton } from "./say-hi.js";
 import { createChatReactions } from "./reactions.js";
 import { cardFromDetail, planCards, planCardMarkup } from "./plan-card.js";
 import { recapAvailable, recapButton } from "./plan-recap-card.js";
@@ -63,8 +64,6 @@ import { callHistoryPresentation } from './call-history.js';
 
 const REFRESH_MS = 30_000;
 const MEMENTO_CAMERA_ART = "../assets/app/memento-camera.webp";
-const SAY_HI_DISMISS_MS = 7 * 24 * 60 * 60_000;
-const SAY_HI_RELOAD_MS = 5 * 60_000;
 // The New Chat field placeholder (ChatSeparateMessageField).
 const SEPARATE_MESSAGE_PLACEHOLDER = `Add a message, or we\u2019ll send ${SAY_HI_WAVE}`;
 const MAX_VOICE_RECORDING_MS = 300_000;
@@ -275,6 +274,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     let readWatermark = { chatId: null, sequence: 0 };
     let inviteMode = false;
     let outboxRetrying = null;
+    let waveLogin = null;
     let outboxRetryTimer = null;
     let mediaOutboxRetrying = false;
     let mediaOutboxRetryTimer = null;
@@ -295,8 +295,6 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     const sendingChatCounts = new Map();
     // Outbox records this tab is delivering right now; the retry loop leaves them alone.
     const deliveringRecordIds = deliveringMediaRecords;
-    // Say hi card (SayHiModel): suggestions, per-friend status, the chats waves started.
-    let sayHi = { userId: null, items: [], loadedAt: 0, statuses: new Map(), chats: new Map(), loading: false };
     // The room's "New messages" boundary for this visit (ChatUnreadAnchorState).
     let unreadAnchor = { chatId: null, boundary: 0, dividerId: null, anchored: false };
     // The local Memento sends of today, by chat (the viewer's own post counts from Send).
@@ -1107,11 +1105,12 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) { roomCall?.clear(); void historyReceipts?.leave(store.state.activeChatId); closeMediaViewer(); closeMessageActions(); stopTyping(); }
         else if (activation) {
+            if (sayHiActive()) { renderSayHi(); void loadSayHi(); }
             void showRoomCall();
             void refreshSharedHistory(); requestAnimationFrame(recordVisibleHistory);
             social?.resumeMatches();
             void retryPendingMessages(null);
-        }
+        } else resumeFeedWave();
         scheduleHistorySweep();
         reportActiveChat();
     });
@@ -1263,7 +1262,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     $("[data-chat-media-viewer]").addEventListener("close", () => { if (!$("[data-chat-media-viewer]").open) { mediaOpenGeneration++; resetMediaViewerContents(); } });
     window.addEventListener("valid:capture-sent", (event) => { if (activation && event.detail?.chatId) scheduleChatRowRefresh(String(event.detail.chatId)); });
     window.addEventListener("online", () => {
-        if (!activation) return;
+        if (!activation) return resumeFeedWave();
         social?.resumeMatches();
         void retryPendingMessages(null);
         void retryPendingMediaUploads();
@@ -1363,6 +1362,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         } catch { /* A failed optional module must leave ordinary chats usable. */ }
     }
     window.addEventListener("valid:signed-out", () => {
+        waveLogin = null;
+        sayHi.reset();
+        renderSayHi();
         resetChatPages();
         reviewedPlans.clear();
         photoPaste.clear();
@@ -1375,7 +1377,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         resetSocial();
     });
     window.addEventListener("valid:for-you-profiles", () => void syncSocial());
-    window.addEventListener("valid:config-refreshed", () => void syncSocial(true));
+    window.addEventListener("valid:config-refreshed", () => {
+        if (sayHiActive()) { renderSayHi(); void loadSayHi(); }
+        void syncSocial(true);
+    });
 
     function resetForUser() {
         reviewedPlans.clear();
@@ -1421,6 +1426,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         social?.cancelRecent();
         ensureHistoryReceipts();
         activation = context;
+        waveLogin = null;
         photoPaste.revalidate();
         if (chatDestinations && !linkHandler) {
             void import("./valid-link.js").then(({ createLinkHandler, renderLinkCard }) => {
@@ -1506,6 +1512,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (name !== "list" && listWasShown && listScreen.getClientRects().length) chatListPlace = { top: window.scrollY, list: window.scrollY - chatListTop(), drawn: chatListDrawn, at: 0 };
         $$('[data-chat-screen]').forEach((screen) => screen.classList.toggle("hidden", screen.dataset.chatScreen !== name));
         if (name === "list") {
+            renderSayHi();
+            void loadSayHi();
             social?.refreshDiscovery();
             social?.resumeMatches();
         }
@@ -1810,7 +1818,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!visibleListChats().length) {
             resetChatRows();
             // Hidden while the Say hi card has someone to wave at (ChatListView).
-            list.innerHTML = sayHiVisible().length || requestCount() ? "" : `<article class="chat-empty"><span class="chat-empty-icon" aria-hidden="true">${uiIcon("chat-pair-filled")}</span><h2>No chats yet</h2><button class="primary-button" type="button" data-new-chat>${uiIcon("compose")}<span>Start a chat</span></button></article>`;
+            list.innerHTML = sayHi.visible().length || requestCount() ? "" : `<article class="chat-empty"><span class="chat-empty-icon" aria-hidden="true">${uiIcon("chat-pair-filled")}</span><h2>No chats yet</h2><button class="primary-button" type="button" data-new-chat>${uiIcon("compose")}<span>Start a chat</span></button></article>`;
         } else {
             drawChatRows();
         }
@@ -1897,91 +1905,45 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     // ---- Say hi (SayHiInboxCard / SayHiModel) -----------------------------
-    function sayHiKey(kind) { return `valid.sayHi.${kind}.${userId()}`; }
-    function readSayHiStore(kind, fallback) {
-        try { return JSON.parse(localStorage.getItem(sayHiKey(kind)) || 'null') ?? fallback; } catch (_) { return fallback; }
+    const sayHiActive = () => activation?.isCurrent?.() && !document.hidden && !$(".chat-list-screen").classList.contains("hidden");
+    const sayHi = createSayHi({
+        api, userId, getConfig, isBlocked, active: sayHiActive, render: renderChatList, deliver: deliverWave, feedback,
+    });
+
+    // A first wave can create this view without ever opening the Chats tab.
+    function resumeFeedWave() {
+        if (waveLogin?.current() && chatsEnabled()) void retryPendingMessages(null);
     }
-    function writeSayHiStore(kind, value) {
-        try { localStorage.setItem(sayHiKey(kind), JSON.stringify(value)); } catch (_) { /* per-device convenience */ }
-    }
-    function sayHiDismissed() {
-        const at = Number(readSayHiStore('dismissedAt', 0));
-        return at > 0 && Date.now() - at < SAY_HI_DISMISS_MS;
-    }
-    function sayHiVisible() {
-        if (sayHi.userId !== userId() || sayHiDismissed()) return [];
-        const waved = new Set(readSayHiStore('waved', []));
-        return sayHi.items.filter(friend => !waved.has(String(friend.user_id)) || sayHi.statuses.has(String(friend.user_id))).slice(0, 3);
+
+    async function deliverWave(entry) {
+        if (!entry.current() || !await queueSeparateText(entry) || !entry.current()) return false;
+        lastListLoad = 0;
+        if (!activation) waveLogin = textSession();
+        void retryPendingMessages(entry.chatId);
+        return true;
     }
 
     async function loadSayHi() {
-        const uid = userId();
-        if (!uid || sayHiDismissed() || typeof api.getSayHiSuggestions !== 'function') return;
-        if (sayHi.userId !== uid) sayHi = { userId: uid, items: [], loadedAt: 0, statuses: new Map(), chats: new Map(), loading: false };
-        if (sayHi.loading || Date.now() - sayHi.loadedAt < SAY_HI_RELOAD_MS) return;
-        sayHi.loading = true;
-        try {
-            const response = await api.getSayHiSuggestions(uid, 5);
-            if (uid !== userId()) return;
-            sayHi.items = Array.isArray(response?.items) ? response.items : [];
-            sayHi.loadedAt = Date.now();
-            renderChatList();
-        } catch (_) {
-            // The card is optional: no friends to wave at means no card.
-        } finally {
-            sayHi.loading = false;
-        }
+        if (!sayHiActive() || !chatsEnabled()) return;
+        if (ensureBlocks && !await ensureBlocks()) return;
+        await sayHi.load();
     }
 
     function renderSayHi() {
         const section = $(".chat-say-hi");
-        const friends = sayHiVisible();
+        const friends = sayHi.visible();
         const searching = !$(".chat-search-results").classList.contains("hidden");
         section.classList.toggle("hidden", !friends.length || searching);
         if (!friends.length) { section.innerHTML = ""; return; }
-        section.innerHTML = `<header><h2 id="chatSayHiTitle">Say hi to friends on Valid</h2><button type="button" class="chat-say-hi-dismiss" data-dismiss-say-hi aria-label="Hide for a week">${uiIcon('close')}</button></header>${friends.map(friend => {
-            const id = String(friend.user_id);
-            const status = sayHi.statuses.get(id);
-            const image = safeMediaURL(friend.avatar_url, api);
-            const initial = String(friend.first_name || friend.display_name || "F").slice(0, 1).toUpperCase();
-            const subtitle = status === 'sent' ? `You said hi ${SAY_HI_WAVE}` : status === 'failed' ? "Didn't send. Try again" : friend.voted_today ? "On Valid today" : "On Valid this week";
-            const button = status === 'sending' ? `<span class="chat-say-hi-progress" role="status" aria-label="Sending"></span>`
-                : status === 'sent' ? (sayHi.chats.has(id) ? `<button type="button" class="chat-say-hi-button open" data-open-say-hi="${escapeChatHTML(id)}">Open</button>` : `<span class="chat-say-hi-sent">Sent</span>`)
-                : `<button type="button" class="chat-say-hi-button" data-say-hi="${escapeChatHTML(id)}">${SAY_HI_WAVE} Say hi</button>`;
-            return `<div class="chat-say-hi-row"><span class="chat-avatar chat-say-hi-avatar">${image ? mediaImageMarkup(image, { initials: initial }) : `<span>${escapeChatHTML(initial)}</span>`}</span><span class="chat-say-hi-copy"><strong>${escapeChatHTML(friend.display_name || friend.first_name)}</strong><small>${escapeChatHTML(subtitle)}</small></span>${button}</div>`;
-        }).join("")}`;
+        section.innerHTML = `<header><h2 id="chatSayHiTitle">Say hi to friends on Valid</h2>${dismissSayHiButton}</header>${friends.map(sayHi.row).join("")}`;
     }
 
-    // Starts the 1:1 (or reuses it) and sends a wave through the text path.
-    async function sendSayHi(friendId) {
-        const friend = sayHi.items.find(item => String(item.user_id) === friendId);
-        if (!friend || ['sending', 'sent'].includes(sayHi.statuses.get(friendId))) return;
-        sayHi.statuses.set(friendId, 'sending');
-        renderSayHi();
-        feedback('light');
-        const ids = sayHi.requestIds?.get(friendId) || { chat: crypto.randomUUID(), text: crypto.randomUUID() };
-        (sayHi.requestIds ||= new Map()).set(friendId, ids);
-        try {
-            const chat = await api.createChat(userId(), [friendId], null, ids.chat, 'say_hi_inbox');
-            if (chat?.membership_status === 'accepted') {
-                await api.sendChatMessage(userId(), chat.id, { body: SAY_HI_WAVE, client_request_id: ids.text, reply_to_message_id: null });
-            }
-            store.upsertChat(chat);
-            sayHi.chats.set(friendId, chat);
-            sayHi.statuses.set(friendId, 'sent');
-            const waved = readSayHiStore('waved', []).filter(id => id !== friendId);
-            writeSayHiStore('waved', [...waved, friendId].slice(-100));
-            successHaptic?.();
-            scheduleChatRowRefresh(String(chat.id));
-        } catch (_) {
-            sayHi.statuses.set(friendId, 'failed');
-        }
+    async function sendSayHi(id) {
+        const chat = await sayHi.send(id);
+        if (!chat || !sayHiActive()) return;
+        store.upsertChat(chat);
         renderChatList();
-    }
-
-    function dismissSayHi() {
-        writeSayHiStore('dismissedAt', Date.now());
-        renderChatList();
+        scheduleChatRowRefresh(String(chat.id));
     }
 
     // ---- Search (ChatSearchResultsView) ------------------------------------
@@ -4192,6 +4154,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             || isBlocked?.(item.viewer, item.chat.owner_user_id));
     }
     window.addEventListener("valid:blocked-people-updated", () => {
+        if (sayHiActive()) renderSayHi();
         // A block can change the latest receipt before chat membership syncs.
         if (activation?.isCurrent() && store.state.activeChatId && store.messages().some(m =>
             m.plan_message_role === "card" || m.viewer_is_sender || m.sender_user_id === userId())) {
@@ -6928,11 +6891,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
         if (target.dataset.sayHi) return sendSayHi(target.dataset.sayHi);
         if (target.dataset.openSayHi) {
-            const chat = sayHi.chats.get(target.dataset.openSayHi);
+            const chat = sayHi.chat(target.dataset.openSayHi);
             const current = chat && (store.state.chats.find(item => item.id === String(chat.id)) || chat);
             return current ? openChat(String(current.id)) : undefined;
         }
-        if (target.matches("[data-dismiss-say-hi]")) return dismissSayHi();
+        if (target.matches("[data-dismiss-say-hi]")) return sayHi.dismiss();
         if (target.matches("[data-search-all]")) return searchChats();
         if (target.matches("[data-search-more]")) return moreSearchResults(target);
         if (target.matches("[data-wave-back]")) return acceptInvitation({ wave: true });
@@ -7210,7 +7173,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
     }
 
-    return { activate, refresh, openChat, openDirect, prepareFriendReview, store, openCaptureFlow, beforeSessionEnd: async () => {
+    return { activate, refresh, openChat, openDirect, prepareFriendReview, store, deliverWave, openCaptureFlow, beforeSessionEnd: async () => {
+        waveLogin = null;
         resetChatPages();
         closeCreation();
         resetSearch();

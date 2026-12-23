@@ -74,6 +74,7 @@ const APP_SHELL = [
     "./chat/message-window.js",
     "./chat/timeline-scroll.js",
     "./chat/models.js",
+    "./chat/say-hi.js",
     "./chat/inbox-status.js",
     "./chat/call-history.js",
     "./chat/notification-nudge.js",
