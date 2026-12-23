@@ -89,6 +89,7 @@ body.fy-showing .pull-refresh-indicator { display: none; }
 }
 .fy-sound-hint .fy-icon { flex: none; width: 18px; height: 18px; }
 .fy-sound-hint > span { flex: 1 1 auto; min-width: 0; }
+.fy-page.is-sound-failed .fy-sound-hint,
 body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-page:has(.fy-pill:not([hidden])) .fy-sound-hint { display: none; }
 .fy-paused, .fy-pill { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; }

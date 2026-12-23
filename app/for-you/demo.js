@@ -91,7 +91,7 @@ function makePosts() {
             liked_by_friends_count: n === 5 ? 4 : 0,
             recommendation: { impression_id: `imp-${n}`, token: `demo-token-${n}`, source: "global", stage: "proven" },
             music_credit: n === 6 ? { title: "Golden Hour", artist: "JVKE" } : null,
-            sound: n % 3 === 1 ? { id: "e1000000-0000-4000-8000-000000000003", title: "Valid theme", source: "user", owner_username: null } : null,
+            sound: n % 3 === 1 ? { id: "e1000000-0000-4000-8000-000000000003", title: "Valid theme", source: "user", owner_username: null, start_ms: carousel ? 1000 : 0 } : null,
         });
     }
     return posts;

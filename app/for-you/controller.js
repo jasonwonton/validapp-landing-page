@@ -8,6 +8,7 @@ import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
 import { isWebOff, linkExpiry, needsMediaKey } from "./contract.js";
 import { VideoMeasure, WatchSession } from "./measure.js";
 import { COPY, canFollow, followBadge, formatShort, friendsLiked, isAltOwner, isVideoPost, likeCount, ownerLine, spokenCount, watchOnlyLine } from "./model.js";
+import { carouselSound } from "./carousel-sound.js";
 import { playbackControls } from "./playback-controls.js";
 import { createPager } from "./player.js";
 import { shareSheet } from "./share.js";
@@ -40,6 +41,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     let current = null;
     let sessions = new Map();
     const measures = new Map();
+    const pauses = new WeakSet();
     let lastTap = null;
     let tickTimer = null;
     let lastTick = 0;
@@ -78,6 +80,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (caption) clampObserver.unobserve(caption);
         },
         onFilled: (page, post) => {
+            if (post === current?.post) current.music?.paint();
             paintRepost(post, hooks.reposts.preview(post.id), page);
             const caption = page.querySelector("[data-fy-caption]");
             if (caption) clampObserver.observe(caption);
@@ -116,6 +119,12 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (!shown || document.hidden) return;
         current = { post, session: measured(post) ? sessionFor(post) : null, commentsOpen: false };
         current.session?.shown(now());
+        if (post.kind === "carousel" && post.sound?.id) {
+            current.music = carouselSound({
+                post, page: () => pager.page(post.id), api, mediaKeys, sound, turnOff: hooks.turnOff,
+                pauses, covered: () => friendProfileOpen,
+            });
+        }
         void refreshFollow(post);
         void refreshHearts(post);
         measures.get(post.id)?.discontinuity();
@@ -130,6 +139,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         current.followersSheet?.close();
         current.friendsSheet?.close();
         sample();
+        current.music?.stop();
         current = null;
         if (!session) return;
         session.end(now(), { pagedAway, leftApp });
@@ -181,7 +191,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             const page = pager.page(post.id);
             const index = carouselIndex(page);
             const photo = page?.querySelector(`[data-fy-photo="${index}"]`);
-            if (photo?.complete && photo.naturalWidth > 0) session.dwell(Math.min(1000, elapsed), index, at);
+            if (!current.music?.paused && photo?.complete && photo.naturalWidth > 0) session.dwell(Math.min(1000, elapsed), index, at);
         }
         if (session.checkpointDue) record(session.event("playback", at));
     }
@@ -400,8 +410,11 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (lastTap && lastTap.postId === post.id && at - lastTap.at < DOUBLE_TAP_MS) {
             clearTimeout(lastTap.commit);
             if (lastTap.action === "paused" || lastTap.action === "playing") {
-                pager.togglePlay();
-                page.querySelector("[data-fy-paused]")?.setAttribute("hidden", "");
+                if (current?.music) current.music.toggle();
+                else {
+                    pager.togglePlay();
+                    page.querySelector("[data-fy-paused]")?.setAttribute("hidden", "");
+                }
             }
             lastTap = null;
             if (watchOnlyLine(selection())) return;
@@ -425,7 +438,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 action = pager.togglePlay();
                 page.querySelector("[data-fy-paused]")?.toggleAttribute("hidden", action !== "paused");
             }
-        }
+        } else if (current?.post === post) action = current.music?.toggle();
         // The screen answers at once; the pause is counted once the
         // double-tap window has passed (iOS waits the same 0.35 s).
         const session = current?.post.id === post.id ? current.session : null;
@@ -691,6 +704,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                     || !likers(post)?.friends.some(item => item.user_id === person.user_id)) return;
             }
             friendProfileOpen = true;
+            current?.music?.sync();
             await withSheet(() => hooks.openFriend(person.user_id, person));
         } finally {
             friendProfileOpen = false;
@@ -698,6 +712,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (active()) {
                 if (authorButton?.isConnected) authorButton.focus({ preventScroll: true });
                 if (playing) pager.resume();
+                current?.music?.sync();
             }
         }
     }

@@ -152,7 +152,9 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
             if (cursor) params.set("cursor", cursor);
             return call(`/users/${u()}/hashtags/${enc(tag)}/posts?${params}`);
         },
-        sound(soundId) { return call(`/users/${u()}/sounds/${enc(soundId)}`); },
+        sound(soundId, { audioOnly = false, signal } = {}) {
+            return call(`/users/${u()}/sounds/${enc(soundId)}${audioOnly ? "?fields=audio" : ""}`, { signal });
+        },
         soundPosts(soundId, { cursor = null } = {}) { return call(`/users/${u()}/sounds/${enc(soundId)}/posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
         saveSound(soundId, saved) { return call(`/users/${u()}/saved-sounds/${enc(soundId)}`, { method: saved ? "PUT" : "DELETE" }); },
         /** Watch history (watch-history.js): the server's copy, newest first, and Clear. */

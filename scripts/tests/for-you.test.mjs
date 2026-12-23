@@ -652,3 +652,30 @@ for (const reset of [false, true])
         assert.deepEqual(h.calls, reset ? ["PUT", "refresh"] : ["PUT", "refresh", "DELETE"]);
         assert.deepEqual(h.metrics(), [0, 0]);
     });
+
+test("carousel sound lookup asks only for audio and can be cancelled without changing the sound page", async () => {
+    const { createForYouAPI } = await import("../../app/for-you/api.js");
+    const requests = [];
+    const client = { request(path, options) { requests.push([path, options.signal]); } };
+    const api = createForYouAPI({ getUserId: () => "viewer", getAPI: () => client });
+    const { signal } = new AbortController();
+    await api.sound("track", { audioOnly: true, signal });
+    await api.sound("track");
+    assert.deepEqual(requests, [["/users/viewer/sounds/track?fields=audio", signal], ["/users/viewer/sounds/track", undefined]]);
+});
+
+test("carousel sound reissues its own worker grant on recovery, not every loop", async () => {
+    let count = 0;
+    const keys = createMediaKeys({ serviceWorker: { controller: {
+        postMessage(_, [port]) { count++; port.postMessage(true); port.close(); },
+    } } });
+    const url = "https://stories.validappcdn.com/example.m4a?v=1";
+    const headers = { "x-valid-media-key": "fixture" };
+    keys.handHeaders(url, headers);
+    keys.handHeaders(url, headers);
+    await keys.ready();
+    assert.equal(count, 1);
+    keys.handHeaders(url, headers, true);
+    await keys.ready();
+    assert.equal(count, 2);
+});

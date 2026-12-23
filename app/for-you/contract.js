@@ -109,7 +109,7 @@ function hasHeaders(headers) {
  */
 export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceWorker } = {}) {
     const sent = new Map();
-    function handHeaders(url, headers) {
+    function handHeaders(url, headers, recover = false) {
         if (!hasHeaders(headers) || !url) return true;
         let origin;
         try { origin = new URL(url).origin; } catch (_) { return true; }
@@ -117,7 +117,7 @@ export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceW
         if (!controller) return false;
         const value = JSON.stringify(headers);
         const prior = sent.get(origin);
-        if (prior?.controller === controller && prior.value === value) return true;
+        if (!recover && prior?.controller === controller && prior.value === value) return true;
         // A media fetch can overtake postMessage on a cold worker. Wait once
         // per key and controller, with a bound for older workers that never reply.
         const { port1, port2 } = new MessageChannel();
