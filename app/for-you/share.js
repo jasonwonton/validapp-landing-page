@@ -282,7 +282,8 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                 bar.hidden = !(picked || closing || !$("[data-fy-send-error]").hidden);
                 const retry = picked > 0 && [...sends.selected].every((id) => sends.failed.has(id));
                 button.innerHTML = closing ? `${ICONS.check}<span>${SHARE_COPY.sent}</span>` : esc(sending ? SHARE_COPY.sending : retry ? SHARE_COPY.retry : sendLabel(picked));
-                button.disabled = sending || closing;
+                // Sending closes the sheet, which would cancel a save without a word.
+                button.disabled = sending || closing || Boolean(save.stage);
                 button.setAttribute("aria-busy", String(sending));
                 button.hidden = !(picked || closing);
                 for (const action of dialog.querySelectorAll("[data-fy-choice], [data-fy-app], [data-fy-copy], [data-fy-save]")) {

@@ -111,6 +111,27 @@ test("closing the sheet stops the save and leaves the feed alone", async ({ page
     expect((await debug(page)).shares).toHaveLength(0);
 });
 
+test("Send waits for the save, so sending never cancels it", async ({ page }) => {
+    await openShare(page, { share: "ok" });
+    await page.evaluate(() => {
+        // The share sheet stays up until the test closes it.
+        const share = navigator.share;
+        navigator.share = async (data) => { await new Promise((resolve) => { window.__finishShare = resolve; }); return share(data); };
+    });
+    await sheet(page).locator("[data-fy-chat]").first().click();
+    const send = sheet(page).locator("[data-fy-send]");
+    await expect(send).toBeEnabled();
+    await row(page, "Save video").click();
+    await expect(send).toBeDisabled();
+    await expect(row(page, "Saving…")).toBeVisible();
+    await expect(send).toBeDisabled();
+    await page.evaluate(() => window.__finishShare());
+    await expect(row(page, "Saved")).toBeVisible();
+    await send.click();
+    await expect(sheet(page)).toHaveCount(0);
+    expect((await debug(page)).shares.map((share) => share.destination)).toEqual(["save_video", "in_app_dm"]);
+});
+
 test("today's server: no row, no request", async ({ page }) => {
     await openShare(page, { mode: null, config: {} });
     await expect(row(page, "Report")).toBeVisible();
