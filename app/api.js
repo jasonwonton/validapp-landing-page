@@ -1305,8 +1305,9 @@ export class ValidAPI {
         return this.request(`/users/${userId}/calls/${callId}/acknowledge-missed`, { method: "POST" });
     }
 
-    getChat(userId, chatId) {
+    getChat(userId, chatId, { activeCall = false } = {}) {
         const params = new URLSearchParams({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" });
+        if (activeCall) params.set("include", "active_call");
         return this.request(`/users/${userId}/chats/${chatId}?${params}`);
     }
 
@@ -1546,6 +1547,10 @@ export class ValidAPI {
         });
     }
 
+    getActiveChatCall(userId, chatId) {
+        return this.request(`/users/${userId}/chats/${chatId}/calls/active`);
+    }
+
     getCall(userId, callId) {
         return this.request(`/users/${userId}/calls/${callId}`);
     }
@@ -1554,8 +1559,11 @@ export class ValidAPI {
         return this.request(`/users/${userId}/calls/${callId}/participants/${participantUserId}`, { method: "DELETE" });
     }
 
-    acceptCall(userId, callId) {
-        return this.request(`/users/${userId}/calls/${callId}/accept`, { method: "POST" });
+    acceptCall(userId, callId, clientJoinRequestId) {
+        return this.request(`/users/${userId}/calls/${callId}/accept`, {
+            method: "POST",
+            ...(clientJoinRequestId ? { body: JSON.stringify({ client_join_request_id: clientJoinRequestId }) } : {}),
+        });
     }
 
     declineCall(userId, callId, { keepalive = false } = {}) {

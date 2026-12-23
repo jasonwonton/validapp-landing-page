@@ -1593,3 +1593,17 @@
 }
 .chat-plan-live > button { margin-top: 3px; background: var(--peach); color: var(--on-peach); }
 .chat-plan-live button:active { opacity: .68; }
+
+.chat-active-call:not([hidden]) {
+    display: flex; align-items: center; gap: 12px; padding: 10px 16px;
+    background: var(--aqua); color: var(--ink); font-size: 16px;
+}
+.chat-active-call i { display: flex; }
+.chat-active-call svg { width: 22px; height: 22px; }
+.chat-active-call div { flex: 1; min-width: 0; line-height: 1.22; }
+.chat-active-call small:not([hidden]) { display: block; margin-top: 2px; font-size: 14px; }
+.chat-active-call button {
+    min-height: 44px; border: 0; border-radius: 15px; padding: 8px 14px;
+    color: var(--on-peach); background: var(--peach); font-size: 16px; font-weight: bold;
+}
+.chat-active-call button:disabled { opacity: .65; }

@@ -25,6 +25,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["weekly-game/camera.js", "loaded by the weekly game"],
     ["weekly-game/home.js", "the game home (Best, Rank, Play, leaderboard) reads the live leaderboard"],
     ["weekly-game/demo-release.js", "demo fixture"],
+    ["chat/active-call.js", "Joining an ongoing call requires fresh server permission and a live media session"],
     ["calls/livekit.bundle.js", "built at package time and loaded only when a call starts"],
     ["calls/index.js", "the call controller loads when a call starts or rings; calls need the network"],
     ["vault/index.js", "Memories and Vault read signed media from the API"],

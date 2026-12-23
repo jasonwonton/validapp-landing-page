@@ -352,6 +352,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             </section>
             <section class="chat-room-screen hidden" data-chat-screen="room">
                 <header class="chat-room-header"><button class="chat-back" type="button" data-chat-list aria-label="Back to chats">${uiIcon("back")}</button><button class="chat-room-title" type="button" data-room-title><strong>Chat</strong><small>Loading…</small></button><div class="chat-room-tools"><span class="chat-call-actions hidden"><button class="chat-icon-button" type="button" data-start-call="audio" aria-label="Start voice call">${uiIcon("phone")}</button></span><button class="chat-memento-toolbar hidden" type="button" data-open-memento-gallery aria-label="Mementos"></button><button class="chat-icon-button" type="button" data-chat-settings aria-label="Chat details">${uiIcon("ellipsis-circle")}</button></div></header>
+                <div class="chat-active-call" data-active-chat-call hidden>
+                    <i aria-hidden="true"></i><div><strong>Call in progress</strong><small hidden>Leave your other call to join</small></div>
+                    <button type="button">Join call</button>
+                </div>
                 <div class="chat-invite-reminder hidden"></div>
                 <div class="group-friends-slot" hidden aria-live="polite"></div>
                 <div class="chat-room-status" role="status"></div>
@@ -1084,8 +1088,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     mediaViewer.addEventListener('pointercancel', () => { ephemeralPointer = null; setEphemeralPaused(false); });
     $('.chat-timeline').addEventListener('scroll', () => scheduleVisibleHistory(), { passive: true });
     document.addEventListener('visibilitychange', () => {
-        if (document.hidden) { void historyReceipts?.leave(store.state.activeChatId); closeMediaViewer(); closeMessageActions(); stopTyping(); }
+        if (document.hidden) { roomCall?.clear(); void historyReceipts?.leave(store.state.activeChatId); closeMediaViewer(); closeMessageActions(); stopTyping(); }
         else if (activation) {
+            void showRoomCall();
             void refreshSharedHistory(); requestAnimationFrame(recordVisibleHistory);
             social?.resumeMatches();
             void retryPendingMessages(null);
@@ -1463,7 +1468,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     function showScreen(name) {
-        if (name !== "room") photoPaste.clear();
+        if (name !== "room") { photoPaste.clear(); roomCall?.clear(); }
         if (name !== 'create') closeCreation();
         if (name !== 'room' && voiceMode) resetChatMediaComposer();
         // Leaving a friend request (Back) takes its open "…" sheet with it, unanswered.
@@ -2187,6 +2192,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         messageReactors.close();
         messageReaders.close();
         cancelTimelineGestures?.();
+        roomCall?.clear();
         const generation = ++roomGeneration;
         void loadRoomTools();
         historyLoading = null;
@@ -2218,7 +2224,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         renderMessages(!savedAnchor);
         if (savedAnchor) timelineScroll.restore(savedPosition);
         const [detailResult, messagesResult, dailyResult] = await Promise.allSettled([
-            api.getChat(userId(), chatId),
+            api.getChat(userId(), chatId, { activeCall: calls.enabled() }),
             api.getChatMessages(userId(), chatId, savedAnchor ? { limit: 100, afterSequence: Math.max(0, Math.floor(savedAnchor.room_sequence) - 1) }
                 : unreadPage ? { limit: 100, afterSequence: Math.max(0, unreadAnchor.boundary - 3) } : { limit: 50 }),
             dailyLedgerEnabled() ? api.getChatDailyRow(userId(), chatId) : Promise.resolve(null),
@@ -2229,6 +2235,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             store.state.detail = detailResult.value;
             store.upsertChat(detailResult.value.chat);
             renderRoomHeader(detailResult.value.chat);
+            void showRoomCall(detailResult.value);
         }
         const previousDailyRow = store.state.dailyRow;
         if (dailyResult.status === "fulfilled") {
@@ -2345,6 +2352,29 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (isBlocked(viewer, person.user_id)) return showToast("Profile unavailable");
         return openProfile(current, { unavailableToast: true });
     }
+
+    let roomCall;
+    const roomCallCurrent = v => {
+        const chat = store.state.detail?.chat;
+        return v.viewer && v.viewer === userId() && v.revision === api.sessionRevision
+            && v.generation === roomGeneration && verifiedTitleVisit === roomGeneration && activation?.isCurrent()
+            && !roomScreen.classList.contains("hidden") && calls.enabled() && chat?.id === v.chat.id
+            && store.state.activeChatId === chat.id && chat.status === "active" && chat.membership_status === "accepted"
+            && !chat.is_for_you_profile_chat && !requestBlocksMedia(chat)
+            && (!chat.has_viewer_blocked_member || isGroupChat(chat));
+    };
+    async function showRoomCall(detail) {
+        const visit = { viewer: userId(), revision: api.sessionRevision, generation: roomGeneration, chat: store.state.detail?.chat };
+        if (!visit.chat || !roomCallCurrent(visit) || document.hidden) return roomCall?.clear();
+        const module = await import("./active-call.js").catch(() => null);
+        if (!module || !roomCallCurrent(visit)) return;
+        roomCall ||= module.roomCallBanner({
+            host: $("[data-active-chat-call]"), api, calls, realtime, current: roomCallCurrent,
+            beforeJoin() { if (voiceMode) resetChatMediaComposer(); document.activeElement?.blur(); },
+        });
+        roomCall.open(visit, detail);
+    }
+    window.addEventListener("valid:config-refreshed", () => void showRoomCall());
 
     function renderRoomHeader(chat) {
         recap?.sync();
@@ -6319,6 +6349,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const revokeTitle = () => {
             if (!stillInRoom()) return;
             verifiedTitleVisit = null;
+            roomCall?.clear();
             messageReaders.close();
             updateTitleHint(titleChat());
         };
@@ -6334,8 +6365,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             store.upsertChat(detail.chat);
             if (stillInRoom() && store.state.detail) {
                 const wasRestricted = requestBlocksMedia();
+                const previouslyVerified = verifiedTitleVisit === visit && store.state.detail.chat?.membership_status === "accepted";
                 store.state.detail = { ...store.state.detail, ...detail };
                 verifiedTitleVisit = visit;
+                // Row refreshes also run after every send. Only rediscover
+                // after a change in access, not on every message.
+                if (!previouslyVerified || wasRestricted) void showRoomCall(detail);
+                else roomCall?.paint();
                 messageReaders.sync();
                 updateTitleHint(detail.chat);
                 if (wasRestricted || requestBlocksMedia()) {
@@ -6370,6 +6406,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const chatId = String(event.chat_id || "");
         if (event.type === 'chat_history_changed' && chatId === store.state.activeChatId) void refreshSharedHistory();
         const callHistoryChanged = ['call_started', 'call_updated', 'call_answered', 'call_declined', 'call_ended', 'call_history_changed'].includes(event.type);
+        if (callHistoryChanged || event.type === "resync") {
+            if (chatId && chatId === store.state.activeChatId) void roomCall?.refresh();
+            else roomCall?.paint();
+        }
         if (["typing_started", "typing_stopped"].includes(event.type)) {
             if (!chatId || String(event.actor_user_id) === String(userId())) return;
             noteTyping(chatId, String(event.actor_user_id), event.type === "typing_started");
@@ -6491,6 +6531,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         historyLoading = null;
         pendingRealtimeEvent = null;
         timelineScroll.reset();
+        roomCall?.clear();
         store.state.activeChatId = null;
         store.state.detail = null;
         store.state.dailyRow = null;

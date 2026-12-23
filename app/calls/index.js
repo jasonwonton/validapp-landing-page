@@ -9,6 +9,8 @@ import { reportCallStartBlocked } from './start-blocked.js';
 import { AUDIO_SAMPLE_INTERVAL_MS, CallAudioHealth, readIncomingAudioStats, readOutgoingAudioStats } from './audio-health.js';
 import { sendCallQualitySummary } from './call-diagnostics.js';
 import { callFailureEvent, disconnectReasonLabel, reportCallFailure } from './call-failures.js';
+import { remaining } from "./active.js";
+import { isGroupChatSummary } from "../chat/models.js";
 import { serverClock } from '../server-clock.js';
 const TERMINAL_STATES = new Set(["ended", "declined", "missed", "cancelled", "failed"]);
 // The server's ring window when a call does not show it (CALL_RINGING_SECONDS)
@@ -61,6 +63,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         if (call?.chat_id) void Promise.resolve().then(() => onCallChanged?.(call)).catch(() => {});
     }
     let currentCall = null;
+    let pendingJoin = null, joinedExisting = null;
     let participantSheet = null;
     let room = null;
     let liveKit = null;
@@ -307,6 +310,13 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             currentCall.viewer_invitation_state === "accepted" && snapshot.viewer_invitation_state === "invited");
     }
 
+    // A group can remain active after our removal. Both the deadline read
+    // and realtime refresh must retire our media without ending that group.
+    const rejoinRevoked = call => joinedExisting && (!joinedExisting.sameViewer() ||
+        call.id !== currentCall.id || call.chat_id !== currentCall.chat_id ||
+        call.viewer_can_join === false || call.viewer_invitation_state !== 'accepted');
+    const rejoinDenied = error => joinedExisting && [401, 403, 404, 410].includes(error?.status);
+
     const DURATION_WARNING_MS = 5 * 60_000;
     let durationClock = null;
 
@@ -405,11 +415,14 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             try {
                 const refreshed = await api.getCall(userId(), call.id);
                 if (!isCurrent(token) || currentCall !== call || predatesAnswer(refreshed)) return;
+                if (rejoinRevoked(refreshed)) return finish({ notifyBackend: false });
                 currentCall = refreshed;
                 if (TERMINAL_STATES.has(refreshed.state)) await finish({ notifyBackend: false, outcome: callOutcome(refreshed.state) });
                 else { scheduleLifecycleCheck(refreshed); renderParticipants(); }
-            } catch (_) {
-                if (isCurrent(token) && due) setStatus("Call status unavailable");
+            } catch (error) {
+                if (!isCurrent(token) || currentCall !== call) return;
+                if (rejoinDenied(error)) return finish({ notifyBackend: false });
+                if (due) setStatus("Call status unavailable");
             }
         }, Math.max(floor, Math.min(12 * 60 * 60_000, wait + 250)));
     }
@@ -884,41 +897,138 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         });
     }
 
-    async function connectToCall(call, token) {
+    async function connectToCall(call, token, rejoin = null) {
+        const current = () => isCurrent(token) && (!rejoin || (rejoin.active() && rejoin.accepted(currentCall)));
         callStage = 'livekit_load';
         liveKit ||= await loadLiveKit();
-        if (!isCurrent(token)) return;
+        if (!current()) return;
         callStage = 'join_credentials';
         const credentials = await api.joinCall(userId(), call.id);
-        if (!isCurrent(token)) return;
+        if (!current()) return;
+        if (rejoin && !rejoin.accepted(credentials.call)) throw new Error();
         if (!predatesAnswer(credentials.call)) currentCall = credentials.call;
         scheduleLifecycleCheck(currentCall);
-        if (!isCurrent(token)) return;
+        if (!current()) return;
         cameraReservationId = credentials.camera_slot_reservation_id || null;
         room = new liveKit.Room({ adaptiveStream: true, dynacast: true });
         const connectingRoom = room;
         bindRoomEvents();
         callStage = 'room_connect';
         await room.connect(credentials.server_url, credentials.access_token, { autoSubscribe: true });
-        if (!isCurrent(token)) { await connectingRoom.disconnect(); return; }
+        if (!current()) { await connectingRoom.disconnect(); return; }
+        if (rejoin) joinedExisting.ownsLeave = true;
+        // Accepting a video invitation may pre-reserve capacity. Chat Join
+        // asks for audio only. Release that slot before enabling camera taps.
+        if (rejoin && cameraReservationId) {
+            await api.disableCallCamera(userId(), call.id, cameraReservationId).catch(() => null);
+            if (!current()) return;
+            cameraReservationId = null;
+        }
         callStage = 'microphone_publish';
         await applyMicrophoneIntent({ connecting: true });
-        if (!isCurrent(token)) { await connectingRoom.disconnect(); return; }
+        if (!current()) { await connectingRoom.disconnect(); return; }
         mediaReady = true;
         mediaReadyAt = Date.now();
         outputDeviceId = '';
         callStage = 'camera_publish';
-        if (currentCall.media_type === "video") {
+        if (!rejoin && currentCall.media_type === "video") {
             renderParticipants();
             await setCamera(true, { insideOperation: true });
         }
-        if (!isCurrent(token)) { await connectingRoom.disconnect(); return; }
+        if (!current()) { await connectingRoom.disconnect(); return; }
         callStage = null;
         updateControls();
         renderParticipants();
         void enableAudioPlayback();
         void acquireWakeLock();
         startAudioChecks(token);
+    }
+
+    // A room banner is a hint. Permission, discovery, admission and media
+    // credentials can each finish after a different call or chat has opened.
+    async function joinActive(call, chat, stillHere) {
+        const viewer = userId(), revision = api.sessionRevision, id = call?.id, chatId = chat?.id;
+        const sameViewer = () => viewer && userId() === viewer && api.sessionRevision === revision;
+        const eligible = () => sameViewer() && enabled() && stillHere() && chat.id === chatId
+            && chat.membership_status === 'accepted' && chat.status === 'active' && !chat.is_for_you_profile_chat
+            && (!chat.has_viewer_blocked_member || isGroupChatSummary(chat));
+        if (!id || !chatId || call.chat_id !== chatId || !eligible() || ending || pendingJoin?.sameViewer()) return false;
+        if (currentCall) {
+            if (currentCall.id !== id || currentCall.chat_id !== chatId || (joinedExisting && !joinedExisting.sameViewer())) return false;
+            if (currentCall.viewer_invitation_state !== 'invited') {
+                restoreCall();
+                return true;
+            }
+            // Retire the same ring locally. An explicit Join checks /active
+            // and comes in on audio, unlike Answer on a video invitation.
+            if (operationInFlight) return false;
+            await finish({ notifyBackend: false });
+            if (!eligible() || currentCall) return false;
+        }
+        if (operationInFlight || ending) return false;
+        const token = ++generation;
+        operationInFlight = true;
+        const joinable = row => row?.id === id && remaining(row, chatId) > 0;
+        const attempt = pendingJoin = {
+            id, sameViewer, ended: false, ownsLeave: false,
+            active: () => isCurrent(token) && !attempt.ended && eligible(),
+            accepted: row => joinable(row) && row.viewer_invitation_state === 'accepted',
+        };
+        let attached = false, connected = false;
+        try {
+            audioUnlock.prime();
+            await preflightPermissions("audio", { chatId });
+            if (!attempt.active()) return false;
+            const latest = await api.getActiveChatCall(viewer, chatId);
+            if (!attempt.active()) return false;
+            if (!joinable(latest)) throw new Error();
+            let accepted = latest;
+            if (latest.viewer_invitation_state !== 'accepted') {
+                attempt.ownsLeave = true;
+                accepted = await api.acceptCall(viewer, id, latest.viewer_can_join ? crypto.randomUUID() : undefined);
+                attempt.ownsLeave = accepted?.id === id && accepted.chat_id === chatId && accepted.viewer_invitation_state === 'accepted';
+            }
+            if (!attempt.active()) return false;
+            if (!attempt.accepted(accepted)) throw new Error();
+            attached = true;
+            joinedExisting = { sameViewer, ownsLeave: attempt.ownsLeave };
+            currentCall = accepted;
+            closeSystemRinger(id);
+            scheduleLifecycleCheck(currentCall);
+            if (!attempt.active()) return false;
+            titleNode.textContent = chat.display_name || accepted.caller_name || 'Call';
+            setIncomingMode(false);
+            setStatus('Connecting…');
+            showDialog();
+            await connectToCall(accepted, token, attempt);
+            if (!attempt.active() || !attempt.accepted(currentCall) || !mediaReady) return false;
+            connected = true;
+            // A stale notification after reload must not auto-enable video
+            // on a call the viewer explicitly joined with audio only.
+            if (currentCall.media_type === 'video') forgetJoinedHere(id);
+            else markJoinedHere(id);
+            notifyHistory(currentCall);
+            return true;
+        } catch (error) {
+            if (!attached && error?.status >= 400 && error.status < 500 && error.status !== 408) attempt.ownsLeave = false;
+            if (attempt.active()) {
+                const denied = ['MicrophoneTimeoutError', 'NotAllowedError', 'SecurityError', 'NotFoundError', 'NotSupportedError'].includes(error?.name);
+                showToast?.(denied ? permissionMessage(error, 'audio') : userMessage(error, 'That call is no longer available.'));
+            }
+            return false;
+        } finally {
+            // Late acceptance is ours to release, never to end for the group.
+            // Keep the next Join out until its predecessor's leave has settled.
+            if (!attached && attempt.ownsLeave && sameViewer() && !attempt.ended) {
+                await api.leaveCall(viewer, id).catch(() => null);
+                if (sameViewer()) notifyHistory(call);
+            }
+            if (attached && !connected && isCurrent(token)) {
+                await finish({ notifyBackend: !attempt.ended });
+            }
+            if (pendingJoin === attempt) pendingJoin = null;
+            if (isCurrent(token)) { operationInFlight = false; updateControls(); }
+        }
     }
 
     async function start(mediaType, chat) {
@@ -1304,6 +1414,9 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     async function finish({ notifyBackend = true, keepalive = false, outcome = null } = {}) {
         const call = currentCall;
         if (ending) return;
+        const existing = joinedExisting;
+        joinedExisting = null;
+        if (existing && (!existing.sameViewer() || !existing.ownsLeave)) notifyBackend = false;
         const viewer = userId(), revision = api.sessionRevision;
         const sameViewer = () => viewer && viewer === userId() && revision === api.sessionRevision;
         leavePrompt?.abort();
@@ -1336,7 +1449,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             // A ring this tab never answered is declined, not ended: if the
             // person answered on another device meanwhile, the server ignores
             // the decline, while /end would take them out of that call.
-            const method = call.viewer_invitation_state === "invited" ? "declineCall"
+            const method = existing ? "leaveCall" : call.viewer_invitation_state === "invited" ? "declineCall"
                 : call.state === "active" ? "leaveCall" : "endCall";
             let lastError = null;
             const attempts = keepalive ? 1 : 3;
@@ -1353,9 +1466,12 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
                     if (attempt + 1 < attempts) await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
                 }
             }
-            if (lastError && !keepalive && sameViewer()) showToast?.(userMessage(lastError, "The server could not confirm that you left."));
+            if (lastError && !keepalive && sameViewer()) {
+                notifyHistory(call);
+                showToast?.(userMessage(lastError, "The server could not confirm that you left."));
+            }
         }
-        if (call && !notifyBackend && !keepalive && sameViewer()) notifyHistory(call);
+        if (call && !notifyBackend && !keepalive && sameViewer() && (!existing || existing.sameViewer())) notifyHistory(call);
         currentCall = null;
         cameraReservationId = null;
         cameraRequestId = null;
@@ -1378,6 +1494,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         if (!enabled() || !String(event?.type || "").startsWith("call_")) return;
         const callId = event.call_id;
         if (!callId) return;
+        if (event.type === 'call_ended' && pendingJoin?.id === callId) pendingJoin.ended = true;
         if (!currentCall && (event.type !== "call_started" || operationInFlight)) return;
         if (currentCall && String(currentCall.id) !== String(callId)) return;
         const token = generation;
@@ -1391,12 +1508,14 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
                 return finish({ notifyBackend: false, outcome: call.viewer_invitation_state === "accepted" ? "Answered on another device" : "Call declined" });
             }
             if (predatesAnswer(call)) return;
+            if (rejoinRevoked(call)) return finish({ notifyBackend: false });
             currentCall = call;
             scheduleLifecycleCheck(call);
             if (!isCurrent(token)) return;
             if (TERMINAL_STATES.has(call.state)) return finish({ notifyBackend: false, outcome: callOutcome(call.state) });
             renderParticipants();
-        } catch (_) {
+        } catch (error) {
+            if (isCurrent(token) && rejoinDenied(error)) return finish({ notifyBackend: false });
             if (isCurrent(token) && currentCall) setStatus('Reconnecting…');
         }
     }
@@ -1450,5 +1569,10 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         event.returnValue = "";
     });
 
-    return { enabled, start, open, ringIfInvited, handleRealtimeEvent, isActive: () => Boolean(currentCall || operationInFlight || ending), beforeSessionEnd: () => finish({ notifyBackend: true }) };
+    return {
+        enabled, start, open, joinActive, ringIfInvited, handleRealtimeEvent,
+        current: () => joinedExisting && !joinedExisting.sameViewer() ? null : currentCall,
+        isActive: () => Boolean(currentCall || operationInFlight || ending),
+        beforeSessionEnd: () => finish({ notifyBackend: true }),
+    };
 }

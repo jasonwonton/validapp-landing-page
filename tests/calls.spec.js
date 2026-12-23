@@ -1982,3 +1982,294 @@ test("mic tile honors a newer mute when the live unmute later rejects", async ({
     await expect(ownTile(page)).toHaveAttribute("aria-label", /You, Muted/);
     await expect(mute).toHaveAttribute("aria-label", "Unmute");
 });
+
+async function activeGroupCall(page) {
+    await installCallHarness(page);
+    await page.evaluate(() => {
+        window.__chat = { id: "chat-1", status: "active", membership_status: "accepted", accepted_count: 4, display_name: "Group" };
+        window.__existing = {
+            id: "call-group", chat_id: __chat.id, media_type: "video", state: "active", initiated_by_user_id: "user-2",
+            viewer_invitation_state: "left", viewer_can_join: true, max_ends_at: new Date(Date.now() + 600_000).toISOString(),
+        };
+        window.__stillHere = true;
+        window.__joinExisting = () => __calls.joinActive(__existing, __chat, () => __stillHere);
+        window.__actions = () => __callLog.map(([key]) => key);
+        const credentials = __callAPI.joinCall;
+        __callAPI.sessionRevision = 1;
+        __callAPI.getActiveChatCall = async (uid, id) => {
+            __callLog.push(["active", uid, id]);
+            return { ...__existing, ...window.__lookup };
+        };
+        __callAPI.acceptCall = async (uid, id, request) => {
+            __callLog.push(["accept", uid, id, request]);
+            return { ...__existing, viewer_invitation_state: "accepted", ...window.__admission };
+        };
+        __callAPI.joinCall = async (...args) => args[1] !== __existing.id ? credentials(...args) : ({
+            ...await credentials(...args),
+            call: { ...__existing, viewer_invitation_state: "accepted", ...window.__credentialCall },
+            camera_slot_reserved: true, camera_slot_reservation_id: "reserved",
+        });
+    });
+}
+
+test("active rejoin API uses an explicit chat join ID and preserves ordinary answers", async ({ page }) => {
+    await page.goto("/app/?demo=1");
+    const calls = await page.evaluate(async () => {
+        const { ValidAPI } = await import("/app/api.js");
+        const api = Object.create(ValidAPI.prototype);
+        const requests = [];
+        api.request = (path, options) => requests.push([path, options?.method || "GET", options?.body || null]);
+        await api.getActiveChatCall("user", "group");
+        await api.acceptCall("user", "call", "join-1");
+        await api.acceptCall("user", "call");
+        return requests;
+    });
+    expect(calls).toEqual([
+        ["/users/user/chats/group/calls/active", "GET", null],
+        ["/users/user/calls/call/accept", "POST", JSON.stringify({ client_join_request_id: "join-1" })],
+        ["/users/user/calls/call/accept", "POST", null],
+    ]);
+});
+
+test("active rejoin restores a minimized call and leaves without redialing or turning on video", async ({ page }) => {
+    await activeGroupCall(page);
+    expect(await page.evaluate(() => __joinExisting())).toBe(true);
+    expect(await page.evaluate(() => __calls.current()?.id)).toBe("call-group");
+    await page.locator("[data-call-minimize]").click();
+    expect(await page.evaluate(() => __joinExisting())).toBe(true);
+    await expect(page.locator(".call-overlay")).toBeVisible();
+    await expect(page.locator("[data-call-video]")).toHaveAttribute("aria-label", "Turn camera on");
+    await page.locator("[data-call-hangup]").click();
+    await expect(page.locator(".call-overlay")).toBeHidden();
+    const log = await page.evaluate(() => __callLog);
+    expect(log.filter(([key]) => key === "accept")).toEqual([["accept", "user-1", "call-group", expect.stringMatching(/^[0-9a-f-]{36}$/)]]);
+    expect(log.filter(([key]) => key === "active")).toEqual([["active", "user-1", "chat-1"]]);
+    expect(log.filter(([key]) => key === "history")).toHaveLength(2);
+    expect(log).toContainEqual(["disableCamera", "call-group", "reserved"]);
+    expect(log).toContainEqual(["leave", "call-group"]);
+    expect(log.filter(([key]) => ["start", "camera", "enableCamera", "end", "decline"].includes(key))).toEqual([]);
+    expect(await page.evaluate(() => __calls.current())).toBeNull();
+});
+
+test("active rejoin rejects unavailable, expired, replaced and unauthorized rooms before admission", async ({ page }) => {
+    await activeGroupCall(page);
+    await page.evaluate(async () => {
+        for (const change of [
+            { id: "swapped" }, { chat_id: "wrong" }, { state: "ended" }, { viewer_can_join: false },
+            { setup_pending: true }, { max_ends_at: new Date(Date.now() - 1000).toISOString() },
+            { state: "ringing", ringing_expires_at: new Date(Date.now() - 1000).toISOString() },
+        ]) {
+            window.__lookup = change;
+            if (await __joinExisting()) throw new Error("Unexpected admission");
+        }
+        window.__lookup = {};
+        __chat.membership_status = "invited";
+        await __joinExisting();
+        Object.assign(__chat, { membership_status: "accepted", accepted_count: 2, has_viewer_blocked_member: true });
+        await __joinExisting();
+    });
+    expect(await page.evaluate(() => __actions().filter(name => ["start", "accept", "join", "camera", "connect"].includes(name)))).toEqual([]);
+});
+
+for (const during of ["permission", "accept", "end", "session", "credentials"]) test("active rejoin aborts stale " + during, async ({ page }) => {
+    await activeGroupCall(page);
+    const log = await page.evaluate(async during => {
+        const [target, method] = during === "permission" ? [navigator.mediaDevices, "getUserMedia"]
+            : [__callAPI, during === "credentials" ? "joinCall" : "acceptCall"];
+        const original = target[method];
+        let resume;
+        const held = new Promise(resolve => {
+            target[method] = (...args) => new Promise(release => {
+                resume = () => release(original(...args));
+                resolve();
+            });
+        });
+        const pending = __joinExisting();
+        await held;
+        if (await __joinExisting()) throw new Error("Double admission");
+        if (during === "session") __callAPI.sessionRevision++;
+        else if (during === "end") await __calls.handleRealtimeEvent({ type: "call_ended", call_id: __existing.id });
+        else window.__stillHere = false;
+        resume();
+        if (await pending) throw new Error("Stale admission");
+        return __actions();
+    }, during);
+    expect(log).not.toContain("connect");
+    expect(log).not.toContain("microphone");
+    expect(log).not.toContain("end");
+    if (during === "permission") expect(log).not.toContain("accept");
+    if (["accept", "credentials"].includes(during)) expect(log.filter(name => name === "leave")).toHaveLength(1);
+    if (during === "session") expect(log).not.toContain("leave");
+});
+
+test("active rejoin rechecks returned IDs and eligibility after acceptance and after credentials", async ({ page }) => {
+    await activeGroupCall(page);
+    await page.evaluate(async () => {
+        for (const change of [{ id: "other" }, { viewer_invitation_state: "left" }, { state: "ended" }]) {
+            window.__admission = change;
+            if (await __joinExisting()) throw new Error("Unexpected admission");
+        }
+        window.__admission = {};
+        window.__credentialCall = { chat_id: "wrong" };
+        if (await __joinExisting()) throw new Error("Wrong room credentials");
+    });
+    const actions = await page.evaluate(() => __actions());
+    expect(actions.filter(key => key === "join")).toHaveLength(1);
+    expect(actions).not.toContain("connect");
+    expect(actions).not.toContain("start");
+});
+
+test("active rejoin leaves an already accepted ringing group with no second acceptance or end", async ({ page }) => {
+    await activeGroupCall(page);
+    expect(await page.evaluate(async () => {
+        Object.assign(__existing, { state: "ringing", viewer_invitation_state: "accepted", ringing_expires_at: new Date(Date.now() + 30_000).toISOString() });
+        return __joinExisting();
+    })).toBe(true);
+    await page.locator("[data-call-hangup]").click();
+    await expect(page.locator(".call-overlay")).toBeHidden();
+    expect(await page.evaluate(() => __actions().filter(key => ["start","accept","leave","end"].includes(key)))).toEqual(["leave"]);
+});
+
+test("active rejoin service restores an incoming invitation on audio and waits out a held leave", async ({ page }) => {
+    await activeGroupCall(page);
+    const result = await page.evaluate(async () => {
+        const { callService } = await import("/app/calls/service.js");
+        const service = callService({
+            api: __callAPI, getUser: () => ({ id: "user-1" }),
+            getConfig: () => ({ enable_calls: true, enable_web_calls: true }),
+        });
+        const changes = [];
+        service.onCallChanged(call => changes.push(call.chat_id));
+        const { calls } = service;
+        const before = calls.current();
+        Object.assign(__existing, { id: "incoming-1", viewer_invitation_state: "invited" });
+        await calls.open(__existing.id);
+        const ring = calls.current()?.id;
+        const join = () => calls.joinActive(__existing, __chat, () => true);
+        const joined = await join();
+        const leave = __callAPI.leaveCall;
+        let release;
+        const held = new Promise(resolve => {
+            __callAPI.leaveCall = (...args) => new Promise(done => { release = () => done(leave(...args)); resolve(); });
+        });
+        const changed = new Promise(resolve => service.onCallChanged(resolve));
+        document.querySelector(".call-overlay[open] [data-call-hangup]").click();
+        await held;
+        const overlap = await join();
+        release();
+        await changed;
+        return { before, ring, joined, overlap, after: calls.current(), actions: __actions(), changes };
+    });
+    expect(result).toMatchObject({ before: null, ring: "incoming-1", joined: true, overlap: false, after: null });
+    expect(result.actions).not.toContain("camera");
+    expect(result.actions.filter(key => ["start", "active", "accept", "leave", "decline", "end"].includes(key))).toEqual(["active", "accept", "leave"]);
+    expect(result.changes.at(-1)).toBe("chat-1");
+});
+
+test("active rejoin skips acceptance on a different live call and never takes over its room", async ({ page }) => {
+    await activeGroupCall(page);
+    await page.evaluate(() => __calls.start("audio", { id: "other", accepted_count: 2 }));
+    expect(await page.evaluate(() => __joinExisting())).toBe(false);
+    expect(await page.evaluate(() => __calls.current().id)).toBe("call-1");
+    expect(await page.evaluate(() => __actions().filter(name => ["accept", "active", "leave", "end"].includes(name)))).toEqual([]);
+});
+
+test("active rejoin disconnects a removed member even when the group continues", async ({ page }) => {
+    await activeGroupCall(page);
+    const result = await page.evaluate(async () => {
+        await __joinExisting();
+        __callAPI.getCall = async () => ({ ...__existing, viewer_can_join: false, viewer_invitation_state: "left" });
+        await __calls.handleRealtimeEvent({ type: "call_updated", call_id: __existing.id });
+        return { current: __calls.current(), actions: __actions() };
+    });
+    expect(result.current).toBeNull();
+    expect(result.actions).toContain("disconnect");
+    expect(result.actions).not.toContain("end");
+    expect(result.actions).not.toContain("leave");
+});
+
+test("the real chat banner rejoins and restores without calling the group again", async ({ page }) => {
+    await installCallHarness(page, { chatUI: true });
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const proto = DemoAPI.prototype;
+        const original = proto.getChat;
+        const record = { id: "ongoing", state: "active", media_type: "video", chat_id: "chat-friends",
+            viewer_invitation_state: "left", viewer_can_join: true, initiated_by_user_id: "classmate-1",
+            max_ends_at: new Date(Date.now() + 90000).toISOString(), accepted_count: 2 };
+        proto.getChat = async function (...args) {
+            const detail = await original.apply(this, args);
+            if (args[1] === "chat-friends" && args[2]?.activeCall) {
+                detail.included = ["active_call"];
+                detail.active_call = structuredClone(record);
+            }
+            return detail;
+        };
+        proto.getActiveChatCall = async () => { __callLog.push(["recheck"]); return structuredClone(record); };
+        proto.getCall = async () => structuredClone(record);
+        proto.startCall = __callAPI.startCall;
+        proto.acceptCall = async (viewer, id, key) => {
+            __callLog.push(["accept", viewer, id, key]);
+            record.viewer_invitation_state = "accepted";
+            return structuredClone(record);
+        };
+        proto.joinCall = async () => {
+            __callLog.push(["join"]);
+            return { call: structuredClone(record), server_url: "wss://demo.invalid", access_token: "demo", room_name: "demo" };
+        };
+        proto.leaveCall = async () => {
+            __callLog.push(["leave"]);
+            record.viewer_invitation_state = "left";
+            return structuredClone(record);
+        };
+        history.replaceState(null, "", "/app/?demo=1&signin=1&calls=1&tab=chats&chat=chat-friends");
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    const button = page.locator("[data-active-chat-call] button");
+    await expect(button).toBeVisible();
+    await button.click();
+    await expect(page.locator(".call-overlay[open] [data-call-active-actions]")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => __callLog.some(([name, on]) => name === "microphone" && on))).toBe(true);
+    await page.locator("[data-call-minimize]:visible").click();
+    await expect(button).toHaveText("Return to call");
+    await button.click();
+    await expect(page.locator(".call-overlay[open]")).toBeVisible();
+    await page.locator("[data-call-hangup]:visible").click();
+    await expect(button).toHaveText("Join call");
+    const logs = await page.evaluate(() => __callLog);
+    expect(logs.filter(([name]) => ["start", "accept", "join", "camera", "leave"].includes(name))).toEqual([
+        ["accept", "demo-user", "ongoing", expect.stringMatching(/^[0-9a-f-]{36}$/)], ["join"], ["leave"],
+    ]);
+    expect(logs.findIndex(([name]) => name === "recheck")).toBeLessThan(logs.findIndex(([name]) => name === "accept"));
+});
+
+for (const result of ["removed", "denied", "transient", "superseded"]) test("active rejoin ringing deadline handles " + result + " access", async ({ page }) => {
+    await activeGroupCall(page);
+    await page.clock.install();
+    expect(await page.evaluate(async result => {
+        Object.assign(__existing, { state: "ringing", viewer_invitation_state: "accepted", ringing_expires_at: new Date(Date.now() + 30_000).toISOString() });
+        __callAPI.getCall = async () => {
+            __callLog.push(["deadline"]);
+            if (result === "removed") return { ...__existing, state: "active", viewer_invitation_state: "left" };
+            if (result === "superseded") await new Promise(resolve => { window.__resumeDenial = resolve; });
+            throw Object.assign(new Error(), { status: result === "transient" ? 503 : 403 });
+        };
+        return __joinExisting();
+    }, result)).toBe(true);
+    await page.clock.fastForward(30_500);
+    expect(await page.evaluate(() => __actions().includes("deadline"))).toBe(true);
+    if (result === "superseded") await page.evaluate(async () => {
+        __callAPI.getCall = async () => ({ ...__existing, state: "active" });
+        await __calls.handleRealtimeEvent({ type: "call_answered", call_id: __existing.id });
+        __resumeDenial();
+    });
+    const revoked = result === "removed" || result === "denied";
+    await page.clock.fastForward(16_000);
+    const { current, actions } = await page.evaluate(() => ({ current: __calls.current(), actions: __actions() }));
+    if (revoked) expect(current).toBeNull();
+    else expect(current?.viewer_invitation_state).toBe("accepted");
+    expect(actions.filter(name => name === "disconnect")).toHaveLength(revoked ? 1 : 0);
+    expect(actions.filter(name => name === "deadline")).toHaveLength(result === "transient" ? 2 : 1);
+    expect(actions).not.toContain("end");
+    expect(actions).not.toContain("leave");
+});
