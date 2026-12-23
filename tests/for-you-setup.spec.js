@@ -530,3 +530,31 @@ test("the import switch hides only the TikTok action and changing the auto name 
     await expect(editor).toBeHidden();
     await expect(banner).toHaveCount(0);
 });
+
+test("follow list Message does not start a conversation after Back during a profile read", async ({page}) => {
+    const list = await messageList(page);
+    await page.evaluate(async path => {
+        const { forYouSetupAPI, forYouScreens } = await import(path);
+        const setup = await forYouSetupAPI();
+        const host = forYouScreens();
+        const profiles = setup.profiles.bind(setup);
+        const open = host.openChat.bind(host);
+        setup.profiles = async (...args) => {
+            setup.profiles = profiles;
+            await new Promise(resolve => { window.finishProfiles = resolve; });
+            return profiles(...args);
+        };
+        host.openChat = (...args) => window.openedFromList = open(...args);
+    }, modulePath("for-you/profile-gate.js"));
+    await list.getByRole("button",{name:"Message @leo_on_keys"}).click();
+    await page.waitForFunction(() => !!window.finishProfiles);
+    await list.locator('[data-follows="back"]').click();
+    await expect(list).toHaveCount(0);
+    const opened = await page.evaluate(async () => {
+        window.finishProfiles();
+        return await window.openedFromList;
+    });
+    expect(opened).toBe(false);
+    await expect(page.locator(".fy-dm")).toHaveCount(0);
+    expect(await chatOpens(page)).toEqual([]);
+});

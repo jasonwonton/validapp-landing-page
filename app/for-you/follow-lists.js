@@ -116,15 +116,18 @@ export async function openFollowLists({
 
     async function message(row, model, button) {
         if (opening || model.working.has(row.id) || rowAction(row, model) !== "message") return;
+        const visit = chatRead;
+        const stillOpen = () => screen.isConnected && !screen.classList.contains("hidden") &&
+            visit === chatRead && current() === model && model.rows.includes(row) && rowAction(row, model) === "message";
         opening = row.id;
         button.disabled = true;
         button.setAttribute("aria-busy", "true");
         try {
             const requestId = requestIds.get(row) || crypto.randomUUID();
             requestIds.set(row, requestId);
-            await host.openChat({ identityId: actor, peerId: row.id, peerHandle: row.username, requestId });
+            await host.openChat({ identityId: actor, peerId: row.id, peerHandle: row.username, requestId, stillOpen });
         } catch (_) {
-            if (button.isConnected && selectedActor && chatOn()) await alertSheet({ title: "Couldn't open this chat." });
+            if (button.isConnected && stillOpen()) await alertSheet({ title: "Couldn't open this chat." });
         } finally {
             opening = null;
             if (button.isConnected) {

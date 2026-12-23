@@ -31,12 +31,15 @@ export function resetForYouChat() {
 }
 window.addEventListener(PROFILES_CHANGED, resetForYouChat);
 
-export async function openForYouChat(options = {}) {
+export async function openForYouChat({ stillOpen, ...options } = {}) {
     const host = forYouScreens();
     const owner = forYouUserId();
-    if (!owner || document.hidden || !host?.chatEnabled?.()) return false;
+    if (!owner || document.hidden || !host?.chatEnabled?.() || (stillOpen && !stillOpen())) return false;
     const token = ++generation;
-    const current = () => token === generation && owner === forYouUserId() && host === forYouScreens() && host.chatEnabled();
+    // Starting a room can create it on the server. The originating row must
+    // still be eligible until the last read finishes, even if Back was tapped.
+    const current = () => token === generation && owner === forYouUserId() && host === forYouScreens() &&
+        host.chatEnabled() && !document.hidden && (!stillOpen || stillOpen());
     const selection = await currentForYouSelection();
     const actor = selection?.identity_id;
     if (!current() || !actor || selection.for_you_mode !== "profile" || (options.identityId && options.identityId !== actor)) return false;
