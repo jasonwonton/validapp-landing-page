@@ -473,3 +473,72 @@ test("Back from a room cannot restore a late unread dot after sign-out", async (
     await expect(page.locator(".chat-account-dot")).toHaveCount(0);
     expect(await page.evaluate(() => resumeReads)).toEqual([other]);
 });
+
+for (const theme of ["light", "dark"]) test("switching profiles keeps the previous profile's known unread request in " + theme, async ({ page }, info) => {
+    await start(page, theme === "light" ? 320 : 390, theme, "quiet");
+    await page.evaluate(async ({ path, other }) => {
+        const { api } = (await import(path)).forYouScreens();
+        const request = api.request;
+        window.inboxReads = [];
+        api.request = (url, options) => {
+            if (url.endsWith("/activity/for-you")) return { enabled: true, profiles: [], groups: [] };
+            if (!url.includes("/for-you-chats?")) return request(url, options);
+            const id = new URL(url, location.origin).searchParams.get("identity_id");
+            window.inboxReads.push(id);
+            return { chats: [], requests: { unread: id === other ? 0 : 1 } };
+        };
+    }, { path: modulePath("for-you/profile-gate.js"), other });
+    await main(page).click();
+    const previous = page.locator('[data-switcher-use="d4000000-0000-4000-8000-000000000001"]');
+    await expect(previous.locator(".fy-unread-count")).toHaveText("1");
+    const id = await previous.getAttribute("data-switcher-use");
+    await page.locator(`[data-switcher-use="${other}"]`).click();
+    await expect(inbox(page)).toBeVisible();
+    await expect(dot(inbox(page))).toBeVisible({ timeout: 1600 });
+    expect(await page.evaluate(other => window.inboxReads.filter(v => v !== other), other)).toEqual([]);
+    await page.screenshot({path: info.outputPath("fy-unread-switch-" + theme + ".png"), animations: "disabled", scale: "css"});
+    await inbox(page).click();
+    await expect(page.locator(`[data-switcher-use="${id}"] .fy-unread-count`)).toHaveText("1");
+    await page.locator(`[data-switcher-use="${id}"]`).click();
+    await expect(inbox(page)).toBeVisible();
+    await expect(dot(inbox(page))).toHaveCount(0);
+});
+
+test("a switch never carries a stale, changed-roster, reset or different session badge", async ({ page }) => {
+    await start(page, 320, "light", "quiet");
+    await main(page).click();
+    const id = "d4000000-0000-4000-8000-000000000001";
+    await expect(page.locator(`[data-switcher-use="${id}"] .fy-unread-count`)).toBeVisible();
+    const results = await page.evaluate(async ({ gatePath, path, id, other }) => {
+        const gate = await import(gatePath);
+        const unread = await import(path);
+        const { api, getAPI } = gate.forYouScreens();
+        const now = Date.now;
+        let drift = 0;
+        Date.now = () => now() + drift;
+        const values = {};
+        api.request = async url => url.endsWith("/activity/for-you") ? { enabled: true, profiles: [] }
+            : { chats: [], requests: { unread: new URL(url, location.href).searchParams.get("identity_id") === id ? 1 : 0 } };
+        for (const mode of ["fresh", "expired", "roster", "reset", "session", "foreign", "off"]) {
+            dispatchEvent(new Event(gate.PROFILES_CHANGED));
+            const button = document.createElement("button");
+            const picker = unread.watchProfiles(new Map([[id, button], [other, null]]), () => true);
+            await new Promise(resolve => setTimeout(resolve, 0));
+            if (button.textContent !== "1") throw Error("Missing initial count");
+            picker.stop();
+            if (mode === "expired") drift += 31000;
+            if (mode === "session") getAPI().sessionRevision = (getAPI().sessionRevision || 0) + 1;
+            if (mode === "off") gate.forYouConfig().enable_web_chats = false;
+            dispatchEvent(new CustomEvent(gate.PROFILES_CHANGED, { detail: mode === "reset" ? { reset: true } :
+                { switchedTo: mode === "foreign" ? "unknown" : other } }));
+            gate.forYouConfig().enable_web_chats = true;
+            const title = document.createElement("button");
+            const header = unread.watchOtherAccounts(title, other, mode === "roster" ? [id, other, "new"] : [id, other],
+                () => 0, () => true, "requests");
+            values[mode] = !!title.querySelector(".chat-account-dot");
+            header.stop();
+        }
+        return values;
+    }, { gatePath: modulePath("for-you/profile-gate.js"), path: modulePath("for-you-chat/unread.js"), id, other });
+    expect(results).toEqual({fresh:true, expired:false, roster:false, reset:false, session:false, foreign:false, off:false});
+});

@@ -57,7 +57,10 @@ export async function forYouSetupAPI() {
 export const PROFILES_CHANGED = "valid:for-you-profiles";
 export function profilesChanged(options = {}) {
     if (host && "selection" in options) host.setSelection(options.selection);
-    globalThis.dispatchEvent?.(new CustomEvent(PROFILES_CHANGED));
+    // Only a confirmed switch may retain same-owner inbox totals. Creation,
+    // deletion, edits, reset and an uncertain selection still invalidate them.
+    const switchedTo = options.switched && options.selection?.for_you_mode === "profile" && options.selection.identity_id;
+    globalThis.dispatchEvent?.(new CustomEvent(PROFILES_CHANGED, switchedTo ? { detail: { switchedTo } } : {}));
 }
 
 /** For You's screens for the other modules: open a For You profile (yours opens as yours), screens, media keys. */

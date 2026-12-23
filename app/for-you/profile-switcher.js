@@ -445,7 +445,7 @@ export async function openSwitcher({ onImport = null, isCurrent = null, chats = 
             dialog.close();
             // Re-selecting this inbox may supersede an in-flight change.
             // Its server write matters, but its mounted room is still valid.
-            if (!chats || previous !== identity.id) profilesChanged({ selection: answer });
+            if (!chats || previous !== identity.id) profilesChanged({ selection: answer, switched: true });
             return;
         } catch (error) {
             if (!canChoose()) return dialog.close();
