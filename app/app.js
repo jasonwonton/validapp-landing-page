@@ -607,6 +607,7 @@ const state = {
     personalFeedItems: [],
     personalFeedHasMore: false,
     personalFeedLoaded: false,
+    tbhLoaded: false,
     personalInboxVisible: false,
     personalInboxCutoff: null,
     tabScrollPositions: { feed: 0, play: 0, chats: 0, profile: 0 },
@@ -634,7 +635,7 @@ const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedUnread", "feedCla
     "selectedClassmateTopQuestionsAllTime", "passkeyStatus", "godModeCancellation",
     "godModeBilling", "godModeCheckoutBusy", "godModePlan", "stripeCheckout", "contactClassmateIds", "optimisticEarnedProfile", "pendingProfileInformation", "profileDraft",
     "profilePanelLoadedAt", "feedLoadedAt", "personalFeedItems", "personalFeedHasMore",
-    "personalFeedLoaded", "tabScrollPositions", "feedSearch", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
+    "personalFeedLoaded", "tbhLoaded", "tabScrollPositions", "feedSearch", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
     "pendingQuestionDraft", "questionArtworkFile", "questionArtworkSourceFile", "questionArtworkPreviewURL", "questionArtworkProcessing",
     "pendingProfilePhoto", "askStoryFile", "askStoryShareURL", "profilePrompt", "pendingAskPrompt", "askLinkBusy", "pendingAskActivation", "pendingAuraPurchase", "selectedAnonymousQuestionId", "anonymousInbox",
     "blockedPeopleRead", "blockedPeopleAccount"];
@@ -7305,6 +7306,7 @@ function asks() {
         getInbox: () => state.anonymousInbox,
         getInboxView: () => ({
             personal: state.feedType === "personal", filter: state.personalInboxFilter, searching: Boolean(state.feedSearch.trim()),
+            loaded: Boolean(state.personalFeedLoaded && state.anonymousInbox && state.tbhLoaded),
             // Ask a classmate's School row (FeedView+SchoolFeed.swift).
             schoolAll: state.feedType === "school" && state.schoolFeedContent === "all" && !state.myVotesOnly && !state.feedSearch.trim(),
             askMeOn: state.config?.enable_ngl_link !== false, hasSchool: Boolean(state.profile?.school_id),
@@ -7326,6 +7328,7 @@ function asks() {
         // The Inbox's Ask Me card (asks/inbox-card.js).
         getConfig: () => state.config,
         shareStory: startAskStoryShare,
+        drawStory: async (prompt, scale) => (await shareCards()).askStoryCanvas("instagram", prompt, scale),
         copyText: copyShareLink,
         onLinkChange: (link) => { state.askLink = link; renderAskLink(); },
         openLinkSettings: openAskLinkSettings,
@@ -7408,6 +7411,7 @@ async function loadTbhContent() {
         state.tbhInboxItems = [];
         state.tbhSentItems = [];
         state.schoolTbhItems = [];
+        state.tbhLoaded = true;
         renderFeed();
         return;
     }
@@ -7449,6 +7453,7 @@ async function loadTbhContent() {
     }
     if (inbox.status === "fulfilled") state.tbhInboxItems = (inbox.value.items || []).map(mergePublicReaction);
     if (sent.status === "fulfilled") state.tbhSentItems = (sent.value.items || []).map(mergePublicReaction);
+    state.tbhLoaded = true;
     tbhPages.start({ pending: pending.value, inbox: inbox.value, sent: sent.value }, mergePublicReaction, current);
     renderFeed();
     return inbox;
@@ -9430,7 +9435,6 @@ function renderAskLink() {
         const draw = (module) => module.mountProfileAsk(host, {
             active: Boolean(link.is_active), busy: state.askLinkBusy, theme: state.profilePrompt,
             onTheme: (theme) => { state.profilePrompt = theme; }, shareIconMarkup,
-            preview: async (prompt) => (await shareCards()).askStoryCanvas("instagram", prompt, 0.25),
         });
         if (asksView) return draw(asksView);
         const current = accountScope();
