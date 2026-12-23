@@ -213,10 +213,19 @@
 #profileNew i svg,#profileMore i svg { width: 22px; height: 22px; }
 #profileNew .profile-new-pick i { border-radius: 50%; background: var(--mint); color: var(--dark-teal); }
 #profileNew .profile-new-pick i svg,.profile-new-locked svg { width: 16px; height: 16px; }
-#profileNew .profile-new-pick { min-height: 44px; }
-#profileNew .profile-new-pick > span { display: grid; gap: 2px; flex: 1; min-width: 0; }
-#profileNew .profile-new-pick strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 16px; font-weight: 400; overflow-wrap: anywhere; }
-#profileNew .profile-new-pick small { overflow: hidden; color: var(--dark-teal); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+/* One height for the first row: two lines of poll and who it's from, whichever shows. */
+#profileNew .profile-new-pick { min-height: 60px; }
+#profileNew .is-loading,#profileNew .is-empty { display: flex; align-items: center; gap: 10px; }
+#profileNew .is-empty .profile-new-copy { color: var(--muted); font-size: 15px; line-height: 1.25; }
+#profileNew .primary-button { flex: none; width: auto; height: 44px; min-height: 44px; margin: 0 2px 3px 0; padding: 0 20px; border: 2px solid var(--outline); box-shadow: 2px 3px 0 var(--outline); font-size: 16px; }
+#profileNew .is-loading i { background: color-mix(in srgb,var(--muted) 16%,transparent); }
+#profileNew .is-loading .profile-new-copy { gap: 8px; }
+#profileNew .is-loading b { width: 100%; max-width: 190px; height: 14px; border-radius: 7px; background: color-mix(in srgb,var(--muted) 16%,transparent); }
+#profileNew .is-loading b + b { max-width: 110px; height: 11px; }
+#profileNew.is-locked { cursor: pointer; }
+#profileNew .profile-new-copy { display: grid; gap: 2px; flex: 1; min-width: 0; }
+#profileNew .profile-new-pick strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 16px; font-weight: 400; line-height: 1.25; overflow-wrap: anywhere; }
+#profileNew .profile-new-pick small { line-height: 1.3; overflow: hidden; color: var(--dark-teal); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 #profileNew .profile-new-pick time { color: var(--muted); font-size: 13px; }
 .profile-see-who { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 14px; border-radius: 28px; background: rgba(0,63,66,.1); font-size: 13px; line-height: 1.3; }
 :root[data-theme="dark"] .profile-see-who { background: #274649; }

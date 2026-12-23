@@ -1019,6 +1019,8 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     $("#profileInviteCard").inert = false;
     feedView?.resetStories?.();
     lockedUnreadRefreshedAt = 0;
+    anonymousInboxAt = 0;
+    inboxReads = {};
     $("#profileStatus").textContent = "";
     // Its ring, its badge and its private media leave this device too (at once).
     // Its push subscription stays: the same account may sign back in (see showSignedIn).
@@ -2470,7 +2472,14 @@ function profilePage(use) {
             loadInbox: loadProfileInbox, openInbox: openProfileInbox, openPoll: openTopPoll, openGodMode: openGodModePitch, openBio: openBioDialog,
             play: () => switchPanel("play"), requestTbh: openTbhRequestPurchase, invite: (row) => shareProfileInvite(row, "imessage"),
             openQuestions: () => openQuestionDialog({ section: "history" }),
-            openTbhRequest: (id) => { openProfileInbox(); openTbhComposer(id); },
+            readAges: () => ({ picks: state.personalFeedLoaded, asks: anonymousInboxAt, tbhs: state.tbhLoaded }),
+            readThrough: readPersonalInboxLastOpened,
+            openTbh: (id, asked) => {
+                openProfileInbox();
+                if (isFeedVoteLocked()) return;
+                if (asked) openTbhComposer(id);
+                else void openTbhDetail(`received:${id}`);
+            },
             openPick: (id) => {
                 const pick = state.personalFeedItems.find((item) => String(item.question_answer_id) === id);
                 openProfileInbox();
@@ -2494,13 +2503,24 @@ function openProfileInbox() {
     openFeedInboxFilter("all");
 }
 
-// ProfileNewSummary.refresh: the Inbox's own reads, first page only, so an
-// Inbox scrolled further keeps its rows.
-async function loadProfileInbox() {
-    if (state.personalFeedItems.length <= PERSONAL_FEED_PAGE_SIZE) void refreshLockedUnreadVoteCount();
-    if (state.feedType === "personal") void loadAnonymousInbox();
-    if (tbhRequestsEnabled() && state.tbhInboxItems.length > PERSONAL_FEED_PAGE_SIZE) return { status: "fulfilled" };
-    return tbhRequestsEnabled() ? loadTbhContent() : { status: "fulfilled" };
+// ProfileNewSummary.refresh: the Inbox's own reads named in `due`, joining one
+// already running. First page only, so an Inbox scrolled further keeps its rows.
+async function loadProfileInbox(due) {
+    const reads = [];
+    if (due.picks && state.personalFeedItems.length <= PERSONAL_FEED_PAGE_SIZE) {
+        lockedUnreadRefreshedAt = 0;
+        reads.push(lockedUnreadRefresh || inboxReads.picks || refreshLockedUnreadVoteCount());
+    }
+    if (due.asks) reads.push(inboxReads.asks || loadAnonymousInbox({ quiet: true }));
+    if (due.tbhs && tbhRequestsEnabled() && state.tbhInboxItems.length <= PERSONAL_FEED_PAGE_SIZE) reads.push(inboxReads.tbhs || loadTbhContent());
+    await Promise.allSettled(reads);
+}
+
+// The Inbox's reads now running, for the profile to wait on instead of asking again.
+let inboxReads = {};
+function trackInboxRead(name, read) {
+    const tracked = read.finally(() => { if (inboxReads[name] === tracked) delete inboxReads[name]; });
+    return inboxReads[name] = tracked;
 }
 
 function renderSchoolCard() {
@@ -4593,6 +4613,7 @@ async function moderateSelectedClassmate(action) {
 
 async function loadProfilePanel({ force = false } = {}) {
     renderProfilePanel();
+    if (profileRedesign()) profilePage((page) => void page.visit({ force }));
     // Read on every visit, never waited on (the server caches the answer).
     if (state.config?.votes_are_in_enabled !== false) void votesAreIn().then((recap) => recap.refreshEntry($("#votesAreInEntry"))).catch(() => null);
     if (!force && Date.now() - state.profilePanelLoadedAt < 60_000) return;
@@ -4901,7 +4922,7 @@ function showSignInSection(section) {
     $("#signInCodeSection").classList.toggle("hidden", section !== "code");
     if (section === "phone") {
         $("#signInPhoneStatus").textContent = "";
-        $("#signInSendCode").disabled = signupPhoneDigits($("#signInPhone").value).length !== 10;
+        $("#signInSendCode").disabled = signInPhoneDigits($("#signInPhone").value).length !== 10;
         setTimeout(() => $("#signInPhone").focus({ preventScroll: true }), 400);
     }
     if (section === "code") {
@@ -4912,8 +4933,20 @@ function showSignInSection(section) {
     }
 }
 
+// LoginViewModel.countryCodeEntry: the ten digits older fields kept of a
+// "+1 …" entry, which an account made from it then is stored under.
+let signInCountryCodeEntry = null;
+function signInPhoneEdited(input) {
+    const digits = signInPhoneDigits(input.value);
+    const truncated = input.value.replace(/\D/g, "").slice(0, 10);
+    if (truncated !== digits) signInCountryCodeEntry = { number: digits, truncated };
+    else if (signInCountryCodeEntry?.number !== digits) signInCountryCodeEntry = null;
+    input.value = formatSignupPhone("", digits);
+    $("#signInSendCode").disabled = digits.length !== 10;
+}
+
 async function sendSignInCode(button = $("#signInSendCode")) {
-    const phoneNumber = signupPhoneDigits($("#signInPhone").value);
+    let phoneNumber = signInPhoneDigits($("#signInPhone").value);
     const status = state.signInPhone && !$("#signInCodeSection").classList.contains("hidden") ? $("#signInCodeStatus") : $("#signInPhoneStatus");
     if (phoneNumber.length !== 10) {
         status.textContent = "Enter a valid 10-digit phone number.";
@@ -4924,9 +4957,19 @@ async function sendSignInCode(button = $("#signInSendCode")) {
     setButtonLoading(button, true, "Sending…");
     status.textContent = "";
     try {
-        const turnstileToken = await getSignupTurnstileToken("#signInTurnstile");
-        const session = await api.requestLoginVerification(phoneNumber, turnstileToken);
-        resetSignupTurnstile();
+        const request = async (number) => {
+            const session = await api.requestLoginVerification(number, await getSignupTurnstileToken("#signInTurnstile"));
+            resetSignupTurnstile();
+            return session;
+        };
+        const session = await request(phoneNumber).catch(async (notFound) => {
+            const truncated = signInCountryCodeEntry?.number === phoneNumber && signInCountryCodeEntry.truncated;
+            if (notFound.status !== 404 || !truncated) throw notFound;
+            const found = await request(truncated).catch((error) => { throw error.status === 404 ? notFound : error; });
+            phoneNumber = truncated;
+            $("#signInPhone").value = formatSignupPhone("", truncated);
+            return found;
+        });
         state.signInPhone = phoneNumber;
         if ($("#signInCodeSection").classList.contains("hidden")) showSignInSection("code");
         else $("#signInCodeStatus").textContent = "A verification code was sent. Enter the newest code below.";
@@ -4940,7 +4983,7 @@ async function sendSignInCode(button = $("#signInSendCode")) {
     } finally {
         state.signInSending = false;
         setButtonLoading(button, false);
-        if (button === $("#signInSendCode")) button.disabled = signupPhoneDigits($("#signInPhone").value).length !== 10;
+        if (button === $("#signInSendCode")) button.disabled = signInPhoneDigits($("#signInPhone").value).length !== 10;
     }
 }
 
@@ -5021,14 +5064,20 @@ function dateOfBirthFromAge(value) {
     return signupParity ? signupParity.dateOfBirth(value, { underThirteenApproved: Boolean(parentApprovalFor(value)) }) : null;
 }
 
+// PhoneNumberEntry.nationalDigits: no North American area code starts with 1,
+// so every leading 1 is the country code; the ten digits after it are kept.
 function signupPhoneDigits(value) {
-    let digits = String(value || "").replace(/\D/g, "");
-    if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
-    return digits.slice(0, 10);
+    return String(value || "").replace(/\D/g, "").replace(/^1+/, "").slice(0, 10);
 }
 
-function formatSignupPhone(value) {
-    const digits = signupPhoneDigits(value);
+// PhoneNumberEntry.loginDigits: ten typed digits stay as they are (accounts are
+// stored under numbers that start with 1); only an eleventh makes the 1 a country code.
+function signInPhoneDigits(value) {
+    const digits = String(value || "").replace(/\D/g, "");
+    return (digits.length > 10 && digits.startsWith("1") ? digits.slice(1) : digits).slice(0, 10);
+}
+
+function formatSignupPhone(value, digits = signupPhoneDigits(value)) {
     if (digits.length < 4) return digits;
     if (digits.length < 7) return `(${digits.slice(0, 3)}) ${digits.slice(3)}`;
     return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
@@ -5230,7 +5279,6 @@ function openSignupDialog() {
     state.signupCompletionUncertain = false;
     state.signupAccountCreated = false;
     state.signupPickedContacts = [];
-    state.signupContactsChosen = false;
     state.signupContactPickerFailed = false;
     $("#signupContactsSkip").classList.add("hidden");
     state.signupVoteCount = 0;
@@ -5690,17 +5738,13 @@ function selectAddedSchool() {
 
 // ContactsPermissionView: picked before school. The Contact Picker exists only
 // in Chrome on Android; elsewhere (or when it fails to open) the same card
-// offers the invite share. Once someone is chosen their names show and the
-// step moves on, whatever the filters keep. Closing the picker says nothing:
-// Choose Friends stays, with a way past it.
+// offers the invite share. Once someone is chosen the step goes on by itself,
+// whatever the filters keep. Closing the picker says nothing: Choose Friends
+// stays, with a way past it.
 function renderSignupContactsStep() {
-    const picked = state.signupContactsChosen || state.signupPickedContacts.length > 0;
     const supported = contactsPickerSupported() && !state.signupContactPickerFailed;
-    $("#signupContactsDone").classList.toggle("hidden", !picked);
-    const names = [...new Set(state.signupPickedContacts.map((contact) => contact.name))];
-    $("#signupContactsNames").innerHTML = names.map((name) => `<li>${escapeHTML(name)}</li>`).join("");
-    $("#signupContactsChoose").classList.toggle("hidden", picked || !supported);
-    $("#signupContactsInvite").classList.toggle("hidden", picked || supported);
+    $("#signupContactsChoose").classList.toggle("hidden", !supported);
+    $("#signupContactsInvite").classList.toggle("hidden", supported);
 }
 
 async function chooseSignupContacts() {
@@ -5713,8 +5757,10 @@ async function chooseSignupContacts() {
         // Whatever the filters keep (family names, non-US numbers and unnamed
         // contacts are dropped) is uploaded after sign-up; none is fine too.
         state.signupPickedContacts = contactUploadPayload(contacts, state.config?.contact_filter_rules).contacts;
-        state.signupContactsChosen = true;
         successHaptic();
+        $("#signupContactsSkip").classList.remove("hidden");
+        // Never moves another step: Back may have been tapped meanwhile.
+        if ($("#signupDialog").open && state.signupStep === SIGNUP_STEP.contacts) return setSignupStep(SIGNUP_STEP.school);
     } else $("#signupContactsSkip").classList.remove("hidden");
     renderSignupContactsStep();
 }
@@ -5751,8 +5797,6 @@ function startSignupContactUpload() {
 }
 
 function setSignupStep(index) {
-    const focused = document.activeElement;
-    if (focused && $("#signupDialog").contains(focused) && focused.matches("input, select, textarea")) focused.blur();
     state.signupStep = Math.max(SIGNUP_STEP.age, Math.min(SIGNUP_STEP.welcome, index));
     $$('[data-signup-step]').forEach((step) => step.classList.toggle("hidden", Number(step.dataset.signupStep) !== state.signupStep));
     $("#signupStatus").textContent = "";
@@ -5767,6 +5811,10 @@ function setSignupStep(index) {
     };
     if (state.signupStep === SIGNUP_STEP.username) prefillSignupUsername();
     const autofocusInput = $(autofocusByStep[state.signupStep]);
+    const focused = document.activeElement;
+    // Straight from field to field: a blur between them puts the keyboard away,
+    // and iPhone Safari brings it back only for a tap.
+    if (!autofocusInput && $("#signupDialog").contains(focused) && focused.matches("input, select, textarea")) focused.blur();
     if (autofocusInput) {
         autofocusInput.focus({ preventScroll: true });
         const end = autofocusInput.value.length;
@@ -5990,6 +6038,8 @@ async function advanceSignup(button) {
             $("#signupStatus").textContent = "Enter the verification code from your text message.";
             return;
         }
+        // Inside the tap: the keyboard waits here for the name step.
+        $("#signupPhoneCode").focus({ preventScroll: true });
         setButtonLoading(button, true, "Verifying...");
         try {
             const verification = await api.confirmPhoneVerification(phoneNumber, code);
@@ -7288,7 +7338,7 @@ async function refreshLockedUnreadVoteCount() {
             if (api.user?.id !== userId) return;
             state.personalFeedItems = Array.isArray(items) ? items.slice() : [];
             state.personalFeedHasMore = state.personalFeedItems.length >= PERSONAL_FEED_PAGE_SIZE;
-            state.personalFeedLoaded = true;
+            state.personalFeedLoaded = Date.now();
             renderTabBadges();
             if (isFeedVoteLocked()) renderFeedGate();
         } catch (_) { /* The lock keeps its last count. */ }
@@ -7493,21 +7543,30 @@ function renderAnonymousInbox() {
     renderFeed();
 }
 
-async function loadAnonymousInbox() {
+let anonymousInboxAt = 0;
+function loadAnonymousInbox(options) {
+    return trackInboxRead("asks", readAnonymousInbox(options));
+}
+
+/** `quiet`: for the profile's New card, whichever feed is picked; a failure says nothing. */
+async function readAnonymousInbox({ quiet = false } = {}) {
     const generation = ++state.anonymousInboxGeneration;
+    const fresh = () => generation === state.anonymousInboxGeneration && (quiet || state.feedType === "personal");
     try {
         const view = await asks();
-        if (generation !== state.anonymousInboxGeneration || state.feedType !== "personal") return;
+        if (!fresh()) return;
         const inbox = await view.load();
-        if (generation !== state.anonymousInboxGeneration || state.feedType !== "personal") return;
+        if (!fresh()) return;
         state.anonymousInbox = inbox;
+        anonymousInboxAt = Date.now();
         renderAnonymousInbox();
     } catch (error) {
-        if (generation !== state.anonymousInboxGeneration || state.feedType !== "personal") return;
+        if (!fresh()) return;
         if (error.status === 404) {
             state.anonymousInbox = null;
+            anonymousInboxAt = Date.now();
             renderFeed();
-        } else {
+        } else if (!quiet) {
             $("#feedStatus").textContent = userMessage(error, "Could not load anonymous messages.");
         }
     }
@@ -7518,7 +7577,11 @@ const tbhPages = createTbhPages({
     render: renderFeed, renderGive: renderGiveTbhList,
 });
 
-async function loadTbhContent() {
+function loadTbhContent() {
+    return trackInboxRead("tbhs", readTbhContent());
+}
+
+async function readTbhContent() {
     if (!tbhRequestsEnabled() || !api.user?.id) {
         tbhPages.clear();
         state.tbhPendingRequests = [];
@@ -7567,7 +7630,8 @@ async function loadTbhContent() {
     }
     if (inbox.status === "fulfilled") state.tbhInboxItems = (inbox.value.items || []).map(mergePublicReaction);
     if (sent.status === "fulfilled") state.tbhSentItems = (sent.value.items || []).map(mergePublicReaction);
-    state.tbhLoaded = true;
+    // When it was read; a failed read is asked again on the next profile visit.
+    state.tbhLoaded = inbox.status === "fulfilled" ? Date.now() : true;
     tbhPages.start({ pending: pending.value, inbox: inbox.value, sent: sent.value }, mergePublicReaction, current);
     renderFeed();
     return inbox;
@@ -7718,7 +7782,12 @@ async function submitAnonymousReport(question, reason) {
     }
 }
 
-async function loadFeed(reset = false) {
+function loadFeed(reset = false) {
+    const read = readFeed(reset);
+    return reset && state.feedType === "personal" && !state.feedSearch.trim() ? trackInboxRead("picks", read) : read;
+}
+
+async function readFeed(reset) {
     if (isFeedVoteLocked()) {
         renderFeedGate();
         return;
@@ -7784,7 +7853,7 @@ async function loadFeed(reset = false) {
         if (feedType === "personal" && !search) {
             state.personalFeedItems = state.feedItems.slice();
             state.personalFeedHasMore = items.length >= PERSONAL_FEED_PAGE_SIZE;
-            state.personalFeedLoaded = true;
+            state.personalFeedLoaded = Date.now();
             writeAppCache("feed-personal", state.feedItems.slice(0, 60));
         }
         renderFeed();
@@ -12785,8 +12854,7 @@ function bindEvents() {
     });
     $("#signInDialog").addEventListener("close", () => clearInterval(state.signInResendTimer));
     $("#signInPhone").addEventListener("input", (event) => {
-        event.currentTarget.value = formatSignupPhone(event.currentTarget.value);
-        $("#signInSendCode").disabled = signupPhoneDigits(event.currentTarget.value).length !== 10;
+        signInPhoneEdited(event.currentTarget);
         $("#signInPhoneStatus").textContent = "";
     });
     $("#signInPhone").addEventListener("keydown", (event) => {
@@ -13568,6 +13636,7 @@ function bindEvents() {
             refreshWebPushStatus();
             refreshAskSafetyState();
             refreshFeedIfStale(FEED_FOREGROUND_REFRESH_MS);
+            if (state.activePanel === "profile" && api.user?.id && profileRedesign()) profilePage((page) => void page.visit());
             void refreshMementoDay();
             void refreshConfig();
             void refreshBanner();

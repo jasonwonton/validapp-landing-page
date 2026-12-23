@@ -11,8 +11,15 @@ const LOCK = uiIcon("lock-filled");
 const BUBBLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5.2 3h13.6A3.2 3.2 0 0 1 22 6.2v8.1a3.2 3.2 0 0 1-3.2 3.2h-7.2L6 21.3v-3.8h-.8A3.2 3.2 0 0 1 2 14.3V6.2A3.2 3.2 0 0 1 5.2 3Z"/><path d="M9.3 7.6A2.8 2.8 0 0 1 12 5.8c1.7 0 2.9 1 2.9 2.4 0 1.9-2.8 2-2.8 3.9" fill="none" stroke="var(--white)" stroke-width="1.9" stroke-linecap="round"/><circle cx="12.1" cy="14.7" r="1.1" fill="var(--white)"/></svg>';
 const QUESTION = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4.5" fill="currentColor"/><path d="M9.3 9.6A2.7 2.7 0 0 1 12 7.2c1.6 0 2.8 1 2.8 2.4 0 1.9-2.7 2-2.7 4" fill="none" stroke="var(--white)" stroke-width="1.9" stroke-linecap="round"/><circle cx="12.1" cy="16.7" r="1.2" fill="var(--white)"/></svg>';
 
-/** ProfileNewSummary.fromLine: never a name or a first-letter hint. */
+// ProfileNewSummary.freshFor and retryDelays.
+const FRESH_MS = 60_000;
+const RETRY_MS = [3_000, 10_000, 30_000];
+/** PersonalInboxFilter.polls.emptyMessage: the Inbox's own words for no polls. */
+const NOTHING_YET = "Votes and nominations you receive will show up here.";
+
+/** ProfileNewSummary.fromLine: the name once revealed; sealed, never a name or a first-letter hint. */
 export function sealedFromLine(pick, classmates = []) {
+    if (pick?.voter_name) return `by ${pick.voter_name}`;
     const emoji = senderEmoji(pick?.voter_gender);
     if (!emoji) return "";
     if (pick.voter_from_other_school === true) return `from a ${emoji} at another school`;
@@ -53,7 +60,7 @@ export function createProfilePage(app) {
     const blocked = (id) => id != null && (state.playBlockedUserIds || []).includes(String(id));
     // One account's answers and choices; another account starts over.
     let mine = {};
-    let refreshes = 0;
+    let visits = 0;
     let screen = null;
     let screenPolls = { weekly: [], allTime: [] };
 
@@ -84,33 +91,93 @@ export function createProfilePage(app) {
 
     // MARK: New (ProfileNewCard)
 
+    /** The one unopened TBH to show: one written to you before one asked of you. */
+    function newTbh(isNew) {
+        if (!app.tbhEnabled()) return null;
+        const unopened = (items, person) => items.find((item) => !item.opened_at && isNew(item) && !blocked(item[person]));
+        const received = unopened(state.tbhInboxItems, "author_user_id");
+        const asked = received ? null : unopened(state.tbhPendingRequests, "requester_user_id");
+        const item = received || asked;
+        const who = received ? "author" : "requester";
+        return item && {
+            id: item.id, asked: Boolean(asked), line: `${item[`${who}_first_name`]} ${asked ? "wants" : "sent you"} a TBH`,
+            person: { first_name: item[`${who}_first_name`], last_name: item[`${who}_last_name`], profile_picture_url: item[`${who}_profile_picture_url`] },
+        };
+    }
+
+    const playButton = '<button type="button" class="primary-button" data-profile-play>Play</button>';
+    const seeWhoStrip = () => `<div class="profile-see-who"><span>God Mode shows who<br>${escapeHTML(seeWhoLine(app.godModePrice(), app.invites()))}</span>
+        <button type="button" data-profile-see-who>See who</button></div>`;
+
+    function pickRow(pick) {
+        // Not "grade hidden" for a moment while saved rows show before the first load.
+        const settling = !state.personalFeedLoaded && !pick.voter_name && !pick.voter_from_other_school;
+        const from = settling ? "" : sealedFromLine(pick, state.classmates);
+        const face = pick.voter_name
+            ? avatarMarkup({ first_name: pick.voter_name, profile_picture_url: pick.voter_profile_picture_url }, "row-avatar profile-row-avatar") : `<i>${LOCK}</i>`;
+        return `<button type="button" class="profile-new-pick" data-profile-pick="${escapeHTML(pick.question_answer_id)}">${face}
+            <span class="profile-new-copy"><strong>${escapeHTML(pick.question_text)}</strong>${from ? `<small>${escapeHTML(from)}</small>` : ""}</span>
+            <time>${escapeHTML(app.relativeTime(pick.timestamp))}</time></button>`;
+    }
+
+    // Always in this order: the newest pick, God Mode for that pick, new Ask Me
+    // questions, one TBH. Nothing yet: what will show here, and Play.
     function renderNew() {
-        const counts = app.unreadCounts();
+        const host = $("#profileNew");
         const locked = app.locked();
+        const picks = app.unreadCounts().polls;
+        const seen = app.readThrough() || 0;
+        const isNew = (item) => !seen || Date.parse(item.created_at) > seen;
         const pick = state.personalFeedItems.find((item) => item.question_answer_id && !item.current_user_voted && !app.hidesRow(item));
-        const requests = app.tbhEnabled()
-            ? state.tbhPendingRequests.filter((item) => !item.opened_at && !blocked(item.requester_user_id)).slice(0, 2) : [];
-        const strip = !app.hasGodMode();
-        if (!locked && !pick && !counts.ask_me && !requests.length && !strip) return draw($("#profileNew"), "");
+        const loading = !state.personalFeedLoaded && !locked && !state.personalFeedItems.length;
+        const questions = (state.anonymousInbox?.questions || []).filter((item) => !item.opened_at && isNew(item)).length;
+        const tbh = newTbh(isNew);
         let body;
         if (locked) {
             const { votes_cast: cast, required_votes: required } = state.classmatesStatus;
             body = `<div class="profile-new-locked"><button type="button" data-profile-inbox>${LOCK}<span>${Math.min(Number(cast) || 0, required)} / ${required} votes cast</span></button>
-                <button type="button" class="primary-button" data-profile-play>Play</button></div>`;
+                ${playButton}</div>`;
         } else {
-            const from = pick && sealedFromLine(pick, state.classmates);
-            body = `${pick ? `<button type="button" class="profile-new-pick" data-profile-pick="${escapeHTML(pick.question_answer_id)}"><i>${LOCK}</i>
-                <span><strong>${escapeHTML(pick.question_text)}</strong>${from ? `<small>${escapeHTML(from)}</small>` : ""}</span>
-                <time>${escapeHTML(app.relativeTime(pick.timestamp))}</time></button>` : ""}
-                ${strip ? `<div class="profile-see-who"><span>God Mode shows who<br>${escapeHTML(seeWhoLine(app.godModePrice(), app.invites()))}</span>
-                <button type="button" data-profile-see-who>See who</button></div>` : ""}`;
+            const first = pick ? pickRow(pick)
+                : loading ? '<div class="profile-new-pick is-loading" aria-hidden="true"><i></i><span class="profile-new-copy"><b></b><b></b></span></div>'
+                    : questions || tbh ? "" : `<div class="profile-new-pick is-empty"><span class="profile-new-copy">${NOTHING_YET}</span>${playButton}</div>`;
+            // God Mode sells who a pick is from: only with one still sealed.
+            const offers = pick ? !pick.voter_name : loading && state.profile?.vote_count !== 0;
+            body = first + (offers && !app.hasGodMode() ? seeWhoStrip() : "");
         }
-        draw($("#profileNew"), `<button type="button" class="profile-new-title" data-profile-inbox><h3>New</h3>${counts.polls ? `<span>${counted(counts.polls, "pick")}</span>` : ""}${CHEVRON}</button>
+        const before = host.offsetHeight;
+        const filled = Boolean(host.firstChild);
+        const drawn = draw(host, `<button type="button" class="profile-new-title" data-profile-inbox><h3>New</h3>${picks ? `<span>${counted(picks, "pick")}</span>` : ""}${CHEVRON}</button>
             ${body}
-            ${counts.ask_me ? chevronRow("data-profile-inbox", counted(counts.ask_me, "question"), `<i>${BUBBLE}</i>`) : ""}
-            ${requests.map((item) => chevronRow(`data-profile-tbh-request="${escapeHTML(item.id)}"`, `${escapeHTML(item.requester_first_name)} wants a TBH`, avatarMarkup({
-        first_name: item.requester_first_name, last_name: item.requester_last_name, profile_picture_url: item.requester_profile_picture_url,
-    }, "row-avatar profile-row-avatar"))).join("")}`);
+            ${questions ? chevronRow("data-profile-inbox", counted(questions, "question"), `<i>${BUBBLE}</i>`) : ""}
+            ${tbh ? chevronRow(`data-profile-tbh="${escapeHTML(tbh.id)}" data-tbh-asked="${tbh.asked}"`, escapeHTML(tbh.line), avatarMarkup(tbh.person, "row-avatar profile-row-avatar")) : ""}`);
+        host.classList.toggle("is-locked", locked);
+        // A row that arrives while the card shows slides the page rather than jumping it.
+        const after = host.offsetHeight;
+        if (drawn && filled && before && after && before !== after && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            host.animate([{ height: `${before}px`, overflow: "hidden" }, { height: `${after}px`, overflow: "hidden" }], { duration: 200, easing: "ease-out" });
+        }
+    }
+
+    // Every visit to the profile, and the app coming back to it: the Inbox's own
+    // reads, each only when a minute old whoever made it, and again 3, 10 and 30
+    // seconds after a first load that failed, while the profile stays on screen.
+    async function visit({ force = false } = {}) {
+        const run = ++visits;
+        const current = app.accountScope();
+        for (const delay of [0, ...RETRY_MS]) {
+            if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+            if (run !== visits || !current() || !app.enabled() || state.activePanel !== "profile") return;
+            const due = Object.fromEntries(Object.entries(app.readAges()).map(([name, at]) => {
+                const age = Date.now() - at;
+                return [name, force || age < 0 || age >= FRESH_MS];
+            }));
+            if (Object.values(due).some(Boolean)) await app.loadInbox(due);
+            if (!current()) return;
+            account().tbhsAsked = true;
+            render();
+            if (state.personalFeedLoaded || app.locked()) return;
+        }
     }
 
     // MARK: Finish your profile (ProfileFinishChecklist)
@@ -164,7 +231,8 @@ export function createProfilePage(app) {
                 : !state.topQuestionsAllTime ? '<div class="known-loading" role="status">Loading...</div>'
                     : '<div class="known-empty"><strong>No polls yet</strong><small>Play to get picked</small><button type="button" class="primary-button" data-profile-play>Play</button></div>';
         // A failed inbox read says nothing, never "No TBHs yet".
-        const tbhs = note ? noteMarkup(note) : own.tbhsFailed ? "" : !own.tbhsLoaded ? '<div class="known-loading" role="status">Loading...</div>'
+        const read = !app.tbhEnabled() || state.tbhLoaded > 1;
+        const tbhs = note ? noteMarkup(note) : !read && own.tbhsAsked ? "" : !read ? '<div class="known-loading" role="status">Loading...</div>'
             : `<div class="known-empty"><strong>No TBHs yet</strong>${app.tbhEnabled() ? chevronRow("data-known-request-tbh", `Request a TBH · ${app.tbhCost().toLocaleString()} aura`) : ""}</div>`;
         const html = `<h3>Known for</h3>${polls}${tbhs ? `<h4>TBHs</h4>${tbhs}` : ""}${chevronRow("data-known-all", "See all")}`;
         const drawn = draw(host, html, html + JSON.stringify(tiles.map((item) => [item.question_id || item.id, item.question_text, item.image_url, item.vote_count])));
@@ -245,7 +313,7 @@ export function createProfilePage(app) {
     /** The account left: nothing of it stays in the cards, the See all screen or memory. */
     function forget() {
         mine = {};
-        refreshes += 1;
+        visits += 1;
         screenPolls = { weekly: [], allTime: [] };
         if (screen) {
             if (!screen.classList.contains("hidden")) app.closeScreen(screen, { fromHistory: true });
@@ -254,19 +322,6 @@ export function createProfilePage(app) {
         }
         hide();
         for (const id of ["profileNew", "profileKnownFor", "profileFinish", "profileMore"]) $(`#${id}`)?.replaceChildren();
-    }
-
-    /** The visit's reads (at most one a minute, with the profile's own). */
-    async function refresh() {
-        const own = account();
-        const current = app.accountScope();
-        const run = ++refreshes;
-        void loadPolls();
-        const inbox = await app.loadInbox().catch(() => null);
-        if (!current() || run !== refreshes) return;
-        own.tbhsLoaded ||= inbox?.status === "fulfilled";
-        own.tbhsFailed = !own.tbhsLoaded;
-        render();
     }
 
     const steps = {
@@ -280,7 +335,7 @@ export function createProfilePage(app) {
         const on = (name) => event.target.closest(`[data-${name}]`);
         if (on("profile-inbox")) app.openInbox();
         else if (on("profile-pick")) app.openPick(on("profile-pick").dataset.profilePick);
-        else if (on("profile-tbh-request")) app.openTbhRequest(on("profile-tbh-request").dataset.profileTbhRequest);
+        else if (on("profile-tbh")) app.openTbh(on("profile-tbh").dataset.profileTbh, on("profile-tbh").dataset.tbhAsked === "true");
         else if (on("profile-see-who")) app.openGodMode();
         else if (on("profile-play")) app.play();
         else if (on("profile-finish")) {
@@ -302,8 +357,8 @@ export function createProfilePage(app) {
         }
         else if (on("top-poll")) {
             app.openPoll(on("top-poll").dataset.topPoll, state.topQuestionsAllTime?.length ? state.topQuestionsAllTime : state.topQuestionsWeekly);
-        }
+        } else if (event.target.closest("#profileNew.is-locked")) app.openInbox();
     });
 
-    return { render, renderNew, refresh, forYouSettled, openAll, forget };
+    return { render, renderNew, visit, refresh: loadPolls, forYouSettled, openAll, forget };
 }
