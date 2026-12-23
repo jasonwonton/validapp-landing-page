@@ -405,6 +405,7 @@ export function createStoryViewer({
         const before = new Set(document.querySelectorAll(".detail-screen:not(.hidden), dialog[open]"));
         setPaused("profile", true);
         suspended = true;
+        clearStoryURL();
         dialog.close();
         Promise.resolve(openProfile(person)).catch(() => null);
         requestAnimationFrame(() => {
@@ -424,6 +425,7 @@ export function createStoryViewer({
         suspended = false;
         if (!currentItem()) return;
         dialog.showModal();
+        updateStoryURL();
         startClock();
         setPaused("profile", false);
     }
@@ -466,12 +468,15 @@ export function createStoryViewer({
         media = { mode: "loading", ready: false, timed: false, elapsed: 0, renewed: false, polls: 0, segment: 0 };
         resetMediaElements();
         renderChrome(author, item);
-        updateStoryURL();
         if (!dialog.open) {
+            // Opening adds a history entry (Back closes the Story). ?story= belongs to
+            // that entry alone, so the one Back returns to never reopens it.
+            clearStoryURL();
             dialog.showModal();
             setRuntimeStyles(dialog, { "--story-dim": "1" });
             setRuntimeStyles(stage, { transform: null, transition: null });
         }
+        updateStoryURL();
         startClock();
         loadMedia(item);
         preloadUpcoming();
@@ -1467,6 +1472,18 @@ export function createStoryViewer({
         }
     }
 
+    // Closes a sheet and waits for its history entry to go, so what follows (a chat's
+    // link) lands on the screen underneath and not on the entry being removed.
+    async function leaveSheet(sheet, shut = () => sheet.close()) {
+        if (!sheet.open) return;
+        const tracked = Boolean(sheet.id) && history.state?.sheet === sheet.id;
+        shut();
+        if (tracked) await new Promise((resolve) => {
+            addEventListener("popstate", resolve, { once: true });
+            setTimeout(resolve, 800);
+        });
+    }
+
     async function messageViewer(userId, button) {
         if (!userId || button.disabled) return;
         for (const row of viewersSheet.querySelectorAll("[data-message-viewer]")) row.disabled = true;
@@ -1476,8 +1493,8 @@ export function createStoryViewer({
             const chatId = created.chat?.id || created.id;
             if (!chatId) throw new Error("Couldn't open that chat.");
             haptic("medium");
-            viewersSheet.close();
-            close();
+            await leaveSheet(viewersSheet);
+            await leaveSheet(dialog, close);
             const url = new URL(location.href);
             url.searchParams.set("chat", chatId);
             history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
