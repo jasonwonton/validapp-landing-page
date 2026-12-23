@@ -1,3 +1,4 @@
+import { createTbhPages } from "./tbh-pages.js";
 import { bindReactionLedger } from "./reaction-ledger.js";
 import { optimisticReactionState } from "./reaction-state.js";
 import { isPlanToken } from "./routes/plan-link.js";
@@ -916,6 +917,7 @@ function hidePendingSessionFrame({ signedIn = false } = {}) {
 // Everything of the account that was on screen leaves with its session: the
 // cached profile, feed and classmates and what the app drew from them.
 function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserId()) {
+    tbhPages.clear();
     renderProfileHighlights(false);
     $("#askLinkCard").replaceChildren();
     $("#askLinkCard").inert = false;
@@ -1842,9 +1844,14 @@ async function handleNotificationRoute() {
         if (params.get("open") === "ask_me_prompt") await askMePrompt().then((prompt) => prompt.openPushed()).catch(() => null);
     } else if (notification === "tbh_request") {
         switchPanel("feed");
-        await loadTbhContent();
-        const requestId = params.get("tbh_request_id");
-        if (state.tbhPendingRequests.some((item) => String(item.id) === String(requestId))) openTbhComposer(requestId);
+        const requestId = params.get("tbh_request_id"), current = accountScope();
+        const route = location.href;
+        const valid = () => current() && state.activePanel === "feed" && location.href === route
+            && !document.querySelector("dialog[open], .detail-screen:not(.hidden)");
+        if (!await loadTbhContent() || !valid()) return;
+        const found = await tbhPages.findRequest(requestId, valid);
+        if (!valid()) return;
+        if (found) openTbhComposer(requestId);
     } else if (notification === "tbh_response") {
         switchPanel("feed");
         await loadTbhContent();
@@ -3755,6 +3762,7 @@ async function removeTbhRequests(id, suppress = false) {
     try {
         if (suppress) await api.suppressTbhRequester(api.user.id, id);
         else await api.dismissTbhRequest(api.user.id, id);
+        if (current()) tbhPages.removed(removed, suppress);
         return;
     } catch (error) {
         if (!current() || removing !== state.tbhRemoving || !tbhRequestsEnabled()) return;
@@ -3765,6 +3773,7 @@ async function removeTbhRequests(id, suppress = false) {
         showToast(userMessage(error, suppress ? "Couldn't update requests." : "Couldn't dismiss request."));
     } finally {
         for (const request of removed) removing.delete(request.id);
+        if (current()) tbhPages.sync();
     }
     void loadTbhContent();
 }
@@ -6412,12 +6421,16 @@ function openCommentsFromValue(value, options = {}) {
 }
 
 function renderFeed() {
-    if (feedView) return feedView.renderFeed();
+    if (feedView) {
+        feedView.renderFeed();
+        return tbhPages.sync();
+    }
     if (pendingFeedRender) return;
     pendingFeedRender = true;
     void prepareFeedView().then((view) => {
         pendingFeedRender = false;
         view.renderFeed();
+        tbhPages.sync();
     }, () => {
         // The route failed to load; the next render (a retry) tries again.
         pendingFeedRender = false;
@@ -7221,8 +7234,14 @@ async function loadAnonymousInbox() {
     }
 }
 
+const tbhPages = createTbhPages({
+    $, state, api: () => api, enabled: tbhRequestsEnabled, locked: isFeedVoteLocked,
+    render: renderFeed, renderGive: renderGiveTbhList,
+});
+
 async function loadTbhContent() {
     if (!tbhRequestsEnabled() || !api.user?.id) {
+        tbhPages.clear();
         state.tbhPendingRequests = [];
         state.tbhInboxItems = [];
         state.tbhSentItems = [];
@@ -7230,6 +7249,7 @@ async function loadTbhContent() {
         renderFeed();
         return;
     }
+    tbhPages.reset();
     const generation = ++state.tbhGeneration, current = accountScope();
     const fresh = () => current() && generation === state.tbhGeneration && tbhRequestsEnabled();
     const removing = new Set(state.tbhRemoving);
@@ -7267,7 +7287,9 @@ async function loadTbhContent() {
     }
     if (inbox.status === "fulfilled") state.tbhInboxItems = (inbox.value.items || []).map(mergePublicReaction);
     if (sent.status === "fulfilled") state.tbhSentItems = (sent.value.items || []).map(mergePublicReaction);
+    tbhPages.start({ pending: pending.value, inbox: inbox.value, sent: sent.value }, mergePublicReaction, current);
     renderFeed();
+    return true;
 }
 
 function selectedAnonymousQuestion() {
@@ -7543,8 +7565,13 @@ function maybeLoadMoreFeed() {
 }
 
 // TbhGiveInboxCard → TbhGiveInboxSheet.
-function openGiveTbhSheet() {
+function renderGiveTbhList() {
     $("#giveTbhList").innerHTML = state.tbhPendingRequests.map((request) => `<button class="give-tbh-row" type="button" data-give-tbh-request="${escapeHTML(request.id)}">${avatarMarkup({ first_name: request.requester_first_name, last_name: request.requester_last_name, profile_picture_url: request.requester_profile_picture_url }, "row-avatar")}<span><strong>TBH for ${escapeHTML(request.requester_first_name)}</strong><small>${escapeHTML(promptForKey(request.prompt_key).title)}</small></span><span class="give-tbh-write">Write</span></button>`).join("");
+    tbhPages.addGiveButton($("#giveTbhList"));
+}
+
+function openGiveTbhSheet() {
+    renderGiveTbhList();
     $("#giveTbhDialog").showModal();
 }
 

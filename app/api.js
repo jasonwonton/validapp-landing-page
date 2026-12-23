@@ -1124,8 +1124,9 @@ export class ValidAPI {
         });
     }
 
-    getPendingTbhRequests(userId) {
-        return this.request(`/users/${userId}/tbh-requests/pending`);
+    getPendingTbhRequests(userId, cursor = null) {
+        const query = cursor ? "?" + new URLSearchParams({ limit: 20, cursor }) : "";
+        return this.request(`/users/${userId}/tbh-requests/pending${query}`);
     }
 
     openTbhRequest(userId, requestId) {
@@ -1147,12 +1148,14 @@ export class ValidAPI {
         });
     }
 
-    getTbhInbox(userId) {
-        return this.request(`/users/${userId}/tbh-inbox`);
+    getTbhInbox(userId, page = null) {
+        const query = page ? "?" + new URLSearchParams(page) : "";
+        return this.request(`/users/${userId}/tbh-inbox${query}`);
     }
 
-    getSentTbhs(userId) {
-        return this.request(`/users/${userId}/tbh-sent`);
+    getSentTbhs(userId, page = null) {
+        const query = page ? "?" + new URLSearchParams(page) : "";
+        return this.request(`/users/${userId}/tbh-sent${query}`);
     }
 
     getTbhSchoolFeed(userId, sort = "recent") {
