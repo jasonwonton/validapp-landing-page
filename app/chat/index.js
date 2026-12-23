@@ -49,7 +49,7 @@ import {
     holdChatTextOutbox,
 } from "./outbox.js";
 import { createDrafts, latestSequence, pendingMediaId, unsentPlace, withUnsent } from "./unsent.js";
-import { callService } from "../calls/service.js";
+import { answeredOnNotification, callService } from "../calls/service.js";
 import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { setRuntimeStyles } from "../runtime-style.js";
@@ -2450,14 +2450,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const deepLink = new URLSearchParams(location.search);
         const requestedCallId = deepLink.get("call");
         if (requestedCallId) {
-            const answer = deepLink.get("answer") === "1";
-            if (answer) {
-                // Answer once: a reload or Back must not join again.
-                const url = new URL(location.href);
-                url.searchParams.delete("answer");
-                history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
-            }
-            void calls.open(requestedCallId, { answer });
+            void answeredOnNotification(requestedCallId).then((answer) => calls.open(requestedCallId, { answer })).catch(() => null);
         }
     }
 

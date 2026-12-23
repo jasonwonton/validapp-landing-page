@@ -445,6 +445,8 @@ self.addEventListener("message", (event) => {
     } else if (event.data?.type === "VALID_SIGNED_OUT" || event.data?.type === "VALID_SIGNED_IN") {
         event.waitUntil(writeSignedOut(event.data.type === "VALID_SIGNED_OUT"));
         if (event.data.type === "VALID_SIGNED_OUT") event.waitUntil(clearMediaKeys());
+    } else if (event.data?.type === "VALID_TAKE_CALL_ANSWER" && fromThisApp(event.source)) {
+        event.waitUntil(takeCallAnswer(event.data.callId).then((answer) => event.ports?.[0]?.postMessage(answer)));
     } else if (event.data?.type === "VALID_PUSH_OWNER") {
         event.waitUntil(badgeStore("readwrite", (store) => store.put(event.data.userId ? String(event.data.userId) : null, "pushOwner")).catch(() => null));
     }
@@ -476,6 +478,18 @@ const writeBadgeCount = (count) => badgeStore("readwrite", (store) => store.put(
 // shown without its sender or text, and does not count on the badge.
 const readSignedOut = () => badgeStore("readonly", (store) => store.get("signedOut")).then((value) => value === true).catch(() => false);
 const writeSignedOut = (value) => badgeStore("readwrite", (store) => store.put(value, "signedOut")).catch(() => null);
+
+// Answer on a call notification with no app open: the page that opens for it
+// asks here, once and within a minute.
+const CALL_ANSWER_MS = 60_000;
+const rememberCallAnswer = (callId) => badgeStore("readwrite", (store) => store.put({ callId: String(callId), at: Date.now() }, "callAnswer")).catch(() => null);
+async function takeCallAnswer(callId) {
+    const saved = await badgeStore("readonly", (store) => store.get("callAnswer")).catch(() => null);
+    if (!saved || saved.callId !== String(callId)) return false;
+    const taken = await badgeStore("readwrite", (store) => store.put(null, "callAnswer")).then(() => true, () => false);
+    const age = Date.now() - saved.at;
+    return taken && age >= 0 && age < CALL_ANSWER_MS;
+}
 
 async function updateAppBadge(payload) {
     if (!self.navigator || !("setAppBadge" in self.navigator)) return;
@@ -749,14 +763,12 @@ async function openNotificationTarget(url, call = null) {
         // Chats route finishes loading the room; the route then only shows it.
         if (call) {
             client.postMessage({ type: "VALID_INCOMING_CALL", ...call });
-            const routed = new URL(url);
-            routed.searchParams.delete("answer");
-            url = routed.href;
         }
         // Route inside the running app instead of reloading it.
         client.postMessage({ type: "VALID_NOTIFICATION_CLICK", url });
         return client.focus();
     }
+    if (call?.answer) await rememberCallAnswer(call.callId);
     return self.clients.openWindow(url);
 }
 
@@ -773,10 +785,11 @@ self.addEventListener("notificationclick", (event) => {
         return;
     }
     const target = new URL(safeNotificationURL(data.url));
+    target.searchParams.delete("answer");
     // Answer joins straight away; a tap on the ringing notification itself
     // opens the in-app ringer so the person can still choose.
-    if (event.action === "answer" && data.callId) target.searchParams.set("answer", "1");
-    const call = data.type === "incoming_call" && data.callId
-        ? { callId: data.callId, chatId: data.chatId, answer: event.action === "answer" } : null;
+    const answer = event.action === "answer";
+    const call = data.callId && (answer || data.type === "incoming_call")
+        ? { callId: data.callId, chatId: data.chatId, answer } : null;
     event.waitUntil(openNotificationTarget(target.href, call));
 });
