@@ -54,7 +54,7 @@ function summary(owner, host) {
     const pending = new Map();
     const queued = new Set();
     const changed = new Set();
-    let activityRevision = 0;
+    let activityRevision = 0, appliedActivity = 0;
     let timer, unsubscribe, owned = new Set(), resuming = false;
     const api = host.getAPI(), revision = api.sessionRevision;
     const valid = () => owner === forYouUserId() && host === forYouScreens() && host.chatEnabled()
@@ -89,14 +89,16 @@ function summary(owner, host) {
     }
 
     // The visible inbox already reads every profile's Activity total with
-    // its own groups. Accept only a current visit, never a superseded read.
+    // its own groups. Rank both reads by start order, but a picker that
+    // closes and cancels its read must not supersede a live inbox result.
     function beginActivity(listener) {
-        const turn = activityRevision;
+        const turn = ++activityRevision;
         return profiles => {
             if (!watchers.has(listener) || !valid()) return;
             listener.shared = null;
-            if (turn === activityRevision && Array.isArray(profiles)) {
-                pending.get("activity")?.abort();
+            if (turn > appliedActivity && Array.isArray(profiles)) {
+                appliedActivity = turn;
+                if (turn === activityRevision) pending.get("activity")?.abort();
                 listener.shared = { value: activityCounts(profiles), at: Date.now() };
                 counts.set("activity", listener.shared);
                 for (const watcher of watchers) render(watcher);
@@ -137,12 +139,13 @@ function summary(owner, host) {
         if (pending.has(id) || Date.now() - (counts.get(id)?.at || 0) < freshFor) return;
         const controller = new AbortController();
         pending.set(id, controller);
-        if (id === "activity") activityRevision++;
+        const turn = id === "activity" ? ++activityRevision : 0;
         try {
             const path = id === "activity" ? "/activity/for-you"
                 : "/for-you-chats?" + new URLSearchParams({ identity_id: id, folder: "inbox", limit: "30" });
             const page = await host.api.request(base + path, { signal: controller.signal });
-            if (!valid() || controller.signal.aborted) return;
+            if (!valid() || controller.signal.aborted || (turn && turn < appliedActivity)) return;
+            if (turn) appliedActivity = turn;
             const value = id === "activity"
                 ? activityCounts(page.enabled ? page.profiles : [])
                 : page.chats.filter(room => room.identity_id === id && positive(room.unread_count)).length
@@ -150,7 +153,8 @@ function summary(owner, host) {
             counts.set(id, { value, at: Date.now() });
             for (const listener of watchers) if (visible(listener)) render(listener);
         } catch {
-            if (controller.signal.aborted) return;
+            if (controller.signal.aborted || (turn && turn < appliedActivity)) return;
+            if (turn) appliedActivity = turn;
             counts.delete(id);
             if (valid()) for (const listener of watchers) render(listener);
         } finally {
@@ -176,7 +180,7 @@ function summary(owner, host) {
         drain();
     }
     function invalidate(id) {
-        if (id === "activity") activityRevision++;
+        if (id === "activity") appliedActivity = ++activityRevision;
         pending.get(id)?.abort();
         pending.delete(id);
         counts.delete(id);

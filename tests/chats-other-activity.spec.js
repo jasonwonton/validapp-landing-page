@@ -309,6 +309,10 @@ async function withActivity(page, unread, width = 320, theme = "light") {
                     { identity_id: other, unread: actor ? scopedUnread : unread ? 0 : 2 },
                 ], groups: actor ? [{ group: "likes", unread: 1 }] : [] };
                 if (actor && window.waitForGroups) return new Promise(resolve => { window.finishGroups = () => resolve(summary); });
+                if (!actor && window.waitForPicker) return new Promise(resolve => {
+                    window.pickerSignal = options.signal;
+                    window.finishPicker = () => resolve(summary);
+                });
                 return summary;
             }
             if (url.includes("/for-you-chats?") && actor === other) return { chats: [], requests: { unread: 0 } };
@@ -381,4 +385,40 @@ test("a delayed Activity response cannot restore a dot after leaving the profile
     await expect(row).toBeVisible();
     await expect(row.locator(".fy-unread-count")).toHaveCount(0);
     expect(await page.evaluate(() => summaryReads)).toHaveLength(2);
+});
+
+for (const order of ["cancel", "picker first", "inbox first"]) test("overlapping Activity reads keep the newest completed total: " + order, async ({ page }) => {
+    await withActivity(page, 3);
+    await page.evaluate(() => { window.waitForGroups = true; });
+    await openForYouInbox(page);
+    await page.waitForFunction(() => !!window.finishGroups);
+    await page.evaluate(() => {
+        // The previous picker's zero has expired while the inbox is loading.
+        const now = Date.now;
+        Date.now = () => now() + 31_000;
+        window.waitForPicker = true;
+    });
+    await inbox(page).click();
+    await page.waitForFunction(() => !!window.finishPicker, null, { timeout: 4000 });
+    const done = page.locator("[data-switcher=done]");
+    if (order === "cancel") {
+        await done.click();
+        await page.waitForFunction(() => pickerSignal.aborted, null, { timeout: 4000 });
+    }
+    if (order === "picker first") await page.evaluate(() => finishPicker());
+    await page.evaluate(() => finishGroups());
+    await expect(page.locator('.fy-dm [data-group="likes"]')).toBeAttached();
+    if (order === "inbox first") {
+        const count = page.locator(`[data-switcher-use="${other}"] .fy-unread-count`);
+        await expect(count).toHaveText("3");
+        expect(await page.evaluate(() => pickerSignal.aborted)).toBe(false);
+        await page.evaluate(() => finishPicker());
+        await expect(count).toHaveCount(0);
+    }
+    if (order === "cancel") {
+        await expect(dot(inbox(page))).toBeVisible({ timeout: 1500 });
+        await page.evaluate(() => finishPicker());
+    } else await done.click();
+    await expect(dot(inbox(page))).toHaveCount(order === "cancel" ? 1 : 0, { timeout: 1500 });
+    expect(await page.evaluate(() => summaryReads)).toHaveLength(3);
 });
