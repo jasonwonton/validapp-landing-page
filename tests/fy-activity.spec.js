@@ -1,3 +1,4 @@
+import { openForYouInbox } from "./fixtures/chat-accounts.js";
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
@@ -20,7 +21,7 @@ async function setup(page, mode = "", theme = "light") {
         };
     }, { demo: modulePath("demo-api.js"), mode });
     await page.getByRole("button", { name: /^sign in$/i }).first().click();
-    await expect(page.locator("[data-fy-inbox]")).toBeVisible();
+    await expect(page.locator("[data-chat-accounts]")).toBeVisible();
     await page.evaluate(async ({ gate, mode }) => {
         const host = (await import(gate)).forYouScreens();
         const original = host.api.request;
@@ -65,7 +66,7 @@ async function setup(page, mode = "", theme = "light") {
                 item(5, group)], next_cursor: "next+/" };
         };
     }, { gate: modulePath("for-you/profile-gate.js"), mode });
-    await page.locator("[data-fy-inbox]").click();
+    await openForYouInbox(page);
     const dm = page.locator(".fy-dm");
     await expect(dm.locator(".dm-row").first()).toBeVisible();
     return dm;

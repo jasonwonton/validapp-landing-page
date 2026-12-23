@@ -1,3 +1,4 @@
+import { openForYouInbox } from "./fixtures/chat-accounts.js";
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
@@ -19,7 +20,7 @@ async function enter(page, code, status, { received = false, width = 320, theme 
         DemoAPI.prototype.chatEventsURL = () => "/fixture";
     }, modulePath("demo-api.js"));
     await page.getByRole("button", { name: /^sign in$/i }).first().click();
-    await page.locator("[data-fy-inbox]").click();
+    await openForYouInbox(page);
     const dm = page.locator(".fy-dm");
     if (received) await button(dm, "Requests (1)").click();
     await dm.locator(".dm-row").first().click();

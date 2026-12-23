@@ -1389,22 +1389,24 @@
 .chat-row-more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; padding: 0; }
 .chat-row-more:focus-visible { top: 50%; right: 10px; width: auto; height: auto; min-height: 44px; max-width: calc(100% - 20px); clip: auto; clip-path: none; padding: 8px 16px; transform: translateY(-50%); border: 2px solid var(--outline); border-radius: 999px; background: var(--white); color: var(--ink); font: 700 15px/1.2 var(--app-font); white-space: normal; z-index: 2; box-shadow: 0 2px 8px rgba(0,0,0,.18); }
 
-.chat-social:not([hidden]) { display: flex; gap: 6px; margin-bottom: 12px; }
-.chat-social button {
-    flex: 1; min-height: 44px; padding: 3px; color: var(--dark-teal); background: var(--white);
-    border: 2px solid var(--outline); border-radius: 24px; font: inherit; font-weight: 700;
+.chat-list-screen:has(.chat-search-form:not(.hidden)) .chat-recent { display: none; }
+.chat-recent-link[data-plans], .chat-plans-link {
+    border: 0; padding: 0; background: none; font: inherit; cursor: pointer;
 }
-.chat-social button:active { transform: scale(.96); }
-.chat-list-screen:has(.chat-search-form:not(.hidden)) .chat-social { display: none; }
+.chat-recent-link[data-plans] .chat-recent-avatar > span {
+    align-content: center; background: var(--peach); color: var(--on-peach); font-size: 14px; line-height: 1;
+}
+.chat-recent-link[data-plans] .ui-icon { width: 22px; height: 22px; stroke-width: 4; }
+.chat-recent-link[data-plans]:active { transform: scale(.96); }
+.chat-recent-title { display: flex; align-items: center; justify-content: space-between; }
+.chat-recent-title:has(.chat-plans-link:not([hidden])) h2 { margin-bottom: 0; }
+.chat-plans-link { min-height: 44px; padding: 0 5px; color: var(--dark-teal); font-size: 14px; }
 .chat-plan-card {
     display: grid; gap: 6px; padding: 12px 20px; max-width: 100%; overflow-wrap: anywhere;
     border: 2px solid var(--outline); border-radius: 18px; background: var(--white);
     color: var(--dark-teal); font-size: 1rem;
 }
 .chat-plan-card span { font-size: .88rem; text-decoration: underline; }
-.chat-social [data-fy-inbox] { position: relative; }
-.chat-social .fy-unread-count { position: absolute; top: -8px; right: 0; min-width: 20px; border-radius: 99px; background: #ff3b30; color: white; padding: 2px 5px; font: 14px/1.2 var(--app-font); }
-
 .chat-page-header [data-chat-accounts] {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
     max-width: 100%; min-height: 44px; padding: 0 4px; border: none; background: none;

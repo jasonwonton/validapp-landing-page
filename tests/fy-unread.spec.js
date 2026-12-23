@@ -1,3 +1,4 @@
+import { openForYouInbox } from "./fixtures/chat-accounts.js";
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
@@ -7,20 +8,20 @@ async function start(page, query) {
     await page.getByRole("button", { name: /^sign in$/i }).first().click();
 }
 
-const inbox = page => page.locator("[data-fy-inbox]");
-const unread = page => inbox(page).locator(".fy-unread-count");
+const inbox = page => page.locator("[data-chat-accounts]");
+const unread = page => inbox(page).locator(".chat-account-dot");
 const requests = page => page.evaluate(() => window.__validForYou.debug().requests.filter(r => r.path.includes("/for-you-chats?") || r.path.endsWith("/activity/for-you")));
 
-test("Chats only counts the selected profile and clears the badge after a request is accepted", async ({ page }, info) => {
+test("Chats only counts the selected profile and clears the dot after a request is accepted", async ({ page }, info) => {
     await start(page, "tab=chats&social=1");
-    await expect(unread(page)).toHaveText("1", { timeout: 3000 });
+    await expect(unread(page)).toBeVisible({ timeout: 3000 });
     expect(await requests(page)).toHaveLength(1);
     for (const theme of ["light", "dark"]) {
         await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
         await page.screenshot({ path: info.outputPath("chats-unread-" + theme + ".png"), animations: "disabled" });
         expect(await inbox(page).evaluate(el => el.scrollWidth <= el.clientWidth && el.offsetHeight >= 44)).toBe(true);
     }
-    await inbox(page).click();
+    await openForYouInbox(page);
     await page.locator(".fy-dm [data-folder=requests]").click();
     await page.locator(".fy-dm .dm-row").click();
     await page.locator(".fy-dm").getByRole("button", { name: "Accept", exact: true }).click();
@@ -90,7 +91,7 @@ test("badge shares the account stream, ignores other identities and coalesces re
         DemoAPI.prototype.chatEventsURL = () => "/fixture";
     }, modulePath("demo-api.js"));
     await page.getByRole("button", { name: /^sign in$/i }).first().click();
-    await expect(unread(page)).toHaveText("1");
+    await expect(unread(page)).toBeVisible();
     const send = (type, same = true) => page.evaluate(({ type, same }) => {
         const detail = { type, identity_id: same ? "d4000000-0000-4000-8000-000000000001" : "other", for_you_chat_id: "room-1" };
         window.fyInboxStream.dispatchEvent(new MessageEvent("chat", { data: JSON.stringify(detail) }));

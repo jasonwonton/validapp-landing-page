@@ -1,3 +1,4 @@
+import { openForYouInbox } from "./fixtures/chat-accounts.js";
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
@@ -17,7 +18,7 @@ async function inbox(page, requests = false) {
     await page.setViewportSize({ width:320, height:568 });
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=chats&fychat=1");
     await page.getByRole("button", {name:/^sign in$/i}).first().click();
-    await page.locator("[data-fy-inbox]").click();
+    await openForYouInbox(page);
     if (requests) await button(page,"Requests (1)").click();
     await expect(dm(page).locator(".dm-row")).toHaveCount(requests ? 1 : 2);
 }
