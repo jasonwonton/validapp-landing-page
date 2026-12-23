@@ -169,6 +169,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     let typingTimer = null;
     let typingSent = false;
     let roomGeneration = 0;
+    let verifiedTitleVisit = null;
     let recap;
     let openingRecap = false;
     async function openPlanRecap(target) {
@@ -2002,6 +2003,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         ]);
         if (generation !== roomGeneration || store.state.activeChatId !== String(chatId)) return;
         if (detailResult.status === "fulfilled") {
+            verifiedTitleVisit = generation;
             store.state.detail = detailResult.value;
             store.upsertChat(detailResult.value.chat);
             renderRoomHeader(detailResult.value.chat);
@@ -2090,7 +2092,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const person = rowMenuPerson(chat);
         if (!person || person.is_blocked_by_viewer) return null;
         return {
-            ...person,
+            ...person, rowPreview: true,
             first_name: person.first_name?.trim() || chat.pair_first_name || displayMember(person),
             profile_picture_url: person.profile_picture_url || chat.pair_profile_picture_url,
         };
@@ -2100,6 +2102,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     function updateTitleHint(chat) {
         const button = $(".chat-room-title");
         const peer = titlePeer(chat);
+        // An old inbox row is enough to draw a name, never to authorize
+        // a profile lookup after leaving a chat or losing access to it.
+        button.disabled = Boolean(peer && verifiedTitleVisit !== roomGeneration);
         button.setAttribute("aria-description", peer ? "Opens their profile" : "Opens chat details and members");
         button.dataset.haptic = peer ? "selection" : "light";
     }
@@ -2107,8 +2112,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
 
     async function openRoomPeer(person) {
         const visit = activation, generation = roomGeneration, viewer = userId(), revision = api.sessionRevision;
+        if (verifiedTitleVisit !== generation) return;
         const ready = await ensureBlocks({ feed: true });
-        if (!visit?.isCurrent() || visit !== activation || generation !== roomGeneration || viewer !== userId()
+        if (verifiedTitleVisit !== generation || !visit?.isCurrent() || visit !== activation || generation !== roomGeneration || viewer !== userId()
             || revision !== api.sessionRevision || !chatsEnabled() || document.hidden
             || document.querySelector("dialog[open], .detail-screen:not(.hidden)")) return;
         const current = titlePeer(titleChat());
@@ -6060,16 +6066,28 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     async function refreshChatRow(chatId) {
-        const uid = userId(), revision = api.sessionRevision;
+        const uid = userId(), revision = api.sessionRevision, visit = roomGeneration;
+        const stillInRoom = () => uid === userId() && revision === api.sessionRevision && visit === roomGeneration
+            && chatId === store.state.activeChatId;
+        const revokeTitle = () => {
+            if (!stillInRoom()) return;
+            verifiedTitleVisit = null;
+            updateTitleHint(titleChat());
+        };
         if (!uid) return;
         try {
             const detail = await api.getChat(uid, chatId);
             if (uid !== userId() || api.sessionRevision !== revision || detail?.chat?.id !== chatId) return;
-            if (!['accepted', 'invited'].includes(detail.chat.membership_status || 'accepted')) return scheduleListRefresh(0);
+            if (!['accepted', 'invited'].includes(detail.chat.membership_status || 'accepted')) {
+                revokeTitle();
+                return scheduleListRefresh(0);
+            }
             store.upsertChat(detail.chat);
-            if (chatId === store.state.activeChatId && store.state.detail) {
+            if (stillInRoom() && store.state.detail) {
                 const wasRestricted = requestBlocksMedia();
                 store.state.detail = { ...store.state.detail, ...detail };
+                verifiedTitleVisit = visit;
+                updateTitleHint(detail.chat);
                 if (wasRestricted || requestBlocksMedia()) {
                     renderFriendshipState();
                     renderDailyRow();
@@ -6077,7 +6095,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             }
             renderChatList();
             if (store.state.activeChatId) renderMementoToolbar();
-        } catch (_) {
+        } catch (error) {
+            if ([401, 403, 404].includes(error?.status)) revokeTitle();
             scheduleListRefresh();
         }
     }

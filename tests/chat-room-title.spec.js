@@ -21,6 +21,7 @@ async function openRoom(page, mode = "normal") {
         if (mode === "offline") DemoAPI.prototype.getBlockedUsers = async () => { throw new Error("Offline"); };
         const patch = chat => {
             if (chat?.id !== "chat-noah") return;
+            if (mode === "other") chat.member_previews = [{user_id:"unknown-classmate",first_name:"Noah"}];
             if (mode === "missing") chat.member_previews = [];
             if (mode === "self") chat.member_previews = [{user_id:"demo-user"}];
             if (mode === "blocked") chat.has_viewer_blocked_member = true;
@@ -32,6 +33,7 @@ async function openRoom(page, mode = "normal") {
             return result;
         };
         DemoAPI.prototype.getChat = async function (...args) {
+            if (mode === "denied" && args[1] === "chat-noah") throw {status:403};
             const result = await detail.apply(this, args);
             patch(result.chat);
             return result;
@@ -40,6 +42,7 @@ async function openRoom(page, mode = "normal") {
         window.titleLookups = [];
         DemoAPI.prototype.getProfile = async function (id) {
             if (id && id !== "demo-user") titleLookups.push(id);
+            if (id === "unknown-classmate") throw {status:503};
             return lookup.call(this, id);
         };
     }, {path: modulePath("demo-api.js"), mode});
@@ -59,6 +62,10 @@ for (const theme of ["light","dark"]) test("a direct title opens the other perso
     await expect(settings(page)).toBeHidden();
     expect(await page.evaluate(() => titleLookups)).toEqual(["classmate-2"]);
     await expect(profile(page).locator("[data-friend-profile-slot] button").first()).toBeVisible();
+    const poke = profile(page).locator("[data-poke-act=back] span");
+    await expect(poke).toHaveText("Poke back");
+    await expect(poke).toHaveCSS("color", "rgb(0, 0, 0)");
+    await page.evaluate(() => document.fonts.ready);
     await page.screenshot({path:info.outputPath("chat-peer-" + theme + ".png"),scale:"css",animations:"disabled"});
     await page.goBack();
     await expect(profile(page)).toBeHidden();
@@ -94,4 +101,20 @@ test("leaving the room while checking blocks cancels the profile", async ({page}
     });
     await expect(profile(page)).toBeHidden();
     expect(await page.evaluate(() => titleLookups)).toEqual([]);
+});
+
+test("a stale inbox card cannot open a refused room's peer", async ({page}) => {
+    await openRoom(page, "denied");
+    await title(page).evaluate(button => button.click());
+    await expect(title(page)).toBeDisabled({ timeout: 1500 });
+    await expect(profile(page)).toBeHidden();
+    expect(await page.evaluate(() => titleLookups)).toEqual([]);
+});
+
+test("a peer outside the roster has no invented totals when profile lookup fails", async ({page}) => {
+    await openRoom(page, "other");
+    await title(page).click();
+    await expect(profile(page)).toBeVisible();
+    await expect(profile(page).locator(".profile-stat-card strong").first()).not.toHaveText("0", {timeout:1500});
+    expect(await page.evaluate(() => titleLookups)).toEqual(["unknown-classmate"]);
 });
