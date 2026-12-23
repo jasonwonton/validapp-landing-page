@@ -10,15 +10,22 @@ function tab() {
 test("a draft belongs to one room, comes back after a reload and goes when it is empty", () => {
     const storage = tab(), drafts = createDrafts(storage);
     drafts.set("ana", "one", { text: "hello", replyId: "m-1" });
-    drafts.set("ana", "two", { text: "other" });
     const reloaded = createDrafts(storage);
     assert.deepEqual(reloaded.get("ana", "one"), { text: "hello", replyId: "m-1" });
-    assert.equal(reloaded.get("ana", "two").text, "other");
-    assert.equal(reloaded.get("ana", "three"), null);
-    reloaded.set("ana", "one", { text: "  " });
+    assert.equal(reloaded.get("ana", "two"), null);
     reloaded.set("ana", "two");
+    assert.equal(reloaded.get("ana", "one").text, "hello");
+    reloaded.set("ana", "one", { text: "  " });
     assert.equal(createDrafts(storage).get("ana", "one"), null);
     assert.equal(storage.size(), 0);
+});
+
+test("only the open room's text is kept", () => {
+    const storage = tab(), drafts = createDrafts(storage);
+    drafts.set("ana", "one", { text: "hello" });
+    drafts.set("ana", "two", { text: "other" });
+    assert.equal(createDrafts(storage).get("ana", "one"), null);
+    assert.equal(createDrafts(storage).get("ana", "two").text, "other");
 });
 
 test("another account never reads a draft, and asking removes it", () => {
@@ -43,11 +50,4 @@ test("sign-out removes drafts, and blocked or damaged storage only costs the rel
     const blocked = createDrafts({ getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); }, removeItem() { throw new Error("blocked"); } });
     blocked.set("ana", "one", { text: "kept here" });
     assert.equal(blocked.get("ana", "one").text, "kept here");
-});
-
-test("the oldest of many drafts goes first", () => {
-    const drafts = createDrafts(tab());
-    for (let index = 0; index < 35; index += 1) drafts.set("ana", `room-${index}`, { text: `${index}` });
-    assert.equal(drafts.get("ana", "room-4"), null);
-    assert.equal(drafts.get("ana", "room-5").text, "5");
 });

@@ -48,33 +48,44 @@ async function open(page, name) {
     await page.waitForFunction(() => !store.state.loadingRoom);
 }
 
-test("typed text and its reply stay in their own room, through a reload, until they are sent", async ({ page }) => {
+const savedText = (page) => page.evaluate(() => JSON.stringify(sessionStorage));
+
+test("typed text and its reply stay through a reload until they are sent", async ({ page }) => {
     await room(page);
     await page.locator('[data-message-menu="msg-n4"]').click();
     await page.locator('[data-reply-message="msg-n4"]').click();
     await composer(page).fill("only for Noah\nline two\nline three");
     const tall = await composer(page).evaluate((field) => field.offsetHeight);
-    await open(page, /Weekend Crew/);
-    await expect(composer(page)).toHaveValue("");
-    await expect(page.locator(".chat-reply-draft")).toBeHidden();
-    expect(await composer(page).evaluate((field) => field.offsetHeight)).toBeLessThan(tall);
-    await composer(page).fill("for the crew");
-    await open(page, /Noah Williams/);
-    await expect(composer(page)).toHaveValue("only for Noah\nline two\nline three");
-    await expect(page.locator(".chat-reply-draft")).toBeVisible();
-    expect(await composer(page).evaluate((field) => field.offsetHeight)).toBe(tall);
-
     await reload(page);
     await expect(composer(page)).toHaveValue("only for Noah\nline two\nline three");
     await expect(page.locator(".chat-reply-draft")).toBeVisible();
+    expect(await composer(page).evaluate((field) => field.offsetHeight)).toBe(tall);
     await page.getByRole("button", { name: "Send message", exact: true }).click();
     await expect(composer(page)).toHaveValue("");
     await expect(bubble(page, "only for Noah")).toHaveCount(1);
     expect(await page.evaluate(() => store.messages().at(-1).reply_to_message_id)).toBe("msg-n4");
     await reload(page);
     await expect(composer(page)).toHaveValue("");
+});
+
+// ChatRoomView holds the text on iPhone, and goes with it.
+test("leaving a room forgets its typed text and reply, and no other room gets them", async ({ page }) => {
+    await room(page);
+    await page.locator('[data-message-menu="msg-n4"]').click();
+    await page.locator('[data-reply-message="msg-n4"]').click();
+    await composer(page).fill("only for Noah\nline two\nline three");
+    const tall = await composer(page).evaluate((field) => field.offsetHeight);
+    // Saved the way a phone does it when the app goes to the background.
+    await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+    expect(await savedText(page)).toContain("only for Noah");
     await open(page, /Weekend Crew/);
-    await expect(composer(page)).toHaveValue("for the crew");
+    await expect(composer(page)).toHaveValue("");
+    await expect(page.locator(".chat-reply-draft")).toBeHidden();
+    expect(await composer(page).evaluate((field) => field.offsetHeight)).toBeLessThan(tall);
+    expect(await savedText(page)).not.toContain("only for Noah");
+    await open(page, /Noah Williams/);
+    await expect(composer(page)).toHaveValue("");
+    await expect(page.locator(".chat-reply-draft")).toBeHidden();
 });
 
 for (const how of ["another account", "sign-out"]) test("a draft is gone after " + how, async ({ page }) => {

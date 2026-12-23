@@ -2540,10 +2540,13 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         drafts.set(draftRoom.owner, draftRoom.chatId, { text: $(".chat-composer textarea").value, replyId: store.state.replyToMessageId || draftRoom.replyId });
     }
 
-    // Leaving a room (`chatId` null) empties the composer; opening one fills it.
+    // Leaving a room (`chatId` null) empties the composer and, as on iPhone,
+    // forgets what was typed there. Opening one after a reload fills it again.
     function openDraft(chatId) {
-        keepDraft();
-        const owner = userId(), draft = chatId ? drafts.get(owner, chatId) : null;
+        const owner = userId();
+        if (draftRoom?.owner === owner && draftRoom.chatId !== chatId) drafts.set(owner, draftRoom.chatId);
+        else keepDraft();
+        const draft = chatId ? drafts.get(owner, chatId) : null;
         draftRoom = chatId && owner ? { owner, chatId, replyId: draft?.replyId || null } : null;
         $(".chat-composer textarea").value = draft?.text || "";
         resizeComposer();
