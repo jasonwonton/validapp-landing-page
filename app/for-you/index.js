@@ -223,7 +223,7 @@ export async function createForYou(context) {
         root: pagerRoot, feedCards: () => list.cards, api, mediaKeys, outbox: () => outbox, selection: () => selection, visits, hooks, sound,
         openFeed: () => setMode("feed"),
     });
-    let pickedFromFeed;
+    let pickedFromFeed, pickedEntry;
     const rows = createFeedRows({
         player: feed, viewer: getUserId, config: getConfig,
         active: () => enabled() && mode === "feed" && context.feedTabActive() && !document.hidden,
@@ -307,10 +307,12 @@ export async function createForYou(context) {
         document.body.classList.add("fy-showing");
         if (pickedFromFeed) feed.pager.selectWhileHidden(pickedFromFeed);
         pickedFromFeed = null;
+        const entry = pickedEntry || "feed";
+        pickedEntry = null;
         outbox ||= outboxFor(getUserId());
         void posting.then((post) => post.shown()).catch(() => null);
         if (document.hidden) return;
-        const fresh = visits.playing(now(), "feed");
+        const fresh = visits.playing(now(), entry);
         if (!list.loadedOnce || (fresh && !list.posts.length && !loading)) void loadFirst("feed");
         else feed.show();
         pagerRoot.focus({ preventScroll: true });
@@ -990,6 +992,17 @@ export async function createForYou(context) {
         enabled,
         isShown: () => shown,
         showFeed: () => setMode("feed"),
+        /** Play's end card: three posts this tab already holds, or null (server switch FOR_YOU_PLAY_END_CARD). */
+        async playCard() {
+            const owner = getUserId();
+            if (!enabled() || rows.playPicks().length < 3) return null;
+            const answer = await api.feedSettings({ playEndCard: true });
+            if (!enabled() || !sameAccount(owner) || answer?.play_end_card !== true || answer.enabled !== true || answer.locked_by_parent !== false) return null;
+            const previews = rows.playPicks();
+            return { previews, until: Math.min(...previews.map((post) => post.until)), valid: () => enabled() && previews.every((post) => rows.playable(post.id)) };
+        },
+        /** The end card's post, on the Feed tab the caller opens next. */
+        watchFromPlay(id) { pickedFromFeed = id; pickedEntry = "play_end_card"; setMode("for-you"); },
         async mountProfileSwitch(slot) {
             if (!enabled()) return;
             const { mountProfileSwitch } = await import("./profile-switcher.js");

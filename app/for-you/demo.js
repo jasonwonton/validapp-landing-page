@@ -330,7 +330,7 @@ export function createDemoBackend({ getUserId }) {
             if (method === "PUT" && params.get("foryoufeed") === "lockonsave") throw error(403, { code: "for_you_feed_locked_by_parent", message: "Turned off by your parent." });
             if (method === "PUT" && params.get("foryoufeed") === "failmarkup") throw error(500, { code: "server_error" }, "<img src=x data-injected>");
             if (method === "PUT") feedSettings.enabled = body?.enabled !== false;
-            return structuredClone(feedSettings);
+            return structuredClone(url.searchParams.has("play_end_card") ? { ...feedSettings, play_end_card: params.get("foryoufeed") !== "noendcard" } : feedSettings);
         }
         if (p.endsWith("/for-you-refresh")) {
             if (params.get("foryourefresh") === "limited") throw error(429, { code: "for_you_refresh_limited", message: "You've refreshed For You a few times today. Try again tomorrow." });

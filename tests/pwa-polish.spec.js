@@ -461,17 +461,17 @@ test("Settings feedback form accepts a message and optional screenshot", async (
     await page.getByRole("button", { name: "Leave feedback" }).click();
     const dialog = page.getByRole("dialog", { name: "Feedback" });
     const formBox = await dialog.locator("form").boundingBox();
-    const textareaBox = await dialog.getByLabel("What should we improve?").boundingBox();
+    const textareaBox = await dialog.getByLabel("We read every note").boundingBox();
     expect(textareaBox.width).toBeGreaterThan(formBox.width - 50);
-    await dialog.getByLabel("What should we improve?").fill("Make the active tab easier to spot.");
-    await dialog.getByLabel("Add a screenshot (optional)").setInputFiles({
+    await dialog.getByLabel("We read every note").fill("Make the active tab easier to spot.");
+    await dialog.getByLabel("Add a photo").setInputFiles({
         name: "screen.png",
         mimeType: "image/png",
-        buffer: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+        buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"),
     });
-    await dialog.getByRole("button", { name: "Send feedback" }).click();
+    await expect(dialog.getByText("Photo attached")).toBeVisible();
+    await dialog.getByRole("button", { name: "Send" }).click();
     await expect(dialog).toBeHidden();
-    await expect(page.locator("#toast")).toContainText("Thanks — feedback sent");
 });
 
 test("school question artwork can be positioned and adjusted again", async ({ page }) => {

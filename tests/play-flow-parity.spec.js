@@ -4,15 +4,17 @@ import { expect, test } from "@playwright/test";
 // PlayCongratsView, PlayLockedView, InviteFriendsView, NominationSearchView,
 // NotificationSoftPromptView, FeedView+PersonalInbox, EasterEggGameView).
 
-async function signIn(page, query = "") {
+async function signIn(page, query = "", serverConfig = {}) {
     await page.addInitScript(() => {
         // Record shares instead of opening the system sheet.
         window.__shares = [];
         Object.defineProperty(navigator, "share", { configurable: true, value: async (data) => { window.__shares.push(data); } });
     });
     await page.goto(`/app/?demo=1&signin=1${query}`);
-    await page.evaluate(async () => {
+    await page.evaluate(async (extra) => {
         const { DemoAPI } = await import("/app/demo-api.js");
+        const config = DemoAPI.prototype.getConfig;
+        DemoAPI.prototype.getConfig = async function (...args) { return { ...(await config.apply(this, args)), ...extra }; };
         window.__calls = { invites: [], status: 0, questions: 0 };
         const create = DemoAPI.prototype.createInvite;
         DemoAPI.prototype.createInvite = async function (...args) { window.__calls.invites.push({ channel: args[1], surface: args[2]?.surface || null }); return create.apply(this, args); };
@@ -20,7 +22,7 @@ async function signIn(page, query = "") {
         DemoAPI.prototype.getInviteStatus = async function (...args) { window.__calls.status += 1; return status.apply(this, args); };
         const questions = DemoAPI.prototype.getPlayQuestions;
         DemoAPI.prototype.getPlayQuestions = async function (...args) { window.__calls.questions += 1; return questions.apply(this, args); };
-    });
+    }, serverConfig);
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await expect(page.getByRole("button", { name: "Feed", exact: true })).toBeVisible();
 }
@@ -327,4 +329,74 @@ test("God Mode reveals an anonymous Play question, and reports take a reason", a
     await report.getByRole("button", { name: "Send Report" }).click();
     await expect(page.locator("#toast")).toContainText("Reported to Valid");
     expect(await page.evaluate(() => window.__report)).toEqual({ questionId: 203, reason: "Mean to a classmate", category: "harassment" });
+});
+
+// PlayMidRoundInvite + InviteVotesWaiting: the sheet part way through a round.
+test("the mid-round invite opens once a round, people with votes waiting first", async ({ page }) => {
+    await signIn(page, "&contacts=1", { play_midround_invite_after: 1 });
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await page.getByRole("button", { name: "Skip (3)" }).click();
+    const sheet = page.getByRole("dialog", { name: "Invite Friends" });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator(".play-invite-waiting")).toHaveText(["3 people voted for Priya", "Someone voted for Diego"]);
+    await expect(sheet.locator(".play-invite-row").last()).toContainText("5 votes");
+    await sheet.getByRole("button", { name: "Invite Priya Shah" }).click();
+    await expect(sheet.getByText("Invited", { exact: true })).toBeVisible();
+    await sheet.getByRole("button", { name: "Not now" }).click();
+    await page.getByRole("button", { name: "Skip (2)" }).click();
+    await expect(page.getByRole("button", { name: "Skip (1)" })).toBeEnabled();
+    await expect(sheet).toHaveCount(0);
+    expect(await page.evaluate(() => window.__calls.invites.at(-1).surface)).toBe("play_midround_votes");
+});
+
+test("without contacts, as for every browser today, a round has no mid-round invite", async ({ page }) => {
+    await signIn(page, "", { play_midround_invite_after: 1 });
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await page.getByRole("button", { name: "Skip (3)" }).click();
+    await page.getByRole("button", { name: "Skip (2)" }).click();
+    await expect(page.getByRole("button", { name: "Skip (1)" })).toBeEnabled();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+});
+
+// PlayEndCard: "Your school on For You" in place of the lock.
+async function reachLock(page) {
+    await expect(page.locator(".fy-layer .fy-page").first()).toBeVisible();
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    for (let left = 4; left > 0; left -= 1) {
+        const card = currentCard(page);
+        const heading = await card.locator("h3").first().textContent();
+        await card.locator("[data-choice]").first().click();
+        await expect.poll(async () => await page.locator(".ui-sheet .ui-sheet-cancel").isVisible() || !(await page.locator("#playCard").textContent()).includes(heading)).toBe(true);
+        const cancel = page.locator(".ui-sheet .ui-sheet-cancel");
+        if (await cancel.isVisible()) await cancel.click();
+        await expect(page.locator("#playCard")).not.toContainText(heading);
+    }
+    await page.getByRole("button", { name: "w aura" }).click();
+    const later = page.locator(".notification-soft-prompt[open] button").filter({ hasText: /^(Not now|Maybe later)$/ });
+    const done = page.locator("[data-play-invite-done]");
+    const lock = page.getByRole("heading", { name: "Next Poll Set Locked" });
+    await expect(later.or(done).or(lock).first()).toBeVisible();
+    if (await later.count()) await later.first().click();
+    await expect(done.or(lock).first()).toBeVisible();
+    if (await done.count()) await done.click();
+    await expect(lock).toBeVisible();
+}
+
+test("after a round the lock shows three For You posts, and Watch opens the first", async ({ page }) => {
+    await signIn(page, "&foryou=1");
+    await reachLock(page);
+    const card = page.locator(".play-end-card");
+    await expect(card.getByRole("heading", { name: "Your school on For You" })).toBeVisible();
+    await expect(card.getByRole("button", { name: /Watch preview/ })).toHaveCount(3);
+    const watch = card.getByRole("button", { name: "Watch", exact: true });
+    const id = await watch.getAttribute("data-play-end-post");
+    await watch.click();
+    await expect(page.locator(`.fy-layer [data-fy-page="${id}"]`)).toBeInViewport({ ratio: .6 });
+});
+
+test("the lock keeps its art when For You says no to the end card", async ({ page }) => {
+    await signIn(page, "&foryou=1&foryoufeed=noendcard");
+    await reachLock(page);
+    await expect(page.locator(".lock-art")).toBeVisible();
+    await expect(page.locator(".play-end-card")).toHaveCount(0);
 });
