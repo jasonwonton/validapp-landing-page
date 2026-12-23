@@ -72,7 +72,7 @@ for (const undo of ["offline", "rate-limited", "read-only"]) test(`Retry removes
     await expect(action).toHaveAttribute("aria-pressed", "false");
     await expect(action).toHaveText("0");
     expect(await page.evaluate(() => window.repostAttempts)).toEqual([
-        [id, true, true], [id, false, false], [id, false, false],
+        [id, true, await page.evaluate(() => window.__validForYou.debug().selection.identity_id)], [id, false, null], [id, false, null],
     ]);
     expect(await writes(page)).toEqual([put, ["DELETE", path]]);
 });

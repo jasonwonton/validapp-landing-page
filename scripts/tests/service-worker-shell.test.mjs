@@ -67,6 +67,8 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["snap-aura.js", "it reacts to a chat response that paid snap aura, which only comes from the network"],
     ["target-back/index.js", "the secret-admirer sheet decides from the account's aura and buys the boost through the server; offline the push opens nothing to act on"],
     ["for-you/index.js", "For You plays network media from the server's feed; it loads only while /config turns it on"],
+    ["for-you/follow-suggest.js", "People to follow reads its card from the server; it loads only while /config offers it"],
+    ["for-you/save-video.js", "Save video fetches the server's badged copy, so it runs only online"],
     ["for-you/post.js", "Post to For You in Send To posts to the server; the row loads only while /config turns For You on"],
     ["avatar-crop.js", "the crop step precedes an upload"],
     ["settings/school-email.js", "School email sends and checks a code on the server; its rows wait for the server's switch or badge, and offline neither shows"],
