@@ -203,6 +203,13 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
             return getAPI().sendChatMessage(owner, chatId, { body, client_request_id: requestId, reply_to_message_id: null });
         },
         reportShares(shares) { return call(`/users/${u()}/post-shares`, { method: "POST", body: { shares } }); },
+        /** One step of Save video: `ready` with a short link, `processing` or `failed` (save-video.js polls it). */
+        savedVideo(postId, { signal } = {}) { return call(`/users/${u()}/posts/${enc(postId)}/saved-video`, { method: "POST", signal }); },
+        /** /config's Save video row, and whether the server takes its share report. */
+        saveVideo() {
+            const config = getConfig() || {};
+            return { enabled: config.for_you_web_save_video_enabled === true, reported: config.for_you_save_video_share_enabled === true };
+        },
         /** The web has chats for this account (the share sheet's chats row). */
         chatsEnabled() {
             const config = getConfig() || {};

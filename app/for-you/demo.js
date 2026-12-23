@@ -76,6 +76,7 @@ function makePosts() {
         posts.push({
             id: uuid(n),
             kind: carousel ? "carousel" : "video",
+            audience: "everyone",
             caption: CAPTIONS[n % CAPTIONS.length],
             hashtags: (CAPTIONS[n % CAPTIONS.length].match(/#\w+/g) || []).map((tag) => tag.slice(1)),
             caption_mentions: CAPTIONS[n % CAPTIONS.length].includes("@maya.makes") ? [{ username: "maya.makes", identity_id: "a1000000-0000-4000-8000-000000000001" }] : [],
@@ -140,6 +141,8 @@ export function createDemoBackend({ getUserId }) {
     const savedSounds = new Set();
     const removedSaves = new Set();
     let failSave = params.get("fysave") === "fail";
+    // ?fysavevideo=1 | slow | failed | gone | private: the badged copy, made on the first ask.
+    const savedCopies = new Map();
     let searchFailed = false;
     let watchCleared = false;
     const feedSettings = { enabled: true, available: true, locked_by_parent: state === "parentlocked" };
@@ -230,6 +233,17 @@ export function createDemoBackend({ getUserId }) {
         if (p.endsWith("/post-shares")) {
             shares.push(...(body?.shares || []));
             return { accepted: body?.shares?.length || 0, results: [] };
+        }
+        if ((match = p.match(/\/posts\/([^/]+)\/saved-video$/)) && params.has("fysavevideo")) {
+            const mode = params.get("fysavevideo");
+            const post = posts.find((item) => item.id === match[1]);
+            if (mode === "gone" || !post) throw error(404, { code: "video_unavailable", message: "This video is no longer available." });
+            if (mode === "private") throw error(403, { code: "video_private", message: "Only public videos can be downloaded by others." });
+            const asks = (savedCopies.get(post.id) || 0) + 1;
+            savedCopies.set(post.id, asks);
+            if (mode === "slow" || asks === 1) return { state: "processing", retry_after_ms: 500 };
+            if (mode === "failed") return { state: "failed" };
+            return { state: "ready", url: post.media[0].variants[0].url, request_headers: { "x-valid-media-key": "demo" }, filename: `valid-${post.owner.username}.mp4` };
         }
         if (p.endsWith("/post-events")) {
             sent.push(...(body?.events || []));
