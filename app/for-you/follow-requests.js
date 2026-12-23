@@ -176,10 +176,10 @@ let serial = 0;
  * @param {object} options.model createRequestsModel's (or one is made)
  * @param {boolean} [options.fromPush] over the tabs: Done instead of Back
  */
-export async function openFollowRequests({ identityId, setupAPI, model = null, mediaKeys, openScreen, closeScreen, openProfile, fromPush = false }) {
+export async function openFollowRequests({ identityId, setupAPI, model = null, mediaKeys, openScreen, closeScreen, openProfile, fromPush = false, current }) {
     const requests = model || createRequestsModel(setupAPI, identityId);
     await ensureSetupStyles();
-    if (!requests.current) return;
+    if (!requests.current || (current && !current())) return;
     const screen = document.createElement("section");
     screen.id = `forYouRequests${++serial}`;
     screen.className = "detail-screen fy-screen fy-follows-screen fy-requests-screen hidden";

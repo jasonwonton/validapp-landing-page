@@ -66,7 +66,9 @@ test("a comment push opens its post on its own, then the comments on that commen
 test("a caption's @mention opens that For You profile and is counted as a mention tap", async ({ page }) => {
     await openForYou(page);
     const { posts } = await debug(page);
-    const index = await page.evaluate(() => [...document.querySelectorAll(".fy-page")].findIndex((pageElement) => pageElement.querySelector("[data-fy-caption-mention]")));
+    // Scroll to the fixture before asking for its caption. On a low-memory
+    // phone only the visible video may have its controls mounted.
+    const index = posts.indexOf("c3000000-0000-4000-8000-000000000002");
     expect(index).toBeGreaterThanOrEqual(0);
     await page.locator("[data-fy-pager]").evaluate((pager, at) => pager.scrollTo({ top: pager.clientHeight * at, behavior: "instant" }), index);
     await expect.poll(async () => (await debug(page)).current).toBe(posts[index]);
@@ -82,4 +84,63 @@ test("an Activity row's For You destination opens its post or its profile", asyn
     await route(page).getByRole("button", { name: "Back" }).click();
     await page.evaluate(() => void window.__validForYou.openDestination({ route: "for_you_profile", identity_id: "a1000000-0000-4000-8000-000000000002" }));
     await expect(page.locator(".fy-profile-screen:not(.hidden) .fy-profile-handle")).toContainText("@leo_on_keys");
+});
+
+test("a reply from Activity opens comments when it names only the root", async ({ page }) => {
+    await openForYou(page);
+    await page.evaluate(() => void window.__validForYou.openDestination({
+        route: "post", post_id: "c3000000-0000-4000-8000-000000000004",
+        root_comment_id: "f6000000-0000-4000-8000-999999999999",
+    }));
+    await expect(route(page)).toBeVisible();
+    await expect(page.locator("dialog.fy-comments-sheet .fy-c-focus-notice"))
+        .toContainText("Comment no longer available", { timeout: 2500 });
+});
+
+test("Activity opens only owned follow requests and leaves the public link alone", async ({ page }) => {
+    await openForYou(page, "foryou=1&fysetup=private");
+    const screen = page.locator(".fy-requests-screen:not(.hidden)");
+    const before = page.url();
+    await page.evaluate(() => window.__validForYou.openDestination({
+        route: "for_you_follow_requests", identity_id: "a1000000-0000-4000-8000-000000000002",
+    }));
+    await expect(screen).toHaveCount(0);
+    await page.evaluate(() => void window.__validForYou.openDestination({
+        route: "for_you_follow_requests", identity_id: "d4000000-0000-4000-8000-000000000001",
+    }));
+    await expect(screen.getByRole("heading", { name: "Follow requests" })).toBeVisible({ timeout: 2500 });
+    await screen.getByRole("button", { name: "Done" }).click();
+    await expect(screen).toHaveCount(0);
+    expect(page.url()).toBe(before);
+});
+
+test("a departed For You inbox drops the pending request destination", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1&fychat=1&fysetup=private");
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const config = DemoAPI.prototype.getConfig;
+        DemoAPI.prototype.getConfig = async function (...args) {
+            return { ...await config.apply(this, args), activity_log_enabled: true };
+        };
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: /^sign in$/i }).first().click();
+    await expect(page.locator(".fy-page").first()).toBeVisible();
+    const result = await page.evaluate(async path => {
+        const host = (await import(path)).forYouScreens();
+        if (!host.activityEnabled?.() || !host.openDestination) return "missing";
+        const original = host.api.raw;
+        let active = true;
+        host.api.raw = async (...args) => {
+            const response = await original(...args);
+            if (args[0].endsWith("/posting-identities")) active = false;
+            return response;
+        };
+        try {
+            await host.openDestination({ route: "for_you_follow_requests",
+                identity_id: "d4000000-0000-4000-8000-000000000001" }, () => active);
+            return active ? "skipped" : "left";
+        } finally { host.api.raw = original; }
+    }, modulePath("for-you/profile-gate.js"));
+    expect(result).toBe("left");
+    await expect(page.locator(".fy-requests-screen")).toHaveCount(0);
 });
