@@ -443,7 +443,8 @@ test("a creator like committed before a two-second network loss stays pink until
     await expect(heart).toHaveText("41");
 });
 
-test("a different server profile supersedes a matching saved heart without a tab notification", async ({ page }) => {
+for (const overlap of [false, true]) test("a different server profile supersedes a matching saved heart " +
+    (overlap ? "during a foreground read" : "without a tab notification"), async ({ page }) => {
     await open(page);
     await page.evaluate(async path => {
         const { api } = (await import(path)).forYouScreens();
@@ -466,9 +467,27 @@ test("a different server profile supersedes a matching saved heart without a tab
     }, modulePath("for-you/profile-gate.js"));
     await activate(feedHeart(page));
     await page.waitForFunction(() => Boolean(window.releaseRead), undefined, { timeout: 2000 });
+    if (overlap) {
+        await page.evaluate(async path => {
+            const { api } = (await import(path)).forYouScreens();
+            const selection = api.profileSelection;
+            api.profileSelection = async () => {
+                api.profileSelection = selection;
+                const old = await selection();
+                await new Promise(resolve => { window.releaseForeground = resolve; });
+                return old;
+            };
+            document.dispatchEvent(new Event("visibilitychange"));
+        }, modulePath("for-you/profile-gate.js"));
+        await page.waitForFunction(() => Boolean(window.releaseForeground), undefined, { timeout: 2000 });
+    }
     const other = await switchOnServer(page);
     await page.evaluate(() => window.releaseRead());
     await expect.poll(async () => (await state(page)).selection.identity_id, { timeout: 2000 }).toBe(other);
+    if (overlap) {
+        await page.evaluate(() => window.releaseForeground());
+        expect((await state(page)).selection.identity_id).toBe(other);
+    }
     await pressed(feedHeart(page), false);
     expect((await writes(page)).map(r => r.method)).toEqual(["PUT"]);
 });
