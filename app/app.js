@@ -680,7 +680,7 @@ async function refreshConfig({ force = false } = {}) {
                 if (state.activePanel === "profile") renderProfilePanel();
                 if (state.askLink) renderAskLink();
             }
-            const changed = ["enable_chats", "enable_web_chats", "enable_web_comments", "enable_stories", "enable_web_stories", "enable_tbh_requests", "enable_web_media_ingest"]
+            const changed = ["enable_invite_friends_banner", "enable_chats", "enable_web_chats", "enable_web_comments", "enable_stories", "enable_web_stories", "enable_tbh_requests", "enable_web_media_ingest"]
                 .some((key) => before[key] !== state.config[key]);
             if (previousLayout !== profileRedesign() || before.enable_web_for_you !== state.config.enable_web_for_you || before.for_you_enabled !== state.config.for_you_enabled
                 || before.for_you_chat_enabled !== state.config.for_you_chat_enabled
@@ -6414,7 +6414,7 @@ function prepareFeedView() {
                 askInbox: () => asksView,
                 openStoryCamera: () => openCamera({ startsWithStory: true }),
                 openPersonProfile: (person) => openClassmateProfile(person.user_id, person),
-                isBlocked: repeatPartnerBlocked, isLocked: isFeedVoteLocked,
+                isBlocked: repeatPartnerBlocked, isLocked: isFeedVoteLocked, schoolInvite,
                 deliverWave: async entry => {
                     const route = await preloadCameraRoute();
                     return entry.current() && route.ensureView(chatsRouteContext()).deliverWave(entry);
@@ -8269,26 +8269,52 @@ function recheckPlayInviteOnReturn() {
     else state.playInviteCheckPending = 0;
 }
 
+// InviteFriendsBanner. The browser grants one contact selection at a time.
+// Use only this account's already-loaded contacts, otherwise share directly.
+let schoolInviteTap;
+function schoolInvite(active) {
+    const owner = api.user?.id;
+    const due = () => {
+        const tap = schoolInviteTap?.owner === owner ? schoolInviteTap.at : 0;
+        const last = Math.max(tap, Number(readAppCache("school-invite-tap")) || 0);
+        return !last || Date.now() - last > 86_400_000;
+    };
+    const current = accountScope();
+    const available = () => current() && active() && state.config?.enable_invite_friends_banner === true;
+    if (!available() || !due()) return null;
+    return () => {
+        if (!available() || !due()) return;
+        schoolInviteTap = { owner, at: Date.now() };
+        writeAppCache("school-invite-tap", schoolInviteTap.at);
+        if (invitablePlayContacts().length) void openPlayInviteDialog({ mode: "feed", available });
+        else void sharePlayInvite({ surface: null, available });
+    };
+}
+
 // One invite, shared the web way: the system share sheet, or a copied link
 // (iOS SnapchatInviteModal's fallback copies the link, then opens Snapchat).
-async function sharePlayInvite({ channel = "web", surface = "play_lock", button = null } = {}) {
+async function sharePlayInvite({ channel = "web", surface = "play_lock", button = null, available = () => true } = {}) {
+    if (!available()) return false;
     if (button) setButtonLoading(button, true, "Opening…");
     try {
         const invite = await createTrackedInvite(channel, { surface });
+        if (!available()) return false;
         if (navigator.share) {
-            await navigator.share({ title: "Join me on Valid", text: "Join Valid and unlock my next polls", url: invite.share_url });
+            const text = surface === "feed" || surface === null ? "Join my school on Valid so we can play" : "Join Valid and unlock my next polls";
+            await navigator.share({ title: "Join me on Valid", text, url: invite.share_url });
             void invite.sent();
             return true;
         }
         await navigator.clipboard.writeText(invite.share_url);
         void invite.sent();
+        if (!available()) return false;
         if (channel === "snapchat" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
             showToast("Invite link copied. Paste it in Snapchat.");
-            setTimeout(() => { location.href = "snapchat://"; }, 220);
+            setTimeout(() => { if (available()) location.href = "snapchat://"; }, 220);
         } else showToast("Invite link copied");
         return true;
     } catch (error) {
-        if (error?.name !== "AbortError") showToast(userMessage(error, "Couldn't create your invite link. Please try again."));
+        if (available() && error?.name !== "AbortError") showToast(userMessage(error, "Couldn't create your invite link. Please try again."));
         return false;
     } finally {
         if (button?.isConnected) setButtonLoading(button, false);
@@ -8309,12 +8335,14 @@ function playInviteRowMarkup(contact) {
 
 // InviteFriendsView: "Unlock More Polls" from the lock screen, "Invite
 // Friends" after a set. Resolves when the sheet closes.
-function openPlayInviteDialog({ mode = "unlock" } = {}) {
+function openPlayInviteDialog({ mode = "unlock", available = () => true } = {}) {
     document.querySelector("#playInviteDialog")?.close();
     const unlock = mode === "unlock";
-    const surface = unlock ? "play_lock" : "play_congrats";
+    const surface = unlock ? "play_lock" : mode === "feed" ? "feed" : "play_congrats";
     const contacts = invitablePlayContacts();
     const dialog = document.createElement("dialog");
+    const share = (channel, button) => sharePlayInvite({ channel, surface, button,
+        available: mode === "feed" ? () => dialog.open && available() : available });
     dialog.id = "playInviteDialog";
     dialog.className = "ui-sheet play-invite-dialog";
     dialog.setAttribute("aria-labelledby", "playInviteTitle");
@@ -8329,6 +8357,7 @@ function openPlayInviteDialog({ mode = "unlock" } = {}) {
     return new Promise((resolve) => {
         let succeeded = false;
         const success = (contact = null) => {
+            if (!available()) return;
             if (contact?.invite_suggested) recordPlayInvited(contact);
             if (!unlock) return;
             succeeded = true;
@@ -8342,13 +8371,13 @@ function openPlayInviteDialog({ mode = "unlock" } = {}) {
             }
             if (event.target.closest("[data-play-invite-done]")) return dialog.close();
             const snap = event.target.closest("[data-play-invite-snapchat]");
-            if (snap && await sharePlayInvite({ channel: "snapchat", surface, button: snap })) return success();
+            if (snap && await share("snapchat", snap)) return success();
             const messages = event.target.closest("[data-play-invite-messages]");
-            if (messages && await sharePlayInvite({ channel: "imessage", surface, button: messages })) return success();
+            if (messages && await share("imessage", messages)) return success();
             const invite = event.target.closest("[data-play-invite-contact]");
             if (!invite) return;
             const contact = contacts.find((item) => playContactKey(item) === invite.dataset.playInviteContact);
-            if (!await sharePlayInvite({ channel: "web", surface, button: invite })) return;
+            if (!await share("web", invite)) return;
             invite.replaceWith(Object.assign(document.createElement("span"), { className: "play-invite-row-done", textContent: "Invited" }));
             success(contact);
         });

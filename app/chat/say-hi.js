@@ -132,6 +132,8 @@ export function createSayHi({ api, userId, getConfig, isBlocked, active, render,
         changed();
     }
 
-    return { load, visible, row, send, dismiss, chat: id => shown(id) && shared.model.attempts.get(id)?.chat,
+    return { load, visible, row, send, dismiss,
+        pending: () => current(shared.model) && !dismissed(shared.model) && shared.model.loading,
+        chat: id => shown(id) && shared.model.attempts.get(id)?.chat,
         reset() { shared.model = null; } };
 }

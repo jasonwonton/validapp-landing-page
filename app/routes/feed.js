@@ -29,7 +29,16 @@ export function createFeedView(context) {
         feed: true, active: schoolActive, render: () => renderFeed({ stories: false }),
         deliver: context.deliverWave, feedback: context.softHaptic,
     });
+    // Wait for the higher-priority suggestion before making the fallback
+    // tappable. Never replace one action under a finger with the other.
+    let inviteAction;
     $("#feedList").addEventListener("click", event => {
+        if (event.target.closest("[data-school-invite]")) {
+            if (!schoolActive() || !inviteAction || sayHi.pending() || sayHi.visible().length) return;
+            inviteAction();
+            renderFeed({ stories: false });
+            return;
+        }
         const button = event.target.closest(".feed-say-hi button");
         if (button?.dataset.sayHi) void sayHi.send(button.dataset.sayHi);
         else if (button?.matches("[data-dismiss-say-hi]")) sayHi.dismiss();
@@ -267,10 +276,18 @@ export function createFeedView(context) {
             }
         }
         // Above the first School entry, outside sorting and preview positions.
+        inviteAction = null;
         if (schoolActive()) {
             void sayHi.load();
             const [friend] = sayHi.visible();
             if (friend) entries.unshift({ key: "school-say-hi", html: `<article class="feed-say-hi">${sayHi.row(friend)}${dismissSayHiButton}</article>` });
+            else if (!sayHi.pending()) {
+                inviteAction = context.schoolInvite?.(schoolActive);
+                if (inviteAction) entries.unshift({
+                    key: "school-invite",
+                    html: `<button type="button" data-school-invite><img src="../assets/app/invite-letter.png" width="36" height="36" alt=""><span><strong>Invite friends to Valid!</strong><small>More classmates = more votes for you</small></span>${uiIcon("next")}</button>`,
+                });
+            }
         }
         reconcileKeyedElements(list, entries);
         if (preview) void context.getForYou?.()?.then(view => view?.renderFeedRows()).catch(() => {});
@@ -336,6 +353,7 @@ export function createFeedView(context) {
             storiesView?.resetForAccount();
             schoolPosts?.reset();
             sayHi.reset();
+            inviteAction = null;
         },
     };
 }
