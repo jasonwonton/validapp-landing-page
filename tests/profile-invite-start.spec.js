@@ -14,6 +14,14 @@ async function open(page, mode, slowProfile = false) {
         const ValidAPI = Object.values(await import(api)).find(value =>
             typeof value?.prototype?.createInvite === "function" && typeof value.prototype.recordInviteSent === "function");
         if (!ValidAPI) throw new Error("Invite API missing from the tested build");
+        if (mode === "aura-only" || mode === "inactive") {
+            const config = DemoAPI.prototype.getConfig;
+            DemoAPI.prototype.getConfig = async function () {
+                return { ...await config.call(this), profile_redesign_enabled: true };
+            };
+            window.copies = [];
+            Object.defineProperty(navigator, "clipboard", { value: { writeText: async url => { copies.push(url); } } });
+        }
         const read = DemoAPI.prototype.getInviteStatus;
         window.inviteMode = mode;
         window.reads = 0;
@@ -26,6 +34,10 @@ async function open(page, mode, slowProfile = false) {
             if (inviteMode === "delay") await new Promise(resolve => { window.releaseRead = resolve; });
             if (inviteMode === "fail") throw new Error("Offline");
             const status = await read.apply(this, args);
+            if (inviteMode === "partial" || inviteMode === "max-aura") return {
+                god_mode_invite_goal: 5, aura_reward_progress: 3, aura_reward_max_reached: true,
+                ...(inviteMode === "max-aura" && { god_mode_invite_progress: 1 }),
+            };
             if (inviteMode === "ordinary") return { limit: 3, remaining: 1 };
             if (inviteMode === "aura-only" || inviteMode === "inactive") return {
                 limit: 3, remaining: 1, aura_reward_goal: 3, aura_reward_progress: 1,
@@ -41,7 +53,7 @@ async function open(page, mode, slowProfile = false) {
             return ValidAPI.prototype.createInvite.call({
                 request: async (_, { body }) => {
                     sentLinks.push(JSON.parse(body));
-                    return { id: "demo", share_url: "https://example.invalid/invite/demo" };
+                    return { id: "demo-" + sentLinks.length, share_url: "https://example.invalid/invite/demo-" + sentLinks.length };
                 },
             }, ...args);
         };
@@ -138,9 +150,31 @@ for (const [mode, theme] of [["aura-only", "light"], ["inactive", "dark"]]) test
         await share(page).click();
         await expect.poll(() => links(page)).toEqual([{ share_channel: "imessage" }]);
         await expect.poll(() => page.evaluate(() => [shares, receipts])).toEqual([1, 1]);
+        const copy = card(page).getByRole("button", { name: "Copy link", exact: true });
+        await expect(copy).toBeVisible({ timeout: 1500 });
+        await copy.click();
+        await expect.poll(() => links(page)).toEqual([{ share_channel: "imessage" }, { share_channel: "web" }]);
+        await expect.poll(() => page.evaluate(() => [shares, receipts, copies])).toEqual([1, 2, ["https://example.invalid/invite/demo-2"]]);
         await page.locator("#godModeCard button").click();
         await expect(page.locator("#godModeInviteProgress")).toBeEmpty();
     });
+
+test("a reached Aura limit stays separate from God Mode eligibility", async ({ page }) => {
+    await open(page, "max-aura");
+    await expect(card(page)).toContainText(/1 (of|\/) 5/, { timeout: 1500 });
+    await share(page).click();
+    await expect.poll(() => links(page), { timeout: 1500 }).toEqual([reward()]);
+});
+
+test("no Aura count is substituted when God Mode progress is missing", async ({ page }) => {
+    await open(page, "partial");
+    await expect(page.locator("#profileStatus")).toBeEmpty();
+    await expect(card(page).locator(".invite-counts, .profile-invite-progress")).toHaveCount(0, { timeout: 1500 });
+    await share(page).click();
+    await expect.poll(() => links(page)).toEqual([reward()]);
+    await page.locator("#godModeCard button").click();
+    await expect(page.locator("#godModeInviteProgress")).toBeEmpty();
+});
 
 test("an expired gesture requests another tap before creating any link", async ({ page }) => {
     await open(page, "delay");

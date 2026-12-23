@@ -2378,7 +2378,10 @@ function profileInviteTracker({ goal, progress, reached }) {
 }
 
 function profileEarns(invites) {
-    return invites && !invites.reached && state.inviteStatus?.god_mode_invite_goal > 0;
+    if (invites) return !invites.reached;
+    // A missing count hides the tracker but must not strip a known reward origin.
+    const goal = state.inviteStatus?.god_mode_invite_goal;
+    return Number.isSafeInteger(goal) && goal > 0 && state.inviteStatus.god_mode_invite_goal_reached !== true;
 }
 
 // SettingsView+InviteAndPurchases.inviteFriendsSection.
@@ -2386,9 +2389,9 @@ function renderProfileInviteCard() {
     const container = $("#profileInviteCard");
     const invites = godModeInviteProgress();
     const creator = state.config?.enable_god_mode_ugc_program === true;
-    const compact = profileRedesign() && invites && Number.isInteger(invites.goal) && !hasActiveGodMode();
+    const compact = profileRedesign() && !hasActiveGodMode();
     const shareLabel = isAndroidDevice() ? "Share invite link" : "Invite via iMessage";
-    const reward = compact ? profileInviteTracker(invites) : invites
+    const reward = compact && invites ? profileInviteTracker(invites) : invites
         ? `<p class="profile-invite-reward">${invites.reached ? "God Mode invite goal reached " : `Get ${invites.goal} verified friends to join for `}<strong>\u{1F451} GOD MODE</strong></p>
         <div class="profile-invite-progress"><progress max="${invites.goal}" value="${invites.progress}" aria-label="${invites.progress} of ${invites.goal} qualifying invites"></progress><small>Qualifying invites: ${invites.progress} / ${invites.goal}</small></div>`
         : `<p class="profile-invite-reward">Bring your friends in to unlock more polls and see more classmates</p>`;
@@ -3070,13 +3073,11 @@ function godModeNeedsPaymentUpdate() {
 function godModeInviteProgress() {
     const status = state.inviteStatus;
     if (!status) return null;
-    const progress = Number(status.god_mode_invite_progress ?? status.aura_reward_progress);
-    // An Aura goal alone doesn't qualify an ordinary profile invite for God Mode.
-    const goal = Number(status.god_mode_invite_goal);
-    if (!Number.isFinite(progress) || !Number.isFinite(goal) || goal <= 0) return null;
-    const safeGoal = Math.max(1, goal);
-    const reached = (status.god_mode_invite_goal_reached ?? status.aura_reward_max_reached) === true || progress >= safeGoal;
-    return { progress: Math.max(0, Math.min(progress, safeGoal)), goal: safeGoal, reached };
+    // Aura and God Mode count different signups. Only show a complete God Mode pair.
+    const { god_mode_invite_progress: progress, god_mode_invite_goal: goal } = status;
+    if (!Number.isSafeInteger(progress) || !Number.isSafeInteger(goal) || goal <= 0) return null;
+    const reached = status.god_mode_invite_goal_reached === true || progress >= goal;
+    return { progress: Math.max(0, Math.min(progress, goal)), goal, reached };
 }
 
 // The one-line Earn button's note (GodModePitchView.compactEarnNote): the
