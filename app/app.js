@@ -2792,6 +2792,14 @@ function activityInbox() {
             permission: notificationPermissionState() === "allowed" && Notification.permission === "granted" ? "allowed" : "off",
             categories: notificationCategoryStoreFor(api.user.id).values,
         }),
+        notifications: {
+            permission: () => ((demoMode && new URLSearchParams(location.search).has("reprompt") && demoNotificationBridge()) || chatNotificationBridge).permission(),
+            enable: () => ((demoMode && demoNotificationBridge()) || chatNotificationBridge).enable(),
+            categories: async () => { await loadNotificationCategories(); return notificationCategoryStoreFor(api.user.id).values; },
+            canShow: () => state.activePanel === "feed" && !state.postAuthSheetsRunning && !$(".detail-screen:not(.hidden)"),
+            openSettings: () => openNotificationSettings(),
+            showToast,
+        },
         bannerAllowed: destination => !state.webPushSigningOut && chatsOn() && !api.user?.deletion_requested_at
             && (!["post", "for_you_profile", "for_you_follow_requests"].includes(destination?.route) || forYouMayShow()),
         // A For You row (a like, a comment, a follow): its post or profile, as the iPhone opens them.
