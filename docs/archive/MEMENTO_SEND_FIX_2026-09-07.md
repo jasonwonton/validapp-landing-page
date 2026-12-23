@@ -4,9 +4,9 @@ Released September 7, 2026. Private owner testing is available; this is not
 physical-device acceptance or public release approval.
 
 - API source `e80b940e3f8d33519bddc7dfa2ca17e8ee8fa3f9`, deployment
-  `1572613c-2a81-4180-9a0b-3c89645ec446`: ACTIVE, 43/43 steps passed.
+  (id removed): ACTIVE, 43/43 steps passed.
 - PWA source `46e2fa140700908764cc77fadf42b43ee4e7056e`, `web-v72`, deployment
-  `ac4df1ca-24b4-4b22-8224-3eaad1a581d5`: ACTIVE, 6/6 steps passed.
+  (id removed): ACTIVE, 6/6 steps passed.
 - Only the API component's source branch changed. All admin, APNS, SMS and
   other worker/migration source revisions remain at `e9725209e`; environment
   values and component settings were preserved. No new migration files shipped.
@@ -102,8 +102,8 @@ force an update, because it may contain pending sends.
 The API patch is backward-compatible with the current frontend and iOS.
 Frontend rollback is the existing v71 source; preserve pending outboxes and use
 the explicit service-worker update flow. Prior frontend deployment:
-`fa9aeee6-6f0c-45f4-bd63-f2ef1311f830`; prior API deployment:
-`fbf782d9-96e4-4bfd-8e55-d5d9461f33ee`. Fresh spec snapshots are stored outside
+(id removed); prior API deployment:
+(id removed). Fresh spec snapshots are stored outside
 the repository with owner-only permissions. Recheck current configuration
 before any rollback so concurrent edits are not overwritten.
 Reverting the API patch restores the

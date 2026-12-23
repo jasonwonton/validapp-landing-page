@@ -59,7 +59,7 @@ server; final runs use a separately owned server and are not counted from that
 interrupted attempt.
 
 Candidate version: `web-v78`. Rollback baseline: `web-v77`, frontend deployment
-`0ade8f7c-1d44-4f79-8d2f-fd7eac43db90`, source
+(id removed), source
 `2855783609bce07522c52511ab27507e570b6dc9`. No migration or backend rollback is
 needed; preserve outboxes and update-version progression. Overall parity remains
 Partial and physical-device acceptance remains open. The requested main merge

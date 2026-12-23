@@ -94,7 +94,7 @@ account was created, no game score was submitted, and no social post was sent.
 
 Production is active at https://validapp.lol/app/.
 
-- DigitalOcean deployment: `b9df9fb8-665d-43b1-a204-c75260e734ef` (**ACTIVE**, 43/43 steps).
+- DigitalOcean deployment: (id removed) (**ACTIVE**, 43/43 steps).
 - Frontend source: `8e857b93621a8716a50919de0e4d999bbf4c0648`, branch
   `codex/pwa-weekly-game-release-20260918`.
 - App release: `a24627fdbddd38022fe1` (`web-v95`).

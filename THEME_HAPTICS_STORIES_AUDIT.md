@@ -69,7 +69,7 @@ version is `web-v70`; rollback target for this slice is the v69 camera candidate
 ## Private deployment verification
 
 Deployed source `5c2054e4404cbff51b3eb9b51caf6a9c5377e605` is ACTIVE in
-staging deployment `281da1c5-11e5-4649-968d-5e9d8c38f268`. Live checks verified
+staging deployment (id removed). Live checks verified
 web-v70, byte-identical preferences code, a manual dark override persisting
 across reload under the actual CSP, and Stories still disabled. Private access,
 signed-out mobile/desktop rendering, exact CORS and synthetic related-origin

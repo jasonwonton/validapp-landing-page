@@ -102,7 +102,7 @@ artwork retain the Six7 identity; no decorative emoji were added.
 Deploy only the existing private staging frontend after final validation.
 Prior private frontend: web-v72, source
 `46e2fa140700908764cc77fadf42b43ee4e7056e`, deployment
-`ac4df1ca-24b4-4b22-8224-3eaad1a581d5`.
+(id removed).
 Rollback that frontend only. No backend rollback or migration is needed for
 this UI pass. Keep Stories and calls gated off; do not broaden the cohort.
 
@@ -117,7 +117,7 @@ recording detection remains native-only with the documented web alternative.
   the private invitation is not stored in this repository.
 - Active shell: **web-v75**, source
   `016b505d2203cf0cf3f99c5e053c1791273447db`, deployment
-  `5f720110-98b8-4d9d-afb0-80f6d536108c`, ACTIVE, 6/6 steps.
+  (id removed), ACTIVE, 6/6 steps.
 - Both `check-staging.mjs` and `check-memento-staging.mjs` pass on the real
   origin: exact JS/CSS hashes, private access, no-store, CSP/device policy,
   existing related-origin passkey support, unchanged feature gates, synthetic
@@ -125,10 +125,10 @@ recording detection remains native-only with the documented web alternative.
   controls mounted with an in-memory adapter. No real account was signed in,
   no messages or Mementos were created, and no real read receipt was sent.
 - Live API health/readiness and the required upload contract pass. The API
-  deployment at this pass's baseline was `1572613c-2a81-4180-9a0b-3c89645ec446`;
+  deployment at this pass's baseline was (id removed);
   an end-of-pass read observed independent deployment activity (active
-  `47ba1622-fbd4-4e50-8860-102f01ac62a7`, pending
-  `f9ea2e0a-54cd-4baa-9a9c-f8eb267be5a0`). This task did not initiate that
+  (id removed), pending
+  (id removed)). This task did not initiate that
   activity or deploy/modify backend, APNS or SMS code. Do not describe the
   entire external backend state as unchanged during this frontend release.
 - Hosted workflow: https://github.com/jasonwonton/validapp-landing-page/actions/runs/34155682680
