@@ -103,3 +103,51 @@ for (const how of ["another account", "sign-out"]) test("a draft is gone after "
     await expect(composer(page)).toHaveValue("");
     expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain("private words");
 });
+
+async function pastePhoto(page) {
+    await composer(page).evaluate(async (field) => {
+        const clipboardData = new DataTransfer();
+        const blob = await (await fetch("/assets/AppIconV2.png")).blob();
+        clipboardData.items.add(new File([blob], "photo.png", { type: "image/png" }));
+        field.dispatchEvent(new ClipboardEvent("paste", { clipboardData, cancelable: true, bubbles: true }));
+    });
+    await expect(page.getByRole("button", { name: "Preview selected photo" })).toBeVisible();
+    await page.getByRole("button", { name: "Send message", exact: true }).click();
+}
+
+const savedUploads = (page) => page.evaluate(async () => (await box.listChatMediaOutbox("demo-user")).length);
+const remove = (page) => page.getByRole("button", { name: "Remove unsent media" });
+
+for (const inFlight of [false, true]) test("Delete takes an unsent photo back for good" + (inFlight ? ", also while a retry is uploading it" : ""), async ({ page }) => {
+    await room(page);
+    await page.evaluate(() => {
+        window.sent = [];
+        window.uploads = 0;
+        const { createChatMediaUpload, sendChatMessage } = Object.getPrototypeOf(viewer);
+        viewer.sendChatMessage = function (owner, chatId, payload) { sent.push(payload); return sendChatMessage.call(this, owner, chatId, payload); };
+        viewer.createChatMediaUpload = async function (...args) {
+            uploads += 1;
+            if (uploads === 1) throw Object.assign(new Error("Offline"), { status: 503 });
+            await new Promise((resolve) => { window.resumeUpload = resolve; });
+            return createChatMediaUpload.apply(this, args);
+        };
+    });
+    await pastePhoto(page);
+    await expect(remove(page)).toBeVisible();
+    expect(await savedUploads(page)).toBe(1);
+    if (inFlight) {
+        await page.evaluate(async () => {
+            const [record] = await box.listChatMediaOutbox("demo-user");
+            await box.patchChatMediaOutbox(record.id, { next_attempt_at: 0 });
+            await view.activate({ isCurrent: () => true });
+        });
+        await page.waitForFunction(() => !!window.resumeUpload);
+    }
+    await remove(page).click();
+    await expect(remove(page)).toHaveCount(0);
+    await expect.poll(() => savedUploads(page)).toBe(0);
+    await page.evaluate(() => window.resumeUpload?.());
+    await page.waitForTimeout(500);
+    expect(await savedUploads(page)).toBe(0);
+    expect(await page.evaluate(() => sent)).toEqual([]);
+});
