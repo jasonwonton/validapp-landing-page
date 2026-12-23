@@ -18,7 +18,6 @@ async function throughSchool(dialog, { age = "16" } = {}) {
     await dialog.locator(`[data-signup-age="${age}"]`).click();
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
-    await dialog.getByRole("button", { name: "Continue" }).click();
     await dialog.getByPlaceholder("School, city, or ZIP").fill("90210");
     await dialog.getByRole("option", { name: /Westview High School/ }).click();
     await dialog.getByRole("button", { name: "Continue" }).click();
@@ -184,7 +183,6 @@ test("a college added during sign-up gets graduation years", async ({ page }) =>
     await dialog.locator('[data-signup-age="19"]').click();
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
-    await dialog.getByRole("button", { name: "Continue" }).click();
     await dialog.getByLabel("ZIP code").fill("90210");
     await dialog.getByPlaceholder("School, city, or ZIP").fill("Ridgeview University");
     await dialog.getByRole("button", { name: "Search by ZIP code" }).click();

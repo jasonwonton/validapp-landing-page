@@ -54,11 +54,6 @@
 .signup-contacts-privacy a { color: var(--dark-teal); white-space: nowrap; }
 .signup-contacts-panel .primary-button { max-width: 340px; }
 .signup-contacts-continue { min-height: 44px; color: var(--muted); }
-.signup-contacts-done-title { font-size: 1.25rem; }
-.signup-contacts-names { max-height: 30vh; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-.signup-contacts-names:empty { display: none; }
-@media (max-height: 640px) { .signup-contacts-names { max-height: 92px; } }
-.signup-contacts-names li { max-width: 100%; padding: 6px 14px; overflow: hidden; border: 2px solid var(--outline); border-radius: 999px; background: var(--white); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .onboarding-check-icon svg { width: 54px; height: 54px; display: block; }
 .onboarding-check-icon circle { fill: var(--onboarding-success); stroke: none; }
 .onboarding-check-icon path { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }

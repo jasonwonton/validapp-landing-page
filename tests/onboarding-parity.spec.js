@@ -58,8 +58,6 @@ test("new users go through the iOS sign-up order and land on Play", async ({ pag
     await expect(dialog.locator("#signupContactsChoose").getByText("Choose a couple friends to find people you know. You can add more anytime.")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Skip for now" })).toBeHidden();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
-    await expect(dialog.getByText("Friends Selected!")).toBeVisible();
-    await dialog.getByRole("button", { name: "Continue" }).click();
 
     await pickSchoolBySearch(dialog);
     await expect(dialog.getByRole("heading", { name: "What grade are you in?" })).toBeVisible();
@@ -143,11 +141,12 @@ for (const [label, picked, error, chosen] of [
         await dialog.getByRole("button", { name: "Get Started!" }).click();
         await expect(dialog.getByRole("button", { name: "Continue" })).toBeHidden();
         await dialog.getByRole("button", { name: "Choose Friends" }).click();
-        await expect(dialog.getByRole("button", { name: "Continue" })).toBeVisible();
-        await expect(dialog.getByText("Friends Selected!")).toBeVisible({ visible: chosen });
-        await expect(dialog.getByRole("button", { name: "Choose Friends" })).toBeVisible({ visible: !chosen });
-        await expect(dialog.locator("#signupStatus")).toHaveText("");
-        await dialog.getByRole("button", { name: "Continue" }).click();
+        // Someone picked: on by itself. Nobody: stay, with a way past.
+        if (!chosen) {
+            await expect(dialog.getByRole("button", { name: "Choose Friends" })).toBeVisible();
+            await expect(dialog.locator("#signupStatus")).toHaveText("");
+            await dialog.getByRole("button", { name: "Continue" }).click();
+        }
         await expect(dialog.getByRole("heading", { name: "Pick your school" })).toBeVisible();
     });
 }
@@ -185,7 +184,6 @@ test("the school step searches first, falls back to ZIP, then adds a school with
     await dialog.locator('[data-signup-age="16"]').click();
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
-    await dialog.getByRole("button", { name: "Continue" }).click();
     await expect(dialog.getByText("Find schools nearby")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Back" })).toBeHidden();
     await dialog.getByLabel("ZIP code").fill("90210");
@@ -220,7 +218,6 @@ test("an existing number opens the sign-in sheet over sign-up", async ({ page })
     await dialog.locator('[data-signup-age="16"]').click();
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
-    await dialog.getByRole("button", { name: "Continue" }).click();
     await pickSchoolBySearch(dialog);
     await dialog.getByRole("radio", { name: /Senior/ }).click();
     await dialog.getByRole("button", { name: "Continue" }).click();

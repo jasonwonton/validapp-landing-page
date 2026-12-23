@@ -19,7 +19,6 @@ async function fillSignupThroughUsername(dialog, username = "taylor_j") {
     await dialog.locator('[data-signup-age="16"]').click();
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
-    await dialog.getByRole("button", { name: "Continue" }).click();
     await dialog.getByLabel("ZIP code").fill("90210");
     await expect(dialog.locator("[data-signup-school]")).toHaveCount(50);
     await dialog.getByRole("option", { name: /Westview High School/ }).click();
@@ -106,7 +105,6 @@ test("onboarding keeps every action reachable on compact phones", async ({ page 
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     await expect(dialog.getByRole("button", { name: "Choose Friends" })).toBeInViewport();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
-    await dialog.getByRole("button", { name: "Continue" }).click();
     await expect(dialog.getByText("Pick your school")).toBeInViewport();
     await expect(dialog.getByLabel("ZIP code")).toBeInViewport();
     await dialog.getByLabel("ZIP code").fill("90210");
@@ -152,7 +150,6 @@ test("signup school search lists, filters, and falls back from 50 nearby schools
     await dialog.locator('[data-signup-age="16"]').click();
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
-    await dialog.getByRole("button", { name: "Continue" }).click();
     await dialog.getByPlaceholder("School, city, or ZIP").fill("90210");
     await expect(dialog.locator("[data-signup-school]")).toHaveCount(50);
     await dialog.getByPlaceholder("School, city, or ZIP").fill("Central High School 2 Beverly Hills");

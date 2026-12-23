@@ -31,7 +31,7 @@ test("New, the checklist, TBHs, See all and More open what they say; a classmate
     const fresh = page.locator("#profileNew");
     await expect(fresh).toContainText("God Mode shows who");
     await expect(fresh.locator("[data-profile-pick] small")).toHaveText(/^from an? /);
-    await expect(fresh).toContainText("Maya wants a TBH");
+    await expect(fresh).toContainText("Noah sent you a TBH");
     // The seal never carries a name or a first letter.
     await expect(fresh.locator("[data-profile-pick]")).not.toContainText(/\([A-Z]\)|Chen|Williams/);
 
