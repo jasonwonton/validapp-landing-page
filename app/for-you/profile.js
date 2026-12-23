@@ -438,6 +438,15 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         visit.screen.querySelector("[data-fy-grid-host]").innerHTML = `<div class="fy-private-card">${ICONS.lock}<strong>${COPY.privateTitle}</strong><span>${COPY.privateMessage}</span></div>`;
     }
 
+    // Grids outlive their players. Clear the previous profile's heart and
+    // let the player recheck the visible cards in its usual batches.
+    function invalidateHearts(posts) {
+        for (const post of posts) {
+            post.liked_by_me = false;
+            hooks.hearts.stale.add(post);
+        }
+    }
+
     async function loadPosts(visit, first = false) {
         if (visit.loadingPosts || (!first && !visit.cursor)) return;
         const request = Symbol("grid");
@@ -445,6 +454,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const host = visit.screen.querySelector("[data-fy-grid-host]");
         try {
             const tab = visit.tab;
+            const actor = selection();
             const page = await fetchTab(visit, tab, first ? null : visit.cursor);
             if (visit.loadingPosts !== request) return;
             for (const id of page?.private_repost_ids || []) visit.privateRepostIds.add(id);
@@ -456,6 +466,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             }
             if (visit.loadingPosts !== request) return;
             visit.loaded = true;
+            if (actor !== selection()) invalidateHearts(fresh);
             visit.posts.push(...fresh);
             visit.cursor = page?.next_cursor || null;
             renderGrid(visit);
@@ -885,6 +896,12 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
 
     return {
         open: openProfile,
+        selectionChanged() {
+            for (const visit of open) {
+                invalidateHearts(visit.posts);
+                for (const grid of Object.values(visit.byTab)) invalidateHearts(grid.posts);
+            }
+        },
         ownerChanged(post, change) {
             if (!("pinned" in change || "audience" in change)) return;
             for (const visit of open) {

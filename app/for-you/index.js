@@ -398,6 +398,7 @@ export async function createForYou(context) {
         if (previous) document.querySelectorAll("dialog.fy-share-sheet[open]").forEach(dialog => dialog.close());
         hearts.reset();
         selection = next;
+        profiles?.selectionChanged();
         discover?.selectionChanged();
         reposts.sync();
         for (const player of players()) player.selectionChanged(previous);
