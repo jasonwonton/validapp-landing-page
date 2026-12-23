@@ -76,8 +76,8 @@ export function pickVideo(media, hint = connectionHint()) {
     return { url: media.url, rendition: "720p" };
 }
 
-// Firefox can send a cross-origin video range directly to the edge in
-// no-cors mode. Viewer-bound renditions need the worker's keyed fetch.
+// Firefox can send a cross-origin video or audio range directly to the edge
+// in no-cors mode. Viewer-bound media needs the worker's keyed fetch.
 // Pooled players must drop the attribute again for ordinary media.
 export function setVideoSource(video, url, media) {
     if (hasHeaders(media?.request_headers)) {

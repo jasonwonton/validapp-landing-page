@@ -9,7 +9,7 @@
 // A video's sound is mixed into it, so its bytes are needed; a photo post
 // only names its sound, which every viewer's app then plays.
 
-import { createMediaKeys } from "./contract.js";
+import { createMediaKeys, setVideoSource } from "./contract.js";
 import { AUTO_TRIES, PickerLists, autoCandidates, isReusable, latestStart, shuffled, soundDetail, soundLine, soundName, soundWindow, tagLine, trendingDetail, windowLength, windowTimes } from "./post-sound-model.js";
 import { clock } from "./post-editor-model.js";
 import { hasAudioTrack } from "./post-editor-sources.js";
@@ -285,7 +285,8 @@ export function createSounds({ api, userId, needsVideo = () => true }) {
                         if (mark !== asks || !dialog.open) return;
                         if (!detail.audio_url) throw refusal(SOUND_COPY.play);
                         mediaKeys.handHeaders(detail.audio_url, detail.audio_request_headers);
-                        player.src = files.get(id)?.playURL || detail.audio_url;
+                        const kept = files.get(id)?.playURL;
+                        setVideoSource(player, kept || detail.audio_url, kept ? null : { request_headers: detail.audio_request_headers });
                         await player.play();
                         if (mark !== asks) return;
                         playing = id;
