@@ -206,7 +206,6 @@ export function createFeedView(context) {
         $("#feedSearch").placeholder = state.feedType === "personal" ? "Search your inbox..." : "Search your school...";
         const query = state.feedSearch.trim().toLowerCase();
         renderPersonalInboxControls();
-        context.askInbox?.()?.renderChrome();
         renderFeedClassmateResults();
         const unblocked = context.hidesBlockedFeedRow ? state.feedItems.filter((item) => !context.hidesBlockedFeedRow(item)) : state.feedItems;
         const visible = query ? unblocked.filter((item) => [item.question_text, item.voted_for_name, item.contact_name, item.voter_name].some((value) => String(value || "").toLowerCase().includes(query))) : unblocked;
@@ -224,7 +223,9 @@ export function createFeedView(context) {
         const searchModel = query ? context.searchModel?.() : null;
         const search = searchModel ? currentInboxSearch(searchModel) : null;
         const searchRows = search ? searchResultRows(searchModel, search, filteredVotes) : [];
-        if (!posts.length && !filteredVotes.length && !anonymousRows.length && !personalTbhRows.length && !schoolTbhRows.length && !searchRows.length) {
+        const empty = !posts.length && !filteredVotes.length && !anonymousRows.length && !personalTbhRows.length && !schoolTbhRows.length && !searchRows.length;
+        context.askInbox?.()?.renderChrome({ empty });
+        if (empty) {
             // A search that matched classmates is not empty: their section above is the result.
             // Nor is one still loading: "No results" waits for the answer to this query.
             const searchPending = query && !search?.submitted && !search?.error && state.feedSearch.trim() !== (state.feedAppliedSearch || "");

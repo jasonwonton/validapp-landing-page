@@ -41,17 +41,11 @@
 }
 #feedPanel .feed-search input::placeholder { color: var(--muted); opacity: 1; }
 #feedPanel .feed-search:focus-within { outline: 2px solid var(--muted); outline-offset: 2px; }
-#feedPanel .ask-card-last .ask-classmates-pill { min-height: 44px; }
-#feedPanel .ask-card { margin-inline: -6px; padding: 14px; gap: 8px; }
-#feedPanel .ask-card-actions { gap: 8px; }
-#feedPanel .ask-card-story { font-size: .9375rem; padding-inline: 6px; gap: 6px; }
-#feedPanel .ask-card-top { gap: 8px; }
 @media (max-width: 375px) {
     #feedPanel .personal-inbox-filter-rail { column-gap: 4px; }
     #feedPanel .personal-inbox-filter-rail button { font-size: .9rem; gap: 3px; padding-inline: 5px; }
     #feedPanel .personal-inbox-filter-rail button small { min-width: 18px; padding-inline: 3px; }
     #feedPanel .school-feed-controls > div { flex-basis: 100%; }
-    #feedPanel .ask-card-story { padding-inline: 4px; }
 }
 
 /* Let artwork give way to a longer question before Play actions fall under
