@@ -1,5 +1,4 @@
 import { cameraStreamRequest, releaseStreamRequest } from "../camera/stream-request.js";
-import { appendPage, requestBody as searchBody } from "../search/model.js";
 import { planTokenFromURL } from "../routes/plan-link.js";
 import { bindMessageActions, messageActionsMarkup } from './actions.js';
 import { HISTORY_MODES, canSaveMessage, historyVisible, createHistoryReceipts } from './history.js';
@@ -1699,7 +1698,9 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         button.disabled = true;
         button.textContent = "Loading…";
         try {
-            const page = await api.searchContent(userId(), searchBody({
+            const { appendPage, requestBody } = await import("../search/model.js");
+            if (!searchCurrent(generation) || !button.isConnected) return;
+            const page = await api.searchContent(userId(), requestBody({
                 query, scope: "personal", types: [type], cursorType: type, cursor,
                 timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             }));
