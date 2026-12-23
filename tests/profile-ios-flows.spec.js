@@ -189,7 +189,7 @@ test("God Mode card, Earn chooser and paywall terms match iOS", async ({ page })
     // The weekly-only paywall (the server lists no yearly).
     await openProfile(page, "&plans=0");
     const card = page.locator("#godModeCard");
-    await expect(card).toContainText("$6.99/week");
+    await expect(card).toContainText("$9.99/week");
     await expect(card).toContainText("Reveal 2 voters or anonymous question authors every week.");
     await expect(card.getByRole("button", { name: "Start God Mode" })).toHaveText("Start God Mode");
     await card.getByRole("button", { name: "Start God Mode" }).click();
