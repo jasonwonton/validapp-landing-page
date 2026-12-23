@@ -57,6 +57,11 @@ for (const theme of ["light", "dark"]) test("a fresh left swipe past the final p
         await touch("touchEnd");
     };
     if (index === 6) {
+        const counter = await post.locator("[data-fy-counter]").boundingBox();
+        const header = await layer(page).locator(".fy-header").boundingBox();
+        const rail = await post.locator(".fy-rail").boundingBox();
+        expect(counter.y).toBeGreaterThanOrEqual(header.y + header.height);
+        expect(counter.y + counter.height).toBeLessThanOrEqual(rail.y);
         for (const count of ["2/3", "3/3"]) {
             await slide();
             await expect(post.locator("[data-fy-counter]")).toHaveText(count);

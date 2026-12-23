@@ -135,7 +135,6 @@ span.fy-manage-stat { cursor: default; }
    (--fy-header-extra, set only while wrapped; 0 otherwise, so the usual
    layout is untouched). */
 .fy-layer .fy-info { max-height: calc(100% - var(--fy-bottom) - env(safe-area-inset-top) - 64px - var(--fy-header-extra, 0px)); }
-.fy-layer .fy-counter { top: calc(env(safe-area-inset-top) + 16px + var(--fy-header-extra, 0px)); }
 .fy-layer .fy-state-card { padding-top: calc(env(safe-area-inset-top) + clamp(76px, 16dvh, 136px) + var(--fy-header-extra, 0px)); }
 /* The rail never reaches up under the header (its top button sat under your
    profile button at 320 px and 150%): capped as .fy-info is, its top items
