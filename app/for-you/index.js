@@ -317,7 +317,12 @@ export async function createForYou(context) {
         if (!shown || document.hidden || profiles?.isOpen()) return;
         const covered = document.body.classList.contains("detail-screen-open");
         if (covered && feed.isShown()) feed.hide();
-        else if (!covered && !feed.isShown() && list.loadedOnce) feed.show();
+        else if (!covered && !feed.isShown()) {
+            if (list.loadedOnce) feed.show();
+            // The first request may have been invalidated by a profile
+            // change under Discover. Leave actual failures for Try again.
+            else if (!loading && !loadFailed && enabled()) void loadFirst("feed");
+        }
     }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
 
     // A person blocked anywhere in the app (a chat, a profile, the Feed, a
