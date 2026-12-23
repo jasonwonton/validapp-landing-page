@@ -1,4 +1,5 @@
 import { announceBlockChange } from "./api.js";
+import { COPY as CONTACTS_COPY } from "./contacts/model.js";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -1104,6 +1105,7 @@ export class DemoAPI {
             enable_web_media_ingest: ["1", "fail"].includes(query.get("ingest")),
             // ?photogroups=1: several photos sent together (chat/photo-groups.js).
             ...(query.get("photogroups") === "1" && { chat_photo_groups_enabled: true }),
+            contacts_upload_disclosure_text: CONTACTS_COPY.note,
             nomination_aura_cost: 100,
             tbh_request_aura_cost: 100,
             question_submission_aura_cost: 200,

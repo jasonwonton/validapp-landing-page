@@ -11,7 +11,9 @@ export const phoneKey = (phone) => String(phone ?? "").replace(/\D/g, "").slice(
 export const COPY = Object.freeze({
     askTitle: "Find your friends",
     askBody: "Valid uses your contacts to show which friends are here and get them in your polls.",
-    note: "Valid uploads your contacts to match you with friends.",
+    // For when the server sends no contacts_upload_disclosure_text: the sentence the
+    // iPhone app shows. index.html has the same words for sign-up.
+    note: "🔒 Valid uploads your contacts to our servers to match you with friends. We will never spam your contacts.",
     choose: "Choose Friends",
     chooseMore: "Choose More Friends",
     notNow: "Not now",

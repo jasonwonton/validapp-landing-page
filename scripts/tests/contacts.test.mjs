@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { chromeLink } from "../../app/contacts/chrome.js";
 import { messagesLink } from "../../app/contacts/invite.js";
-import { addPicks, friendsOnValid, pendingRows, readSettings, showsSwitch, sortPicks } from "../../app/contacts/model.js";
+import { COPY, addPicks, friendsOnValid, pendingRows, readSettings, showsSwitch, sortPicks } from "../../app/contacts/model.js";
 import { uploadContacts } from "../../app/contacts/upload.js";
+import { noteMarkup } from "../../app/contacts/view.js";
 import { contactUploadPayload } from "../../app/play-choices.js";
 
 const pick = (...people) => contactUploadPayload(people.map(([name, ...tel]) => ({ name: [name], tel })));
@@ -46,6 +48,13 @@ test("the switch shows only with contacts for it to show or hide, and stays once
     assert.equal(showsSwitch(null, true), false);
     assert.equal(showsSwitch(readSettings(null)), false);
     assert.equal(showsSwitch(readSettings({ detail: "Not Found" })), false);
+});
+
+test("the privacy line is the server's, else one sentence, the same at sign-up", async () => {
+    assert.match(noteMarkup("Server <words>."), /^Server &lt;words&gt;\. <a href="[^"]*privacy-policy\.html"/);
+    for (const none of [undefined, null, "  "]) assert.ok(noteMarkup(none).startsWith(`${COPY.note} <a `));
+    const page = await readFile(new URL("../../app/index.html", import.meta.url), "utf8");
+    assert.ok(page.includes(`class="signup-contacts-privacy">${COPY.note} <a href="../privacy-policy.html"`));
 });
 
 test("an upload tries a busy server once more, and stops for an account that left", async () => {
