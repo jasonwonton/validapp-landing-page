@@ -21,10 +21,13 @@ export async function mountBadge(slot) {
     if (!slot.isConnected) return;
     slot.innerHTML = profileRowMarkup("verified");
     slot.hidden = false;
-    slot.querySelector("button").addEventListener("click", explain);
+    slot.querySelector("button").addEventListener("click", showSchoolEmailExplanation);
 }
 
-function explain() {
+/** What the badge means, over any screen (SchoolEmailExplanationSheet). */
+export async function showSchoolEmailExplanation() {
+    await ensureBadgeStyles();
+    if (document.querySelector("#schoolEmailExplanation")) return;
     const dialog = document.createElement("dialog");
     dialog.id = "schoolEmailExplanation";
     dialog.className = "modal school-email-sheet";

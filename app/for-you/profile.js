@@ -688,7 +688,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (!event.target.closest("[data-fy-views-note]")) visit.screen.querySelector("[data-fy-views-note]")?.remove();
             if (event.target.closest("[data-fy-photo]")) return void openPhoto(visit.profile);
             if (event.target.closest("[data-fy-share-profile]")) return void shareSheet({ profile: { identityId: visit.identityId, handle: visit.profile?.username || "" }, api, chatsEnabled: api.chatsEnabled() });
-            if (event.target.closest("[data-fy-school-email]")) return void import("../settings/school-email.js").then(m => m.showSchoolEmailExplanation()).catch(() => null);
+            if (event.target.closest("[data-fy-school-email]")) return void import("../settings/school-email-badge.js").then(m => m.showSchoolEmailExplanation()).catch(() => null);
             if (event.target.closest("[data-fy-bell]")) return void toggleBell(visit);
             const mention = event.target.closest("[data-fy-mention]");
             if (mention) {
