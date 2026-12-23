@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
@@ -175,6 +176,38 @@ test("the switch turns the link off and on; Settings' card agrees", async ({ pag
     // Settings' card went home.
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await expect(page.locator("#profilePanel #askLinkSection")).toHaveCount(1);
+});
+
+test("the posted picture is a 1080 × 1920 PNG with the iPhone's words and the account's own link; the card's has no link", async ({ page }) => {
+    // The picture is a canvas: keep what is written on each one.
+    await page.addInitScript(() => {
+        window.__written = [];
+        const fillText = CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+            window.__written.push(String(text));
+            return fillText.call(this, text, ...rest);
+        };
+    });
+    const askCard = await openAskMe(page);
+    await expect(askCard.locator("[data-ask-preview] canvas")).toBeVisible();
+    const card = await page.evaluate(() => { navigator.canShare = () => false; return window.__written.splice(0); });
+    expect(card).toContain("paste your link sticker here");
+    expect(card.join("|")).not.toMatch(/validapp\.lol|ADD LINK/);
+    for (const [name, platform, words] of [["Instagram Story", "instagram", "paste your link sticker here"], ["Snapchat Story", "snapchat", "paste your link here"]]) {
+        const waiting = page.waitForEvent("download");
+        await askCard.getByRole("button", { name }).click();
+        const download = await waiting;
+        expect(download.suggestedFilename()).toBe(`valid-ask-${platform}.png`);
+        const png = await readFile(await download.path());
+        expect(png.subarray(1, 4).toString()).toBe("PNG");
+        expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1080, 1920]);
+        const written = await page.evaluate(() => window.__written.splice(0));
+        // The plain link, never the tracked one that was copied.
+        expect(written).toEqual(expect.arrayContaining([words, "validapp.lol/a/jules-demo"]));
+        await expect(page.locator("#askStoryInstructionsDialog")).toBeVisible();
+        await page.goBack();
+        await expect(page.locator("#askStoryInstructionsDialog")).toBeHidden();
+    }
 });
 
 test("a Story button while Ask Me is off turns it on first, then shares", async ({ page }) => {
