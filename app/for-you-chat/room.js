@@ -1,6 +1,6 @@
 import { CHAT_REACTIONS } from "../chat/models.js";
 import { uiIcon } from "../ui-icons.js";
-import { esc } from "../for-you/view.js";
+import { avatarMarkup, esc, onAvatarError } from "../for-you/view.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { chatActions } from "./actions.js";
 import { showToast } from "../toast.js";
@@ -23,6 +23,22 @@ const requestLimit = "Wait for a reply to send more.";
 const readOnly = "You can no longer send messages in this chat.";
 const action = (name, label, extra = "") => `<button type="button" data-do="${name}" ${extra}>${label}</button>`;
 
+function requestPanel(room, actor, reason) {
+    const handle = "@" + room.peer_username;
+    const avatar = avatarMarkup({ avatar_url: room.peer_avatar_url }, { size: "row" });
+    const profile = room.peer_identity_id && room.peer_identity_id !== actor && room.peer_username
+        ? action("peer", avatar, `aria-label="${esc(handle)}’s profile" data-haptic="selection"`) : avatar;
+    const decision = (name, label) => action(name, label,
+        `class="fy-follow-button${name === "accept" ? " is-primary" : ""}" aria-description="${esc(handle)}’s request"`);
+    return `<fieldset aria-label="Message request">
+        <div class="dm-request-peer">${profile}<div>${esc(handle)} wants to message you.<small>Not a mutual · From For You</small></div></div>
+        <div class="dm-request-note">${uiIcon("eye-slash")}<span>They won’t know you’ve seen it unless you accept.</span></div>
+        ${reason ? `<p>${esc(reason)}</p>` : ""}
+        <div class="dm-request-actions">${reason ? "" : decision("accept", "Accept")}${decision("decline", "Decline")}</div>
+        <div class="dm-request-safety">${action("block", "Block")}${action("report", "Report")}</div>
+    </fieldset>`;
+}
+
 export function openRoom({ actor, host, valid, screen, read, write, block, back }, options, preview) {
     const pane = screen.querySelector(".dm-pane");
     pane.innerHTML = `<div class="dm-timeline"><div class="dm-scroll" tabindex="0" aria-label="Messages">
@@ -35,6 +51,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
     const list = $("[data-messages]");
     const menu = $("[data-menu]");
     const controls = $("[data-controls]");
+    controls.addEventListener("error", onAvatarError, true);
     const form = $("form");
     const error = $("[data-error]");
     const more = screen.querySelector("[data-options]");
@@ -220,8 +237,10 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         }
         if (received()) {
             const reason = refusalLine || (room.can_send !== true && readOnly);
-            controls.innerHTML = `<p>${esc(reason || "@" + room.peer_username + " wants to message you.")}</p>
-                <small>They won’t know you’ve seen it unless you accept.</small><div>${action("decline", "Decline")}${reason ? "" : action("accept", "Accept")}</div>`;
+            // Preserve the focused control through live message refreshes.
+            if (!controls.firstElementChild) controls.replaceChildren();
+            reconcileKeyedElements(controls, [{ key: "request", html: requestPanel(room, actor, reason) }]);
+            controls.firstElementChild.disabled = Boolean(busy);
         } else if (refusalLine) controls.textContent = refusalLine;
         else if (room.state === "request_sent" && room.requests_left === 0) {
             controls.textContent = `Request sent. You can send more once @${room.peer_username} replies.`;
@@ -489,12 +508,17 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         version++;
         if (button) button.disabled = true;
         busy = true;
+        controls.firstElementChild?.toggleAttribute("disabled", true);
         try { await act(name, msg, button); }
         catch (err) {
             if (!valid() || (name === "accept" && refuseSending(err))) return;
             showToast(err.detail?.message || "Couldn't do that. Try again.");
         }
-        finally { busy = false; if (button) button.disabled = false; }
+        finally {
+            busy = false;
+            if (button) button.disabled = false;
+            controls.firstElementChild?.removeAttribute("disabled");
+        }
     }
     const unbind = bindMessageGestures(list, {
         allowed(id, kind) {
