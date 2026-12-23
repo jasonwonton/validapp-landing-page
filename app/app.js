@@ -2943,17 +2943,18 @@ function renderGodModeCard() {
     const valueProps = godModeCardLines(userId);
     const compact = profileRedesign() && !active;
     const plans = godModeWebPlans();
-    const loading = state.config?.god_mode_yearly_plan_enabled && state.godModeBilling?.userId !== userId;
-    const price = plans ? `${formatCents(plans.yearly.price_cents)}/year` : loading ? "" : `$${godModeConfigPrice().toFixed(2)}/week`;
+    const loading = state.godModeBilling?.userId !== userId;
+    const blocked = checkoutBlock();
+    const price = plans ? `${formatCents(plans.yearly.price_cents)}/year` : loading || blocked ? "" : weeklyPrice();
     // SettingsView.task: Memify's line waits for the server's yes.
     refreshGodModeMemify(userId);
     $("#godModeCard").innerHTML = `<article class="god-mode-card ${active ? "active" : ""}">
-        <div class="god-mode-title"><span>${GOD_MODE_CROWN_ICON}</span><div><strong>${active ? "God Mode Active" : "God Mode"}</strong><small>${active ? "Your benefits are active" : price}</small></div>${active ? `<span class="god-mode-active">\u2728 Active</span>` : ""}</div>
+        <div class="god-mode-title"><span>${GOD_MODE_CROWN_ICON}</span><div><strong>${active ? "God Mode Active" : "God Mode"}</strong><small>${active ? "Your benefits are active" : escapeHTML(price)}</small></div>${active ? `<span class="god-mode-active">\u2728 Active</span>` : ""}</div>
         ${compact ? `<div class="profile-benefits"><strong>See who picked you in polls.</strong>
             <span>${godModeRevealsPerWeek()} reveals a week · first-letter hints</span>
             <span>2x aura · boosted in polls</span></div>` : `<p class="god-mode-benefits-heading">${active ? "You\u2019re enjoying:" : "Go legendary with:"}</p>
         <ul>${valueProps.map((prop) => `<li>${escapeHTML(prop)}</li>`).join("")}</ul>`}
-        ${active ? "" : `<button class="god-mode-start-button" type="button" data-open-god-mode><span><strong>Start God Mode</strong></span></button>`}
+        ${active ? "" : `<button class="god-mode-start-button" type="button" data-open-god-mode><span><strong>${blocked ? "Earn God Mode" : "Start God Mode"}</strong></span></button>`}
     </article>`;
 }
 
@@ -2968,25 +2969,41 @@ function hasStripeGodMode() {
     return hasActiveGodMode() && billing?.userId === api.user?.id && billing.provider === "stripe";
 }
 
+// A slow Profile read must not replace a newer answer from the open paywall.
+let billingRead = 0;
 async function refreshGodModeBilling() {
     const userId = api.user?.id;
     const current = accountScope();
     if (!userId || typeof api.getGodModeBilling !== "function") return;
+    const read = ++billingRead;
     try {
         const billing = await api.getGodModeBilling(userId);
-        if (!current()) return;
+        if (!current() || read !== billingRead) return;
         state.godModeBilling = {
             userId,
             provider: billing?.provider || null,
-            subscribed: billing?.subscribed === true,
+            blocked: billing?.subscribed === true ? "subscribed" : billing?.web_checkout?.available === false
+                ? billing.web_checkout.reason || "unavailable" : null,
             stripeStatus: billing?.stripe_status || null,
             cancelAtPeriodEnd: billing?.cancel_at_period_end === true,
             expiresAt: billing?.expires_at || null,
             manage: billing?.manage || null,
             webPriceLabel: billing?.web_checkout?.price_label || null,
-            webPlans: godModeWebPlansFrom(billing),
+            webPlans: billing?.subscribed === true ? null : godModeWebPlansFrom(billing),
         };
         if (billing?.cancel_at_period_end === true) state.godModeCancellation = billing;
+        // Billing can restore a missed webhook. Let an older Profile read finish
+        // first, then verify the entitlement on the current account.
+        if (billing?.subscribed === true && !hasActiveGodMode()) {
+            await state.profilePanelLoading;
+            if (!current() || read !== billingRead) return;
+            if (!hasActiveGodMode()) {
+                const user = await api.getUser(userId);
+                if (!current() || read !== billingRead) return;
+                if (user.subscribed_user === true) api.user.subscribed_user = true;
+            }
+            if (hasActiveGodMode()) $("#godModePitchDialog").close();
+        }
     } catch {
         return;
     }
@@ -3042,10 +3059,14 @@ function syncGodModeCarouselDots() {
 
 // The web price: Stripe's own label from the billing status when the server
 // sends it ("$6.99/week"), else the configured display price.
-function godModeWebPriceLine() {
+function weeklyPrice() {
     const label = state.godModeBilling?.userId === api.user?.id ? state.godModeBilling?.webPriceLabel : null;
-    if (label) return label.replace(/\/(\w+)$/, " per $1");
-    return `$${godModeConfigPrice().toFixed(2)} per week`;
+    return label || `$${godModeConfigPrice().toFixed(2)}/week`;
+}
+
+function checkoutBlock() {
+    const billing = state.godModeBilling;
+    return billing?.userId === api.user?.id ? billing?.blocked : null;
 }
 
 // { yearly, weekly } when the server sells both on the web
@@ -3088,19 +3109,31 @@ function godModePlanSwitchHTML(plans) {
 // yearly, the per-week figure ("$79.99/year · $1.54/week").
 function godModeCheckoutLabelHTML() {
     const plans = godModeWebPlans();
-    if (!plans) return `<strong>Start God Mode</strong><small id="godModeCheckoutPrice">${escapeHTML(godModeWebPriceLine())}</small>`;
+    if (!plans) return `<strong>Start God Mode</strong><small id="godModeCheckoutPrice">${escapeHTML(weeklyPrice().replace(/\/(\w+)$/, " per $1"))}</small>`;
     const plan = plans[state.godModePlan];
     const billed = `${formatCents(plan.price_cents)}/${plan.price_interval}`;
     const perWeek = state.godModePlan === "yearly" ? ` · ${formatCents(Math.round(plan.price_cents / 52))}/week` : "";
     return `<strong>Start God Mode</strong><small id="godModeCheckoutPrice" class="god-mode-checkout-price"><b>${billed}</b>${perWeek}</small>`;
 }
 
-function godModePitchActionsHTML() {
+function godModePaymentHTML() {
+    const reason = checkoutBlock();
+    if (!reason) return `<button class="god-mode-checkout-button" type="button" data-plan="${godModeWebPlans() ? state.godModePlan : ""}" data-start-god-mode><span>${godModeCheckoutLabelHTML()}</span></button>`;
+    if (reason === "stripe_billing" && state.godModeBilling.manage === "stripe_portal") {
+        return '<button class="god-mode-checkout-button" type="button" data-manage-billing>Manage billing</button>';
+    }
+    const message = reason === "apple_billing" || reason === "apple_renewing"
+        ? "This account’s God Mode billing is managed through Apple."
+        : "Checkout is unavailable right now.";
+    return `<p class="god-mode-legal" role="status">${message}</p>`;
+}
+
+function godModePitchActionsHTML(waiting) {
     const plans = godModeWebPlans();
     return `
             <button class="god-mode-earn-button" type="button" data-earn-god-mode><strong>${plans ? "Invite friends to earn God Mode" : "Earn God Mode"}</strong><small id="godModeInviteProgress">${escapeHTML(godModeEarnNote())}</small></button>
             ${plans ? godModePlanSwitchHTML(plans) : ""}
-            <button class="god-mode-checkout-button" type="button" data-plan="${plans ? state.godModePlan : ""}" data-start-god-mode><span>${godModeCheckoutLabelHTML()}</span></button>
+            ${waiting ? "" : godModePaymentHTML()}
             <button class="god-mode-maybe-button" type="button" data-close-dialog>Maybe later</button>
             <p id="godModeCheckoutStatus" class="status-message" role="status"></p>
             <p class="god-mode-legal"><a href="/terms.html">Terms</a><span>·</span><a href="/privacy-policy.html">Privacy Policy</a></p>
@@ -3110,18 +3143,19 @@ function godModePitchActionsHTML() {
 // The renewal line names the picked plan's period (the weekly-only paywall
 // keeps its weekly line).
 function godModeTermsText() {
+    if (checkoutBlock()) return "";
     const period = godModeWebPlans() && state.godModePlan === "yearly" ? "year" : "week";
     return `Payment is charged by Stripe at checkout and renews every ${period} until you cancel. Cancel anytime from Profile › Profile information; God Mode stays on until the end of the paid ${period}.`;
 }
 
-function renderGodModePitchActions() {
+function renderGodModePitchActions(waiting = false) {
     const actions = $("#godModePitchBody .god-mode-pitch-actions");
     if (!actions) return;
     const status = $("#godModeCheckoutStatus")?.textContent || "";
-    actions.innerHTML = godModePitchActionsHTML();
+    actions.innerHTML = godModePitchActionsHTML(waiting);
     $("#godModeCheckoutStatus").textContent = status;
     const terms = $("#godModePitchBody .god-mode-terms");
-    if (terms) terms.textContent = godModeTermsText();
+    if (terms) terms.textContent = waiting ? "" : godModeTermsText();
 }
 
 function selectGodModePlan(plan) {
@@ -3137,32 +3171,15 @@ function renderGodModePitch() {
     const memify = Boolean(godModeMemify?.memifyOffered(api.user?.id));
     // Every open reads the server's plans: the yearly can start or stop
     // being sold between opens.
+    const current = accountScope();
     void refreshGodModeBilling().then(() => {
-        if ($("#godModePitchDialog").open && !state.godModeCheckoutBusy) renderGodModePitchActions();
+        if (current() && $("#godModePitchDialog").open && !state.godModeCheckoutBusy) renderGodModePitchActions();
     });
-    const revealNames = ["Sydney Sweeney", "LaMelo Ball", "Jordan Lee", "Taylor Swift"];
-    // GodModePitchView: a sheet with a grabber and no close button; drag down or "Maybe later".
-    $("#godModePitchBody").innerHTML = `<span class="god-mode-pitch-grabber" aria-hidden="true"></span>
-        <section class="god-mode-pitch-hero">
-            <h2>See who likes you with</h2>
-            <div class="god-mode-pitch-brand"><img loading="lazy" decoding="async" src="../assets/app/crown.webp" alt=""><strong>God Mode</strong></div>
-        </section>
-        <div class="god-mode-benefit-carousel" aria-label="God Mode benefits">
-            <article class="god-mode-benefit-card">
-                <div class="god-mode-reveal-preview" aria-hidden="true">
-                    <img loading="lazy" decoding="async" class="god-mode-letter" src="../assets/app/letter_aligned.webp" alt="">
-                    <span class="god-mode-lens"><img loading="lazy" decoding="async" src="../assets/app/magnifying_glass.webp" alt=""><span class="god-mode-reveal-names">${revealNames.map((name) => `<strong>${escapeHTML(name).replace(" ", "<br>")}</strong>`).join("")}</span></span>
-                </div>
-                <h3>${weeklyReveals} Reveals / Week</h3><p>Reveal ${weeklyReveals} voters or anonymous question authors every week.</p>
-            </article>
-            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image scroll" src="../assets/app/scroll.webp" alt=""><h3>First-Letter Hints</h3><p>Get the first letter on every personal poll.</p></article>
-            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image aura" src="../assets/app/aura.webp" alt=""><h3>2× Aura Boost</h3><p>Earn double aura on every answer you give in Play.</p></article>
-            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image rocket" src="../assets/app/rocket.webp" alt=""><h3>Get boosted</h3><p>Get boosted to the top of your classmates\u2019 polls.</p></article>
-            ${memify ? '<article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image" src="../assets/app/memify_switch.svg" alt=""><h3>Memify as much as you want</h3><p>Memify up to 100 times a day.</p></article>' : ""}
-        </div>
-        <div class="god-mode-page-dots" aria-hidden="true"><span class="active"></span><span></span><span></span><span></span>${memify ? "<span></span>" : ""}</div>
-        <div class="god-mode-pitch-actions">${godModePitchActionsHTML()}</div>
-        <p class="god-mode-terms">${escapeHTML(godModeTermsText())}</p>`;
+    const content = $("#godModePitchTemplate").content.cloneNode(true);
+    for (const count of content.querySelectorAll("[data-weekly-reveals]")) count.textContent = weeklyReveals;
+    if (!memify) for (const node of content.querySelectorAll("[data-needs-memify]")) node.remove();
+    $("#godModePitchBody").replaceChildren(content);
+    renderGodModePitchActions(state.godModeBilling?.userId !== api.user?.id);
     $(".god-mode-benefit-carousel")?.addEventListener("scroll", syncGodModeCarouselDots, { passive: true });
 }
 
@@ -3230,7 +3247,7 @@ async function checkStripeCheckout() {
 }
 
 async function startGodModeCheckout(button) {
-    if (state.godModeCheckoutBusy) return;
+    if (state.godModeCheckoutBusy || checkoutBlock()) return;
     if (hasActiveGodMode()) {
         if ($("#godModePitchDialog").open) $("#godModePitchDialog").close();
         renderGodModeCard();
@@ -3260,6 +3277,7 @@ async function startGodModeCheckout(button) {
             showToast("God Mode is already active");
             return;
         }
+        if (checkoutBlock()) { checkoutWindow?.close(); return; }
         // No plan when the server offers no choice: the request older builds sent.
 
         const checkout = await api.createGodModeCheckout(api.user.id, plan);
@@ -3279,15 +3297,21 @@ async function startGodModeCheckout(button) {
     } catch (error) {
         checkoutWindow?.close();
         if (!current()) return;
-        if (error?.status === 409 && plan === "yearly" && state.godModeBilling) {
+        const unavailable = "Yearly isn't available right now. Try weekly.";
+        if (error?.status === 409 && plan === "yearly" && state.godModeBilling
+            && (error.detail || error.message) === unavailable) {
             // The yearly stopped being sold since the paywall opened: back to
             // the weekly-only paywall, with the server's sentence ("Yearly
             // isn't available right now. Try weekly.").
             state.godModeBilling.webPlans = null;
             renderGodModeCard();
             renderGodModePitchActions();
-            $("#godModeCheckoutStatus").textContent = userMessage(error, "Yearly isn't available right now. Try weekly.");
+            $("#godModeCheckoutStatus").textContent = unavailable;
             return;
+        }
+        if (error?.status === 409) {
+            await refreshGodModeBilling();
+            if (!current() || checkoutBlock()) return;
         }
         status.textContent = userMessage(error, "Could not start Stripe checkout.");
     } finally {
@@ -9634,9 +9658,7 @@ function openGodModePlan() {
     $("#godModePlanDialog").showModal();
 }
 
-async function openGodModeBillingPortal() {
-    const row = $("#godModeBillingRow");
-    const status = $("#profileGodModeStatus");
+async function openGodModeBillingPortal(row = $("#godModeBillingRow"), status = $("#profileGodModeStatus")) {
     if (row.disabled) return;
     row.disabled = true;
     row.setAttribute("aria-busy", "true");
@@ -13041,6 +13063,8 @@ function bindEvents() {
             selectGodModePlan(planButton.dataset.godModePlan);
             return;
         }
+        const update = event.target.closest("[data-manage-billing]");
+        if (update) return void openGodModeBillingPortal(update, $("#godModeCheckoutStatus"));
         const checkoutButton = event.target.closest("[data-start-god-mode]");
         if (checkoutButton) {
             startGodModeCheckout(checkoutButton);
