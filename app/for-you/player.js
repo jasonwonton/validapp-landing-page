@@ -17,13 +17,16 @@
 
 import { isVideoPost } from "./model.js";
 import { postPageMarkup, feedCardMarkup, endPageMarkup } from "./view.js";
-import { markSlowLink, pickVideo, setVideoSource } from "./contract.js";
+import { linkIsSlow, markSlowLink, pickVideo, setVideoSource } from "./contract.js";
 
 const POOL_SIZE = 3;
 const IMAGE_WINDOW = 2;
 const SETTLE_IDLE_MS = 140;
 const LEAD_SECONDS = 2;
-const SLOW_START_MS = 1500;
+// A clip should be moving 1 s after its first bytes. Before those it is only
+// the round trips, which say nothing about 720p, unless nothing comes at all.
+const SLOW_START_MS = 1000;
+const NO_DATA_MS = 4000;
 
 /** Enough is here to play on for a moment: 2 s past the playhead, or the rest of the clip. */
 function hasLead({ buffered, currentTime: at, duration }) {
@@ -32,6 +35,15 @@ function hasLead({ buffered, currentTime: at, duration }) {
     }
     return false;
 }
+
+/**
+ * It can play on while others load. Safari (the only one with presentation
+ * modes) updates `buffered` just every few seconds and says "can play
+ * through" late, so there the first picture is enough until the link has
+ * proved slow.
+ */
+const canPlayOn = (video) => hasLead(video)
+    || ("webkitSetPresentationMode" in video && video.readyState >= (linkIsSlow() ? 4 : 2));
 
 /** Still using the link. A new source reads "no source" until its request starts. */
 const isLoading = (video) => !video.error && video.networkState >= HTMLMediaElement.NETWORK_LOADING;
@@ -80,7 +92,8 @@ export function createPager({
                 if (type === "loadeddata") pages.get(postId)?.classList.add("has-frame");
                 if (type === "playing" || type === "ratechange" || type === "seeked") syncProgress(video);
                 if (type === "pause" || type === "waiting") video.__progress?.pause();
-                // A cold start waits too, at 0: that is the start timer's to judge.
+                if (type === "loadedmetadata" && postId && postId === activePost()?.id) judgeStart(video);
+                // A cold start waits too, at 0: that is judgeStart's to say.
                 if (type === "waiting" && video.currentTime > 0) ranDry(video);
                 if (postId) onVideoEvent(type, postId, video, event);
             });
@@ -300,7 +313,7 @@ export function createPager({
         const nextId = posts[activeCard ? activeIndex : activeIndex + 1]?.id;
         const hungry = () => {
             const video = shownId && videoFor(shownId);
-            return Boolean(video) && isLoading(video) && !hasLead(video);
+            return Boolean(video) && isLoading(video) && !canPlayOn(video);
         };
         const nextOpening = () => {
             const video = nextId && videoFor(nextId);
@@ -328,6 +341,12 @@ export function createPager({
         if (!live() || video.paused || video.seeking || video.dataset.postId !== activePost()?.id || !isLoading(video) || hasLead(video)) return;
         markSlowLink();
         loadNeighbours();
+    }
+
+    function judgeStart(video) {
+        const { postId } = video.dataset, from = video.currentTime;
+        clearTimeout(startTimer);
+        startTimer = setTimeout(() => { if (video.dataset.postId === postId && video.currentTime === from) ranDry(video); }, video.readyState ? SLOW_START_MS : NO_DATA_MS);
     }
 
     function videoFor(postId) {
@@ -403,9 +422,7 @@ export function createPager({
         page?.classList.add("is-playing");
         const postId = video.dataset.postId;
         const started = video.play();
-        const from = video.currentTime;
-        clearTimeout(startTimer);
-        startTimer = setTimeout(() => { if (video.dataset.postId === postId && video.currentTime === from) ranDry(video); }, SLOW_START_MS);
+        judgeStart(video);
         started?.catch?.((error) => {
             if (!live() || video.dataset.postId !== postId || error?.name === "AbortError") return;
             page?.classList.remove("is-playing");

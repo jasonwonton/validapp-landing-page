@@ -188,7 +188,8 @@ test.describe("hiding and closing", () => {
         await settled(page);
         await page.evaluate((name) => window.pager[name](), how);
         server.allow("*");
-        await page.waitForTimeout(1500);
+        // Past the longest wait for a first byte (4 s from the start).
+        await page.waitForTimeout(3600);
         expect(server.requests).toEqual(["0-720p"]);
         expect(await linkIsSlow(page)).toBe(false);
     });
@@ -199,7 +200,7 @@ test.describe("480p on a slow link", () => {
         server.allow("*", 0);
         await mount(page, server, "vvvv");
         const before = await page.evaluate(() => { window.first = document.querySelector("video[src]"); return window.first.src; });
-        await expect.poll(() => linkIsSlow(page)).toBe(true);
+        await expect.poll(() => linkIsSlow(page), { timeout: 10_000 }).toBe(true);
         server.allow("0-720p");
         await expect.poll(() => server.requests).toEqual(["0-720p", "1-480p"]);
         expect(await page.evaluate(() => window.first.src)).toBe(before);
@@ -213,14 +214,24 @@ test.describe("480p on a slow link", () => {
         expect(server.requests.filter((name) => name.startsWith("0-"))).toEqual(["0-720p"]);
     });
 
+    test("a slow first answer on a good link is not a slow link", async ({ page }) => {
+        server.allow("*", 0);
+        await mount(page, server, "vvv");
+        await page.waitForTimeout(2200);
+        server.allow("*");
+        await expect.poll(() => server.requests).toEqual(["0-720p", "1-720p", "2-720p"]);
+        await page.waitForTimeout(1300);
+        expect(await linkIsSlow(page)).toBe(false);
+    });
+
     test("a clip on screen that runs dry keeps its file and takes the link back from its neighbours", async ({ page }) => {
         for (const neighbour of ["1-720p", "2-720p"]) server.allow(neighbour, 40_000);
         await mount(page, server, "vvv");
         await expect.poll(() => server.downloading()).toContain("1-720p");
         // Stand in for the moment the buffer ends: the event, nothing ahead, still fetching.
         const dry = (changes = {}) => page.evaluate((changes) => {
-            const video = window.pager.activeVideo(), state = { currentTime: 0.5, networkState: 2, seeking: false, ahead: 0.05, ...changes };
-            for (const name of ["currentTime", "networkState", "seeking"]) Object.defineProperty(video, name, { configurable: true, value: state[name] });
+            const video = window.pager.activeVideo(), state = { currentTime: 0.5, networkState: 2, readyState: 2, seeking: false, ahead: 0.05, ...changes };
+            for (const name of ["currentTime", "networkState", "readyState", "seeking"]) Object.defineProperty(video, name, { configurable: true, value: state[name] });
             Object.defineProperty(video, "buffered", { configurable: true, value: { length: 1, start: () => 0, end: () => state.currentTime + state.ahead } });
             const src = video.src;
             video.dispatchEvent(new Event("waiting"));
