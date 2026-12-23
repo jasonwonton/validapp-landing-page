@@ -193,7 +193,11 @@ export async function createForYou(context) {
         // While Discover is off, tags and sounds draw as plain text and these resolve at once.
         discoverOn: discoverOn(),
         openTag: (tag) => openTag(tag),
-        openSound: (soundId) => openSound(soundId),
+        openSound: async (id, active) => {
+            if (!discoverOn()) return;
+            const pages = await ensureDiscover();
+            if (active()) return pages.openSound(id);
+        },
         // A comment's author (comments.js): their profile, reached through the comment.
         openCommenter: (owner, commentId) => ensureProfiles().then((screens) => screens.open({ owner, sourceCommentId: commentId })),
         config: () => getConfig(),
@@ -314,6 +318,7 @@ export async function createForYou(context) {
             player.wasShown = true;
         }
         visits.stopped(now());
+        discover?.stopPreview();
         profiles?.pause();
         flushOutbox();
     }
@@ -326,8 +331,8 @@ export async function createForYou(context) {
         const resumed = players().filter(player => player.wasShown);
         for (const player of resumed) {
             player.wasShown = false;
-            // A friend's profile keeps the pager paused until it closes.
-            if (player !== feed || player.viewingFriend()) player.show();
+            // A friend profile or sound page keeps the pager paused until it closes.
+            if (player !== feed || player.covered()) player.show();
         }
         if (shown && !profiles?.isOpen() && !document.body.classList.contains("detail-screen-open")) {
             visits.playing(now(), "other");
@@ -346,8 +351,8 @@ export async function createForYou(context) {
     // Another screen of the app over For You (a detail screen, the recap):
     // the video pauses and nothing is counted until it closes.
     new MutationObserver(() => {
-        // The friends list owns this pause and preserves a manual pause on Back.
-        if (!shown || document.hidden || profiles?.isOpen() || feed.viewingFriend()) return;
+        // The originating player preserves a manual pause under profiles and sounds.
+        if (!shown || document.hidden || profiles?.isOpen() || feed.covered()) return;
         const covered = document.body.classList.contains("detail-screen-open");
         if (covered && feed.isShown()) feed.hide();
         else if (!covered && !feed.isShown()) {
@@ -994,6 +999,7 @@ export async function createForYou(context) {
         reset() {
             if (shown) hide();
             profiles?.closeAll();
+            discover?.stopPreview();
             // Setup, Edit profile, and every For You sheet still open (Share,
             // Report, comments, a list's confirmation) close with the account.
             chat?.resetForYouChat();

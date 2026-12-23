@@ -51,7 +51,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     let heartNotice;
     const retried = new Set();
     let sheetsOpen = 0;
-    let friendProfileOpen = false;
+    let covered = false;
     const lifetime = new AbortController();
     const { signal } = lifetime;
     let reads = new AbortController();
@@ -61,7 +61,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     const pager = createPager({
         root, feedCards,
         soundOn: () => sound.on,
-        isShown: () => shown && !friendProfileOpen && !document.hidden,
+        isShown: () => shown && !covered && !document.hidden,
         pageOptions: post => ({ likes: likers(post), watchOnlyLine: watchOnlyLine(selection()), canFollow: canFollow(selection()), discover: hooks.discoverOn === true }),
         onActive: ({ post, previous }) => {
             if (!shown) return;
@@ -122,7 +122,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (post.kind === "carousel" && post.sound?.id) {
             current.music = carouselSound({
                 post, page: () => pager.page(post.id), api, mediaKeys, sound, turnOff: hooks.turnOff,
-                pauses, covered: () => friendProfileOpen,
+                pauses, covered: () => covered,
             });
         }
         void refreshFollow(post);
@@ -695,6 +695,30 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         try { return await open(); } finally { sheetsOpen--; }
     }
 
+    // Only a full screen interrupts a photo's music. Resuming on dismissal
+    // of the friends sheet would re-arm the timeout on an audible track.
+    async function withCover(open, active) {
+        covered = true;
+        current.music?.sync();
+        try { await withSheet(open); }
+        finally {
+            covered = false;
+            if (active()) current.music?.sync();
+        }
+    }
+
+    // Any grid can open a Sound page. Let only the originating player
+    // resume on Back, preserving a viewer's manual pause.
+    async function openSound(post) {
+        if (!shown || covered || sheetsOpen || current?.post !== post || document.hidden) return;
+        const sameSession = api.shareSession(api.account());
+        const active = () => shown && !document.hidden && !signal.aborted && sameSession() && current?.post === post;
+        const playing = pager.activeVideo()?.paused === false;
+        if (playing) pager.pause();
+        try { await withCover(() => hooks.openSound?.(post.sound.id, active), active); }
+        finally { if (playing && active()) pager.resume(); }
+    }
+
     // The main-author shortcut and the friends list use the same classmate
     // screen. Leave the originating player in charge of its pause and return.
     async function openPerson(post, authorButton = null) {
@@ -718,16 +742,12 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 if (!person || current !== showing || !active()
                     || !likers(post)?.friends.some(item => item.user_id === person.user_id)) return;
             }
-            friendProfileOpen = true;
-            current?.music?.sync();
-            await withSheet(() => hooks.openFriend(person.user_id, person));
+            await withCover(() => hooks.openFriend(person.user_id, person), active);
         } finally {
-            friendProfileOpen = false;
             showing.friendsSheet = null;
             if (active()) {
                 if (authorButton?.isConnected) authorButton.focus({ preventScroll: true });
                 if (playing) pager.resume();
-                current?.music?.sync();
             }
         }
     }
@@ -910,7 +930,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (action === "comments") return void openComments(post);
         if (action === "share") return void openShare(post);
         if (action === "options") return void openPostOptions(post);
-        if (action === "sound" && post.sound?.id) return void hooks.openSound?.(post.sound.id);
+        if (action === "sound" && post.sound?.id) return void openSound(post);
         if (action === "profile") {
             if (isAltOwner(post)) return void hooks.openProfile(post);
             return void openPerson(post, event.target.closest("[data-fy-action=profile]"));
@@ -950,7 +970,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         },
         renderEnd: (end) => pager.renderEnd(end),
         isShown: () => shown,
-        viewingFriend: () => friendProfileOpen,
+        covered: () => covered,
         current: () => current?.post || null,
         hasMeasured: id => sessions.has(id),
         /** Starts (or resumes) playing and measuring. */

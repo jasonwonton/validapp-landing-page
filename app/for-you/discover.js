@@ -121,29 +121,51 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
     const players = new Set();
     const grids = new Map();
     const searches = new Set();
-    const audio = new Audio();
-    let playingSound = null;
-    audio.addEventListener("ended", () => { playingSound = null; document.querySelectorAll("[data-fy-sound-play]").forEach(paintPlay); });
-
+    // A preview belongs to the screen that asked for it. A second page
+    // for the same sound must not start or stop the first one's audio.
+    let preview;
     function paintPlay(button) {
-        const on = button.dataset.fySoundPlay === playingSound;
+        const on = preview && button.dataset.fySoundPlay === preview.id && preview.screen.contains(button);
         button.innerHTML = on ? ICON_PAUSE : ICONS.play;
         button.setAttribute("aria-label", `${on ? "Pause" : "Play"} ${button.dataset.fySoundTitle}`);
     }
 
-    async function togglePreview(soundId, title) {
-        if (playingSound === soundId) { audio.pause(); playingSound = null; }
-        else {
-            try {
-                const detail = await api.sound(soundId);
-                if (!detail?.audio_url) return;
-                if (detail.audio_request_headers) mediaKeys.handHeaders(detail.audio_url, detail.audio_request_headers);
-                audio.src = detail.audio_url;
-                playingSound = soundId;
-                await audio.play();
-            } catch (_) { playingSound = null; }
+    function stopPreview(owner) {
+        if (!preview || (owner && preview.screen !== owner)) return;
+        const { screen, audio, controller } = preview;
+        preview = null;
+        controller.abort();
+        if (audio) {
+            audio.pause();
+            audio.removeAttribute("src");
+            audio.load();
         }
-        document.querySelectorAll("[data-fy-sound-play]").forEach(paintPlay);
+        screen.querySelectorAll("[data-fy-sound-play]").forEach(paintPlay);
+    }
+
+    async function togglePreview(screen, id) {
+        const cancelling = preview?.screen === screen && preview.id === id;
+        stopPreview();
+        if (cancelling || document.hidden || screen.classList.contains("hidden")) return;
+        const sameSession = api.shareSession(api.account());
+        const request = preview = { id, screen, controller: new AbortController() };
+        const { signal } = request.controller;
+        const current = () => preview === request && sameSession() && !document.hidden
+            && screen.isConnected && !screen.classList.contains("hidden");
+        const finish = () => { if (preview === request) stopPreview(); };
+        screen.querySelectorAll("[data-fy-sound-play]").forEach(paintPlay);
+        try {
+            const detail = await api.sound(id, { signal });
+            if (!current() || detail?.id !== id || detail.status !== "live" || !detail.audio_url) return finish();
+            if (!mediaKeys.handHeaders(detail.audio_url, detail.audio_request_headers)) return finish();
+            await mediaKeys.ready();
+            if (!current()) return finish();
+            const audio = request.audio = new Audio();
+            audio.addEventListener("ended", finish, { signal });
+            audio.addEventListener("error", finish, { signal });
+            audio.src = detail.audio_url;
+            await audio.play();
+        } catch (_) { finish(); }
     }
 
     function soundRow(item, { trending = false } = {}) {
@@ -170,6 +192,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
     // ---- a grid's posts in the feed's player --------------------------------------------
     async function openPlayer(title, posts, index, more = null, searchState = null) {
         if (searchState?.playerScreen) return;
+        stopPreview();
         const screen = screenElement("fy-list-screen", title);
         screen.innerHTML = `<div class="fy-pager" data-fy-pager role="feed" aria-label="${esc(title)}" tabindex="-1"></div>
             <header class="fy-list-bar"><button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button><strong>${esc(title)}</strong><span></span></header>`;
@@ -264,6 +287,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
 
     // ---- a tag's page ----------------------------------------------------------------
     async function openTag(tag) {
+        stopPreview();
         const school = getSchoolName();
         const screen = screenElement("fy-screen fy-tag-screen", `#${tag}`);
         let sort = "top";
@@ -314,6 +338,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
 
     // ---- a sound's page --------------------------------------------------------------
     async function openSound(soundId) {
+        stopPreview();
         const screen = screenElement("fy-screen fy-sound-screen", DISCOVER_COPY.sound);
         screen.innerHTML = `<header class="fy-screen-bar"><button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button><strong>${DISCOVER_COPY.sound}</strong><span></span></header>
             <div class="fy-discover-body"><div data-fy-sound-header><span class="fy-spinner fy-spinner-dark fy-more-spinner" role="status"></span></div><div data-fy-sound-grid></div></div>`;
@@ -332,32 +357,40 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                     <button class="fy-sound-save" type="button" data-fy-save-sound aria-pressed="${detail.saved === true}">${detail.saved ? DISCOVER_COPY.saved : DISCOVER_COPY.saveSound}</button>
                 </div>
             </div>`;
+            paintPlay(host.querySelector("[data-fy-sound-play]"));
         }
         screen.addEventListener("click", async (event) => {
             if (event.target.closest("[data-fy-close]")) return closeScreen(screen);
             const play = event.target.closest("[data-fy-sound-play]");
-            if (play) return void togglePreview(play.dataset.fySoundPlay, play.dataset.fySoundTitle);
-            if (event.target.closest("[data-fy-sound-owner]") && detail?.owner_identity_id) return void hooks.openProfileById?.({ identityId: detail.owner_identity_id });
+            if (play) return void togglePreview(screen, play.dataset.fySoundPlay);
+            if (event.target.closest("[data-fy-sound-owner]") && detail?.owner_identity_id) {
+                stopPreview(screen);
+                return void hooks.openProfileById?.({ identityId: detail.owner_identity_id });
+            }
             if (event.target.closest("[data-fy-save-sound]") && detail) {
                 const next = !detail.saved;
                 try { await api.saveSound(soundId, next); detail.saved = next; renderHeader(); } catch (_) { /* stays as it was */ }
             }
         });
         openScreen(screen);
-        const closed = whenHidden(screen);
-        try {
-            detail = await api.sound(soundId);
-            if (!screen.classList.contains("hidden")) {
-                renderHeader();
-                void grid.more();
-            }
-        } catch (error) {
+        // Closing the page must return control immediately, even on a slow header.
+        const request = new AbortController();
+        const sameSession = api.shareSession(api.account());
+        const current = () => !request.signal.aborted && sameSession() && !screen.classList.contains("hidden");
+        void api.sound(soundId, { signal: request.signal }).then(answer => {
+            if (!current()) return;
+            detail = answer;
+            renderHeader();
+            void grid.more();
+        }).catch(error => {
+            if (!current()) return;
             if (isWebOff(error)) { hooks.turnOff(); closeScreen(screen); }
             else screen.querySelector("[data-fy-sound-header]").innerHTML = `<div class="fy-notice"><p>${error?.status === 404 ? DISCOVER_COPY.soundGone : DISCOVER_COPY.soundFailed}</p></div>`;
-        }
-        await closed;
+        });
+        await whenHidden(screen);
+        request.abort();
         grid.dispose();
-        if (playingSound === soundId) { audio.pause(); playingSound = null; }
+        stopPreview(screen);
         screen.remove();
     }
 
@@ -674,7 +707,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                 return renderResults();
             }
             const play = event.target.closest("[data-fy-sound-play]");
-            if (play) return void togglePreview(play.dataset.fySoundPlay, play.dataset.fySoundTitle);
+            if (play) return void togglePreview(screen, play.dataset.fySoundPlay);
             const rankOf = (element) => [...element.parentElement.children].indexOf(element);
             const tagButton = event.target.closest("[data-fy-open-tag]");
             if (tagButton) { if (query) { reportTap("tag", rankOf(tagButton), tagButton.dataset.fyOpenTag); recents = rememberRecent(owner, query); } return void openTag(tagButton.dataset.fyOpenTag); }
@@ -683,7 +716,12 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             const follow = event.target.closest("[data-fy-search-follow]");
             if (follow && profilesEnabled() && live()) return void results?.accounts?.follow(follow.dataset.fySearchFollow);
             const account = event.target.closest("[data-fy-open-account]");
-            if (account && profilesEnabled()) { reportTap("account", rankOf(account.parentElement), account.dataset.fyOpenAccount); recents = rememberRecent(owner, query); return void hooks.openProfileById?.({ identityId: account.dataset.fyOpenAccount }); }
+            if (account && profilesEnabled()) {
+                stopPreview(screen);
+                reportTap("account", rankOf(account.parentElement), account.dataset.fyOpenAccount);
+                recents = rememberRecent(owner, query);
+                return void hooks.openProfileById?.({ identityId: account.dataset.fyOpenAccount });
+            }
             const tile = event.target.closest("[data-fy-list-tile]");
             if (tile && results?.videos?.length) {
                 const index = Number(tile.dataset.fyListTile);
@@ -700,8 +738,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         clearTimeout(searchTimer);
         grids.delete(prune);
         searches.delete(searchObserver);
-        audio.pause();
-        playingSound = null;
+        stopPreview(screen);
         screen.remove();
     }
 
@@ -716,6 +753,6 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         applyRemovals: () => { for (const prune of grids.keys()) prune(); },
         /** Search in the For You header (FeedModeSwitch: the right-hand pair's last). */
         searchButtonMarkup: () => `<button class="fy-header-button" type="button" data-fy-discover aria-label="${DISCOVER_COPY.search}">${ICONS.search}</button>`,
-        reset() { audio.pause(); playingSound = null; },
+        stopPreview,
     };
 }
