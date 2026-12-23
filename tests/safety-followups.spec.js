@@ -171,7 +171,7 @@ test("Report this Story reports every segment of a recording, as iOS", async ({ 
     await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
     const viewer = page.getByRole("dialog", { name: "Story viewer" });
     await viewer.getByRole("button", { name: "Story options" }).click();
-    await viewer.getByRole("menuitem", { name: "Report this Story" }).click();
+    await page.locator(".safety-action-sheet").getByRole("button", { name: "Report this Story" }).click();
     await expect(viewer).toBeHidden();
     expect((await calls(page)).filter((call) => call.kind === "reportStory")).toEqual([
         { kind: "reportStory", storyId: "story-noah", reason: "inappropriate_content" },

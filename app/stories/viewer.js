@@ -118,12 +118,11 @@ export function createStoryViewer({
                     <header>
                         <button type="button" class="story-author-link" data-story-author-profile><span class="story-header-avatar" aria-hidden="true"></span><strong></strong></button>
                         <span class="story-author"><small></small></span>
-                        <button type="button" class="story-icon-button" data-story-options aria-label="Story options" aria-haspopup="menu" aria-expanded="false">${uiIcon("more")}</button>
+                        <button type="button" class="story-icon-button" data-story-options aria-label="Story options" aria-haspopup="dialog">${uiIcon("more")}</button>
                         <button type="button" class="story-icon-button" data-close-story aria-label="Close Story" autofocus>${uiIcon("close")}</button>
                     </header>
                     <button class="story-sound" type="button" data-story-unmute hidden>${icon("speaker-off")}<span>Tap to unmute</span></button>
                 </div>
-                <div class="story-menu" role="menu" aria-label="Story options" hidden></div>
                 <div class="story-person-actions">
                     <button type="button" data-story-previous-person>Previous person</button>
                     <button type="button" data-story-next-person>Next person</button>
@@ -170,7 +169,6 @@ export function createStoryViewer({
     const stage = $(".story-stage");
     const photo = $(".story-photo");
     const video = $(".story-video");
-    const menu = $(".story-menu");
     const viewersSheet = $(".story-viewers-sheet");
     const shareSheet = $(".story-share-sheet");
     const replyInput = $(".story-reply input");
@@ -310,7 +308,8 @@ export function createStoryViewer({
 
     // Rendering -----------------------------------------------------------------
     function renderChrome(author, item) {
-        const name = author.is_owner ? "Your Story" : displayName(author);
+        // StoryAuthor.displayName: the first name alone.
+        const name = author.is_owner ? "Your Story" : author.first_name?.trim() || displayName(author);
         const avatar = safeURL(author.profile_picture_url);
         const authorLink = $("[data-story-author-profile]");
         // The author's photo and name open their profile over the Story (not your own).
@@ -818,10 +817,10 @@ export function createStoryViewer({
     let suppressClick = false;
 
     function interactiveTarget(target) {
-        return target.closest("button:not(.story-previous):not(.story-next), input, a, form, .story-menu");
+        return target.closest("button:not(.story-previous):not(.story-next), input, a, form");
     }
     stage.addEventListener("pointerdown", (event) => {
-        if (!event.isPrimary || event.button > 0 || interactiveTarget(event.target) || !menu.hidden) return;
+        if (!event.isPrimary || event.button > 0 || interactiveTarget(event.target) || menu) return;
         gesture = {
             id: event.pointerId, x: event.clientX, y: event.clientY, t: event.timeStamp,
             dx: 0, dy: 0, mode: null, samples: [{ x: event.clientX, y: event.clientY, t: event.timeStamp }],
@@ -923,38 +922,44 @@ export function createStoryViewer({
     }, true);
 
     // Menu ------------------------------------------------------------------------
-    function openMenu() {
+    // The iPhone's sheets: "Story options" on your own, else the person's sheet
+    // with the Story's rows above. The Story holds still under either.
+    let menu = null;
+    async function openMenu() {
         const author = currentAuthor();
-        if (!author) return;
-        const entries = [];
-        if (chatsEnabled()) entries.push(`<button type="button" role="menuitem" data-share-story>${uiIcon("paperplane")}<span>Send Story</span></button>`);
-        entries.push(author.is_owner
-            ? `<button type="button" role="menuitem" class="destructive" data-delete-story>${uiIcon("trash")}<span>Delete Story</span></button>`
-            // Someone else's Story: its own row, then the author's (iOS: the person sheet with the Story's rows above).
-            : `<button type="button" role="menuitem" class="destructive" data-report-story>${icon("alert")}<span>Report this Story</span></button>`
-              + `<button type="button" role="menuitem" data-report-author>${icon("alert")}<span>Report</span></button>`
-              + `<button type="button" role="menuitem" class="destructive" data-block-author><span>Block</span></button>`);
-        entries.push(`<button type="button" role="menuitem" data-close-menu><span>Cancel</span></button>`);
-        menu.innerHTML = entries.join("");
-        menu.hidden = false;
-        $("[data-story-options]").setAttribute("aria-expanded", "true");
+        if (!author || menu) return;
+        const opened = menu = new AbortController();
+        const own = author.is_owner;
         setPaused("menu", true);
-        menu.querySelector("button")?.focus({ preventScroll: true });
-    }
-    function closeMenu({ restoreFocus = false } = {}) {
-        if (menu.hidden) return;
-        menu.hidden = true;
-        $("[data-story-options]").setAttribute("aria-expanded", "false");
+        let choice = null;
+        try {
+            const { actionSheet } = await import("../safety/index.js");
+            choice = await actionSheet({
+                title: own ? "Story options" : displayName(author),
+                signal: opened.signal,
+                actions: [
+                    ...(chatsEnabled() ? [{ value: "share", label: "Send Story", icon: "send" }] : []),
+                    ...(own ? [{ value: "delete", label: "Delete Story", icon: "trash", destructive: true }] : [
+                        { value: "report-story", label: "Report this Story", icon: "flag", destructive: true },
+                        { value: "report", label: "Report", icon: "flag", destructive: true },
+                        { value: "block", label: "Block", icon: "block", destructive: true },
+                    ]),
+                ],
+            });
+        } catch (_) {
+            if (!opened.signal.aborted) showToast?.(SAFETY_FLOWS_UNAVAILABLE);
+        }
+        if (menu !== opened) return;
+        menu = null;
         setPaused("menu", false);
-        if (restoreFocus) $("[data-story-options]").focus({ preventScroll: true });
+        ({ share: openStoryShare, delete: deleteCurrent, "report-story": reportCurrent, report: reportAuthor, block: blockAuthor })[choice]?.();
     }
-    menu.addEventListener("keydown", (event) => {
-        const items = [...menu.querySelectorAll("[role=menuitem]")];
-        const index = items.indexOf(document.activeElement);
-        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeMenu({ restoreFocus: true }); }
-        if (event.key === "ArrowDown") { event.preventDefault(); items[(index + 1) % items.length]?.focus(); }
-        if (event.key === "ArrowUp") { event.preventDefault(); items[(index - 1 + items.length) % items.length]?.focus(); }
-    });
+    function closeMenu() {
+        if (!menu) return;
+        menu.abort();
+        menu = null;
+        setPaused("menu", false);
+    }
 
     // Sheets pause the Story (and its sound) while they are open ----------------------
     async function whilePaused(reason, work) {
@@ -1447,27 +1452,15 @@ export function createStoryViewer({
     // Wiring ----------------------------------------------------------------------------
     dialog.addEventListener("click", (event) => {
         const target = event.target.closest("button");
-        if (!target) {
-            if (!menu.hidden && !event.target.closest(".story-menu")) closeMenu();
-            return;
-        }
-        if (!menu.hidden && !target.closest(".story-menu") && !target.matches("[data-story-options]")) {
-            closeMenu();
-            return;
-        }
+        if (!target) return;
         if (target.matches("[data-close-story]")) return close();
         if (target.matches("[data-next-story]")) return advance();
         if (target.matches("[data-previous-story]")) return retreat();
         if (target.matches("[data-story-next-person]")) return void adjacentAuthor("next");
         if (target.matches("[data-story-previous-person]")) return void adjacentAuthor("previous");
-        if (target.matches("[data-story-options]")) return menu.hidden ? openMenu() : closeMenu();
-        if (target.matches("[data-close-menu]")) return closeMenu({ restoreFocus: true });
+        if (target.matches("[data-story-options]")) return void openMenu();
         if (target.matches("[data-share-story]")) return void openStoryShare();
         if (target.matches("[data-story-viewers]")) return void showViewers();
-        if (target.matches("[data-delete-story]")) { closeMenu(); return void deleteCurrent(); }
-        if (target.matches("[data-report-story]")) { closeMenu(); return void reportCurrent(); }
-        if (target.matches("[data-report-author]")) { closeMenu(); return void reportAuthor(); }
-        if (target.matches("[data-block-author]")) { closeMenu(); return void blockAuthor(); }
         if (target.matches("[data-story-author-profile]")) {
             const author = currentAuthor();
             if (author && !author.is_owner) openPersonProfile(author);
@@ -1486,12 +1479,9 @@ export function createStoryViewer({
         }
     });
     dialog.addEventListener("keydown", (event) => {
-        if (event.target.closest("input, .story-menu")) return;
+        if (event.target.closest("input")) return;
         if (event.key === "ArrowRight") { event.preventDefault(); advance(); }
         if (event.key === "ArrowLeft") { event.preventDefault(); retreat(); }
-    });
-    dialog.addEventListener("cancel", (event) => {
-        if (!menu.hidden) { event.preventDefault(); closeMenu({ restoreFocus: true }); }
     });
     $(".story-reply").addEventListener("submit", sendStoryReply);
     replyInput.addEventListener("input", updateReplyButton);

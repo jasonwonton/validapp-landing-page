@@ -154,7 +154,7 @@ test("tags show under the Story, mentions are marked, and a tag opens the profil
     await page.clock.runFor(8_000);
     await page.locator("#backToClassmatesButton").click();
     await expect(viewer).toBeVisible();
-    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah Williams");
+    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah");
 });
 
 test("the author's name opens their profile; your own name does not", async ({ page }) => {
@@ -206,7 +206,7 @@ test("a recording posted in segments plays as one Story and is viewed and report
     await expect.poll(() => page.evaluate(() => window.storyCalls)).toEqual([["batch", ["seg-1", "seg-2"]]]);
     await expect(viewer.locator(".story-video")).toHaveAttribute("src", /demo\.mp4/);
     await viewer.getByRole("button", { name: "Story options" }).click();
-    await viewer.getByRole("menuitem", { name: "Report this Story" }).click();
+    await page.locator(".safety-action-sheet").getByRole("button", { name: "Report this Story" }).click();
     await expect(viewer).toBeHidden();
     expect(await page.evaluate(() => window.storyCalls.filter((call) => call[0] === "report").map((call) => call[1]))).toEqual(["seg-1", "seg-2"]);
 });
@@ -223,7 +223,7 @@ test("a Story message from a chat opens in its person's run", async ({ page }) =
     expect(handled).toBe(true);
     const viewer = page.getByRole("dialog", { name: "Story viewer" });
     await expect(viewer.getByRole("img", { name: /Story/ })).toBeVisible();
-    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah Williams");
+    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah");
 });
 
 test("a chat's Story that is gone, with nothing else of theirs, says Story unavailable", async ({ page }) => {
@@ -242,7 +242,7 @@ test("a chat's Story that is gone opens the person's other Stories", async ({ pa
     await page.evaluate((message) => window.dispatchEvent(new CustomEvent("valid:open-story-message", { cancelable: true, detail: { message } })),
         MESSAGE({ story_id: "story-old", story_is_available: false }));
     const viewer = page.getByRole("dialog", { name: "Story viewer" });
-    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah Williams");
+    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah");
     await expect(page.locator("dialog.story-sequence-placeholder")).toBeHidden();
 });
 

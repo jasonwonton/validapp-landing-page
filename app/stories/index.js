@@ -199,7 +199,7 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
         $(".stories-rail").innerHTML = ownStory + visibleAuthors.filter(author => !author.is_owner).map((author) => {
             const name = displayName(author);
             const label = `${name}'s Story${author.has_unviewed ? ", new" : ""}`;
-            return `<button type="button" data-story-author="${authors.indexOf(author)}" class="story-author-button ${author.has_unviewed ? "unviewed" : ""}" aria-label="${escapeHTML(label)}">${avatarMarkup(name, author.profile_picture_url)}<small>${escapeHTML(name)}</small></button>`;
+            return `<button type="button" data-story-author="${authors.indexOf(author)}" class="story-author-button ${author.has_unviewed ? "unviewed" : ""}" aria-label="${escapeHTML(label)}">${avatarMarkup(name, author.profile_picture_url)}<small>${escapeHTML(author.first_name?.trim() || name)}</small></button>`;
         }).join("");
         warmRailWhenIdle(visibleAuthors);
     }
@@ -231,7 +231,6 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
         const revision = api.sessionRevision;
         const current = () => generation === loadGeneration && getUser()?.id === userId && api.sessionRevision === revision;
         loading = true;
-        $(".stories-status").textContent = authors.length ? "Refreshing…" : "Loading…";
         try {
             const result = await api.getStories(userId);
             if (!current()) return;

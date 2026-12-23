@@ -83,12 +83,6 @@
 .story-icon-button .ui-icon { width: 21px; height: 21px; stroke-width: 2.6; }
 .story-sound { display: flex; align-items: center; gap: 7px; min-height: 40px; margin: 10px 0 0 auto; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: 14px; }
 .story-sound .ui-icon { width: 18px; height: 18px; }
-.story-menu { position: absolute; top: calc(max(8px, env(safe-area-inset-top)) + 58px); right: 12px; z-index: 5; display: grid; min-width: 240px; padding: 6px; border-radius: 16px; background: rgba(30,30,32,.96); box-shadow: 0 10px 30px rgba(0,0,0,.4); }
-.story-menu button { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 14px; border: 0; border-radius: 10px; background: transparent; color: #fff; font-size: 16px; text-align: left; }
-.story-menu button:hover, .story-menu button:focus-visible { background: rgba(255,255,255,.12); outline: none; }
-.story-menu button .ui-icon { width: 19px; height: 19px; }
-.story-menu .destructive { color: #ff7a85; }
-.story-menu [data-close-menu] { justify-content: center; margin-top: 4px; border-top: 1px solid rgba(255,255,255,.14); border-radius: 0 0 10px 10px; }
 .story-person-actions { position: absolute; top: 50%; left: 12px; z-index: 4; display: flex; gap: 8px; }
 .story-person-actions:not(:focus-within) { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .story-person-actions button { min-height: 44px; padding: 0 14px; border: 2px solid #fff; border-radius: 999px; background: rgba(0,0,0,.72); color: #fff; }
