@@ -36,11 +36,13 @@ async function uploadPhoto(api, userId, photo, failure) {
  */
 export function reportPerson({ api, viewerId, reportedUserId, firstName, photosEnabled = false, userMessage }) {
     return openReportFlow({
+        api,
         configuration: userReportConfiguration(firstName),
         photosEnabled,
         errorMessage: (error) => (error?.cause ? error.message : REPORT_FLOW_COPY.userReportFailed),
-        send: async (submission) => {
+        send: async (submission, current) => {
             const photoId = await uploadPhoto(api, viewerId, submission.photo, REPORT_FLOW_COPY.photoUploadFailed);
+            if (!current()) return;
             await api.reportUser(viewerId, reportedUserId, {
                 reason: submission.details, category: submission.category, photoId,
             });
@@ -51,6 +53,7 @@ export function reportPerson({ api, viewerId, reportedUserId, firstName, photosE
 /** A question from the feed (`surface: "feed"`) or a Play card (`"play"`). */
 export function reportQuestion({ api, viewerId, questionId, surface = "feed", userMessage }) {
     return openReportFlow({
+        api,
         configuration: surface === "play" ? PLAY_QUESTION_REPORT_CONFIGURATION : QUESTION_REPORT_CONFIGURATION,
         errorMessage: message(userMessage, "Could not report this question."),
         send: (submission) => api.reportQuestion(viewerId, questionId, {
@@ -65,11 +68,13 @@ export function reportQuestion({ api, viewerId, questionId, surface = "feed", us
  */
 export function reportChat({ api, viewerId, chatName, photosEnabled = false, submit, userMessage }) {
     return openReportFlow({
+        api,
         configuration: chatReportConfiguration(chatName),
         photosEnabled,
         errorMessage: (error) => (error?.cause ? error.message : message(userMessage, "Could not submit the report. Try again.")(error)),
-        send: async (submission) => {
+        send: async (submission, current) => {
             const photoId = await uploadPhoto(api, viewerId, submission.photo, REPORT_FLOW_COPY.photoUploadFailed);
+            if (!current()) return;
             const result = await submit(requiredReason(submission), { category: submission.category, photoId });
             // The room closed under the sheet: the chat sheet's existing failure line.
             if (result === false) throw new Error("Could not submit the report. Try again.");
