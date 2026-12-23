@@ -184,3 +184,43 @@ test("a running app ignores a stale boost tap before adding a history entry", as
     expect(pushed).not.toContain("target_voted");
     await expect(page).not.toHaveURL(/[?&](notification|r|boost_type|target_user_id)=/);
 });
+
+// BoostSentimentModal, then BoostFeedbackSheet.
+test("a boost asks How are we doing? until answered, and Needs work opens Feedback", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1");
+    // The boost stays for sale, so it can be bought again.
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        DemoAPI.prototype.purchaseGlobalBoost = async () => ({});
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    const boost = async () => {
+        await page.locator('[data-buy-aura="global"]').click();
+        await page.locator("#confirmAuraSpend").click();
+    };
+    const ask = page.getByRole("dialog", { name: "How are we doing?" });
+    await boost();
+    await expect(ask).toBeVisible();
+    await ask.getByRole("button", { name: "Maybe later" }).click();
+    await expect(ask).toHaveCount(0);
+    await boost();
+    await ask.getByRole("button", { name: "Needs work" }).click();
+    const sheet = page.getByRole("dialog", { name: "Feedback" });
+    await expect(sheet.getByText("Make the active tab easier to spot.")).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Send" })).toBeDisabled();
+
+    // A failed send keeps the note.
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        DemoAPI.prototype.submitFeedback = async () => { throw Object.assign(new Error("Feedback is busy. Try again."), { name: "APIError", status: 429 }); };
+    }, modulePath("demo-api.js"));
+    await sheet.getByRole("textbox").fill("More polls please");
+    await sheet.getByRole("button", { name: "Send" }).click();
+    await expect(sheet.getByRole("alert")).toBeVisible();
+    await expect(sheet.getByRole("textbox")).toHaveValue("More polls please");
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await boost();
+    await expect(page.locator("#toast")).toContainText("You're boosted");
+    await expect(ask).toHaveCount(0);
+});

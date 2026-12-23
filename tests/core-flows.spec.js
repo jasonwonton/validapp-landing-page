@@ -794,7 +794,8 @@ test("play supports shuffle and paid classmate nominations", async ({ page }) =>
     await candidate.click();
     await expect(page.locator("#auraSpendTitle")).toHaveText(`Nominate ${name}?`);
     await page.locator("#confirmAuraSpend").click();
-    await expect(page.locator("#toast")).toContainText(`You nominated ${name}`);
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText("Who should plan the senior trip?")).toBeVisible();
 });
 
 test("play matches the iOS per-set skip limit", async ({ page }) => {

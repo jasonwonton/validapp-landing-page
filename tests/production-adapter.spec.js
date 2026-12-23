@@ -913,15 +913,16 @@ test("Settings submits authenticated multipart feedback", async ({ page }) => {
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await page.getByRole("button", { name: "Leave feedback" }).click();
     const dialog = page.getByRole("dialog", { name: "Feedback" });
-    await dialog.getByLabel("What should we improve?").fill("Make the active tab easier to spot.");
-    await dialog.getByLabel("Add a screenshot (optional)").setInputFiles({
+    await dialog.getByLabel("We read every note").fill("Make the active tab easier to spot.");
+    await dialog.getByLabel("Add a photo").setInputFiles({
         name: "screen.png",
         mimeType: "image/png",
-        buffer: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+        buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"),
     });
-    await dialog.getByRole("button", { name: "Send feedback" }).click();
+    await expect(dialog.getByText("Photo attached")).toBeVisible();
+    await dialog.getByRole("button", { name: "Send" }).click();
 
-    await expect(page.locator("#toast")).toContainText("Thanks — feedback sent");
+    await expect(dialog).toBeHidden();
     const request = requests.find((candidate) => candidate.path === "/api/v1/feedback" && candidate.method === "POST");
     expect(request).toMatchObject({ method: "POST", authorization: "Bearer session-token" });
     expect(request.contentType).toMatch(/^multipart\/form-data; boundary=/);
