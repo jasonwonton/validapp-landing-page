@@ -61,6 +61,9 @@ function photoMedia(start, count) {
 // ?fyschool=1: the second creator holds the school email badge.
 const schoolMark = (id) => id === CREATORS[1].id && /[?&]fyschool=1/.test(location.search);
 
+// ?fyphotos=8: every carousel has eight photos, each with its own address.
+const LONG_CAROUSEL = Number(new URLSearchParams(globalThis.location?.search).get("fyphotos")) || 0;
+
 function makePosts() {
     const posts = [];
     for (let n = 1; n <= 22; n += 1) {
@@ -82,7 +85,8 @@ function makePosts() {
             caption_mentions: CAPTIONS[n % CAPTIONS.length].includes("@maya.makes") ? [{ username: "maya.makes", identity_id: "a1000000-0000-4000-8000-000000000001" }] : [],
             created_at: new Date(Date.now() - n * 3_600_000).toISOString(),
             owner,
-            media: carousel ? photoMedia(n, n % 3 === 0 ? 1 : 3) : videoMedia((n % 5) + 1),
+            media: carousel && LONG_CAROUSEL ? photoMedia(n, LONG_CAROUSEL).map((photo, at) => ({ ...photo, url: `${photo.url}?photo=${n}-${at}` }))
+                : carousel ? photoMedia(n, n % 3 === 0 ? 1 : 3) : videoMedia((n % 5) + 1),
             counts: { views: 1200 * n + 37, likes: n * 41 + (n === 2 ? 1180 : 0), comments: n % 3 === 0 ? 0 : n * 2, shares: n, tries: 0, saves: 0 },
             liked_by_me: n === 4,
             saved_by_me: false,

@@ -114,6 +114,10 @@ function fillsPortrait(media) {
     return Boolean(size) && size.height / size.width >= 1.6;
 }
 
+// A carousel near the screen brings its first two photos. The rest follow two
+// ahead of the one on screen (controller.js loadPhotos), never all 40 at once.
+const PHOTOS_AT_FIRST = 2;
+
 function mediaMarkup(post) {
     if (isVideoPost(post)) {
         const media = post.media[0];
@@ -124,7 +128,7 @@ function mediaMarkup(post) {
     const photos = post.media || [];
     const counter = photos.length > 1 ? `<span class="fy-counter" data-fy-counter aria-label="Photo 1 of ${photos.length}">1/${photos.length}</span>` : "";
     return `<div class="fy-media fy-media-photos" data-fy-media>
-        <div class="fy-carousel" data-fy-carousel>${photos.map((photo, index) => `<div class="fy-photo-frame"><img class="fy-photo" data-fy-photo="${index}" data-src="${esc(photo.url || photo.thumbnail_url || "")}" alt="" decoding="async" width="${Number(photo.width) || 720}" height="${Number(photo.height) || 960}"></div>`).join("")}</div>
+        <div class="fy-carousel" data-fy-carousel>${photos.map((photo, index) => `<div class="fy-photo-frame"><img class="fy-photo" data-fy-photo="${index}" ${index < PHOTOS_AT_FIRST ? `data-src="${esc(photo.url || photo.thumbnail_url || "")}"` : "data-fy-later"} alt="" decoding="async" width="${Number(photo.width) || 720}" height="${Number(photo.height) || 960}"></div>`).join("")}</div>
         ${counter}
     </div>`;
 }
