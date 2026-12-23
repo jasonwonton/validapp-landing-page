@@ -3503,6 +3503,17 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
     }
 
+    // Friends picked over New Chat (contacts/) join its people; the selection stays.
+    window.addEventListener("valid:contacts-changed", async () => {
+        const current = creation;
+        if (!currentCreation(current) || current.loading) return;
+        const { loadPeople } = await import("./creation-people.js");
+        const loaded = await loadPeople(api, current.owner, current.controller.signal).catch(() => null);
+        if (!loaded || !currentCreation(current)) return;
+        Object.assign(current, loaded);
+        renderCreationPeople();
+    });
+
     const retryPeopleButton = () => `<button type="button" class="secondary-button" data-create-reload>${uiIcon('flip')}<span>Check again</span></button>`;
 
     function creationGroups() {

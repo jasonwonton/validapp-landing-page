@@ -29,6 +29,9 @@ async function signIn(page, query = "", serverConfig = {}) {
 
 const currentCard = (page) => page.locator("#playCard .play-card:not(.play-card-leaving)");
 
+// No contacts yet: the first finished round asks for some, once per account (contacts/).
+const declineContacts = (page) => page.locator("#contactsSheet").getByRole("button", { name: "Not now" }).click();
+
 async function answerSet(page) {
     for (let answered = 0; answered < 4; answered += 1) {
         await currentCard(page).locator("[data-choice]").first().click();
@@ -59,6 +62,7 @@ test("loading uses the iOS copy and the status row shows only while answering", 
     await expect(page.getByText("you just earned 20 aura")).toBeVisible();
     await expect(page.locator(".play-congrats-crown")).toHaveCount(0);
     await page.getByRole("button", { name: "w aura" }).click();
+    await declineContacts(page);
     await expect(page.getByRole("heading", { name: "Next Poll Set Locked" })).toBeVisible();
     await expect(page.locator(".play-status-bar")).toBeHidden();
 });
@@ -222,6 +226,7 @@ test("used-up invites, a short aura balance and a returning page", async ({ page
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await answerSet(page);
     await page.getByRole("button", { name: "w aura" }).click();
+    await declineContacts(page);
     const lock = page.locator(".locked-play-card");
     await expect(lock.locator(".play-invite-limit")).toHaveText(/^You've used today's invite unlocks\. More are available at \d{1,2}:\d{2}\s?[AP]M \(in 3 hr\.\)\.$/);
     const submit = lock.getByRole("button", { name: "Submit a school question" });
@@ -372,6 +377,7 @@ async function reachLock(page) {
         await expect(page.locator("#playCard")).not.toContainText(heading);
     }
     await page.getByRole("button", { name: "w aura" }).click();
+    await declineContacts(page);
     const later = page.locator(".notification-soft-prompt[open] button").filter({ hasText: /^(Not now|Maybe later)$/ });
     const done = page.locator("[data-play-invite-done]");
     const lock = page.getByRole("heading", { name: "Next Poll Set Locked" });

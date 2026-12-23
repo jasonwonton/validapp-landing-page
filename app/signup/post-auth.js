@@ -1,7 +1,12 @@
 // This sheet belongs only to an explicit sign-in or signup, never session restoration.
+import { connectAdds } from "../contacts/adds.js";
+import { inviteByText } from "../contacts/invite.js";
+import { COPY, countsLine, friendsOnValid, phoneKey } from "../contacts/model.js";
+import { mediaImageMarkup } from "../media-url.js";
+
 export async function openFriendsClassmatesSheet({
     api, state, current, $, demoMode, rememberContactAccounts, escapeHTML, initials, avatarMarkup, displayName, formatSignupPhone,
-    signupPhoneDigits, createTrackedInvite, setButtonLoading, showToast, userMessage, apple, android,
+    createTrackedInvite, setButtonLoading, showToast, userMessage, apple, android, contactsHost, retryUpload,
 }) {
     const inviteLabel = apple ? "Invite via iMessage" : "Invite via text";
     const canInvite = button => current() && dialog.open && !signal.aborted
@@ -14,20 +19,18 @@ export async function openFriendsClassmatesSheet({
         const label = button.textContent;
         setButtonLoading(button, true, "Opening…");
         try {
-            const invite = await createTrackedInvite(apple ? "imessage" : "other");
-            if (!canInvite(button)) return;
-            const link = invite?.share_url;
-            if (!link) throw new Error("Couldn't create your invite link. Please try again.");
             if (apple || android) {
-                const recipient = phone ? `+1${signupPhoneDigits(phone)}` : "";
-                location.href = `sms:${recipient}${apple ? "&" : "?"}body=${encodeURIComponent(link)}`;
-            } else if (navigator.share) {
-                await navigator.share({ title: "Join me on Valid", url: link });
-                void invite.sent();
+                const { opened } = await inviteByText(contactsHost, { phone: phone || null, surface: null, current: () => canInvite(button) });
+                if (!await opened) return;
             } else {
-                await navigator.clipboard.writeText(link);
+                const invite = await createTrackedInvite("other");
+                if (!canInvite(button)) return;
+                const link = invite?.share_url;
+                if (!link) throw new Error("Couldn't create your invite link. Please try again.");
+                if (navigator.share) await navigator.share({ title: "Join me on Valid", url: link });
+                else await navigator.clipboard.writeText(link);
                 void invite.sent();
-                if (canInvite(button)) showToast("Invite link copied");
+                if (!navigator.share && canInvite(button)) showToast("Invite link copied");
             }
             if (phone && canInvite(button)) {
                 button.replaceWith(Object.assign(document.createElement("span"), { className: "friends-classmates-invited", textContent: "Invited" }));
@@ -88,7 +91,7 @@ export async function openFriendsClassmatesSheet({
         $("#howToPlayPanel").classList.add("hidden");
         $("#friendsClassmatesDialog").classList.remove("how-to-play-step");
         const picked = state.signupPickedContacts.filter((contact) => {
-            const hash = state.signupContactHashes?.get(String(contact.phone_number));
+            const hash = state.signupContactHashes?.get(phoneKey(contact.phone_number));
             return !hash || !state.onboardingFriendsOnValid?.has(hash);
         });
         if (!picked.length) {
@@ -109,15 +112,18 @@ export async function openFriendsClassmatesSheet({
     $("#inviteFriendsPanel").classList.add("hidden");
     $("#friendsClassmatesTitle").textContent = "Friends & Classmates";
     $("#friendsClassmatesTitle").classList.add("hidden");
-    $("#friendsClassmatesStatus").textContent = "Finding friends and classmates...";
-    $("#friendsClassmatesList").replaceChildren();
-    $("#friendsClassmatesContinue").classList.add("hidden");
     const controls = new AbortController();
     const { signal } = controls;
     dialog.addEventListener("cancel", event => event.preventDefault(), { signal });
     dialog.addEventListener("click", event => {
         const invite = event.target.closest("[data-onboarding-invite]");
         if (invite) void inviteFromOnboarding(invite);
+        const add = event.target.closest("[data-onboarding-add]");
+        if (add) adds?.act(add.dataset.personId, add.dataset.onboardingAdd);
+        if (event.target.closest("[data-onboarding-retry]")) {
+            state.signupContactUpload = retryUpload();
+            void fill();
+        }
     }, { signal });
     setButtonLoading($("#inviteFriendsShare"), false);
     $("#inviteFriendsShare").addEventListener("click", event => shareOnboardingInvite(event.currentTarget), { signal });
@@ -128,59 +134,84 @@ export async function openFriendsClassmatesSheet({
         controls.abort();
         resolve();
     }, { once: true }));
+    let adds = null, friends = [], contacts = null, classmatesResult = null;
     dialog.showModal();
-    await (state.signupContactUpload || Promise.resolve());
-    // The upload is processed in the background; matches show up on GET.
-    if (state.signupContactUpload) await new Promise((resolve) => setTimeout(resolve, demoMode ? 0 : 1200));
-    if (!current() || !dialog.open) return closed;
-    const [contacts, classmatesResult] = await Promise.all([
-        api.getAllContacts(userId).catch(() => null),
-        api.getClassmatesWithMetadata(userId, "", 500).catch(() => null),
-    ]);
-    if (!current() || !dialog.open) return closed;
-    state.signupContactUpload = null;
-    if (Array.isArray(contacts)) {
-        state.playContacts = contacts;
-        rememberContactAccounts(contacts);
-    }
-    if (classmatesResult?.classmates) {
-        state.classmateDirectory = classmatesResult.classmates;
-        state.classmates = classmatesResult.classmates;
-    }
-    const contactRows = Array.isArray(contacts) ? contacts : [];
-    const friends = contactRows.filter((contact) => contact?.is_six7_user && contact.user_id && String(contact.user_id) !== String(userId));
-    const classmates = (classmatesResult?.classmates || []).filter((classmate) => String(classmate.user_id) !== String(userId));
-    const hasContactAccess = contactRows.length > 0 || state.signupPickedContacts.length > 0;
-    state.onboardingFriendsOnValid = new Set(friends.map((friend) => String(friend.phone_number || "").toLowerCase()));
-    const schoolName = state.profile?.school_name || "";
-    $("#friendsClassmatesTitle").textContent = hasContactAccess ? "Friends & Classmates" : "Classmates";
-    $("#friendsClassmatesTitle").classList.remove("hidden");
-    $("#friendsClassmatesStatus").textContent = "";
-    const parts = [];
-    if (friends.length) {
-        parts.push(friendsSectionHeader(`Friends on Valid (${friends.length})`));
-        parts.push(...friends.map((friend) => {
-            const votes = Math.max(0, Number(friend.vote_count || 0));
-            const mutuals = Math.max(0, Number(friend.recommendation_strength || 0));
-            const details = [mutuals ? `${mutuals} mutual${mutuals === 1 ? "" : "s"}` : "", votes ? `${votes} vote${votes === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ") || "Friend on Valid";
-            return `<div class="friends-classmates-row"><span class="friends-classmates-avatar" aria-hidden="true">${escapeHTML(initials({ first_name: String(friend.name || "").split(/\s+/)[0], last_name: String(friend.name || "").split(/\s+/)[1] || "" }))}</span><span class="friends-classmates-copy"><strong>${escapeHTML(friend.name || "Friend")}</strong><small>${escapeHTML(details)}</small></span><span class="friends-classmates-pill">On Valid</span></div>`;
-        }));
-    }
-    if (classmates.length) {
-        parts.push(friendsSectionHeader(`Classmates on Valid (${classmates.length})`));
-        parts.push(...classmates.map((classmate) => `<div class="friends-classmates-row">${avatarMarkup(classmate, "friends-classmates-avatar")}<span class="friends-classmates-copy"><strong>${escapeHTML(displayName(classmate))}</strong><small>${escapeHTML(classmate.username || "")}</small>${schoolName ? `<em>${escapeHTML(schoolName)}</em>` : ""}</span></div>`));
-    } else if (friends.length) {
-        parts.push(friendsSectionHeader("Classmates on Valid"));
-        parts.push(friendsInviteCard("No classmates yet", "Invite your classmates to join!"));
-    }
-    if (!friends.length && !classmates.length) {
-        parts.push(friendsInviteCard(hasContactAccess ? "No friends or classmates found yet" : "No classmates found yet", "Invite your friends to join!"));
-    }
-    $("#friendsClassmatesList").innerHTML = parts.join("");
-    $("#friendsClassmatesContinue").classList.remove("hidden");
+    await fill();
     await closed;
     // Play may already have counted an earlier list, before the upload was processed.
     if (current() && (Array.isArray(contacts) || Array.isArray(classmatesResult?.classmates))) {
         return { contacts, classmates: classmatesResult?.classmates };
+    }
+
+    async function fill() {
+        $("#friendsClassmatesStatus").textContent = COPY.checking;
+        $("#friendsClassmatesList").replaceChildren();
+        $("#friendsClassmatesContinue").classList.add("hidden");
+        const upload = await state.signupContactUpload;
+        // More than the server matches before it answers (contacts/index.js).
+        if (state.signupPickedContacts.length > 250) await new Promise((resolve) => setTimeout(resolve, demoMode ? 0 : 1200));
+        if (!current() || !dialog.open) return;
+        [contacts, classmatesResult] = await Promise.all([
+            api.getAllContacts(userId).catch(() => null),
+            api.getClassmatesWithMetadata(userId, "", 500).catch(() => null),
+            contactsHost.loadBlocks(),
+        ]);
+        if (!current() || !dialog.open) return;
+        state.signupContactUpload = null;
+        if (Array.isArray(contacts)) {
+            state.playContacts = contacts;
+            rememberContactAccounts(contacts);
+        }
+        if (classmatesResult?.classmates) {
+            state.classmateDirectory = classmatesResult.classmates;
+            state.classmates = classmatesResult.classmates;
+        }
+        const contactRows = Array.isArray(contacts) ? contacts : [];
+        friends = friendsOnValid(contactRows, { userId, isBlocked: (id) => contactsHost.blockedIds().includes(String(id)) });
+        const classmates = (classmatesResult?.classmates || []).filter((classmate) => String(classmate.user_id) !== String(userId));
+        const hasContactAccess = contactRows.length > 0 || state.signupPickedContacts.length > 0;
+        state.onboardingFriendsOnValid = new Set(contactRows.filter((contact) => contact?.is_six7_user).map((contact) => String(contact.phone_number || "").toLowerCase()));
+        const schoolName = state.profile?.school_name || "";
+        $("#friendsClassmatesTitle").textContent = hasContactAccess ? "Friends & Classmates" : "Classmates";
+        $("#friendsClassmatesTitle").classList.remove("hidden");
+        $("#friendsClassmatesStatus").textContent = "";
+        const parts = [];
+        if (upload?.failed) parts.push(`<div class="friends-classmates-card"><small>${COPY.failed}</small><button class="primary-button" type="button" data-onboarding-retry>${COPY.tryAgain}</button></div>`);
+        if (friends.length) {
+            parts.push(friendsSectionHeader(`Friends on Valid (${friends.length})`));
+            parts.push(...friends.map((friend) => {
+                const letters = initials({ first_name: friend.first, last_name: friend.name.split(/\s+/)[1] || "" });
+                const photo = friend.avatar && mediaImageMarkup([api.assetURL(friend.avatar)], { initials: letters });
+                return `<div class="friends-classmates-row"><span class="friends-classmates-avatar" aria-hidden="true">${photo || escapeHTML(letters)}</span><span class="friends-classmates-copy"><strong>${escapeHTML(friend.name)}</strong><small>${escapeHTML(countsLine(friend) || friend.school || "Friend on Valid")}</small></span><span data-onboarding-friend="${escapeHTML(friend.id)}"></span></div>`;
+            }));
+        }
+        if (classmates.length) {
+            parts.push(friendsSectionHeader(`Classmates on Valid (${classmates.length})`));
+            parts.push(...classmates.map((classmate) => `<div class="friends-classmates-row">${avatarMarkup(classmate, "friends-classmates-avatar")}<span class="friends-classmates-copy"><strong>${escapeHTML(displayName(classmate))}</strong><small>${escapeHTML(classmate.username || "")}</small>${schoolName ? `<em>${escapeHTML(schoolName)}</em>` : ""}</span></div>`));
+        } else if (friends.length) {
+            parts.push(friendsSectionHeader("Classmates on Valid"));
+            parts.push(friendsInviteCard("No classmates yet", "Invite your classmates to join!"));
+        }
+        if (!friends.length && !classmates.length) {
+            parts.push(friendsInviteCard(contactRows.length ? "No friends or classmates found yet" : "No classmates found yet", "Invite your friends to join!"));
+        }
+        $("#friendsClassmatesList").innerHTML = parts.join("");
+        $("#friendsClassmatesContinue").classList.remove("hidden");
+        if (friends.length && !adds) {
+            adds = await connectAdds(contactsHost, {
+                signal, attribute: "data-onboarding-add", current: () => current() && dialog.open,
+                find: (id) => friends.find((friend) => friend.id === id), refresh: drawAdds,
+            }).catch(() => null);
+            drawAdds();
+        }
+    }
+
+    /** The iPhone's Add on each friend; only the pill changes, so nothing being tapped moves. */
+    function drawAdds() {
+        for (const place of dialog.querySelectorAll("[data-onboarding-friend]")) {
+            const friend = friends.find((item) => item.id === place.dataset.onboardingFriend);
+            const markup = (friend && adds?.markup(friend)) || "";
+            if (place.innerHTML !== markup) place.innerHTML = markup;
+        }
     }
 }

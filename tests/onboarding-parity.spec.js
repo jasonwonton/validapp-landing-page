@@ -125,12 +125,13 @@ test("new users go through the iOS sign-up order and land on Play", async ({ pag
     await expect(page.getByRole("button", { name: "Play", exact: true })).toHaveAttribute("aria-current", "page");
 });
 
-// ContactsPermissionView moves on once the picker is used, however many
-// contacts the filters keep (a sign-up on Chrome for Android looped here).
-for (const [label, picked, error] of [
-    ["only filtered contacts (family names, non-US numbers)", [{ name: ["Mom"], tel: ["4155550111"] }, { name: ["Bestie"], tel: ["+44 7700 900123"] }, { name: [], tel: ["4155550113"] }], null],
-    ["nothing (the picker closed empty)", [], null],
-    ["a cancelled picker", null, "AbortError"],
+// Nobody is held on this step (a sign-up on Chrome for Android looped here):
+// whoever is picked, whatever the filters keep, moves it on, and closing the
+// picker says nothing but opens a way past.
+for (const [label, picked, error, chosen] of [
+    ["only filtered contacts (family names, non-US numbers)", [{ name: ["Mom"], tel: ["4155550111"] }, { name: ["Bestie"], tel: ["+44 7700 900123"] }, { name: [], tel: ["4155550113"] }], null, true],
+    ["nothing (the picker closed empty)", [], null, false],
+    ["a cancelled picker", null, "AbortError", false],
 ]) {
     test(`the friends step moves on after picking ${label}`, async ({ page }) => {
         await page.addInitScript(({ picked, error }) => {
@@ -140,15 +141,12 @@ for (const [label, picked, error] of [
         const dialog = await openRoot(page);
         await dialog.locator('[data-signup-age="16"]').click();
         await dialog.getByRole("button", { name: "Get Started!" }).click();
-        if (process.env.SIGNUP_SHOTS === "1" && test.info().project.name === "android" && label.startsWith("only")) {
-            await page.screenshot({ path: `${process.env.HOME}/Desktop/validapp-flows/shots/signup-friends/01-choose-friends.png` });
-        }
+        await expect(dialog.getByRole("button", { name: "Continue" })).toBeHidden();
         await dialog.getByRole("button", { name: "Choose Friends" }).click();
-        await expect(dialog.getByText("Friends Selected!")).toBeVisible();
+        await expect(dialog.getByRole("button", { name: "Continue" })).toBeVisible();
+        await expect(dialog.getByText("Friends Selected!")).toBeVisible({ visible: chosen });
+        await expect(dialog.getByRole("button", { name: "Choose Friends" })).toBeVisible({ visible: !chosen });
         await expect(dialog.locator("#signupStatus")).toHaveText("");
-        if (process.env.SIGNUP_SHOTS === "1" && test.info().project.name === "android") {
-            await page.screenshot({ path: `${process.env.HOME}/Desktop/validapp-flows/shots/signup-friends/${label.startsWith("only") ? "02-filtered" : label.startsWith("nothing") ? "03-empty" : "04-cancelled"}.png` });
-        }
         await dialog.getByRole("button", { name: "Continue" }).click();
         await expect(dialog.getByRole("heading", { name: "Pick your school" })).toBeVisible();
     });

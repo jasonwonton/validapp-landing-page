@@ -49,9 +49,9 @@ async function open({ classmates, contacts, picked = null }) {
         contacts: [],
         picked: [{ name: ["Casey Moore"], tel: ["(415) 555-0112"] }, { name: ["Jordan Fox"], tel: ["415-555-0113"] }, { name: ["Mom"], tel: ["4155550115"] }],
     });
-    await page.locator("#playCard").getByRole("button", { name: "Find classmates" }).click();
-    await page.locator("#classmatesDialog").getByRole("button", { name: "Choose contacts" }).click();
-    await page.locator("#classmatesStatus", { hasText: "synced" }).waitFor();
+    await page.locator("#playCard").getByRole("button", { name: "Choose Friends" }).click();
+    await page.locator("#contactsSheet").getByRole("button", { name: "Choose Friends" }).click();
+    await page.locator("#contactsSheet", { hasText: "Casey Moore" }).waitFor();
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${out}3-sync-dialog-result-390x844.png` });
     await context.close();

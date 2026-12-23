@@ -287,6 +287,12 @@ export function openSendTo({
         return `<button type="button" class="send-to-row send-to-group ${on ? "is-on" : ""}" data-send-to-group="${kind}" aria-pressed="${on}" aria-label="${title}" aria-description="${escapeHTML(subtitle)}"><span class="send-to-avatar send-to-group-icon" aria-hidden="true">${uiIcon(icon)}</span><span class="send-to-row-copy"><strong>${title}</strong><small>${escapeHTML(subtitle)}</small></span>${mark(on)}</button>`;
     }
 
+    // Contacts on the web (contacts/index.js): shown where Choose Friends can open.
+    function findFriendsRow() {
+        if (!allowsChats || state.query.trim()) return "";
+        return `<button type="button" class="send-to-row" data-choose-friends><span class="send-to-avatar send-to-group-icon" aria-hidden="true">${uiIcon("person-2-fill")}</span><span class="send-to-row-copy"><strong>Find your friends</strong><small>Choose from your contacts</small></span>${uiIcon("next")}</button>`;
+    }
+
     function quickRows() {
         const all = selectAllIds(), last = lastTimeIds();
         let rows = "";
@@ -359,15 +365,16 @@ export function openSendTo({
         const retry = state.peopleFailed ? `<p class="send-to-empty">Couldn't load people.</p><button type="button" class="secondary-button" data-retry-people>Try again</button>` : "";
         if (!groups.length) {
             if (retry) { list.innerHTML = retry; return; }
-            list.innerHTML = `<p class="send-to-empty">${state.error ? escapeHTML(state.error) : state.query.trim() ? "No matches." : "No one to send to yet."}</p>`;
+            list.innerHTML = `<p class="send-to-empty">${state.error ? escapeHTML(state.error) : state.query.trim() ? "No matches." : "No one to send to yet."}</p>` + findFriendsRow();
             return;
         }
+        const find = findFriendsRow();
         list.innerHTML = retry + quickRows() + groups.map((section) => {
             const rows = section.chats ? section.chats.map(chatRow) : section.invites ? section.invites.map(inviteRow) : section.people.slice(0, state.limit).map(personRow);
             if (section.people?.length > state.limit) rows.push(MORE_PEOPLE);
             const note = section.note ? `<p class="send-to-section-note">${escapeHTML(section.note)}</p>` : "";
-            return `<section class="send-to-section" aria-label="${escapeHTML(section.title)}"><header><h3>${escapeHTML(section.title)}</h3></header>${note}${rows.join("")}</section>`;
-        }).join("") + (Number.isFinite(cap) && full() ? `<p class="send-to-cap">You can send to ${cap} at a time.</p>` : "");
+            return `${section.key === "people" ? find : ""}<section class="send-to-section" aria-label="${escapeHTML(section.title)}"><header><h3>${escapeHTML(section.title)}</h3></header>${note}${rows.join("")}</section>`;
+        }).join("") + (groups.some((section) => section.key === "people") ? "" : find) + (Number.isFinite(cap) && full() ? `<p class="send-to-cap">You can send to ${cap} at a time.</p>` : "");
     }
 
     function chosen() {
@@ -547,6 +554,16 @@ export function openSendTo({
         state.loading = false;
         render();
     }
+
+    // Friends picked over this sheet join it; everyone already chosen stays chosen.
+    window.addEventListener("valid:contacts-changed", async () => {
+        if (!allowsChats || state.loading || state.working) return;
+        const directory = await readPeople();
+        if (!current() || state.loading || state.working) return;
+        applyPeople(directory, true);
+        await loadInvites();
+        if (current() && !state.working) render();
+    }, { signal: read.signal });
 
     // GET memento-invite-contacts, matched to the numbers this tab holds.
     // Nothing is asked when the tab holds none (no address book here).

@@ -166,6 +166,12 @@
 .friends-see-all { display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: transparent; min-height: 44px; padding: 0 14px; color: var(--dark-teal); font: inherit; font-size: 15px; border-radius: 14px; }
 .friends-see-all .ui-icon { width: 14px; height: 14px; }
 
+/* Contacts on the web */
+.friends-find { width: 100%; min-height: 68px; display: grid; grid-template-columns: 48px minmax(0, 1fr) 16px; align-items: center; gap: 12px; padding: 8px 14px 8px 12px; font: inherit; cursor: pointer; }
+.friends-find .friends-face { background: var(--peach); color: var(--on-peach); }
+.friends-find .friends-face .ui-icon { width: 26px; height: 26px; fill: currentColor; stroke: none; }
+.friends-find > .ui-icon { width: 14px; height: 14px; color: var(--muted); stroke-width: 3; }
+
 /* Rows */
 .friends-row { display: flex; align-items: center; gap: 8px; min-height: 70px; padding: 8px 8px 8px 12px; }
 .friends-row-person { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }

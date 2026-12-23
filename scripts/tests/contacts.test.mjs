@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { chromeLink } from "../../app/contacts/chrome.js";
+import { messagesLink } from "../../app/contacts/invite.js";
+import { addPicks, friendsOnValid, pendingRows, readSettings, showsSwitch, sortPicks } from "../../app/contacts/model.js";
+import { uploadContacts } from "../../app/contacts/upload.js";
+import { contactUploadPayload } from "../../app/play-choices.js";
+
+const pick = (...people) => contactUploadPayload(people.map(([name, ...tel]) => ({ name: [name], tel })));
+const hash = (digit) => digit.repeat(64);
+
+test("picks add up over several trips to the picker, once per person", () => {
+    const first = addPicks([], pick(["Riley Demo", "(415) 555-0111"], ["Casey Demo", "4155550112", "4155550113"]));
+    const both = addPicks(first, pick(["Riley Demo", "415-555-0111"], ["Theo Demo", "4155550114"]));
+    assert.deepEqual(both.map((person) => person.name), ["Theo Demo", "Riley Demo", "Casey Demo"]);
+    assert.equal(new Set(both.map((person) => person.id)).size, 3);
+    assert.deepEqual(pendingRows(both, new Map([["4155550111", hash("a")], ["4155550112", ""]])).map((row) => row.phone_number.slice(-10)), ["4155550114", "4155550113"]);
+});
+
+test("only what the server said is claimed about the picked people", () => {
+    const people = addPicks([], pick(["Riley Demo", "4155550111"], ["Casey Demo", "4155550112"], ["Theo Demo", "4155550113"], ["Blocked Demo", "4155550114"]));
+    const hashes = new Map([["4155550111", hash("a")], ["4155550112", hash("b")], ["4155550113", hash("c")], ["4155550114", hash("d")]]);
+    const rows = [
+        { phone_number: hash("a"), name: "Riley D", is_six7_user: true, user_id: "riley" },
+        { phone_number: hash("b"), name: "Casey Demo", is_six7_user: false },
+        { phone_number: hash("d"), name: "Blocked", is_six7_user: true, user_id: "blocked" },
+    ];
+    const sorted = sortPicks({ people, hashes, rows, userId: "me", isBlocked: (id) => id === "blocked" });
+    assert.deepEqual(sorted.onValid.map((friend) => friend.id), ["riley"]);
+    assert.deepEqual(sorted.notOnValid.map((person) => person.name), ["Casey Demo"]);
+    assert.deepEqual(sorted.unknown, []);
+    // An older server gives a browser an empty list: nobody is called "not on Valid".
+    const silent = sortPicks({ people, hashes, rows: [], userId: "me" });
+    assert.deepEqual([silent.onValid.length, silent.notOnValid.length, silent.unknown.length], [0, 0, 4]);
+    assert.deepEqual(friendsOnValid(rows, { userId: "riley", isBlocked: () => false }).map((friend) => friend.id), ["blocked"]);
+});
+
+test("the switch shows only where it changes something, or is on", () => {
+    const shows = (enabled, contacts, picked) => showsSwitch(readSettings({ web_contacts_enabled: enabled, contact_count: contacts, picked_contact_count: picked }));
+    assert.equal(shows(false, 40, 2), true);
+    assert.equal(shows(false, 2, 2), false);
+    assert.equal(shows(true, 2, 2), true);
+    assert.equal(showsSwitch(readSettings(null)), false);
+    assert.equal(showsSwitch(readSettings({ detail: "Not Found" })), false);
+});
+
+test("an upload tries a busy server once more, and stops for an account that left", async () => {
+    let calls = 0;
+    const rows = pick(["Riley Demo", "4155550111"]).contacts;
+    const busy = { addContacts: async () => { calls += 1; throw Object.assign(new Error("busy"), { status: 503 }); } };
+    const failed = await uploadContacts(busy, "me", rows, { wait: 0 });
+    assert.equal(calls, 2);
+    assert.equal(failed.error.status, 503);
+    calls = 0;
+    // The server echoes the number as it was sent; the key is its last ten digits.
+    const echo = { addContacts: async () => [{ phone_number: "+1 (415) 555-0120", hashed_phone_number: "AB" }] };
+    assert.deepEqual((await uploadContacts(echo, "me", rows.slice(0, 1), { wait: 0 })).hashes, [["4155550120", "ab"]]);
+
+    const limited = { addContacts: async () => { calls += 1; throw Object.assign(new Error("limit"), { status: 429 }); } };
+    assert.equal((await uploadContacts(limited, "me", rows, { wait: 0 })).error.status, 429);
+    assert.equal(calls, 1);
+});
+
+test("Invite opens Messages to one person with only the link", () => {
+    assert.equal(messagesLink("+1 (415) 555-0111", "https://validapp.lol/invite/demo"), "sms:+14155550111?&body=https%3A%2F%2Fvalidapp.lol%2Finvite%2Fdemo");
+    assert.equal(messagesLink(null, "x"), "sms:?&body=x");
+});
+
+test("Open in Chrome keeps the page, the invite and a waiting link, and falls back to the store", () => {
+    const link = chromeLink({
+        href: "https://validapp.lol/app/?signup=1&utm_source=text", inviteToken: "tok_1",
+        sharedLink: { kind: "post", value: "abc", shareToken: "s1" }, hangout: "plan1",
+    });
+    const [target, intent] = [link.slice(0, link.lastIndexOf("#Intent;")), link.slice(link.lastIndexOf("#Intent;"))];
+    const url = new URL(target.replace("intent:", "https:"));
+    assert.equal(url.origin + url.pathname, "https://validapp.lol/app/");
+    assert.deepEqual(Object.fromEntries(url.searchParams), { signup: "1", utm_source: "text", invite: "tok_1", post: "abc", s: "s1" });
+    assert.equal(url.hash, "#hangout=plan1");
+    assert.match(intent, /^#Intent;scheme=https;package=com\.android\.chrome;S\.browser_fallback_url=https%3A%2F%2Fplay\.google\.com%2F[^;]+;end$/);
+    const signedIn = chromeLink({ href: "http://localhost:4000/app/?demo=1&tab=play", signedIn: true });
+    assert.match(signedIn, /^intent:\/\/validapp\.lol\/app\/\?tab=play&signin=1#Intent;/);
+});

@@ -6,7 +6,7 @@ import {
     COPY, displayName, isSearching, listFailureMessage, looksLikeUsername, matchesQuery, normalizeUsername, rowPill, sameId,
 } from "./model.js";
 import {
-    emptyCardMarkup, followContentMarkup, followRowMarkup, followTabsMarkup, inlineFriendsMarkup, listFrameMarkup, noticesMarkup,
+    emptyCardMarkup, findFriendsRowMarkup, followContentMarkup, followRowMarkup, followTabsMarkup, inlineFriendsMarkup, listFrameMarkup, noticesMarkup,
     pageFrameMarkup, requestsSectionMarkup, searchResultsMarkup, suggestionsSectionMarkup, sentSectionMarkup, spinnerMarkup, suggestionRowMarkup,
 } from "./view.js";
 import {
@@ -343,7 +343,7 @@ export function createFriendsPages({
         const s = store.state;
         let html = requestsSectionMarkup({
             cards: store.incoming(), expanded: view.expanded, faceOf, busyOf, now: new Date(),
-        });
+        }) + findFriendsRowMarkup();
         const friends = store.friendItems();
         const suggestions = s.friends || s.friendsError ? suggestedMarkup(friends.length > 0) : "";
         html += suggestions;

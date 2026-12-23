@@ -92,6 +92,12 @@ export function spinnerMarkup() {
     return `<div class="friends-loading" role="status" aria-label="${attr(COPY.loading)}"><span class="friends-spinner" aria-hidden="true"></span></div>`;
 }
 
+/** Contacts on the web (contacts/index.js): shown where Choose Friends can open. */
+export const findFriendsRowMarkup = () => `<button class="friends-card friends-find" type="button" data-choose-friends>
+        <span class="friends-face friends-face-row" aria-hidden="true">${uiIcon("person-2-fill")}</span>
+        <span class="friends-person-text"><strong>Find your friends</strong><small>Choose from your contacts</small></span>${uiIcon("next")}
+    </button>`;
+
 export function emptyCardMarkup({ icon, title, detail = null, retry = false }) {
     return `<div class="friends-empty-card">
         <span class="friends-empty-icon" aria-hidden="true">${uiIcon(icon)}</span>

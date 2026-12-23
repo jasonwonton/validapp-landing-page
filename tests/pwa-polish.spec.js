@@ -281,22 +281,15 @@ test("an unavailable Ask Me target does not make a classmate profile look broken
     await expect(profile.getByRole("link", { name: "Ask anonymously", exact: true })).toHaveCount(0);
 });
 
-test("pick a couple friends stays compact and keeps every action reachable", async ({ page }) => {
+test("the Choose Friends sheet keeps every action reachable", async ({ page }) => {
     await signInToDemo(page);
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await page.getByRole("button", { name: "Contacts", exact: true }).click();
-    const dialog = page.locator("#classmatesDialog");
-    await expect(dialog.getByRole("heading", { name: "Pick a Couple Friends" })).toBeVisible();
-    await expect(dialog.locator(".contact-onboarding-main img")).toHaveCSS("max-width", "none");
-    await expect(dialog.locator("#skipContactsButton")).toBeInViewport();
-    const layout = await dialog.evaluate((element) => {
-        const main = element.querySelector(".contact-onboarding-main").getBoundingClientRect();
-        const actions = element.querySelector(".contact-onboarding-actions").getBoundingClientRect();
-        const logo = element.querySelector(".contact-onboarding-main img").getBoundingClientRect();
-        return { gap: actions.top - main.bottom, logoWidth: logo.width };
-    });
-    expect(layout.gap).toBeLessThanOrEqual(50);
-    expect(layout.logoWidth).toBeLessThanOrEqual(176);
+    await page.locator("#contactsScreen").getByRole("button", { name: "Choose Friends" }).click();
+    const sheet = page.locator("#contactsSheet");
+    await expect(sheet.getByRole("heading", { name: "Find your friends" })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Choose Friends" })).toBeInViewport();
+    await expect(sheet.getByRole("button", { name: "Not now" })).toBeInViewport();
 });
 
 test("Ask Me link can be paused, resumed, and reset from Settings", async ({ page }) => {
