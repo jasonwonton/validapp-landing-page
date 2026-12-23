@@ -7,6 +7,8 @@ import { ensureStyles, validId } from './shared.js';
 import { serverClock } from '../server-clock.js';
 
 const RELOAD_MS = 5 * 60_000;
+const unavailable = error => [401, 403, 404, 410].includes(error?.status);
+const uncertain = error => !error?.status || error.status === 408 || error.status >= 500;
 
 // New rooms are active from the start, including a pending 1:1.
 const accepted = chat => chat?.status === 'active' && chat.membership_status === 'accepted' &&
@@ -49,15 +51,20 @@ function content(prompt, api) {
         </div>`;
     }
     const waiting = prompt.state === 'waiting';
-    return `<div class="chat-say-hi-row">
+    const unconfirmed = prompt.state === 'unconfirmed';
+    const title = waiting ? "You're in" : "Someone you keep picking keeps picking you";
+    const subtitle = waiting ? "If they say yes too, we'll open a chat."
+        : unconfirmed ? "Couldn’t confirm your answer." : "They'll only know if you both say yes.";
+    const row = `<div class="chat-say-hi-row">
         <span class="repeat-pick-icon" aria-hidden="true">${waiting ? '🤞' : '👀'}</span>
-        <div class="chat-say-hi-copy">${waiting
-            ? "<strong>You're in</strong><small>If they say yes too, we'll open a chat.</small>"
-            : "<strong>Someone you keep picking keeps picking you</strong><small>They'll only know if you both say yes.</small>"}</div>
-    </div>${waiting ? '' : `<div class="repeat-pick-actions">
+        <div class="chat-say-hi-copy"><strong>${title}</strong><small>${subtitle}</small></div>
+    </div>`;
+    if (waiting) return row;
+    if (unconfirmed) return row + '<button class="chat-say-hi-button" type="button" data-match="check">Check again</button>';
+    return row + `<div class="repeat-pick-actions">
         <button class="chat-say-hi-button open" type="button" data-match="no">Not now</button>
         <button class="chat-say-hi-button" type="button" data-match="yes">Connect</button>
-    </div>`}`;
+    </div>`;
 }
 
 export function createRepeatPicks({ root, api, getConfig, userId, isBlocked, ensureBlocks, softHaptic, openChat, knownChat, updateChat }) {
@@ -159,7 +166,7 @@ export function createRepeatPicks({ root, api, getConfig, userId, isBlocked, ens
 
     const path = () => `/users/${encodeURIComponent(uid)}/repeat-picks/match`;
 
-    async function refresh() {
+    async function refresh(force = false) {
         if (uid !== userId() || revision !== api.sessionRevision) {
             reset();
             uid = userId();
@@ -171,20 +178,27 @@ export function createRepeatPicks({ root, api, getConfig, userId, isBlocked, ens
             }
         }
         if (!enabled()) return reset();
-        if (pending || Date.now() < nextLoad) {
+        if (pending || (!force && Date.now() < nextLoad)) {
             if (!visible()) render();
             return;
+        }
+        const checking = prompt?.state === 'unconfirmed' ? prompt.id : null;
+        if (checking) {
+            const button = root.querySelector('[data-match=check]');
+            button.disabled = true;
+            button.setAttribute('aria-busy', 'true');
         }
         const request = pending = new AbortController();
         nextLoad = Date.now() + RELOAD_MS;
         try {
             const response = await api.request(path(), { signal: request.signal, cache: 'no-store' });
             if (pending !== request) return;
-            const next = await reconcile(response?.prompt, request);
+            const result = response?.prompt;
+            const next = checking && result?.match_id !== checking ? null : await reconcile(result, request);
             if (pending === request) prompt = next;
-        } catch {
+        } catch (error) {
             if (pending !== request) return;
-            prompt = null;
+            if (!checking || unavailable(error)) prompt = null;
             nextLoad = Date.now() + 60_000;
         } finally {
             if (pending === request) {
@@ -196,6 +210,7 @@ export function createRepeatPicks({ root, api, getConfig, userId, isBlocked, ens
 
     async function act(action) {
         if (!visible()) return render();
+        if (action === 'check' && prompt.state === 'unconfirmed') return refresh(true);
         if (action === 'open' && prompt.state === 'matched') {
             softHaptic?.();
             const { id, chatId } = prompt;
@@ -233,7 +248,16 @@ export function createRepeatPicks({ root, api, getConfig, userId, isBlocked, ens
             render();
         } catch (error) {
             if (pending !== request) return;
-            if ([401, 403, 404, 410].includes(error?.status)) prompt = null;
+            // The first answer stands even if its response was lost. Check
+            // this match before offering either choice again. Never replay a vote.
+            if (uncertain(error) && visible()) {
+                prompt.state = 'unconfirmed';
+                pending = null;
+                render();
+                if (navigator.onLine !== false && visible()) return refresh(true);
+                return;
+            }
+            if (unavailable(error)) prompt = null;
             render();
             if (visible()) {
                 const status = document.createElement('small');
