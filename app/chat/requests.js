@@ -37,6 +37,12 @@ export function createChatRequests({
     const handled = new Set();
     const busy = new Set();
     let entriesCache = [];
+    let generation = 0;
+
+    function currentSession() {
+        const turn = generation, owner = getUserId(), revision = api.sessionRevision;
+        return () => turn === generation && owner === getUserId() && revision === api.sessionRevision;
+    }
 
     function entries() {
         const chats = chatStore.state.chats;
@@ -125,59 +131,65 @@ export function createChatRequests({
 
     // ChatRequestsView's alert ("Couldn't update", the server's reason): a
     // Join or Decline the server refused (ChatRequestsModel.accept/ignore).
-    async function refused(error) {
+    async function refused(error, current) {
         const { alertSheet } = await import("../ui-dialogs.js");
+        if (!current()) return;
         await alertSheet({ title: "Couldn't update", message: userMessage(error, "Try again.") });
     }
 
     const entryFor = (key) => entriesCache.find((entry) => entry.key === key) || null;
     const entryForPerson = (personId) => entriesCache.find((entry) => entry.card && sameId(entry.card.user_id, personId)) || null;
 
-    async function accept(entry) {
-        if (!entry || busy.has(entry.key)) return;
-        if (entry.card) {
-            // Follow back: "Do you know {first}?" first when the card warns.
-            busy.add(entry.key); render();
-            try {
-                const result = await flows.followBack(entry.card);
-                if (result?.ok) {
-                    answer(entry);
-                    feedback?.("success");
-                    onAnswered?.(entry.chat?.id || result.chat_id || entry.card.chat_id || null, true);
-                } else if (result?.message) showToast?.(result.message);
-            } finally { busy.delete(entry.key); render(); }
-            return;
-        }
+    async function answerInvitation(entry, accepting) {
+        const current = currentSession();
         busy.add(entry.key);
         const restore = answer(entry);
         try {
-            const chat = await api.acceptChatInvitation(getUserId(), entry.chat.membership_id);
-            feedback?.("success");
-            onAnswered?.(chat?.id || entry.chat.id, true, chat);
+            if (accepting) {
+                const chat = await api.acceptChatInvitation(getUserId(), entry.chat.membership_id);
+                if (!current()) return;
+                feedback?.("success");
+                onAnswered?.(chat?.id || entry.chat.id, true, chat);
+            } else {
+                await api.declineChatInvitation(getUserId(), entry.chat.membership_id);
+                if (current()) onAnswered?.(entry.chat.id, false);
+            }
         } catch (error) {
+            if (!current()) return;
             restore();
-            void refused(error);
-        } finally { busy.delete(entry.key); render(); }
+            void refused(error, current);
+        } finally {
+            if (current()) { busy.delete(entry.key); render(); }
+        }
+    }
+
+    async function accept(entry) {
+        if (!entry || busy.has(entry.key)) return;
+        if (!entry.card) return answerInvitation(entry, true);
+        const current = currentSession();
+        busy.add(entry.key);
+        render();
+        try {
+            const result = await flows.followBack(entry.card);
+            if (!current()) return;
+            if (result?.ok) {
+                answer(entry);
+                feedback?.("success");
+                onAnswered?.(entry.chat?.id || result.chat_id || entry.card.chat_id || null, true);
+            } else if (result?.message) showToast?.(result.message);
+        } finally {
+            if (current()) { busy.delete(entry.key); render(); }
+        }
     }
 
     async function ignore(entry) {
         if (!entry || busy.has(entry.key)) return;
-        if (entry.card) {
-            // Remove asks first (FollowersCopy); quiet on the server.
-            const result = await flows.removeRequest(entry.card);
-            if (result?.ok) { answer(entry); onAnswered?.(entry.chat?.id || entry.card.chat_id || null, false); }
-            else if (result?.message) showToast?.(result.message);
-            return;
-        }
-        busy.add(entry.key);
-        const restore = answer(entry);
-        try {
-            await api.declineChatInvitation(getUserId(), entry.chat.membership_id);
-            onAnswered?.(entry.chat.id, false);
-        } catch (error) {
-            restore();
-            void refused(error);
-        } finally { busy.delete(entry.key); render(); }
+        if (!entry.card) return answerInvitation(entry, false);
+        const current = currentSession();
+        const result = await flows.removeRequest(entry.card);
+        if (!current()) return;
+        if (result?.ok) { answer(entry); onAnswered?.(entry.chat?.id || entry.card.chat_id || null, false); }
+        else if (result?.message) showToast?.(result.message);
     }
 
     async function more(entry) {
@@ -187,7 +199,9 @@ export function createChatRequests({
             last_name: entry.chat.invited_by_last_name || "", username: entry.chat.invited_by_username || null,
             display_name: inviterName(entry.chat), profile_picture_url: entry.chat.pair_profile_picture_url || null,
         };
+        const current = currentSession();
         const result = await flows.personMenu(person);
+        if (!current()) return;
         // Report (which blocks) and Block end the request.
         if (result?.ok) { answer(entry); onAnswered?.(entry.chat?.id || entry.card?.chat_id || null, false); }
         else if (result?.message) showToast?.(result.message);
@@ -225,6 +239,7 @@ export function createChatRequests({
         /** Pull the requests list again (the screen opening, a push). */
         refresh: () => friends?.store?.loadRequests?.({ force: true }),
         reset() {
+            generation++;
             handled.clear();
             busy.clear();
             entriesCache = [];

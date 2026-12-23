@@ -162,3 +162,34 @@ test("one account's answered requests never hide the next account's", async ({ p
     });
     await expect(screen(page).locator("article.friends-request").filter({ hasText: "Art Club" })).toHaveCount(1, { timeout: 15_000 });
 });
+
+test("an invitation reply cannot update another session's requests", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1");
+    const outcomes = await page.evaluate(async path => {
+        const { createChatRequests } = await import(path);
+        const answers = [];
+        for (const action of ["accept", "ignore"]) {
+            const screen = document.createElement("section");
+            screen.innerHTML = '<div class="chat-requests-body"></div>';
+            const chat = { id: "group", membership_id: "invite", membership_status: "invited", name: "Club", display_name: "Club" };
+            let finish;
+            const pending = new Promise(resolve => { finish = resolve; });
+            const api = { acceptChatInvitation: () => pending, declineChatInvitation: () => pending };
+            const view = createChatRequests({
+                screen, api, chatStore: { state: { chats: [chat] } },
+                getUserId: () => "viewer", inviterName: () => "Friend", faceURL: () => "",
+                onAnswered: () => answers.push(action),
+            });
+            view.render();
+            screen.querySelector("[data-request-" + action + "]").click();
+            // The same user signs in again and sees the same group.
+            view.reset();
+            view.render();
+            finish(chat);
+            await pending;
+            if (!screen.querySelector("[data-request-" + action + "]")) answers.push("lost row");
+        }
+        return answers;
+    }, modulePath("chat/requests.js"));
+    expect(outcomes).toEqual([]);
+});
