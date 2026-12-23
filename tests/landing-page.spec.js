@@ -26,6 +26,7 @@ for (const [device, userAgent] of [
         await expect(page.getByRole("heading", { name: "Connect with classmates", level: 1 })).toBeVisible();
         await expect(page.locator(".vs-intro")).toContainText("Give classmates compliments and make memories");
         await expect(page.locator(".vs-intro")).toContainText("through Mementos and chats.");
+        await page.getByText("How does Valid handle bullying?", { exact: true }).click();
         await expect(page.getByText("Every poll is reviewed by a human moderator before it is published.", { exact: true })).toBeVisible();
         await expect(page.locator(".vs-actions .vs-button")).toHaveCount(2);
         const apple = page.getByRole("link", { name: "Download on the App Store" });
@@ -45,8 +46,85 @@ test("landing page uses the app palette and prominent wordmark", async ({ page }
     const wordmarkWidth = await page.locator(".vs-logo").evaluate((image) => image.getBoundingClientRect().width);
     expect(wordmarkWidth).toBeGreaterThanOrEqual(124);
     await expect(page.locator(".site-header")).toHaveCount(0);
-    await expect(page.locator(".vs-parent")).toHaveCSS("background-color", "rgb(255, 191, 135)");
 });
+
+test("the homepage has doors for parents and brands", async ({ page }) => {
+    await emulateDesktopVisitor(page);
+    await page.goto("/");
+    const doors = page.locator(".vs-door");
+    await expect(doors).toHaveCount(2);
+    for (const [index, href] of ["/parents.html", "/brands.html"].entries()) {
+        await expect(doors.nth(index)).toHaveAttribute("href", href);
+        expect((await page.request.get(href)).status()).toBe(200);
+    }
+    await expect(doors.first()).toHaveAttribute("data-analytics-event", "parent_faq_click");
+});
+
+test("questions start folded and a link to one opens it", async ({ page }) => {
+    await emulateDesktopVisitor(page);
+    await page.goto("/");
+    await expect(page.locator(".vs-info > details")).toHaveCount(7);
+    await expect(page.locator(".vs-more > details")).toHaveCount(7);
+    await expect(page.locator("details[open]")).toHaveCount(0);
+    await page.goto("/#data-privacy");
+    await expect(page.locator("details[open]")).toHaveCount(1);
+    await expect(page.getByText("We do not buy or sell data, nor will we ever.", { exact: false })).toBeVisible();
+    await page.evaluate(() => { location.hash = "cancel-god-mode"; });
+    await expect(page.getByText("Unsubscribe anyway", { exact: true })).toBeVisible();
+    // One under "More questions" opens both folds.
+    await page.goto("/#android");
+    await expect(page.locator("#android")).toHaveAttribute("open", "");
+    await expect(page.getByText("No Google Play download or APK file is needed.", { exact: false })).toBeInViewport();
+});
+
+test("the phone plays the app's screens, and pauses", async ({ page }) => {
+    await emulateDesktopVisitor(page);
+    await page.goto("/");
+    const front = () => page.locator(".vs-phone img").evaluateAll(images => images.filter(image => image.style.visibility !== "hidden").sort((a, b) => a.style.zIndex - b.style.zIndex).at(-1).src);
+    await expect.poll(front).toContain("demo-2-voted");
+    await page.getByRole("button", { name: "Pause the animation" }).click();
+    const paused = await front();
+    await page.waitForTimeout(3200);
+    expect(await front()).toBe(paused);
+});
+
+test("visitors who ask for less motion get a still phone and still examples", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const path of ["/", "/brands.html"]) {
+        await page.goto(path);
+        await expect(page.getByRole("button", { name: "Pause the animation" })).toHaveAttribute("aria-pressed", "true");
+    }
+});
+
+test("the Brands page explains a challenge without selling one", async ({ page }) => {
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto("/brands.html");
+    await expect(page.getByRole("heading", { name: "Make a challenge people want to film", level: 1 })).toBeVisible();
+    await expect(page.locator("main").getByText("Coming soon", { exact: true })).toBeVisible();
+    await expect(page.locator("canvas[data-challenge]")).toHaveCount(3);
+    await expect(page.getByText("We made these up.", { exact: false })).toBeVisible();
+    await expect(page.getByText("never their names, messages or videos", { exact: false })).toBeVisible();
+    const ask = page.getByRole("link", { name: "Email us your idea" });
+    await expect(ask).toHaveCount(1);
+    await expect(ask).toHaveAttribute("href", /^mailto:support@validapp\.lol\?/);
+    // Every example draws something: more than one color once it is on screen.
+    for (const canvas of await page.locator("canvas[data-challenge]").all()) {
+        await canvas.scrollIntoViewIfNeeded();
+        await expect.poll(() => canvas.evaluate(node => new Set(node.getContext("2d").getImageData(0, 0, node.width, node.height).data.filter((_, i) => i % 4096 === 0)).size)).toBeGreaterThan(3);
+    }
+    expect(errors).toEqual([]);
+});
+
+for (const width of [320, 390, 1280]) {
+    test(`the homepage and Brands page fit ${width} px without sideways scrolling`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+        for (const path of ["/", "/brands.html"]) {
+            await page.goto(path);
+            expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(width);
+        }
+    });
+}
 
 test("community guidelines publish the safety and moderation standards", async ({ page }) => {
     await emulateDesktopVisitor(page);

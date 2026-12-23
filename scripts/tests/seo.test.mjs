@@ -101,7 +101,11 @@ test('homepage resources exist and remain small with a fixed light Jua theme', a
     assert.ok((await stat(new URL(source, root))).size > 0);
   }
   assert.ok((await stat(new URL('assets/Jua-Latin.woff2', root))).size < 25000);
-  assert.ok((await stat(new URL('assets/phone-preview.webp', root))).size < 60000);
+  // The phone shows one screen at once; the script adds the other five after the page has loaded.
+  const player = await read('assets/site/home.js');
+  const screens = [...player.matchAll(/\['(\d-[a-z]+)', \d+/g)].map(match => match[1]);
+  assert.equal(screens.length, 6);
+  for (const screen of screens) assert.ok((await stat(new URL(`assets/site/demo-${screen}.webp`, root))).size < 60000, screen);
   const css = await read('assets/landing.css');
   assert.match(css, /color-scheme:only light/);
   assert.match(css, /font-display:swap/);
