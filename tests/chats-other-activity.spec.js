@@ -422,3 +422,54 @@ for (const order of ["cancel", "picker first", "inbox first"]) test("overlapping
     await expect(dot(inbox(page))).toHaveCount(order === "cancel" ? 1 : 0, { timeout: 1500 });
     expect(await page.evaluate(() => summaryReads)).toHaveLength(3);
 });
+
+// A room covers the inbox without backgrounding the tab. Back recreates
+// its header, so visibilitychange cannot trigger the usual freshness check.
+async function returnFromRoom(page, elapsed, mode) {
+    await page.locator(".fy-dm .dm-row").first().click();
+    await expect(page.locator(".fy-dm textarea")).toBeVisible();
+    await page.evaluate(({ elapsed, mode }) => {
+        const now = Date.now;
+        Date.now = () => now() + elapsed;
+        window.mode = mode;
+    }, { elapsed, mode });
+    await page.locator(".fy-dm [data-dm-back]").click();
+    await expect(page.locator(".fy-dm .dm-row").first()).toBeVisible();
+}
+
+test("Back from a room rechecks only the previous positive when stale", async ({ page }, info) => {
+    await seedOther(page, "inbox");
+    await returnFromRoom(page, 5000);
+    await expect(dot(inbox(page))).toBeVisible();
+    expect(await page.evaluate(() => resumeReads)).toEqual([]);
+    await returnFromRoom(page, 31000);
+    await expect.poll(() => page.evaluate(() => resumeReads), { timeout: 1300 }).toEqual([other]);
+    await expect(dot(inbox(page))).toBeVisible();
+    for (const colorScheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+        await page.screenshot({ path: info.outputPath("unread-back-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
+    }
+    await returnFromRoom(page, 31000, "read");
+    await expect(dot(inbox(page))).toHaveCount(0);
+    expect(await page.evaluate(() => resumeReads)).toEqual([other, other]);
+});
+
+test("Back from a room shares the stale positive with the visible Activity read", async ({ page }) => {
+    await withActivity(page, 2);
+    await openForYouInbox(page);
+    await expect(dot(inbox(page))).toBeVisible();
+    await page.evaluate(() => { window.summaryReads.length = 0; window.scopedUnread = 0; });
+    await returnFromRoom(page, 31000);
+    await expect(dot(inbox(page))).toHaveCount(0);
+    expect(await page.evaluate(() => summaryReads)).toEqual(["d4000000-0000-4000-8000-000000000001"]);
+});
+
+test("Back from a room cannot restore a late unread dot after sign-out", async ({ page }) => {
+    await seedOther(page, "many");
+    await returnFromRoom(page, 31000, "wait");
+    await page.waitForFunction(() => !!window.finishRead, null, { timeout: 1300 });
+    await page.evaluate(() => { dispatchEvent(new Event("valid:signed-out")); finishRead(); });
+    await expect(page.locator(".chat-account-dot")).toHaveCount(0);
+    expect(await page.evaluate(() => resumeReads)).toEqual([other]);
+});

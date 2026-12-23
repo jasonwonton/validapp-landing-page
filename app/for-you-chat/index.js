@@ -166,7 +166,7 @@ function start(host, owner, profile, options, ids) {
         else if (chat) dispose = openRoom(context, chat, preview);
         else {
             const header = screen.querySelector("[data-dm-accounts]");
-            const watcher = watchOtherAccounts(header, actor, ids, options.mainUnread, valid);
+            const watcher = watchOtherAccounts(header, actor, ids, options.mainUnread, valid, folder);
             context.beginActivity = watcher?.beginActivity;
             const stop = inbox(context, folder, next => { folder = next; render(stack.at(-1)); }, find,
                 group => { if (valid()) push({ group }); });

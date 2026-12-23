@@ -229,6 +229,13 @@ function summary(owner, host) {
             else if (listener.ids) owned = new Set(listener.ids);
             else if (!owned.size) owned = new Set(listener.buttons.keys());
             watchers.add(listener);
+            // Back recreates the For You header without a visibility change.
+            // Use the same stale-positive pass as foregrounding. The inbox
+            // starts its own Activity read on mount, but Requests does not.
+            if (listener.ids && visible(listener)) {
+                resuming = true;
+                if (listener.folder === "inbox" && host.activityEnabled()) listener.shared = counts.get("activity");
+            }
             // Main Chats already publishes changes to its tab badge.
             const tab = listener.mainUnread && document.getElementById("chatsTabBadge");
             if (tab) {
@@ -266,9 +273,9 @@ export function watchProfiles(buttons, visible) {
 }
 
 // Opening a header reuses the switcher's counts. It never polls all inboxes.
-export function watchOtherAccounts(header, actor, ids, mainUnread, visible) {
+export function watchOtherAccounts(header, actor, ids, mainUnread, visible, folder) {
     if (!header || !chatsEnabled() || !ids.includes(actor) || ids.length > MAX_PROFILES) return;
-    return watch(new Map(), visible, false, { header, actor, ids, mainUnread });
+    return watch(new Map(), visible, false, { header, actor, ids, mainUnread, folder });
 }
 
 export async function watchInbox(header, active) {
