@@ -3511,6 +3511,34 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (label.textContent !== message) label.textContent = message;
     }
 
+    // A group can only contain people. Existing group chats are destinations
+    // for separate sends, so they don't count toward the two-person minimum.
+    function canMakeGroup() {
+        return currentCreation(creation) && creation.step === "people" && creation.mode === "direct"
+            && creation.selected.length >= 2 && friendsInstance?.enabled() && chatsEnabled();
+    }
+
+    function renderMakeGroup() {
+        if (!creation) return;
+        const bar = $(".chat-create-bar");
+        const button = bar.querySelector("[data-make-group]");
+        if (!canMakeGroup() || !bar.querySelector("[data-create-send]")) return button?.remove();
+        if (!button) bar.insertAdjacentHTML("beforeend", '<button type="button" class="chat-make-group" data-make-group>Make a group instead</button>');
+        bar.querySelector("[data-make-group]").disabled = creation.working;
+    }
+    window.addEventListener("valid:config-refreshed", renderMakeGroup);
+
+    function enterGroupMode() {
+        if (!currentCreation(creation) || creation.mode !== "direct" || creation.working || creation.step !== "people"
+            || !activation?.isCurrent() || !chatsEnabled()) return;
+        feedback("selection");
+        $(".chat-person-search input").blur();
+        $("[data-separate-message]")?.blur();
+        creation.mode = "group";
+        creation.groups = [];
+        renderCreation();
+    }
+
     function renderCreationBar() {
         const bar = $('.chat-create-bar');
         const count = creationRecipientCount();
@@ -3531,6 +3559,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             const draft = bar.querySelector('[data-separate-message]')?.value ?? creation.message;
             bar.innerHTML = `${summary}<label class="chat-separate-message"><span class="visually-hidden">Message each of them</span><textarea rows="1" maxlength="2000" placeholder="${escapeChatHTML(SEPARATE_MESSAGE_PLACEHOLDER)}" data-separate-message>${escapeChatHTML(draft)}</textarea></label><button type="button" class="send-pill chat-create-start" data-create-send ${working ? 'disabled' : ''}><span class="send-pill-title">${working ? 'Sending…' : names.length === 1 ? `Send to ${escapeChatHTML(names[0])}` : `Send to ${names.length}`}</span>${uiIcon('send')}</button>`;
             renderCreationQuota();
+            renderMakeGroup();
             return;
         }
         const soleGroup = mode === 'direct' && !creation.selected.length && creation.groups.length === 1 ? selectedCreationGroups()[0] : null;
@@ -3842,6 +3871,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             const friends = await getFriends();
             if (!friends || friendsInstance) return;
             friendsInstance = friends;
+            renderMakeGroup();
             friends.setRequestReviewer?.(card => {
                 const config = getConfig();
                 if (!activation?.isCurrent?.() || !userId() || String(userId()) !== viewUserId ||
@@ -6661,7 +6691,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (target.matches("[data-new-chat]")) return openCreateChat();
         if (target.matches("[data-create-back]")) return creationBack();
         if (target.matches("[data-chat-list]")) return backFromRoom();
-        if (target.matches("[data-new-group]")) { feedback('selection'); creation.mode = 'group'; creation.groups = []; $(".chat-person-search input").value = ''; return renderCreation(); }
+        if (target.matches("[data-new-group]")) return enterGroupMode();
+        if (target.matches("[data-make-group]") && canMakeGroup()) return enterGroupMode();
         if (target.dataset.createFriend) return creation?.friendActions?.act(target.dataset.personId, target.dataset.createFriend);
         if (target.dataset.pickPerson) return togglePerson(target.dataset.pickPerson);
         if (target.dataset.pickGroup) return toggleGroup(target.dataset.pickGroup);
