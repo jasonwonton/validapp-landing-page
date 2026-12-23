@@ -71,6 +71,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["settings/notification-controls.js", "the fine notification controls load with the server's /notification-preferences answer and save through it; offline the sheet keeps the switches it last drew"],
     ["chat/plan-recap.js", "Hangout photos require fresh server authorization for the current member"],
     ["chat/room-tools.js", "reporting and voice playback in an open chat need the network"],
+    ["chat/photo-pager.js", "the photo pager shows network media"],
     ["chat/viewer-gestures.js", "the media viewer shows network media"],
     ["stories/viewer.js", "Stories are network media"],
     ["stories/sequence.js", "a chat's Story opens in its person's run from the live Stories feed"],

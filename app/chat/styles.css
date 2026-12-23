@@ -1656,3 +1656,29 @@
     color: var(--on-peach); background: var(--peach); font-size: 16px; font-weight: bold;
 }
 .chat-active-call button:disabled { opacity: .65; }
+
+/* ChatPhotoPager keeps just the adjacent two pictures outside the viewport. */
+.chat-photo-track { position: absolute; inset: 0; }
+.chat-photo-neighbour { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.chat-photo-neighbour.previous { transform: translateX(calc(-100% - 16px)); }
+.chat-photo-neighbour.next { transform: translateX(calc(100% + 16px)); }
+.chat-media-viewer .chat-photo-neighbour > img { width: auto; height: auto; max-width: 100%; max-height: 100%; }
+.chat-photo-nav {
+    position: absolute;
+    left: 50%;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.chat-photo-nav button { position: static; display: grid; place-items: center; background: rgb(255 255 255 / 10%); }
+.chat-photo-nav button:first-child { transform: rotate(180deg); }
+.chat-photo-nav button:disabled { opacity: .35; }
+.chat-photo-nav .ui-icon { width: 19px; height: 19px; }
+.chat-media-viewer.is-zoomed .chat-photo-nav, .chat-media-viewer.is-dragging .chat-photo-nav,
+.chat-media-viewer [data-viewer-save-error]:not([hidden]) ~ .chat-photo-nav { visibility: hidden; }

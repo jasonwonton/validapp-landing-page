@@ -440,7 +440,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         <dialog class="chat-sheet" data-chat-settings-dialog aria-label="Chat settings"><div class="chat-settings-content"></div></dialog>
         <dialog class="chat-sheet" data-chat-reactors-dialog aria-label="Message reactions"></dialog>
         <dialog class="chat-sheet" data-chat-readers-dialog aria-label="Read receipts"></dialog>
-        <dialog class="chat-media-viewer" data-chat-media-viewer aria-label="Chat media" aria-describedby="chatViewerHint"><span class="visually-hidden" id="chatViewerHint">Drag down to close. Pinch or double-tap to zoom.</span><button type="button" data-close-media aria-label="Close">${uiIcon('close')}</button><button type="button" data-viewer-save hidden>${uiIcon("bookmark")}<span></span></button><small data-viewer-save-error role="alert" hidden></small><div class="chat-viewer-stage"><div class="chat-viewer-media"><img class="chat-viewer-placeholder" alt="" aria-hidden="true" hidden><img alt="" hidden><video playsinline controls hidden></video><div class="chat-viewer-overlay" hidden></div></div></div><progress class="chat-ephemeral-progress" max="1" value="0" aria-label="Media time remaining" hidden></progress><small class="chat-capture-note" hidden>Screenshots aren’t detected on the web</small><button type="button" data-pause-ephemeral aria-label="Pause media" hidden>${uiIcon("pause")}</button><p></p><div class="chat-memento-retry" role="status" hidden>${uiIcon("photo")}<strong>Photo unavailable</strong><button type="button" data-retry-viewed-memento>Retry</button></div><div class="chat-viewer-actions"><button type="button" data-swap-viewed-memento aria-label="Swap front and back photos" hidden>⇄ Swap views</button><button type="button" data-share-viewed-memento hidden>Send</button><button type="button" data-reply-viewed-media hidden>Reply</button><button type="button" data-react-viewed-media hidden>${uiIcon("heart")} React</button></div><div class="chat-viewer-memento-share" data-viewer-memento-share></div></dialog>`;
+        <dialog class="chat-media-viewer" data-chat-media-viewer aria-label="Chat media" aria-describedby="chatViewerHint"><span class="visually-hidden" id="chatViewerHint">Drag down to close. Pinch or double-tap to zoom.</span><button type="button" data-close-media aria-label="Close">${uiIcon('close')}</button><button type="button" data-viewer-save hidden>${uiIcon("bookmark")}<span></span></button><small data-viewer-save-error role="alert" hidden></small><div class="chat-viewer-stage"><div class="chat-photo-track"><div class="chat-viewer-media"><img class="chat-viewer-placeholder" alt="" aria-hidden="true" hidden><img alt="" hidden><video playsinline controls hidden></video><div class="chat-viewer-overlay" hidden></div></div></div></div><progress class="chat-ephemeral-progress" max="1" value="0" aria-label="Media time remaining" hidden></progress><small class="chat-capture-note" hidden>Screenshots aren’t detected on the web</small><button type="button" data-pause-ephemeral aria-label="Pause media" hidden>${uiIcon("pause")}</button><p></p><div class="chat-memento-retry" role="status" hidden>${uiIcon("photo")}<strong>Photo unavailable</strong><button type="button" data-retry-viewed-memento>Retry</button></div><div class="chat-viewer-actions"><button type="button" data-swap-viewed-memento aria-label="Swap front and back photos" hidden>⇄ Swap views</button><button type="button" data-share-viewed-memento hidden>Send</button><button type="button" data-reply-viewed-media hidden>Reply</button><button type="button" data-react-viewed-media hidden>${uiIcon("heart")} React</button></div><div class="chat-viewer-memento-share" data-viewer-memento-share></div></dialog>`;
 
     // The camera, Memento and viewer sheets open over any tab (the Camera tab,
     // the Story rail's +), so they live outside the hidden Chats panel.
@@ -2618,7 +2618,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (viewedMessageId) {
             const viewed = store.messages().find(message => message.id === viewedMessageId);
             if (!viewed || viewed.status !== 'active' || !historyVisible(viewed)) closeMediaViewer();
-            else if (viewerSave) syncViewerSave();
+            else if (viewerSave) {
+                syncViewerSave();
+                syncPhotoPages();
+            }
         }
         // Expired content cannot survive in a mounted room while offline.
         const visibleHistory = store.messages().filter(message => historyVisible(message));
@@ -5616,11 +5619,40 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
 
     const viewerImage = () => $("[data-chat-media-viewer] img:not(.chat-viewer-placeholder)");
 
+    function syncPhotoPages() {
+        if (viewerSave?.kind === "photo") void viewerGestures?.then(gestures => gestures?.syncPages());
+    }
+    window.addEventListener("valid:blocked-people-updated", syncPhotoPages);
+
+    function readPhotoRoom() {
+        if (viewerSave?.kind !== "photo") return null;
+        const { id, current } = viewerSave;
+        const chatId = store.state.activeChatId;
+        const chat = store.state.detail?.chat || store.state.chats.find(item => item.id === chatId);
+        const members = store.state.detail?.members || [];
+        const viewer = userId();
+        const blockedMembers = new Set(members.filter(member => member.is_blocked_by_viewer).map(member => member.user_id));
+        const blocked = sender => sender !== viewer && (blockedMembers.has(sender) || isBlocked(viewer, sender));
+        const messages = store.messages();
+        const selected = messages.find(message => message.id === id);
+        if (!current() || chat?.id !== chatId || chat.membership_status !== "accepted"
+            || !selected || !canSaveMessage(selected) || !historyVisible(selected) || selected.deleted_at
+            || (viewerSave.paged && blocked(selected.sender_user_id))) {
+            closeMediaViewer();
+            return null;
+        }
+        if (requestBlocksMedia(chat)) return null;
+        return { id, chatId, api, messages, blocked };
+    }
+
     function ensureViewerGestures() {
         if (viewerGestures) return viewerGestures;
         viewerGestures = import("./viewer-gestures.js").then(({ bindViewerGestures }) => bindViewerGestures({
             dialog: mediaViewer,
             stage: $(".chat-viewer-stage"),
+            readRoom: readPhotoRoom,
+            openPhoto: id => openPersistentChatMedia(id, { paged: true }),
+            showOverlay: showViewerOverlay,
             target: () => $(".chat-viewer-media"),
             onDismiss: () => { softHaptic?.(); closeMediaViewer(); },
             // View-once media keeps hold-to-pause and tap-to-advance; it does not zoom.
@@ -5629,6 +5661,17 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             onDismissStart: () => setEphemeralPaused(true),
         })).catch(() => null);
         return viewerGestures;
+    }
+
+    function showViewerOverlay(overlayNode, overlay) {
+        overlayNode.hidden = !overlay?.text;
+        overlayNode.textContent = overlay?.text || "";
+        if (overlay?.text) {
+            setRuntimeStyles(overlayNode, {
+                left: `${Number(overlay.x || 0.5) * 100}%`,
+                top: `${Number(overlay.y || 0.5) * 100}%`,
+            });
+        }
     }
 
     // Never show a black frame: the thumbnail/ThumbHash (or video poster) stays
@@ -5661,15 +5704,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (kind === "video") video.setAttribute("aria-label", label);
         else video.removeAttribute("aria-label");
         dialog.querySelector("p").textContent = label;
-        const overlayNode = dialog.querySelector(".chat-viewer-overlay");
-        overlayNode.hidden = !overlay?.text;
-        overlayNode.textContent = overlay?.text || "";
-        if (overlay?.text) {
-            setRuntimeStyles(overlayNode, {
-                left: `${Number(overlay.x || 0.5) * 100}%`,
-                top: `${Number(overlay.y || 0.5) * 100}%`,
-            });
-        }
+        showViewerOverlay(dialog.querySelector(".chat-viewer-overlay"), overlay);
         if (!dialog.open) dialog.showModal();
         void ensureViewerGestures().then((gestures) => gestures?.reset());
         await Promise.race([
@@ -5926,7 +5961,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const message = store.messages().find(item => item.id === id);
         const chat = store.state.detail?.chat || store.state.chats.find(item => item.id === store.state.activeChatId);
         if (!current() || !message || message.chat_id !== chat?.id || chat?.membership_status !== "accepted"
-            || message.kind !== kind || !historyVisible(message) || !canSaveMessage(message)) {
+            || message.kind !== kind || message.deleted_at || !historyVisible(message) || !canSaveMessage(message)
+            || (kind === "photo" && !safeMediaURL(message.photo_image_url, api))) {
             closeMediaViewer();
             return;
         }
@@ -5941,7 +5977,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         button.querySelector("span").textContent = saved ? "Saved in chat" : "Save in chat";
     }
 
-    function openPersistentChatMedia(messageId, { retried = false } = {}) {
+    function openPersistentChatMedia(messageId, { retried = false, paged = false } = {}) {
         const message = store.messages().find((item) => item.id === messageId);
         if (!message || message.view_once || message.status !== "active" || !historyVisible(message)) return;
         const videoState = videoPlaybackState(message);
@@ -5962,7 +5998,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             && revision === api.sessionRevision && chatId === store.state.activeChatId && activation?.isCurrent();
         if (url && ["photo", "video"].includes(message.kind) && message.chat_id === chatId && canSaveMessage(message)) {
             viewedMessageId = messageId;
-            viewerSave = { id: messageId, kind, current, ready: false };
+            viewerSave = { id: messageId, kind, current, ready: false, paged };
+            $("[data-viewer-save]").hidden = true;
+            $("[data-viewer-save-error]").hidden = true;
+            if (kind === "photo" && !paged && !retried) void ensureBlocks?.();
         }
         void showMediaViewer(url, { kind, label: isStory ? `${message.story_owner_first_name || "Student"} · Story` : `${message.sender_first_name || "Student"} · ${kind}`, overlay, poster, placeholder })
             .then(() => {
@@ -5973,8 +6012,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             .catch(async (error) => {
                 if (url && !current()) return;
                 // A dismissed viewer must never reopen on a late signed URL.
-                if (error.mediaFailed && !retried && await refreshMessageMedia(message, current) && current()) return openPersistentChatMedia(messageId, { retried: true });
+                if (error.mediaFailed && !retried && await refreshMessageMedia(message, current) && current()) return openPersistentChatMedia(messageId, { retried: true, paged });
                 if (url && !current()) return;
+                if (paged) closeMediaViewer();
                 showToast?.(userMessage(error, "That media could not be opened."));
             });
     }

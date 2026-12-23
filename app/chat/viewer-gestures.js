@@ -3,17 +3,23 @@
 // fast flick, it flies off), pinch 1–5×, double-tap to zoom, pan while zoomed.
 // Loaded on demand the first time the viewer opens.
 import { setRuntimeStyles } from "../runtime-style.js";
+import { bindPhotoPager } from "./photo-pager.js";
 
 const DISMISS_DISTANCE = 110;
 const DISMISS_PREDICTED = 220;
 const MAX_ZOOM = 5;
 const DOUBLE_TAP_ZOOM = 2.5;
 
-export function bindViewerGestures({ dialog, stage, target, onDismiss, canZoom = () => true, canDismiss = () => true, onDismissStart }) {
+export function bindViewerGestures({ dialog, stage, target, readRoom, openPhoto, showOverlay, onDismiss, canZoom = () => true, canDismiss = () => true, onDismissStart }) {
     const pointers = new Map();
-    let zoom = 1, panX = 0, panY = 0;
+    let zoom = 1, panX = 0, panY = 0, dismissTimer = null;
     let drag = null, pinch = null, lastTap = null, dismissing = false;
     const reduceMotion = () => matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+    const pager = bindPhotoPager({
+        dialog, stage, readRoom, openPhoto, showOverlay, reduceMotion,
+        canTurn: () => !dismissing && !pointers.size && zoom === 1,
+    });
 
     function media() { return target(); }
     function apply({ dismissX = 0, dismissY = 0, transition = false } = {}) {
@@ -54,7 +60,9 @@ export function bindViewerGestures({ dialog, stage, target, onDismiss, canZoom =
     }
 
     function reset() {
+        clearTimeout(dismissTimer);
         pointers.clear();
+        pager.sync(true);
         zoom = 1; panX = 0; panY = 0; drag = null; pinch = null; lastTap = null; dismissing = false;
         apply();
     }
@@ -64,7 +72,7 @@ export function bindViewerGestures({ dialog, stage, target, onDismiss, canZoom =
         onDismissStart?.();
         const height = Math.max(innerHeight, 900) + 120;
         apply({ dismissX: dx * 0.35, dismissY: height, transition: true });
-        setTimeout(() => { onDismiss(); reset(); }, reduceMotion() ? 0 : 200);
+        dismissTimer = setTimeout(() => { onDismiss(); reset(); }, reduceMotion() ? 0 : 200);
     }
 
     stage.addEventListener("pointerdown", (event) => {
@@ -73,10 +81,11 @@ export function bindViewerGestures({ dialog, stage, target, onDismiss, canZoom =
         try { stage.setPointerCapture(event.pointerId); } catch (_) { /* Pointer may already be gone. */ }
         if (pointers.size === 2 && canZoom()) {
             const [a, b] = [...pointers.values()];
+            if (drag?.paging) pager.finish(0, 0);
             pinch = { distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
             drag = null;
         } else if (pointers.size === 1) {
-            drag = { x: event.clientX, y: event.clientY, panX, panY, at: performance.now(), lastY: event.clientY, lastAt: performance.now(), velocity: 0, active: false };
+            drag = { x: event.clientX, y: event.clientY, panX, panY, at: performance.now(), lastX: event.clientX, lastY: event.clientY, lastAt: performance.now(), velocity: 0, active: false };
         }
     });
 
@@ -97,6 +106,8 @@ export function bindViewerGestures({ dialog, stage, target, onDismiss, canZoom =
         if (!drag) return;
         const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
         const now = performance.now();
+        drag.speedX = (event.clientX - drag.lastX) / Math.max(1, now - drag.lastAt);
+        drag.lastX = event.clientX;
         drag.velocity = (event.clientY - drag.lastY) / Math.max(1, now - drag.lastAt);
         drag.lastY = event.clientY; drag.lastAt = now;
         if (zoom > 1) {
@@ -105,9 +116,14 @@ export function bindViewerGestures({ dialog, stage, target, onDismiss, canZoom =
             apply();
             return;
         }
-        if (!drag.active && Math.hypot(dx, dy) < 12) return;
-        if (!drag.active && (dy <= 0 || !canDismiss())) { drag = null; return; }
-        drag.active = true;
+        if (!drag.active) {
+            if (Math.hypot(dx, dy) < 12) return;
+            lastTap = null;
+            drag.paging = Math.abs(dx) > Math.abs(dy) && pager.begin();
+            if (!drag.paging && (dy <= Math.abs(dx) || !canDismiss())) { drag = null; return; }
+            drag.active = true;
+        }
+        if (drag.paging) return pager.move(dx);
         apply({ dismissX: dx, dismissY: Math.max(0, dy) });
     });
 
@@ -125,6 +141,12 @@ export function bindViewerGestures({ dialog, stage, target, onDismiss, canZoom =
         const dx = event.clientX - current.x, dy = event.clientY - current.y;
         if (current.active) {
             // A flick counts only if the finger was still moving when it lifted.
+            if (current.paging) {
+                const vx = performance.now() - current.lastAt < 100 ? current.speedX : 0;
+                if (event.type === "pointercancel") pager.finish(0, 0);
+                else pager.finish(dx, dx + vx * 250);
+                return;
+            }
             const velocity = performance.now() - current.lastAt < 100 ? current.velocity : 0;
             const predicted = dy + velocity * 250;
             if (event.type !== "pointercancel" && (dy > DISMISS_DISTANCE || predicted > DISMISS_PREDICTED)) finishDismiss(dx);
@@ -154,11 +176,11 @@ export function bindViewerGestures({ dialog, stage, target, onDismiss, canZoom =
 
     // Trackpad pinch arrives as ctrl+wheel on desktop browsers.
     stage.addEventListener("wheel", (event) => {
-        if (!event.ctrlKey || !canZoom()) return;
+        if (!event.ctrlKey || !canZoom() || pointers.size || dismissing) return;
         event.preventDefault();
         zoomAround(zoom * Math.exp(-event.deltaY / 100), event.clientX, event.clientY);
         apply();
     }, { passive: false });
 
-    return { reset, get zoomed() { return zoom > 1.01; }, get busy() { return dismissing || pointers.size > 0; } };
+    return { reset, syncPages: () => pager.sync(), get zoomed() { return zoom > 1.01; }, get busy() { return dismissing || pointers.size > 0; } };
 }
