@@ -8,6 +8,7 @@ import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
 import { isWebOff, linkExpiry, needsMediaKey } from "./contract.js";
 import { VideoMeasure, WatchSession } from "./measure.js";
 import { COPY, canFollow, followBadge, formatShort, isAltOwner, isVideoPost, likeCount, ownerLine, spokenCount, watchOnlyLine } from "./model.js";
+import { playbackControls } from "./playback-controls.js";
 import { createPager } from "./player.js";
 import { shareSheet } from "./share.js";
 import { followersOnlySheet } from "./sheets.js";
@@ -68,6 +69,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         },
         onVideoEvent: handleVideoEvent,
         onUnfilled: page => {
+            playback.retire(page);
             const caption = page.querySelector("[data-fy-caption]");
             if (caption) clampObserver.unobserve(caption);
         },
@@ -76,6 +78,18 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             const caption = page.querySelector("[data-fy-caption]");
             if (caption) clampObserver.observe(caption);
         },
+    });
+
+    const playback = playbackControls({
+        root, pager, signal, sample,
+        active: id => shown && !sheetsOpen && current?.post.id === id,
+        interrupt() { clearTimeout(lastTap?.commit); cancelTapPair(); },
+        scrubbed() {
+            current.seeking = true;
+            current.session?.stallEnded(now());
+            current.session?.scrubbed();
+        },
+        discontinuity: id => measures.get(id)?.discontinuity(),
     });
 
     // ---- showing ---------------------------------------------------------------
@@ -106,6 +120,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
 
     function endShowing({ pagedAway = false, leftApp = false } = {}) {
         if (!current) return;
+        playback.cancel();
         const { session } = current;
         current.followersSheet?.close();
         sample();
@@ -146,7 +161,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const { post, session } = current;
         if (isVideoPost(post)) {
             const video = pager.videoFor(post.id);
-            if (!video) return;
+            if (!video || playback.beforeScrub(post.id)) return;
             let measure = measures.get(post.id);
             if (!measure) measures.set(post.id, (measure = new VideoMeasure()));
             const position = video.currentTime;
@@ -176,16 +191,20 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }
 
     function handleVideoEvent(type, postId, video) {
+        playback.event(type, video);
         const page = pager.page(postId);
         const isCurrent = current?.post.id === postId;
         if (type === "playing") {
             page?.querySelector("[data-fy-paused]")?.setAttribute("hidden", "");
             setPill(page, null);
             if (isCurrent) {
+                current.seeking = false;
                 current.session?.stallEnded(now());
                 markFirstFrame(postId, video);
             }
-        } else if (type === "waiting" && isCurrent) {
+        } else if (type === "release" && isCurrent) {
+            current.seeking = false;
+        } else if (type === "waiting" && isCurrent && !video.seeking && !current.seeking) {
             current.session?.stallStarted(now());
         } else if (type === "blocked") {
             // Autoplay refused: with sound, fall back to muted; muted, wait for a tap.
@@ -266,7 +285,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (!soon.length) return;
         void refreshPosts(soon).then((ids) => ids.forEach((id) => {
             const post = posts.find((item) => item.id === id);
-            if (post) pager.reloadVideo(post, { keepTime: true });
+            if (post) pager.reloadVideo(post, { keepTime: true, restore: playback.beforeScrub(id) });
         }));
     }
 
@@ -746,6 +765,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         openComments,
         paintLike,
         selectionChanged(previous) {
+            playback.cancel({ resume: true });
             current?.followersSheet?.close();
             cancelTapPair();
             readingHearts = new WeakMap();

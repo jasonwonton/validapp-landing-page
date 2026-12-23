@@ -50,11 +50,11 @@ export function createPager({
         video.setAttribute("disableremoteplayback", "");
         video.setAttribute("aria-hidden", "true");
         video.preload = "auto";
-        for (const type of ["playing", "waiting", "pause", "error", "loadeddata", "seeked", "stalled"]) {
+        for (const type of ["playing", "waiting", "pause", "error", "loadeddata", "loadedmetadata", "seeked", "stalled", "ratechange", "timeupdate"]) {
             video.addEventListener(type, (event) => {
                 const postId = video.dataset.postId;
                 if (type === "loadeddata") pages.get(postId)?.classList.add("has-frame");
-                if (type === "playing") syncProgress(video);
+                if (type === "playing" || type === "ratechange" || type === "seeked") syncProgress(video);
                 if (type === "pause" || type === "waiting") video.__progress?.pause();
                 if (postId) onVideoEvent(type, postId, video, event);
             });
@@ -263,7 +263,9 @@ export function createPager({
     /** Free a video, its decoder and pending callbacks before reuse. */
     function release(video) {
         if (!video) return;
+        onVideoEvent("release", video.dataset.postId, video);
         video.pause();
+        if (video.playbackRate !== 1) video.playbackRate = 1;
         video.__load?.abort();
         video.__load = null;
         if (video.__frame != null) video.cancelVideoFrameCallback?.(video.__frame);
@@ -295,6 +297,7 @@ export function createPager({
 
     function pauseVideo(video) {
         if (!video.paused) video.pause();
+        if (video.playbackRate !== 1) video.playbackRate = 1;
         pages.get(video.dataset.postId)?.classList.remove("is-playing");
     }
 
@@ -310,7 +313,8 @@ export function createPager({
         }
         video.__progress.currentTime = (video.currentTime * 1000) % (video.duration * 1000);
         video.__progress.playbackRate = video.playbackRate;
-        video.__progress.play();
+        if (video.paused || video.seeking || video.readyState < 3) video.__progress.pause();
+        else video.__progress.play();
     }
 
     function loadImages() {
@@ -372,12 +376,14 @@ export function createPager({
         },
         setMuted(muted) { for (const video of assigned.keys()) video.muted = muted; },
         /** A video's link changed (a refreshed grant): load the new one. */
-        reloadVideo(post, { keepTime = false } = {}) {
+        reloadVideo(post, { keepTime = false, restore } = {}) {
             const video = videoFor(post.id);
             if (!video) return;
             const wasActive = posts[activeIndex]?.id === post.id;
-            const at = video.currentTime;
-            const wasPlaying = !video.paused;
+            // A URL renewal during a drag must preserve the pre-drag state,
+            // not its paused preview frame.
+            const at = restore?.time ?? video.currentTime;
+            const wasPlaying = restore?.playing ?? !video.paused;
             release(video);
             // A refreshed URL can arrive while another screen owns playback.
             // Keep the new metadata, but defer fetching the file until resume.
