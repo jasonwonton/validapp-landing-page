@@ -42,3 +42,18 @@ export function withExports(source, names, code) {
     const self = BUNDLED ? `import { ${names.join(", ")} } from "${modulePath(source)}";\n` : "";
     return `\n${self}${code}`;
 }
+
+// The unbundled sources a test serves from its own origin: `entries` ("api.js")
+// and every module they import when they load, as a Map of "/app/<file>" to its
+// text. Follow the imports: a hand-kept list breaks at the next one added.
+export function sourceModules(...entries) {
+    const found = new Map();
+    const add = (file) => {
+        if (found.has(`/app/${file}`)) return;
+        const text = readFileSync(path.join(repositoryRoot, "app", file), "utf8");
+        found.set(`/app/${file}`, text);
+        for (const [, next] of text.matchAll(/^(?:import|export)\b(?:[^'";]*?\bfrom)?\s*['"](\.[^'"]+)['"]/gm)) add(path.posix.join(path.posix.dirname(file), next));
+    };
+    entries.forEach(add);
+    return found;
+}
