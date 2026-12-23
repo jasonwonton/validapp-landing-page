@@ -401,3 +401,10 @@ export function chatTextSendIsRetryable(error) {
     const status = Number(error?.status || 0);
     return !status || status === 408 || status === 425 || status === 429 || status >= 500;
 }
+
+// The same text gets the same answer, so there is nothing to retry. Signing in
+// again (401), a friendship that comes back (409) or today's Memento (423) can
+// still let it through.
+export function chatTextSendIsRefused(error) {
+    return !chatTextSendIsRetryable(error) && ![401, 409, 423].includes(Number(error.status));
+}

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDrafts, forgetDrafts, latestSequence, unsentPlace, withUnsent } from "../../app/chat/unsent.js";
-import { mediaToPrune } from "../../app/chat/outbox.js";
+import { chatTextSendIsRefused, mediaToPrune } from "../../app/chat/outbox.js";
 
 function tab() {
     const data = new Map();
@@ -101,4 +101,10 @@ test("a Story and several chats all wait for a connection; long videos and old u
     assert.deepEqual([...mediaToPrune(saved(5, 50 * MB), now)], ["ana-1", "ana-0"]);
     assert.equal(mediaToPrune(saved(2, MB, "ana", 25 * 3_600_000), now).size, 2);
     assert.equal(mediaToPrune([...saved(12, MB), ...saved(12, MB, "ben")], now).size, 4);
+});
+
+test("only an answer that can't change ends a text's retries", () => {
+    for (const status of [400, 403, 404, 422]) assert.equal(chatTextSendIsRefused({ status }), true, String(status));
+    for (const status of [0, 401, 408, 409, 423, 425, 429, 500, 503]) assert.equal(chatTextSendIsRefused({ status }), false, String(status));
+    assert.equal(chatTextSendIsRefused(new TypeError("Failed to fetch")), false);
 });
