@@ -56,9 +56,10 @@ body.fy-showing .pull-refresh-indicator { display: none; }
 
 .fy-media { position: absolute; inset: 0; display: grid; place-items: center; background: #000; }
 .fy-poster, .fy-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.fy-video { opacity: 0; transition: opacity .12s linear; }
+/* The poster may have a different crop. Cover it fully once the video fades in. */
+.fy-video { opacity: 0; background: #000; transition: opacity .12s linear; }
 .fy-page.has-frame .fy-video { opacity: 1; }
-@media (max-aspect-ratio: 10/16) { .fy-poster, .fy-video { object-fit: cover; } }
+@media (max-aspect-ratio: 10/16) { .fy-media-video.is-fill > :is(.fy-poster, .fy-video) { object-fit: cover; } }
 
 .fy-carousel { position: absolute; inset: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
 .fy-carousel::-webkit-scrollbar { display: none; }

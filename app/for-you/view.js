@@ -104,10 +104,18 @@ export function followBadgeMarkup(post) {
     return `<button class="fy-follow-badge${badge.state === "requested" ? " is-requested" : ""}" type="button" data-fy-action="follow" aria-label="${esc(badge.label)}">${badge.state === "requested" ? ICONS.check : ICONS.plus}</button>`;
 }
 
+// ForYouLayout.fills in ForYouPoster.swift. Imported clips can have only
+// rendition dimensions. Until we know the shape, keep the full frame.
+function fillsPortrait(media) {
+    const sized = item => Number.isFinite(item?.width) && item.width > 0 && Number.isFinite(item.height) && item.height > 0;
+    const size = sized(media) ? media : media.variants?.find(sized);
+    return Boolean(size) && size.height / size.width >= 1.6;
+}
+
 function mediaMarkup(post) {
     if (isVideoPost(post)) {
         const media = post.media[0];
-        return `<div class="fy-media fy-media-video" data-fy-media>
+        return `<div class="fy-media fy-media-video${fillsPortrait(media) ? " is-fill" : ""}" data-fy-media>
             <img class="fy-poster" data-fy-poster data-src="${esc(media.thumbnail_url || "")}" alt="" decoding="async" width="${Number(media.width) || 720}" height="${Number(media.height) || 1280}">
         </div>`;
     }
