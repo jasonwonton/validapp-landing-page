@@ -33,10 +33,10 @@ const cachedURLs = (page, name) => page.evaluate(async (name) => (await (await c
 const entryScript = (page) => page.evaluate(() => document.querySelector('script[type="module"][src]')?.getAttribute("src")).catch(() => null);
 
 async function waitForController(page) {
-    await page.waitForFunction(async () => {
+    await expect.poll(() => page.evaluate(async () => {
         const registration = await navigator.serviceWorker.getRegistration();
         return Boolean(registration?.active && navigator.serviceWorker.controller);
-    });
+    }), { timeout: 20_000 }).toBe(true);
 }
 
 test("an installed app moves from the deployed release to the bundle with nothing mixed", async ({ browserName, context }) => {
@@ -78,6 +78,7 @@ test("an installed app moves from the deployed release to the bundle with nothin
         await expect.poll(() => cacheNames(first)).toEqual([`valid-web-${oldCache}`]);
 
         // Deploy the bundle on top, as a release does (the old release stays).
+        await cp(path.join(repositoryRoot, "assets"), path.join(fixtureRoot, "assets"), { recursive: true });
         const built = await bundleApp({ repositoryRoot, outputRoot: fixtureRoot });
         // Once the release's dist/ is committed, HEAD's dist/ is this bundle and
         // renaming its release below would pull it from under the old page.

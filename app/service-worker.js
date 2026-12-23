@@ -97,9 +97,9 @@ const APP_SHELL = [
     "./comments/index.js",
     "./comments/styles.css",
     "./manifest.webmanifest",
-    "../assets/AppIconV2.png",
+    "../assets/pwa/favicon-64.png",
     "../assets/pwa/icon-192.png",
-    "../assets/valid_logo.png",
+    "../assets/valid_logo.webp",
     "../assets/Jua-Latin.woff2",
 ];
 
