@@ -9,6 +9,15 @@ export function chatActivityAt(chat) {
     return times.length ? Math.max(...times) : Date.parse(chat.updated_at || '') || 0;
 }
 
+// The buffer keeps or drops a block of photos (photo_group_id) whole.
+function bounded(items, fromStart) {
+    if (items.length <= MAX_MESSAGES_PER_CHAT) return items;
+    const cuts = (edge) => edge > 0 && edge < items.length && items[edge].photo_group_id && items[edge].photo_group_id === items[edge - 1].photo_group_id;
+    let edge = fromStart ? MAX_MESSAGES_PER_CHAT : items.length - MAX_MESSAGES_PER_CHAT;
+    while (cuts(edge)) edge += fromStart ? -1 : 1;
+    return fromStart ? items.slice(0, edge) : items.slice(edge);
+}
+
 export function createChatStore() {
     let activityById = new Map();
     const state = {
@@ -53,9 +62,7 @@ export function createChatStore() {
         const normalized = (items || []).map(normalizeMessage);
         const unique = new Map();
         for (const message of normalized) unique.set(message.id, message);
-        const ordered = [...unique.values()]
-            .sort((left, right) => left.room_sequence - right.room_sequence)
-            .slice(-MAX_MESSAGES_PER_CHAT);
+        const ordered = bounded([...unique.values()].sort((left, right) => left.room_sequence - right.room_sequence));
         state.messagesByChat.set(String(chatId), ordered);
         state.messagePageByChat.set(String(chatId), page);
         return ordered;
@@ -87,9 +94,9 @@ export function createChatStore() {
         }
         resolved.sort((left, right) => left.room_sequence - right.room_sequence || String(left.created_at).localeCompare(String(right.created_at)));
         // History is a rolling buffer, not a hard stop after 500 messages.
-        const bounded = prepend ? resolved.slice(0, MAX_MESSAGES_PER_CHAT) : resolved.slice(-MAX_MESSAGES_PER_CHAT);
-        state.messagesByChat.set(String(chatId), bounded);
-        return bounded;
+        const kept = bounded(resolved, prepend);
+        state.messagesByChat.set(String(chatId), kept);
+        return kept;
     }
 
     function updateMessage(chatId, message) {

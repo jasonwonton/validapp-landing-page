@@ -1431,6 +1431,14 @@ export class ValidAPI {
         });
     }
 
+    // 2 to 8 finalized photos as one block (chat_photo_groups_enabled).
+    sendChatPhotos(userId, chatId, payload) {
+        return this.request(`/users/${userId}/chats/${chatId}/photo-messages`, {
+            method: "POST",
+            body: JSON.stringify({ ...payload, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }),
+        });
+    }
+
     createChatMediaUpload(userId, { contentType, sizeBytes, thumbnailSizeBytes = null, durationMs = null, previewHash = null, viewOnce = false, clientRequestId = crypto.randomUUID() }) {
         const payload = {
             content_type: contentType,
