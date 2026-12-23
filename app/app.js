@@ -2451,19 +2451,34 @@ async function shareRewardLink(channel, surface, current, visible) {
     return share ? "" : "Invite link copied.";
 }
 
-// A friend can join long after the share. Refresh on Profile's normal cadence,
-// keeping the current count usable and yielding to newer Earn or Play updates.
+// Profile, Earn, Play and Contacts share one status. Order successful reads,
+// not counts: a newer result can legitimately remove an ineligible signup.
+let inviteRead = 0, appliedInviteRead = 0;
+async function refreshInviteStatus(visible) {
+    const current = accountScope();
+    if (!current()) return;
+    const read = ++inviteRead;
+    const revision = graduation?.revision || 0;
+    const latest = await api.getInviteStatus(api.user.id).catch(() => null);
+    if (!latest || read < appliedInviteRead || !current() || revision !== (graduation?.revision || 0) || (visible && !visible())) return;
+    appliedInviteRead = read;
+    state.inviteStatus = latest;
+    if (state.activePanel === "profile") renderProfileInviteCard();
+    if ($("#godModePitchDialog").open) {
+        const progress = $("#godModeInviteProgress");
+        if (progress) progress.textContent = godModeEarnNote();
+    }
+    if ($("#godModeEarnChooserDialog").open) renderGodModeEarnChooser();
+    if ($("#earnGodModeDialog").open) renderEarnGodModeProgress();
+    if ($("#classmatesDialog").open) renderInviteRewardCard();
+    return true;
+}
+
+// Share can wait for this read alone, without waiting for Profile details.
 let profileInviteRead;
 function refreshProfileInvites() {
-    const current = accountScope();
-    const prior = state.inviteStatus;
-    const revision = graduation?.revision || 0;
-    const read = api.getInviteStatus(api.user.id).catch(() => null).then(latest => {
-        if (profileInviteRead !== read) return;
-        profileInviteRead = null;
-        if (!latest || !current() || state.inviteStatus !== prior || revision !== (graduation?.revision || 0)) return;
-        state.inviteStatus = latest;
-        renderProfileInviteCard();
+    const read = refreshInviteStatus(() => profileInviteRead === read).finally(() => {
+        if (profileInviteRead === read) profileInviteRead = null;
     });
     profileInviteRead = read;
     return read;
@@ -3221,15 +3236,7 @@ function openGodModePitch() {
     renderGodModePitch();
     const dialog = $("#godModePitchDialog");
     if (!dialog.open) dialog.showModal();
-    const current = accountScope();
-    api.getInviteStatus(api.user.id).then((inviteStatus) => {
-        if (!current()) return;
-        state.inviteStatus = inviteStatus;
-        const progress = $("#godModeInviteProgress");
-        if (progress) progress.textContent = godModeEarnNote();
-    }).catch(() => {
-        // The invite action works without a progress count.
-    });
+    refreshEarnStatus(dialog);
 }
 
 // Opened in the new tab at the tap (a tab opened after the request would be
@@ -3380,35 +3387,26 @@ function renderGodModeEarnChooser() {
 
 // A delayed link or status read belongs only to the visit that started it.
 let earnVisit = 0;
-async function openEarnGodModeDialog() {
+function refreshEarnStatus(dialog) {
     const visit = ++earnVisit;
-    const dialog = $("#godModeEarnChooserDialog");
-    const current = accountScope();
-    renderGodModeEarnChooser();
-    if (!dialog.open) dialog.showModal();
-    try {
-        const latest = await api.getInviteStatus(api.user.id);
-        if (!current() || !dialog.open || visit !== earnVisit) return;
-        state.inviteStatus = latest;
-        renderGodModeEarnChooser();
-    } catch (_) { /* The chooser still works without fresh progress. */ }
+    void refreshInviteStatus(() => visit === earnVisit && dialog.open);
 }
 
-async function openInviteFriendsDialog() {
-    const visit = ++earnVisit;
+function openEarnGodModeDialog() {
+    const dialog = $("#godModeEarnChooserDialog");
+    renderGodModeEarnChooser();
+    if (!dialog.open) dialog.showModal();
+    refreshEarnStatus(dialog);
+}
+
+function openInviteFriendsDialog() {
     const dialog = mountUIRoot($("#earnGodModeDialog"));
-    const current = accountScope();
     dialog.querySelector(".earn-god-mode-actions").inert = false;
     dialog.querySelector("[data-share-god-mode-invite][aria-busy]")?.removeAttribute("aria-busy");
     $("#earnGodModeStatus").textContent = "";
     renderEarnGodModeProgress();
     if (!dialog.open) dialog.showModal();
-    try {
-        const latest = await api.getInviteStatus(api.user.id);
-        if (!current() || !dialog.open || visit !== earnVisit) return;
-        state.inviteStatus = latest;
-        renderEarnGodModeProgress();
-    } catch (_) { /* Sharing still works when progress is temporarily unavailable. */ }
+    refreshEarnStatus(dialog);
 }
 
 // CreatorProgramView: in the app, bound to the signed-in account (creator/).
@@ -3449,13 +3447,7 @@ async function shareGodModeInvite(button, channel) {
             actions.inert = false;
             button.removeAttribute("aria-busy");
         }
-        if (current() && visible()) {
-            const latest = await api.getInviteStatus(api.user.id).catch(() => null);
-            if (current() && visible() && latest) {
-                state.inviteStatus = latest;
-                renderEarnGodModeProgress();
-            }
-        }
+        if (current() && visible()) await refreshInviteStatus(visible);
     }
 }
 
@@ -8066,12 +8058,10 @@ async function refreshPlayInviteStatus({ maxAgeMs = 0 } = {}) {
         renderPlayInviteBlock();
         return;
     }
-    const status = await api.getInviteStatus(userId).catch(() => undefined);
-    if (api.user?.id !== userId) return;
-    if (status !== undefined) {
-        state.inviteStatus = status;
-        state.playInviteStatusAt = Date.now();
-    }
+    const current = accountScope();
+    const updated = await refreshInviteStatus();
+    if (!current()) return;
+    if (updated) state.playInviteStatusAt = Date.now();
     state.playInviteStatusLoaded = true;
     renderPlayInviteBlock();
 }
@@ -8164,9 +8154,11 @@ function unlockPlay() {
 // PlayViewModel.handleInviteSuccess: a sent invite re-checks the invite
 // status and tries the next set at once.
 async function handlePlayInviteSuccess() {
+    const current = accountScope();
     state.playInviteCheckPending = Date.now();
-    state.inviteStatus = await api.getInviteStatus(api.user.id).catch(() => state.inviteStatus);
-    state.playInviteStatusAt = Date.now();
+    const updated = await refreshInviteStatus();
+    if (!current()) return;
+    if (updated) state.playInviteStatusAt = Date.now();
     await unlockPlay();
 }
 
@@ -8480,14 +8472,13 @@ async function loadPlaySet() {
     const current = accountScope();
     renderPlayLoading();
     try {
-        const [config, inviteStatus] = await Promise.all([
+        const [config, updated] = await Promise.all([
             state.config ? Promise.resolve(state.config) : api.getConfig().catch(() => ({ ...PLAY_CONFIG_FALLBACK })),
-            api.getInviteStatus(api.user.id).catch(() => null),
+            refreshInviteStatus(),
         ]);
         if (!current()) return;
         state.config = config;
-        state.inviteStatus = inviteStatus;
-        state.playInviteStatusAt = Date.now();
+        if (updated) state.playInviteStatusAt = Date.now();
         state.playInviteStatusLoaded = true;
         await loadPlayRoster();
         if (!current()) return;
@@ -8509,10 +8500,9 @@ async function loadPlaySet() {
         if (!current()) return;
         if (error.status === 423) {
             state.playLocked = error.detail || {};
-            const inviteStatus = await api.getInviteStatus(api.user.id).catch(() => null);
+            const updated = await refreshInviteStatus();
             if (!current()) return;
-            state.inviteStatus = inviteStatus;
-            state.playInviteStatusAt = Date.now();
+            if (updated) state.playInviteStatusAt = Date.now();
             state.playInviteStatusLoaded = true;
             $("#playStatus").textContent = "";
             renderLockedPlay();
@@ -10841,11 +10831,7 @@ async function openClassmatesDialog({ onboarding = false } = {}) {
     $("#contactInviteExtras").classList.toggle("hidden", onboarding);
     renderInviteRewardCard();
     $("#classmatesDialog").showModal();
-    if (onboarding) return;
-    try {
-        state.inviteStatus = await api.getInviteStatus(api.user.id);
-        renderInviteRewardCard();
-    } catch (_) { /* Contact discovery remains usable when rewards are unavailable. */ }
+    if (!onboarding) await refreshInviteStatus(() => $("#classmatesDialog").open);
 }
 
 // The Contact Picker API exists only in Chrome on Android. Other browsers get
@@ -10948,6 +10934,7 @@ async function chooseContacts() {
 }
 
 async function shareClassmateInvite() {
+    const current = accountScope();
     const button = $("#shareClassmateInviteButton");
     setButtonLoading(button, true, "Making your invite...");
     try {
@@ -10964,8 +10951,7 @@ async function shareClassmateInvite() {
         if (error.name !== "AbortError") $("#classmatesStatus").textContent = userMessage(error, "Could not create an invite.");
     } finally {
         setButtonLoading(button, false);
-        state.inviteStatus = await api.getInviteStatus(api.user.id).catch(() => state.inviteStatus);
-        renderInviteRewardCard();
+        if (current()) await refreshInviteStatus();
     }
 }
 
