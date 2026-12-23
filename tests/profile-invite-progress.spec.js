@@ -116,3 +116,51 @@ test("a fresh Profile read supersedes a stalled read even when the older one fin
     await page.evaluate(() => { invites.release(); });
     await expect(tracker(page)).toContainText("3 of 5 friends");
 });
+
+for (const delayed of ["opening Earn", "previous share"]) test(`a late count from ${delayed} cannot undo a newer share refresh`, async ({ page }) => {
+    await setup(page);
+    await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => {} } }));
+    await page.locator("#godModeCard button").click();
+    await page.locator("[data-earn-god-mode]").click();
+    await page.evaluate(open => { invites.delay = open; }, delayed === "opening Earn");
+    await page.locator('[data-earn-option="invite"]').click();
+    const sheet = page.locator("#earnGodModeDialog");
+    const copy = sheet.getByRole("button", { name: "Copy link", exact: true });
+    if (delayed === "previous share") {
+        await page.evaluate(() => { invites.delay = true; });
+        await copy.click();
+    }
+    await page.waitForFunction(() => !!invites.release);
+    await page.evaluate(() => { invites.joined = 3; });
+    await copy.click();
+    await expect(sheet).toContainText("Invites: 3/5");
+    await page.evaluate(() => invites.release());
+    await expect(sheet).toContainText("Invites: 3/5", { timeout: 1000 });
+    await expect(tracker(page)).toContainText("3 of 5 friends");
+
+    // A new server answer can legitimately lower the count.
+    await page.evaluate(() => { invites.joined = 2; });
+    await copy.click();
+    await expect(sheet).toContainText("Invites: 2/5");
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await expect(tracker(page)).toContainText("2 of 5 friends");
+});
+
+for (const source of ["pitch", "Contacts", "Play"]) test(`a delayed ${source} count cannot overwrite a later Earn result`, async ({ page }) => {
+    await setup(page);
+    await page.evaluate(() => { invites.joined = 2; invites.delay = true; });
+    if (source === "Play") await page.getByRole("button", { name: "Play", exact: true }).click();
+    if (source === "Contacts") await page.locator("#findContactsButton").click();
+    if (source === "pitch") await page.locator("#godModeCard button").click();
+    await page.waitForFunction(() => !!invites.release);
+    if (source === "Play") await profile(page);
+    if (source === "Contacts") await page.locator("#skipContactsButton").click();
+    await page.evaluate(() => { invites.joined = 3; });
+    if (source !== "pitch") await page.locator("#godModeCard button").click();
+    await page.locator("[data-earn-god-mode]").click();
+    await expect(page.locator("#godModeEarnInviteSubtitle")).toHaveText("3/5");
+    await page.locator("#godModeEarnChooserDialog [data-close-dialog]").click();
+    await page.evaluate(() => invites.release());
+    await returnToProfile(page, 10_000);
+    await expect(tracker(page)).toContainText("3 of 5 friends", { timeout: 1000 });
+});
