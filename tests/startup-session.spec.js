@@ -183,6 +183,60 @@ test("the first feed page is requested with the profile and config, not after th
     expect(server.requests.filter((request) => request.path === "/users/user-alpha/feed")).toHaveLength(1);
 });
 
+// preferences.js asks who is signed in before the app's scripts arrive.
+const sessionChecks = (server) => server.requests.filter((request) => request.path === "/auth/session").length;
+
+test("the session is asked once, before the app's own code arrives", async ({ page }) => {
+    const server = {};
+    await mockServer(page, server);
+    server.account = "user-alpha";
+    let askedBeforeCode;
+    await page.route("**/app/app.js", async (route) => {
+        await expect.poll(() => sessionChecks(server)).toBe(1);
+        askedBeforeCode = true;
+        return route.fallback();
+    });
+    await page.goto("/app/");
+    await expect(page.getByText(`${ALPHA.question} 0`)).toBeVisible();
+    if (!process.env.PLAYWRIGHT_DIST) expect(askedBeforeCode).toBe(true);
+    expect(sessionChecks(server)).toBe(1);
+});
+
+test("an early session check that never arrives is asked again, and the account still opens", async ({ page }) => {
+    const server = {};
+    await mockServer(page, server);
+    server.account = "user-alpha";
+    let failed = 0;
+    await page.route("**/api/v1/auth/session", (route) => (failed++ ? route.fallback() : route.abort("connectionreset")));
+    await page.goto("/app/");
+    await expect(page.getByText(`${ALPHA.question} 0`)).toBeVisible();
+    expect(failed).toBe(2);
+    expect(sessionChecks(server)).toBe(1);
+});
+
+test("a sign-out in another tab during the start drops the early answer", async ({ page, context }) => {
+    const server = {};
+    await mockServer(page, server);
+    server.account = "user-alpha";
+    const other = await context.newPage();
+    await other.route("**/app/other", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
+    await other.goto("/app/other");
+    // The app's code arrives only after the other tab has signed out.
+    await page.route((url) => /\/app\.js$|\/chunk-/.test(url.pathname), async (route) => {
+        if (server.account) {
+            await expect.poll(() => sessionChecks(server)).toBe(1);
+            await other.evaluate(() => { localStorage.setItem("valid:signing-out", "1"); localStorage.removeItem("valid:signing-out"); });
+            server.account = null;
+            await expect.poll(() => page.evaluate(() => window.ValidEarlySession)).toBe(null);
+        }
+        return route.fallback();
+    });
+    await page.goto("/app/", { waitUntil: "commit" });
+    await expect.poll(() => sessionChecks(server)).toBe(2);
+    await expect(page.getByRole("dialog", { name: "Create your Valid account" })).toBeVisible();
+    await expect(page.getByText(`${ALPHA.question} 0`)).toHaveCount(0);
+});
+
 test("an expired session replaces the frame with sign-in and forgets the account's cache", async ({ page }) => {
     const server = {};
     await mockServer(page, server);
@@ -644,6 +698,19 @@ test("an explicit sign-out removes the subscription and its server row", async (
     await expect.poll(() => notes.some((entry) => entry.startsWith("unsubscribe"))).toBe(true);
     await expect.poll(() => registrations(server, "user-alpha", "DELETE").length).toBe(1);
     expect(registrations(server, "user-alpha", "DELETE")[0].account).toBe("user-alpha");
+});
+
+test("signing out leaves no searches, tags or invited contacts on the device", async ({ page }) => {
+    await pushSetup(page);
+    await page.evaluate(() => {
+        for (const prefix of ["valid:forYou.recentSearches.", "valid:forYou.recentTags.", "valid:play:suggested-invites:"]) localStorage.setItem(prefix + "user-alpha", '["kept"]');
+        localStorage.setItem("valid:forYou.friendAsk.answered:user-alpha", "1");
+    });
+    await requestLogout(page);
+    await expect(page.locator("#signInDialog")).toBeVisible({ timeout: 6_000 });
+    expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => /recentSearches|recentTags|suggested-invites/.test(key)))).toEqual([]);
+    // An answered question is not asked again: it holds nothing private.
+    expect(await page.evaluate(() => localStorage.getItem("valid:forYou.friendAsk.answered:user-alpha"))).toBe("1");
 });
 
 test("\"Sign out and use another account\" removes the subscription", async ({ page }) => {

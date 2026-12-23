@@ -4,6 +4,7 @@ import { modulePath } from "./fixtures/app-modules.js";
 const row = (page, id) => page.locator('[data-message-id="' + id + '"]');
 const bubble = (page, id) => row(page, id).locator(".chat-bubble");
 const draft = page => page.locator(".chat-reply-draft");
+const tap = (node, options) => test.info().project.use.hasTouch ? node.tap(options) : node.click(options);
 
 async function open(page, kind = "") {
     await page.goto("/app/?demo=1&signin=1&tab=chats&chat=chat-noah");
@@ -94,12 +95,12 @@ test("Back edge, short drag, vertical scroll and cancellation do not reply or sa
 test("single tap saves and unsaves, a double tap only hearts", async ({ page }) => {
     await open(page);
     const text = bubble(page, "msg-n3").locator("p").first();
-    await text.tap();
+    await tap(text);
     await expect(row(page, "msg-n3").locator(".chat-saved-label")).toBeVisible({ timeout: 2000 });
-    await text.tap();
+    await tap(text);
     await expect(row(page, "msg-n3").locator(".chat-saved-label")).toHaveCount(0);
-    await text.tap();
-    await text.tap();
+    await tap(text);
+    await tap(text);
     await expect(row(page, "msg-n3").locator(".has-own-reaction")).toBeVisible();
     await page.waitForTimeout(420);
     expect(await page.evaluate(() => window.saves)).toEqual([["chat-noah", "msg-n3", true], ["chat-noah", "msg-n3", false]]);
@@ -109,9 +110,9 @@ test("a tap next to a link or leaving before the tap resolves never saves", asyn
     await open(page, "link");
     const linked = bubble(page, "msg-n3");
     await expect(linked.locator("a").first()).toHaveCount(1);
-    await linked.locator("p").first().tap({ position: { x: 2, y: 6 } });
+    await tap(linked.locator("p").first(), { position: { x: 2, y: 6 } });
     await page.waitForTimeout(420);
-    await bubble(page, "msg-n1").locator("p").first().tap();
+    await tap(bubble(page, "msg-n1").locator("p").first());
     await page.getByRole("button", { name: "Back to chats", exact: true }).click();
     await page.waitForTimeout(420);
     expect(await page.evaluate(() => window.saves)).toEqual([]);
@@ -140,7 +141,7 @@ test("only a deliberate hold beside a row toggles save", async ({ page }) => {
 test("sticker taps toggle save without opening the media viewer", async ({ page }) => {
     await open(page, "sticker");
     const sticker = bubble(page, "msg-n3").locator(".chat-message-media.sticker");
-    await sticker.tap({ timeout: 2500 });
+    await tap(sticker, { timeout: 2500 });
     await expect(bubble(page, "msg-n3").locator(".chat-saved-label")).toBeVisible();
     await expect(page.locator("[data-chat-media-viewer]")).toBeHidden();
 });
@@ -148,7 +149,7 @@ test("sticker taps toggle save without opening the media viewer", async ({ page 
 test("three rapid taps only heart the message", async ({ page }) => {
     await open(page);
     const text = bubble(page, "msg-n3").locator("p").first();
-    for (let i = 0; i < 3; i++) await text.tap();
+    for (let i = 0; i < 3; i++) await tap(text);
     await page.waitForTimeout(410);
     expect(await page.evaluate(() => window.saves)).toEqual([]);
     await expect(row(page, "msg-n3").locator(".has-own-reaction")).toBeVisible();
@@ -165,7 +166,7 @@ for (const change of ["keyboard", "composer", "scroll"]) test(change + " movemen
         await page.locator(".chat-timeline").dispatchEvent("scroll");
         await page.mouse.up();
     } else {
-        await text.locator("p").first().tap();
+        await tap(text.locator("p").first());
         if (change === "keyboard") await page.evaluate(() => visualViewport.dispatchEvent(new Event("resize")));
         else await page.locator(".chat-composer textarea").focus();
     }

@@ -56,9 +56,11 @@ export default defineConfig({
     testIgnore: "**/deployed-origin.spec.js",
     fullyParallel: true,
     forbidOnly: true,
+    // A test that passes on its second try is still named: "flaky" in the log
+    // and an annotation on the run. Fix it; don't leave it to the retry.
     retries: process.env.CI ? 1 : 0,
-    workers: process.env.CI ? 1 : undefined,
-    reporter: "list",
+    workers: process.env.CI ? 2 : undefined,
+    reporter: process.env.CI ? [["list"], ["github"]] : "list",
     use: {
         baseURL: ORIGIN,
         trace: "retain-on-failure",

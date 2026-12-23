@@ -17,7 +17,7 @@ async function mount(page, total = 750) {
         }
         window.EventSource = Source;
         const api = {
-            assetURL: value => value, chatEventsURL: () => '/unused',
+            assetURL: value => value, chatEventsURL: () => '/unused', setChatTyping: async () => {},
             getChats: async () => ({ items: [chat] }), getChat: async () => ({ chat, members: [] }), markChatRead: async (_, id, sequence) => { window.scrollFixture.reads.push({ id, sequence }); return {}; },
             getChatMessages: async (_, id, options) => {
                 requests.push({ id, ...options });
@@ -35,7 +35,7 @@ async function mount(page, total = 750) {
         };
         const root = document.createElement('div'); root.id = 'scroll-fixture'; document.body.replaceChildren(root);
         const view = createChatsView({ root, api, getUser: () => ({ id: 'scroll-user' }), getConfig: () => ({ enable_chats: true, enable_web_chats: true, enable_chat_daily_ledger: false }) });
-        Object.assign(window.scrollFixture, { view, root });
+        Object.assign(window.scrollFixture, { view, root, api });
         await view.activate({ isCurrent: () => true }); await view.openChat(chat.id, { updateHistory: false });
     }, total);
     await expect.poll(() => page.locator('.chat-timeline').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
@@ -419,4 +419,65 @@ test('typing in the composer while a retried page loads keeps the focus there', 
     expect(await page.evaluate(() => document.activeElement === document.querySelector('.chat-composer textarea'))).toBe(true);
     await page.keyboard.type(' typing');
     await expect(composer).toHaveValue('still here typing');
+});
+
+// Sends that fail stay in the room as "Not sent" bubbles after its newest message.
+async function failSends(page, ...texts) {
+    await page.evaluate(() => { scrollFixture.api.sendChatMessage = async () => { throw Object.assign(new Error('Offline'), { status: 503 }); }; });
+    for (const text of texts) {
+        await page.locator('.chat-composer textarea').fill(text);
+        await page.locator('.chat-composer').evaluate(form => form.requestSubmit());
+        await expect(page.locator('.chat-message.failed').filter({ hasText: text })).toHaveCount(1);
+    }
+}
+const friendSays = (page, sequence, body, event) => page.evaluate(([sequence, body, event]) => {
+    scrollFixture.messages.push({ id: `m-${sequence}`, chat_id: 'scroll-chat', room_sequence: sequence, sender_user_id: 'peer',
+        sender_first_name: 'Maya', kind: 'text', status: 'active', body, created_at: new Date(2e12 + sequence * 600000).toISOString() });
+    scrollFixture.emit(event);
+}, [sequence, body, event]);
+const lastRows = page => page.locator('.chat-message').evaluateAll(rows => rows.slice(-3).map(row => row.querySelector('.chat-bubble').textContent.match(/first|second|from Maya/)?.[0]));
+
+test('a friend\'s message is neither skipped nor marked read behind unsent ones', async ({ page }) => {
+    await mount(page, 10);
+    await failSends(page, 'first', 'second');
+    await expect.poll(() => lastRows(page)).toEqual([undefined, 'first', 'second']);
+    await page.evaluate(() => { scrollFixture.requests.length = 0; });
+    await page.evaluate(() => scrollFixture.emit({ type: 'message_created' }));
+    await expect.poll(() => page.evaluate(() => scrollFixture.requests.at(-1)?.afterSequence)).toBe(10);
+    expect(await page.evaluate(() => Math.max(...scrollFixture.reads.map(read => read.sequence)))).toBe(10);
+    await friendSays(page, 11, 'from Maya', { type: 'message_created' });
+    await expect(page.getByText('from Maya')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => scrollFixture.reads.at(-1).sequence)).toBe(11);
+});
+
+test('unsent messages stay through a resync, and one the server has by then shows once', async ({ page }) => {
+    await mount(page, 10);
+    await failSends(page, 'first', 'second');
+    await page.evaluate(() => {
+        scrollFixture.messages.splice(scrollFixture.messages.findIndex(item => item.id === 'm-9'), 1);
+        scrollFixture.emit({ type: 'message_deleted' });
+    });
+    await expect(page.locator('[data-message-id="m-9"]')).toHaveCount(0);
+    expect(await lastRows(page)).toEqual([undefined, 'first', 'second']);
+    await expect(page.locator('.chat-message.failed')).toHaveCount(2);
+    await page.evaluate(() => {
+        const { id, ...unsent } = scrollFixture.view.store.messages().find(item => item.body === 'second');
+        scrollFixture.messages.push({ ...unsent, id: 'm-11', room_sequence: 11, delivery_state: undefined });
+        scrollFixture.emit({ type: 'message_updated' });
+    });
+    await expect(page.locator('[data-message-id="m-11"]')).toHaveCount(1);
+    await expect(page.locator('.chat-message').filter({ hasText: 'second' })).toHaveCount(1);
+    await expect(page.locator('.chat-message.failed')).toHaveCount(1);
+});
+
+test('a friend\'s reaction shows in the open room, beside unsent messages', async ({ page }) => {
+    await mount(page, 10);
+    await failSends(page, 'first');
+    await page.evaluate(() => {
+        Object.assign(scrollFixture.messages.at(-1), { reaction_count: 1, reaction_summary: { love: 1 } });
+        for (let i = 0; i < 10; i++) scrollFixture.emit({ type: 'message_reaction_changed', message_id: 'm-10', room_sequence: 10, actor_user_id: 'peer' });
+    });
+    await expect(page.locator('[data-message-id="m-10"] .chat-reaction-summary')).toBeVisible();
+    await expect(page.locator('.chat-message.failed')).toHaveCount(1);
+    expect(await page.evaluate(() => scrollFixture.maxActive)).toBe(1);
 });

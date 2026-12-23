@@ -153,6 +153,16 @@ test("a video that can't be made keeps every take: the camera says so, and Next 
     await expect(page.locator("[data-fy-rec-tick]")).toHaveCount(2);
     await page.getByRole("button", { name: "Delete last clip" }).click();
     await expect(page.locator("[data-fy-rec-tick]")).toHaveCount(1);
+    // The browser's sound never starts: Close still leaves.
+    await page.evaluate(() => {
+        window.resumeSound = AudioContext.prototype.resume;
+        AudioContext.prototype.resume = () => new Promise(() => {});
+    });
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await page.locator("[data-fy-making-close]").click();
+    await expect(page.locator("[data-fy-making]")).toHaveCount(0);
+    await expect(page.locator("[data-fy-rec-tick]")).toHaveCount(1);
+    await page.evaluate(() => { AudioContext.prototype.resume = window.resumeSound; });
     // The browser's recorder fails as the video is being made.
     await page.evaluate(() => {
         const start = MediaRecorder.prototype.start;
@@ -289,6 +299,17 @@ test("a video whose sound was refused goes to Drafts with its words, to be given
     await page.getByRole("button", { name: /^Video draft, 0:03, / }).click();
     await expect(page.locator("[data-fy-ed-message]")).toHaveText("That sound isn't available anymore. Pick another sound to post this video.", { timeout: 15_000 });
     await expect(page.locator("[data-fy-ed-clip]")).toHaveCount(1);
+});
+
+test("a sound search that fails says so, not that nothing matches", async ({ page }) => {
+    await openRecorder(page, ",soundsearchfail");
+    await page.locator("[data-fy-rec-file]").setInputFiles([clip("photo1.jpg"), clip("photo2.jpg")]);
+    await page.getByRole("button", { name: "Remove sound" }).click({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Add sound" }).click();
+    const picker = page.getByRole("dialog", { name: "Choose a sound" });
+    await picker.locator("[data-fy-snd-search]").fill("keys");
+    await expect(picker.getByRole("status")).toContainText(/try again/i);
+    await expect(picker.getByText("No sounds match")).toHaveCount(0);
 });
 
 test("a sound this site can't read into a video is said so, and the video still posts without one", async ({ page }) => {

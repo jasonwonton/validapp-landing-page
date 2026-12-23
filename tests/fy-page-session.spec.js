@@ -79,6 +79,11 @@ test("a delayed page cannot restore a creator post liked by the newly selected p
 });
 
 for (const cover of ["Discover", "background"]) test("a profile change during the first page resumes after " + cover, async ({ page }) => {
+    // The posts below exist only here. A browser that can't play their clip asks the
+    // server about them, hears 404 and turns For You off.
+    await page.addInitScript(() => addEventListener("error", event => {
+        if (event.target instanceof HTMLVideoElement) event.stopImmediatePropagation();
+    }, true));
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=fail&fysetup=two&foryoudiscover=on");
     await page.getByRole("button", { name: /^sign in$/i }).first().click();
     const retry = page.locator(".fy-layer [data-fy-state] button");

@@ -36,10 +36,10 @@ const entryScript = (page) => page.evaluate(() => document.querySelector('script
 const workerCache = async (root) => (await readFile(path.join(root, "app/service-worker.js"), "utf8")).match(/const CACHE_NAME = `\$\{CACHE_PREFIX\}([^`]+)`/)[1];
 
 async function waitForController(page) {
-    await page.waitForFunction(async () => {
+    await expect.poll(() => page.evaluate(async () => {
         const registration = await navigator.serviceWorker.getRegistration();
         return Boolean(registration?.active && navigator.serviceWorker.controller);
-    });
+    }), { timeout: 20_000 }).toBe(true);
 }
 
 async function waitingWorker(page) {
@@ -79,10 +79,12 @@ async function fixture() {
     const bundleCache = `valid-web-${await workerCache(site)}`;
 
     // Rollback: the site becomes the previous build, plus the bundle's release
-    // directory. Staged first and swapped in by renames, as a deploy is atomic:
+    // directory and images. Staged first and swapped in by renames, as a deploy is atomic:
     // an open page must never see a half-copied site.
     const rollBack = async () => {
         const staged = path.join(scratch, "staged");
+        // The previous files go over the release's (STATIC_CACHING.md), so images only the release has stay too.
+        await cp(path.join(site, "assets"), path.join(staged, "assets"), { recursive: true });
         await cp(previousDist, staged, { recursive: true });
         await cp(path.join(site, "app/_static", bundle.release), path.join(staged, "app/_static", bundle.release), { recursive: true });
         const retired = path.join(scratch, "retired");

@@ -12,7 +12,7 @@ function response({ type = "opaque", ok = false, cacheControl = null, body = "by
     return { type, ok, body, headers: { get: (name) => (name === "cache-control" ? cacheControl : null) }, clone() { return response({ type, ok, cacheControl, body }); } };
 }
 
-function harness({ network = () => response() } = {}) {
+function harness({ network = () => response(), clock = { now: Date.now() } } = {}) {
     const listeners = {};
     const stores = new Map();
     const fetched = [];
@@ -24,16 +24,17 @@ function harness({ network = () => response() } = {}) {
                 async match(key) { return entries.get(String(key)) || undefined; },
                 async put(key, value) { entries.delete(String(key)); entries.set(String(key), value); },
                 async delete(key) { return entries.delete(String(key)); },
-                async keys() { return [...entries.keys()]; },
+                async keys() { return [...entries.keys()].map((url) => Object.assign(new String(url), { url })); },
                 async addAll() {},
             };
         },
         async delete(name) { return stores.delete(name); },
+        async has(name) { return stores.has(name); },
         async keys() { return [...stores.keys()]; },
     };
     const self = { location: { origin: ORIGIN }, addEventListener: (name, fn) => { (listeners[name] ||= []).push(fn); }, clients: { claim() {}, matchAll: async () => [] }, registration: {} };
     const fetch = async (request) => { fetched.push(request.url); return network(request); };
-    vm.runInNewContext(source, { self, URL, URLSearchParams, fetch, caches, queueMicrotask, indexedDB: {} });
+    vm.runInNewContext(source, { self, URL, URLSearchParams, fetch, caches, queueMicrotask, indexedDB: {}, Date: { now: () => clock.now } });
 
     async function get(url, { destination = "image", mode = "no-cors", cache = "default", range = false } = {}) {
         const request = { url, method: "GET", destination, mode, cache, headers: { has: (name) => range && name === "range" } };
@@ -49,8 +50,14 @@ function harness({ network = () => response() } = {}) {
         for (const listener of listeners.message) listener({ data, source: { id: "client" }, waitUntil: (promise) => waits.push(promise) });
         await Promise.all(waits);
     }
-    const mediaKeys = () => [...(stores.get("valid-media-v1")?.keys() || [])];
-    return { get, message, fetched, mediaKeys, stores };
+    async function activate() {
+        const waits = [];
+        for (const listener of listeners.activate) listener({ waitUntil: (promise) => waits.push(promise) });
+        await Promise.all(waits);
+    }
+    const storyCaches = () => [...stores.keys()].filter((name) => name.startsWith("valid-stories-"));
+    const mediaKeys = () => ["valid-media-v1", ...storyCaches()].flatMap((name) => [...(stores.get(name)?.keys() || [])]);
+    return { get, message, activate, fetched, mediaKeys, storyCaches, stores, clock };
 }
 
 test("a decoded chat photo is cached without its signature and served for a fresh signed URL", async () => {
@@ -139,6 +146,45 @@ test("signing out deletes the media cache but keeps the app shell", async () => 
     assert.equal(worker.mediaKeys().length, 1);
     worker.stores.set("valid-web-v106", new Map([["./", response()]]));
     await worker.message({ type: "VALID_CLEAR_MEDIA_CACHE" });
-    assert.equal(worker.stores.has("valid-media-v1"), false);
+    assert.deepEqual(worker.mediaKeys(), []);
+    assert.deepEqual(worker.storyCaches(), []);
     assert.equal(worker.stores.has("valid-web-v106"), true);
+});
+
+test("a Story picture is kept with its Story and never longer than 24 hours", async () => {
+    const HOUR = 60 * 60 * 1000;
+    const url = signed("stories/o1/a1/media.jpeg");
+    // From the first and the last minute of a 12-hour slot.
+    for (const start of [0, 12 * HOUR - 60_000]) {
+        const worker = harness({ clock: { now: 1_000 * 12 * HOUR + start } });
+        await worker.get(url);
+        await worker.message({ type: "VALID_MEDIA_LOADED", url });
+        assert.equal(worker.stores.has("valid-media-v1"), false, "not among the chat photos, which stay");
+        worker.clock.now += 11 * HOUR;
+        await worker.get(url);
+        assert.equal(worker.fetched.length, 1, "still answered from the phone 11 hours later");
+        worker.clock.now += 13 * HOUR + 1;
+        // Any other Story picture is enough to clear the old ones.
+        await worker.get(signed("stories/o2/a2/media.jpeg"));
+        assert.deepEqual(worker.mediaKeys(), []);
+        await worker.get(url);
+        assert.equal(worker.fetched.length, 3, "asked for again, so a deleted Story stays deleted");
+    }
+});
+
+test("old Story pictures go even when no Story is opened again", async () => {
+    const worker = harness();
+    worker.stores.set("valid-stories-1", new Map([[`${R2}/stories/o1/a9/media.jpeg`, response()]]));
+    await worker.get(signed("chat-attachments/u1/a1/photo.jpeg"));
+    assert.deepEqual(worker.storyCaches(), []);
+});
+
+test("an update removes Story pictures saved among the chat photos, and keeps the photos", async () => {
+    const worker = harness();
+    const photo = `${R2}/chat-attachments/u1/a1/photo.jpeg`;
+    worker.stores.set("valid-media-v1", new Map([[photo, response()], [`${R2}/stories/o1/a1/media.jpeg`, response()]]));
+    worker.stores.set("valid-stories-1", new Map([[`${R2}/stories/o1/a9/media.jpeg`, response()]]));
+    await worker.activate();
+    assert.deepEqual(worker.mediaKeys(), [photo]);
+    assert.deepEqual(worker.storyCaches(), []);
 });

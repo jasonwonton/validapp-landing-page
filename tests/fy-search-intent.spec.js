@@ -13,6 +13,11 @@ const checkReads = page => page.evaluate(() => window.__validForYou.debug().requ
     || r.method === "GET" && /\/posts\/[^/]+$/.test(r.path)).length);
 
 async function open(page) {
+    // A browser that can't play these clips fails them, and the app reads each
+    // post again for a new link. Those aren't the reads counted here.
+    await page.addInitScript(() => addEventListener("error", event => {
+        if (event.target instanceof HTMLVideoElement) event.stopImmediatePropagation();
+    }, true));
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1&fysetup=two&foryoudiscover=on");
     await page.evaluate(async path => {
         const { DemoAPI } = await import(path);

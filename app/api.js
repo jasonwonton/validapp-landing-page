@@ -114,6 +114,7 @@ export class ValidAPI {
         delete fetchOptions.retryAfterOnUnavailable;
         delete fetchOptions.silentAuthFailure;
         delete fetchOptions.validationOnly;
+        delete fetchOptions.earlyAnswer;
         // An early challenge (fetched before the tap) is not the person's
         // attempt: its failure is not reported; the tap's own fetch reports.
         const reportFailure = options.quietDiagnostics !== true;
@@ -139,9 +140,19 @@ export class ValidAPI {
         try {
             const recover = permitsAuthRouteRecovery(path, options, this.baseURL, window.location.origin);
             // Each response also measures the server's clock (server-clock.js).
-            const fetcher = measuringFetch(recover
+            let fetcher = measuringFetch(recover
                 ? (url, init) => fetchAuthWithRecovery(url, init, { signal: init.signal, timeoutMs: options.timeoutMs || 10000 })
                 : fetch);
+            if (options.earlyAnswer) {
+                // First try: the request already on its way. It failed: this one asks itself.
+                const ask = fetcher;
+                let early = options.earlyAnswer;
+                fetcher = (url, init) => {
+                    const answer = early?.catch(() => ask(url, init)) || ask(url, init);
+                    early = null;
+                    return answer;
+                };
+            }
             // Only safe first-party reads retry. Consumed assertions, SMS, votes,
             // uploads and other writes are sent once, even if the response is lost.
             const retry = !recover && this.baseURL === `${window.location.origin}/api/v1`
@@ -388,7 +399,11 @@ export class ValidAPI {
     }
 
     restoreSession() {
-        return this.request("/auth/session", { auth: false, silentAuthFailure: true });
+        // The answer preferences.js already asked for, once and only while fresh.
+        const early = window.ValidEarlySession;
+        window.ValidEarlySession = null;
+        const usable = early && this.baseURL === `${window.location.origin}/api/v1` && performance.now() - early.at < 10_000;
+        return this.request("/auth/session", { auth: false, silentAuthFailure: true, ...(usable ? { earlyAnswer: early.answer } : {}) });
     }
 
     getAppTheme(userId) {

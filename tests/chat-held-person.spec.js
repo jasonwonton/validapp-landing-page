@@ -15,6 +15,6 @@ test("a cancelled New Chat hold cannot swallow the next independent tap", async 
     await page.locator("#backToClassmatesButton").click();
     await expect(profile).toBeHidden();
     await expect(row).toHaveAttribute("aria-pressed", "false");
-    await row.tap();
+    await (test.info().project.use.hasTouch ? row.tap() : row.click());
     await expect(row).toHaveAttribute("aria-pressed", "true", { timeout: 1000 });
 });

@@ -56,7 +56,9 @@ test("replace and dismiss do not route or interpret server copy", async ({ page 
     await expect(banner(page).locator("img")).toHaveCount(0);
     expect(await banner(page).evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     const dismiss = banner(page).getByRole("button", { name: "Dismiss" });
-    expect(await dismiss.boundingBox()).toMatchObject({ width: 44, height: 44 });
+    // The browser may report 44.0000019 while the banner sits on a part pixel.
+    const { width, height } = await dismiss.boundingBox();
+    expect([Math.round(width), Math.round(height)]).toEqual([44, 44]);
     await dismiss.click();
     await expect(banner(page)).toHaveCount(0);
     await expect(page.locator("#chatsPanel")).toBeVisible();

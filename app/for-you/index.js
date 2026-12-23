@@ -600,6 +600,7 @@ export async function createForYou(context) {
         if (mediaKeys.controlled() || !worker) return mediaKeys.controlled();
         // One listener even when multiple lists open on a cold install. A
         // browser without a controller might never fire controllerchange.
+        dispatchEvent(new Event("valid:worker-needed"));
         waitingForWorker ||= new Promise(resolve => {
             function finish() {
                 clearTimeout(timer);
