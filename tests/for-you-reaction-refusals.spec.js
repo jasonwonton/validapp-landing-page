@@ -4,6 +4,8 @@ import { modulePath } from "./fixtures/app-modules.js";
 const first = page => page.locator(".fy-layer .fy-page").first();
 const heart = page => first(page).locator("[data-fy-action=like]");
 const sheet = page => page.getByRole("dialog", { name: "Followers only" });
+const picker = page => page.locator("dialog[data-for-you-switcher][open]");
+const otherProfile = page => picker(page).locator("[data-switcher-use][aria-pressed=false]");
 const read = page => page.evaluate(() => window.__validForYou.debug());
 const writes = async page => (await read(page)).requests.filter(r => r.method !== "GET" && /\/(like|save|follow|for-you-profile-selection)(\?|$)/.test(r.path));
 
@@ -34,19 +36,57 @@ for (const colorScheme of ["light", "dark"]) test("a refused heart lets me choos
     expect(await writes(page)).toHaveLength(1);
     await page.screenshot({ path: info.outputPath("fy-recovery-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
     await refusal.getByRole("button", { name: "Switch profile" }).click();
-    const picker = page.locator("dialog[data-for-you-switcher][open]");
-    const other = picker.locator("[data-switcher-use][aria-pressed=false]");
+    const other = otherProfile(page);
     await expect(other).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath("fy-picker-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
     expect((await read(page)).selection.identity_id).toBe(actor);
     expect(await writes(page)).toHaveLength(1);
     const selected = await other.getAttribute("data-switcher-use");
     await other.click();
     await expect.poll(async () => (await read(page)).selection.identity_id).toBe(selected);
-    await expect(picker).toHaveCount(0);
+    await expect(picker(page)).toHaveCount(0);
     expect((await writes(page)).filter(r => r.path.endsWith("/like"))).toHaveLength(1);
     await heart(page).click();
     await expect.poll(async () => (await read(page)).sent.filter(e => e.type === "like").length).toBe(1);
     expect((await writes(page)).filter(r => r.path.endsWith("/like"))).toHaveLength(2);
+});
+
+async function openRecovery(page) {
+    await open(page);
+    await heart(page).click();
+    await sheet(page).getByRole("button", { name: "Switch profile" }).click();
+    await expect(otherProfile(page)).toBeVisible();
+}
+
+test("a failed profile choice keeps the recovery picker open for an explicit retry", async ({ page }) => {
+    await openRecovery(page);
+    const selected = await otherProfile(page).getAttribute("data-switcher-use");
+    await page.evaluate(async path => {
+        const setup = await (await import(path)).forYouSetupAPI();
+        const select = setup.select;
+        setup.select = async () => { setup.select = select; throw new Error(); };
+    }, modulePath("for-you/profile-gate.js"));
+    await otherProfile(page).click();
+    await expect(picker(page)).toContainText("Couldn’t switch profiles.");
+    expect(await writes(page)).toHaveLength(1);
+    await otherProfile(page).click();
+    await expect.poll(async () => (await read(page)).selection.identity_id).toBe(selected);
+    expect((await writes(page)).filter(r => r.path.endsWith("/like"))).toHaveLength(1);
+});
+
+test("a second dialog opening during a profile choice prevents the switch", async ({ page }) => {
+    await openRecovery(page);
+    const actor = (await read(page)).selection.identity_id;
+    await otherProfile(page).evaluate(button => {
+        button.click();
+        const dialog = document.createElement("dialog");
+        document.body.append(dialog);
+        dialog.showModal();
+    });
+    await expect(picker(page)).toHaveCount(0);
+    await expect(page.locator("dialog[open]")).toHaveCount(1);
+    expect((await read(page)).selection.identity_id).toBe(actor);
+    expect(await writes(page)).toHaveLength(1);
 });
 
 test("View creator requires an explicit follow with this profile", async ({ page }) => {
