@@ -1,7 +1,68 @@
 // This sheet belongs only to an explicit sign-in or signup, never session restoration.
 export async function openFriendsClassmatesSheet({
-    api, state, current, $, demoMode, rememberContactAccounts, escapeHTML, initials, avatarMarkup, displayName, formatSignupPhone, inviteLabel,
+    api, state, current, $, demoMode, rememberContactAccounts, escapeHTML, initials, avatarMarkup, displayName, formatSignupPhone,
+    signupPhoneDigits, createTrackedInvite, setButtonLoading, showToast, userMessage, apple, android,
 }) {
+    const inviteLabel = apple ? "Invite via iMessage" : "Invite via text";
+    const canInvite = button => current() && dialog.open && !signal.aborted
+        && button.isConnected && !button.closest(".hidden");
+
+    // iOS opens the Messages composer with the invite link; the web opens the
+    // phone's texting app the same way, and shares the link on a computer.
+    async function inviteFromOnboarding(button) {
+        const phone = button.dataset.onboardingInvite || "";
+        const label = button.textContent;
+        setButtonLoading(button, true, "Opening…");
+        try {
+            const invite = await createTrackedInvite(apple ? "imessage" : "other");
+            if (!canInvite(button)) return;
+            const link = invite?.share_url;
+            if (!link) throw new Error("Couldn't create your invite link. Please try again.");
+            if (apple || android) {
+                const recipient = phone ? `+1${signupPhoneDigits(phone)}` : "";
+                location.href = `sms:${recipient}${apple ? "&" : "?"}body=${encodeURIComponent(link)}`;
+            } else if (navigator.share) {
+                await navigator.share({ title: "Join me on Valid", url: link });
+                void invite.sent();
+            } else {
+                await navigator.clipboard.writeText(link);
+                void invite.sent();
+                if (canInvite(button)) showToast("Invite link copied");
+            }
+            if (phone && canInvite(button)) {
+                button.replaceWith(Object.assign(document.createElement("span"), { className: "friends-classmates-invited", textContent: "Invited" }));
+                return;
+            }
+        } catch (error) {
+            if (canInvite(button) && error.name !== "AbortError") showToast(userMessage(error, "Couldn't create your invite link. Please try again."));
+        } finally {
+            if (button.isConnected && !signal.aborted) {
+                setButtonLoading(button, false);
+                button.textContent = label;
+            }
+        }
+    }
+
+    async function shareOnboardingInvite(button) {
+        setButtonLoading(button, true, "Making your invite...");
+        try {
+            const invite = await createTrackedInvite("other");
+            if (!canInvite(button)) return;
+            if (navigator.share) {
+                await navigator.share({ title: "Join me on Valid", text: "Join my school on Valid so we can play", url: invite.share_url });
+                void invite.sent();
+            } else {
+                await navigator.clipboard.writeText(invite.share_url);
+                void invite.sent();
+                if (canInvite(button)) showToast("Invite link copied");
+            }
+        } catch (error) {
+            if (canInvite(button) && error.name !== "AbortError") showToast(userMessage(error, "Could not create an invite."));
+        } finally {
+            if (!signal.aborted) setButtonLoading(button, false);
+        }
+    }
+
     function friendsSectionHeader(title) {
         return `<h3 class="friends-classmates-header">${escapeHTML(title)}</h3>`;
     }
@@ -53,6 +114,14 @@ export async function openFriendsClassmatesSheet({
     $("#friendsClassmatesContinue").classList.add("hidden");
     const controls = new AbortController();
     const { signal } = controls;
+    dialog.addEventListener("cancel", event => event.preventDefault(), { signal });
+    dialog.addEventListener("click", event => {
+        const invite = event.target.closest("[data-onboarding-invite]");
+        if (invite) void inviteFromOnboarding(invite);
+    }, { signal });
+    setButtonLoading($("#inviteFriendsShare"), false);
+    $("#inviteFriendsShare").addEventListener("click", event => shareOnboardingInvite(event.currentTarget), { signal });
+    $("#inviteFriendsDone").addEventListener("click", () => dialog.close(), { signal });
     $("#friendsClassmatesContinue").addEventListener("click", showHowToPlayPanel, { signal });
     $("#howToPlayGetStarted").addEventListener("click", showInviteFriendsPanel, { signal });
     const closed = new Promise(resolve => dialog.addEventListener("close", () => {

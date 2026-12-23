@@ -837,6 +837,11 @@ function clearCachedAppState(userId = api.user?.id) {
     state.signupContactHashes = null;
     // Sign out and Use another account reload instead of running showSignedOut: forget polls-off here too.
     forgetPollParticipation();
+    receipts?.close();
+    receipts = null;
+    for (const key of receiptKeys(userId)) {
+        try { localStorage.removeItem(key); } catch { /* Storage unavailable. */ }
+    }
     rememberSessionHint(null);
     resetBlockedPeople();
     if (!userId) return;
@@ -1470,6 +1475,9 @@ async function showSignedIn() {
     const waitForFirstRender = state.accountLeftThisPage === true || accountChanged;
     state.accountLeftThisPage = false;
     state.signedInUserId = api.user.id;
+    receipts?.close();
+    receipts = null;
+    resumeReceipts();
     rememberSessionHint(api.user.id);
     reportSignedInState(true);
     // The browser's push subscription belongs to another account: it goes before
@@ -2390,27 +2398,36 @@ function renderProfileInviteCard() {
     </article>`;
 }
 
-// The server attributes a signup to an invite only after the app reports the
-// share as done (POST /users/{id}/invites/{invite_id}/sent sets sent_at), as
-// iOS InviteAttributionStore.recordCompletedShare does. Report it when the
-// share sheet resolves or the link is copied; a cancelled share and an sms:
-// hand-off (the page cannot tell whether Messages sent it) report nothing.
-// One send event id, so a retry never counts twice; a failure stays silent.
-async function reportInviteSent(invite) {
-    if (!invite?.id || !api.user?.id || typeof api.recordInviteSent !== "function") return;
-    const current = accountScope();
-    const sendEventId = crypto.randomUUID();
-    for (const waitMs of [0, 2000, 8000]) {
-        if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
-        if (!current()) return;
-        try {
-            await api.recordInviteSent(api.user.id, invite.id, { sendEventId });
-            return;
-        } catch (error) {
-            const status = Number(error?.status);
-            if (status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429) return;
-        }
+let receipts;
+const receiptPrefix = user => `valid:pwa:v1:${user}:invite-sent:`;
+function receiptKeys(owner) {
+    try { return Object.keys(localStorage).filter(key => key.startsWith(receiptPrefix(owner))); }
+    catch { return []; }
+}
+
+async function prepareReceipts(owner, current) {
+    const { inviteReceipts } = await import("./invite-receipts.js");
+    if (!current() || state.webPushSigningOut) return;
+    return receipts ||= inviteReceipts({ api, owner, current, prefix:receiptPrefix(owner), keys:receiptKeys });
+}
+
+function resumeReceipts() {
+    if (receipts) return void receipts.flush();
+    const user = api.user?.id;
+    if (user && receiptKeys(user).length) {
+        void prepareReceipts(user, accountScope()).then(queue => queue?.flush()).catch(() => null);
     }
+}
+
+// Prepare before creating a limited link. A missing asset must not burn an
+// invite and a completed share must never follow the next account.
+async function createTrackedInvite(...args) {
+    const owner = api.user.id, current = accountScope();
+    const queue = await prepareReceipts(owner, current);
+    if (!current() || !queue) throw new DOMException("Session changed", "AbortError");
+    const invite = await api.createInvite(owner, ...args);
+    if (!current() || state.webPushSigningOut || queue !== receipts) throw new DOMException("Session changed", "AbortError");
+    return { ...invite, sent: () => queue.record(invite.id) };
 }
 
 // A sent link only becomes eligible for credit after a verified signup.
@@ -2418,7 +2435,7 @@ async function reportInviteSent(invite) {
 async function shareRewardLink(channel, surface, current, visible) {
     const share = channel !== "web" && typeof navigator.share === "function";
     const source = channel === "imessage" && isAndroidDevice() ? "other" : channel;
-    const invite = await api.createInvite(api.user.id, share ? source : "web", { godMode:true, surface });
+    const invite = await createTrackedInvite(share ? source : "web", { godMode:true, surface });
     if (!current() || !visible()) return;
     if (share) {
         await navigator.share({ title:"Join me on Valid", text:"Join me on Valid — it’s more fun with classmates.", url:invite.share_url });
@@ -2426,7 +2443,7 @@ async function shareRewardLink(channel, surface, current, visible) {
         await navigator.clipboard.writeText(invite.share_url);
     }
     if (!current()) return;
-    void reportInviteSent(invite);
+    void invite.sent();
     return share ? "" : "Invite link copied.";
 }
 
@@ -2447,18 +2464,18 @@ async function shareProfileInvite(button, channel) {
             if (receipt && visible()) showToast(receipt);
             return;
         }
-        const invite = await api.createInvite(api.user.id, channel);
+        const invite = await createTrackedInvite(channel);
         if (!current()) return;
         const copy = `Join me on Valid — it’s more fun with classmates. ${invite.share_url}`;
         if (channel === "imessage" && /iPhone|iPad|iPod/i.test(navigator.userAgent)) location.href = `sms:&body=${encodeURIComponent(copy)}`;
         else if (channel !== "web" && navigator.share) {
             await navigator.share({ title: "Join me on Valid", text: "Join me on Valid — it’s more fun with classmates.", url: invite.share_url });
             if (!current()) return;
-            void reportInviteSent(invite);
+            void invite.sent();
         } else {
             await navigator.clipboard.writeText(invite.share_url);
             if (!current()) return;
-            void reportInviteSent(invite);
+            void invite.sent();
             showToast("Invite link copied.");
         }
     } catch (error) {
@@ -3290,7 +3307,7 @@ function renderEarnGodModeProgress() {
     }
     const remaining = Math.max(0, invites.goal - invites.progress);
     container.innerHTML = `<div class="earn-invite-progress">
-        <span><strong>Invites: ${invites.progress}/${invites.goal}</strong><small>${invites.reached ? "Reward earned" : `${remaining} to go`}</small></span>
+        <span><strong>Invites: ${invites.progress}/${invites.goal}</strong><small>${invites.reached ? "God Mode invite goal reached" : `${remaining} to go`}</small></span>
         <progress max="${invites.goal}" value="${invites.progress}" aria-label="${invites.progress} of ${invites.goal} invites"></progress>
     </div>`;
 }
@@ -6088,7 +6105,8 @@ async function runPostAuthSheets({ reason }) {
         await waitForNoOpenDialog();
         await openFriendsClassmatesSheet({
             api, state, current, $, demoMode, rememberContactAccounts, escapeHTML, initials, avatarMarkup, displayName,
-            formatSignupPhone, inviteLabel: isAppleTouchDevice() ? "Invite via iMessage" : "Invite via text",
+            formatSignupPhone, signupPhoneDigits, createTrackedInvite, setButtonLoading, showToast, userMessage,
+            apple:isAppleTouchDevice(), android:isAndroidDevice(),
         });
         // Day1MementoFlow: once per account, right after sign-up's sheets.
         if (reason !== "signup" || !mementosOn() || state.config?.day1_memento_step_enabled !== true) return;
@@ -6105,60 +6123,6 @@ async function runPostAuthSheets({ reason }) {
     } finally {
         state.postAuthSheetsRunning = false;
         state.signupPickedContacts = [];
-    }
-}
-
-// iOS opens the Messages composer with the invite link; the web opens the
-// phone's texting app the same way, and shares the link on a computer.
-async function inviteFromOnboarding(button) {
-    const phone = button.dataset.onboardingInvite || "";
-    const label = button.textContent;
-    setButtonLoading(button, true, "Opening…");
-    try {
-        const invite = await api.createInvite(api.user.id, isAppleTouchDevice() ? "imessage" : "other");
-        const link = invite?.share_url;
-        if (!link) throw new Error("Couldn't create your invite link. Please try again.");
-        if (isAppleTouchDevice() || isAndroidDevice()) {
-            const recipient = phone ? `+1${signupPhoneDigits(phone)}` : "";
-            location.href = `sms:${recipient}${isAppleTouchDevice() ? "&" : "?"}body=${encodeURIComponent(link)}`;
-        } else if (navigator.share) {
-            await navigator.share({ title: "Join me on Valid", url: link });
-            void reportInviteSent(invite);
-        } else {
-            await navigator.clipboard.writeText(link);
-            void reportInviteSent(invite);
-            showToast("Invite link copied");
-        }
-        if (phone) {
-            button.replaceWith(Object.assign(document.createElement("span"), { className: "friends-classmates-invited", textContent: "Invited" }));
-            return;
-        }
-    } catch (error) {
-        if (error.name !== "AbortError") showToast(userMessage(error, "Couldn't create your invite link. Please try again."));
-    } finally {
-        if (button.isConnected) {
-            setButtonLoading(button, false);
-            button.textContent = label;
-        }
-    }
-}
-
-async function shareOnboardingInvite(button) {
-    setButtonLoading(button, true, "Making your invite...");
-    try {
-        const invite = await api.createInvite(api.user.id, "other");
-        if (navigator.share) {
-            await navigator.share({ title: "Join me on Valid", text: "Join my school on Valid so we can play", url: invite.share_url });
-            void reportInviteSent(invite);
-        } else {
-            await navigator.clipboard.writeText(invite.share_url);
-            void reportInviteSent(invite);
-            showToast("Invite link copied");
-        }
-    } catch (error) {
-        if (error.name !== "AbortError") showToast(userMessage(error, "Could not create an invite."));
-    } finally {
-        setButtonLoading(button, false);
     }
 }
 
@@ -8168,14 +8132,14 @@ function recheckPlayInviteOnReturn() {
 async function sharePlayInvite({ channel = "web", surface = "play_lock", button = null } = {}) {
     if (button) setButtonLoading(button, true, "Opening…");
     try {
-        const invite = await api.createInvite(api.user.id, channel, { surface });
+        const invite = await createTrackedInvite(channel, { surface });
         if (navigator.share) {
             await navigator.share({ title: "Join me on Valid", text: "Join Valid and unlock my next polls", url: invite.share_url });
-            void reportInviteSent(invite);
+            void invite.sent();
             return true;
         }
         await navigator.clipboard.writeText(invite.share_url);
-        void reportInviteSent(invite);
+        void invite.sent();
         if (channel === "snapchat" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
             showToast("Invite link copied. Paste it in Snapchat.");
             setTimeout(() => { location.href = "snapchat://"; }, 220);
@@ -10936,13 +10900,13 @@ async function shareClassmateInvite() {
     const button = $("#shareClassmateInviteButton");
     setButtonLoading(button, true, "Making your invite...");
     try {
-        const invite = await api.createInvite(api.user.id, "web");
+        const invite = await createTrackedInvite("web");
         if (navigator.share) {
             await navigator.share({ title: "Join me on Valid", text: "Join my school on Valid so we can play", url: invite.share_url });
-            void reportInviteSent(invite);
+            void invite.sent();
         } else {
             await navigator.clipboard.writeText(invite.share_url);
-            void reportInviteSent(invite);
+            void invite.sent();
             showToast("Invite link copied");
         }
     } catch (error) {
@@ -12650,13 +12614,6 @@ function bindEvents() {
     $("#signupChooseFriends").addEventListener("click", (event) => chooseSignupContacts(event.currentTarget));
     $("#signupInviteFriends").addEventListener("click", (event) => shareSignupInvite(event.currentTarget));
     $("#signupLetsGo").addEventListener("click", (event) => finishSignupOnboarding(event.currentTarget));
-    $("#friendsClassmatesDialog").addEventListener("cancel", (event) => event.preventDefault());
-    $("#friendsClassmatesDialog").addEventListener("click", (event) => {
-        const invite = event.target.closest("[data-onboarding-invite]");
-        if (invite) inviteFromOnboarding(invite);
-    });
-    $("#inviteFriendsShare").addEventListener("click", (event) => shareOnboardingInvite(event.currentTarget));
-    $("#inviteFriendsDone").addEventListener("click", () => $("#friendsClassmatesDialog").close());
     let signupAgeScrollFrame = null;
     $("#signupAgeWheel").addEventListener("scroll", (event) => {
         const wheel = event.currentTarget;
@@ -13326,6 +13283,7 @@ function bindEvents() {
     addEventListener("online", updateNetworkStatus);
     addEventListener("online", retryFailedPanelRoute);
     addEventListener("online", retryPendingPlaySkips);
+    addEventListener("online", resumeReceipts);
     addEventListener("online", () => { if (sessionRestorePending) void restoreOrStartAuthFlow(); });
     $("#retrySessionButton").addEventListener("click", restoreOrStartAuthFlow);
     addEventListener("focus", checkStripeCheckout);
@@ -13339,6 +13297,7 @@ function bindEvents() {
             if (state.playLockTick === tick) state.playLockTimer = setInterval(tick, 1000);
         }
         if (document.visibilityState === "visible") {
+            resumeReceipts();
             refreshWebPushStatus();
             refreshAskSafetyState();
             refreshFeedIfStale(FEED_FOREGROUND_REFRESH_MS);
