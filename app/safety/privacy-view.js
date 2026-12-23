@@ -9,12 +9,13 @@ const svg = (body) => `<svg class="privacy-glyph" viewBox="0 0 24 24" fill="none
 
 export const PRIVACY_ICONS = {
     handOff: svg('<path d="M3 3l18 18"/><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V9"/><path d="M14 10V4.5a1.5 1.5 0 0 1 3 0V13"/><path d="M17 8.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-1 3.6"/><path d="M16.2 19.6A7 7 0 0 1 10 20h-.5a6 6 0 0 1-5-2.7L3 15a1.5 1.5 0 0 1 2.4-1.8L8 16v-4"/>'),
+    lock: svg('<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'),
     parent: svg('<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.4"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M14.5 15.2A4.5 4.5 0 0 1 21 19"/>'),
 };
 
 /** The locked row under a setting a linked parent holds (iOS SettingsLockedByParentRow). */
-export function lockedRowMarkup(text, id = "") {
-    return `<p class="privacy-locked-row"${id ? ` data-locked="${escapeHTML(id)}"` : ""}>${PRIVACY_ICONS.parent}<span>${escapeHTML(text)}</span></p>`;
+export function lockedRowMarkup(text, id = "", byAge = false) {
+    return `<p class="privacy-locked-row"${id ? ` data-locked="${escapeHTML(id)}"` : ""}>${byAge ? PRIVACY_ICONS.lock : PRIVACY_ICONS.parent}<span>${escapeHTML(text)}</span></p>`;
 }
 
 /** Play's Polls are off (PlayPollsOffView). */
@@ -31,6 +32,7 @@ export function pollsOffMarkup({ copy, lockedText, locked, saving, error }) {
 }
 
 const ROW_ICONS = {
+    username: svg('<circle cx="12" cy="12" r="4"/><path d="M16 8v6a2.5 2.5 0 0 0 5 0v-2a9 9 0 1 0-4 7.5"/>'),
     add: svg('<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0"/><path d="M19 8v6M16 11h6"/>'),
     message: svg('<path d="M3 5h11a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H8l-4 3V7a2 2 0 0 1 2-2Z"/><path d="M19 9h1a2 2 0 0 1 2 2v9l-4-3h-6a2 2 0 0 1-2-2v-1"/>'),
     posts: svg('<rect x="3" y="6" width="14" height="14" rx="2.5"/><path d="M7 3h11.5A2.5 2.5 0 0 1 21 5.5V17"/><path d="m9 10.5 4 2.5-4 2.5Z" fill="currentColor"/>'),
@@ -80,7 +82,7 @@ function textsMarkup(texts, copy) {
 }
 
 /** The Privacy screen. */
-export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, activity, school = null, forYouBlocks = false, texts = null, textsCopy = null }) {
+export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, activity, username = null, discoveryError = "", school = null, forYouBlocks = false, texts = null, textsCopy = null }) {
     const whoCan = rows.length
         ? `<section class="privacy-section" aria-labelledby="privacyWhoCan">
             <h3 id="privacyWhoCan" class="privacy-section-title">${escapeHTML(copy.whoCan)}</h3>
@@ -132,6 +134,12 @@ export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, 
                         <span class="privacy-row-text"><strong>${escapeHTML(school.title)}</strong><small>${escapeHTML(school.subtitle)}</small></span>
                         <span class="privacy-row-chevron">${ROW_ICONS.chevron}</span>
                     </button>` : ""}
+                    ${username ? `<button class="privacy-row" type="button" data-privacy-username aria-haspopup="dialog"${username.busy ? ' disabled aria-busy="true"' : ""}>
+                        <span class="privacy-row-icon">${ROW_ICONS.username}</span>
+                        <span class="privacy-row-text"><strong>${escapeHTML(username.title)}</strong><small>${escapeHTML(username.subtitle)}</small></span>
+                        <span class="privacy-row-chevron">${username.locked ? PRIVACY_ICONS.lock : ROW_ICONS.chevron}</span>
+                    </button>` : ""}
+                    ${discoveryError ? `<p class="privacy-error" role="alert">${escapeHTML(discoveryError)}</p>` : ""}
                     ${pollsTile}
                     ${activityTile}
                     <button class="privacy-row" type="button" data-privacy-blocked>
@@ -153,18 +161,18 @@ export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, 
 }
 
 /** A "Who can…" sheet (PrivacyAudienceSheet). */
-export function audienceSheetMarkup({ title, kind, choices, selected, locked, lockedByParent, lockedText, saving, error, footers, doneLabel }) {
+export function audienceSheetMarkup({ title, kind, choices, selected, locked, lockedByParent, lockedByAge = false, lockedText, saving, error, footers, doneLabel }) {
     return `<div class="privacy-audience-content">
         <h2 id="privacyAudienceTitle" tabindex="-1">${escapeHTML(title)}</h2>
         <div class="privacy-audience-body">
             <div class="privacy-card" role="radiogroup" aria-labelledby="privacyAudienceTitle">
-                ${choices.map(({ audience, detail }) => `
-                <button class="privacy-choice${audience === selected ? " is-selected" : ""}" type="button" role="radio" aria-checked="${audience === selected}" data-audience="${audience}" data-who-can-choice="${kind}-${audience}"${locked || saving ? " disabled" : ""}>
-                    <span class="privacy-choice-icon">${TIER_ICONS[audience]}</span>
-                    <span class="privacy-row-text"><strong>${escapeHTML(TIER_TITLES[audience])}</strong><small>${escapeHTML(detail)}</small></span>
+                ${choices.map(({ audience, detail, label, icon, note }) => `
+                <button class="privacy-choice${audience === selected ? " is-selected" : ""}" type="button" role="radio" aria-checked="${audience === selected}" data-audience="${audience}"${kind === "username" ? ' data-haptic="manual"' : ""} data-who-can-choice="${kind}-${audience}"${locked || saving ? " disabled" : ""}>
+                    <span class="privacy-choice-icon">${TIER_ICONS[icon || audience]}</span>
+                    <span class="privacy-row-text"><strong>${escapeHTML(label || TIER_TITLES[audience])}</strong><small>${escapeHTML(detail)}${note ? `<br>${escapeHTML(note)}` : ""}</small></span>
                     <span class="privacy-choice-check">${audience === selected ? ROW_ICONS.check : ""}</span>
                 </button>`).join("")}
-                ${lockedByParent ? lockedRowMarkup(lockedText, kind) : ""}
+                ${lockedByParent || lockedByAge ? lockedRowMarkup(lockedText, kind, lockedByAge) : ""}
                 ${error ? `<p class="privacy-error" role="alert">${escapeHTML(error)}</p>` : ""}
             </div>
             <div class="privacy-sheet-footers">${footers.map((line) => `<p>${escapeHTML(line)}</p>`).join("")}</div>
