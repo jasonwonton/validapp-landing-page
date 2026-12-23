@@ -19,7 +19,7 @@ import { forgetPollParticipation, isPollsOffRefusal, pollsOff, privacyRowSubtitl
 import { PERSON_SAFETY_COPY, SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "./safety/person-safety.js";
 import { showToast } from "./toast.js";
 import { isContentRefusal, userMessage } from "./user-message.js";
-import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, playFriendsVoteFields, selectPlayChoices, summarizeContactSync } from "./play-choices.js";
+import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, playFriendsVoteFields, selectPlayChoices } from "./play-choices.js";
 import { ANONYMOUS_SUBMITTER_NAME, AUTHOR_ANONYMITY_HINT, feedQuestionAttribution, playQuestionAttribution } from "./question-attribution.js";
 import { cameraTabHint, createMementoDay } from "./camera/memento-day.js";
 
@@ -48,6 +48,8 @@ addEventListener("hashchange", () => {
 // production module graph or the service-worker shell.
 const demoMode = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)
     && new URLSearchParams(location.search).get("demo") === "1";
+// ?webcontacts=: every state of contacts on the web (contacts/demo.js).
+const demoContacts = demoMode ? new URLSearchParams(location.search).get("webcontacts") || "" : "";
 // No top-level await: production evaluates this module synchronously.
 let api = demoMode ? null : new ValidAPI();
 configureMediaFallback({ apiBase: api?.baseURL });
@@ -571,7 +573,6 @@ const state = {
     turnstileToken: null,
     turnstileResolve: null,
     turnstileReject: null,
-    contactOnboarding: false,
     questionArtworkFile: null,
     questionArtworkSourceFile: null,
     questionArtworkPreviewURL: null,
@@ -1464,6 +1465,7 @@ function showSignedOut(message = "") {
     state.tabScrollPositions = { feed: 0, play: 0, chats: 0, profile: 0 };
     void votesAreInPromise?.then((recap) => recap.reset()).catch(() => null);
     void friendsPromise?.then((people) => people.reset()).catch(() => null);
+    void contactsPromise?.then((contacts) => contacts.reset()).catch(() => null);
     void playFriendsPromise?.then((friends) => friends.reset()).catch(() => null);
     void activityInboxPromise?.then((inbox) => inbox.reset()).catch(() => null);
     void pokesPromise?.then((module) => module.reset()).catch(() => null);
@@ -1560,6 +1562,8 @@ async function showSignedIn() {
     $("#logoutButton").classList.remove("hidden");
     document.body.classList.add("authenticated");
     document.body.classList.toggle("android-device", isAndroidDevice());
+    // Choose Friends rows show only where a tap can lead to a picker (styles.css).
+    document.documentElement.toggleAttribute("data-contacts-offered", contactsPickerSupported() || isAndroidDevice());
     syncVisualViewport();
     requestAnimationFrame(() => requestAnimationFrame(syncVisualViewport));
     setTimeout(syncVisualViewport, 120);
@@ -1641,6 +1645,7 @@ async function showSignedIn() {
         await handleOpenLink();
         await handleGodModeManagementRoute();
         void openPendingSharedLink();
+        offerChromeCard(current);
         if (launchURL.searchParams.get('quiz') === 'rankings') {
             const clean = new URL(location.href);
             clean.searchParams.delete('quiz');
@@ -2262,7 +2267,7 @@ function arrangeSettings(redesigned, editable) {
     account.querySelector("small").textContent = !editable ? "Name, username, grade (locked for now)"
         : state.config?.enable_delete_account === false ? "Name, username, grade" : "Name, username, grade, delete account";
     void import("./settings/screen.js").then(({ drawSettingsScreen }) => {
-        drawSettingsScreen(content, { openScreen: openDetailScreen, closeScreen: closeDetailScreen });
+        drawSettingsScreen(content, { openScreen: openDetailScreen, closeScreen: closeDetailScreen, openContacts: openContactsScreen });
     }).catch(() => null);
 }
 
@@ -2566,7 +2571,7 @@ async function createTrackedInvite(...args) {
     if (!current() || !queue) throw new DOMException("Session changed", "AbortError");
     const invite = await api.createInvite(owner, ...args);
     if (!current() || state.webPushSigningOut || queue !== receipts) throw new DOMException("Session changed", "AbortError");
-    return { ...invite, sent: () => queue.record(invite.id) };
+    return { ...invite, sent: (recipients) => queue.record(invite.id, recipients) };
 }
 
 // A sent link only becomes eligible for credit after a verified signup.
@@ -2609,7 +2614,7 @@ async function refreshInviteStatus(visible) {
     }
     if ($("#godModeEarnChooserDialog").open) renderGodModeEarnChooser();
     if ($("#earnGodModeDialog").open) renderEarnGodModeProgress();
-    if ($("#classmatesDialog").open) renderInviteRewardCard();
+    void contactsPromise?.then((contacts) => contacts.renderReward()).catch(() => null);
     return true;
 }
 
@@ -4185,11 +4190,19 @@ async function openSchoolRoster({ targeted = false, targetBack = false, restore 
 // the Friends page and list, Quick Add and the profile's friend button. Loaded
 // after sign-in with /config friends_enabled (the demo's /config has no flag).
 let friendsPromise = null;
+// Find your friends, in the Friends page's place for it: loaded with the page,
+// so it is there before the page shows (contacts/row.js).
+let contactsRow = null;
+async function fillContactsRow(screen) {
+    contactsRow ||= await import("./contacts/row.js").then(async (row) => { await row.ready(); return row; });
+    contactsRow.fill(screen);
+}
 const friendsMayShow = () => Boolean(api?.user?.id) && (state.config?.friends_enabled === true || (demoMode && state.config?.friends_enabled !== false));
 function friends() {
+    if (!contactsRow && document.documentElement.hasAttribute("data-contacts-offered")) void fillContactsRow(null).catch(() => null);
     friendsPromise ||= import("./friends/index.js").then(({ createFriends }) => createFriends({
         getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getConfig: () => state.config,
-        openScreen: (screen) => openDetailScreen(screen),
+        openScreen: (screen) => { void fillContactsRow(screen).catch(() => null); openDetailScreen(screen); },
         closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
         openChat: openChatFromElsewhere, openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,
         async reviewOutsideChats(card, current) {
@@ -4691,6 +4704,7 @@ function showSignedOutRoot({ signIn = false, message = "" } = {}) {
     showAuthView();
     hideSessionRecovery();
     if (!$("#signupDialog").open) openSignupDialog();
+    offerChromeCard();
     if (signIn) openSignInSheet({ message });
 }
 
@@ -5131,6 +5145,7 @@ function openSignupDialog() {
     state.signupPickedContacts = [];
     state.signupContactsChosen = false;
     state.signupContactPickerFailed = false;
+    $("#signupContactsSkip").classList.add("hidden");
     state.signupVoteCount = 0;
     state.signupUsernameChecked = null;
     state.signupCodeSentTo = null;
@@ -5192,9 +5207,8 @@ function openSignupDialog() {
 function renderSignupConfigOptions() {
     $("#signupSmsOptIn").classList.toggle("hidden", state.config?.enable_sms_opt_in_prompt !== true);
     const note = String(state.config?.contacts_upload_disclosure_text || "").trim();
-    const privacy = $("#signupContactsPrivacy");
-    if (note) privacy.innerHTML = `${escapeHTML(note)} <a href="../privacy-policy.html" target="_blank">Privacy Policy</a>`;
-    else privacy.textContent = "Valid really cares about your privacy. We will never spam your contacts.";
+    // index.html has the note without one.
+    if (note) $("#signupContactsPrivacy").firstChild.textContent = `${note} `;
 }
 
 // Invite credit: a link that reaches the web app with ?invite=<token> keeps
@@ -5589,43 +5603,33 @@ function selectAddedSchool() {
 
 // ContactsPermissionView: picked before school. The Contact Picker exists only
 // in Chrome on Android; elsewhere (or when it fails to open) the same card
-// offers the invite share. Like iOS, once the picker has been used the step
-// moves on, whatever the filters keep, so nobody is held on it.
+// offers the invite share. Once someone is chosen their names show and the
+// step moves on, whatever the filters keep. Closing the picker says nothing:
+// Choose Friends stays, with a way past it.
 function renderSignupContactsStep() {
     const picked = state.signupContactsChosen || state.signupPickedContacts.length > 0;
     const supported = contactsPickerSupported() && !state.signupContactPickerFailed;
     $("#signupContactsDone").classList.toggle("hidden", !picked);
+    const names = [...new Set(state.signupPickedContacts.map((contact) => contact.name))];
+    $("#signupContactsNames").innerHTML = names.map((name) => `<li>${escapeHTML(name)}</li>`).join("");
     $("#signupContactsChoose").classList.toggle("hidden", picked || !supported);
     $("#signupContactsInvite").classList.toggle("hidden", picked || supported);
 }
 
-async function chooseSignupContacts(button) {
-    setButtonLoading(button, true, "Opening...");
+async function chooseSignupContacts() {
     $("#signupStatus").textContent = "";
-    try {
-        // Demo: `__demoContactPickerError` ("AbortError", "SecurityError") stands in for a picker that fails.
-        if (demoMode && window.__demoContactPickerError) throw Object.assign(new Error("Contact picker failed"), { name: window.__demoContactPickerError });
-        const selected = demoMode
-            ? (window.__demoPickedContacts || [{ name: ["Riley Demo"], tel: ["4155550111"] }, { name: ["Casey Demo"], tel: ["4155550112"] }])
-            : await navigator.contacts.select(["name", "tel"], { multiple: true });
+    const { contacts, error } = await pickContacts();
+    if (error && error.name !== "AbortError" && error.name !== "InvalidStateError") {
+        // The picker can't open here: the invite card (which says so) and its Continue.
+        state.signupContactPickerFailed = true;
+    } else if (contacts?.length) {
         // Whatever the filters keep (family names, non-US numbers and unnamed
         // contacts are dropped) is uploaded after sign-up; none is fine too.
-        const payload = contactUploadPayload(selected || [], state.config?.contact_filter_rules);
-        state.signupPickedContacts = payload.contacts;
+        state.signupPickedContacts = contactUploadPayload(contacts, state.config?.contact_filter_rules).contacts;
         state.signupContactsChosen = true;
         successHaptic();
-        renderSignupContactsStep();
-    } catch (error) {
-        // Closing the picker returns nothing to choose from; the step still moves on.
-        if (error.name === "AbortError") state.signupContactsChosen = true;
-        else {
-            // The picker can't open here: the invite card (which says so) and its Continue.
-            state.signupContactPickerFailed = true;
-        }
-        renderSignupContactsStep();
-    } finally {
-        setButtonLoading(button, false);
-    }
+    } else $("#signupContactsSkip").classList.remove("hidden");
+    renderSignupContactsStep();
 }
 
 async function shareSignupInvite(button) {
@@ -5648,15 +5652,15 @@ function startSignupContactUpload() {
     const contacts = state.signupPickedContacts;
     const userId = api.user?.id;
     if (!contacts.length || !userId) return Promise.resolve(null);
-    return uploadContactChunks(userId, contacts).then(({ accepted }) => {
-        state.signupContactHashes = new Map(accepted
-            .filter((row) => row?.hashed_phone_number)
-            .map((row) => [String(row.phone_number), String(row.hashed_phone_number).toLowerCase()]));
-        // The Memento Send To can text these contacts (a browser has no address
-        // book): in memory for this account and tab only, never stored or logged.
-        state.mementoInviteNumbers = { userId, byHash: new Map([...state.signupContactHashes].map(([phone, hash]) => [hash, phone])) };
-        return accepted;
-    }).catch(() => null);
+    // The step they were picked on carries the same note.
+    contactsExplained("1");
+    const current = accountScope();
+    return import("./contacts/upload.js").then(({ uploadContacts }) => uploadContacts(api, userId, contacts, { current, wait: demoMode ? 0 : 1000 })).then(({ hashes, error }) => {
+        if (!current()) return null;
+        state.signupContactHashes = new Map(hashes);
+        rememberContactNumbers(hashes.map(([phone, hash]) => [hash, phone]));
+        return { failed: Boolean(error) };
+    }).catch(() => ({ failed: true }));
 }
 
 function setSignupStep(index) {
@@ -6436,8 +6440,8 @@ async function runPostAuthSheets({ reason }) {
         await waitForNoOpenDialog();
         const roster = await openFriendsClassmatesSheet({
             api, state, current, $, demoMode, rememberContactAccounts, escapeHTML, initials, avatarMarkup, displayName,
-            formatSignupPhone, signupPhoneDigits, createTrackedInvite, setButtonLoading, showToast, userMessage,
-            apple:isAppleTouchDevice(), android:isAndroidDevice(),
+            formatSignupPhone, createTrackedInvite, setButtonLoading, showToast, userMessage,
+            apple:isAppleTouchDevice(), android:isAndroidDevice(), contactsHost, retryUpload: startSignupContactUpload,
         });
         if (!current()) return;
         if (roster) void resumeFirstPlay(roster, current);
@@ -8133,7 +8137,8 @@ function renderPlayLoading() {
 
 function renderNotEnoughFriends() {
     setPlayHeaderVisible(false);
-    $("#playCard").innerHTML = `<div class="play-needs-friends"><img decoding="async" src="../assets/app/lock.webp" width="220" height="220" alt=""><strong>Add more classmates to play Valid.</strong><span>You need at least four classmates or contacts.</span><button class="primary-button" type="button" data-find-classmates>Find classmates</button><button class="secondary-button" type="button" data-invite-unlock>Share an invite</button></div>`;
+    const choose = contactsPickerSupported() || isAndroidDevice();
+    $("#playCard").innerHTML = `<div class="play-needs-friends"><img decoding="async" src="../assets/app/lock.webp" width="220" height="220" alt=""><strong>Add more classmates to play Valid.</strong>${choose ? '<span>Pick at least 4 classmates to play Valid</span><button class="primary-button" type="button" data-choose-friends>Choose Friends</button>' : "<span>You need at least four classmates or contacts.</span>"}<button class="${choose ? "secondary" : "primary"}-button" type="button" data-invite-unlock>Share an invite</button></div>`;
 }
 
 // String.cleanedForDisplay: names without emoji or doubled spaces.
@@ -8437,14 +8442,21 @@ function schoolInvite(active) {
 
 // One invite, shared the web way: the system share sheet, or a copied link
 // (iOS SnapchatInviteModal's fallback copies the link, then opens Snapchat).
-async function sharePlayInvite({ channel = "web", surface = "play_lock", button = null, available = () => true } = {}) {
+async function sharePlayInvite({ channel = "web", surface = "play_lock", button = null, available = () => true, contact = null } = {}) {
     if (!available()) return false;
     if (button) setButtonLoading(button, true, "Opening…");
     try {
+        // Picked in this tab: Messages to that person, with the link filled in.
+        const phone = contact && (isAppleTouchDevice() || isAndroidDevice()) && contactNumbers()?.get(playContactKey(contact).toLowerCase());
+        if (phone) {
+            const { inviteByText } = await import("./contacts/invite.js");
+            if (!available()) return false;
+            return await (await inviteByText(contactsHost, { phone, surface, current: available })).opened;
+        }
         const invite = await createTrackedInvite(channel, { surface });
         if (!available()) return false;
         if (navigator.share) {
-            const text = surface === "feed" || surface === null || surface.startsWith("play_midround") ? "Join my school on Valid so we can play" : "Join Valid and unlock my next polls";
+            const text = surface === "feed" || surface === "contact_row" || surface === null || surface.startsWith("play_midround") ? "Join my school on Valid so we can play" : "Join Valid and unlock my next polls";
             await navigator.share({ title: "Join me on Valid", text, url: invite.share_url });
             void invite.sent();
             return true;
@@ -8484,19 +8496,28 @@ function openPlayInviteDialog({ mode = "unlock", available = () => true, contact
     const unlock = mode === "unlock";
     const surface = unlock ? "play_lock" : { feed: "feed", midround: "play_midround" }[mode] || "play_congrats";
     const dialog = document.createElement("dialog");
-    const share = (channel, button, from = surface) => sharePlayInvite({ channel, surface: from, button,
+    const share = (channel, button, from = surface, contact = null) => sharePlayInvite({ channel, surface: from, button, contact,
         available: mode === "feed" ? () => dialog.open && available() : available });
     dialog.id = "playInviteDialog";
     dialog.className = "ui-sheet play-invite-dialog";
     dialog.setAttribute("aria-labelledby", "playInviteTitle");
     const snapchat = `<div class="play-invite-snapchat"><img src="../assets/app/snapchat-logo.webp" width="40" height="40" decoding="async" alt=""><span><strong>Share on Snapchat</strong><small>Invite your friends to join</small></span><button type="button" data-play-invite-snapchat>Share</button></div>`;
-    dialog.innerHTML = `<div class="play-invite-sheet">
+    const choose = (className, label) => `<button class="${className}" type="button" data-choose-friends>${label}</button>`;
+    const sent = new Set();
+    const invitedMark = () => Object.assign(document.createElement("span"), { className: "play-invite-row-done", textContent: "Invited" });
+    const draw = () => { dialog.innerHTML = `<div class="play-invite-sheet">
         <div class="play-invite-toolbar"><span class="ui-sheet-grabber" aria-hidden="true"></span><button class="play-invite-done" type="button" data-play-invite-done>${mode === "midround" ? "Not now" : "Done"}</button></div>
         <header class="play-invite-header"><div><img src="../assets/app/letter_aligned.webp" width="96" height="96" decoding="async" alt=""><h2 id="playInviteTitle">${unlock ? "Unlock More Polls" : "Invite Friends"}</h2></div><p>${unlock ? "Invite one friend to earn an unlock for your next poll set." : "Valid is more fun when there are more classmates"}</p></header>
         ${contacts.length
-            ? `<div class="play-invite-scroll">${snapchat}<ul class="play-invite-list" aria-label="Contacts to invite">${contacts.map(playInviteRowMarkup).join("")}</ul></div>`
-            : `<div class="play-invite-empty"><span class="play-invite-empty-icon" aria-hidden="true">${uiIcon("person-2-fill")}</span><strong>No contacts to invite</strong><p>Invite your friends to join Valid!</p><button class="play-invite-snapchat-button" type="button" data-play-invite-snapchat><img src="../assets/app/snapchat-logo.webp" width="28" height="28" decoding="async" alt="">Share on Snapchat</button><button class="play-invite-messages-button" type="button" data-play-invite-messages>${uiIcon("message-fill")}Invite via Messages</button></div>`}
+            ? `<div class="play-invite-scroll">${snapchat}<ul class="play-invite-list" aria-label="Contacts to invite">${contacts.map(playInviteRowMarkup).join("")}</ul>${mode === "midround" ? "" : choose("secondary-button play-invite-choose", "Choose More Friends")}</div>`
+            : `<div class="play-invite-empty"><span class="play-invite-empty-icon" aria-hidden="true">${uiIcon("person-2-fill")}</span><strong>No contacts to invite</strong><p>Invite your friends to join Valid!</p>${choose("primary-button", "Choose Friends")}<button class="play-invite-snapchat-button" type="button" data-play-invite-snapchat><img src="../assets/app/snapchat-logo.webp" width="28" height="28" decoding="async" alt="">Share on Snapchat</button><button class="play-invite-messages-button" type="button" data-play-invite-messages>${uiIcon("message-fill")}Invite via Messages</button></div>`}
     </div>`;
+        for (const key of sent) dialog.querySelector(`[data-play-invite-contact="${CSS.escape(key)}"]`)?.replaceWith(invitedMark());
+    };
+    draw();
+    // Friends picked over this sheet join it.
+    const redraw = () => { contacts = invitablePlayContacts(); draw(); };
+    if (mode !== "midround") window.addEventListener("valid:contacts-changed", redraw);
     return new Promise((resolve) => {
         let succeeded = false;
         const success = (contact = null) => {
@@ -8520,11 +8541,13 @@ function openPlayInviteDialog({ mode = "unlock", available = () => true, contact
             const invite = event.target.closest("[data-play-invite-contact]");
             if (!invite) return;
             const contact = contacts.find((item) => playContactKey(item) === invite.dataset.playInviteContact);
-            if (!await share("web", invite, contact?.votes_label ? `${surface}_votes` : surface)) return;
-            invite.replaceWith(Object.assign(document.createElement("span"), { className: "play-invite-row-done", textContent: "Invited" }));
+            if (!await share("web", invite, contact?.votes_label ? `${surface}_votes` : surface, contact)) return;
+            sent.add(invite.dataset.playInviteContact);
+            dialog.querySelector(`[data-play-invite-contact="${CSS.escape(invite.dataset.playInviteContact)}"]`)?.replaceWith(invitedMark());
             success(contact);
         });
         dialog.addEventListener("close", () => {
+            window.removeEventListener("valid:contacts-changed", redraw);
             dialog.remove();
             resolve(succeeded);
             if (succeeded) void handlePlayInviteSuccess();
@@ -8551,7 +8574,7 @@ async function inviteAndUnlock(button) {
 async function inviteSuggestedPlayFriend(button) {
     const friend = invitablePlayContacts().find((contact) => playContactKey(contact) === button.dataset.inviteSuggested);
     if (!friend) return;
-    if (!await sharePlayInvite({ channel: "web", surface: "play_lock_suggestion", button })) return;
+    if (!await sharePlayInvite({ channel: "web", surface: "play_lock_suggestion", button, contact: friend })) return;
     recordPlayInvited(friend);
     await handlePlayInviteSuccess();
 }
@@ -9189,7 +9212,12 @@ async function finishPlaySet(button = null) {
         if (!current() || !state.playComplete) return;
         if (prompt) await prompt.askForNotifications({ reason: "play_congrats" });
         if (!current()) return;
-        if (api.user?.id && state.playComplete && invitablePlayContacts().length) await openPlayInviteDialog({ mode: "congrats" });
+        if (!api.user?.id || !state.playComplete) return;
+        // With no contacts yet, the same moment asks for some: once per account.
+        if (!state.playContacts?.length && contactsPickerSupported() && !contactsExplained()) {
+            contactsExplained("asked");
+            await chooseFriends();
+        } else if (invitablePlayContacts().length) await openPlayInviteDialog({ mode: "congrats" });
     } catch (_) { /* The lock still starts. */ }
     finally { state.playFinishing = false; }
     if (!state.playComplete) return;
@@ -11042,162 +11070,117 @@ async function previewSignupPhoto() {
     $("#signupPhotoPreview").innerHTML = `<img decoding="async" src="${escapeHTML(state.signupPhotoURL)}" alt="">`;
 }
 
-function contactsPickerSupported() {
-    if (demoMode && window.__demoNoContactPicker) return false;
-    return demoMode || Boolean(navigator.contacts?.select);
-}
-
 function isAndroidDevice() {
-    return navigator.userAgentData?.platform === "Android" || /Android/i.test(navigator.userAgent);
+    return navigator.userAgentData?.platform === "Android" || /Android/i.test(navigator.userAgent) || demoContacts === "samsung" || demoContacts === "otherbrowser";
 }
 
-function renderInviteRewardCard() {
-    const card = $("#inviteRewardCard");
-    const status = state.inviteStatus;
-    if (!status) {
-        card.classList.add("hidden");
-        return;
-    }
-    const goal = Math.max(1, Number(status.aura_reward_goal || 1));
-    const progress = Math.max(0, Math.min(goal, Number(status.aura_reward_progress || 0)));
-    const remaining = Math.max(0, Number(status.remaining || 0));
-    card.innerHTML = `<div><span class="eyebrow">INVITE REWARDS</span><strong>${status.aura_reward_max_reached ? "Reward complete" : `Get ${goal} friends to join · +${Number(status.aura_reward_amount || 0).toLocaleString()} aura`}</strong></div>
-        <progress class="invite-reward-progress" max="${goal}" value="${progress}" aria-label="Qualifying invites"></progress>
-        <small>${progress} / ${goal} qualifying · ${remaining} invite ${remaining === 1 ? "unlock" : "unlocks"} left today</small>`;
-    card.classList.remove("hidden");
+// Contacts on the web (contacts/): one Choose Friends flow behind every button
+// that offers it, the Contacts screen, and the Chrome card. Loaded on demand,
+// except the picker: Chrome opens it only straight from the tap.
+const samsungBrowser = () => demoContacts === "samsung" || /SamsungBrowser\//i.test(navigator.userAgent);
+
+function contactsPickerSupported() {
+    if (demoMode) return !window.__demoNoContactPicker && !["nopicker", "samsung", "otherbrowser"].includes(demoContacts);
+    return Boolean(navigator.contacts?.select);
 }
 
-async function openClassmatesDialog({ onboarding = false } = {}) {
-    if (onboarding && !isAndroidDevice()) return;
-    state.contactOnboarding = onboarding;
-    $("#classmatesStatus").textContent = contactsPickerSupported() ? "" : contactsPickerUnavailableMessage(onboarding);
-    $("#chooseContactsButton").classList.toggle("hidden", !contactsPickerSupported());
-    $("#skipContactsButton").textContent = onboarding ? "Skip for now" : "Not now";
-    $("#contactInviteExtras").classList.toggle("hidden", onboarding);
-    renderInviteRewardCard();
-    $("#classmatesDialog").showModal();
-    if (!onboarding) await refreshInviteStatus(() => $("#classmatesDialog").open);
+/** Opens the picker; answers { contacts } or { error }, never throws. */
+function pickContacts() {
+    return new Promise((resolve) => resolve(demoMode ? import("./contacts/demo.js").then(({ pick }) => pick(demoContacts))
+        : navigator.contacts.select(["name", "tel"], { multiple: true })))
+        .then((contacts) => ({ contacts: contacts || [] }), (error) => ({ error }));
 }
 
-// The Contact Picker API exists only in Chrome on Android. Other browsers get
-// a reason and the invite share, never a file picker.
-function contactsPickerUnavailableMessage(onboarding) {
-    if (isAndroidDevice()) {
-        return onboarding
-            ? "Open Valid in Chrome to add friends from your contacts. You can skip this step."
-            : "Open Valid in Chrome to add friends from your contacts, or share your invite.";
-    }
-    return onboarding
-        ? "This browser can't open your contacts. You can skip this step."
-        : "This browser can't open your contacts. Share your invite so friends can join you.";
-}
-
-const CONTACT_UPLOAD_CHUNK = 250;
-
-// POST /users/{id}/contacts in chunks. A failed chunk is retried once; the
-// rest still upload. Returns the rows the server accepted and the numbers that failed.
-async function uploadContactChunks(userId, contacts) {
-    const accepted = [];
-    const failedPhones = [];
-    for (let offset = 0; offset < contacts.length; offset += CONTACT_UPLOAD_CHUNK) {
-        const chunk = contacts.slice(offset, offset + CONTACT_UPLOAD_CHUNK);
-        let rows = null;
-        for (let attempt = 0; attempt < 2 && !rows; attempt += 1) {
-            try {
-                rows = await api.addContacts(userId, chunk);
-            } catch (error) {
-                if (attempt === 1 || (error?.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429)) break;
-                await new Promise((resolve) => setTimeout(resolve, demoMode ? 0 : 1000));
-            }
-        }
-        if (Array.isArray(rows)) accepted.push(...rows);
-        else failedPhones.push(...chunk.map((row) => row.phone_number));
-    }
-    return { accepted, failedPhones };
-}
-
-function contactSyncMessage({ synced, onValid, failed, skipped }) {
-    if (!synced) {
-        return failed
-            ? "Your contacts didn't sync. Check your connection and try again."
-            : "None of those contacts can be added. Choose friends with a US phone number.";
-    }
-    const parts = [`${synced} ${synced === 1 ? "contact" : "contacts"} synced.`];
-    if (onValid !== null) parts.push(onValid ? `${onValid} ${onValid === 1 ? "is" : "are"} on Valid.` : "None are on Valid yet.");
-    if (skipped) parts.push(`${skipped} skipped.`);
-    if (failed) parts.push(`${failed} didn't sync; try again.`);
-    parts.push("No messages were sent.");
-    return parts.join(" ");
-}
-
-async function chooseContacts() {
-    const button = $("#chooseContactsButton");
+/** Numbers picked in this tab, by the server's hash: for an Invite's Messages link and the Memento Send To. In memory for this account only, never stored or logged. */
+function rememberContactNumbers(entries) {
     const userId = api.user.id;
-    setButtonLoading(button, true, "Opening contacts...");
-    $("#classmatesStatus").textContent = "";
+    if (state.mementoInviteNumbers?.userId !== userId) state.mementoInviteNumbers = { userId, byHash: new Map() };
+    for (const [hash, phone] of entries) state.mementoInviteNumbers.byHash.set(hash, phone);
+}
+const contactNumbers = () => (state.mementoInviteNumbers?.userId === api.user?.id ? state.mementoInviteNumbers.byHash : null);
+
+// "" until the ask was shown; "asked" once a round's end offered it; "1" once
+// Choose Friends was tapped there, so later taps open the picker directly.
+const contactsExplainedKey = () => `valid:contacts-explained:${api.user?.id}`;
+function contactsExplained(value) {
     try {
-        const selected = demoMode
-            ? (window.__demoPickedContacts || [{ name: ["Riley Demo"], tel: ["4155550111"] }, { name: ["Casey Demo"], tel: ["4155550112"] }])
-            : await navigator.contacts.select(["name", "tel"], { multiple: true });
-        const payload = contactUploadPayload(selected, state.config?.contact_filter_rules);
-        if (!payload.contacts.length) {
-            $("#classmatesStatus").textContent = selected.length ? "Choose friends with a name and a US phone number." : "No contacts selected.";
-            return;
-        }
-        setButtonLoading(button, true, "Syncing contacts...");
-        const { accepted, failedPhones } = await uploadContactChunks(userId, payload.contacts);
-        let serverContacts = null;
-        if (accepted.some((row) => row?.hashed_phone_number)) {
-            // The upload is processed in the background; matches show up on GET.
-            await new Promise((resolve) => setTimeout(resolve, demoMode ? 0 : 1200));
-            serverContacts = await api.getAllContacts(userId).catch(() => null);
-        }
-        if (api.user?.id !== userId) return;
-        const summary = summarizeContactSync({ ...payload, accepted, failedPhones, serverContacts });
-        $("#classmatesStatus").textContent = contactSyncMessage(summary);
-        if (Array.isArray(serverContacts)) {
-            state.playContacts = serverContacts;
-            rememberContactAccounts(serverContacts);
-        }
-        rebuildPlayPool();
-        state.choicesByQuestion.clear();
-        const ready = canStartPlay(state.playPool);
-        if (state.contactOnboarding || (ready && summary.synced)) {
-            await new Promise((resolve) => setTimeout(resolve, demoMode ? 0 : 1500));
-            $("#classmatesDialog").close();
-            showToast(state.contactOnboarding ? "Friends added" : "Friends are ready for Play");
-            if (state.activePanel === "play" && state.playNeedsFriends && ready) {
-                state.playNeedsFriends = false;
-                loadPlay();
-            } else if (state.activePanel === "play") renderPlay();
-        }
-    } catch (error) {
-        if (error.name !== "AbortError") $("#classmatesStatus").textContent = userMessage(error, "Could not sync those contacts.");
-    } finally {
-        setButtonLoading(button, false);
-    }
+        if (value) localStorage.setItem(contactsExplainedKey(), value);
+        return localStorage.getItem(contactsExplainedKey()) || "";
+    } catch (_) { return ""; }
 }
 
-async function shareClassmateInvite() {
-    const current = accountScope();
-    const button = $("#shareClassmateInviteButton");
-    setButtonLoading(button, true, "Making your invite...");
-    try {
-        const invite = await createTrackedInvite("web");
-        if (navigator.share) {
-            await navigator.share({ title: "Join me on Valid", text: "Join my school on Valid so we can play", url: invite.share_url });
-            void invite.sent();
-        } else {
-            await navigator.clipboard.writeText(invite.share_url);
-            void invite.sent();
-            showToast("Invite link copied");
-        }
-    } catch (error) {
-        if (error.name !== "AbortError") $("#classmatesStatus").textContent = userMessage(error, "Could not create an invite.");
-    } finally {
-        setButtonLoading(button, false);
-        if (current()) await refreshInviteStatus();
-    }
+const contactsHost = {
+    getAPI: () => api, demoMode, userId: () => api?.user?.id || null, scope: accountScope, config: () => state.config,
+    pickerSupported: contactsPickerSupported, android: isAndroidDevice(), apple: isAppleTouchDevice(),
+    pick: pickContacts, explained: () => contactsExplained("1"),
+    payload: (selected) => contactUploadPayload(selected, state.config?.contact_filter_rules),
+    choose: () => chooseFriends(),
+    // Chrome itself, too old for the picker, has nothing to open.
+    chromeHref: async () => !isAndroidDevice() || (!demoContacts && navigator.userAgentData?.brands?.some(({ brand }) => brand === "Google Chrome")) ? null
+        : (await import("./contacts/chrome.js")).currentChromeLink({ signedIn: true }),
+    contacts: () => state.playContacts || [], invitable: invitablePlayContacts,
+    rememberNumbers: rememberContactNumbers, numberOf: (hash) => contactNumbers()?.get(hash) || null,
+    forgetContacts() {
+        state.mementoInviteNumbers = null;
+        state.contactClassmateIds.clear();
+        writeAppCache("contact-classmates", []);
+    },
+    // Play, invites, New Chat and Send To have the new friends at once. A card
+    // being answered keeps its four people.
+    arrived(rows) {
+        state.playContacts = Array.isArray(rows) ? rows : [];
+        rememberContactAccounts(state.playContacts);
+        rebuildPlayPool();
+        const asked = state.questions[state.questionIndex]?.id;
+        for (const id of [...state.choicesByQuestion.keys()]) if (id !== asked) state.choicesByQuestion.delete(id);
+        window.dispatchEvent(new Event("valid:contacts-changed"));
+    },
+    closed() {
+        if (state.activePanel !== "play" || !state.playNeedsFriends || !canStartPlay(state.playPool)) return;
+        state.playNeedsFriends = false;
+        void loadPlay();
+    },
+    friends: async () => (friendsMayShow() ? friends() : null), loadBlocks: () => loadBlockedPeople(),
+    blockedIds: () => state.playBlockedUserIds || [], assetURL: (path) => api.assetURL(path),
+    openScreen: (screen) => openDetailScreen(screen), closeScreen: (screen, options) => closeDetailScreen(screen, options),
+    openProfile: (person) => openClassmateProfile(person.user_id, person, { unavailableToast: true }),
+    createTrackedInvite, inviteStatus: () => state.inviteStatus, refreshInviteStatus,
+    shareInvite: ({ surface, button }) => sharePlayInvite({ surface, button, available: accountScope() }),
+    invited: (contact) => { if (contact.invite_suggested) recordPlayInvited(contact); },
+    showToast, userMessage,
+};
+
+let contactsPromise = null;
+function contacts() {
+    contactsPromise ||= import("./contacts/index.js").then(({ createContacts }) => createContacts(contactsHost)).catch((error) => {
+        contactsPromise = null;
+        throw error;
+    });
+    return contactsPromise;
+}
+
+const contactsUnavailable = (error) => { showToast(userMessage(error, "Couldn't open your contacts. Try again.")); };
+
+/** Resolves when the sheet closes (or nothing was chosen). */
+function chooseFriends() {
+    if (!api?.user?.id) return;
+    const picking = contactsPickerSupported() && contactsExplained() === "1" ? pickContacts() : null;
+    return contacts().then((flow) => flow.open({ picking })).catch(contactsUnavailable);
+}
+
+function openContactsScreen() {
+    void contacts().then((flow) => flow.openScreen()).catch(contactsUnavailable);
+}
+
+/** Samsung Internet: "Valid works best in Chrome", on the age screen or, signed in (`current`), once. */
+function offerChromeCard(current = null) {
+    if (!samsungBrowser()) return;
+    void import("./contacts/chrome.js").then(({ currentChromeLink, showSignedOutCard, offerSignedInCard }) => (current
+        ? offerSignedInCard({
+            current, link: () => currentChromeLink({ signedIn: true }),
+            quiet: () => state.activePanel !== "chats" && !document.hidden && !state.postAuthSheetsRunning && !document.querySelector("dialog[open], .detail-screen:not(.hidden)"),
+        })
+        : showSignedOutCard({ step: $(".signup-age-step"), link: () => currentChromeLink({ inviteToken: state.inviteToken, hangout: pendingPlanInvite }) }))).catch(() => null);
 }
 
 // InformationEditSheet.swift "Delete account" → SettingsView: discard pending
@@ -11577,7 +11560,7 @@ async function openCamera({ startsWithStory = false, day1 = null } = {}) {
     return view.openCaptureFlow({
         mode: mementoAvailable ? "memento" : "snap",
         startsWithStory, mementoAvailable, day1,
-        inviteNumbers: () => (state.mementoInviteNumbers?.userId === api.user?.id ? state.mementoInviteNumbers.byHash : null),
+        inviteNumbers: contactNumbers,
         postedChatIds: () => mementoDay.postedChatIds(),
         onMementoSent: (chatIds, choice) => { mementoDay.sendStarted(chatIds); day1?.sent(choice); },
         onClose: () => {
@@ -11899,7 +11882,8 @@ function isStandaloneApp() {
 }
 
 function androidInstallRequested() {
-    if (demoMode || !isAndroidDevice() || isStandaloneApp()) return false;
+    // Only Chrome installs from here, and that screen waits for its installer.
+    if (demoMode || !isAndroidDevice() || samsungBrowser() || isStandaloneApp()) return false;
     if (new URLSearchParams(location.search).get("install") !== "1") return false;
     try {
         return localStorage.getItem("valid:pwa-installed") !== "1";
@@ -12926,7 +12910,7 @@ function bindEvents() {
     $("#addSchoolZip").addEventListener("input", (event) => { event.currentTarget.value = event.currentTarget.value.replace(/\D/g, "").slice(0, 5); });
     $("#addSchoolState").addEventListener("input", (event) => { event.currentTarget.value = event.currentTarget.value.replace(/[^A-Za-z]/g, "").slice(0, 2).toUpperCase(); });
     $("#addSchoolSelect").addEventListener("click", selectAddedSchool);
-    $("#signupChooseFriends").addEventListener("click", (event) => chooseSignupContacts(event.currentTarget));
+    $("#signupChooseFriends").addEventListener("click", chooseSignupContacts);
     $("#signupInviteFriends").addEventListener("click", (event) => shareSignupInvite(event.currentTarget));
     $("#signupLetsGo").addEventListener("click", (event) => finishSignupOnboarding(event.currentTarget));
     let signupAgeScrollFrame = null;
@@ -13176,7 +13160,6 @@ function bindEvents() {
         if (choice) answerPlayQuestion(choice.dataset.choice);
         if (skip) skipPlayQuestion(Number(skip.dataset.skip));
         if (invite) inviteAndUnlock(invite);
-        if (event.target.closest("[data-find-classmates]")) openClassmatesDialog();
         if (event.target.closest("[data-retry-play-load]")) void loadPlay();
         if (event.target.closest("[data-shuffle]")) shufflePlayChoices();
         if (event.target.closest("[data-nominate]")) openNominationDialog();
@@ -13272,7 +13255,7 @@ function bindEvents() {
         if (event.target.closest("[data-votes-are-in-entry]")) void votesAreIn().then((recap) => recap.open({ source: "settings" }));
         if (event.target.closest("[data-profile-ask]")) void asks().then(module => module.openDirectory()).catch(() => null);
         if (event.target.closest("#viewClassmatesButton")) openClassmateDirectory();
-        if (event.target.closest("#findContactsButton")) openClassmatesDialog();
+        if (event.target.closest("#findContactsButton")) openContactsScreen();
         if (event.target.closest("#profileSignOutButton")) void confirmSignOut();
         const invite = event.target.closest("[data-profile-invite]");
         if (invite) shareProfileInvite(invite, invite.dataset.profileInvite);
@@ -13417,8 +13400,8 @@ function bindEvents() {
         if (event.target.closest("[data-classmate-tbh]")) void openTbhRequestPurchase(state.selectedClassmateProfile);
     });
     $("#backToClassmatesButton").addEventListener("click", backToClassmates);
-    $("#chooseContactsButton").addEventListener("click", chooseContacts);
-    $("#shareClassmateInviteButton").addEventListener("click", shareClassmateInvite);
+    // Every Choose Friends button and row, in any screen or sheet.
+    document.addEventListener("click", (event) => { if (event.target.closest?.("[data-choose-friends]")) void chooseFriends(); });
     $("#confirmAuraSpend").addEventListener("click", confirmAuraSpend);
     $("#auraSpendDialog").addEventListener("close", () => {
         state.pendingAuraPurchase = null;
@@ -13754,6 +13737,8 @@ async function restoreOrStartAuthFlow() {
 if (demoMode) {
     import("./demo-api.js").then(({ DemoAPI }) => {
         api = new DemoAPI();
+        return demoContacts && import("./contacts/demo.js").then(({ install }) => install(api, demoContacts));
+    }).then(() => {
         startApp();
     });
 } else startApp();

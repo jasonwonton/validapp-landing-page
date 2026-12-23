@@ -155,6 +155,7 @@ test('play lock countdown uses hours and minutes like PlayLockedView', async ({ 
         await page.locator('#playCard .play-card:not(.play-card-leaving) [data-choice]').first().click();
     }
     await page.getByRole('button', { name: 'w aura' }).click();
+    await page.locator('#contactsSheet').getByRole('button', { name: 'Not now' }).click();
     await expect(page.locator('#playLockMessage')).toHaveText(/^Unlocks in 1h 5m$/);
 });
 

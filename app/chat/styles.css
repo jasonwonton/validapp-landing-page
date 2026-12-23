@@ -1082,6 +1082,7 @@
 .chat-new-group-row { min-height: 64px; display: grid; grid-template-columns: 44px minmax(0, 1fr) 16px; align-items: center; gap: 12px; padding: 10px 14px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); color: var(--ink); text-align: left; }
 .chat-new-group-icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: var(--peach); color: var(--on-peach); }
 .chat-new-group-icon .ui-icon { width: 24px; height: 24px; }
+.chat-find-friends-icon .ui-icon { fill: currentColor; stroke: none; }
 .chat-new-group-row > span:nth-child(2) { display: grid; gap: 2px; }
 .chat-new-group-row small { color: var(--muted); font-size: 13px; }
 .chat-new-group-row > .ui-icon { width: 14px; height: 14px; color: var(--muted); stroke-width: 3; }

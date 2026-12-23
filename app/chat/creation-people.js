@@ -44,7 +44,8 @@ function renderPeople({ list, query, members, groups, api, partners, conversatio
     }
 
     const newGroup = creation.mode === 'direct' && !query ? `<button type="button" class="chat-new-group-row" data-new-group><span class="chat-new-group-icon" aria-hidden="true">${uiIcon('group')}</span><span><strong>New Group</strong><small>Name it and add 2 or more people</small></span>${uiIcon('next')}</button>` : '';
-    const empty = `<div class="chat-create-empty"><span aria-hidden="true">${uiIcon('group')}</span><h2>No one else is here yet</h2><p>People from your school and contacts who use Valid will appear here.</p>${retry}</div>`;
+    const findFriends = !query ? `<button type="button" class="chat-new-group-row" data-choose-friends><span class="chat-new-group-icon chat-find-friends-icon" aria-hidden="true">${uiIcon('person-2-fill')}</span><span><strong>Find your friends</strong><small>Choose from your contacts</small></span>${uiIcon('next')}</button>` : '';
+    const empty = `<div class="chat-create-empty"><span aria-hidden="true">${uiIcon('group')}</span><h2>No one else is here yet</h2><p>People from your school and contacts who use Valid will appear here.</p>${retry}</div>${findFriends}`;
 
     if (this.query !== query || this.listMode !== this.mode) {
         this.query = query;
@@ -69,11 +70,11 @@ function renderPeople({ list, query, members, groups, api, partners, conversatio
     }
     if (!people.length && !chats.length) {
         const title = query ? `No one matches "${escapeChatHTML(query)}"` : "No one here yet";
-        list.innerHTML = newGroup + `<div class="chat-no-people"><span aria-hidden="true">${uiIcon('person-question')}</span><strong>${title}</strong>${query ? '<small>Try a first name or @username.</small>' : ''}</div>`;
+        list.innerHTML = newGroup + findFriends + `<div class="chat-no-people"><span aria-hidden="true">${uiIcon('person-question')}</span><strong>${title}</strong>${query ? '<small>Try a first name or @username.</small>' : ''}</div>`;
         return;
     }
     let offset = 0;
-    let html = newGroup;
+    let html = newGroup + findFriends;
     for (const [title, rows] of sections) {
         const visible = rows.slice(0, this.limit - offset);
         if (visible.length) html += '<h3 class="chat-create-section">' + title + '</h3>' + visible.map(personRow).join("");

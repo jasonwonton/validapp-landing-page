@@ -225,9 +225,9 @@ test("Clear search empties the field and brings the page back, with what contact
     const input = screen.locator("[data-friends-search]");
     const clear = screen.getByRole("button", { name: "Clear search" });
     await expect(clear).toBeHidden();
-    // The contacts row's place: between Added you and Find friends, empty until it is filled.
+    // The contacts row's place: between Added you and Find friends (contacts/row.js).
     const slot = screen.locator("[data-friends-contacts]");
-    await expect(slot).toBeHidden();
+    await expect(slot.getByRole("button", { name: /Find your friends/ })).toBeVisible();
     await slot.evaluate((element) => { element.innerHTML = "<p>row</p>"; });
     await screen.getByRole("button", { name: "Add back Deven Price" }).click();
     await expect(screen.locator("[data-friends-request]")).toHaveCount(1);
