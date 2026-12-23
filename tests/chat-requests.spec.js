@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
 
 // Chats → Requests as iOS 1.6072 draws it (ChatRequestsInboxRow,
 // ChatRequestsView, ChatRequestsModel.entries): invitations leave the list
@@ -90,6 +91,31 @@ test("invitations alone still make the row; with nothing waiting it is gone and 
     await expect(screen(page)).toContainText("No requests right now");
     await screen(page).getByRole("button", { name: "Back to chats" }).click();
     await expect(requestsRow(page)).toHaveCount(0);
+});
+
+test("the first decline completing mid-press keeps the next Remove button active", async ({ page }) => {
+    await openChats(page, "&friends=empty");
+    await requestsRow(page).click();
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const decline = DemoAPI.prototype.declineChatInvitation;
+        window.declines = [];
+        DemoAPI.prototype.declineChatInvitation = async function (owner, membership) {
+            window.declines.push(membership);
+            if (window.declines.length === 1) await new Promise(resolve => { window.finishDecline = resolve; });
+            await decline.call(this, owner, membership);
+        };
+    }, modulePath("demo-api.js"));
+    await screen(page).getByRole("button", { name: "Decline Art Club" }).click();
+    const remove = screen(page).getByRole("button", { name: /^Remove Ava/ });
+    await remove.focus();
+    await remove.hover();
+    await page.mouse.down();
+    await page.evaluate(() => window.finishDecline());
+    await page.mouse.up();
+    await expect(screen(page)).toContainText("No requests right now");
+    expect(await page.evaluate(() => new Set(window.declines).size)).toBe(2);
+    expect(await page.evaluate(() => window.declines.length)).toBe(2);
 });
 
 test("a deep link to Requests opens it after sign-in, and Back leaves it", async ({ page }) => {
