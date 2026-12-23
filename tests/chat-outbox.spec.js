@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
 
 test("chat text outbox is user-scoped, bounded, and preserves idempotent retry data", async ({ page }) => {
     await page.goto("/app/?signin=1");
@@ -201,4 +202,115 @@ test("a Memento recovery expires instead of publishing on a later day", async ({
         const outbox = await import("/app/chat/outbox.js");
         return (await outbox.listChatMediaOutbox("demo-user")).length;
     })).toBe(0);
+});
+
+test.describe("New Chat separate text outbox", () => {
+    test.beforeEach(async ({ page }) => {
+        await page.goto("/app/?demo=1&signin=1");
+        await page.evaluate(async path => {
+            window.box = await import(path);
+            window.send = options => box.queueSeparateText({
+                userId: "one", chatId: "room", body: "  hello  ", clientRequestId: "request",
+                current: () => true, ...options,
+            });
+        }, modulePath("chat/outbox.js"));
+    });
+
+    test("commits a single replayable record, preserves its retry state and never overrides a hold", async ({ page }) => {
+        const result = await page.evaluate(async () => {
+            const saved = await send();
+            await box.markChatTextOutboxAttempt("one", "request", 1_000);
+            const duplicate = await send();
+            const collision = await send({ chatId: "other" });
+            const different = await send({ body: "changed" });
+            const before = await box.listChatTextOutbox("one");
+            await box.holdChatTextOutbox("one", "request");
+            const held = await send();
+            return { saved, duplicate, collision, different, before, held };
+        });
+        expect(result).toMatchObject({ saved: true, duplicate: true, collision: false, different: false, held: false });
+        expect(result.before).toHaveLength(1);
+        expect(result.before[0]).toMatchObject({
+            id: "one:request", user_id: "one", chat_id: "room", client_request_id: "request", body: "hello",
+            attempts: 1, next_attempt_at: 3000, phone_number_confirmed: null, daily_entry_id: null, reply_to_message_id: null,
+        });
+        await page.reload();
+        const after = await page.evaluate(async path => (await import(path)).listChatTextOutbox("one"), modulePath("chat/outbox.js"));
+        expect(after).toEqual([{ ...result.before[0], attempts: 8 }]);
+    });
+
+    test("concurrent writers cannot evict the oldest send at either cap", async ({ page }) => {
+        const result = await page.evaluate(async () => {
+            const fill = (userId, count) => Promise.all(Array.from({ length: count }, (_, i) =>
+                send({ userId, clientRequestId: String(i) })));
+            const first = await fill("one", 56);
+            const others = await Promise.all(["two", "three", "four"].map(id => fill(id, 50)));
+            const overflow = await send({ userId: "five" });
+            const repeat = await send({ clientRequestId: "0" });
+            const records = await box.listChatTextOutbox("one");
+            const fifth = await box.listChatTextOutbox("five");
+            return { count: first.filter(Boolean).length, others: others.flat().filter(Boolean).length,
+                overflow, repeat, ids: records.map(record => record.client_request_id), fifth };
+        });
+        expect(result).toEqual({ count: 50, others: 150, overflow: false, repeat: true,
+            ids: Array.from({ length: 50 }, (_, i) => String(i)), fifth: [] });
+    });
+
+    test("room warnings, confirmations and replies cannot become separate sends", async ({ page }) => {
+        const result = await page.evaluate(async () => {
+            const flags = [{ phoneNumberConfirmed: false }, { phoneNumberConfirmed: true }, { replyToMessageId: "older" }];
+            for (const [i, options] of flags.entries()) {
+                await box.putChatTextOutbox({ userId: "one", chatId: "room", clientRequestId: String(i), body: "hello", ...options });
+            }
+            const original = await box.listChatTextOutbox("one");
+            const accepted = await Promise.all(flags.map((_, i) => send({ clientRequestId: String(i) })));
+            return { accepted, original, after: await box.listChatTextOutbox("one") };
+        });
+        expect(result.accepted).toEqual([false, false, false]);
+        expect(result.after).toEqual(result.original);
+    });
+
+    for (const phase of ["before open", "after open", "during capacity read", "during write", "write abort", "commit abort"]) {
+        test("refuses stale or uncommitted sends: " + phase, async ({ page }) => {
+            const result = await page.evaluate(async phase => {
+                let live = phase !== "before open";
+                let writes = 0;
+                const count = IDBObjectStore.prototype.count;
+                IDBObjectStore.prototype.count = function (...args) {
+                    const request = count.apply(this, args);
+                    if (phase === "during capacity read") request.addEventListener("success", () => { live = false; });
+                    return request;
+                };
+                const original = IDBObjectStore.prototype.add;
+                IDBObjectStore.prototype.add = function (...args) {
+                    const request = original.apply(this, args);
+                    if (this.name === "chat-text-outbox") {
+                        writes++;
+                        if (phase === "write abort") this.transaction.abort();
+                        request.addEventListener("success", () => {
+                            if (phase === "during write") live = false;
+                            if (phase === "commit abort") this.transaction.abort();
+                        });
+                    }
+                    return request;
+                };
+                const saved = send({ current: () => live });
+                if (phase === "after open") live = false;
+                const accepted = await saved;
+                return { accepted, writes, rows: await box.listChatTextOutbox("one") };
+            }, phase);
+            const reachedWrite = ["during write", "write abort", "commit abort"].includes(phase);
+            expect(result).toEqual({ accepted: false, writes: reachedWrite ? 1 : 0, rows: [] });
+        });
+    }
+
+    test("no database means no queue, even though legacy room delivery can continue", async ({ page }) => {
+        const result = await page.evaluate(async () => {
+            Object.defineProperty(window, "indexedDB", { value: undefined });
+            const queued = await send();
+            const fallback = await box.putChatTextOutbox({ userId: "one", chatId: "room", clientRequestId: "request", body: "legacy" });
+            return { queued, legacy: fallback?.body };
+        });
+        expect(result).toEqual({ queued: false, legacy: "legacy" });
+    });
 });

@@ -72,17 +72,18 @@ async function withStore(mode, callback) {
     return withNamedStore(STORE_NAME, mode, callback);
 }
 
-async function withNamedStore(storeName, mode, callback) {
+async function withNamedStore(storeName, mode, callback, options) {
     const database = await openDatabase();
     if (!database) return null;
-    const transaction = database.transaction(storeName, mode);
+    const transaction = database.transaction(storeName, mode, options);
     const completion = new Promise((resolve, reject) => {
         transaction.oncomplete = resolve;
         transaction.onabort = () => reject(transaction.error);
         transaction.onerror = () => reject(transaction.error);
     });
-    const result = await callback(transaction.objectStore(storeName));
-    await completion;
+    // A failed request can also abort its transaction. Observe both promises
+    // even when the first to settle is a rejection.
+    const [result] = await Promise.all([callback(transaction.objectStore(storeName)), completion]);
     return result;
 }
 
@@ -203,6 +204,25 @@ async function prune(now = Date.now()) {
     if (ids.size) await withStore("readwrite", (store) => Promise.all([...ids].map((id) => requestResult(store.delete(id)))));
 }
 
+function textRecord({ userId, chatId, clientRequestId, body, replyToMessageId, dailyEntryId, phoneNumberConfirmed }, previous, now) {
+    const createdAt = Number(previous?.created_at || Math.max(now, latestCreatedAt + 1));
+    latestCreatedAt = Math.max(latestCreatedAt, createdAt);
+    return {
+        id: recordId(userId, clientRequestId),
+        user_id: String(userId),
+        chat_id: String(chatId),
+        client_request_id: String(clientRequestId),
+        body,
+        reply_to_message_id: replyToMessageId ? String(replyToMessageId) : null,
+        daily_entry_id: dailyEntryId,
+        phone_number_confirmed: typeof phoneNumberConfirmed === "boolean" ? phoneNumberConfirmed
+            : typeof previous?.phone_number_confirmed === "boolean" ? previous.phone_number_confirmed : null,
+        created_at: createdAt,
+        attempts: Number(previous?.attempts || 0),
+        next_attempt_at: Number(previous?.next_attempt_at || 0),
+    };
+}
+
 // `phoneNumberConfirmed` (iOS PendingChatTextSend.phoneNumberConfirmed): false
 // for a text typed in the room (the server may warn first, 409
 // `phone_number_warning`), true once the person chose Send anyway, null for
@@ -214,25 +234,52 @@ export async function putChatTextOutbox({ userId, chatId, clientRequestId, body,
     const id = recordId(userId, clientRequestId);
     const previous = await withStore("readonly", (store) => requestResult(store.get(id))).catch(() => null);
     const now = Date.now();
-    const createdAt = Number(previous?.created_at || Math.max(now, latestCreatedAt + 1));
-    latestCreatedAt = Math.max(latestCreatedAt, createdAt);
-    const record = {
-        id,
-        user_id: String(userId),
-        chat_id: String(chatId),
-        client_request_id: String(clientRequestId),
-        body: normalizedBody,
-        reply_to_message_id: replyToMessageId ? String(replyToMessageId) : null,
-        daily_entry_id: normalizedDailyEntryId,
-        phone_number_confirmed: typeof phoneNumberConfirmed === "boolean" ? phoneNumberConfirmed
-            : typeof previous?.phone_number_confirmed === "boolean" ? previous.phone_number_confirmed : null,
-        created_at: createdAt,
-        attempts: Number(previous?.attempts || 0),
-        next_attempt_at: Number(previous?.next_attempt_at || 0),
-    };
+    const record = textRecord({
+        userId, chatId, clientRequestId, body: normalizedBody, replyToMessageId, dailyEntryId: normalizedDailyEntryId, phoneNumberConfirmed,
+    }, previous, now);
     await withStore("readwrite", (store) => requestResult(store.put(record)));
     await prune(now);
     return record;
+}
+
+// New Chat has no room bubble to recover from. Only report success once
+// IndexedDB commits. Count and reserve in one transaction across all tabs.
+export async function queueSeparateText({ userId, chatId, clientRequestId, body, current }) {
+    const text = typeof body === "string" && body.trim();
+    if (!userId || !chatId || !clientRequestId || !text || text.length > 2000) return false;
+    const allowed = () => {
+        try { return current() === true; } catch { return false; }
+    };
+    if (!allowed()) return false;
+    const owner = String(userId);
+    const id = recordId(owner, clientRequestId);
+    try {
+        const saved = await withNamedStore(STORE_NAME, "readwrite", async store => {
+            if (!allowed()) return false;
+            const [prior, total, mine] = await Promise.all([
+                requestResult(store.get(id)), requestResult(store.count()), requestResult(store.index("user_id").count(owner)),
+            ]);
+            if (!allowed()) return false;
+            const now = Date.now();
+            // Same request already queued: preserve its backoff. A different
+            // payload or a text held for manual review must never be retried.
+            if (prior) return prior.user_id === owner && prior.chat_id === String(chatId)
+                && prior.client_request_id === String(clientRequestId) && prior.body === text
+                && !prior.reply_to_message_id && !prior.daily_entry_id && prior.phone_number_confirmed == null
+                && prior.attempts < MAX_AUTOMATIC_ATTEMPTS && now - prior.created_at <= MAX_AGE_MS;
+            if (total >= MAX_RECORDS_GLOBAL || mine >= MAX_RECORDS_PER_USER) return false;
+
+            // ChatCreationModel.textSend leaves phoneNumberConfirmed unset.
+            const record = textRecord({ userId: owner, chatId, clientRequestId, body: text, dailyEntryId: null }, null, now);
+            await requestResult(store.add(record));
+            if (allowed()) return true;
+            store.transaction.abort();
+            return false;
+        }, { durability: "strict" });
+        return saved === true;
+    } catch {
+        return false;
+    }
 }
 
 export async function listChatTextOutbox(userId) {
