@@ -134,7 +134,8 @@ export async function openFollowLists({
         try {
             const requestId = requestIds.get(row) || crypto.randomUUID();
             requestIds.set(row, requestId);
-            await host.openChat({ identityId: actor, peerId: row.id, peerHandle: row.username, requestId, stillOpen });
+            await host.openChat({ identityId: actor, peerId: row.id, peerHandle: row.username,
+                opensAsRequest: row.message_request ?? (row.is_mutual === true ? false : undefined), requestId, stillOpen });
         } catch (_) {
             if (button.isConnected && stillOpen()) await alertSheet({ title: "Couldn't open this chat." });
         } finally {

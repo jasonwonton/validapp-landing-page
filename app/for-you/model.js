@@ -259,9 +259,7 @@ export function watchOnlyLine(selection) {
  */
 export class FeedList {
     constructor() {
-        this.posts = [];
-        this.cursor = null;
-        this.loadedOnce = false;
+        this.reset();
         this.removedPosts = new Set();
         this.blockedProfiles = new Set();
         this.blockedAccounts = new Set();
@@ -282,6 +280,21 @@ export class FeedList {
             seen.add(post.id);
             added.push(post);
         }
+        // ForYouFeedPages.placeCards runs on the accepted posts only. These
+        // boundaries are per feed visit, independent of how pages are split.
+        let popular = false;
+        for (const post of added) {
+            const source = post.feed_source;
+            if (["school", "friends", "following", "contacts"].includes(source)) this.sawLocal = true;
+            const beyond = source === "global" || source === "nearby";
+            if (beyond) popular = true;
+            const kind = beyond && this.sawLocal ? "caught-up" : source === "replay" ? "replay" : null;
+            if (kind && !this.shownCards.has(kind)) {
+                this.shownCards.add(kind);
+                this.cards.set(kind, post.id);
+            }
+        }
+        if (!this.loadedOnce) this.popularPill = popular && !this.sawLocal;
         this.posts.push(...added);
         // ForYouFeedPages.receive treats a repeated cursor as the end,
         // even when this page added a post.
@@ -293,9 +306,22 @@ export class FeedList {
 
     get hasMore() { return Boolean(this.cursor); }
 
+    // Removing a card's anchor moves it before the next remaining post.
+    // No successor means retire it without another interruption later.
+    moveCards() {
+        for (const [kind, id] of this.cards) {
+            const at = this.posts.findIndex(post => post.id === id);
+            if (at < 0 || !this.denies(this.posts[at])) continue;
+            const next = this.posts.slice(at + 1).find(post => !this.denies(post));
+            if (next) this.cards.set(kind, next.id);
+            else this.cards.delete(kind);
+        }
+    }
+
     /** Removes one post; returns its former index or -1. */
     removePost(id) {
         this.removedPosts.add(id);
+        this.moveCards();
         const index = this.posts.findIndex((post) => post.id === id);
         if (index >= 0) this.posts.splice(index, 1);
         return index;
@@ -304,6 +330,7 @@ export class FeedList {
     /** A blocked For You profile (`alt` identity id) or main account: every post goes. */
     blockOwner(ownerId, { alt = true } = {}) {
         (alt ? this.blockedProfiles : this.blockedAccounts).add(ownerId);
+        this.moveCards();
         const removed = this.posts.filter((post) => this.denies(post)).map((post) => post.id);
         this.posts = this.posts.filter((post) => !this.denies(post));
         return removed;
@@ -319,5 +346,9 @@ export class FeedList {
         this.posts = [];
         this.cursor = null;
         this.loadedOnce = false;
+        this.sawLocal = false;
+        this.popularPill = false;
+        this.shownCards = new Set();
+        this.cards = new Map();
     }
 }

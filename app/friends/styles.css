@@ -354,3 +354,12 @@ body.detail-screen-open .wave-toast { bottom: calc(12px + env(safe-area-inset-bo
     .friends-follow-row:has(.friends-follow-back) .friends-name-link { padding-left: 0; }
     .friends-follow-row:has(.friends-follow-back) .friends-row-trailing { grid-column: 2; grid-row: 1 / span 2; }
 }
+
+/* Keep a surname visible beside the action even at narrow phone widths. */
+.friends-search-results .friends-person-text strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}

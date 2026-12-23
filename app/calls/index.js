@@ -1,6 +1,7 @@
 import { uiIcon } from '../ui-icons.js';
 import { userMessage } from '../user-message.js';
 import { confirmSheet } from '../ui-dialogs.js';
+import { openConnectedPeople } from "./participants.js";
 import { createRingback, createRingtone } from './ringback.js';
 import { createAudioUnlock } from './audio-unlock.js';
 import { reportCallStartBlocked } from './start-blocked.js';
@@ -59,6 +60,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         if (call?.chat_id) void Promise.resolve().then(() => onCallChanged?.(call)).catch(() => {});
     }
     let currentCall = null;
+    let participantSheet = null;
     let room = null;
     let liveKit = null;
     let cameraReservationId = null;
@@ -123,7 +125,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     dialog.setAttribute("aria-label", "Valid call");
     dialog.innerHTML = `
         <section class="call-card">
-            <header><span class="call-kind" aria-hidden="true">${uiIcon('phone')}</span><button class="call-minimize" type="button" data-call-minimize aria-label="Minimize call" hidden>${uiIcon('down')}</button><div><strong data-call-title>Valid call</strong><small data-call-status>Connecting…</small></div></header>
+            <header><span class="call-kind" aria-hidden="true">${uiIcon('phone')}</span><button class="call-minimize" type="button" data-call-minimize aria-label="Minimize call" hidden>${uiIcon('down')}</button><div><strong data-call-title>Valid call</strong><small data-call-status>Connecting…</small></div><button class="call-minimize call-people" data-call-people aria-label="Participants" type="button" hidden>${uiIcon('group')}<span></span></button></header>
             <div class="call-media-grid" data-call-media aria-live="polite"></div>
             <div class="call-incoming-actions hidden" data-call-incoming-actions>
                 <button class="call-decline" type="button" data-call-decline aria-label="Decline call">${uiIcon('hangup')}</button>
@@ -498,7 +500,36 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         return tile.card;
     }
 
+    const peopleButton = dialog.querySelector("[data-call-people]");
+    function showParticipants() {
+        if (!room || !currentCall || !mediaReady || reconnecting || ending || participantSheet?.open()) return;
+        const token = generation, activeRoom = room, callId = currentCall.id;
+        const viewer = userId(), revision = api.sessionRevision;
+        const current = () => isCurrent(token) && room === activeRoom && currentCall?.id === callId
+            && viewer && userId() === viewer && api.sessionRevision === revision;
+        if (!current()) return;
+        participantSheet = openConnectedPeople({
+            api, viewer, callId, room, current, getConfig,
+            onClose: sheet => { if (participantSheet?.sheet === sheet) participantSheet = null; },
+            canRemove: () => currentCall?.initiated_by_user_id === viewer,
+            leave: () => { if (current()) void finish(); },
+            removed: result => {
+                if (!current() || result?.id !== callId) return;
+                if (TERMINAL_STATES.has(result.state)) void finish({ notifyBackend: false });
+                else notifyHistory(result);
+            },
+        });
+    }
+
     function renderParticipants() {
+        peopleButton.hidden = !mediaReady || !room || !currentCall || reconnecting || ending;
+        if (peopleButton.hidden) participantSheet?.close();
+        else {
+            const total = room.remoteParticipants.size + 1;
+            peopleButton.querySelector("span").textContent = total;
+            peopleButton.setAttribute("aria-label", `Participants, ${total} connected`);
+            participantSheet?.refresh();
+        }
         if (currentCall?.state === 'active' || room?.remoteParticipants.size > 0) ringbackFinished = true;
         if (outgoing && currentCall && mediaReady && !reconnecting && !ending && !ringbackFinished && !TERMINAL_STATES.has(currentCall.state)) ringback.play();
         else ringback.stop();
@@ -732,6 +763,11 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         room.on(liveKit.RoomEvent.TrackUnmuted, rerender);
         room.on(liveKit.RoomEvent.LocalTrackPublished, rerender);
         room.on(liveKit.RoomEvent.LocalTrackUnpublished, rerender);
+        if (liveKit.RoomEvent.ActiveSpeakersChanged) {
+            room.on(liveKit.RoomEvent.ActiveSpeakersChanged, () => {
+                if (isCurrent(token)) participantSheet?.refresh();
+            });
+        }
         room.on(liveKit.RoomEvent.ParticipantConnected, rerender);
         room.on(liveKit.RoomEvent.ParticipantDisconnected, rerender);
         room.on(liveKit.RoomEvent.Reconnecting, () => { if (isCurrent(token)) { reconnecting = true; audioHealth?.reconnectStarted(Date.now()); renderParticipants(); } });
@@ -1118,6 +1154,11 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     async function finish({ notifyBackend = true, keepalive = false, outcome = null } = {}) {
         const call = currentCall;
         if (ending) return;
+        const viewer = userId(), revision = api.sessionRevision;
+        const sameViewer = () => viewer && viewer === userId() && revision === api.sessionRevision;
+        participantSheet?.close();
+        participantSheet = null;
+        peopleButton.hidden = true;
         if (call?.id) handledHere.add(String(call.id));
         generation++;
         ending = true;
@@ -1137,7 +1178,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         try { await room?.disconnect(); } catch (_) { /* Provider cleanup is best effort. */ }
         room = null;
         if (call && notifyBackend) closeSystemRinger(call.id);
-        if (call && notifyBackend && userId()) {
+        if (call && notifyBackend && sameViewer()) {
             // A ring this tab never answered is declined, not ended: if the
             // person answered on another device meanwhile, the server ignores
             // the decline, while /end would take them out of that call.
@@ -1147,7 +1188,9 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             const attempts = keepalive ? 1 : 3;
             for (let attempt = 0; attempt < attempts; attempt += 1) {
                 try {
-                    const updated = await api[method](userId(), call.id, { keepalive });
+                    if (!sameViewer()) break;
+                    const updated = await api[method](viewer, call.id, { keepalive });
+                    if (!sameViewer()) break;
                     if (!keepalive) notifyHistory(updated?.chat_id ? updated : call);
                     lastError = null;
                     break;
@@ -1156,9 +1199,9 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
                     if (attempt + 1 < attempts) await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
                 }
             }
-            if (lastError && !keepalive) showToast?.(userMessage(lastError, "The server could not confirm that you left."));
+            if (lastError && !keepalive && sameViewer()) showToast?.(userMessage(lastError, "The server could not confirm that you left."));
         }
-        if (call && !notifyBackend && !keepalive) notifyHistory(call);
+        if (call && !notifyBackend && !keepalive && sameViewer()) notifyHistory(call);
         currentCall = null;
         cameraReservationId = null;
         cameraRequestId = null;
@@ -1166,7 +1209,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         muted = false;
         outputDeviceId = '';
         operationInFlight = false;
-        if (outcome) {
+        if (outcome && sameViewer()) {
             renderParticipants(); setStatus(outcome);
             incomingActions.classList.add('hidden'); activeActions.classList.add('hidden');
             dismissButton.classList.remove('hidden'); showDialog();
@@ -1212,6 +1255,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         const button = event.target.closest("button");
         if (!button) return;
         if (button.matches('[data-call-dismiss]')) { dialog.close(); return; }
+        if (button.matches("[data-call-people]")) return showParticipants();
         if (button.matches('[data-call-minimize]')) { showCompactBar(); return; }
         if (button.matches('[data-call-flip]')) { void flipCamera(); return; }
         if (button.matches("[data-call-accept]")) audioUnlock.prime();

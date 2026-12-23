@@ -407,13 +407,16 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed?${params}`);
     }
 
-    getSchoolFeed(userId, cursor = null, search = "", sort = "recent", limit = 20) {
+    getSchoolFeed(userId, cursor = null, search = "", sort = "recent", limit = 20, moved = null) {
         const params = new URLSearchParams({ limit: String(limit) });
         if (cursor?.timestamp) params.set("before_ts", cursor.timestamp);
         if (cursor?.id) params.set("before_id", String(cursor.id));
         if (search.trim()) params.set("search", search.trim());
         if (sort !== "recent") params.set("sort", sort);
-        return this.request(`/users/${userId}/feed/school?${params}`);
+        if (moved) params.set("include_memento_posts", "true");
+        return this.request(`/users/${userId}/feed/school?${params}`, moved ? {
+            headers: { "X-School-Moved-Hangouts": moved.join(",") || "none" },
+        } : undefined);
     }
 
     getUserVotes(userId, cursor = null) {
@@ -820,14 +823,18 @@ export class ValidAPI {
         return this.request(`/users/${userId}/classmates?${params}`);
     }
 
-    async getClassmatesWithMetadata(userId, search = "", limit = 500) {
-        const params = new URLSearchParams({ limit: String(limit) });
+    async getClassmatesWithMetadata(userId, search = "", limit = 500, { signal } = {}) {
+        // The school picker explicitly requests the full roster. Profile previews stay bounded.
+        const params = new URLSearchParams();
+        if (limit !== null) params.set("limit", String(limit));
         if (search.trim()) params.set("search", search.trim());
-        const response = await this.request(`/users/${userId}/classmates?${params}`, { includeResponseHeaders: true });
+        const path = `/users/${userId}/classmates` + (params.size ? `?${params}` : "");
+        const response = await this.request(path, { includeResponseHeaders: true, signal });
         const activeHeader = response.headers.get("x-active-classmates-this-week");
         const activeThisWeekCount = activeHeader === null ? null : Number(activeHeader);
         return {
             classmates: response.data,
+            headers: response.headers,
             activeThisWeekCount: Number.isFinite(activeThisWeekCount) ? activeThisWeekCount : null,
         };
     }
@@ -1087,11 +1094,12 @@ export class ValidAPI {
         return this.request(`/users/${userId}/anonymous-inbox?${params}`);
     }
 
-    getTbhRequestTargets(userId, search = "") {
+    getTbhRequestTargets(userId, search = "", cursor = null, { signal } = {}) {
         const params = new URLSearchParams();
         if (search.trim()) params.set("search", search.trim());
+        if (cursor) params.set("cursor", cursor);
         const query = params.size ? `?${params}` : "";
-        return this.request(`/users/${userId}/tbh-request-targets${query}`);
+        return this.request(`/users/${userId}/tbh-request-targets${query}`, { signal });
     }
 
     createTbhRequest(userId, recipientUserId, promptKey, idempotencyKey) {
@@ -1526,6 +1534,10 @@ export class ValidAPI {
 
     getCall(userId, callId) {
         return this.request(`/users/${userId}/calls/${callId}`);
+    }
+
+    removeCallParticipant(userId, callId, participantUserId) {
+        return this.request(`/users/${userId}/calls/${callId}/participants/${participantUserId}`, { method: "DELETE" });
     }
 
     acceptCall(userId, callId) {

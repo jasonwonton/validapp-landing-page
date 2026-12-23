@@ -302,6 +302,22 @@ export function createDemo(api) {
             if (!match || state.hiddenFromLookup.has(match.user_id)) throw demoError(404, { code: "people_not_found", message: "We couldn't find that person." });
             return lookupCard(match.user_id);
         }
+        if (method === "POST" && route[0] === "chats" && route[2] === "add-friends") {
+            maybeFail();
+            const results = body.user_ids.map(user_id => {
+                if (mode === "limit") return { user_id, status: "rate_limited" };
+                if (!people.has(user_id) || state.blocked.has(user_id)) return { user_id, status: "unavailable" };
+                if (state.friends.has(user_id)) return { user_id, status: "friends" };
+                if (state.incoming.delete(user_id)) {
+                    const chat_id = ensureChat(user_id);
+                    state.friends.set(user_id, { chat_id, since: new Date().toISOString(), source: "group" });
+                    return { user_id, status: "accepted", chat_id };
+                }
+                state.outgoing.set(user_id, { requested_at: new Date().toISOString(), source: "group", source_chat_id: route[1] });
+                return { user_id, status: "requested" };
+            });
+            return { results };
+        }
         if (route[0] === "people" && route[1] === "requests" && route.length === 2 && method === "POST") {
             const id = String(body?.user_id || "");
             if (mode === "limit") throw demoError(429, { code: "people_daily_limit", message: "You've reached today's limit for adding people. You can add more in about 3 hours.", limit: 100, resets_at: new Date(Date.now() + 3 * 3_600_000).toISOString() });

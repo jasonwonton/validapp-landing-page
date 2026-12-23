@@ -1,3 +1,4 @@
+import { scrollToFeedPost } from "./fixtures/for-you-pager.js";
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
@@ -70,7 +71,7 @@ test("a caption's @mention opens that For You profile and is counted as a mentio
     // phone only the visible video may have its controls mounted.
     const index = posts.indexOf("c3000000-0000-4000-8000-000000000002");
     expect(index).toBeGreaterThanOrEqual(0);
-    await page.locator("[data-fy-pager]").evaluate((pager, at) => pager.scrollTo({ top: pager.clientHeight * at, behavior: "instant" }), index);
+    await scrollToFeedPost(page, index);
     await expect.poll(async () => (await debug(page)).current).toBe(posts[index]);
     await page.locator(`[data-fy-page="${posts[index]}"] [data-fy-caption-mention]`).click();
     await expect(page.locator(".fy-profile-screen:not(.hidden) .fy-profile-handle")).toContainText("@maya.makes");

@@ -1846,6 +1846,9 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .classmate-picker-row { width: 100%; min-height: 72px; display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--picker-border); border-radius: 14px; background: var(--white); color: var(--ink); cursor: pointer; text-align: left; font: inherit; box-shadow: none; }
 .classmate-picker-row:active { background: #fff8ef; }
 .classmate-picker-row:disabled { cursor: default; opacity: .55; }
+#tbhTargetList .classmate-picker-row:disabled { opacity: 1; background: transparent; color: var(--muted); }
+#tbhTargetList .classmate-picker-row:disabled .classmate-picker-avatar { opacity: .65; }
+#tbhTargetList .classmate-picker-trailing small { color: var(--dark-teal); }
 .classmate-picker-avatar { width: 46px; height: 46px; border: 1px solid var(--picker-border); }
 .classmate-picker-copy { min-width: 0; display: grid; gap: 3px; }
 .classmate-picker-copy strong, .classmate-picker-copy small { overflow-wrap: anywhere; }

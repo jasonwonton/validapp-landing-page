@@ -20,7 +20,7 @@
     .fy-dm [data-latest]:not([hidden]) { animation: dm-arrive .18s ease-out; }
     @keyframes dm-arrive { from { transform: scale(.6); opacity: 0; } }
 }
-.fy-dm .dm-scroll { flex: 1; overflow: auto; overscroll-behavior: contain; text-align: center; padding: 6px 6px 6px 2px; overflow-anchor: none; }
+.fy-dm .dm-scroll { flex: 1; overflow: hidden auto; overscroll-behavior: contain; text-align: center; padding: 6px 6px 6px 2px; overflow-anchor: none; }
 .fy-dm button { font-family: inherit; font-size: 16px; cursor: pointer; min-height: 44px; min-width: 44px; }
 .fy-dm button:disabled { opacity: .5; }
 .fy-dm button:not(.fy-follow-button,.fy-icon-button) { border: 0; background: none; color: var(--ink); padding: 8px 11px; border-radius: 22px; }
@@ -65,12 +65,13 @@
 .fy-dm .dm-row :is(b,small), .fy-dm [data-reply] span { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .fy-dm .dm-row .fy-avatar { color: var(--dark-teal); flex: none; width: 46px; height: 46px; border: 2px solid var(--outline); }
 .fy-dm [data-messages] { display: flex; flex-direction: column; justify-content: flex-end; gap: 9px; min-height: 100%; }
-.fy-dm .dm-line { display: grid; align-self: flex-start; justify-items: start; max-width: 85%; }
+.fy-dm .dm-line { display: grid; align-self: flex-start; justify-items: start; width: 100%; grid-template-columns: minmax(0, 1fr); }
 .fy-dm .dm-line.mine { align-self: flex-end; justify-items: end; }
 .fy-dm .dm-line button[data-do=hide] { color: var(--muted); font-size: 14px; }
-.fy-dm .dm-line button[data-do=message] { background: var(--white); border: 2px solid var(--outline); border-bottom-left-radius: 6px; padding: 10px 14px; text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; }
-.fy-dm .mine button[data-do] { background: var(--peach); color: var(--on-peach); border-radius: 22px 22px 6px 22px; }
-.fy-dm .dm-line button small { display: block; color: inherit; font-size: 13px; opacity: .8; border-bottom: 1px solid currentColor; margin-bottom: 5px; }
+.fy-dm .dm-bubble { background: var(--white); border: 2px solid var(--outline); border-radius: 22px 22px 22px 6px; overflow-wrap: anywhere; }
+.fy-dm .dm-line .dm-bubble button { display: block; width: 100%; text-align: start; padding: 9px 14px; color: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fy-dm .mine .dm-bubble { background: var(--peach); color: var(--on-peach); border-radius: 22px 22px 6px 22px; }
+.fy-dm .dm-line button small { display: block; color: inherit; font-size: 13px; opacity: .8; border-bottom: 1px solid currentColor; padding-bottom: 6px; }
 .fy-dm .dm-line button em { display: block; font-style: normal; margin-top: 4px; }
 .fy-dm .dm-notice, .fy-dm [role=status]:not(:empty), .fy-dm [data-pause]:not(:empty), .fy-dm [data-menu] { border-radius: 20px; padding: 12px; text-align: center; }
 .fy-dm .dm-notice { font-size: 15px; padding-bottom: 2px; }
@@ -126,6 +127,13 @@
 .fy-dm .dm-peer-title [data-title] { overflow: hidden; text-overflow: ellipsis; }
 .fy-dm .dm-peer-title strong svg { flex: none; width: 15px; height: 15px; color: var(--dark-teal); }
 .fy-dm .dm-peer-title small { font-size: 12px; }
+.fy-dm .dm-intro, .fy-dm .dm-intro button[data-do=peer] {
+    display: flex; flex-direction: column; gap: 12px; align-items: center; max-width: 100%; padding: 0;
+}
+.fy-dm .dm-intro { margin: auto; padding: 24px; }
+.fy-dm .dm-intro .fy-avatar { width: 80px; height: 80px; }
+.fy-dm .dm-intro strong { font-size: 1.375rem; overflow-wrap: anywhere; max-width: 100%; }
+.fy-dm .dm-intro p { margin: 0; line-height: 1.35; color: var(--muted); }
 
 /* ForYouInboxView's profile activity card, above the first conversation. */
 .fy-dm [data-groups]:not(:empty) {
@@ -156,3 +164,23 @@
 .fy-dm .activity-rows.activity-content { --row-leading: 4px; --row-trailing: 4px; padding: 0; }
 .fy-dm .activity-rows button.activity-row { padding: 13px 4px; border-radius: 12px; }
 .fy-dm .activity-rows button.activity-row.is-unread { background: color-mix(in srgb, var(--peach) 12%, transparent); }
+
+/* Time breaks occupy the full conversation width while bubbles hug their sender. */
+.fy-dm .dm-line > :not(time,.dm-notice) { max-width: 85%; min-width: 0; }
+.fy-dm .dm-line time { justify-self: center; padding: 11px 0 4px; }
+.fy-dm .dm-line time, .fy-dm .dm-state { font-size: .8125rem; line-height: 1.3; color: var(--muted); }
+.fy-dm .dm-state { display: block; margin: 3px 5px 0; }
+.fy-dm .dm-hidden { justify-items: stretch; }
+.fy-dm .dm-line [data-do=message] { touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.fy-dm .dm-line.is-swiping { translate: var(--dm-swipe) 0; }
+.fy-dm .dm-line.is-swiping::before { content: "↪"; position: absolute; left: -30px; bottom: 12px; color: var(--muted); }
+.fy-dm .dm-line .dm-highlight { outline: 3px solid var(--dark-teal); outline-offset: 1px; }
+.fy-dm .dm-bubble button[data-quote] { padding-bottom: 0; }
+.fy-dm .dm-unavailable { display: block; text-align: start; padding: 9px 14px 0; color: inherit; }
+.fy-dm .dm-line [data-quote] span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.fy-dm .dm-line [data-quote] b { display: block; }
+.fy-dm .dm-outgoing { display: block; background: var(--peach); color: var(--on-peach); border: 2px solid var(--outline); border-radius: 22px 22px 6px 22px; padding: 10px 14px; white-space: pre-wrap; text-align: start; overflow-wrap: anywhere; }
+.fy-dm .dm-pending > .dm-outgoing { opacity: .62; }
+.fy-dm .dm-pending button[data-do] { font-size: .875rem; background: transparent; color: var(--danger-text); text-align: end; }
+.fy-dm .dm-pending button[data-do=retry-send] { display: grid; justify-items: end; font-size: 1rem; padding: 0; }
+.fy-dm .dm-pending button .dm-state { color: var(--danger-text); }

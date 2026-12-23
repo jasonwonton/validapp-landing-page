@@ -36,7 +36,15 @@ export function peerTitle({ host, screen, actor, valid, back }) {
         }
         if (title.isConnected) title.replaceWith(button);
     }
-    button.onclick = async () => {
+    function intro(prompt) {
+        if (!peer) return '<div class="dm-intro"></div>';
+        return `<div class="dm-intro">
+            <button type="button" data-do="peer" data-haptic="selection" aria-label="${esc(button.getAttribute("aria-label"))}">
+                ${avatarMarkup(peer, { size: "profile" })}<strong>@${esc(peer.username)}</strong>
+            </button>${prompt ? `<p>${esc(prompt)}</p>` : ""}
+        </div>`;
+    }
+    async function open(trigger) {
         if (opening || !peer || !inFront() || !valid()) return;
         const owner = peer;
         const current = () => valid() && !document.hidden && peer?.user_id === owner.user_id && inFront();
@@ -58,8 +66,9 @@ export function peerTitle({ host, screen, actor, valid, back }) {
             child = null;
             opening = false;
             screen.inert = false;
-            if (current()) button.focus({ preventScroll: true });
+            if (current()) (trigger.isConnected ? trigger : button).focus({ preventScroll: true });
         }
-    };
-    return { update, clear };
+    }
+    button.onclick = () => open(button);
+    return { update, clear, intro, open };
 }

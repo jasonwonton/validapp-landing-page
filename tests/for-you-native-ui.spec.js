@@ -1,3 +1,4 @@
+import { scrollToFeedPost } from "./fixtures/for-you-pager.js";
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
@@ -30,7 +31,7 @@ test("The rail shows a record, and the creator seal follows the handle into the 
     await page.emulateMedia({ reducedMotion: "reduce" });
     await expect(record).toHaveCSS("animation-name", "none");
 
-    await page.locator("[data-fy-pager]").evaluate((pager) => pager.scrollTo({ top: pager.clientHeight * 3, behavior: "instant" }));
+    await scrollToFeedPost(page, 3);
     await expect.poll(async () => (await debug(page)).current).toBe((await debug(page)).posts[3]);
     const post = page.locator(`[data-fy-page="${(await debug(page)).current}"]`);
     const seal = post.locator(".fy-owner-row").getByRole("img", { name: "Verified" });

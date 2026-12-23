@@ -42,7 +42,6 @@ const QUICK_ADD_ERROR_MS = 3_000;
  * @param {boolean} options.demoMode
  * @param {() => string|null} options.getUserId
  * @param {() => object|null} options.getConfig the /config answer
- * @param {() => Promise<object[]>|object[]} options.getClassmates the app's classmates (for search)
  * @param {(screen: HTMLElement) => void} options.openScreen
  * @param {(screen: HTMLElement, options?: { leaving?: boolean }) => void} options.closeScreen
  * @param {(chatId: string) => void} options.openChat opens a room from outside Chats
@@ -51,7 +50,7 @@ const QUICK_ADD_ERROR_MS = 3_000;
  * @param {(personId: string) => void} [options.onBlocked] a block or report from a row's "…": app.js's own lists
  */
 export function createFriends({
-    getAPI, demoMode = false, getUserId, getConfig, getClassmates, openScreen, closeScreen, openChat, openProfile, safety,
+    getAPI, demoMode = false, getUserId, getConfig, openScreen, closeScreen, openChat, openProfile, safety,
     onBlocked = null, storage = globalThis.localStorage,
 }) {
     const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
@@ -106,7 +105,7 @@ export function createFriends({
     let reviewRequest;
     const pages = createFriendsPages({
         openRequest: card => enabled() && reviewRequest?.(card),
-        store, flows, faceURL, getUserId, getClassmates, openScreen, closeScreen, openProfile, leaveForChat, offerWave, postingIdentities,
+        store, flows, faceURL, getUserId, getAPI, openScreen, closeScreen, openProfile, leaveForChat, offerWave, postingIdentities,
     });
 
     let started = false;

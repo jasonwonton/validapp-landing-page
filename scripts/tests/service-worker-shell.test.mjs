@@ -12,6 +12,9 @@ import { fileURLToPath } from "node:url";
 // (route modules, comments, chat outbox...) or is listed below as deliberately
 // network-only. The worker never runtime-caches unlisted responses.
 const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
+    ["memento/school-feed.js", "School Memento cards need a fresh audience-filtered feed response"],
+    ["memento/school-offer.js", "Sharing a daily Memento to School requires a live eligibility check"],
+    ["chat/request-preview.js", "Request conversation previews require a live pending request and must never be cached"],
     ["settings/graduation.js", "school moves and grade choices need a live school kind check and authenticated profile"],
     ["repeat-picks/play.js", "the offer requires a live vote receipt and an eligible chat recipient"],
     ["school-quiz.js", "live Smartest School questions, clocks and rankings require the API"],
@@ -25,7 +28,12 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["calls/livekit.bundle.js", "built at package time and loaded only when a call starts"],
     ["calls/index.js", "the call controller loads when a call starts or rings; calls need the network"],
     ["vault/index.js", "Memories and Vault read signed media from the API"],
+    ["chat/valid-link.js", "In-chat shares require live viewer permissions. Offline, anchors keep their browser fallback."],
     ["chat/social.js", "For You messages, invitations and repeat matches require a live account and current server permissions"],
+    ["classmate-roster.js", "the expanded school list requires fresh unlock and blocked-account checks"],
+    ["chat/creation-people.js", "Chat invitations need current school eligibility and block lists"],
+    ["tbh-targets.js", "a TBH request requires current server eligibility and aura confirmation"],
+    ["chat/group-friends.js", "only shown after reading the full live graph; requires a server request"],
     ["chat/requests.js", "the Requests screen reads and answers the live requests list"],
     ["memento/days.js", "the Mementos page reads each day's row and signed photos from the API before it shows anything"],
     ["chat/row-menu.js", "a Chats row's long-press menu: every action (read, mute, report, block, leave) needs the network"],

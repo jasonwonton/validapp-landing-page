@@ -396,3 +396,48 @@ test("coming back to Chats never stacks a second Add friends button", async ({ p
     }
     await expect(page.locator("[data-open-friends]")).toHaveCount(1);
 });
+
+for (const colorScheme of ["light", "dark"]) test("Friends searches the whole eligible school with bounded results and retry in " + colorScheme, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 320, height: 684 });
+    const screen = await openFriends(page);
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        window.directoryReads = 0;
+        DemoAPI.prototype.getBlockedUsers = async () => [{ user_id: "person-628" }];
+        const read = DemoAPI.prototype.getClassmatesWithMetadata;
+        DemoAPI.prototype.getClassmatesWithMetadata = async function (viewer, query, limit, options) {
+            if (limit !== null) return read.call(this, viewer, query, limit, options);
+            if (++window.directoryReads === 1) throw new TypeError("offline");
+            const classmates = Array.from({ length: 630 }, (_, i) => ({
+                user_id: "person-" + i, first_name: "Riley", last_name: i >= 628 ? "Northwood" : "Jordan",
+            }));
+            return { classmates, headers: new Headers({ "X-Classmates-Unlocked": "true" }) };
+        };
+    });
+    const input = screen.locator("[data-friends-search]");
+    await input.fill("Riley Jordan");
+    await screen.getByRole("button", { name: "Try again" }).click({ timeout: 4000 });
+    const rows = screen.locator(".friends-search-results [data-friends-row]");
+    await expect(rows).toHaveCount(50);
+    await screen.getByRole("button", { name: "Load more" }).click();
+    await expect(rows).toHaveCount(100);
+    await input.fill("Riley Northwood");
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toHaveAttribute("data-friends-row", "person-629");
+    expect(await rows.locator(".friends-name").evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+    expect(await page.evaluate(() => window.directoryReads)).toBe(2);
+    await page.screenshot({ path: info.outputPath("friends-directory-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
+});
+
+test("Friends search does not read a locked school directory", async ({ page }) => {
+    const screen = await openFriends(page, "&locked=1");
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        window.directoryReads = 0;
+        DemoAPI.prototype.getClassmatesWithMetadata = async () => { window.directoryReads++; return { classmates: [] }; };
+    });
+    await screen.locator("[data-friends-search]").fill("Nobody Here");
+    await expect(screen.locator(".friends-empty-card")).toContainText("No matches");
+    expect(await page.evaluate(() => window.directoryReads)).toBe(0);
+});

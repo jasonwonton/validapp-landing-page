@@ -204,6 +204,9 @@ export function createDemoBackend({ getUserId }) {
             const all = visible();
             const size = state === "short" ? all.length : PAGE_SIZE;
             const page = all.slice(start, start + size).map((post) => structuredClone(post));
+            if (params.get("fycards") === "popular") for (const post of page) post.feed_source = "global";
+            if (params.get("fycards") === "mixed" && start === 0 && page[3]) page[3].feed_source = "replay";
+            if (params.get("fycards") === "replay" && start === 0 && page[0]) page[0].feed_source = "replay";
             // The live owner.follow describes the viewer at page-read time.
             for (const post of page) if (post.owner.follow) post.owner.follow.follower_identity_id = selection.identity_id;
             const next = start + size < all.length && state !== "short" ? String(start + size) : null;

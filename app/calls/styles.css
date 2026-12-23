@@ -198,3 +198,22 @@
 @media (prefers-reduced-motion: reduce) { .call-overlay.is-ringing .call-avatar .call-participant-avatar { box-shadow: 0 0 0 6px rgb(49 190 114 / 45%); } .call-overlay.is-ringing .call-avatar .call-participant-avatar::before { content: none; animation: none; } }
 body.call-minimized #appView { padding-top: 60px; }
 body.call-minimized .chat-room-screen:not(.hidden) { padding-top: calc(max(0px, env(safe-area-inset-top)) + 60px); }
+
+.call-card > header div { min-width: 0; max-width: calc(100% - 96px); }
+.call-card > header strong { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.call-minimize.call-people { left: auto; right: 0; }
+.ui-sheet.call-roster { width: min(440px, calc(100% - 24px)); }
+.call-roster .ui-sheet-content { padding: 14px 18px 20px; gap: 10px; text-align: left; }
+.call-roster header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.call-roster h2 { font-size: 21px; }
+.call-roster button:not(.danger-button) { color: var(--dark-teal); min-height: 44px; min-width: 44px; border: 0; background: none; font: inherit; }
+.call-roster-person { display: grid; grid-template-columns: 42px minmax(0,1fr) 44px; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--picker-border); }
+.call-roster-person .call-participant-avatar { width: 42px; height: 42px; font-size: 20px; }
+.call-roster-person strong, .call-roster-person small { display: block; overflow-wrap: anywhere; }
+.call-roster-person small { color: var(--muted); margin-top: 4px; }
+.call-roster-person .ui-icon { width: 24px; height: 24px; }
+.call-roster-actions:not([hidden]) { grid-column: 1/-1; display: flex; flex-wrap: wrap; justify-content: space-evenly; }
+.call-roster-actions button:not(.danger-button) { color: var(--ink); }
+.call-roster [data-leave] { min-height: 48px; border: none; border-radius: 24px; background: #ca223a; color: white; font-size: 18px; }
+.call-roster [data-leave]:active { background: #9c192c; }
+.call-people span { position: absolute; right: -4px; top: -3px; padding: 1px 4px; min-width: 18px; border-radius: 12px; background: #c4f7ef; color: #063d41; line-height: 16px; font-size: 13px; }

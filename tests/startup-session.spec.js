@@ -1132,3 +1132,17 @@ test("an old bio save cannot overwrite the next account's open editor", async ({
     await expect(other.locator("#saveBioButton")).toBeEnabled();
     await expect(other.locator("[data-edit-bio]").first()).not.toContainText("Alpha submitted bio");
 });
+
+test("an interrupted signup never redirects a different account or an explicit tab", async ({ page }) => {
+    const server = { account: "user-bravo" };
+    await mockServer(page, server);
+    await page.addInitScript(() => {
+        history.replaceState({ signupPlayFor: location.search ? "user-bravo" : "user-alpha" }, "");
+    });
+    for (const path of ["/app/", "/app/?tab=feed"]) {
+        await page.goto(path);
+        await expect(page.getByText("Bravo question about the gym 0")).toBeVisible();
+        expect(await page.evaluate(() => history.state.signupPlayFor)).toBeUndefined();
+    }
+    expect(server.requests.some(row => row.path.endsWith("/questions/unanswered"))).toBe(false);
+});

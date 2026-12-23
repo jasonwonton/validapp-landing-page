@@ -221,7 +221,7 @@ export function friendSearchRowMarkup(friend, { face, busy, opening }) {
     return personRowMarkup(friend, { face, trailing: chat + more });
 }
 
-export function searchResultsMarkup({ friends, people, loading, query, usernameNotFound, faceOf, pillOf, busyOf, openingId }) {
+export function searchResultsMarkup({ friends, people, loading, hasMore, directoryFailed, query, usernameNotFound, faceOf, pillOf, busyOf, openingId }) {
     let html = "";
     if (friends.length) {
         html += sectionTitle(COPY.friendsSection);
@@ -234,7 +234,9 @@ export function searchResultsMarkup({ friends, people, loading, query, usernameN
             trailing: pillMarkup(pillOf(person), { personId: person.user_id, busy: busyOf(person) }),
         })).join("");
     }
-    if (!friends.length && !people.length) {
+    if (hasMore) html += '<button class="secondary-button friends-retry" type="button" data-friends-action="more-matches">Load more</button>';
+    if (directoryFailed) html += `<button class="secondary-button friends-retry" type="button" data-friends-action="retry-directory">${escapeHTML(COPY.tryAgain)}</button>`;
+    if (!friends.length && !people.length && !directoryFailed) {
         html += loading ? spinnerMarkup() : emptyCardMarkup({
             icon: "search", title: COPY.noMatches,
             detail: usernameNotFound ? COPY.usernameNotFound(usernameNotFound) : COPY.noFriendsMatch(query),

@@ -131,7 +131,7 @@ function mediaMarkup(post) {
 export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, discover = true } = {}) {
     const owner = post.owner || {};
     const handle = ownerLine(owner);
-    const tag = relationTag(post.feed_source);
+    const tag = owner.is_mine ? null : relationTag(post.feed_source);
     const likedBy = likedByLine(post.liked_by_friends || [], post.liked_by_friends_count);
     const photos = post.kind === "carousel" ? (post.media || []).length : 0;
     const dots = photos > 1 && photos <= 10
@@ -165,8 +165,8 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, d
             ${railLikeMarkup(post, { watchOnly: Boolean(watchOnlyLine) })}
             <button class="fy-rail-button" type="button" data-fy-action="comments" aria-label="${COPY.comments}" aria-description="${esc(spokenCount(post.counts?.comments, "comment"))}">${ICONS.comment}<span class="fy-rail-count">${formatShort(post.counts?.comments)}</span></button>
             <button class="fy-rail-button fy-repost" type="button" data-fy-action="repost" hidden>${ICONS.repost}<span class="fy-rail-count"></span></button>
-            ${owner.is_mine ? `<button class="fy-rail-button" type="button" data-fy-action="share" aria-label="Post options">${ICONS.more}</button>`
-                : `<button class="fy-rail-button fy-share" type="button" data-fy-action="share" aria-label="${COPY.share}">${ICONS.share}<span class="fy-rail-count">${Number(post.counts?.shares) > 0 ? formatShort(post.counts.shares) : COPY.share}</span></button>`}
+            <button class="fy-rail-button fy-share" type="button" data-fy-action="share" aria-label="${COPY.share}" aria-description="${esc(spokenCount(post.counts?.shares, "share"))}">${ICONS.share}<span class="fy-rail-count">${Number(post.counts?.shares) > 0 ? formatShort(post.counts.shares) : COPY.share}</span></button>
+            ${owner.is_mine ? `<button class="fy-rail-button" type="button" data-fy-action="options" aria-label="Post options">${ICONS.more}</button>` : ""}
             ${discover && post.sound?.id ? `<button class="fy-sound-disc" type="button" data-fy-action="sound" aria-label="${esc(`Sound: ${soundRowText(post.sound)}`)}"><span class="fy-sound-disc-art">${post.sound.artwork_url ? `<img src="${esc(post.sound.artwork_url)}" alt="" decoding="async" loading="lazy">` : ICONS.music}</span></button>` : ""}
         </div>
         ${isVideoPost(post) ? `
@@ -195,6 +195,19 @@ export function stateMarkup(state, { watchOnly = false } = {}) {
             <button class="fy-state-button" type="button" data-fy-action="reload">${esc(button)}</button>
         </div>
     </div>`;
+}
+
+export function feedCardMarkup(kind) {
+    const caughtUp = kind === "caught-up";
+    const star = svg('<path fill="currentColor" d="m12 1.7 3.16 6.42 7.08 1.02-5.12 5 1.2 7.04L12 17.85l-6.33 3.33 1.21-7.04-5.12-5 7.08-1.02Z"/>');
+    return `<section class="fy-page fy-feed-card" data-fy-card="${kind}">
+        <div class="fy-feed-message">
+            ${caughtUp ? ICONS.seal : star}
+            <h2>${caughtUp ? "You're all caught up 🎉" : "You've seen everything new"}</h2>
+            <p>${caughtUp ? "You've seen what's new from your school and friends. Here's what's popular on Valid." : "Here are some favorites while you wait."}</p>
+        </div>
+        <button type="button" data-fy-continue>Keep watching</button>
+    </section>`;
 }
 
 export function endPageMarkup({ failed = false, hasMore = false, loading = false } = {}) {

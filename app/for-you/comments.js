@@ -11,6 +11,7 @@
 // (ForYouCommentsLayout: 62% of the window, at least 240 px; typing leaves
 // the post a band of a fifth of the window, 150 to 180 px).
 
+import { readVideoReplies, readVideoReplyEntry, videoRepliesEnabled, videoReplyError } from "./video-replies.js";
 import { BLOCK_CHANGE_EVENT } from "../api.js";
 import { alertSheet } from "../ui-dialogs.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
@@ -21,7 +22,7 @@ import {
     handleOf, insertMention, isMine, isProfileAuthor, isReply, reviewLine, rowId, threadToggleText, typedHandle,
 } from "./comments-model.js";
 import { compactTime, formatShort } from "./model.js";
-import { requireForYouProfile } from "./profile-gate.js";
+import { PROFILES_CHANGED, requireForYouProfile } from "./profile-gate.js";
 import { showSupportCard } from "./support.js";
 import { CREATOR_MARK, ICONS, avatarMarkup, esc } from "./view.js";
 
@@ -157,6 +158,7 @@ export async function openForYouComments({
         </header>
         <div class="fy-c-body">
             <div class="fy-c-scroll" data-c-scroll>
+                <section data-c-videos hidden></section>
                 <div data-c-focus-notice></div>
                 <div class="fy-c-list" data-c-list></div>
                 <div data-c-flagged></div>
@@ -237,31 +239,126 @@ export async function openForYouComments({
         });
     }
 
-    // ---- Reply with video (ForYouReplyComment): the posting helper's reply camera, only
-    // when the server offers it for this comment and the browser can upload a reply ----
-    let videoReplies = { ready: false, can: false, flow: null };
+    // A comment's reply permissions are independent of the post's reply strip.
+    const viewer = api.shareSession(api.account());
+    const actor = selection()?.identity_id;
+    const alive = new AbortController();
+    const currentProfile = () => !closing && !alive.signal.aborted && viewer() && actor && actor === selection()?.identity_id && canInteract();
+    // Retire the entire permission snapshot, even if the first profile is selected again.
+    addEventListener(PROFILES_CHANGED, () => {
+        if (!actor || currentProfile()) return;
+        alive.abort();
+        clearTimeout(expiryTimer);
+        videos.posts = [];
+        schedule();
+    }, { signal: alive.signal });
+    addEventListener("valid:config-refreshed", schedule, { signal: alive.signal });
+    const postRepliesOn = () => currentProfile() && videoRepliesEnabled({ post, selection, config });
+    const videos = { posts: [], seen: new Set(), cursor: null, loading: false, failed: false, allowed: false };
+    let expiryTimer, posting, opening = false;
+    const postCamera = () => posting && postRepliesOn() && videos.allowed && model.canComment;
     function videoReplyOn(comment) {
-        return Boolean(comment?.can_video_reply) && videoReplies.can && !comment._pending;
+        return posting && currentProfile() && comment?.can_video_reply === true && !comment._pending && !comment.held;
     }
     async function checkVideoReplies() {
-        if (!loadPostFlow) return;
+        if (!loadPostFlow || !currentProfile()) return;
         try {
             const module = await loadPostFlow();
-            if (typeof module.openPostFlow !== "function" || typeof module.canReplyWithVideo !== "function") return;
-            videoReplies = { ready: true, can: Boolean(await module.canReplyWithVideo(postContext)), flow: module.openPostFlow };
-        } catch (_) {
-            videoReplies = { ready: true, can: false, flow: null };
-        }
+            if (await module.canReplyWithVideo(postContext) && currentProfile()) posting = module.openPostFlow;
+        } catch { /* Text comments still work without a recorder. */ }
         schedule();
     }
+
+    async function loadVideos(cursor = null) {
+        if (videos.loading || !postRepliesOn()) return;
+        videos.loading = true;
+        schedule();
+        try {
+            let page;
+            try {
+                page = await readVideoReplies({ api, post, cursor, signal: alive.signal });
+            } catch (error) {
+                if (!cursor || error?.status !== 400 || !postRepliesOn()) throw error;
+                // The server discarded the cursor. Replace, never append to, the stale page.
+                cursor = null;
+                page = await readVideoReplies({ api, post, signal: alive.signal });
+            }
+            if (!postRepliesOn()) return;
+            if (!cursor) videos.seen.clear();
+            videos.seen.add(cursor);
+            videos.cursor = videos.seen.has(page.next_cursor) ? null : page.next_cursor;
+            videos.allowed = page.can_reply_with_video;
+            videos.failed = false;
+            const items = new Map((cursor && (page.posts.length || videos.allowed) ? videos.posts : []).map(p => [p.id, p]));
+            for (const item of page.posts) {
+                if (postContext.hooks.denies(item)) continue;
+                const media = item.media?.[0];
+                let src = safeSrc(media?.thumbnail_url);
+                if (src && mediaKeys?.handHeaders(src, media.request_headers) === false) src = "";
+                const { username, user_id, identity_kind } = item.owner || {};
+                items.set(item.id, { id: item.id, owner: { user_id, identity_kind }, username, src, expires: item.reply_access_expires_at * 1000 });
+            }
+            await mediaKeys?.ready();
+            if (!postRepliesOn()) return;
+            videos.posts = Array.from(items.values());
+            expireVideos();
+        } catch (error) {
+            if ([401, 403, 404, 410].includes(error?.status)) {
+                videos.posts = [];
+                videos.allowed = false;
+                videos.cursor = null;
+            }
+            videos.failed = true;
+        } finally {
+            videos.loading = false;
+            schedule();
+        }
+    }
+    function expireVideos() {
+        clearTimeout(expiryTimer);
+        if (closing) return;
+        const now = Date.now();
+        videos.posts = videos.posts.filter(item => !item.expires || item.expires > now);
+        const until = Math.min(...videos.posts.map(item => item.expires || Infinity));
+        if (Number.isFinite(until)) expiryTimer = setTimeout(expireVideos, Math.min(until - now, 2147483647));
+        schedule();
+    }
+    function renderVideos() {
+        const host = $("[data-c-videos]");
+        videos.posts = videos.posts.filter(p => !postContext?.hooks.denies?.(p));
+        host.hidden = !postRepliesOn() || !videos.posts.length;
+        if (host.hidden) { host.replaceChildren(); delete host.dataset.key; return; }
+        const key = JSON.stringify([videos.posts.map(p => p.id), videos.cursor, videos.failed, videos.loading, Boolean(postCamera())]);
+        if (host.dataset.key === key) return;
+        host.dataset.key = key;
+        const offset = host.querySelector(".fy-c-films")?.scrollLeft || 0;
+        const tiles = videos.posts.map(item => `<button type="button" data-haptic="selection" data-c-watch-video="${esc(item.id)}" aria-label="Watch reply${item.username ? " by @" + esc(item.username) : ""}">
+            ${item.src ? `<img src="${esc(item.src)}" alt="" loading="lazy" decoding="async">` : ""}
+            ${ICONS.play}${item.username ? `<span>@${esc(item.username)}</span>` : ""}</button>`);
+        if (postCamera()) tiles.push(`<button type="button" data-haptic="selection" data-c-video-reply="" aria-label="Reply with video">${GLYPHS.videoPlus}</button>`);
+        host.innerHTML = `<div class="fy-c-film-head"><strong>${post.kind === "video" ? "Replies to this video" : "Replies to this post"}</strong>
+            ${videos.cursor ? `<button type="button" data-c-more-videos ${videos.loading ? "disabled" : ""}>${videos.failed ? "Try again" : "More replies"}</button>` : ""}</div>
+            <div class="fy-c-films">${tiles.join("")}</div>`;
+        host.lastElementChild.scrollLeft = offset;
+    }
+    function watchChip(comment) {
+        const ids = comment.video_reply_post_ids;
+        if (!currentProfile() || comment.held || !Array.isArray(ids) || !ids[0] || postContext?.hooks.denies?.({ id: ids[0] })) return "";
+        return `<button type="button" class="fy-c-watch-chip" data-haptic="selection" data-c-watch-video="${esc(ids[0])}">${ICONS.play}${ids.length > 1 ? "Watch latest reply" : "Watch reply"}</button>`;
+    }
     async function replyWithVideo(commentId) {
-        const comment = model.find(commentId);
-        if (!comment || !videoReplyOn(comment) || !videoReplies.flow) return;
-        await overComments(() => videoReplies.flow(postContext, { entry: {
-            kind: "reply", target: "comment", post_id: String(post.id), comment_id: String(comment.id),
-            root_comment_id: comment.root_comment_id ? String(comment.root_comment_id) : null,
-            body: String(comment.body || ""), username: comment.author?.username || "",
-        } }));
+        const comment = commentId ? model.find(commentId) : null;
+        const allowed = () => model.canComment && (commentId ? comment && videoReplyOn(comment) && model.find(commentId) === comment : postCamera());
+        if (opening || !allowed()) return;
+        opening = true;
+        try {
+            if (await postContext.hooks.actorCheck(true) === false || !allowed()) return;
+            if (!dialog.open) return;
+            const entry = await readVideoReplyEntry({ api, post, comment, signal: alive.signal });
+            if (allowed() && dialog.open) await overComments(() => allowed() && posting(postContext, { entry }));
+        } catch (error) {
+            if (currentProfile()) notify({ kind: "failed", title: videoReplyError(error, comment) });
+        } finally { opening = false; }
     }
 
     function rowMarkup(comment) {
@@ -297,6 +394,7 @@ export async function openForYouComments({
                 </p>
                 ${comment.body ? `<p class="fy-c-text" data-c-text="${esc(comment.id)}"${actions.length ? ` data-c-press` : ""}>${bodyMarkup(comment)}</p>` : ""}
                 ${mediaMarkup(comment)}
+                ${watchChip(comment)}
                 ${held}
                 ${canTextReply ? `<button class="fy-c-reply" type="button" data-c-reply="${esc(comment.id)}"${comment._pending ? " disabled" : ""}>Reply</button>` : ""}
             </div>
@@ -552,8 +650,8 @@ export async function openForYouComments({
     function renderTools() {
         const images = model.images, gifs = model.gifs;
         const replyComment = model.replyTarget ? model.find(model.replyTarget.id) : null;
-        const camera = replyComment && videoReplyOn(replyComment)
-            ? `<button class="fy-c-tool" type="button" data-haptic="selection" data-c-video-reply="${esc(replyComment.id)}" aria-label="Reply with video">${GLYPHS.videoPlus}</button>` : "";
+        const camera = (model.replyTarget ? replyComment && videoReplyOn(replyComment) : postCamera())
+            ? `<button class="fy-c-tool" type="button" data-haptic="selection" data-c-video-reply="${esc(replyComment?.id || "")}" aria-label="Reply with video">${GLYPHS.videoPlus}</button>` : "";
         const html = `${camera}${imagesOn() && !images.paused ? `<button class="fy-c-tool" type="button" data-c-add-photo aria-label="Add a photo"${images.preparing ? " disabled" : ""}>${GLYPHS.photo}</button>` : ""}${stickersOn() && !images.paused ? `<button class="fy-c-tool" type="button" data-c-stickers aria-label="${images.showsStickers ? "Hide stickers" : "Add a sticker"}"${images.preparing ? " disabled" : ""}>${images.showsStickers ? GLYPHS.smileFilled : GLYPHS.smile}</button>` : ""}${gifsOn() && !gifs.blocked ? `<button class="fy-c-tool fy-c-gif-button${gifs.picking ? " is-on" : ""}" type="button" data-c-gif-toggle aria-label="${gifs.picking ? "Hide GIFs" : "Add a GIF"}"><span>GIF</span></button>` : ""}`;
         const host = $("[data-c-tools]");
         if (host.dataset.html !== html) { host.innerHTML = html; host.dataset.html = html; }
@@ -594,6 +692,7 @@ export async function openForYouComments({
         if (closing) return;
         $("[data-c-title]").textContent = model.title;
         renderFocusNotice();
+        renderVideos();
         renderList();
         renderFlagged();
         renderStatus();
@@ -799,6 +898,11 @@ export async function openForYouComments({
         } finally {
             await nextHistoryStep();
             suspended = false;
+            if (!closing && dialog.isConnected && !viewer()) {
+                // Signed out while another screen covered this sheet.
+                dialog.dispatchEvent(new Event("close"));
+                return;
+            }
             if (!closing && dialog.isConnected) {
                 dialog.showModal();
                 dialog.focus({ preventScroll: true });
@@ -880,6 +984,18 @@ export async function openForYouComments({
         if (gifCell) return void pickGif(gifCell.dataset.cGifPick);
         const imageButton = target.closest("[data-c-image]");
         if (imageButton) return void openImage(imageButton.dataset.cImage);
+        if (target.closest("[data-c-more-videos]")) return void loadVideos(videos.cursor);
+        const watch = target.closest("[data-c-watch-video]");
+        if (watch && currentProfile()) {
+            const id = watch.dataset.cWatchVideo;
+            const fromStrip = watch.closest("[data-c-videos]");
+            const tile = fromStrip && videos.posts.find(p => p.id === id);
+            if (fromStrip && !tile) return;
+            const authorized = () => currentProfile() && !postContext.hooks.denies?.(tile || { id })
+                && (!tile || (postRepliesOn() && (!tile.expires || tile.expires > Date.now())));
+            if (authorized()) return void overComments(() => authorized() && postContext.hooks.openPost(id, { reply: { current: authorized, expires: tile?.expires } }));
+            return schedule();
+        }
         const videoReply = target.closest("[data-c-video-reply]");
         if (videoReply) return void replyWithVideo(videoReply.dataset.cVideoReply);
         const mentionLink = target.closest("[data-c-mention]");
@@ -1308,7 +1424,10 @@ export async function openForYouComments({
     // A person blocked anywhere in the app: their comments leave at once.
     const onBlockChange = (event) => {
         const { viewerId, personId, blocked } = event.detail || {};
-        if (blocked && personId && String(viewerId) === userId) model.removeByAuthor(String(personId));
+        if (blocked && personId && String(viewerId) === userId) {
+            model.removeByAuthor(String(personId));
+            schedule();
+        }
     };
     addEventListener(BLOCK_CHANGE_EVENT, onBlockChange);
     // Sign-out: index.js's reset closes every open For You sheet, this one too;
@@ -1319,6 +1438,8 @@ export async function openForYouComments({
         if (closing) return;
         removeEventListener(BLOCK_CHANGE_EVENT, onBlockChange);
         closing = true;
+        alive.abort();
+        clearTimeout(expiryTimer);
         clearTimeout(mention.timer);
         clearTimeout(gifPicker.timer);
         // The full-screen image goes with the sheet (sign-out closes the sheet with every For You sheet).
@@ -1350,6 +1471,7 @@ export async function openForYouComments({
 
     void loadProfile();
     void checkVideoReplies();
+    void loadVideos();
     void model.load().then(async () => {
         if (focus?.commentId || focus?.rootCommentId) await model.focus(focus.commentId, focus.rootCommentId);
         // The owner's "Community flagged comments", once the page says they may review them.

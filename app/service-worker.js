@@ -76,6 +76,8 @@ const APP_SHELL = [
     "./camera/microphone.js",
     "./camera/review-editor.js",
     "./camera/caption-mentions.js",
+    "./classmate-directory.js",
+    "./asks/classmates-model.js",
     "./stories/share-people.js",
     "./camera/photo-pipeline.js",
     "./camera/review-filters.js",

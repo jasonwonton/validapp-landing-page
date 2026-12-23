@@ -275,6 +275,20 @@ test("follow list Message respects the server's request limit on another profile
     expect(await chatOpens(page)).toHaveLength(1);
 });
 
+for (const request of [false, true]) test("follow list Message shows the empty room intro for " + (request ? "a request" : "a mutual"), async ({ page }) => {
+    const list = await messageList(page);
+    await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        const read = api.request;
+        api.request = async (url, options) => {
+            const result = await read(url, options);
+            return Array.isArray(result?.messages) ? { messages: [], next_before: null } : result;
+        };
+    }, modulePath("for-you/profile-gate.js"));
+    await list.getByRole("button", { name: request ? "Send @private.priya a message request" : "Message @leo_on_keys" }).click();
+    await expect(page.locator(".fy-dm .dm-intro p")).toContainText(request ? "Send a message request." : "You’re mutuals. Say hi!");
+});
+
 test("follow list Message disappears when a different profile becomes active", async ({ page }) => {
     const list = await messageList(page);
     await expect(list.locator("[data-follows-action=message]")).toHaveCount(2);

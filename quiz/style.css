@@ -40,6 +40,8 @@
 .sq-center .sq-scores{width:100%;padding:8px 0}
 .sq-scores>div{display:grid;justify-items:center;font-size:15px;gap:5px;overflow-wrap:anywhere;min-width:0}
 .sq-scores strong{align-self:center;font-size:clamp(25px,8vw,36px)}
+dialog.sq .sq-hero .sq-avatar{width:84px;height:84px}
+dialog.sq .sq-current{overflow-wrap:anywhere;max-width:100%}
 .sq-hero h1{text-wrap:balance;line-height:1.12;max-width:10em}
 .sq-emblem{position:relative;margin-bottom:6px}
 .sq-emblem img{display:block;transform:rotate(-6deg);filter:drop-shadow(0 4px 0 #14152a)}

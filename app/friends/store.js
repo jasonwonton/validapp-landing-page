@@ -9,6 +9,7 @@ import * as API from "./api.js";
 import { COPY, QUICK_ADD, asksBeforeAdding, failureMessage, resetsAtOf, sameId } from "./model.js";
 
 const REQUESTS_MAX_AGE_MS = 60_000;
+const GROUP_GRAPH_MAX_AGE_MS = 10 * 60_000; // FriendGraphCache.ttl
 const FRIENDS_PAGE = 100;
 const FRIENDS_SEARCH_PAGE = 500;
 const FRIENDS_MAX_PAGES = 40;
@@ -51,11 +52,15 @@ function freshState() {
 export function createFriendsStore({ request, getUserId, userMessage, now = () => new Date() }) {
     let state = freshState();
     let generation = 0;
+    let groupRead = null;
     const events = new EventTarget();
     const tasks = { requests: null, friends: null, allFriends: null, suggestions: null };
     let limitTimer = null;
 
-    const emit = (detail = {}) => events.dispatchEvent(new CustomEvent("change", { detail }));
+    const emit = (detail = {}) => {
+        if (detail.changed) groupRead = null;
+        events.dispatchEvent(new CustomEvent("change", { detail }));
+    };
     const viewer = () => {
         const id = getUserId();
         if (!id) return null;
@@ -161,6 +166,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
                 if (!alive(userId, epoch)) return null;
                 state.requests = {
                     can_add_people: answer?.can_add_people !== false,
+                    outgoingKnown: Array.isArray(answer?.outgoing),
                     incoming: Array.isArray(answer?.incoming) ? answer.incoming : [],
                     outgoing: Array.isArray(answer?.outgoing) ? answer.outgoing : [],
                     // A public account's fan adds (Followers reads them when there are any).
@@ -256,6 +262,72 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
             }
         })().catch(() => null).finally(() => { if (epoch === generation) tasks.allFriends = null; });
         return tasks.allFriends;
+    }
+
+    // GroupAddFriendsModel only offers a batch after a complete graph. Share
+    // the bounded friend read across rooms until a relationship changes.
+    async function groupKnown() {
+        const userId = viewer(), epoch = generation;
+        if (!userId) return null;
+        const pending = await loadRequests();
+        if (!alive(userId, epoch) || !pending?.outgoingKnown || pending.outgoing.some(p => !p?.user_id)) return null;
+        const at = now().getTime();
+        if (groupRead && at - groupRead.at < GROUP_GRAPH_MAX_AGE_MS) return groupRead.promise;
+        const read = { at };
+        groupRead = read;
+        read.promise = (async () => {
+            const ids = new Set();
+            let cursor = null;
+            for (let page = 0; page < 4; page++) {
+                const data = await API.getFriends(request, userId, { limit: FRIENDS_SEARCH_PAGE, cursor });
+                if (groupRead !== read || !alive(userId, epoch) || !Array.isArray(data?.friends) || data.friends.some(p => !p?.user_id)) return null;
+                for (const person of data.friends) ids.add(person.user_id);
+                if (data.next_cursor == null) return data.total === ids.size ? ids : null;
+                if (!data.next_cursor || cursor === data.next_cursor) return null;
+                cursor = data.next_cursor;
+            }
+            return null;
+        })().catch(() => null);
+        const ids = await read.promise;
+        if (!ids && groupRead === read) groupRead = null;
+        return ids;
+    }
+
+    async function addGroupFriends(chatId, members) {
+        const userId = viewer(), epoch = generation;
+        if (!userId) return null;
+        const people = new Map(members.map(person => [person.user_id, person]));
+        const ids = [...people.keys()];
+        if (ids.some(id => isBusy(id) || ["added", "requested", "self"].includes(relation(id)))) return null;
+        const keys = ids.map(id => id.toLowerCase());
+        for (const key of keys) state.busy.add(key);
+        try {
+            const answer = await API.addGroupFriends(request, userId, chatId, ids);
+            if (!alive(userId, epoch)) return null;
+            if (!Array.isArray(answer?.results)) throw new TypeError("Invalid group response");
+            const results = answer.results.filter(item => people.has(item?.user_id) && !state.forgotten.has(item.user_id.toLowerCase()));
+            for (const { user_id, status, chat_id } of results) {
+                const person = people.get(user_id);
+                if (status === "accepted" || status === "friends") markFriends(person, chat_id);
+                if (status === "requested" && !find(outgoing(), user_id)) {
+                    state.requests.outgoing.unshift({ ...person, source: "group", source_chat_id: chatId, chat_id });
+                    if (chat_id) state.chatIds.set(user_id.toLowerCase(), chat_id);
+                    state.relations.delete(user_id.toLowerCase());
+                }
+            }
+            if (results.some(item => ["accepted", "friends", "requested"].includes(item.status))) {
+                emit({ kind: "relation", personId: null, changed: true });
+                // Replace provisional room cards with full People cards and authoritative totals.
+                void loadRequests({ force: true });
+                if (results.some(item => ["accepted", "friends"].includes(item.status))) void loadFriends();
+            }
+            return results;
+        } finally {
+            if (alive(userId, epoch)) {
+                for (const key of keys) state.busy.delete(key);
+                emit({ kind: "busy" });
+            }
+        }
     }
 
     async function loadSuggestions() {
@@ -717,6 +789,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
 
     function reset() {
         generation++;
+        groupRead = null;
         clearTimeout(limitTimer);
         for (const key of Object.keys(tasks)) tasks[key] = null;
         state = freshState();
@@ -727,7 +800,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         events,
         get state() { return state; },
         relation, isResolved, card, isForgotten: (personId) => state.forgotten.has(String(personId).toLowerCase()), isPublic, chatId, isBusy, canAddPeople, addLimitMessage, asksBefore,
-        incoming, outgoing, friendItems,
+        incoming, outgoing, friendItems, groupKnown, addGroupFriends,
         loadRequests, loadFriends, loadMoreFriends, loadAllFriends, loadSuggestions, loadQuickAdd, loadAddQuota, loadPage, lookup, resolveLink, myLink,
         loadFollows, loadFans, dropFan, dropFollowing, noteFollowerGone,
         add, accept, ignore, cancel, unfriend, dismiss, forget, reset,

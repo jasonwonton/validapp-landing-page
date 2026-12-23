@@ -150,7 +150,7 @@ export function editor(d) {
     const sport = month <= 2 || month === 12 ? "basketball_game" : month <= 5 ? "baseball_game"
         : month >= 8 ? "football_game" : "sports_game";
     const choices = Object.fromEntries(Object.entries(activities)
-        .filter(([key]) => !key.endsWith("_game") || key === sport)
+        .filter(([key]) => !key.endsWith("_game") || key === sport || key === d.activity)
         .map(([key,value]) => [key,value.join(" ")]));
     const invited = names(d.people.filter(p => d.picked.includes(p.user_id)));
     const cover = d.open ? `<section class="pl-shot">

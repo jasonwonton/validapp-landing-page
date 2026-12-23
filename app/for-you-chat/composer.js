@@ -1,7 +1,7 @@
 import { esc } from "../for-you/view.js";
 import { warningKind } from "./safety.js";
 
-export function composer({ form, valid, send, sentCount, room, onMessage, onRefusal }) {
+export function composer({ form, valid, send, sentCount, room, onMessage, onRefusal, onDelivery, mine }) {
     form.innerHTML = `<div data-reply hidden></div><div role="status" hidden></div>
         <div class="dm-input"><textarea aria-label="Message" placeholder="Message" rows="1" maxlength="2000"></textarea>
         <button aria-label="Send" type="submit" disabled>
@@ -12,6 +12,12 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
     const reply = form.querySelector("[data-reply]");
     const status = form.querySelector("[role=status]");
     let sending = false, target, pending, warned, nudged;
+    let delivery;
+    function setDelivery(next) {
+        if (delivery === next) return;
+        delivery = next;
+        onDelivery(next);
+    }
     const body = () => text.value.trim();
     function update() {
         text.readOnly = sending;
@@ -21,6 +27,7 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
         status.hidden = true;
         status.replaceChildren();
         pending = null;
+        setDelivery(null);
         if (!body()) warned = nudged = null;
         update();
     }
@@ -37,7 +44,7 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
         if (sending) return;
         target = message;
         reply.hidden = !message;
-        reply.innerHTML = message ? `<span>Replying to · ${esc(message.body)}</span><button type="button" aria-label="Cancel reply">×</button>` : "";
+        reply.innerHTML = message ? `<span>Replying to ${mine(message) ? "yourself" : "@" + esc(room().peer_username)} · ${esc(message.body)}</span><button type="button" aria-label="Cancel reply">×</button>` : "";
         if (message) reply.querySelector("button").onclick = () => replyTo(null);
         resetWarning();
         text.focus();
@@ -62,18 +69,17 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
         const payload = pending;
         sending = true;
         status.hidden = true;
+        setDelivery({ body: payload.body, replyId: payload.reply_to_message_id,
+            created_at: delivery?.created_at || new Date().toISOString(), sending: true });
         update();
+        let message;
         try {
-            const message = await send(payload);
-            if (!valid()) return;
-            text.value = "";
-            clearReply();
-            resetWarning();
-            window.ValidPreferences?.haptic?.("success");
-            onMessage(message);
+            message = await send(payload);
         } catch (error) {
-            if (!valid()) return;
+            if (!valid() || !room()) return;
             const detail = error?.detail;
+            const retryable = !error.status || error.status >= 500 || error.status === 408;
+            setDelivery(retryable ? { ...delivery, sending: false } : null);
             if (error.status === 409 && detail?.code === "dm_putdown_nudge") {
                 nudged = true;
                 warn([detail.title, detail.message].filter(Boolean).join(" · ") || "This might be hurtful.", () => {
@@ -91,19 +97,33 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
                     delete pending.reply_to_message_id;
                     status.innerHTML = "<p>That message can’t be replied to. Tap to send without the reply.</p>";
                     onRefusal(error, payload.reply_to_message_id);
-                } else status.textContent = detail?.message || "Couldn't send your message.";
-                if (unavailable || !error.status || error.status >= 500 || error.status === 408) {
+                } else {
+                    status.textContent = detail?.message || (retryable ? "" : "Couldn't send your message.");
+                    status.hidden = !status.textContent;
+                }
+                if (unavailable) {
                     const retry = document.createElement("button");
                     retry.type = "button";
                     retry.textContent = "Try again";
                     retry.onclick = deliver;
                     status.append(retry);
-                } else {
+                } else if (!retryable) {
                     pending = null;
                     if (onRefusal(error)) resetWarning();
                 }
             }
+            return;
         } finally { sending = false; update(); }
+
+        // A local render failure after server acknowledgement must never
+        // turn a delivered message into a second send.
+        if (!valid() || !room()) return;
+        delivery = null;
+        text.value = "";
+        clearReply();
+        resetWarning();
+        onMessage(message);
+        window.ValidPreferences?.haptic?.("success");
     }
 
     text.oninput = resetWarning;
@@ -127,5 +147,14 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
         if (kind) warn("This might make someone uncomfortable. Are you sure you want to send it?", deliver);
         else void deliver();
     };
-    return { replyTo, reconcileReply, busy: () => sending };
+    return {
+        replyTo, reconcileReply, busy: () => sending,
+        retry() { if (delivery && !delivery.sending) return deliver(); },
+        discard() {
+            if (!delivery || sending) return;
+            text.value = "";
+            clearReply();
+            resetWarning();
+        },
+    };
 }

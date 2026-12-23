@@ -94,7 +94,10 @@ test("signing out forgets a link that was waiting", async ({ page }) => {
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     const confirm = page.locator(".ui-sheet").getByRole("button", { name: /Sign out|Log out/ });
     if (await confirm.count()) await confirm.click();
-    await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), PENDING_KEY)).toBeNull();
+    // logoutAndReset replaces the demo page. Check the next document's
+    // storage after navigation instead of racing the outgoing document.
+    await page.waitForURL(url => url.pathname === "/app/" && url.searchParams.has("signin") && !url.searchParams.has("demo"));
+    expect(await page.evaluate((key) => localStorage.getItem(key), PENDING_KEY)).toBeNull();
 });
 
 test("a link whose read failed stays for the next start, then opens (RootModel keeps it until it resolves)", async ({ page }) => {

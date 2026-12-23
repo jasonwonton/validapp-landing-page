@@ -1,3 +1,4 @@
+import { scrollToFeedPost } from "./fixtures/for-you-pager.js";
 import { serveVideoRanges } from "./fixtures/for-you-video.js";
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
@@ -110,7 +111,7 @@ test("Moving through posts stays silent, then tapping a caption link gives one s
 
 test("A request to follow a private creator ticks once and never announces a successful follow", async ({ page }) => {
     await openFeed(page);
-    await page.locator("[data-fy-pager]").evaluate((pager) => pager.scrollTo({ top: pager.clientHeight * 2, behavior: "instant" }));
+    await scrollToFeedPost(page, 2);
     const id = await page.evaluate(() => window.__validForYou.debug().posts[2]);
     await expect.poll(() => page.evaluate(() => window.__validForYou.debug().current)).toBe(id);
     const follow = page.locator(`[data-fy-page="${id}"] [data-fy-action=follow]`);

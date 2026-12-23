@@ -5,6 +5,7 @@
 //
 //   const choice = await openSendTo({ api, userId, config, mode: "capture", startsWithStory: true });
 //   if (choice) queue(choice.story, choice.tags, choice.chatIds);
+import { schoolPeople } from "../classmate-directory.js";
 import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { escapeChatHTML as escapeHTML, isGroupChatSummary, normalizeChat, safeMediaURL, streakAtRisk, streakBroken, streakTimeLeft } from "../chat/models.js";
@@ -19,6 +20,8 @@ const START_CHAT_CONCURRENCY = 6;
 const CAPTURE_CHAT_PAGES = 5;
 const MEMENTO_CHAT_PAGES = 10;
 const CHAT_PAGE_SIZE = 100;
+const PEOPLE_BATCH = 50;
+const MORE_PEOPLE = '<button type="button" class="secondary-button" data-more-people>Load more</button>';
 
 // MementoAudienceLimits: /config daily_entry_max_audience_chats, clamped to
 // 1...500; builds before that field used 10.
@@ -142,12 +145,15 @@ export function openSendTo({
     picks = null, onShown = null, inviteNumbers = null, isDay1 = false,
     forYouMedia = null,
 } = {}) {
+    const read = new AbortController();
+    const revision = api.sessionRevision;
+    const current = () => !read.signal.aborted && api.sessionRevision === revision && String(api.user?.id) === String(userId);
     const memento = mode === "memento";
     const id = `send-to-${++sheetSequence}`;
     const cap = memento ? mementoAudienceCap(config) : Infinity;
     const kept = keptChat ? normalizeChat(keptChat) : null;
     const state = {
-        loading: true, error: "", query: "", working: false,
+        loading: true, error: "", query: "", working: false, limit: PEOPLE_BATCH, peopleFailed: false,
         chats: kept ? [kept] : [], people: [], classmates: [], blocked: new Set(),
         story: !memento && allowsStory && startsWithStory, tags: [],
         chosenChats: new Set(kept ? [kept.id] : []), chosenPeople: new Set(),
@@ -279,7 +285,7 @@ export function openSendTo({
         const slot = $(".send-to-story-slot");
         if (memento || !allowsStory) { slot.innerHTML = ""; return; }
         const tags = state.tags.length;
-        slot.innerHTML = `<button type="button" class="send-to-row send-to-story ${state.story ? "selected" : ""}" data-send-to-story aria-pressed="${state.story}" aria-label="My Story" aria-description="${state.story ? "Selected" : "Not selected"}"><span class="send-to-avatar send-to-story-icon" aria-hidden="true">${uiIcon("circle-dashed")}</span><span class="send-to-row-copy"><strong>My Story</strong><small>Your school sees it for 24 hours</small></span>${mark(state.story)}</button>${state.story ? `<button type="button" class="send-to-tag-row" data-send-to-tags>${uiIcon("person-badge-plus")}<span>${tags ? `Tagged ${tags}` : "Tag classmates"}</span>${uiIcon("next")}</button>` : ""}`;
+        slot.innerHTML = `<button type="button" class="send-to-row send-to-story ${state.story ? "selected" : ""}" data-send-to-story aria-pressed="${state.story}" aria-label="My Story" aria-description="${state.story ? "Selected" : "Not selected"}"><span class="send-to-avatar send-to-story-icon" aria-hidden="true">${uiIcon("circle-dashed")}</span><span class="send-to-row-copy"><strong>My Story</strong><small>Your school sees it for 24 hours</small></span>${mark(state.story)}</button>${state.story ? `<button type="button" class="send-to-tag-row" data-send-to-tags${state.loading || state.peopleFailed ? " disabled" : ""}>${uiIcon("person-badge-plus")}<span>${tags ? `Tagged ${tags}` : "Tag classmates"}</span>${uiIcon("next")}</button>` : ""}`;
     }
 
     function renderList() {
@@ -289,14 +295,17 @@ export function openSendTo({
             return;
         }
         const groups = sections().filter((section) => (section.chats || section.people || section.invites).length);
+        const retry = state.peopleFailed ? `<p class="send-to-empty">Couldn't load people.</p><button type="button" class="secondary-button" data-retry-people>Try again</button>` : "";
         if (!groups.length) {
+            if (retry) { list.innerHTML = retry; return; }
             list.innerHTML = `<p class="send-to-empty">${state.error ? escapeHTML(state.error) : state.query.trim() ? "No matches." : "No one to send to yet."}</p>`;
             return;
         }
         const allIds = memento ? selectAllIds() : [];
         const allChosen = allIds.length > 0 && allIds.every((chatId) => state.chosenChats.has(chatId));
-        list.innerHTML = groups.map((section) => {
-            const rows = section.chats ? section.chats.map(chatRow) : section.invites ? section.invites.map(inviteRow) : section.people.map(personRow);
+        list.innerHTML = retry + groups.map((section) => {
+            const rows = section.chats ? section.chats.map(chatRow) : section.invites ? section.invites.map(inviteRow) : section.people.slice(0, state.limit).map(personRow);
+            if (section.people?.length > state.limit) rows.push(MORE_PEOPLE);
             const selectAll = section.selectAll && allIds.length > 1
                 ? `<button type="button" class="send-to-select-all" data-send-to-select-all="${allChosen ? "off" : "on"}">${allChosen ? "Deselect all" : "Select all"}</button>` : "";
             const note = section.note ? `<p class="send-to-section-note">${escapeHTML(section.note)}</p>` : "";
@@ -370,7 +379,7 @@ export function openSendTo({
     }
 
     function togglePerson(personId) {
-        if (state.working) return;
+        if (state.working || !state.people.some(person => person.id === personId)) return;
         if (state.chosenPeople.has(personId)) state.chosenPeople.delete(personId);
         else if (!full()) { state.chosenPeople.add(personId); state.order.push(`person:${personId}`); }
         haptic?.("selection");
@@ -396,6 +405,7 @@ export function openSendTo({
             if (!allowsChats) return [];
             const rows = [];
             for (let page = 0; page < pages; page++) {
+                if (!current()) return [];
                 const result = await api.getChats(userId, CHAT_PAGE_SIZE, page * CHAT_PAGE_SIZE);
                 const items = Array.isArray(result) ? result : result?.items || [];
                 rows.push(...items);
@@ -403,14 +413,8 @@ export function openSendTo({
             }
             return rows;
         };
-        const [chats, classmates, contacts, blocked] = await Promise.allSettled([
-            loadChats(),
-            allowsChats || allowsStory ? api.getClassmates(userId, "", 500) : Promise.resolve([]),
-            allowsChats && api.getAllContacts ? api.getAllContacts(userId) : Promise.resolve([]),
-            api.getBlockedUsers ? api.getBlockedUsers(userId) : Promise.resolve([]),
-        ]);
-        state.loading = false;
-        state.blocked = new Set((blocked.status === "fulfilled" && Array.isArray(blocked.value) ? blocked.value : []).map((user) => String(user.user_id || user.id || user.blocked_user_id)));
+        const [chats, people] = await Promise.allSettled([loadChats(), readPeople()]);
+        if (!current()) return dialog.close();
         const chatRows = (chats.status === "fulfilled" ? chats.value : []).map(normalizeChat)
             // CaptureFlowModel: accepted chats with nobody the viewer blocked;
             // MementoAudience.eligible: active chats that take a Memento today.
@@ -418,8 +422,41 @@ export function openSendTo({
             .filter((chat) => !memento || (chat.status === "active" && chat.is_memento_eligible_today !== false));
         if (kept && !chatRows.some((chat) => chat.id === kept.id)) chatRows.unshift(kept);
         state.chats = chatRows;
-        const classmateRows = classmates.status === "fulfilled" ? (Array.isArray(classmates.value) ? classmates.value : classmates.value?.items || []) : [];
-        state.classmates = classmateRows.filter((person) => !state.blocked.has(String(person.user_id || person.id)));
+        if (people.status === "fulfilled") applyPeople(people.value);
+        else state.peopleFailed = true;
+        await loadInvites();
+        if (!current()) return dialog.close();
+        state.loading = false;
+        if (chats.status === "rejected" && !state.chats.length && !state.people.length) state.error = userMessage(chats.reason, "Couldn't load your chats.");
+        render();
+    }
+
+    async function readPeople() {
+        const [classmates, contacts, blocked] = await Promise.allSettled([
+            allowsChats || allowsStory ? schoolPeople(api, userId, read.signal) : [],
+            allowsChats && api.getAllContacts ? api.getAllContacts(userId) : [],
+            api.getBlockedUsers?.(userId),
+        ]);
+        return { classmates, contacts, blocked };
+    }
+
+    function applyPeople({ classmates, contacts, blocked }, retry = false) {
+        // Unlike accepted chats, raw contacts and day-one picks have no server block marker.
+        state.picked = [];
+        state.pickReasons.clear();
+        state.people = [];
+        state.classmates = [];
+        const blockedId = person => person?.user_id || person?.id || person?.blocked_user_id;
+        if (!Array.isArray(blocked.value) || blocked.value.some(person => !blockedId(person))) {
+            state.chosenPeople.clear();
+            state.peopleFailed = true;
+            return;
+        }
+        state.blocked = new Set(blocked.value.map(person => String(blockedId(person))));
+        const chatRows = state.chats;
+        state.peopleFailed = classmates.status === "rejected";
+        const classmateRows = (classmates.value || []).filter(person => person?.user_id || person?.id);
+        state.classmates = classmateRows.filter(person => !state.blocked.has(String(person.user_id || person.id)));
         if (allowsChats) {
             const partners = new Set(chatRows.filter((chat) => !isGroupChatSummary(chat))
                 .map((chat) => String((chat.member_previews || []).find((member) => String(member.user_id) !== String(userId))?.user_id || "")).filter(Boolean));
@@ -430,9 +467,23 @@ export function openSendTo({
                 .sort((a, b) => Number(b.contact) - Number(a.contact) || Number(b.school_mate) - Number(a.school_mate)
                     || b.mutual - a.mutual || a.name.localeCompare(b.name));
         }
-        if (picks?.length) applyPicks(picks);
-        await loadInvites();
-        if (chats.status === "rejected" && !state.chats.length && !state.people.length) state.error = userMessage(chats.reason, "Couldn't load your chats.");
+        if (picks?.length) applyPicks(picks, !retry);
+        if (retry) {
+            const available = personById();
+            for (const id of state.chosenPeople) if (!available.has(id)) state.chosenPeople.delete(id);
+        }
+    }
+
+    async function retryPeople() {
+        if (!state.peopleFailed || state.loading || state.working) return;
+        state.peopleFailed = false;
+        state.loading = true;
+        render();
+        const directory = await readPeople();
+        if (!current()) return dialog.close();
+        if (state.working) { state.peopleFailed = true; state.loading = false; return; }
+        applyPeople(directory, true);
+        state.loading = false;
         render();
     }
 
@@ -482,7 +533,7 @@ export function openSendTo({
     // DailyHighlightComposerView.applyPicks: each pick with no one-to-one chat
     // joins the people (first, with why) and is chosen; someone the viewer
     // already has a chat with is left to that chat's row.
-    function applyPicks(list) {
+    function applyPicks(list, select) {
         const partners = new Set(state.chats.filter((chat) => !isGroupChatSummary(chat))
             .map((chat) => String((chat.member_previews || []).find((member) => String(member.user_id) !== String(userId))?.user_id || "")).filter(Boolean));
         for (const pick of list.slice(0, 5)) {
@@ -494,7 +545,7 @@ export function openSendTo({
             }
             state.pickReasons.set(id, pickReasonLine(pick.reason));
             state.picked.push(id);
-            if (!full() && !state.chosenPeople.has(id)) { state.chosenPeople.add(id); state.order.push(`person:${id}`); }
+            if (select && !full() && !state.chosenPeople.has(id)) { state.chosenPeople.add(id); state.order.push(`person:${id}`); }
         }
     }
 
@@ -504,7 +555,7 @@ export function openSendTo({
         const failed = [];
         const queue = [...people];
         const worker = async () => {
-            while (queue.length) {
+            while (queue.length && current()) {
                 const person = queue.shift();
                 if (state.started.has(person.id)) continue;
                 if (!state.requestIds.has(person.id)) state.requestIds.set(person.id, crypto.randomUUID());
@@ -547,6 +598,7 @@ export function openSendTo({
         const finish = (value) => {
             if (settled) return;
             settled = true;
+            read.abort();
             resolve(value);
             dialog.close();
         };
@@ -565,6 +617,7 @@ export function openSendTo({
                     confirmLabel: "Invite & send",
                     cancelLabel: "Cancel",
                 });
+                if (!current()) return finish(null);
                 if (!yes) return;
             }
             const counts = picks || isDay1 ? day1SendCounts({ picked: state.picked, chosenPeople: state.chosenPeople, chosenChats: state.chosenChats.size, invites: state.chosenInvites.size }) : null;
@@ -572,6 +625,7 @@ export function openSendTo({
             renderBar();
             if (state.chosenInvites.size) {
                 const invited = await inviteContacts();
+                if (!current()) return finish(null);
                 if (!invited.ok) {
                     state.working = false;
                     render();
@@ -582,6 +636,7 @@ export function openSendTo({
             }
             renderBar();
             const failed = people.length ? await startChats(people) : [];
+            if (!current()) return finish(null);
             state.working = false;
             if (failed.length) {
                 render();
@@ -611,6 +666,7 @@ export function openSendTo({
                 }
                 state.working = false;
             }
+            if (!current()) return finish(null);
             const list = sections().filter((section) => section.chats).flatMap((section) => section.chats);
             const order = new Map(list.map((chat, index) => [chat.id, index]));
             const chats = chosen().chats.sort((a, b) => Number(isKept(b)) - Number(isKept(a)) || (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
@@ -623,23 +679,27 @@ export function openSendTo({
         dialog.addEventListener("click", (event) => {
             const target = event.target.closest("button");
             if (!target || target.disabled) return;
+            if (!current()) return finish(null);
+            if (target.matches("[data-retry-people]")) return void retryPeople();
+            if (target.matches("[data-more-people]")) { state.limit += PEOPLE_BATCH; return renderList(); }
             if (target.matches("[data-send-to-cancel]")) return finish(null);
             if (target.matches("[data-send-to-confirm]")) return void confirm();
             if (target.matches("[data-send-to-story]")) { state.story = !state.story; haptic?.("selection"); return render(); }
             if (target.matches("[data-send-to-tags]")) return void openTags();
-            if (target.matches("[data-send-to-clear]")) { search.value = ""; state.query = ""; render(); return search.focus(); }
+            if (target.matches("[data-send-to-clear]")) { search.value = ""; state.query = ""; state.limit = PEOPLE_BATCH; render(); return search.focus(); }
             if (target.dataset.sendToSelectAll) return selectAll(target.dataset.sendToSelectAll === "on");
             if (target.dataset.sendToChat) return toggleChat(target.dataset.sendToChat);
             if (target.dataset.sendToPerson) return togglePerson(target.dataset.sendToPerson);
             if (target.dataset.sendToInvite) return toggleInvite(target.dataset.sendToInvite);
         });
-        search.addEventListener("input", () => { state.query = search.value; render(); });
+        search.addEventListener("input", () => { state.query = search.value; state.limit = PEOPLE_BATCH; render(); });
         // No dismissing while chats are being started (interactiveDismissDisabled).
         dialog.addEventListener("cancel", (event) => { event.preventDefault(); if (!state.working) finish(null); });
         // A session that ends in place takes the sheet (and the row) with it.
         const onSessionEnd = () => { state.working = false; finish(null); };
         window.addEventListener("valid:session-expired", onSessionEnd);
         dialog.addEventListener("close", () => {
+            read.abort();
             window.removeEventListener("valid:session-expired", onSessionEnd);
             state.forYou?.destroy?.();
             state.forYou = null;
@@ -648,7 +708,8 @@ export function openSendTo({
         }, { once: true });
 
         async function openTags() {
-            const tags = await openStoryTags({ api, classmates: state.classmates, loading: state.loading, selected: state.tags });
+            const tags = await openStoryTags({ api, classmates: state.classmates, signal: read.signal, selected: state.tags });
+            if (!current()) return finish(null);
             if (tags) state.tags = tags;
             render();
         }
@@ -678,11 +739,12 @@ export function openSendTo({
 }
 
 // StoryTagPeopleView: classmates to notify when the Story posts.
-export function openStoryTags({ api, classmates = [], loading = false, selected = [] } = {}) {
+export function openStoryTags({ api, classmates = [], signal, selected = [] } = {}) {
     const dialog = document.createElement("dialog");
     const id = `story-tags-${++sheetSequence}`;
     dialog.className = "send-to-sheet story-tags-sheet";
     dialog.setAttribute("aria-labelledby", `${id}-title`);
+    let limit = PEOPLE_BATCH;
     const chosen = [...selected];
     let query = "";
     dialog.innerHTML = `
@@ -700,14 +762,13 @@ export function openStoryTags({ api, classmates = [], loading = false, selected 
     function render() {
         const q = normalizedQuery(query);
         const rows = people.filter((person) => !q || [person.name, person.username].some((value) => String(value || "").toLowerCase().includes(q)));
-        $(".send-to-list").innerHTML = loading && !people.length ? `<p class="send-to-empty">Finding classmates…</p>`
-            : rows.length ? rows.map((person) => {
+        $(".send-to-list").innerHTML = rows.length ? rows.slice(0, limit).map((person) => {
                 const on = chosen.includes(person.id);
                 const disabled = !on && chosen.length >= STORY_TAG_LIMIT;
                 const image = safeMediaURL(person.avatar, api);
                 const initial = escapeHTML(person.name.slice(0, 1));
                 return `<button type="button" class="send-to-row ${on ? "selected" : ""}" data-tag-person="${escapeHTML(person.id)}" aria-pressed="${on}"${disabled ? " disabled" : ""}><span class="send-to-avatar" aria-hidden="true">${image ? mediaImageMarkup(image, { initials: initial }) : `<span>${initial}</span>`}</span><span class="send-to-row-copy"><strong>${escapeHTML(person.name)}</strong>${person.username ? `<small>@${escapeHTML(person.username)}</small>` : ""}</span><span class="send-to-mark ${on ? "selected" : ""}" aria-hidden="true">${uiIcon(on ? "checkmark-circle-filled" : "circle-outline")}</span></button>`;
-            }).join("") : `<p class="send-to-empty">${q ? "No matches." : "No classmates yet."}</p>`;
+            }).join("") + (rows.length > limit ? MORE_PEOPLE : "") : `<p class="send-to-empty">${q ? "No matches." : "No classmates yet."}</p>`;
         $(".send-to-send-title").textContent = chosen.length ? `Tag ${chosen.length}` : "No tags";
     }
     return new Promise((resolve) => {
@@ -715,6 +776,7 @@ export function openStoryTags({ api, classmates = [], loading = false, selected 
         dialog.addEventListener("click", (event) => {
             const target = event.target.closest("button");
             if (!target || target.disabled) return;
+            if (target.matches("[data-more-people]")) { limit += PEOPLE_BATCH; return render(); }
             if (target.matches("[data-tags-cancel]")) return dialog.close();
             if (target.matches("[data-tags-confirm]")) { result = [...chosen]; return dialog.close(); }
             const personId = target.dataset.tagPerson;
@@ -724,8 +786,14 @@ export function openStoryTags({ api, classmates = [], loading = false, selected 
             else if (chosen.length < STORY_TAG_LIMIT) chosen.push(personId);
             render();
         });
-        $(".send-to-search input").addEventListener("input", (event) => { query = event.target.value; render(); });
-        dialog.addEventListener("close", () => { resolve(result); dialog.remove(); }, { once: true });
+        $(".send-to-search input").addEventListener("input", (event) => { query = event.target.value; limit = PEOPLE_BATCH; render(); });
+        const dismiss = () => dialog.close();
+        signal?.addEventListener("abort", dismiss, { once: true });
+        dialog.addEventListener("close", () => {
+            signal?.removeEventListener("abort", dismiss);
+            resolve(result);
+            dialog.remove();
+        }, { once: true });
         document.body.append(dialog);
         dialog.showModal();
         render();

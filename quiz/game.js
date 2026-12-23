@@ -19,9 +19,9 @@ const logo = '<img width="88" height="88" alt="" src="/quiz/brain.svg">';
 const tabs = (items, selected) => `<div class="sq-tabs segmented-control">${Object.entries(items).map(([id,label]) =>
     `<button class="segment${selected===id?' active':''}" data-action="${id}" aria-pressed="${selected===id}">${label}</button>`).join('')}</div>`;
 
-export function mount(root, {request, member = false, photo, close, profile, destination = 'home'}) {
+export function mount(root, {request, member = false, photo, close, profile, destination = 'home', challenge: memberChallenge}) {
     let timer, clock, rivalTimer, generation = 0, last, active, schools = [], scope = 'school', board;
-    const code = !member && new URL(location.href).searchParams.get('c');
+    const code = member ? memberChallenge : new URL(location.href).searchParams.get('c');
     const challenge = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(code) ? code : null;
     const endpoint = '/school-quiz/' + (member ? 'play' : 'guest');
     const post = body => request(endpoint, {
@@ -51,16 +51,30 @@ export function mount(root, {request, member = false, photo, close, profile, des
         screen('Smartest School', `<div class="sq-center sq-hero"><div class="sq-emblem">${logo}</div>
             <h1>${challenge ? 'Beat my score' : 'Which school is the smartest?'}</h1>
             ${challenge ? '' : `<p class="sq-pitch">Represent your school in Trivia!</p>`}</div>
-            ${challenge ? '' : '<div class="sq-current"></div>'}
+            ${challenge && !member ? '' : '<div class="sq-current"></div>'}
             <small>5 questions · 10 seconds each</small>
-            ${btn('join','Play 1v1','sq-main')}
-            ${member ? btn('board','Rankings') : ''}`);
-        if (challenge) return;
+            ${btn('join',member && challenge ? 'Play challenge' : 'Play 1v1','sq-main')}
+            ${member && !challenge ? btn('board','Rankings') : ''}`);
+        if (challenge && !member) return;
         const token = generation;
         const current = root.querySelector('.sq-current');
-        post({op:'rating'}).then(data=>{
-            if (generation !== token || !Number.isInteger(data.rating)) return;
+        const preview = challenge ? post({op:'rating',challenge}).catch(err=>{
+            // Older member servers accept a challenge only on join. Keep the player's own rating.
+            if (token !== generation || err.status !== 422) throw err;
+            return post({op:'rating'}).then(({rating})=>({rating}));
+        }) : post({op:'rating'});
+        preview.then(data=>{
+            if (generation !== token) return;
+            const creator = member && challenge && data.challenger;
+            const name = creator?.name?.trim();
+            if (name) {
+                const hero = root.querySelector('.sq-hero');
+                hero.querySelector('h1').textContent = 'Beat ' + name + '’s score';
+                if (creator.profile_picture_url) hero.querySelector('.sq-emblem').outerHTML = avatar(creator);
+            }
+            if (!Number.isInteger(data.rating)) return;
             current.textContent = (member ? 'Your Elo ' : 'Guest Elo ') + data.rating;
+            if (name && Number.isInteger(creator.rating)) current.textContent += ' · ' + name + '’s Elo ' + creator.rating;
         }).catch(()=>{ /* Play remains available if the optional rating read fails. */ });
     };
     function error(err, retry) {
@@ -70,9 +84,10 @@ export function mount(root, {request, member = false, photo, close, profile, des
         }
         const missing = err.status === 404;
         if (missing && retry==='sync') retry='again';
+        const newMatch = member ? btn('again','New match','sq-main') : '<a class="sq-main" href="/quiz/">New match</a>';
         screen('Smartest School',`<div class="sq-center"><h2>${missing ? 'Quiz unavailable' :
             err.status === 403 ? 'Join a school to play' : 'Couldn’t connect'}</h2></div>` +
-            (missing && challenge ? '<a class="sq-main" href="/quiz/">New match</a>' : btn(retry,'Try again','sq-main')));
+            (missing && challenge ? newMatch : btn(retry,'Try again','sq-main')));
     }
     function avatar(person) {
         const url = person?.profile_picture_url;

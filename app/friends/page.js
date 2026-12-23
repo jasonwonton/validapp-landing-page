@@ -14,6 +14,9 @@ import {
     followingRows, shownTab, tabTitle,
 } from "./follows.js";
 
+import { schoolPeople } from "../classmate-directory.js";
+
+const SEARCH_BATCH = 50;
 const LOOKUP_DEBOUNCE_MS = 400;
 
 // Keep each unchanged request in place through a refresh. Replacing a pressed
@@ -58,7 +61,7 @@ const isOpen = (screen) => Boolean(screen && !screen.classList.contains("hidden"
  * @param {ReturnType<import("./flows.js").createFlows>} options.flows
  */
 export function createFriendsPages({
-    store, flows, faceURL, getUserId, getClassmates, openScreen, closeScreen, openProfile, leaveForChat,
+    store, flows, faceURL, getUserId, getAPI, openScreen, closeScreen, openProfile, leaveForChat,
     offerWave = (_, result) => result, postingIdentities = () => false, openRequest,
 }) {
     let page = null;
@@ -72,6 +75,9 @@ export function createFriendsPages({
         lookupState: null, // "searching" | "found" | "notFound" | "failed"
         lookupPerson: null,
         classmates: null,
+        directory: null,
+        directoryFailed: false,
+        limit: SEARCH_BATCH,
         error: null,
         openingId: null,
     };
@@ -94,6 +100,7 @@ export function createFriendsPages({
     /** Opens the page (Chats header, or Quick Add's See all on Suggested). */
     function open({ segment = "friends" } = {}) {
         ensurePage();
+        clearDirectory();
         view.segment = segment;
         view.expanded = false;
         view.error = null;
@@ -110,17 +117,45 @@ export function createFriendsPages({
 
     function setQuery(value) {
         view.query = value;
+        view.limit = SEARCH_BATCH;
         clearTimeout(view.lookupTimer);
         view.lookupKey = null;
         view.lookupState = null;
         view.lookupPerson = null;
     }
 
+    function clearDirectory() {
+        view.directory?.abort();
+        view.directory = null;
+        view.classmates = null;
+        view.directoryFailed = false;
+    }
+
+    async function readDirectory() {
+        if (view.directory || view.classmates) return;
+        const api = getAPI(), viewer = getUserId(), revision = api.sessionRevision;
+        const read = view.directory = new AbortController();
+        const current = () => !read.signal.aborted && getAPI() === api && getUserId() === viewer && api.sessionRevision === revision;
+        view.directoryFailed = false;
+        try {
+            const [people, blocks] = await Promise.all([schoolPeople(api, viewer, read.signal), api.getBlockedUsers(viewer)]);
+            if (!current()) return;
+            if (!Array.isArray(blocks) || blocks.some(person => !person?.user_id)) throw new Error("Block list unavailable");
+            const hidden = new Set(blocks.map(person => String(person.user_id)));
+            view.classmates = people.filter(person => person?.user_id && !hidden.has(String(person.user_id)));
+        } catch {
+            if (current()) view.directoryFailed = true;
+        } finally {
+            if (view.directory === read) view.directory = null;
+            if (current()) render();
+        }
+    }
+
     function onSearch(value) {
         setQuery(value);
         if (isSearching(value)) {
             void store.loadAllFriends();
-            if (!view.classmates) void Promise.resolve(getClassmates()).then((people) => { view.classmates = people || []; render(); }).catch(() => { view.classmates = []; });
+            void readDirectory();
             // The exact username (13+ only), after a 0.4 s pause.
             if (store.canAddPeople() && looksLikeUsername(value)) {
                 const key = normalizeUsername(value);
@@ -162,6 +197,8 @@ export function createFriendsPages({
     async function onPageClick(event) {
         const action = event.target.closest("[data-friends-action]")?.dataset.friendsAction;
         if (action === "close") return close();
+        if (action === "more-matches") { view.limit += SEARCH_BATCH; return render(); }
+        if (action === "retry-directory") { void readDirectory(); return render(); }
         if (action === "dismiss-error") { view.error = null; return render(); }
         if (action === "open-list") return openList();
         if (action === "see-all") { view.expanded = true; return render(); }
@@ -283,12 +320,17 @@ export function createFriendsPages({
             listed.add(id);
             people.push(person);
         };
-        for (const classmate of view.classmates || []) if (matchesQuery(classmate, query)) addPerson(classmate);
         if (view.lookupState === "found" && view.lookupPerson) addPerson(view.lookupPerson);
+        for (const classmate of view.classmates || []) {
+            if (people.length > view.limit) break;
+            if (matchesQuery(classmate, query)) addPerson(classmate);
+        }
         const paused = Boolean(store.addLimitMessage());
         const loading = view.lookupState === "searching" || !view.classmates || (!store.state.friendsComplete && Boolean(store.state.friends?.nextCursor));
         return searchResultsMarkup({
-            friends, people, loading, query,
+            friends: friends.slice(0, view.limit), people: people.slice(0, view.limit), loading, query,
+            hasMore: friends.length > view.limit || people.length > view.limit,
+            directoryFailed: view.directoryFailed,
             usernameNotFound: view.lookupState === "notFound" && looksLikeUsername(query) ? normalizeUsername(query) : null,
             faceOf, busyOf, openingId: view.openingId,
             pillOf: (person) => {
@@ -526,6 +568,7 @@ export function createFriendsPages({
     }
 
     function reset() {
+        clearDirectory();
         clearTimeout(view.lookupTimer);
         listView.observer?.disconnect();
         closeAll({ leaving: true });

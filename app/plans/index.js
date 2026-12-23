@@ -443,13 +443,15 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
 
     // Read at most one eligibility batch per page. Chat shortcuts start with
     // that room alone and can then page through the viewer's other friends.
-    async function compose(s,{chatId,userId,planId,open = false} = {}) {
+    async function compose(s,{chatId,userId,planId,schoolActivity,open = false} = {}) {
         if (open) {
             const allowed = getConfig().plans_whos_down_enabled === true && await capacity(s) > 0;
             if (!valid(s)) return;
             if (!allowed) return list(s);
         }
-        const d = s.draft = {chatId,userId,planId,open,camera:open && cameraEnabled(),activity:"hang_out",kind:open ? "later_today" : "after_school",people:[],picked:[],unavailable:[]};
+        // A School post can suggest a known activity, never its audience or private details.
+        const activity = typeof schoolActivity === "string" && Object.hasOwn(activities,schoolActivity) ? schoolActivity : "hang_out";
+        const d = s.draft = {chatId,userId,planId,open,camera:open && cameraEnabled(),activity,kind:open ? "later_today" : "after_school",people:[],picked:[],unavailable:[]};
         if (open && getConfig().plans_school_post_enabled === true) {
             d.schoolChoice = {enabled:false,detail:"Checking School access…"};
             void checkSchool(s,d);

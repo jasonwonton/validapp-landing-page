@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
 
 // Reporting with the iPhone app's categories (iOS ReportFlowView,
 // Models/ReportCategory.swift): pick what's going on, then optionally say
@@ -67,18 +68,49 @@ test("nudity never offers a photo, and says not to screenshot", async ({ page })
     await expect(sheet).toContainText("Only Valid's safety team sees it, and it's deleted when your report is closed.");
 });
 
+async function attachProof(sheet) {
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    await sheet.locator("[data-report-photo-input]").setInputFiles({ name: "proof.png", mimeType: "image/png", buffer: png });
+    await expect(sheet.getByText("Photo added")).toBeVisible();
+}
+
 test("an added photo is uploaded first and named by the report", async ({ page }) => {
     const sheet = await openMayaProfile(page);
     await sheet.getByRole("button", { name: "Threats or feeling unsafe" }).click();
     await expect(sheet).toContainText("If you're in danger right now, call 911 and tell an adult you trust.");
-    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
-    await sheet.locator("[data-report-photo-input]").setInputFiles({ name: "proof.png", mimeType: "image/png", buffer: png });
-    await expect(sheet.getByText("Photo added")).toBeVisible();
+    await attachProof(sheet);
     await sheet.getByRole("button", { name: "Report & Block" }).click();
     await expect(sheet).toBeHidden();
     const [upload, report] = await calls(page);
     expect(upload).toMatchObject({ kind: "uploadReportPhoto", type: "image/jpeg" });
     expect(report).toMatchObject({ kind: "reportUser", category: "threat", photoId: "00000000-0000-4000-8000-0000000000aa" });
+});
+
+test("a report photo finishing after session expiry cannot submit a report", async ({ page }) => {
+    const sheet = await openMayaProfile(page);
+    await sheet.getByRole("button", { name: "Threats or feeling unsafe" }).click();
+    await attachProof(sheet);
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const upload = DemoAPI.prototype.uploadReportPhoto;
+        DemoAPI.prototype.uploadReportPhoto = async function (...args) {
+            const result = await upload.apply(this, args);
+            await new Promise(resolve => {
+                window.expireAndFinishPhoto = () => {
+                    this.clearSession();
+                    this.sessionRevision = (this.sessionRevision || 0) + 1;
+                    window.dispatchEvent(new Event("valid:session-expired"));
+                    resolve();
+                };
+            });
+            return result;
+        };
+    }, modulePath("demo-api.js"));
+    await sheet.getByRole("button", { name: "Report & Block" }).click();
+    await page.waitForFunction(() => !!window.expireAndFinishPhoto);
+    await page.evaluate(() => window.expireAndFinishPhoto());
+    await expect(sheet).toHaveCount(0);
+    expect((await calls(page)).map(call => call.kind)).toEqual(["uploadReportPhoto"]);
 });
 
 test("no photo row when the server's report photos are off", async ({ page }) => {
@@ -119,4 +151,20 @@ test("a question report sends its category and only the question's seven", async
     await sheet.getByRole("button", { name: "Send Report" }).click();
     await expect(page.locator("#toast")).toContainText("Question reported");
     expect(await calls(page)).toEqual([{ kind: "reportQuestion", questionId: expect.any(Number), reason: null, category: "hate" }]);
+});
+
+test("a report waiting for its stylesheet cannot open over the next session", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1");
+    const opened = await page.evaluate(async path => {
+        const { reportPerson, ensureSafetyStylesheet } = await import(path);
+        const api = { sessionRevision: 1 };
+        const pending = reportPerson({ api, viewerId: "a", reportedUserId: "b", firstName: "Demo" });
+        api.sessionRevision++;
+        await ensureSafetyStylesheet();
+        const dialog = document.querySelector("dialog.report-flow[open]");
+        dialog?.close();
+        await pending;
+        return Boolean(dialog);
+    }, modulePath("safety/index.js"));
+    expect(opened).toBe(false);
 });

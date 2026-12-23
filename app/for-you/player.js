@@ -13,8 +13,8 @@
 //   a per-frame style write.
 
 import { isVideoPost } from "./model.js";
-import { postPageMarkup, endPageMarkup } from "./view.js";
-import { pickVideo } from "./contract.js";
+import { postPageMarkup, feedCardMarkup, endPageMarkup } from "./view.js";
+import { pickVideo, setVideoSource } from "./contract.js";
 
 const POOL_SIZE = 3;
 const IMAGE_WINDOW = 2;
@@ -22,9 +22,14 @@ const SETTLE_IDLE_MS = 140;
 
 export function createPager({
     root, onActive = () => {}, onSettled = () => {}, onVideoEvent = () => {}, onFilled = () => {}, onUnfilled = () => {}, pageOptions = () => ({}),
-    soundOn = () => false, isShown = () => true,
+    soundOn = () => false, isShown = () => true, feedCards = null,
 }) {
     const pages = new Map();
+    // Cards are sibling snap targets, never fake posts. Keep the index of
+    // the next real post for pagination, media recycling and prefetching.
+    const cardNodes = new Map();
+    let activeCard = null;
+    const activePost = () => activeCard ? null : posts[activeIndex] || null;
     const rendered = new Set();
     const lifetime = new AbortController();
     const constrained = navigator.deviceMemory > 0 && navigator.deviceMemory <= 2;
@@ -67,11 +72,13 @@ export function createPager({
         let candidate = null;
         for (const entry of entries) {
             if (!entry.isIntersecting || entry.intersectionRatio < 0.6) continue;
-            const index = posts.findIndex((post) => post.id === entry.target.dataset.fyPage);
-            if (index >= 0) candidate = index;
-            else if (entry.target.dataset.fyEnd !== undefined) candidate = posts.length;
+            if (entry.target.parentElement !== root) continue;
+            const { fyPage, fyCard, fyEnd } = entry.target.dataset;
+            const id = fyCard ? feedCards().get(fyCard) : fyPage;
+            const index = fyEnd !== undefined ? posts.length : posts.findIndex(post => post.id === id);
+            if (index >= 0) candidate = { index, card: fyCard ? entry.target : null };
         }
-        if (candidate !== null && candidate !== activeIndex) activate(candidate);
+        if (candidate && (candidate.index !== activeIndex || candidate.card !== activeCard)) activate(candidate.index, candidate.card);
     }, { root, threshold: [0.6] });
 
     root.addEventListener("scroll", () => {
@@ -144,16 +151,43 @@ export function createPager({
             page.remove();
             pages.delete(id);
         }
+        const cards = posts.length && feedCards ? feedCards() : null;
+        for (const [kind, card] of cardNodes) {
+            if (cards?.has(kind)) continue;
+            observer.unobserve(card);
+            card.remove();
+            cardNodes.delete(kind);
+        }
         let cursor = root.firstElementChild;
+        function place(node) {
+            if (node !== cursor) root.insertBefore(node, cursor);
+            cursor = node.nextElementSibling;
+        }
         for (const post of posts) {
-            const page = pageFor(post);
-            if (page !== cursor) root.insertBefore(page, cursor);
-            cursor = page.nextElementSibling;
+            if (cards?.size) for (const [kind, id] of cards) {
+                if (id !== post.id) continue;
+                let card = cardNodes.get(kind);
+                if (!card) {
+                    const template = document.createElement("template");
+                    template.innerHTML = feedCardMarkup(kind);
+                    card = template.content.firstElementChild;
+                    card.querySelector("[data-fy-continue]").addEventListener("click", () => {
+                        root.focus({ preventScroll: true });
+                        scrollAdjacent(1);
+                    });
+                    cardNodes.set(kind, card);
+                    observer.observe(card);
+                }
+                place(card);
+            }
+            place(pageFor(post));
         }
         renderEnd(end);
-        const newIndex = activeId ? posts.findIndex((post) => post.id === activeId) : -1;
+        const anchor = activeCard ? cards?.get(activeCard.dataset.fyCard) : activeId;
+        const newIndex = anchor ? posts.findIndex((post) => post.id === anchor) : -1;
         if (!posts.length) {
             activeIndex = -1;
+            activeCard = null;
             resumeAt = null;
             clearTimeout(settleTimer);
             return;
@@ -161,7 +195,13 @@ export function createPager({
         if (newIndex >= 0) activeIndex = newIndex;
         // If a post was removed, the next page occupies its snap position.
         // Resolve against this snapshot, without a delayed activation after reset.
-        else activate(Math.min(Math.max(activeIndex, 0), posts.length));
+        else {
+            const index = Math.min(Math.max(activeIndex, 0), posts.length);
+            // A first page of replays or a new page under the old end can
+            // start with a card. Don't briefly play or measure its anchor.
+            const before = pages.get(posts[index]?.id)?.previousElementSibling;
+            activate(index, before?.hasAttribute("data-fy-card") ? before : null);
+        }
         if (!live()) return;
         fillNear(Math.max(0, activeIndex), 1, 2);
         loadImages();
@@ -181,11 +221,13 @@ export function createPager({
         observer.observe(page);
     }
 
-    function activate(index) {
+    function activate(index, card = null) {
         if (lifetime.signal.aborted) return;
         const previous = activeIndex;
+        const prior = activePost();
         activeIndex = index;
-        const post = posts[index] || null;
+        activeCard = card;
+        const post = activePost();
         if (!live()) return;
         trim(radius);
         fillNear(index, 0, 1);
@@ -198,7 +240,7 @@ export function createPager({
             const video = videoFor(post.id) || attach(post, takeFreeVideo(post.id));
             if (video) playVideo(video);
         }
-        onActive({ post, index, previous: posts[previous] || null, previousIndex: previous });
+        onActive({ post, index, previous: prior, previousIndex: previous });
     }
 
     function settle() {
@@ -212,7 +254,7 @@ export function createPager({
         for (const [video, postId] of [...assigned]) if (!wanted.includes(postId)) release(video);
         for (const postId of wanted) if (!videoFor(postId)) attach(posts.find((post) => post.id === postId), takeFreeVideo(postId));
         loadImages();
-        onSettled({ index: activeIndex, post: posts[activeIndex] || null });
+        onSettled({ index: activeIndex, post: activePost() });
     }
 
     function videoFor(postId) {
@@ -243,7 +285,7 @@ export function createPager({
         video.dataset.postId = post.id;
         video.dataset.rendition = source.rendition;
         video.muted = !soundOn();
-        if (video.getAttribute("src") !== source.url) video.src = source.url;
+        setVideoSource(video, source.url, post.media[0]);
         if (resumeAt?.post === post) {
             restoreTime(video, resumeAt.time);
             resumeAt = null;
@@ -328,6 +370,12 @@ export function createPager({
         }
     }
 
+    function scrollAdjacent(direction) {
+        const here = activeCard || pages.get(activePost()?.id) || root.querySelector("[data-fy-end]");
+        const target = direction > 0 ? here?.nextElementSibling : here?.previousElementSibling;
+        if (target) root.scrollTo({ top: target.offsetTop, behavior: "smooth" });
+    }
+
     function scrollToIndex(index, { smooth = true } = {}) {
         const target = index >= posts.length ? root.querySelector("[data-fy-end]") : pages.get(posts[index]?.id);
         if (!target) return;
@@ -338,17 +386,17 @@ export function createPager({
         setPosts,
         renderEnd: (end) => renderEnd(end),
         page: (postId) => pages.get(postId) || null,
-        activePost: () => posts[activeIndex] || null,
+        activePost,
         activeIndex: () => activeIndex,
         activeVideo: () => {
-            const post = posts[activeIndex];
+            const post = activePost();
             return post ? videoFor(post.id) : null;
         },
         videoFor,
         /** For You is showing again (tab back, sheet closed): play the current video. */
         resume() {
             if (!live() || activeIndex < 0) return;
-            const post = posts[activeIndex];
+            const post = activePost();
             if (post) fill(post);
             const video = this.activeVideo() || (post && isVideoPost(post) && attach(post, takeFreeVideo()));
             if (video) playVideo(video);
@@ -379,7 +427,7 @@ export function createPager({
         reloadVideo(post, { keepTime = false, restore } = {}) {
             const video = videoFor(post.id);
             if (!video) return;
-            const wasActive = posts[activeIndex]?.id === post.id;
+            const wasActive = activePost()?.id === post.id;
             // A URL renewal during a drag must preserve the pre-drag state,
             // not its paused preview frame.
             const at = restore?.time ?? video.currentTime;
@@ -401,8 +449,15 @@ export function createPager({
             loadImages();
         },
         scrollToIndex,
-        next() { scrollToIndex(Math.min(posts.length, activeIndex + 1)); },
-        previous() { scrollToIndex(Math.max(0, activeIndex - 1)); },
+        next() { scrollAdjacent(1); },
+        previous() { scrollAdjacent(-1); },
+        // Set the restored index before resume attaches or measures the old page.
+        selectWhileHidden(id) {
+            const index = posts.findIndex(post => post.id === id);
+            if (index < 0 || live()) return;
+            activate(index);
+            scrollToIndex(index, { smooth: false });
+        },
         destroy() {
             lifetime.abort();
             observer.disconnect();

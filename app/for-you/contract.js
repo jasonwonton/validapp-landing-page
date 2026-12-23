@@ -76,6 +76,16 @@ export function pickVideo(media, hint = connectionHint()) {
     return { url: media.url, rendition: "720p" };
 }
 
+// Firefox can send a cross-origin video range directly to the edge in
+// no-cors mode. Viewer-bound renditions need the worker's keyed fetch.
+// Pooled players must drop the attribute again for ordinary media.
+export function setVideoSource(video, url, media) {
+    if (hasHeaders(media?.request_headers)) {
+        if (video.crossOrigin !== "anonymous") video.crossOrigin = "anonymous";
+    } else if (video.hasAttribute("crossorigin")) video.removeAttribute("crossorigin");
+    if (video.getAttribute("src") !== url) video.src = url;
+}
+
 /** The expiry (`e=` unix seconds) of a viewer-bound link, or null. */
 export function linkExpiry(url) {
     try {

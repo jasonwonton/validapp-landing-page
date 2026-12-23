@@ -146,17 +146,18 @@ let presenceLifecycle = null;
 let callListenerStarted = false;
 let quizDialog = null;
 let quizSignupClaim = null;
-async function showSchoolQuiz(destination = 'home') {
+async function showSchoolQuiz(destination = 'home', challenge = null, stillHere = () => true) {
     if (quizDialog?.open || !api.user?.id) return;
-    const current = accountScope();
+    const sameAccount = accountScope();
+    const current = () => sameAccount() && stillHere();
     try {
         const { openQuiz, claimGuestElo } = await import('./school-quiz.js');
         if (quizSignupClaim) await quizSignupClaim;
         if (current()) await claimGuestElo(api);
         if (current() && !quizDialog?.open) {
-            quizDialog = openQuiz({api, destination, profile:openFeedRowProfile});
+            quizDialog = openQuiz({api, destination, challenge, profile:openFeedRowProfile});
         }
-    } catch { showToast('Could not open Smartest School.'); }
+    } catch { if (current()) showToast('Could not open Smartest School.'); }
 }
 let weeklyGame = null;
 let weeklyGameOpening = false;
@@ -526,11 +527,10 @@ const state = {
     selectedClassmateAskTarget: null,
     selectedClassmateTopQuestionsWeekly: null,
     selectedClassmateTopQuestionsAllTime: null,
-    classmateProfileReturnToDirectory: false,
+    directorySelection: null,
     classmateProfileGeneration: 0,
     passkeyStatus: null,
     pendingAuraPurchase: null,
-    targetedBoostClassmates: null,
     stripeCheckout: null,
     stripeCheckoutPollTimer: null,
     godModeCancellation: null,
@@ -616,8 +616,8 @@ const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults"
     "playChoiceHistory", "playBlockedUserIds", "playNeedsFriends", "playLocked", "playComplete", "playAuraEarned",
     "skipsUsedInSet", "inviteStatus", "questionSubmissions", "highlightedQuestionSubmissionId", "askLink", "askAccess", "askSafetyRefresh", "askSafetyRefreshedAt",
     "askSafetyNotices", "askSafetyNoticeHistory", "topQuestionsWeekly", "topQuestionsAllTime", "classmateDirectory",
-    "selectedClassmateProfile", "selectedClassmateAskTarget", "selectedClassmateTopQuestionsWeekly",
-    "selectedClassmateTopQuestionsAllTime", "passkeyStatus", "targetedBoostClassmates", "godModeCancellation",
+    "selectedClassmateProfile", "directorySelection", "selectedClassmateAskTarget", "selectedClassmateTopQuestionsWeekly",
+    "selectedClassmateTopQuestionsAllTime", "passkeyStatus", "godModeCancellation",
     "godModeBilling", "godModeCheckoutBusy", "godModePlan", "stripeCheckout", "contactClassmateIds", "optimisticEarnedProfile", "pendingProfileInformation", "profileDraft",
     "profilePanelLoadedAt", "feedbackHistory", "feedLoadedAt", "personalFeedItems", "personalFeedHasMore",
     "personalFeedLoaded", "tabScrollPositions", "feedSearch", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
@@ -918,7 +918,7 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     if (state.signedInUserId) forgetSharedLink();
     void creatorProgramPromise?.then((program) => program.reset()).catch(() => null);
     clearCachedAppState(userId);
-    observeSearchPager(null);
+    inboxSearchModule?.observeSearchPager(null);
     forgetForYouOutboxes();
     if (addLinksPromise || addLinkWaiting()) void addLinks().then((links) => links.forgetAccount()).catch(() => null);
     dismissVoteFailure();
@@ -926,6 +926,11 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     state.firstFeedPage = null;
     commitFeedItems([], { reset: true });
     $("#feedList").replaceChildren();
+    // Shared detail screens live above the tab panels, including Chats.
+    for (const screen of $$("#feedDetailDialog,#tbhDetailDialog")) {
+        if (!screen.classList.contains("hidden")) closeDetailScreen(screen, { fromHistory: true });
+    }
+    for (const el of $$("#feedDetailBody,#feedDetailRevealedSender,#feedDetailEngagement,#tbhDetailBody")) el.replaceChildren();
     state.profile = null;
     godModeMemify?.forgetMemifyAvailability();
     fineNotifications?.forget();
@@ -935,6 +940,7 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     profileSchoolDetailsFor = null;
     schoolEmail?.reset();
     state.classmates = [];
+    rosterVisit?.abort();
     state.classmateDirectory = null;
     state.classmatesStatus = null;
     state.contactClassmateIds = new Set();
@@ -1019,7 +1025,8 @@ function initializeAppNavigation() {
     if (!chatsOn() || state.config?.plans_enabled !== true) pendingPlanInvite = null;
     const requested = pendingPlanInvite ? "chats" : new URLSearchParams(location.search).get("tab");
     // A new account or a fresh sign-in starts on Play, as on iOS.
-    const panel = ["feed", "play", "chats", "profile"].includes(requested) ? requested : (state.postAuthLanding || "feed");
+    const resumeSignup = api.user?.id && history.state?.signupPlayFor === api.user.id;
+    const panel = ["feed", "play", "chats", "profile"].includes(requested) ? requested : (resumeSignup ? "play" : state.postAuthLanding || "feed");
     switchPanel(panel, { historyMode: "replace", restoreScroll: false });
 }
 
@@ -1061,7 +1068,10 @@ function handleAppPopState(event) {
         // with the URL, e.g. Chats returns to its list, without touching scroll.
         else if (!event.state?.sheet) void activatePanelRoute(panel);
         const detail = event.state?.detail ? document.getElementById(event.state.detail) : null;
-        if (detail?.classList.contains("detail-screen") && detail.classList.contains("hidden")) openDetailScreen(detail, { historyMode: "none" });
+        if (detail?.classList.contains("detail-screen") && detail.classList.contains("hidden")) {
+            if (detail.id === "tbhRequestDialog") void openTbhRequestPurchase(null, "none");
+            else openDetailScreen(detail, { historyMode: "none" });
+        }
         state.handlingPopState = false;
     }
     deferredSheets.filter((dialog) => dialog.open).forEach(trackSheetHistory);
@@ -1348,6 +1358,7 @@ function openDetailScreen(screen, { historyMode = "push" } = {}) {
 }
 
 function closeDetailScreen(screen, { fromHistory = false } = {}) {
+    if (screen.id === "tbhRequestDialog") closeTbhPicker();
     closeDetailActionMenus();
     screen.classList.add("hidden");
     if (!$(".detail-screen:not(.hidden)")) {
@@ -1388,6 +1399,7 @@ function toggleDetailActionMenu(button) {
 }
 
 function showSignedOut(message = "") {
+    if (tbhPicker) closeDetailScreen($("#tbhRequestDialog"), { fromHistory: true });
     window.dispatchEvent(new Event("valid:signed-out"));
     syncAppearance(null);
     const settings = $("#profileSettingsScreen");
@@ -3552,16 +3564,6 @@ function newIdempotencyKey() {
     return crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-function tbhTargetStatus(target) {
-    if (target.state === "active") return "Requested";
-    if (target.state !== "cooldown" || !target.next_allowed_at) return "Unavailable";
-    const remaining = Date.parse(target.next_allowed_at) - Date.now();
-    if (remaining <= 0) return "Available";
-    if (remaining < 3_600_000) return "Again soon";
-    if (remaining < 86_400_000) return `Again in ${Math.max(1, Math.ceil(remaining / 3_600_000))}h`;
-    return "Again tomorrow";
-}
-
 function classmatePickerRowMarkup(classmate, { dataAttribute, trailingMarkup = "", disabled = false, extraClass = "" } = {}) {
     const grade = formatGrade(classmate.grade || "");
     return `<button class="classmate-picker-row ${extraClass}" type="button" ${dataAttribute} ${disabled ? "disabled" : ""} aria-label="${escapeHTML([displayName(classmate), grade].filter(Boolean).join(", "))}">
@@ -3575,47 +3577,13 @@ function classmateSearchMarkup(inputId) {
     return `<label class="feed-search classmate-picker-search"><span class="search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg></span><input id="${inputId}" type="search" placeholder="Search classmates" autocomplete="off"></label>`;
 }
 
-function classmatePickerMatches(classmate, query) {
-    if (!query) return true;
-    return `${displayName(classmate)} ${classmate.username || ""} ${classmate.grade || ""}`.toLowerCase().includes(query);
-}
-
-function renderClassmatePickerList(list, items, { query = "", rowOptions, emptyMessage = "No classmates match your search." } = {}) {
-    const visibleItems = items.filter((classmate) => classmatePickerMatches(classmate, query));
-    list.innerHTML = visibleItems.length
-        ? visibleItems.map((classmate) => classmatePickerRowMarkup(classmate, rowOptions(classmate))).join("")
-        : `<div class="classmate-picker-empty">${escapeHTML(emptyMessage)}</div>`;
-}
-
-function renderTbhTargetList() {
-    const query = $("#tbhTargetSearch")?.value.trim().toLowerCase() || "";
-    const targets = [...state.tbhTargets]
-        .sort((left, right) => Number(right.state === "eligible") - Number(left.state === "eligible") || left.first_name.localeCompare(right.first_name));
-    const list = $("#tbhTargetList");
-    if (!list) return;
-    renderClassmatePickerList(list, targets, {
-        query,
-        rowOptions: (target) => ({
-            dataAttribute: `data-tbh-target="${escapeHTML(target.user_id)}"`,
-            disabled: target.state !== "eligible",
-            trailingMarkup: target.state === "eligible" ? '<span class="classmate-picker-chevron" aria-hidden="true">›</span>' : `<small>${escapeHTML(tbhTargetStatus(target))}</small>`,
-        }),
-    });
-}
-
-function mergeTbhTargetsWithClassmates(targets, classmates) {
-    const classmatesById = new Map((classmates || []).map((classmate) => [String(classmate.user_id), classmate]));
-    return (targets || []).map((target) => {
-        const classmate = classmatesById.get(String(target.user_id));
-        if (!classmate) return target;
-        return {
-            ...classmate,
-            ...target,
-            profile_picture_url: classmate.profile_picture_url || target.profile_picture_url || null,
-            profile_picture_url_thumb: classmate.profile_picture_url_thumb || target.profile_picture_url || null,
-            profile_picture_url_medium: classmate.profile_picture_url_medium || classmate.profile_picture_url || target.profile_picture_url || null,
-        };
-    });
+let tbhPicker;
+function closeTbhPicker() {
+    tbhPicker?.lifetime.abort();
+    tbhPicker = null;
+    $("#tbhRequestBody").replaceChildren();
+    state.tbhTargets = [];
+    state.selectedTbhTargetId = null;
 }
 
 function renderTbhRequestFlow() {
@@ -3626,9 +3594,10 @@ function renderTbhRequestFlow() {
         $("#tbhRequestTitle").textContent = "Request a TBH";
         $("#tbhRequestDialog [data-close-tbh-request] span").textContent = "Close";
         body.innerHTML = `<p class="classmate-picker-note">Who do you want an honest take from?</p>${classmateSearchMarkup("tbhTargetSearch")}<div id="tbhTargetList" class="classmate-picker-list"></div>`;
-        renderTbhTargetList();
+        tbhPicker?.mount?.($("#tbhTargetSearch"), $("#tbhTargetList"));
         return;
     }
+    tbhPicker?.pause?.();
     body.classList.remove("classmate-picker-page");
     $("#tbhRequestTitle").textContent = "Choose an angle";
     $("#tbhRequestDialog [data-close-tbh-request] span").textContent = "Back";
@@ -3638,38 +3607,42 @@ function renderTbhRequestFlow() {
         <button class="primary-button" type="button" data-send-tbh-request>Continue · ${tbhAuraCost().toLocaleString()} aura</button><p id="tbhRequestStatus" class="status-message" role="status"></p>`;
 }
 
-async function openTbhRequestPurchase(targetId = null) {
-    const current = accountScope();
+async function openTbhRequestPurchase(profile = null, historyMode = "push") {
     if (!tbhRequestsEnabled()) return;
-    state.selectedTbhTargetId = null;
+    closeTbhPicker();
+    const picker = tbhPicker = { lifetime: new AbortController() };
+    const sameAccount = accountScope();
+    const dialog = $("#tbhRequestDialog");
+    const current = () => !picker.lifetime.signal.aborted && sameAccount() && !dialog.classList.contains("hidden") && tbhRequestsEnabled();
     state.selectedTbhPrompt = "anything";
     state.tbhRequestIdempotencyKey = newIdempotencyKey();
     $("#tbhRequestTitle").textContent = "Request a TBH";
+    $("#tbhRequestDialog [data-close-tbh-request] span").textContent = "Close";
     $("#tbhRequestBody").classList.add("classmate-picker-page");
     $("#tbhRequestBody").innerHTML = '<div class="empty-card">Loading classmates…</div>';
-    openDetailScreen($("#tbhRequestDialog"));
+    if (dialog.classList.contains("hidden")) openDetailScreen(dialog, { historyMode });
     try {
-        const [targetResponse, classmateResponse] = await Promise.all([
-            api.getTbhRequestTargets(api.user.id),
-            api.getClassmatesWithMetadata(api.user.id, "", 500),
-        ]);
+        const { createTargetPicker } = await import("./tbh-targets.js");
         if (!current()) return;
-        state.classmateDirectory = classmateResponse.classmates;
-        state.classmates = classmateResponse.classmates;
-        if (classmateResponse.activeThisWeekCount !== null) state.activeClassmatesThisWeek = classmateResponse.activeThisWeekCount;
-        state.tbhTargets = mergeTbhTargetsWithClassmates(targetResponse.items, classmateResponse.classmates);
-        if (targetId && state.tbhTargets.some(item => item.user_id === targetId && item.state === "eligible")) {
-            state.selectedTbhTargetId = targetId;
-        }
+        Object.assign(picker, createTargetPicker({
+            api, profile, current, signal: picker.lifetime.signal, classmatePickerRowMarkup, escapeHTML,
+            onTargets: targets => { state.tbhTargets = targets; },
+            onProfile: id => {
+                state.selectedTbhTargetId = id;
+                renderTbhRequestFlow();
+            },
+        }));
         renderTbhRequestFlow();
-    } catch (error) {
-        $("#tbhRequestBody").innerHTML = `<div class="empty-card"><strong>Couldn't load classmates</strong><p>${escapeHTML(userMessage(error, "Please try again."))}</p></div>`;
+    } catch {
+        if (!current()) return;
+        $("#tbhRequestBody").innerHTML = '<div class="empty-card">Couldn\'t load classmates</div><button type="button" class="secondary-button">Try again</button>';
+        $("#tbhRequestBody button").onclick = () => openTbhRequestPurchase(profile);
     }
 }
 
 async function submitTbhRequest(button) {
     const target = state.tbhTargets.find((item) => String(item.user_id) === String(state.selectedTbhTargetId));
-    if (!target) return;
+    if (target?.state !== "eligible" || !tbhRequestsEnabled()) return;
     openAuraSpend("tbh", target);
 }
 
@@ -3751,10 +3724,12 @@ async function suppressTbhRequester(requesterId) {
 }
 
 async function openTbhDetail(value) {
+    const current = accountScope();
     const [kind, id] = String(value).split(":");
     let item = (kind === "received" ? state.tbhInboxItems : kind === "sent" ? state.tbhSentItems : state.schoolTbhItems).find((candidate) => String(candidate.id) === String(id));
     if (!item) return;
     await prepareFeedView();
+    if (!current()) return;
     state.selectedTbhItem = { kind, id };
     const received = kind === 'received';
     const profile = { first_name: received ? item.author_first_name : item.subject_first_name, last_name: received ? item.author_last_name : item.subject_last_name, profile_picture_url: received ? item.author_profile_picture_url : item.subject_profile_picture_url };
@@ -3766,6 +3741,7 @@ async function openTbhDetail(value) {
     if (kind === "received" && !item.opened_at) {
         try {
             const opened = await api.getTbhResponse(api.user.id, item.id);
+            if (!current()) return;
             const index = state.tbhInboxItems.findIndex((candidate) => String(candidate.id) === String(item.id));
             if (index >= 0) state.tbhInboxItems[index] = { ...state.tbhInboxItems[index], ...opened };
             renderFeed();
@@ -3925,22 +3901,6 @@ async function confirmAuraSpend() {
     }
 }
 
-function renderTargetedBoostList() {
-    const query = $("#targetedBoostSearch").value.trim().toLowerCase();
-    const cost = auraCost("targeted");
-    renderClassmatePickerList($("#targetedBoostList"), state.targetedBoostClassmates || [], {
-        query,
-        rowOptions: (classmate) => {
-            const active = activeBoost("targeted", classmate.user_id);
-            return {
-                dataAttribute: `data-targeted-boost="${escapeHTML(classmate.user_id)}"`,
-                disabled: active,
-                trailingMarkup: `<span class="nomination-cost ${active ? "active" : ""}">${active ? "Active" : `<span>${cost.toLocaleString()}</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="aura">`}</span>`,
-            };
-        },
-    });
-}
-
 // TargetBackSheet (ActivityHost .targetBack): enough aura opens the targeted
 // boost picker as "Target someone back 💘"; short of it, NeedsMoreAuraCard.
 async function openTargetBack() {
@@ -3951,63 +3911,63 @@ async function openTargetBack() {
     if (await needsMoreAuraSheet(offer) === "play") switchPanel("play");
 }
 
-async function openTargetedBoostPicker({ targetBack = false } = {}) {
-    state.targetBackPicker = targetBack;
-    $("#targetedBoostSearch").value = "";
-    $("#targetedBoostStatus").textContent = "Loading classmates...";
-    $("#targetedBoostDialog").showModal();
-    $("#targetedBoostDialog").querySelector("h2").textContent = targetBack ? "Target someone back 💘" : "Choose your crush";
-    requestAnimationFrame(() => {
-        if (document.activeElement?.closest?.("#targetedBoostDialog")) document.activeElement.blur();
-    });
-    try {
-        state.targetedBoostClassmates ||= await api.getClassmates(api.user.id, "", 500);
-        $("#targetedBoostStatus").textContent = "";
-        renderTargetedBoostList();
-    } catch (error) {
-        $("#targetedBoostStatus").textContent = userMessage(error, "Could not load classmates.");
-    }
+let rosterVisit;
+function openTargetedBoostPicker({ targetBack = false } = {}) {
+    openSchoolRoster({ targeted: true, targetBack });
 }
 
-function renderClassmateDirectory() {
-    const query = $("#classmateDirectorySearch").value.trim().toLowerCase();
-    renderClassmatePickerList($("#classmateDirectoryList"), sortClassmatesLikeIOS(state.classmateDirectory), {
-        query,
-        emptyMessage: query ? "No matching classmates." : "No classmates are visible yet.",
-        rowOptions: (classmate) => ({
-            dataAttribute: `data-directory-classmate="${escapeHTML(classmate.user_id)}"`,
-            extraClass: "classmate-directory-row",
-            trailingMarkup: `${classmate.ask_link_active ? `<span class="classmate-ask-indicator" aria-label="Ask Me is on">${appSymbolMarkup("ask", "ask-me-symbol")}</span>` : ""}<span class="classmate-row-meta"><strong><span aria-hidden="true">${uiIcon("heart")}</span> ${Number(classmate.weekly_vote_count || 0).toLocaleString()}</strong><small>this week</small></span>`,
-        }),
-    });
+function openClassmateDirectory() {
+    openSchoolRoster({});
 }
 
-function updateClassmateDirectoryHeading(count = null) {
-    $("#classmateDirectoryTitle").textContent = Number.isFinite(count) ? `Classmates (${count})` : "Classmates";
-}
-
-async function openClassmateDirectory() {
-    const dialog = $("#classmateDirectoryDialog");
-    $("#classmateDirectorySearch").value = "";
-    updateClassmateDirectoryHeading(state.classmateDirectory?.length ?? null);
-    $("#classmateDirectoryStatus").textContent = state.classmateDirectory ? "" : "Loading classmates...";
-    renderClassmateDirectory();
+async function openSchoolRoster({ targeted = false, targetBack = false, restore = false }) {
+    rosterVisit?.abort();
+    rosterVisit = new AbortController();
+    const { signal } = rosterVisit;
+    const account = accountScope();
+    const school = state.profile?.school_id;
+    const base = targeted ? "#targetedBoost" : "#classmateDirectory";
+    const dialog = $(base + "Dialog"), list = $(base + "List"), search = $(base + "Search"), status = $(base + "Status");
+    const current = () => !signal.aborted && dialog.open && account() && school === state.profile?.school_id;
+    // The sheet contents are parked outside the dialog until it opens.
     dialog.showModal();
+    const title = dialog.querySelector("h2");
+    title.textContent = targeted ? (targetBack ? "Target someone back 💘" : "Choose your crush") : "Classmates";
+    if (!restore) search.value = "";
+    search.parentElement.classList.remove("hidden");
+    signal.addEventListener("abort", () => list.replaceChildren(), { once: true });
+    dialog.addEventListener("close", () => { if (!dialog.open) rosterVisit.abort(); }, { signal });
+    status.textContent = "Loading classmates...";
     requestAnimationFrame(() => {
-        if (document.activeElement?.closest?.("#classmateDirectoryDialog")) document.activeElement.blur();
+        if (current() && dialog.contains(document.activeElement)) document.activeElement.blur();
     });
-    if (state.classmateDirectory) return;
-    const current = accountScope();
     try {
-        const directory = await api.getClassmates(api.user.id, "", 500);
+        const { mountRoster } = await import("./classmate-roster.js");
         if (!current()) return;
-        state.classmateDirectory = directory;
-        writeAppCache("classmates", state.classmateDirectory);
-        updateClassmateDirectoryHeading(state.classmateDirectory.length);
-        $("#classmateDirectoryStatus").textContent = "";
-        renderClassmateDirectory();
-    } catch (error) {
-        $("#classmateDirectoryStatus").textContent = userMessage(error, "Could not load classmates.");
+        await mountRoster({
+            api, current, signal, list, title, search, status, targeted, loadBlockedPeople,
+            blocked: () => state.blockedPeopleRead?.ready ? state.playBlockedUserIds : null,
+            sortClassmatesLikeIOS, classmatePickerRowMarkup, displayName, escapeHTML, appSymbolMarkup, uiIcon,
+            activeBoost, cost: () => auraCost("targeted"), normalizedProfileGender, gender: state.profile?.gender,
+            onAccess(access) {
+                state.classmatesStatus = access;
+                renderSchoolCard();
+                renderFeedGate();
+            },
+            vote: () => { dialog.close(); switchPanel("play"); },
+            invite: button => shareProfileInvite(button, "imessage"),
+            select(person) {
+                if (!targeted) return openClassmateProfile(person.user_id, person, { fromDirectory: true, unavailableToast: true });
+                dialog.close();
+                openAuraSpend("targeted", person);
+                if (targetBack && state.pendingAuraPurchase?.kind === "targeted") state.pendingAuraPurchase.targetBack = true;
+            },
+        });
+    } catch {
+        if (!current()) return;
+        status.textContent = "Could not load classmates.";
+        list.innerHTML = '<button type="button" class="secondary-button">Try again</button>';
+        list.firstElementChild.addEventListener("click", () => openSchoolRoster({ targeted, targetBack, restore: true }), { signal });
     }
 }
 
@@ -4019,7 +3979,6 @@ const friendsMayShow = () => Boolean(api?.user?.id) && (state.config?.friends_en
 function friends() {
     friendsPromise ||= import("./friends/index.js").then(({ createFriends }) => createFriends({
         getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getConfig: () => state.config,
-        getClassmates: async () => (state.classmateDirectory ||= await api.getClassmates(api.user.id, "", 500)),
         openScreen: (screen) => openDetailScreen(screen),
         closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
         openChat: openChatFromElsewhere, openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,
@@ -4123,7 +4082,8 @@ function renderClassmateProfile() {
     $("#classmateAllTimePollsHeading").textContent = redesigned ? "Known for" : "Top Polls All Time";
     $("#classmateAllTimePolls").classList.toggle("known-tiles", redesigned && !!state.selectedClassmateTopQuestionsAllTime?.length);
     const offerTbh = redesigned && tbhRequestsEnabled() && !profile.rowPreview && profile.user_id && profile.user_id !== api.user.id
-        && state.classmatesStatus?.is_unlocked === true && state.classmateDirectory?.some(person => person.user_id === profile.user_id);
+        && state.classmatesStatus?.is_unlocked === true && (state.directorySelection === profile.user_id
+            || state.classmateDirectory?.some(person => person.user_id === profile.user_id));
     // Only the school the server sent, as on the iPhone: one withheld (School and grade set to No one) shows none.
     const schoolLine = profile.school_name || null;
     // A feed row's name and photo until the profile answers: no stand-in handle or counts.
@@ -4190,13 +4150,13 @@ async function getProfileRetryingBusy(userId, isCurrent) {
     }
 }
 
-async function openClassmateProfile(userId, fallbackPreview = null, { unavailableToast = false } = {}) {
-    const preview = [...(state.classmateDirectory || []), ...(state.classmates || [])]
+async function openClassmateProfile(userId, fallbackPreview = null, { unavailableToast = false, fromDirectory = false } = {}) {
+    const preview = fromDirectory ? fallbackPreview : [...(state.classmateDirectory || []), ...(state.classmates || [])]
         .find((classmate) => String(classmate.user_id) === String(userId)) || fallbackPreview;
     if (!preview) return;
     const generation = ++state.classmateProfileGeneration;
-    state.classmateProfileReturnToDirectory = $("#classmateDirectoryDialog").open;
-    if (state.classmateProfileReturnToDirectory) $("#classmateDirectoryDialog").close();
+    state.directorySelection = fromDirectory ? userId : null;
+    if ($("#classmateDirectoryDialog").open) $("#classmateDirectoryDialog").close();
     state.selectedClassmateProfile = preview;
     state.selectedClassmateAskTarget = null;
     state.selectedClassmateTopQuestionsWeekly = null;
@@ -4241,12 +4201,10 @@ async function openClassmateProfile(userId, fallbackPreview = null, { unavailabl
 
 function backToClassmates() {
     closeDetailScreen($("#classmateProfileDialog"));
-    if (state.classmateProfileReturnToDirectory) {
-        renderClassmateDirectory();
-        $("#classmateDirectoryDialog").showModal();
-        requestAnimationFrame(() => document.activeElement?.closest?.("#classmateDirectoryDialog") && document.activeElement.blur());
+    if (state.directorySelection) {
+        openSchoolRoster({ restore: true });
     }
-    state.classmateProfileReturnToDirectory = false;
+    state.directorySelection = null;
 }
 
 async function moderateSelectedClassmate(action) {
@@ -6009,6 +5967,10 @@ async function createAccount(event) {
             }
         }
         state.signupAccountCreated = true;
+        // A phone can discard this tab between passkey success and Let's Go.
+        // Only this entry resumes Play. Navigation replaces it and no signup draft survives.
+        try { history.replaceState({ ...history.state, signupPlayFor: api.user.id }, ""); }
+        catch { /* The welcome button still opens Play without history access. */ }
         clearSignupDraft();
         if (new URL(location.href).searchParams.get('quiz') === 'rankings') {
             // Keep the signup confirmation immediate. Only the quiz waits for its rating.
@@ -6206,11 +6168,13 @@ async function runPostAuthSheets({ reason }) {
         const { openFriendsClassmatesSheet } = await import("./signup/post-auth.js");
         if (!current()) return;
         await waitForNoOpenDialog();
-        await openFriendsClassmatesSheet({
+        const roster = await openFriendsClassmatesSheet({
             api, state, current, $, demoMode, rememberContactAccounts, escapeHTML, initials, avatarMarkup, displayName,
             formatSignupPhone, signupPhoneDigits, createTrackedInvite, setButtonLoading, showToast, userMessage,
             apple:isAppleTouchDevice(), android:isAndroidDevice(),
         });
+        if (!current()) return;
+        if (roster) void resumeFirstPlay(roster, current);
         // Day1MementoFlow: once per account, right after sign-up's sheets.
         if (reason !== "signup" || !mementosOn() || state.config?.day1_memento_step_enabled !== true) return;
         await waitForNoOpenDialog();
@@ -6285,7 +6249,7 @@ function prepareFeedView() {
             feedView = route.createFeedView({
                 $, $$, state, api,
                 searchModel: () => inboxSearchModule?.model || null,
-                observeSearchPager,
+                observeSearchPager: el => inboxSearchModule?.observeSearchPager(el),
                 personalInboxFilters: PERSONAL_INBOX_FILTERS,
                 reactionByType: REACTION_BY_TYPE,
                 avatarMarkup, displayName, escapeHTML, formatGrade, relativeTime: shortRelativeTime,
@@ -6295,7 +6259,8 @@ function prepareFeedView() {
                 askInbox: () => asksView,
                 openStoryCamera: () => openCamera({ startsWithStory: true }),
                 openPersonProfile: (person) => openClassmateProfile(person.user_id, person),
-                hidesBlockedFeedRow,
+                hidesBlockedFeedRow, softHaptic, demoMode, reloadSchool: () => loadFeed(true), getForYou: () => forYouPromise,
+                openChat: openChatFromElsewhere, openScreen: openDetailScreen, closeScreen: closeDetailScreen,
             });
             return feedView;
         }).catch((error) => {
@@ -6702,7 +6667,9 @@ function renderFeedDetailShareRow() {
 }
 
 async function openFeedDetail(answerId) {
+    const current = accountScope();
     await prepareFeedView();
+    if (!current()) return;
     state.selectedFeedItemId = answerId;
     renderFeedDetail();
     openDetailScreen($("#feedDetailDialog"));
@@ -7433,7 +7400,7 @@ async function loadFeed(reset = false) {
         const firstPage = reset && feedType === "personal" && !search ? takeFirstFeedPage() : (state.firstFeedPage = null);
         if (feedType === "personal") items = await (firstPage || api.getPersonalFeed(api.user.id, state.feedOffset, search));
         else if (myVotesOnly) items = await api.getUserVotes(api.user.id, state.feedCursor);
-        else items = await api.getSchoolFeed(api.user.id, schoolSort === "hottest" ? null : state.feedCursor, search, schoolSort, schoolSort === "hottest" ? 100 : 20);
+        else items = await (await prepareFeedView()).schoolPage({ reset, generation, search, schoolSort });
         const currentRawSearch = state.feedSearch.trim();
         const currentSearch = currentRawSearch.length >= 2 ? currentRawSearch : "";
         if (generation !== state.feedGeneration || feedType !== state.feedType || myVotesOnly !== state.myVotesOnly || schoolSort !== state.schoolFeedSort || schoolContent !== state.schoolFeedContent || search !== currentSearch) return;
@@ -7495,47 +7462,12 @@ let inboxSearchPromise = null;
 let inboxSearchModule = null;
 function inboxSearch() {
     inboxSearchPromise ||= import("./search/index.js").then(({ createInboxSearch }) => (inboxSearchModule = createInboxSearch({
-        api, state, render: () => renderFeed(), route: routeToAppURL, alert: alertSheet, openAsk: openSearchAsk,
+        api, state, render: () => renderFeed(), route: routeToAppURL, alert: alertSheet, loadAnonymousInbox,
     }))).catch((error) => {
         inboxSearchPromise = null;
         throw error;
     });
     return inboxSearchPromise;
-}
-
-// A submitted search's next pages: its own pager row, one request per category each time it comes into view.
-let searchPagerObserver = null;
-let observedSearchPager = null;
-// UnifiedSearchResultsView's pager task re-runs when the rows change: a new page
-// that leaves the pager in view asks for the next one.
-function observeSearchPager(element) {
-    const signature = element ? `${element.dataset.searchMore}|${element.parentElement?.childElementCount}|${element.textContent}` : "";
-    if (element === observedSearchPager?.element && signature === observedSearchPager?.signature) return;
-    searchPagerObserver?.disconnect();
-    searchPagerObserver = null;
-    observedSearchPager = element ? { element, signature } : null;
-    if (!element || !("IntersectionObserver" in window)) return;
-    searchPagerObserver = new IntersectionObserver((entries) => {
-        if (!entries.some((entry) => entry.isIntersecting) || state.activePanel !== "feed") return;
-        const categories = String(element.dataset.searchMore || "").split(",").filter(Boolean);
-        void inboxSearch().then((search) => categories.forEach((category) => search.loadMore(category))).catch(() => null);
-    }, { rootMargin: "0px 0px 600px 0px" });
-    searchPagerObserver.observe(element);
-}
-
-// An Ask Me search result: from the loaded inbox, else read by id (opening it); false when it's gone.
-async function openSearchAsk(questionId) {
-    const userId = api.user?.id;
-    if (!userId) return false;
-    if (!state.anonymousInbox) await loadAnonymousInbox();
-    const loaded = () => state.anonymousInbox?.questions?.some((question) => String(question.id) === String(questionId));
-    if (!loaded()) {
-        const question = await api.openAnonymousQuestion(userId, questionId).catch(() => null);
-        if (!question?.id || api.user?.id !== userId || !state.anonymousInbox) return false;
-        state.anonymousInbox.questions = [question, ...(state.anonymousInbox.questions || [])];
-    }
-    await routeToAppURL(`/app/?${new URLSearchParams({ tab: "feed", notification: "inbox", anonymous_question_id: questionId })}`);
-    return true;
 }
 
 function maybeLoadMoreFeed() {
@@ -7870,10 +7802,9 @@ function rememberContactAccounts(contacts) {
     writeAppCache("contact-classmates", [...state.contactClassmateIds]);
 }
 
-function rebuildPlayPool() {
+function rebuildPlayPool({ contacts = state.playContacts, classmates = state.classmates } = {}) {
     state.playPool = buildChoicePool({
-        contacts: state.playContacts,
-        classmates: state.classmates,
+        contacts, classmates,
         selfUserId: api.user?.id,
         blockedUserIds: state.playBlockedUserIds || [],
         filterRules: state.config?.contact_filter_rules,
@@ -7884,13 +7815,13 @@ function rebuildPlayPool() {
 
 // Uploaded contacts (GET /contacts, as iOS loads them), classmates and blocks.
 // A user without a school still plays with contacts, like iOS.
-async function loadPlayRoster() {
+async function loadPlayRoster(roster) {
     const userId = api.user.id;
     const current = accountScope();
     const friendsReady = refreshPlayFriends(userId);
     const [contacts, classmates] = await Promise.all([
-        api.getAllContacts(userId).catch(() => state.playContacts || []),
-        api.getClassmates(userId).catch((error) => {
+        roster?.contacts ?? api.getAllContacts(userId).catch(() => state.playContacts || []),
+        roster?.classmates ?? api.getClassmates(userId).catch((error) => {
             if (error?.status === 400) return [];
             throw error;
         }),
@@ -8441,7 +8372,17 @@ function renderPollsOff() {
     })).catch(() => { delete card.dataset.pollsOff; });
 }
 
-async function loadPlay() {
+// The initial read may finish after the welcome sheet. Only reconsider a
+// short roster. Never replace the choices or spend a second round on return.
+async function resumeFirstPlay(roster, current) {
+    await state.playLoading;
+    if (!current() || state.activePanel !== "play" || !state.playNeedsFriends || state.playLocked || state.questions.length) return;
+    // Use the same filters, blocks and friend weighting as an ordinary round.
+    if (roster.contacts && roster.classmates && !canStartPlay(rebuildPlayPool(roster))) return;
+    await loadPlay(roster);
+}
+
+async function loadPlay(roster) {
     if (pollsOff(api.user?.id)) return renderPollsOff();
     if (state.questions.length || state.playLocked) return renderPlay();
     // One request chain at a time: a timer, an invite and a return to the
@@ -8449,7 +8390,7 @@ async function loadPlay() {
     if (!state.playLoading) {
         // Only this load clears its own marker: a late one for an account that
         // left must not clear the next account's load in flight.
-        const loading = loadPlaySet().finally(() => { if (state.playLoading === loading) state.playLoading = null; });
+        const loading = loadPlaySet(roster).finally(() => { if (state.playLoading === loading) state.playLoading = null; });
         state.playLoading = loading;
     }
     return state.playLoading;
@@ -8475,7 +8416,7 @@ function accountScope() {
     return () => Boolean(userId) && api.user?.id === userId && api.sessionRevision === revision;
 }
 
-async function loadPlaySet() {
+async function loadPlaySet(roster) {
     const current = accountScope();
     renderPlayLoading();
     try {
@@ -8487,7 +8428,7 @@ async function loadPlaySet() {
         state.config = config;
         if (updated) state.playInviteStatusAt = Date.now();
         state.playInviteStatusLoaded = true;
-        await loadPlayRoster();
+        await loadPlayRoster(roster);
         if (!current()) return;
         state.choicesByQuestion.clear();
         if (!canStartPlay(state.playPool)) {
@@ -10077,7 +10018,7 @@ async function saveProfile(event) {
             state.classmateDirectory = null;
             state.classmates = [];
             state.activeClassmatesThisWeek = null;
-            state.targetedBoostClassmates = null;
+            rosterVisit?.abort();
         }
         state.pendingProfileInformation = null;
         state.profileDraft = null;
@@ -11265,6 +11206,7 @@ function chatsRouteContext() {
         onUnreadChange: renderChatUnreadBadge,
         notifications: chatNotificationBridge,
         demoMode, openChatFromElsewhere, openDetailScreen, closeDetailScreen,
+        chatDestinations: { state, asks, addLinks, showSchoolQuiz, tbhRequestsEnabled, openTbhDetail, openFeedDetail, prepareFeedView, forYouMayShow, commitFeedItems, hidesBlockedFeedRow },
         getForYou: () => forYouPromise,
         onChatsLoaded: (chats) => mementoDay.setChats(chats),
         isBlocked: repeatPartnerBlocked, ensureBlocks: loadBlockedPeople,
@@ -13064,7 +13006,7 @@ function bindEvents() {
             return;
         }
         const target = event.target.closest("[data-tbh-target]");
-        if (target) {
+        if (target && !target.disabled) {
             state.selectedTbhTargetId = target.dataset.tbhTarget;
             state.selectedTbhPrompt = "anything";
             state.tbhRequestIdempotencyKey = newIdempotencyKey();
@@ -13074,9 +13016,6 @@ function bindEvents() {
         if (prompt) { state.selectedTbhPrompt = prompt.dataset.tbhPrompt; renderTbhRequestFlow(); }
         const submit = event.target.closest("[data-send-tbh-request]");
         if (submit) submitTbhRequest(submit);
-    });
-    $("#tbhRequestDialog").addEventListener("input", (event) => {
-        if (event.target.id === "tbhTargetSearch") renderTbhTargetList();
     });
     $("#tbhComposerDialog").addEventListener("click", (event) => {
         if (event.target.closest("[data-close-tbh-composer]")) closeDetailScreen($("#tbhComposerDialog"));
@@ -13177,11 +13116,6 @@ function bindEvents() {
     $("#feedbackPhoto").addEventListener("change", (event) => {
         $("#feedbackPhotoName").textContent = event.currentTarget.files[0]?.name || "No screenshot selected";
     });
-    $("#classmateDirectorySearch").addEventListener("input", renderClassmateDirectory);
-    $("#classmateDirectoryList").addEventListener("click", (event) => {
-        const classmate = event.target.closest("[data-directory-classmate]");
-        if (classmate) openClassmateProfile(classmate.dataset.directoryClassmate);
-    });
     $("#classmateProfileDialog").addEventListener("click", (event) => {
         const menuButton = event.target.closest("[data-toggle-classmate-menu]");
         if (menuButton) toggleDetailActionMenu(menuButton);
@@ -13190,22 +13124,11 @@ function bindEvents() {
         const poll = event.target.closest("[data-top-poll]");
         if (poll) openTopPoll(poll.dataset.topPoll, poll.closest("#classmateWeeklyPolls")
             ? state.selectedClassmateTopQuestionsWeekly : state.selectedClassmateTopQuestionsAllTime);
-        if (event.target.closest("[data-classmate-tbh]")) void openTbhRequestPurchase(state.selectedClassmateProfile?.user_id);
+        if (event.target.closest("[data-classmate-tbh]")) void openTbhRequestPurchase(state.selectedClassmateProfile);
     });
     $("#backToClassmatesButton").addEventListener("click", backToClassmates);
     $("#chooseContactsButton").addEventListener("click", chooseContacts);
     $("#shareClassmateInviteButton").addEventListener("click", shareClassmateInvite);
-    $("#targetedBoostSearch").addEventListener("input", renderTargetedBoostList);
-    $("#targetedBoostList").addEventListener("click", (event) => {
-        const row = event.target.closest("[data-targeted-boost]");
-        const target = state.targetedBoostClassmates?.find((classmate) => String(classmate.user_id) === String(row?.dataset.targetedBoost));
-        if (target) {
-            const targetBack = state.targetBackPicker;
-            $("#targetedBoostDialog").close();
-            openAuraSpend("targeted", target);
-            if (targetBack && state.pendingAuraPurchase?.kind === "targeted") state.pendingAuraPurchase.targetBack = true;
-        }
-    });
     $("#confirmAuraSpend").addEventListener("click", confirmAuraSpend);
     $("#auraSpendDialog").addEventListener("close", () => {
         state.pendingAuraPurchase = null;

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
 
 // A friend request in Chats as iOS 1.6072 draws it (ChatInvitationReviewView,
 // ChatInvitationReviewModel.isFriendRequest): "Friend request" with a "…" that
@@ -14,8 +15,8 @@ const REQUEST = {
 
 async function openChatsWithRequest(page, { card = null, chat = {}, failBlock = false } = {}) {
     await page.goto("/app/?demo=1&signin=1");
-    await page.evaluate(async ({ request, card, failBlock }) => {
-        const { DemoAPI } = await import("/app/demo-api.js");
+    await page.evaluate(async ({ request, card, failBlock, demo }) => {
+        const { DemoAPI } = await import(demo);
         window.demoCalls = [];
         const getChats = DemoAPI.prototype.getChats;
         DemoAPI.prototype.getChats = async function (...args) {
@@ -40,7 +41,7 @@ async function openChatsWithRequest(page, { card = null, chat = {}, failBlock = 
             };
         }
         window.failBlock = failBlock;
-    }, { request: { ...REQUEST, ...chat }, card, failBlock });
+    }, { request: { ...REQUEST, ...chat }, card, failBlock, demo: modulePath("demo-api.js") });
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await expect(page.locator(".chat-list .chat-row").first()).toBeVisible();
@@ -247,4 +248,172 @@ test("Back while the … sheet is open closes it and blocks nobody", async ({ pa
     await expect(page.locator("dialog.safety-action-sheet")).toHaveCount(0);
     await page.waitForTimeout(300);
     expect(await page.evaluate(() => window.demoCalls)).toEqual([]);
+});
+
+// ChatInvitationReviewModel.openingPreview reads the requester's preview,
+// never the accepted chat's messages or its media-view sessions.
+const previewPath = "/users/demo-user/people/requests/stranger-1/messages";
+const timeline = page => page.locator('[data-chat-screen="invite"] .chat-request-timeline');
+const reads = page => page.evaluate(() => window.previewReads);
+const previewMessage = (room_sequence, kind, body = null) => ({
+    id: "125ab66e-2502-4960-800b-" + String(room_sequence).padStart(12, "0"),
+    sender_user_id: REQUEST.owner_user_id, room_sequence, kind, body,
+    created_at: new Date(Date.UTC(2026, 11, 2, 14, room_sequence)).toISOString(),
+    view_once: kind === "photo",
+});
+const firstMessage = "Hi, it's Riley from biology";
+const lastMessage = "Study group https://example.test/notes";
+const requestMessages = [
+    previewMessage(4, "text", lastMessage),
+    previewMessage(2, "photo"),
+    previewMessage(1, "text", firstMessage),
+    previewMessage(3, "audio"),
+];
+
+async function requestTimeline(page, { card = {}, response = {}, delay = false } = {}) {
+    await openChatsWithRequest(page, { card: { ...CARD, request_message_count: 4, ...card } });
+    await page.evaluate(async ({ demo, response, delay }) => {
+        const { DemoAPI } = await import(demo);
+        const original = DemoAPI.prototype.request;
+        window.previewReads = [];
+        window.roomSideEffects = [];
+        DemoAPI.prototype.request = async function (path, options = {}) {
+            if (/\/people\/requests\/[^/]+\/messages/.test(path)) {
+                window.previewReads.push([options.method || "GET", path]);
+                if (delay && window.previewReads.length === 1) {
+                    await new Promise(resolve => { window.releasePreview = resolve; });
+                }
+                return structuredClone(response);
+            }
+            if (path.includes("/chats/chat-request/")) window.roomSideEffects.push(path);
+            return original.call(this, path, options);
+        };
+        for (const name of ["getChatMessages", "markChatRead", "setChatTyping", "beginChatMediaViewSession", "startChatMediaViewSession"]) {
+            const method = DemoAPI.prototype[name];
+            DemoAPI.prototype[name] = async function (user, id, ...rest) {
+                if (id !== "chat-request") return method?.call(this, user, id, ...rest);
+                window.roomSideEffects.push(name);
+                throw new Error("The request must stay read-only");
+            };
+        }
+    }, { demo: modulePath("demo-api.js"), delay, response: { chat_id: REQUEST.id, held: false, messages: requestMessages, ...response } });
+    return openRequest(page);
+}
+
+async function expectReadOnly(page) {
+    expect(await page.evaluate(() => [...window.roomSideEffects, ...window.demoCalls])).toEqual([]);
+}
+
+for (const colorScheme of ["light", "dark"]) {
+    test("request timeline shows ordered text and locked media at 320px in " + colorScheme, async ({ page }, info) => {
+        await page.setViewportSize({ width: 320, height: 760 });
+        await page.emulateMedia({ colorScheme });
+        const screen = await requestTimeline(page);
+        const rows = timeline(page);
+        await expect(rows).toBeVisible();
+        expect(await reads(page)).toEqual([["GET", previewPath]]);
+        await expect(rows).toContainText(firstMessage);
+        await expect(rows).toContainText("Accept to view");
+        await expect(rows).toContainText("Accept to listen");
+        await expect(rows).toContainText(lastMessage);
+        const text = await rows.innerText();
+        const order = [firstMessage, "Accept to view", "Accept to listen", lastMessage].map(part => text.indexOf(part));
+        expect(order.every((n, index) => n >= 0 && (!index || n > order[index - 1]))).toBe(true);
+        await expect(rows.locator("a, audio, video, textarea, [contenteditable=true]")).toHaveCount(0);
+        await expect(screen.locator(".chat-invite-request-preview, .chat-invite-no-message")).toHaveCount(0);
+        await expect(screen.locator("[data-invite-accept]")).toBeEnabled();
+        await expect(screen.locator("[data-invite-decline]")).toBeEnabled();
+        expect(await rows.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+        await page.screenshot({ path: info.outputPath("request-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
+        await expectReadOnly(page);
+    });
+}
+
+for (const [name, card] of [["held", { messages_held: true }], ["empty", { request_message_count: 0 }]]) {
+    test("request timeline skips the message read for a " + name + " card", async ({ page }) => {
+        const screen = await requestTimeline(page, { card });
+        await expect(screen.locator(".chat-invite-warning")).toBeVisible();
+        await expect(screen.locator(".chat-invite-no-message")).toHaveText("No message");
+        await expect(screen).not.toContainText(CARD.latest_message_body);
+        await expect(timeline(page)).toBeHidden();
+        expect(await reads(page)).toEqual([]);
+        await expectReadOnly(page);
+    });
+}
+
+for (const [name, response] of [
+    ["held response", { held: true }],
+    ["other room", { chat_id: "different-chat" }],
+    ["other sender", { messages: [{ ...requestMessages[0], sender_user_id: "someone-else" }] }],
+]) {
+    test("request timeline suppresses private text on a " + name, async ({ page }) => {
+        const screen = await requestTimeline(page, { response });
+        await expect.poll(() => reads(page)).toEqual([["GET", previewPath]]);
+        await expect(screen.locator(".chat-invite-no-message")).toHaveText("No message");
+        await expect(screen).not.toContainText(lastMessage);
+        await expect(screen).not.toContainText(CARD.latest_message_body);
+        await expectReadOnly(page);
+    });
+}
+
+test("request timeline cannot reopen the invitation after Back", async ({ page }) => {
+    const screen = await requestTimeline(page, { delay: true });
+    await expect.poll(() => reads(page)).toEqual([["GET", previewPath]]);
+    await screen.getByRole("button", { name: "Back to chats" }).click();
+    const requests = page.locator('[data-chat-screen="requests"]');
+    await expect(requests).toBeVisible();
+    await page.evaluate(async () => {
+        window.releasePreview();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    await expect(requests).toBeVisible();
+    await expect(screen).toBeHidden();
+    await expect(screen).not.toContainText(firstMessage);
+    await expectReadOnly(page);
+});
+
+test("request timeline clears on a block without restoring the old quote", async ({ page }) => {
+    const screen = await requestTimeline(page);
+    await expect(timeline(page)).toContainText(firstMessage);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:block-change", {
+        detail: { viewerId: "demo-user", personId: "stranger-1", blocked: true },
+    })));
+    await expect(screen).not.toContainText(firstMessage);
+    await expect(screen).not.toContainText(CARD.latest_message_body);
+    await expect(screen.locator("[data-invite-accept]")).toBeDisabled();
+    await expectReadOnly(page);
+});
+
+test("request timeline keeps adult warnings and Remove available during a slow read", async ({ page }) => {
+    const screen = await requestTimeline(page, { delay: true, card: { requester_is_adult: true } });
+    await expect.poll(() => reads(page)).toEqual([["GET", previewPath]]);
+    await expect(screen.locator(".chat-invite-warning")).toContainText("They're 18 or older.");
+    await screen.locator("[data-invite-decline]").click();
+    await expect(screen).toBeHidden();
+    await page.evaluate(() => window.releasePreview());
+    await expect(screen).not.toContainText(firstMessage);
+});
+
+test("request timeline stays closed on a failed block check and recovers online", async ({ page }) => {
+    const screen = await requestTimeline(page);
+    await expect(timeline(page)).toContainText(firstMessage);
+    await page.evaluate(async demo => {
+        const { DemoAPI } = await import(demo);
+        const read = DemoAPI.prototype.getBlockedUsers;
+        DemoAPI.prototype.getBlockedUsers = async function (...args) {
+            if (!window.backOnline) throw new TypeError("offline");
+            return read.apply(this, args);
+        };
+        window.dispatchEvent(new CustomEvent("valid:block-change", { detail: { viewerId: "demo-user", personId: null } }));
+    }, modulePath("demo-api.js"));
+    await expect(timeline(page)).toBeHidden();
+    await expect(screen.locator("[data-invite-accept]")).toBeDisabled();
+    await page.evaluate(() => {
+        window.backOnline = true;
+        window.dispatchEvent(new Event("online"));
+    });
+    await expect(timeline(page)).toContainText(firstMessage);
+    await expect(screen.locator("[data-invite-accept]")).toBeEnabled();
+    await expectReadOnly(page);
 });

@@ -719,3 +719,38 @@ label.fy-import-cover:not(:has(input:enabled))::before { content: ""; position: 
 }
 .fy-owner-copy { flex: 1; min-width: 0; }
 .fy-owner-copy small { display: block; }
+
+.fy-feed-card {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    color: white; text-align: center; padding: 60px 32px 40px;
+}
+.fy-feed-message { display: grid; justify-items: center; gap: 16px; margin-block: auto; }
+.fy-feed-message .fy-icon { width: 56px; height: 56px; color: var(--peach); }
+.fy-feed-message h2 { font-size: 26px; line-height: 1.15; margin: 0; font-weight: 400; text-wrap: balance; }
+.fy-feed-message p { font-size: 17px; line-height: 1.3; color: #fffc; margin: 0; text-wrap: balance; }
+.fy-feed-card button {
+    display: grid; justify-items: center; gap: 6px; border: 0; color: #fffd;
+    background: transparent; min-height: 48px; cursor: pointer; font-size: 15px;
+}
+.fy-feed-card button::before {
+    content: ""; width: 14px; height: 14px; border: solid currentColor;
+    border-width: 3px 3px 0 0; transform: rotate(-45deg); border-radius: 2px;
+}
+.fy-popular-pill {
+    position: absolute; top: 100%; max-width: calc(100% - 48px); padding: 8px 14px;
+    color: #fff; font-size: 14px; text-align: center; text-wrap: balance;
+    background: rgb(0 0 0 / 55%); border: 1px solid #ffffff80; border-radius: 50px;
+    pointer-events: none; animation: fy-popular-dismiss .4s ease-out 4s forwards;
+}
+@keyframes fy-popular-dismiss { to { opacity: 0; } }
+/* FeedForYouStrip */
+#feedList [data-fy-strip] { min-width: 0; color: var(--ink); padding-bottom: 8px; }
+#feedList [data-fy-strip][hidden] { display: none; }
+[data-fy-strip] > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+[data-fy-strip] h3 { font-size: 16px; margin: 0; }
+[data-fy-strip] button { background: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 14px; min-height: 44px; border: 0; padding: 0; }
+[data-fy-all]::after { content: ""; display: inline-block; width: 7px; height: 7px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg); margin: 0 4px 1px 5px; }
+[data-fy-strip] .fy-picks { justify-content: flex-start; margin-top: 4px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
+[data-fy-strip] [data-fy-pick] { position: relative; flex: 0 0 96px; aspect-ratio: 9/16; border-radius: 14px; overflow: hidden; background: #08393b; color: white; text-align: left; scroll-snap-align: start; }
+[data-fy-pick] img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+[data-fy-pick] span { position: absolute; inset: auto 0 0; padding: 28px 6px 6px; background: linear-gradient(transparent,#000b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

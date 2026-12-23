@@ -32,7 +32,7 @@ const REFRESH_BEFORE_MS = 60_000;
  * @param {object|null} options.visits the feed's visits (null in a list player)
  * @param {object} options.hooks { removePost, blockOwner, openProfile, follow, report, turnOff, nearEnd, retryEnd }
  */
-export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visits = null, hooks, sound }) {
+export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visits = null, hooks, sound, feedCards = null }) {
     const now = () => performance.now();
     let posts = [];
     let shown = false;
@@ -53,7 +53,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
 
     root.addEventListener("error", onAvatarError, { capture: true, signal });
     const pager = createPager({
-        root,
+        root, feedCards,
         soundOn: () => sound.on,
         isShown: () => shown && !document.hidden,
         pageOptions: () => ({ watchOnlyLine: watchOnlyLine(selection()), canFollow: canFollow(selection()), discover: hooks.discoverOn === true }),
@@ -646,8 +646,48 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         button.setAttribute("aria-description", spokenCount(post.counts.comments, "comment"));
     }
 
+    function openPostOptions(post) {
+        if (!post.owner?.is_mine) return;
+        const owner = api.account();
+        const sameSession = api.shareSession(owner);
+        const stillOpen = () => !signal.aborted && sameSession() && current?.post.id === post.id;
+        return withSheet(() => import("./owner-actions.js").then(
+            ({ ownerActions }) => stillOpen() && ownerActions({ api, owner, post, onOwnerChange: change => hooks.ownerChanged(post, change) }),
+            () => { if (stillOpen()) showToast("Couldn't open post options. Try again."); },
+        ));
+    }
+
     async function openShare(post) {
-        const choice = await withSheet(() => shareSheet({ post, api, onOwnerChange: change => hooks.ownerChanged(post, change), chatsEnabled: api.chatsEnabled(), canNotInterested: Boolean(post.recommendation) && !post.owner?.is_mine }));
+        const context = { api, mediaKeys, selection, hooks };
+        const actor = selection()?.identity_id;
+        const sameSession = api.shareSession(api.account());
+        const active = () => !signal.aborted && sameSession() && current?.post.id === post.id && actor === selection()?.identity_id;
+        const allowed = () => active() && actor && hooks.config?.()?.for_you_video_replies_enabled === true;
+        let reply;
+        async function checkReply() {
+            if (!allowed()) return false;
+            const video = await import("./video-replies.js");
+            if (!video.videoRepliesEnabled({ post, selection, config: hooks.config })) return false;
+            const flow = await hooks.loadPostFlow();
+            if (!await flow.canReplyWithVideo(context) || !allowed()) return false;
+            const fresh = await api.post(post.id, { signal, cache: "no-store" });
+            if (!allowed() || fresh?.id !== post.id || fresh.can_reply_with_video !== true) return false;
+            reply = { video, flow };
+            return true;
+        }
+        const choice = await withSheet(() => shareSheet({
+            post, api, chatsEnabled: api.chatsEnabled(), checkReply,
+            canNotInterested: Boolean(post.recommendation) && !post.owner?.is_mine,
+        }));
+        if (choice === "video_reply" && reply && allowed()) {
+            try {
+                if (await hooks.actorCheck(true) === false || !allowed()) return;
+                const entry = await reply.video.readVideoReplyEntry({ api, post, signal });
+                if (allowed()) await withSheet(() => reply.flow.openPostFlow(context, { entry }));
+            } catch (error) {
+                if (active()) showToast(reply.video.videoReplyError(error));
+            }
+        }
         if (choice === "not_interested" && post.recommendation && !post.owner?.is_mine) {
             intent(post, "not_interested");
             hooks.removePost(post.id);
@@ -716,6 +756,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (action === "follow") return void followFromPost(post);
         if (action === "comments") return void openComments(post);
         if (action === "share") return void openShare(post);
+        if (action === "options") return void openPostOptions(post);
         if (action === "sound" && post.sound?.id) return void hooks.openSound?.(post.sound.id);
         if (action === "profile") return void hooks.openProfile(post);
         const tag = event.target.closest("[data-fy-tag]");
@@ -754,6 +795,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         renderEnd: (end) => pager.renderEnd(end),
         isShown: () => shown,
         current: () => current?.post || null,
+        hasMeasured: id => sessions.has(id),
         /** Starts (or resumes) playing and measuring. */
         show() {
             // A profile can close before its nested animation frame runs.

@@ -27,6 +27,7 @@ const TAP_SLOP = 10;
 const PROCESSING_POLL_MS = [3_000, 6_000, 12_000, 24_000, 30_000];
 const MAX_STORY_VIEWERS = 500;
 const SHARE_LIMIT = 10;
+const SHARE_PAGE = 50;
 // StoryViewerView.clearInteractionNoticeLater, StoryViewerModel.heldAdvanceLimit.
 const NOTICE_MS = 2_400;
 const HELD_ADVANCE_MS = 2_500;
@@ -191,6 +192,8 @@ export function createStoryViewer({
     let viewersObserver = null;
     let viewersLoading = false;
     let sharePeople = [];
+    let shareLimit = SHARE_PAGE;
+    let shareRead = null;
     let shareItem = null;
     let shareAuthor = null;
     let sharing = false;
@@ -1048,9 +1051,10 @@ export function createStoryViewer({
         return { key, ...storyDeliveryIntents.get(key) };
     }
 
-    async function deliverStory({ storyId, recipientId, context, body = null }) {
+    async function deliverStory({ storyId, recipientId, context, body = null, share = null }) {
         const intent = deliveryIntent(storyId, recipientId, context);
         const created = await api.createChat(getUser().id, [recipientId], null, intent.createRequestId);
+        if (share && !currentShare(share)) return;
         const chatId = created.chat?.id || created.id;
         if (!chatId) throw new Error("Could not open a chat for this Story.");
         const message = await api.sendChatMessage(getUser().id, chatId, {
@@ -1102,6 +1106,13 @@ export function createStoryViewer({
     }
 
     // Send Story to people (StorySharePeopleView, StorySharePeopleModel) --------------
+    function currentShare(read) {
+        if (!read || read !== shareRead || !shareSheet.open || read.controller.signal.aborted) return false;
+        if (getUser()?.id === read.userId && api.sessionRevision === read.revision && chatsEnabled()) return true;
+        shareSheet.close();
+        return false;
+    }
+
     async function openStoryShare() {
         const author = currentAuthor();
         const item = currentItem();
@@ -1132,21 +1143,22 @@ export function createStoryViewer({
         renderShareBar();
         setPaused("share", true);
         shareSheet.showModal();
-        const expected = shareItem;
+        shareRead?.controller.abort();
+        shareLimit = SHARE_PAGE;
         const userId = getUser().id;
+        const read = shareRead = { controller: new AbortController(), userId, revision: api.sessionRevision };
         try {
             const people = await storyShareCandidates({
-                classmates: api.getClassmates(userId, "", 500),
+                api, signal: read.controller.signal,
                 contacts: own && api.getAllContacts ? api.getAllContacts(userId) : [],
-                blocked: api.getBlockedUsers ? api.getBlockedUsers(userId) : [],
                 savedYou: fetchSavedYou(api, userId),
                 userId,
                 storyOwnerUserId: author.user_id,
             });
-            if (expected !== shareItem) return;
+            if (!currentShare(read)) return;
             sharePeople = people;
         } catch (error) {
-            if (expected !== shareItem) return;
+            if (!currentShare(read)) return;
             shareLoading = false;
             renderSharePeople();
             return void showShareError(userMessage(error, "Please try again."));
@@ -1160,6 +1172,7 @@ export function createStoryViewer({
     }
 
     function renderSharePeople() {
+        if (!currentShare(shareRead)) return;
         const own = isOwnShare();
         $(".story-share-status").textContent = "";
         $(".story-share-preview").hidden = shareLoading;
@@ -1170,7 +1183,8 @@ export function createStoryViewer({
             $(".story-share-people").innerHTML = `<p class="story-share-empty">${uiIcon("group")}<strong>${own ? "No contacts to send to" : "No classmates to send to"}</strong><small>${own ? "Registered contacts and classmates will appear here." : "Someone else's Story stays inside their school."}</small></p>`;
             return renderShareBar();
         }
-        $(".story-share-people").innerHTML = sharePeople.filter((person) => !query || sharePersonSearchText(person).includes(query)).map((person) => {
+        const matches = query ? sharePeople.filter((person) => sharePersonSearchText(person).includes(query)) : sharePeople;
+        $(".story-share-people").innerHTML = matches.slice(0, shareLimit).map((person) => {
             const id = person.id;
             const sent = shareSent.has(id);
             const failed = shareFailed.has(id);
@@ -1180,7 +1194,7 @@ export function createStoryViewer({
             const state = [sent ? "sent" : "", failed ? "failed" : "", selected ? "selected" : ""].filter(Boolean).join(" ");
             const contact = person.isContact ? `<span class="story-share-contact">${uiIcon("person")}Contact</span>` : "";
             return `<label class="${state}"><input type="checkbox" value="${escapeHTML(id)}" ${selected || sent ? "checked" : ""} ${sent || sharing ? "disabled" : ""}><span class="story-share-avatar">${avatar ? mediaImageMarkup(avatar, { initials: person.displayName.slice(0, 1).toUpperCase() }) : `<span>${initial}</span>`}</span><span class="story-share-name"><strong>${escapeHTML(person.displayName)}</strong><small><span>${escapeHTML(sharePersonSubtitle(person))}</span>${contact}</small></span><span class="story-share-check" aria-hidden="true">${failed ? icon("alert") : uiIcon("check")}</span></label>`;
-        }).join("");
+        }).join("") + (matches.length > shareLimit ? '<button type="button" class="secondary-button" data-more-story-people>Load more</button>' : "");
         renderShareBar();
     }
 
@@ -1200,6 +1214,7 @@ export function createStoryViewer({
     }
 
     function updateShareSelection(event) {
+        if (!currentShare(shareRead)) return;
         const input = event.target.closest("input[type=checkbox]");
         if (!input) return;
         if (sharing || shareSent.has(input.value)) {
@@ -1224,6 +1239,8 @@ export function createStoryViewer({
 
     async function sendSharedStory(event) {
         event.preventDefault();
+        const read = shareRead;
+        if (!currentShare(read)) return;
         const item = shareItem;
         const recipients = sharePeople.filter((person) => shareSelected.has(person.id)).map((person) => person.id);
         if (!item || !recipients.length || sharing) return;
@@ -1234,11 +1251,13 @@ export function createStoryViewer({
         let acceptance = 0;
         for (const recipientId of recipients) {
             try {
-                const outcome = await deliverStory({ storyId: item.id, recipientId, context: "share" });
+                const outcome = await deliverStory({ storyId: item.id, recipientId, context: "share", share: read });
+                if (!currentShare(read)) return;
                 shareSent.add(recipientId);
                 shareSelected.delete(recipientId);
                 if (needsAcceptance(outcome)) acceptance += 1;
             } catch (_) {
+                if (!currentShare(read)) return;
                 shareFailed.add(recipientId);
             }
         }
@@ -1510,10 +1529,24 @@ export function createStoryViewer({
     });
     shareSheet.addEventListener("cancel", (event) => { if (sharing) event.preventDefault(); });
     shareSheet.addEventListener("close", () => {
+        shareRead?.controller.abort();
+        shareRead = null;
+        sharing = false;
+        sharePeople = [];
+        $(".story-share-people").replaceChildren();
         shareItem = null;
         setPaused("share", false);
     });
-    $(".story-share-search").addEventListener("input", renderSharePeople);
+    $(".story-share-search").addEventListener("input", () => {
+        shareLimit = SHARE_PAGE;
+        $(".story-share-people").scrollTop = 0;
+        renderSharePeople();
+    });
+    $(".story-share-people").addEventListener("click", (event) => {
+        if (!event.target.closest("[data-more-story-people]")) return;
+        shareLimit += SHARE_PAGE;
+        renderSharePeople();
+    });
     $(".story-share-people").addEventListener("change", updateShareSelection);
 
     return {
@@ -1532,6 +1565,8 @@ export function createStoryViewer({
         showViewers,
         showViewersFor,
         resetForAccount() {
+            if (shareSheet.open) shareSheet.close();
+            storyDeliveryIntents.clear();
             receipts?.reset();
             receipts = null;
             close();

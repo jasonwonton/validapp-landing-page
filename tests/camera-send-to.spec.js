@@ -446,3 +446,95 @@ test.describe("caption mentions tag the Story", () => {
         expect(sent.slice(0, 2)).toEqual(["classmate-1", "classmate-2"]);
     });
 });
+
+test.describe("Large school Send to", () => {
+    async function open(page, failure = "") {
+        await syntheticCamera(page);
+        await signIn(page);
+        await page.getByRole("button", { name: "Add another Story" }).click();
+        const camera = page.getByRole("dialog", { name: "Send media" });
+        await camera.getByRole("button", { name: "Take photo", exact: true }).click();
+        await page.evaluate(async (failure) => {
+            const { DemoAPI } = await import("/app/demo-api.js");
+            const roster = Array.from({ length: 630 }, (_, i) => ({
+                user_id: "school-" + i, first_name: "Sam", last_name: i >= 628 ? "Cruz" : "Lee", username: "student" + i,
+            }));
+            window.directoryReads = 0;
+            DemoAPI.prototype.getAllContacts = async () => [{ user_id: "outside", name: "Alex Other" }];
+            DemoAPI.prototype.getClassmatesStatus = async () => ({ is_unlocked: failure !== "locked" });
+            DemoAPI.prototype.getClassmates = async (_, q, limit) => roster.slice(0, limit);
+            DemoAPI.prototype.getClassmatesWithMetadata = async (_, q, limit) => {
+                window.directoryReads++;
+                if (failure === "roster" && window.directoryReads === 1) throw new Error("offline");
+                return { classmates: limit == null ? roster : roster.slice(0, limit), headers: new Headers({ "X-Classmates-Unlocked": "true" }) };
+            };
+            DemoAPI.prototype.getBlockedUsers = async () => {
+                if (failure === "offline") { failure = ""; throw new Error("offline"); }
+                return [{ user_id: "school-628" }];
+            };
+        }, failure);
+        await camera.locator(".chat-media-publish").click();
+        return page.getByRole("dialog", { name: "Send to", exact: true });
+    }
+
+    for (const colorScheme of ["light", "dark"]) test("finds and tags an eligible classmate past 500 in " + colorScheme, async ({ page }, info) => {
+        await page.emulateMedia({ colorScheme });
+        const sheet = await open(page);
+        const input = sheet.getByRole("searchbox");
+        await input.fill("Sam Cruz");
+        const match = sheet.locator("[data-send-to-person]");
+        await expect(match).toHaveCount(1, { timeout: 2500 });
+        await expect(match).toHaveAttribute("data-send-to-person", "school-629");
+        await match.click();
+        await input.fill("Sam Lee");
+        await expect(match).toHaveCount(50);
+        await sheet.getByRole("button", { name: "Load more" }).click();
+        await expect(match).toHaveCount(100);
+        await input.fill("@student629");
+        await expect(match).toHaveAttribute("aria-pressed", "true");
+        await sheet.getByRole("button", { name: "Tag classmates" }).click();
+        const tags = page.getByRole("dialog", { name: "Tag classmates" });
+        await expect(tags.locator("[data-tag-person]")).toHaveCount(50);
+        await tags.getByRole("button", { name: "Load more" }).click();
+        await expect(tags.locator("[data-tag-person]")).toHaveCount(100);
+        await tags.getByRole("searchbox").fill("Sam Cruz");
+        await expect(tags.locator("[data-tag-person]")).toHaveCount(1);
+        await tags.locator('[data-tag-person="school-629"]').click();
+        await tags.locator("[data-tags-confirm]").click();
+        await expect(sheet.locator("[data-send-to-tags]")).toHaveText("Tagged 1");
+        expect(await page.evaluate(() => window.directoryReads)).toBe(1);
+        await page.screenshot({ path: info.outputPath("school-send-" + colorScheme + ".png"), animations: "disabled", scale: "css" });
+        await sheet.locator("[data-send-to-tags]").click();
+        await page.evaluate(() => window.dispatchEvent(new Event("valid:session-expired")));
+        await expect(tags).toHaveCount(0);
+        await expect(sheet).toHaveCount(0);
+    });
+
+    test("hides people when the block list fails and keeps accepted chats", async ({ page }) => {
+        const sheet = await open(page, "offline");
+        await expect(sheet.locator("[data-send-to-chat]").first()).toBeVisible();
+        await expect(sheet.locator("[data-send-to-person]")).toHaveCount(0, { timeout: 1500 });
+        await expect(sheet.locator("[data-send-to-tags]")).toBeDisabled();
+        await sheet.getByRole("button", { name: "Try again" }).click();
+        await expect(sheet.locator('[data-send-to-person="outside"]')).toBeVisible();
+        await expect(sheet.locator("[data-send-to-tags]")).toBeEnabled();
+    });
+
+    test("a roster outage keeps checked contacts and their selection across retry", async ({ page }) => {
+        const sheet = await open(page, "roster");
+        const contact = sheet.locator('[data-send-to-person="outside"]');
+        await contact.click({ timeout: 2500 });
+        await sheet.getByRole("button", { name: "Try again" }).click();
+        await expect(sheet.locator("[data-send-to-tags]")).toBeEnabled();
+        await expect(contact).toHaveAttribute("aria-pressed", "true");
+        await sheet.getByRole("searchbox").fill("Sam Cruz");
+        await expect(sheet.locator("[data-send-to-person]")).toHaveCount(1);
+    });
+
+    test("keeps outside contacts but skips the locked directory", async ({ page }) => {
+        const sheet = await open(page, "locked");
+        await expect(sheet.locator('[data-send-to-person="outside"]')).toBeVisible();
+        await expect(sheet.locator("[data-send-to-person]")).toHaveCount(1, { timeout: 1500 });
+        expect(await page.evaluate(() => window.directoryReads)).toBe(0);
+    });
+});

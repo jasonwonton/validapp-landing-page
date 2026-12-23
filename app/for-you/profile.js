@@ -670,6 +670,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                 message.disabled = true;
                 try {
                     await forYouScreens()?.openChat({ identityId: message.dataset.fyMessage, peerId: visit.identityId,
+                        opensAsRequest: !(visit.profile.is_mutual_follow && visit.profile.accepts_messages),
                         peerHandle: visit.profile.username, requestId: visit.messageId ||= crypto.randomUUID() });
                 } catch (_) {
                     if (message.isConnected) await alertSheet({ title: "Couldn't open this chat." });

@@ -2168,3 +2168,22 @@ test("a session restored from the cookie carries the sign-up time, so the Ask Me
     await expect(page.locator("#feedPanel")).toBeVisible();
     await expect(page.getByRole("dialog", { name: "What would people ask you?" })).toBeVisible({ timeout: 10_000 });
 });
+
+test("a reload between creating the account and Let's Go resumes on Play once", async ({ page }) => {
+    await installCredentialStub(page, "create");
+    await installTurnstileStub(page);
+    const requests = await interceptProductionAPI(page, { signup: true });
+    const dialog = await startProductionSignup(page);
+    await fillProductionSignup(dialog);
+    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+    await dialog.getByRole("button", { name: "Create passkey", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Let's Go!" })).toBeVisible();
+    await page.route(`${API_ORIGIN}/api/v1/auth/session`, route => route.fulfill({ json: { user: { id: USER_ID } } }));
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Play", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(page.locator("#playCard [data-choice]")).toHaveCount(4);
+    await expect(page.locator("#friendsClassmatesDialog")).toBeHidden();
+    expect(requests.filter(r => r.path.endsWith("/auth/passkey/signup/complete"))).toHaveLength(1);
+    await page.goto("/app/");
+    await expect(page.getByRole("button", { name: "Feed", exact: true })).toHaveAttribute("aria-current", "page");
+});

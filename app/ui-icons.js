@@ -34,6 +34,8 @@ const paths = {
     next: '<path d="m9 4 8 8-8 8"/>',
     back: '<path d="m15 4-8 8 8 8"/>',
     close: '<path d="m6 6 12 12M6 18 18 6"/>',
+    expand: '<path d="M4 11V4h7M4 4l6 6m10 3v7h-7m7 0-6-6"/>',
+    'calendar-plus': '<path d="M12 21H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6M7 2v4m10-4v4M3 9h18M18 14v8m-4-4h8"/>',
     plus: '<path d="M12 4v16M4 12h16"/>',
     paperplane: '<path d="m3 10 18-7-7 18-3-8-8-3Z" fill="currentColor"/><path d="m11 13 6-6" stroke="var(--peach)"/>',
     send: '<path d="M12 20V4m-7 7 7-7 7 7"/>',

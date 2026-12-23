@@ -12,9 +12,11 @@ import { createForYouAPI } from "./api.js";
 import { createMediaKeys, forYouEnabled, isOffAnswer, isWebOff, needsMediaKey, pickVideo } from "./contract.js";
 import { ProfileDwell, Visits } from "./measure.js";
 import { COPY, FeedList, isAltOwner, isVideoPost, ownerLine, watchOnlyLine } from "./model.js";
+import { shareSheet } from "./share.js";
 import { createHearts } from "./hearts.js";
 import { createReposts } from "./reposts.js";
 import { createOutbox } from "./outbox.js";
+import { createFeedRows } from "./feed-rows.js";
 import { createPostPlayer } from "./controller.js";
 import { connectProfileGate, profileRequired, profilesChanged, requireForYouProfile, resetProfileGate } from "./profile-gate.js";
 import { reportSheet, reportThanksSheet } from "./sheets.js";
@@ -123,6 +125,18 @@ export async function createForYou(context) {
     document.body.append(layer);
     const pagerRoot = layer.querySelector("[data-fy-pager]");
     const stateHost = layer.querySelector("[data-fy-state]");
+    const popular = document.createElement("div");
+    popular.className = "fy-popular-pill";
+    popular.textContent = "Nothing new from your school yet · Here's what's popular";
+    let popularTimer;
+    function dismissPopular() {
+        list.popularPill = false;
+        clearTimeout(popularTimer);
+        popular.remove();
+    }
+    pagerRoot.addEventListener("scroll", () => {
+        if (list.popularPill && pagerRoot.scrollTop > pagerRoot.clientHeight / 2) dismissPopular();
+    }, { passive: true });
     stateHost.addEventListener("click", (event) => {
         if (event.target.closest("[data-fy-action=reload]")) retryFeed();
     });
@@ -133,9 +147,11 @@ export async function createForYou(context) {
         api, ensureSelection, actorCheck, config: () => enabled() ? getConfig() : null, selection: () => selection, turnOff,
         onChange: (id, state) => profiles?.repostsChanged(id, state),
     });
+    let school;
     const hearts = createHearts({
         api, selection: () => selection, actorCheck, enabled,
         onChange(id, state, changed) {
+            school?.heart(id, state);
             for (const player of players()) {
                 const copy = player.posts.find(item => item.id === id);
                 if (!copy) continue;
@@ -149,6 +165,8 @@ export async function createForYou(context) {
         hearts, reposts, actorCheck, refreshActor: () => recheckSelection(true),
         // Posting (post.js), for the comments' Reply with video.
         loadPostFlow: () => import("./post.js"),
+        openPost,
+        denies: post => list.denies(post),
         removePost,
         ownerChanged(post, change) {
             if (change.deleted) {
@@ -189,7 +207,13 @@ export async function createForYou(context) {
         retryEnd: retryFeed,
     };
     const feed = createPostPlayer({
-        root: pagerRoot, api, mediaKeys, outbox: () => outbox, selection: () => selection, visits, hooks, sound,
+        root: pagerRoot, feedCards: () => list.cards, api, mediaKeys, outbox: () => outbox, selection: () => selection, visits, hooks, sound,
+    });
+    let pickedFromFeed;
+    const rows = createFeedRows({
+        player: feed, viewer: getUserId, config: getConfig,
+        active: () => enabled() && mode === "feed" && context.feedTabActive() && !document.hidden,
+        open(id) { pickedFromFeed = id; setMode("for-you"); },
     });
     const players = () => [feed, ...(profiles?.players() || []), ...(postRoute?.players() || []), ...(discover?.players() || []), ...(watchHistory?.players() || [])];
 
@@ -241,6 +265,7 @@ export async function createForYou(context) {
         const want = enabled() && mode === "for-you" && context.feedTabActive();
         if (want && !shown) show();
         else if (!want && shown) hide();
+        rows.render();
     }
 
     function setMode(next) {
@@ -260,6 +285,8 @@ export async function createForYou(context) {
         layer.hidden = false;
         fitToNav();
         document.body.classList.add("fy-showing");
+        if (pickedFromFeed) feed.pager.selectWhileHidden(pickedFromFeed);
+        pickedFromFeed = null;
         outbox ||= outboxFor(getUserId());
         void posting.then((post) => post.shown()).catch(() => null);
         if (document.hidden) return;
@@ -289,6 +316,7 @@ export async function createForYou(context) {
     }
 
     function onVisibility() {
+        rows.render();
         recheckSelection(document.hidden);
         if (document.hidden) return pausePlayers();
         // Resume the list that owned playback, never the feed underneath it.
@@ -410,8 +438,11 @@ export async function createForYou(context) {
             && (previous?.for_you_mode_reason ?? null) === (next?.for_you_mode_reason ?? null)) return false;
         // Chats use the main account, but access to the shared post may change with the profile.
         if (previous) document.querySelectorAll("dialog.fy-share-sheet[open]").forEach(dialog => dialog.close());
+        if (previous) rows.reset();
         hearts.reset();
         selection = next;
+        if (previous) school?.refresh();
+        postRoute?.recheckReplies();
         profiles?.selectionChanged();
         discover?.selectionChanged();
         reposts.sync();
@@ -511,6 +542,7 @@ export async function createForYou(context) {
         chat?.resetForYouChat();
         off = true;
         mode = "feed";
+        rows.reset();
         if (shown) hide();
         profiles?.closeAll();
         renderSwitch();
@@ -531,10 +563,12 @@ export async function createForYou(context) {
     }
 
     function resetFeed() {
+        dismissPopular();
         cancelFeedRead();
         loadFailed = false;
         pausedAtEmptyPages = false;
         list = new FeedList();
+        rows.reset();
         feed.reset();
         // A fast replacement can arrive before WebKit or Firefox lays out
         // the empty pager, leaving the old end card's scroll position intact.
@@ -577,6 +611,7 @@ export async function createForYou(context) {
                 const keep = await playable(page, generation.signal);
                 if (!current()) return;
                 const added = list.append(page, { playable: keep });
+                rows.added(added);
                 failures = 0;
                 retryAt = 0;
                 if (added.length || !list.hasMore) break;
@@ -615,26 +650,36 @@ export async function createForYou(context) {
             return;
         }
         stateHost.innerHTML = "";
+        if (list.popularPill && !popular.isConnected) {
+            layer.querySelector(".fy-header").append(popular);
+            popularTimer = setTimeout(dismissPopular, 4400);
+        }
         feed.setPosts(list.posts, { end: { failed: loadFailed, hasMore: list.hasMore, loading: Boolean(loading) } });
+        if (!shown) rows.render();
     }
 
     // ---- what reaches every list on screen ------------------------------------
     function removePost(id) {
         list.removePost(id);
+        school?.removed(id);
+        postRoute?.recheckReplies();
         discover?.applyRemovals();
         for (const player of players()) player.remove((post) => post.id === id);
         watchHistory?.applyRemovals();
         profiles?.postRemoved(id);
+        rows.render();
         if (!list.posts.length && list.loadedOnce) render();
     }
 
     function blockOwner(ownerId, { alt = true } = {}) {
         list.blockOwner(ownerId, { alt });
+        postRoute?.recheckReplies();
         discover?.applyRemovals();
         const owned = (post) => post.owner?.user_id === ownerId && (alt ? isAltOwner(post) : !isAltOwner(post));
         for (const player of players()) player.remove(owned);
         watchHistory?.applyRemovals();
         profiles?.ownerBlocked(ownerId);
+        rows.render();
         if (!list.posts.length && list.loadedOnce) render();
     }
 
@@ -744,11 +789,11 @@ export async function createForYou(context) {
      * (`commentId`, `rootCommentId`): `hooks.openCommentsFor` (the comments
      * module) opens them on the post once it shows.
      */
-    async function openPost(postId, { commentId = null, rootCommentId = null, current } = {}) {
+    async function openPost(postId, { commentId = null, rootCommentId = null, comments = false, current, reply } = {}) {
         if (!postId || !enabled()) return;
         await ensureSelection();
         const { createPostRoute } = await import("./post-route.js");
-        if (current && !current()) return;
+        if ((current && !current()) || (reply && !reply.current())) return;
         postRoute ||= createPostRoute({
             api, mediaKeys, outbox: () => outbox, selection: () => selection, sound, hooks, playable, getUserId,
             openScreen: context.openScreen, closeScreen: context.closeScreen,
@@ -756,7 +801,7 @@ export async function createForYou(context) {
         const wasShown = feed.isShown();
         if (wasShown) feed.hide();
         try {
-            await postRoute.open(postId, { onShown: (post) => { if (commentId && (!current || current())) hooks.openCommentsFor?.(post, { commentId, rootCommentId }); } });
+            await postRoute.open(postId, { reply, onShown: (post) => { if ((comments || commentId) && (!current || current())) hooks.openCommentsFor?.(post, { commentId, rootCommentId }); } });
         } finally { if (wasShown && !document.hidden && shown) feed.show(); }
     }
 
@@ -829,7 +874,7 @@ export async function createForYou(context) {
         if (open === "for_you_post") {
             const postId = params.get("post_id");
             if (!postId || !/^[A-Za-z0-9_-]{1,64}$/.test(postId)) return undefined;
-            return openPost(postId, { commentId: params.get("comment_id") || null, rootCommentId: params.get("root_comment_id") || null });
+            return openPost(postId, { current, commentId: params.get("comment_id") || null, rootCommentId: params.get("root_comment_id") || null });
         }
         if (!identityId || !/^[0-9a-f-]{36}$/i.test(identityId)) return undefined;
         const { createSetupAPI } = await import("./setup-api.js");
@@ -840,7 +885,9 @@ export async function createForYou(context) {
         const mine = (Array.isArray(list) ? list : list?.identities || []).find((item) => item.id === identityId) || null;
         if (open === "for_you_profile") {
             const owner = { user_id: identityId, identity_kind: "alt", username: mine?.username || "", is_mine: Boolean(mine) };
-            return (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null });
+            const view = await ensureProfiles();
+            if (current && !current()) return;
+            return view.open({ owner, sourcePost: null, dwell: null });
         }
         if (open === "for_you_follow_requests") {
             // Only one of this account's own profiles has requests to answer.
@@ -876,6 +923,28 @@ export async function createForYou(context) {
 
     const instance = {
         canChat, openChat,
+        // School is a second surface for the same posts and selected profile.
+        connectSchool(observer) {
+            school = observer;
+            return {
+                apply: post => hearts.apply(post),
+                async like(post, current) {
+                    await ensureSelection({ followNewer: true });
+                    if (!current() || !enabled()) return;
+                    const limited = watchOnlyLine(selection);
+                    if (limited) return showToast(limited);
+                    await hearts.toggle(post, !post.liked_by_me, () => {}, error => {
+                        if (isWebOff(error)) return turnOff();
+                        if (current()) showToast("Couldn't update your like. Try again.");
+                    });
+                },
+                async share(post, current) {
+                    const choice = await shareSheet({ post, api, chatsEnabled: api.chatsEnabled() });
+                    if (current() && choice === "report") await report(post);
+                },
+                removePost,
+            };
+        },
         // A saved picker choice must still be the server's actor. Use
         // the shared read so newer picks and new sessions always win.
         refreshChatSelection() {
@@ -884,6 +953,7 @@ export async function createForYou(context) {
             return ensureSelection({ followNewer: true });
         },
         sync,
+        renderFeedRows: rows.render,
         enabled,
         isShown: () => shown,
         showFeed: () => setMode("feed"),
