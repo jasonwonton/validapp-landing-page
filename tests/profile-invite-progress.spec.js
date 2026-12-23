@@ -228,3 +228,26 @@ for (const change of ["cancel", "leave", "new session"]) test(`returning from Me
     expect(await page.evaluate(() => invites.reads)).toBe(initial);
     await expect(tracker(page)).toContainText("1 of 5 friends");
 });
+
+test("a progress refresh preserves a press on the same Profile invite", async ({ page }) => {
+    await setup(page);
+    await page.evaluate(() => {
+        invites.delay = true;
+        invites.shares = 0;
+        Object.defineProperty(navigator, "share", { value: async () => { invites.shares++; } });
+    });
+    await returnToProfile(page, 61_000);
+    await page.waitForFunction(() => !!invites.release);
+    const button = tracker(page).locator('[data-profile-invite="imessage"]').last();
+    await button.scrollIntoViewIfNeeded();
+    const box = await button.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.evaluate(async () => {
+        invites.release();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    await page.mouse.up();
+    await expect.poll(() => page.evaluate(() => invites.shares), { timeout: 2000 }).toBe(1);
+    await expect.poll(() => page.evaluate(() => window.__validDemoInviteSends?.length)).toBe(1);
+});

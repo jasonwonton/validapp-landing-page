@@ -2396,6 +2396,11 @@ function renderProfileInviteCard() {
     const creator = state.config?.enable_god_mode_ugc_program === true;
     const compact = profileRedesign() && !hasActiveGodMode();
     const shareLabel = isAndroidDevice() ? "Share invite link" : "Invite via iMessage";
+    // Profile details and invite progress can finish under the same tap.
+    // Replace the targets only when the card or its account has changed.
+    const signature = JSON.stringify([api.sessionRevision, api.user?.id, profileInviteVisit,
+        invites, profileEarns(invites), creator, compact, shareLabel]);
+    if (container.firstElementChild?.inviteSignature === signature) return;
     const reward = compact && invites ? profileInviteTracker(invites) : invites
         ? `<p class="profile-invite-reward">${invites.reached ? "God Mode invite goal reached " : `Get ${invites.goal} verified friends to join for `}<strong>\u{1F451} GOD MODE</strong></p>
         <div class="profile-invite-progress"><progress max="${invites.goal}" value="${invites.progress}" aria-label="${invites.progress} of ${invites.goal} qualifying invites"></progress><small>Qualifying invites: ${invites.progress} / ${invites.goal}</small></div>`
@@ -2411,6 +2416,7 @@ function renderProfileInviteCard() {
         ${creator ? `<button class="profile-creator-link" type="button" data-open-creator-program><span>Or earn God Mode through our Creator program</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>` : ""}
         <p id="profileInviteStatus" class="status-message" role="status"></p>
     </article>`;
+    container.firstElementChild.inviteSignature = signature;
 }
 
 let receipts;
