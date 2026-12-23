@@ -49,7 +49,7 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
     }
 
     /** Follow back / Add back, asking first when their request carries a warning. */
-    async function followBack(person, { confirmLabel = COPY.followBack, signal, current = () => true } = {}) {
+    async function followBack(person, { confirmLabel = COPY.addBack, signal, current = () => true } = {}) {
         const card = requestCard(person);
         const lines = warningLines(card);
         if (lines.length) {

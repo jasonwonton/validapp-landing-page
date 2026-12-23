@@ -27,11 +27,14 @@ for (const theme of ["light", "dark"]) test("one-time friends preview opens a li
     await expect(intro(page)).not.toBeVisible();
     await expect(intro(page)).toBeVisible({ timeout: 4700 });
     await expect(intro(page)).toContainText("Your friends are here");
-    await expect(intro(page)).toContainText("Find more of your people in Suggested.");
+    await expect(intro(page)).toContainText("Add more people you know.");
     expect(await previewReads(page)).toBe(1);
     await page.screenshot({path: info.outputPath("friends-intro-" + theme + ".png"), animations: "disabled", scale: "css"});
     await intro(page).getByRole("button", { name: "See friends" }).click();
-    await expect(page.locator("#friendsScreen")).toBeVisible();
+    const screen = page.locator("#friendsScreen");
+    await expect(screen).toBeVisible();
+    await expect(screen.locator(".friends-suggestions .friends-suggestion")).toHaveCount(3);
+    await expect(screen.locator("[data-friends-action=see-suggestions]")).toBeVisible();
     await page.goBack();
     await expect(page.locator("#friendsScreen")).toBeHidden();
     expect(await page.evaluate(() => history.state?.sheet || null)).toBeNull();
@@ -43,12 +46,14 @@ test("no friends offers the existing Quick Add flow and never adds automatically
     await page.waitForFunction(() => !!window.__validFriendsDemo);
     await page.evaluate(() => window.__validFriendsDemo.friends.clear());
     await expect(intro(page)).toContainText("Find your people");
+    await expect(intro(page)).toContainText("Add people you know. Friends can message you without a request.");
     await expect(intro(page).locator("[data-quick-add-act=open], [data-quick-add-act=dismiss]")).toHaveCount(0);
     const writes = () => page.evaluate(() => window.__validFriendsDemo.requests.filter(r => r.method === "POST").length);
     expect(await writes()).toBe(0);
     const first = intro(page).locator("[data-quick-add-card]").first();
     const id = await first.getAttribute("data-quick-add-card");
     await page.screenshot({path: info.outputPath("friends-intro-discover.png"), animations: "disabled", scale: "css"});
+    await expect(first.locator("[data-quick-add-act=follow]")).toHaveText("Add");
     await first.locator("[data-quick-add-act=follow]").click();
     await expect(intro(page).locator('[data-quick-add-card="' + id + '"]')).toHaveCount(0);
     await expect.poll(writes).toBe(1);
@@ -62,7 +67,12 @@ test("no friends offers the existing Quick Add flow and never adds automatically
     await page.keyboard.press("Escape");
     await expect(intro(page)).toBeVisible();
     await intro(page).getByRole("button", { name: "See suggestions" }).click();
-    await expect(page.locator("#friendsScreen")).toBeVisible();
+    const screen = page.locator("#friendsScreen");
+    await expect(screen).toBeVisible();
+    const suggestions = screen.locator(".friends-suggestions");
+    await expect(suggestions.locator(".friends-suggestion")).toHaveCount(7);
+    await expect(suggestions.locator('[data-friends-row="' + id + '"]')).toHaveCount(0);
+    await expect(suggestions.locator("[data-friends-action=see-suggestions]")).toHaveCount(0);
 });
 
 const seenKey = "friends.introSeen.demo-user";
@@ -73,10 +83,10 @@ const clearFriends = async page => {
     await page.evaluate(() => window.__validFriendsDemo.friends.clear());
 };
 
-test("Back dismisses once, including unknown age without the Suggested claim", async ({ page }) => {
+test("Back dismisses once, including unknown age without the add prompt", async ({ page }) => {
     await signIn(page, { birth: null });
     await expect(intro(page)).toBeVisible();
-    await expect(intro(page)).not.toContainText("in Suggested");
+    await expect(intro(page)).not.toContainText("Add more people you know.");
     await page.goBack();
     await expect(intro(page)).toHaveCount(0);
     expect(await stored(page, seenKey)).toBe("1");
@@ -113,11 +123,11 @@ for (const reason of ["off", "busy", "signed out"]) test("skips an interrupted l
     await expect(intro(page)).toHaveCount(0);
 });
 
-test("a safety confirmation cannot follow after dismissal of the intro", async ({ page }) => {
+test("a safety confirmation cannot add after dismissal of the intro", async ({ page }) => {
     await signIn(page);
     await clearFriends(page);
     await intro(page).locator('[data-quick-add-card="person-ben"] [data-quick-add-act=follow]').click();
-    const confirm = page.locator("dialog.ui-sheet[open]").getByRole("button", { name: "Follow" });
+    const confirm = page.locator("dialog.ui-sheet[open]").getByRole("button", { name: "Follow", exact: true });
     await expect(confirm).toBeVisible();
     await page.evaluate(() => window.dispatchEvent(new Event("valid:signed-out")));
     await expect(intro(page)).toHaveCount(0);
@@ -137,7 +147,7 @@ test("today's add limit disables discovery without sending an extra request", as
     expect(await page.evaluate(() => window.__validFriendsDemo.requests.filter(r => r.method === "POST"))).toEqual([]);
 });
 
-for (const theme of ["light", "dark"]) test("a Wave never covers the next Follow or navigation in " + theme, async ({ page }, info) => {
+for (const theme of ["light", "dark"]) test("a Wave never covers the next Add or navigation in " + theme, async ({ page }, info) => {
     await page.setViewportSize({ width: 320, height: 560 });
     await page.emulateMedia({ colorScheme: theme });
     await signIn(page);

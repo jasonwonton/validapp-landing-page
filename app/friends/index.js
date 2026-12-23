@@ -105,6 +105,7 @@ export function createFriends({
 
     let reviewRequest;
     const pages = createFriendsPages({
+        chatsOn: () => enabled() && chatsOn(),
         openRequest: card => enabled() && reviewRequest?.(card),
         reviewOutsideChats: (card, current) => enabled() && reviewOutsideChats?.(card, () => enabled() && current()),
         store, flows, faceURL, getUserId, getAPI, openScreen, closeScreen, openProfile, leaveForChat, offerWave, postingIdentities,
@@ -209,10 +210,10 @@ export function createFriends({
         headerObserver.observe(root, { childList: true, subtree: true });
     }
 
-    async function openPage({ segment = "friends" } = {}) {
+    async function openPage({ opensAllSuggestions = false } = {}) {
         if (!enabled() || !getUserId()) return;
         await ensureStylesheet();
-        pages.open({ segment });
+        pages.open({ opensAllSuggestions });
     }
 
     // MARK: - Quick Add (QuickAddStrip, ChatListView placement)
@@ -304,7 +305,7 @@ export function createFriends({
             hideQuickAdd(storage, getUserId());
             return renderQuickAdd();
         }
-        if (act === "see-all") return openPage({ segment: "suggested" });
+        if (act === "see-all") return openPage({ opensAllSuggestions: true });
         const person = (store.state.quickAddPool || []).find((item) => sameId(item.user_id, button.dataset.personId));
         if (!person) return;
         if (act === "open") return openProfile(person);
@@ -525,7 +526,7 @@ export function createFriends({
             if (!enabled() || !getUserId()) return null;
             return (store.state.friends || await store.loadFriends())?.total;
         },
-        start, mountChats, open: openPage, renderProfileAction, reset, enabled,
+        start, mountChats, open: openPage, renderProfileAction, reset, enabled, offerWave,
         setRequestReviewer(review) { reviewRequest = review; },
         /** Someone blocked or reported elsewhere (the safety pack): off every list. */
         forget: (personId) => store.forget(personId),
@@ -544,5 +545,6 @@ export function createFriends({
             openProfile(person);
         },
         get store() { return store; },
+        get flows() { return flows; },
     };
 }

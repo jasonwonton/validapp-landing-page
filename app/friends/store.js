@@ -53,6 +53,9 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
     let state = freshState();
     let generation = 0;
     let groupRead = null;
+    // A fresh read replaces the whole list. Rollbacks only apply to the
+    // version the user acted on, including pages appended to that version.
+    let rosterRead = 0, suggestionsRead = 0, poolRead = 0;
     const events = new EventTarget();
     const tasks = { requests: null, friends: null, allFriends: null, suggestions: null };
     let limitTimer = null;
@@ -77,6 +80,17 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
     const incoming = () => state.requests?.incoming || [];
     const outgoing = () => state.requests?.outgoing || [];
     const friendItems = () => state.friends?.items || [];
+
+    // A report or block can finish while a list is still in flight.
+    function visiblePeople(items, previous = []) {
+        const seen = new Set(previous.map(person => String(person.user_id).toLowerCase()));
+        return (Array.isArray(items) ? items : []).filter(person => {
+            const id = String(person?.user_id || "").toLowerCase();
+            if (!id || state.forgotten.has(id) || seen.has(id)) return false;
+            seen.add(id);
+            return true;
+        });
+    }
     const find = (list, personId) => list.find((person) => sameId(person.user_id, personId));
 
     /** The server's own "can add people" (false: under 13, or a parent's switch); true until it says otherwise. */
@@ -166,9 +180,9 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
                 if (!alive(userId, epoch)) return null;
                 state.requests = {
                     can_add_people: answer?.can_add_people !== false,
-                    outgoingKnown: Array.isArray(answer?.outgoing),
-                    incoming: Array.isArray(answer?.incoming) ? answer.incoming : [],
-                    outgoing: Array.isArray(answer?.outgoing) ? answer.outgoing : [],
+                    outgoingKnown: Array.isArray(answer?.outgoing) && answer.outgoing.every(person => person?.user_id),
+                    incoming: visiblePeople(answer?.incoming),
+                    outgoing: visiblePeople(answer?.outgoing),
                     // A public account's fan adds (Followers reads them when there are any).
                     fan_count: Math.max(0, Number(answer?.fan_count || 0)),
                     fans_while_public: answer?.fans_while_public === true,
@@ -203,7 +217,8 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         tasks.friends = API.getFriends(request, userId, { limit: FRIENDS_PAGE })
             .then((answer) => {
                 if (!alive(userId, epoch)) return null;
-                const items = Array.isArray(answer?.friends) ? answer.friends : [];
+                rosterRead++;
+                const items = visiblePeople(answer?.friends);
                 state.friends = { items, total: Number.isFinite(answer?.total) ? answer.total : items.length, nextCursor: answer?.next_cursor || null };
                 state.friendsComplete = !state.friends.nextCursor;
                 state.friendsError = null;
@@ -229,18 +244,17 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         if (!userId || !cursor) return;
         const epoch = generation;
         const answer = await API.getFriends(request, userId, { limit: FRIENDS_PAGE, cursor });
-        if (!alive(userId, epoch)) return;
+        if (!alive(userId, epoch) || state.friends?.nextCursor !== cursor) return;
         mergeFriendsPage(answer);
         emit({ kind: "friends" });
     }
 
     function mergeFriendsPage(answer) {
-        const seen = new Set(friendItems().map((person) => String(person.user_id).toLowerCase()));
-        const fresh = (answer?.friends || []).filter((person) => !seen.has(String(person.user_id).toLowerCase()));
+        const fresh = visiblePeople(answer?.friends, friendItems());
         state.friends = {
             items: [...friendItems(), ...fresh],
             total: Number.isFinite(answer?.total) ? answer.total : (state.friends?.total ?? 0),
-            nextCursor: answer?.next_cursor || null,
+            nextCursor: answer?.next_cursor === state.friends.nextCursor ? null : answer?.next_cursor || null,
         };
         state.friendsComplete = !state.friends.nextCursor;
     }
@@ -255,9 +269,10 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         const epoch = generation;
         tasks.allFriends = (async () => {
             for (let page = 0; page < FRIENDS_MAX_PAGES && state.friends?.nextCursor; page++) {
-                const answer = await API.getFriends(request, userId, { limit: FRIENDS_SEARCH_PAGE, cursor: state.friends.nextCursor });
+                const cursor = state.friends.nextCursor;
+                const answer = await API.getFriends(request, userId, { limit: FRIENDS_SEARCH_PAGE, cursor });
                 if (!alive(userId, epoch)) return;
-                mergeFriendsPage(answer);
+                if (state.friends?.nextCursor === cursor) mergeFriendsPage(answer);
                 emit({ kind: "friends" });
             }
         })().catch(() => null).finally(() => { if (epoch === generation) tasks.allFriends = null; });
@@ -270,7 +285,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         const userId = viewer(), epoch = generation;
         if (!userId) return null;
         const pending = await loadRequests();
-        if (!alive(userId, epoch) || !pending?.outgoingKnown || pending.outgoing.some(p => !p?.user_id)) return null;
+        if (!alive(userId, epoch) || !pending?.outgoingKnown) return null;
         const at = now().getTime();
         if (groupRead && at - groupRead.at < GROUP_GRAPH_MAX_AGE_MS) return groupRead.promise;
         const read = { at };
@@ -338,7 +353,8 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         tasks.suggestions = API.getSuggestions(request, userId)
             .then((answer) => {
                 if (!alive(userId, epoch)) return null;
-                state.suggestions = { enabled: answer?.enabled === true, items: Array.isArray(answer?.suggestions) ? answer.suggestions : [] };
+                suggestionsRead++;
+                state.suggestions = { enabled: answer?.enabled === true, items: visiblePeople(answer?.suggestions) };
                 state.suggestionsError = null;
                 emit({ kind: "suggestions" });
                 return state.suggestions;
@@ -361,6 +377,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         if (!force && state.quickAddPool && now().getTime() - state.quickAddAt < QUICK_ADD.refreshMs) return state.quickAddPool;
         const answer = await loadSuggestions();
         if (!answer || !alive(userId, generation)) return state.quickAddPool;
+        poolRead++;
         state.quickAddPool = answer.enabled ? answer.items.slice(0, QUICK_ADD.poolLimit) : [];
         state.quickAddAt = now().getTime();
         emit({ kind: "quickAdd" });
@@ -720,6 +737,19 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         }
     }
 
+    // Restore only the failed row, beside a surviving neighbour. Other rows
+    // may have been hidden, blocked, removed or paged in while we waited.
+    function restoreRow(items, before, id) {
+        if (!items || !before || state.forgotten.has(id) || find(items, id)) return items;
+        const index = before.findIndex(item => sameId(item.user_id, id));
+        if (index < 0) return items;
+        const remaining = new Set(items);
+        const next = before.find((item, i) => i > index && remaining.has(item));
+        const prior = !next && before.findLast((item, i) => i < index && remaining.has(item));
+        const position = next ? items.indexOf(next) : prior ? items.indexOf(prior) + 1 : 0;
+        return [...items.slice(0, position), before[index], ...items.slice(position)];
+    }
+
     /**
      * Unfriend: the row leaves at once; restored on failure. `via`:
      * "friends" (DELETE /friends/{id}, the Friends page and list) or
@@ -731,7 +761,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         const id = begin(person.user_id);
         if (!id) return { ok: false };
         const epoch = generation;
-        const previous = state.friends;
+        const previous = state.friends, read = rosterRead;
         if (state.friends) {
             const items = friendItems().filter((item) => !sameId(item.user_id, person.user_id));
             state.friends = { ...state.friends, items, total: Math.max(0, (state.friends.total || 0) - (items.length < friendItems().length ? 1 : 0)) };
@@ -747,8 +777,15 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
             return { ok: true };
         } catch (error) {
             if (!alive(userId, epoch)) return { ok: false };
-            state.friends = previous;
-            state.relations.delete(id);
+            if (previous && read === rosterRead) {
+                const items = restoreRow(friendItems(), previous.items, id);
+                if (items !== friendItems()) {
+                    // A later page supplies its own total, including the failed removal.
+                    const increment = state.friends.nextCursor === previous.nextCursor ? 1 : 0;
+                    state.friends = { ...state.friends, items, total: Math.max(items.length, state.friends.total + increment) };
+                }
+            }
+            if (state.relations.get(id) === "none") state.relations.delete(id);
             emit({ kind: "relation", personId: person.user_id });
             return { ok: false, message: message(error, "unfriend") };
         } finally {
@@ -761,7 +798,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         const userId = viewer();
         if (!userId) return { ok: false };
         const epoch = generation;
-        const previous = { suggestions: state.suggestions, pool: state.quickAddPool };
+        const previous = { suggestions: state.suggestions, pool: state.quickAddPool, suggestionsRead, poolRead };
         const without = (list) => list?.filter((item) => !sameId(item.user_id, suggestion.user_id));
         if (state.suggestions) state.suggestions = { ...state.suggestions, items: without(state.suggestions.items) };
         if (state.quickAddPool) state.quickAddPool = without(state.quickAddPool);
@@ -771,8 +808,12 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
             return { ok: true };
         } catch (error) {
             if (!alive(userId, epoch)) return { ok: false };
-            state.suggestions = previous.suggestions;
-            state.quickAddPool = previous.pool;
+            const id = String(suggestion.user_id).toLowerCase();
+            if (state.suggestions && previous.suggestionsRead === suggestionsRead) {
+                const items = restoreRow(state.suggestions.items, previous.suggestions?.items, id);
+                state.suggestions = { ...state.suggestions, items };
+            }
+            if (previous.poolRead === poolRead) state.quickAddPool = restoreRow(state.quickAddPool, previous.pool, id);
             emit({ kind: "suggestions" });
             return { ok: false, message: message(error, "dismiss") };
         }

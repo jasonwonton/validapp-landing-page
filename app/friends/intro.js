@@ -89,11 +89,11 @@ export function scheduleIntro({ requests, request, store, flows, wave, storage, 
         dialog.innerHTML = `<div class="friends-intro-content">
             ${discover ? "" : `<div class="friends-intro-faces">${faces}</div>`}
             <h2 id="friendsIntroTitle">${title}</h2>
-            ${discover ? '<div class="friends-intro-message"><p>Follow people you know. Friends can message you without a request.</p></div>' :
+            ${discover ? '<div class="friends-intro-message"><p>Add people you know. Friends can message you without a request.</p></div>' :
                 `<p>You already have ${page.total} ${page.total === 1 ? "friend" : "friends"} on Valid</p>`}
             ${discover ? '<div class="quick-add-rail"></div><div role="status"></div>' :
                 `<div class="friends-intro-info"><p>${uiIcon("chat")}Friends can message you without a request.</p>
-                ${offersSuggested(birth()) ? `<p>${uiIcon("person-badge-plus")}Find more of your people in Suggested.</p>` : ""}</div>`}
+                ${offersSuggested(birth()) ? `<p>${uiIcon("person-badge-plus")}Add more people you know.</p>` : ""}</div>`}
             <button type="button" class="primary-button" autofocus data-haptic="selection" data-see>${discover ? "See suggestions" : "See friends"}</button>
             <button type="button" data-later>Not now</button></div>`;
         const see = dialog.querySelector("[data-see]");
@@ -160,7 +160,7 @@ export function scheduleIntro({ requests, request, store, flows, wave, storage, 
         see.onclick = () => {
             if (!live()) return stop();
             stop();
-            if (current()) void openPage({ segment: discover ? "suggested" : "friends" });
+            if (current()) void openPage({ opensAllSuggestions: discover });
         };
         dialog.addEventListener("close", stop, { once: true });
         window.addEventListener("valid:blocked-people-updated", () => {

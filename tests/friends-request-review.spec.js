@@ -76,11 +76,14 @@ test("Friends opens a matched pending invitation for review without accepting", 
     await page.emulateMedia({colorScheme:"light"});
     await page.setViewportSize({width:320,height:850});
     await openFriends(page);
+    await expect(requests(page).locator(".friends-requests h2")).toHaveAccessibleName("Added you, 2");
+    await expect(requests(page).locator('[data-friends-request="classmate-3"] [data-friends-act=follow-back]')).toHaveText("Add back");
     await expect(sender(page)).not.toHaveAttribute("aria-description", "Opens their profile", {timeout:800});
     await sender(page).click();
     await expect(review(page)).toBeVisible({timeout:2000});
     await expect(profile(page)).toBeHidden();
     await expect(review(page)).toContainText("Hi there");
+    await expect(review(page).locator("[data-invite-accept]")).toHaveText("Follow back");
     await expect(review(page).getByRole("button",{name:"More"})).toBeVisible();
     await expect(page.locator(".chat-room-screen")).toBeHidden();
     await page.screenshot({path:info.outputPath("request-light.png"),scale:"css",animations:"disabled"});
@@ -167,20 +170,24 @@ test("a request found by username also shows the safety warning", async ({page})
     await expect(profile(page).locator(".friends-warning")).toContainText("They're 18 or older.",{timeout:2000});
 });
 
-test("a Friends refresh during a Suggested press preserves the tap", async ({ page }) => {
+test("a Friends refresh while pressing See all suggestions preserves the tap", async ({ page }) => {
     await openFriends(page);
-    const suggested = requests(page).locator("[data-friends-segment=suggested]");
+    const suggestions = requests(page).locator(".friends-suggestions .friends-suggestion");
+    const seeAll = requests(page).locator("[data-friends-action=see-suggestions]");
+    await expect(suggestions).toHaveCount(3);
+    await expect(seeAll).toHaveAccessibleName("See all 8");
     // Drive the same re-render as a store refresh between press and release,
     // without depending on the timing of a browser or a network response.
     await page.evaluate(() => document.addEventListener("pointerdown", event => {
-        const tab = event.target.closest("[data-friends-segment=suggested]");
-        if (!tab) return;
+        const button = event.target.closest("[data-friends-action=see-suggestions]");
+        if (!button) return;
         document.querySelector("#friendsScreen [data-friends-search]").dispatchEvent(new Event("input"));
-        window.pressedTabSurvived = tab.isConnected;
+        window.pressedSeeAllSurvived = button.isConnected;
     }, { once: true }));
-    await suggested.click();
-    expect(await page.evaluate(() => window.pressedTabSurvived)).toBe(true);
-    await expect(suggested).toHaveAttribute("aria-selected", "true", { timeout: 1500 });
+    await seeAll.click();
+    expect(await page.evaluate(() => window.pressedSeeAllSurvived)).toBe(true);
+    await expect(seeAll).toHaveCount(0);
+    await expect(suggestions).toHaveCount(8, { timeout: 1500 });
     await expect(requests(page).locator("[data-friends-row='person-priya'] [data-friends-act=follow]")).toBeVisible();
 });
 
