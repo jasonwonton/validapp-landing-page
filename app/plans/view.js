@@ -1,7 +1,8 @@
 import { stripItems, title } from "./strip.js";
+import { albumViews } from "./album-swap.js";
 import { uiIcon } from "../ui-icons.js";
 import { escapeChatHTML as esc, safeMediaURL } from "../chat/models.js";
-import { actions, activities, reviewTitle, selectionLimit, times, whenText } from "./model.js";
+import { actions, activities, albumMedia, reviewTitle, selectionLimit, times, whenText } from "./model.js";
 
 const names = people => (people || []).map(p => p.first_name).filter(Boolean).join(", ");
 const activity = row => row.activity?.text || row.activity?.label || "Hangout";
@@ -218,7 +219,7 @@ export function detail(p,history,api,viewer) {
     return body;
 }
 
-export const media = page => [...(page.pics || []), ...(page.videos || [])];
+export const media = albumMedia;
 export const isMember = page => page.view === "member" && ["organizer","member"].includes(page.role);
 export const canAdd = (page, config) => isMember(page) && page.chat_id && page.can_add && page.pics_left > 0 && config?.plans_memento_enabled === true;
 const status = {checking:"Checking for School", review:"In review", kept_off:"Not on School", on_school:"On School", off:"Not on School"};
@@ -250,11 +251,18 @@ export function album(page,api,config) {
 export function photoView(page,index,api) {
     const items = media(page);
     const pic = items[index];
+    const views = albumViews(pic,api);
     const videos = pic.video_segments?.length ? pic.video_segments.map(s => s.url) : [pic.video_url];
     const content = pic.kind === "video" ? videos.filter(url => src(url,api)).map(url =>
         `<video controls playsinline preload="metadata" src="${src(url,api)}"></video>`).join("")
-        : [pic.image_url,pic.second_image_url].filter(url => src(url,api)).map(url => `<img src="${src(url,api)}" alt="${esc(pic.first_name)}">`).join("");
-    return `<section class="pl-viewer">${content || tip("No pics here anymore.")}</section>${tip(pic.first_name)}${tip(pic.caption)}
-        ${!pic.mine && pic.user_id ? action("photo-safety","Report or block") : ""}
-        <div class="pl-pair">${action("prev","Previous","pl-bordered","",!index)}${action("next","Next","pl-bordered","",index === items.length - 1)}</div>`;
+        : views.length ? `<img src="${esc(views[0])}" alt="${esc(pic.first_name)}">` : "";
+    return `<div class="pl-album-pager">
+            ${action("prev","Previous","pl-bordered","",!index)}
+            <span class="pl-position" aria-live="polite"><span class="visually-hidden">Album position </span>${index+1} / ${items.length}</span>
+            ${action("next","Next","pl-bordered","",index === items.length - 1 && !page.next_cursor)}
+        </div>
+        <section class="pl-viewer" data-album-item="${esc(pic.item_id)}">${content || tip("No pics here anymore.")}</section>
+        ${views.length > 1 ? '<button type="button" class="pl-button pl-bordered" data-album-swap aria-label="Show alternate Memento view">⇄ Alternate view</button>' : ""}
+        ${tip(pic.first_name)}${tip(pic.caption)}
+        ${!pic.mine && pic.user_id ? action("photo-safety","Report or block") : ""}`;
 }

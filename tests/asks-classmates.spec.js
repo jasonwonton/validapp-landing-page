@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { moduleRoute } from "./fixtures/app-modules.js";
 
 // Ask a classmate: the directory, the School row and the in-app composer
 // (app/asks/classmates.js), against app/asks/classmates-demo.js.
@@ -126,6 +127,35 @@ test("the composer: the iPhone's screen and words, the counter, and a send that 
     await expect(screen).toBeVisible();
 });
 
+for (const colorScheme of ["light", "dark"]) {
+    test(`composer keyboard Done keeps the draft without sending · ${colorScheme}`, async ({ page }, info) => {
+        await page.setViewportSize({ width: 360, height: 640 });
+        await page.emulateMedia({ colorScheme });
+        const screen = await openDirectory(page);
+        await screen.getByRole("button", { name: "Ask Theo anonymously" }).click();
+        const composer = page.getByRole("dialog", { name: "Valid" });
+        const text = composer.getByPlaceholder("Write something…");
+        const done = composer.getByRole("button", { name: "Done" });
+        await expect(text).toBeEditable();
+        await expect(done).toBeHidden();
+        await text.fill("What's your go-to snack?");
+        await expect(done).toBeInViewport();
+        await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+        await page.evaluate(() => document.fonts.ready);
+        expect(await done.evaluate(el => el.offsetWidth >= 44 && el.offsetHeight >= 44 && el.scrollWidth <= el.clientWidth)).toBe(true);
+        expect(await composer.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await page.screenshot({ animations: "disabled", scale: "css", path: info.outputPath(`ask-composer-${colorScheme}.png`) });
+        if (info.project.use.hasTouch) await done.tap();
+        else await done.click();
+        await expect(text).not.toBeFocused();
+        await expect(done).toBeHidden();
+        await expect(text).toHaveValue("What's your go-to snack?");
+        await expect(composer.locator("[data-ask-compose-count]")).toHaveText("24/500");
+        await expect(composer.getByRole("button", { name: "Send" })).toBeEnabled();
+        expect(await bodies(page)).toEqual([]);
+    });
+}
+
 test("the draft stops at the link's limit", async ({ page }) => {
     const screen = await openDirectory(page);
     await screen.getByRole("button", { name: "Ask Theo anonymously" }).click();
@@ -139,11 +169,20 @@ test("a refused send shows Couldn't send with the server's words and keeps the d
     await screen.getByRole("button", { name: "Ask Theo anonymously" }).click();
     const composer = page.getByRole("dialog", { name: "Valid" });
     await composer.getByPlaceholder("Write something…").fill("call me 555 0100");
-    await composer.getByRole("button", { name: "Send" }).click();
+    // Read the in-flight frame before the demo POST settles.
+    const pending = await composer.evaluate(root => {
+        root.querySelector("[data-ask-compose-send]").click();
+        const field = root.querySelector("[data-ask-compose-text]");
+        const send = root.querySelector("[data-ask-compose-send]");
+        return { readOnly: field.readOnly, disabled: send.disabled, busy: send.getAttribute("aria-busy") };
+    });
+    expect(pending).toEqual({ readOnly: true, disabled: true, busy: "true" });
     const alert = page.getByRole("dialog", { name: "Couldn't send" });
     await expect(alert).toContainText("Remove contact information before sending.");
     await alert.getByRole("button", { name: "OK" }).click();
     await expect(composer.getByPlaceholder("Write something…")).toHaveValue("call me 555 0100");
+    await expect(composer.getByPlaceholder("Write something…")).toBeEditable();
+    expect(await bodies(page)).toHaveLength(1);
 });
 
 test("a restricted sender sees the notice and no editor or Send", async ({ page }) => {
@@ -181,6 +220,39 @@ test("a profile's Ask anonymously opens the in-app composer, not the public page
     const composer = page.getByRole("dialog", { name: "Valid" });
     await expect(composer.getByRole("heading", { name: "Message Maya" })).toBeVisible();
     expect(new URL(page.url()).pathname).toBe("/app/");
+});
+
+test.describe("School before the Ask Me module arrives", () => {
+    test.use({ serviceWorkers: "block" });
+
+    test("the row appears without switching feeds again or mixing in personal questions", async ({ page }) => {
+        let release;
+        const delayed = new Promise(resolve => { release = resolve; });
+        let waiting = false;
+        await page.route(moduleRoute("asks/index.js"), async route => {
+            waiting = true;
+            await delayed;
+            await route.continue();
+        });
+        const school = page.locator('[data-feed-detail="9010"]');
+        const row = page.getByRole("region", { name: "Ask your classmates" });
+        try {
+            await signIn(page, "&nominations=1&asks=mixed");
+            await expect.poll(() => waiting).toBe(true);
+            await page.locator('.segment[data-feed="school"]').click();
+            await expect(school).toContainText("Ava Patel got nominated");
+            await expect(row).toBeHidden();
+        } finally {
+            release();
+        }
+        await expect(row.getByRole("button", { name: "Ask Ava anonymously" })).toBeVisible();
+        await expect(school).toBeVisible();
+        await expect(page.locator("#feedList [data-anonymous-question]")).toHaveCount(0);
+        expect(await page.evaluate(() => (window.__asksDemoRequests || []).filter(path => path.includes("/anonymous-inbox")))).toEqual([]);
+        await page.locator('.segment[data-feed="personal"]').click();
+        await expect(row).toBeHidden();
+        await expect(page.locator("#feedList [data-anonymous-question]").first()).toBeVisible();
+    });
 });
 
 test("the School row: four classmates with Ask Me on, See all, and a tap opens the composer", async ({ page }) => {

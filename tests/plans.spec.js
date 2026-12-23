@@ -612,3 +612,273 @@ for (const mode of ["shot-capacity","shot-processing"]) test("manual Send rechec
         expect(created(await calls(page))).toHaveLength(1);
     }
 });
+
+async function pagedAlbum(page,mode = "") {
+    const screen = await chats(page);
+    await page.evaluate(async ([path,mode])=>{
+        const { DemoAPI } = await import(path);
+        const original = DemoAPI.prototype.request;
+        window.albumReads = 0;
+        window.albumCursors = [];
+        DemoAPI.prototype.request = async function(route,options) {
+            const url = new URL(route,location.origin);
+            if (!url.pathname.endsWith("/hangout")) return original.call(this,route,options);
+            const data = await original.call(this,route,options);
+            const [mine,other] = data.pics;
+            if (mode === "dual") return {...data,pics:[{...mine,second_image_url:other.image_url},other]};
+            if (!url.searchParams.has("cursor")) return { ...data, pics:[mine], next_cursor:"older / +" };
+            window.albumReads++;
+            window.albumCursor = url.searchParams.get("cursor");
+            window.albumSignal = options.signal;
+            window.albumCursors.push(window.albumCursor);
+            if (mode.startsWith("empty") && albumReads === 1) {
+                window.firstSignal = options.signal;
+                return {...data,pics:[],videos:[],next_cursor:"second"};
+            }
+            if (mode === "empty-pair" && albumReads === 2) return {...data,pics:[],videos:[],next_cursor:"third"};
+            if (mode === "empty-cycle") return {...data,pics:[],videos:[],next_cursor:"older / +"};
+            if (mode === "empty-error" && albumReads === 2) throw new TypeError("Failed to fetch");
+            if (mode === "slow" || mode === "empty-slow") await new Promise(resolve=>window.releaseAlbum=resolve);
+            if (mode === "retry" && albumReads === 1) throw new TypeError("Failed to fetch");
+            if (mode === "school" || mode === "empty-school") return {...data,view:"school",role:null,pics:[other]};
+            if (mode === "duplicate") return {...data,pics:[mine],next_cursor:"older / +"};
+            if (mode === "video") return {...data,videos:[{...other,item_id:"vid",kind:"video",video_url:"/tests/fixtures/for-you/clip1-480.mp4"}]};
+            return data;
+        };
+    },[modulePath("demo-api.js"),mode]);
+    await page.locator("[data-hangouts]").click();
+    await tap(screen,"hangout");
+    await tap(screen,"photo");
+    return screen;
+}
+
+test("Hangout viewer pages once, keeps controls focused and returns to the selected tile",async ({page},info)=>{
+    await page.setViewportSize({width:320,height:568});
+    const screen = await pagedAlbum(page,"slow");
+    const next = screen.locator("[data-plan=next]");
+    await expect(next).toBeEnabled();
+    await next.focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(()=>!!window.releaseAlbum);
+    await expect(next).toHaveText("Loading…");
+    await expect(next).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await next.evaluate(node=>node.click());
+    expect(await page.evaluate(()=>[window.albumReads,window.albumCursor])).toEqual([1,"older / +"]);
+    await page.evaluate(()=>window.releaseAlbum());
+    await expect(screen.locator(".pl-viewer img")).toHaveAttribute("alt","Noah");
+    await expect(screen.locator(".pl-position")).toContainText("2 / 2");
+    await expect(next).toBeDisabled();
+    await expect(screen.locator("[data-plan=prev]")).toBeFocused();
+    for (const colorScheme of ["light","dark"]) {
+        await page.emulateMedia({colorScheme});
+        await expect(page.locator("html")).toHaveAttribute("data-theme",colorScheme);
+        expect(await screen.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+        const controls = await screen.locator("[data-plan=prev], .pl-position, [data-plan=next]").evaluateAll(nodes => nodes.map(node => {
+            const {color,backgroundColor} = getComputedStyle(node);
+            const text = document.createRange();
+            text.selectNodeContents(node.lastChild);
+            return { legible:color !== backgroundColor, lines:text.getClientRects().length };
+        }));
+        expect(controls).toEqual(Array(3).fill({legible:true,lines:1}));
+        await page.screenshot({path:info.outputPath("hangout-viewer-320-"+colorScheme+".png"),scale:"css"});
+    }
+    await page.keyboard.press("ArrowLeft");
+    await expect(next).toBeFocused();
+    await tap(screen,"next");
+    await tap(screen,"back");
+    await expect(screen.locator("[data-plan=photo]").nth(1)).toBeFocused();
+});
+
+test("Hangout viewer cancels a pending page on Back and ignores a late response after reopening",async ({page})=>{
+    const screen = await pagedAlbum(page,"slow");
+    await tap(screen,"next");
+    await page.waitForFunction(()=>!!window.releaseAlbum);
+    await tap(screen,"back");
+    await expect(screen.locator("[data-plan=photo]")).toHaveCount(1);
+    expect(await page.evaluate(()=>window.albumSignal.aborted)).toBe(true);
+    await tap(screen,"photo");
+    await page.evaluate(async ()=>{ window.releaseAlbum(); await new Promise(requestAnimationFrame); });
+    await expect(screen.locator(".pl-position")).toContainText("1 / 1");
+    await expect(screen.locator("[data-plan=next]")).toBeEnabled();
+});
+
+test("Hangout viewer drops member photos and controls when paging returns School only",async ({page})=>{
+    const screen = await pagedAlbum(page,"school");
+    await tap(screen,"next");
+    await expect(screen.locator("[data-plan=photo]")).toHaveCount(1);
+    await expect(screen.locator("[data-plan=photo]")).toContainText("Noah");
+    await expect(screen.locator(".pl-viewer, [data-plan=take], [data-plan=school], [data-plan=chat], [data-plan=remove]")).toHaveCount(0);
+    await tap(screen,"photo");
+    await expect(screen.locator("[data-plan=prev]")).toBeDisabled();
+});
+
+test("Hangout viewer transient errors retain the item and an explicit retry advances",async ({page})=>{
+    const screen = await pagedAlbum(page,"retry");
+    await tap(screen,"next");
+    await expect(screen.locator(".pl-dock [role=status]")).toBeVisible();
+    await expect(screen.locator(".pl-viewer img")).toHaveCount(1);
+    await tap(screen,"next");
+    await expect(screen.locator(".pl-viewer img")).toHaveAttribute("alt","Noah");
+    expect(await page.evaluate(()=>window.albumReads)).toBe(2);
+});
+
+test("Hangout viewer stops on a repeated cursor without repeating the selected photo",async ({page})=>{
+    const screen = await pagedAlbum(page,"duplicate");
+    await tap(screen,"next");
+    await expect(screen.locator("[data-plan=next]")).toBeDisabled();
+    await expect(screen.locator(".pl-position")).toContainText("1 / 1");
+    expect(await page.evaluate(()=>window.albumReads)).toBe(1);
+});
+
+test("Hangout viewer swipes through photos without taking over native video gestures",async ({page})=>{
+    const screen = await pagedAlbum(page,"video");
+    const swipe = (target,from,to,dy = 0)=>target.evaluate((node,{from,to,dy})=>{
+        function dispatch(type,x,y) {
+            const event = new Event(type,{bubbles:true,cancelable:true});
+            const point = {clientX:x,clientY:y,identifier:1};
+            event.touches = type === "touchstart" ? [point] : [];
+            event.changedTouches = [point];
+            node.dispatchEvent(event);
+            return event.defaultPrevented;
+        }
+        dispatch("touchstart",from,220);
+        return dispatch("touchend",to,220+dy);
+    },{from,to,dy});
+    const photo = screen.locator(".pl-viewer img");
+    expect(await swipe(photo,10,190)).toBe(false);
+    expect(await swipe(photo,210,90,150)).toBe(false);
+    expect(await swipe(photo,230,70)).toBe(true);
+    await expect(photo).toHaveAttribute("alt","Noah");
+    expect(await swipe(photo,230,70)).toBe(true);
+    const video = screen.locator(".pl-viewer video");
+    await expect(video).toBeVisible();
+    expect(await swipe(video,60,210)).toBe(false);
+    await video.focus();
+    await video.press("ArrowLeft");
+    await expect(video).toBeVisible();
+    await tap(screen,"prev");
+    await expect(photo).toHaveAttribute("alt","Noah");
+    expect(await page.evaluate(()=>window.albumReads)).toBe(1);
+});
+
+test("Hangout viewer skips one filtered page without an extra gesture",async ({page})=>{
+    const screen = await pagedAlbum(page,"empty");
+    await tap(screen,"next");
+    await expect(screen.locator(".pl-viewer img")).toHaveAttribute("alt","Noah");
+    expect(await page.evaluate(()=>window.albumCursors)).toEqual(["older / +","second"]);
+    expect(await page.evaluate(()=>window.albumSignal===window.firstSignal)).toBe(true);
+});
+
+test("Two filtered pages leave a focused Load more action and no automatic third read",async ({page},info)=>{
+    await page.setViewportSize({width:320,height:568});
+    const screen = await pagedAlbum(page,"empty-pair");
+    const next = screen.locator("[data-plan=next]");
+    await next.focus();
+    await page.keyboard.press("Enter");
+    await expect(next).toHaveText("Load more");
+    await expect(next).toBeFocused();
+    await expect(next).toBeEnabled();
+    await expect(screen.locator(".pl-position")).toContainText("1 / 1");
+    for (const colorScheme of ["light","dark"]) {
+        await page.emulateMedia({colorScheme});
+        await expect(page.locator("html")).toHaveAttribute("data-theme",colorScheme);
+        expect(await screen.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+        await page.screenshot({path:info.outputPath("hangout-load-more-"+colorScheme+".png"),scale:"css"});
+    }
+    expect(await page.evaluate(()=>window.albumCursors)).toEqual(["older / +","second"]);
+    await next.click();
+    await expect(screen.locator(".pl-viewer img")).toHaveAttribute("alt","Noah");
+    await expect(screen.locator("[data-plan=next]")).toBeDisabled();
+    expect(await page.evaluate(()=>window.albumCursors)).toEqual(["older / +","second","third"]);
+});
+
+test("Hangout viewer retries only the failed continuation after a filtered page",async ({page})=>{
+    const screen = await pagedAlbum(page,"empty-error");
+    await tap(screen,"next");
+    await expect(screen.locator(".pl-dock [role=status]")).toBeVisible();
+    await expect(screen.locator("[data-plan=next]")).toHaveText("Load more");
+    await tap(screen,"next");
+    await expect(screen.locator(".pl-viewer img")).toHaveAttribute("alt","Noah");
+    expect(await page.evaluate(()=>window.albumCursors)).toEqual(["older / +","second","second"]);
+});
+
+test("Hangout viewer stops when the second filtered page points back to the first",async ({page})=>{
+    const screen = await pagedAlbum(page,"empty-cycle");
+    await tap(screen,"next");
+    await expect(screen.locator("[data-plan=next]")).toBeDisabled();
+    expect(await page.evaluate(()=>window.albumCursors)).toEqual(["older / +","second"]);
+});
+
+test("Back aborts the second Hangout page and a late result cannot redraw the viewer",async ({page})=>{
+    const screen = await pagedAlbum(page,"empty-slow");
+    await tap(screen,"next");
+    await page.waitForFunction(()=>!!window.releaseAlbum);
+    await tap(screen,"back");
+    await expect(screen.locator("[data-plan=photo]")).toHaveCount(1);
+    expect(await page.evaluate(()=>window.albumSignal.aborted)).toBe(true);
+    await page.evaluate(async ()=>{ window.releaseAlbum(); await new Promise(requestAnimationFrame); });
+    await expect(screen.locator("[data-plan=photo]")).toHaveCount(1);
+    await expect(screen.locator(".pl-viewer")).toHaveCount(0);
+});
+
+test("School-only access on the second Hangout page drops all earlier member media",async ({page})=>{
+    const screen = await pagedAlbum(page,"empty-school");
+    await tap(screen,"next");
+    await expect(screen.locator("[data-plan=photo]")).toHaveCount(1);
+    await expect(screen.locator("[data-plan=photo]")).toContainText("Noah");
+    await expect(screen.locator(".pl-viewer, [data-plan=take], [data-plan=school], [data-plan=chat], [data-plan=remove]")).toHaveCount(0);
+    expect(await page.evaluate(()=>window.albumCursors)).toEqual(["older / +","second"]);
+});
+
+test("Dual Hangout photos show one camera view at a time and retain keyboard focus",async ({page},info)=>{
+    await page.setViewportSize({width:320,height:568});
+    const screen=await pagedAlbum(page,"dual");
+    const image=screen.locator("[data-album-item] img");
+    const swap=screen.locator("[data-album-swap]");
+    await expect(image).toHaveCount(1);
+    await expect(image).toHaveAttribute("src",/rocket\.webp/);
+    await expect(swap).toHaveAccessibleName("Show alternate Memento view");
+    await swap.focus();
+    await page.keyboard.press("Enter");
+    await expect(image).toHaveAttribute("src",/aura\.webp/);
+    await expect(swap).toBeFocused();
+    await expect(swap).toHaveAccessibleName("Show primary Memento view");
+    for (const colorScheme of ["light","dark"]) {
+        await page.emulateMedia({colorScheme});
+        await expect(page.locator("html")).toHaveAttribute("data-theme",colorScheme);
+        expect(await screen.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+        expect((await swap.boundingBox()).height).toBeGreaterThanOrEqual(44);
+        await page.screenshot({path:info.outputPath("hangout-dual-"+colorScheme+".png"),scale:"css"});
+    }
+    await swap.click();
+    await expect(image).toHaveAttribute("src",/rocket\.webp/);
+    await tap(screen,"next");
+    await expect(swap).toHaveCount(0);
+    await expect(image).toHaveAttribute("alt","Noah");
+    await tap(screen,"prev");
+    await expect(image).toHaveAttribute("src",/rocket\.webp/);
+});
+
+test("A failed camera swap keeps the original and a late swap cannot replace a new item",async ({page})=>{
+    const screen=await pagedAlbum(page,"dual");
+    const swap=screen.locator("[data-album-swap]");
+    await page.evaluate(()=>{
+        const decode=HTMLImageElement.prototype.decode;
+        let attempts=0;
+        HTMLImageElement.prototype.decode=function(){
+            if (this.isConnected || !this.src.endsWith("aura.webp")) return decode.call(this);
+            if (!attempts++) return Promise.reject(new Error("Unavailable"));
+            return new Promise(resolve=>window.finishSwap=resolve);
+        };
+    });
+    await swap.click();
+    await expect(screen.locator(".pl-dock [role=status]")).toContainText("could not be opened");
+    await expect(screen.locator("[data-album-item] img")).toHaveAttribute("src",/rocket\.webp/);
+    await swap.click();
+    await page.waitForFunction(()=>!!window.finishSwap);
+    await tap(screen,"next");
+    await page.evaluate(async ()=>{window.finishSwap();await new Promise(requestAnimationFrame);});
+    await expect(screen.locator("[data-album-item] img")).toHaveAttribute("alt","Noah");
+    await expect(swap).toHaveCount(0);
+});

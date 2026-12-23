@@ -456,6 +456,7 @@ export async function openManageProfiles({ startsCreating = false, onImport = nu
 
 /** ⋯ → Delete: what goes, read from the server, then Delete twice. Resolves true once it is gone. */
 export function openDeleteSheet({ identity, isActive, setupAPI, photo = null }) {
+    const owner = forYouUserId();
     const flow = { phase: "loadingImpact", impact: null, impactFailed: false, problem: null };
     const dialog = document.createElement("dialog");
     dialog.className = "ui-sheet fy-sheet fy-delete-sheet";
@@ -479,7 +480,7 @@ export function openDeleteSheet({ identity, isActive, setupAPI, photo = null }) 
             ${noticeMarkup(flow.problem)}
             <div class="fy-delete-actions">
                 <button class="fy-setup-text-button fy-delete-cancel" type="button" data-delete="cancel"${working ? " disabled" : ""}>${esc(MANAGE_COPY.cancel)}</button>
-                <button class="fy-delete-confirm${working ? " is-working" : ""}" type="button" data-delete="confirm" aria-busy="${working}"${flow.phase === "loadingImpact" || working ? " disabled" : ""}><span>${esc(flow.phase === "armed" || working ? MANAGE_COPY.tapAgain : MANAGE_COPY.deleteButton(identity.username))}</span></button>
+                <button class="fy-delete-confirm${working ? " is-working" : ""}" type="button" data-delete="confirm" data-haptic="manual" aria-busy="${working}"${flow.phase === "loadingImpact" || working ? " disabled" : ""}><span>${esc(flow.phase === "armed" || working ? MANAGE_COPY.tapAgain : MANAGE_COPY.deleteButton(identity.username))}</span></button>
             </div>`;
     }
 
@@ -493,7 +494,7 @@ export function openDeleteSheet({ identity, isActive, setupAPI, photo = null }) 
     }
 
     /** PostingIdentitiesModel.delete: a 404 is already gone; anything unclear is read back. */
-    async function remove() {
+    async function remove(trusted) {
         flow.phase = "deleting";
         flow.problem = null;
         render();
@@ -513,6 +514,7 @@ export function openDeleteSheet({ identity, isActive, setupAPI, photo = null }) 
         }
         if (gone) {
             deleted = true;
+            if (trusted && dialog.open && owner && owner === forYouUserId()) window.ValidPreferences?.haptic?.("success");
             return dialog.close();
         }
         flow.problem = problem || MANAGE_COPY.deleteFailed;
@@ -529,8 +531,14 @@ export function openDeleteSheet({ identity, isActive, setupAPI, photo = null }) 
         if (key === "cancel") return dialog.close();
         if (key === "impact") return loadImpact();
         if (key === "confirm") {
-            if (flow.phase === "ready") { flow.problem = null; flow.phase = "armed"; return render(); }
-            if (flow.phase === "armed") return remove();
+            // The first tap arms Delete. Only a confirmed removal gets the success pattern.
+            if (flow.phase === "ready") {
+                flow.problem = null;
+                flow.phase = "armed";
+                if (event.isTrusted) window.ValidPreferences?.haptic?.("medium");
+                return render();
+            }
+            if (flow.phase === "armed") return remove(event.isTrusted);
         }
         return undefined;
     });
@@ -561,7 +569,7 @@ export async function openBlockedProfiles({ setupAPI, screens }) {
     const state = { blocks: [], cursor: null, loaded: false, loading: false, error: null };
     const screen = screenElement("fy-blocks-screen", MANAGE_COPY.blockedTitle);
     screen.innerHTML = `<header class="fy-screen-bar">
-            <button class="fy-icon-button" type="button" data-blocks="back" aria-label="${esc(COPY.back)}">${ICONS.back}</button>
+            <button class="fy-icon-button" type="button" data-blocks="back" data-focus-on-open aria-label="${esc(COPY.back)}">${ICONS.back}</button>
             <strong></strong><span></span>
         </header>
         <div class="fy-follows-body">

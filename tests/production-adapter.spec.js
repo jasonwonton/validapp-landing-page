@@ -246,8 +246,9 @@ test("real adapter sends Ask Me safety requests with explicit report reasons", a
                 : []),
         });
     });
-    await page.goto("/app/?signin=1");
-    requests.length = 0;
+    // Exercise only this adapter. Starting the full app also races its session read.
+    await page.route("**/app/adapter-test.html", route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
+    await page.goto("/app/adapter-test.html");
     await page.evaluate(async ({ userId }) => {
         const { ValidAPI } = await import("/app/api.js");
         const api = new ValidAPI();
@@ -1042,7 +1043,11 @@ test("real adapter links signup only after Turnstile-backed SMS verification", a
     await installTurnstileStub(page);
     const requests = await interceptProductionAPI(page, { signup: true });
 
-    const dialog = await startProductionSignup(page);
+    // A friend opened their copied invitation directly in Chrome.
+    await page.goto("/app/?signup=1&invite=demo_invite_888");
+    const dialog = page.locator("#signupDialog");
+    await expect(dialog).toBeVisible();
+    expect(page.url()).not.toContain("demo_invite_888");
     await fillProductionSignup(dialog);
     await dialog.getByLabel(/Profile photo/).setInputFiles("assets/valid_logo.png");
     await page.locator(".avatar-crop-dialog").getByRole("button", { name: "Use photo" }).click();
@@ -1057,6 +1062,8 @@ test("real adapter links signup only after Turnstile-backed SMS verification", a
     expect(challenge.authorization).toBeNull();
     const completion = requests.find((request) => request.path === "/api/v1/auth/passkey/signup/complete");
     expect(completion.authorization).toBeNull();
+    expect(completion.body.inviteToken).toBe("demo_invite_888");
+    expect(await page.evaluate(() => sessionStorage.getItem("valid:invite-token"))).toBeNull();
     expect(completion.body).toMatchObject({
         userId: USER_ID,
         phoneNumber: "4155550123",
@@ -1137,8 +1144,18 @@ for (const sessionAvailable of [true, false]) test(`signup connection loss resto
         await expect(page.locator('#signupRecoverAccount')).toBeVisible();
         await expect(page.locator('#signupStatus')).toContainText('account may already exist');
         await expect(dialog.getByRole('button', { name: 'Create passkey', exact: true })).toBeDisabled();
+        // The recovery tap starts sign-in immediately. Hold the simulated
+        // credential picker open instead of accepting a registration as a login.
+        await page.evaluate(() => {
+            Object.defineProperty(navigator, "credentials", { configurable: true, value: {
+                get: () => new Promise((_, reject) => { window.cancelPicker = () => reject(new DOMException("Cancelled", "NotAllowedError")); }),
+                create: () => { throw new Error("Unexpected registration"); },
+            } });
+        });
         await page.locator('#signupRecoverAccount').click();
+        await page.waitForFunction(() => Boolean(window.cancelPicker));
         await expect(page.getByRole('dialog', { name: 'Welcome Back' })).toBeVisible();
+        await page.evaluate(() => window.cancelPicker());
     }
     expect(completions).toBe(1);
 });
@@ -1342,6 +1359,12 @@ test("signup starts over from an old, corrupt, other-version, future-dated or un
         under13: JSON.stringify({ ...saved, fields: { ...saved.fields, signupAge: "12" } }),
         unknownStep: JSON.stringify({ ...saved, step: "college" }),
     };
+    // Firefox can restore form controls on reload independently of our draft.
+    await page.addInitScript(() => {
+        document.addEventListener("DOMContentLoaded", () => {
+            document.getElementById("signupPhone").value = "(415) 555-0123";
+        }, { once: true });
+    });
     for (const [name, value] of Object.entries(variants)) {
         await page.evaluate(([key, draft]) => sessionStorage.setItem(key, draft), [SIGNUP_DRAFT, value]);
         const dialog = await reloadSignup(page);

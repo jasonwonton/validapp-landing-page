@@ -98,3 +98,76 @@ test("School posting requires an enabled choice and explicit consent on an open 
     assert.equal(createPayload({...draft,schoolChoice:ready,open:false}).post_hangout_to_school,false);
     assert.equal(schoolChoice({available:false,code:"school_post_no_school",message:"  "}).detail,"Add your school to post to School.");
 });
+
+test("Hangout viewer keeps Next available at a page boundary and stops at the real end", async () => {
+    const { photoView } = await import("../../app/plans/view.js");
+    const one = { plan_id:"a", view:"member", pics:[{item_id:"one",first_name:"Hana"}], next_cursor:"next" };
+    const button = (markup,key) => markup.match(new RegExp('<button[^>]*data-plan="'+key+'"[^>]*>'))[0];
+    const markup = photoView(one,0,{});
+    assert.match(button(markup,"prev"),/disabled/);
+    assert.doesNotMatch(button(markup,"next"),/disabled/);
+    assert.match(button(photoView({...one,next_cursor:null},0,{}),"next"),/disabled/);
+});
+
+test("Hangout viewer orders media within each page, retains identity and drops all former member media", async () => {
+    const { media } = await import("../../app/plans/view.js");
+    const ids = page => media(page).map(item => item.item_id);
+    const pic = (item_id, minute) => ({item_id,created_at:minute ? "2026-01-01T12:"+minute+":00Z" : null});
+    const first = {view:"member",plan_id:"a",next_cursor:"page2",pics:[pic("one",15),pic("three",12)],videos:[pic("two",14),pic("four")]};
+    assert.deepEqual(ids(first),["one","two","three","four"]);
+    const second = {view:"member",plan_id:"a",pics:[pic("three",12),pic("five")],next_cursor:"page2"};
+    const merged = mergePage(first,second);
+    assert.deepEqual(ids(merged),["one","two","three","four","five"]);
+    assert.ok(!merged.next_cursor);
+    assert.deepEqual(ids(mergePage(merged,{view:"school",plan_id:"a",pics:[pic("public",13)]})),["public"]);
+});
+
+test("Hangout viewer starts with one photo and only offers a distinct alternate view",async ()=>{
+    const {photoView}=await import("../../app/plans/view.js");
+    const api={assetURL:path=>new URL(path,"https://validapp.lol").href};
+    const draw=(second_image_url,image_url="/primary.jpg")=>photoView({
+        pics:[{first_name:"Sam",item_id:"one",kind:"photo",image_url,second_image_url}],
+    },0,api);
+    const html=draw("/alternate.jpg");
+    assert.equal(html.match(/<img /g).length,1);
+    assert.match(html,/src="https:\/\/validapp.lol\/primary.jpg"/);
+    assert.doesNotMatch(html,/alternate\.jpg/);
+    assert.match(html,/aria-label="Show alternate Memento view"/);
+    for (const url of [null,"/primary.jpg","javascript:invalid"]) assert.doesNotMatch(draw(url),/data-album-swap/);
+    assert.match(draw("/alternate.jpg",null),/alternate\.jpg/);
+    assert.doesNotMatch(draw("/alternate.jpg",null),/data-album-swap/);
+});
+
+test("Memento swapping commits a decoded photo only to its current album item",async t=>{
+    const {mountAlbumSwap}=await import("../../app/plans/album-swap.js");
+    const loads=[],attrs={},notices=[];
+    let visible="original", current=true;
+    class Photo {
+        replaceWith(next) { visible=next.src; }
+        removeAttribute(){ this.src=""; }
+        decode(){ return new Promise((resolve,reject)=>loads.push({resolve,reject})); }
+    }
+    globalThis.Image=Photo;
+    const button={setAttribute:(key,value)=>attrs[key]=value,removeAttribute:key=>delete attrs[key]};
+    const swap=mountAlbumSwap({button,image:new Photo(),views:["original","alternate"],current:()=>current,notice:text=>notices.push(text)});
+    t.after(()=>{swap.dispose();delete globalThis.Image;});
+    const first=button.onclick();
+    await button.onclick();
+    assert.equal(loads.length,1);
+    assert.equal(visible,"original");
+    loads[0].resolve();
+    await first;
+    assert.equal(visible,"alternate");
+    assert.equal(attrs["aria-label"],"Show primary Memento view");
+    const second=button.onclick();
+    loads[1].reject();
+    await second;
+    assert.equal(visible,"alternate");
+    assert.match(notices.at(-1),/could not be opened/);
+    const third=button.onclick();
+    current=false;
+    loads[2].resolve();
+    await third;
+    assert.equal(visible,"alternate");
+    assert.equal(attrs["aria-busy"],undefined);
+});

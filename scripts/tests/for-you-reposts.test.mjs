@@ -174,3 +174,84 @@ test("only the most recent retry survives rebuilding cards and reset clears it",
     reposts.reset();
     assert.equal(reposts.retryFor(next), undefined);
 });
+
+async function lostRepost({ initial = false, status = 408, undoFails = true } = {}) {
+    const context = setup();
+    const { api, post, calls, reposts } = context;
+    post.saved_by_me = initial;
+    const other = structuredClone(post);
+    const server = { saved: initial };
+    reposts.subscribe((id, state) => {
+        if (!state) return;
+        for (const copy of [post, other]) reposts.apply(copy, state);
+    });
+    let release;
+    api.setRepost = async (...args) => {
+        calls.push(args);
+        if (calls.length === 1) {
+            if (status !== 403) server.saved = args[1];
+            await new Promise(resolve => { release = resolve; });
+            throw { status };
+        }
+        if (calls.length === 2 && undoFails) throw { status: 0 };
+        server.saved = args[1];
+    };
+    reposts.toggle(post);
+    await Promise.resolve();
+    const undo = reposts.toggle(other);
+    release();
+    await undo;
+    return { ...context, server, other };
+}
+
+test("Undo after a lost repost reply offers an explicit removal retry across players", async () => {
+    const { calls, server, post, other, reposts, states, changes } = await lostRepost();
+    assert.deepEqual(calls, [["post", true, true], ["post", false, false]]);
+    assert.equal(server.saved, true);
+    assert.equal(states.at(-1).failed, true);
+    assert.deepEqual(changes, []);
+    assert.deepEqual(post.counts, { saves: 7, likes: 1 });
+    const retry = reposts.retryFor(other);
+    assert.deepEqual(retry, { saved: false, profile: null });
+    assert.equal(reposts.retryFor(post), retry);
+    const refreshed = structuredClone(post);
+    assert.equal(reposts.retryFor(refreshed), undefined);
+    await reposts.toggle(refreshed, retry);
+    assert.equal(calls.length, 2);
+    await reposts.toggle(post, retry);
+    await reposts.toggle(other, retry);
+    assert.deepEqual(calls.slice(2), [["post", false, false]]);
+    assert.equal(server.saved, false);
+    assert.equal(reposts.retryFor(other), undefined);
+    assert.equal(other.counts.saves, 7);
+});
+
+test("uncertain Undo retry survives another failure and expires on actor change, reset or disable", async () => {
+    for (const cancel of ["actor", "reset", "disable", "owner"]) {
+        const { api, calls, post, reposts, config, selection } = await lostRepost({ initial: true, status: 503 });
+        const retry = reposts.retryFor(post);
+        assert.deepEqual(retry, { saved: true, profile: "a" });
+        api.setRepost = async (...args) => { calls.push(args); throw { status: 0 }; };
+        await reposts.toggle(post, retry);
+        assert.deepEqual(calls[2], ["post", true, true]);
+        const latest = reposts.retryFor(post);
+        assert.ok(latest && latest !== retry);
+        if (cancel === "actor") selection.identity_id = "b";
+        if (cancel === "reset") reposts.reset();
+        if (cancel === "disable") config.for_you_saves_enabled = false;
+        if (cancel === "owner") api.userId = () => "other";
+        reposts.sync();
+        await reposts.toggle(post, latest);
+        assert.equal(calls.length, 3);
+        assert.equal(reposts.retryFor(post), undefined);
+    }
+});
+
+test("a confirmed Undo or a known initial refusal never creates an unnecessary retry", async () => {
+    for (const options of [{ status: 0, undoFails: false }, { status: 403 }]) {
+        const { post, server, states, reposts } = await lostRepost(options);
+        assert.equal(server.saved, false);
+        assert.equal(states.at(-1).failed, false);
+        assert.equal(reposts.retryFor(post), undefined);
+    }
+});

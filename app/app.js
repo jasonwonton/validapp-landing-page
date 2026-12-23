@@ -5,7 +5,7 @@ import { deviceInstallationId } from "./installation-id.js";
 import { uiIcon } from "./ui-icons.js";
 import { feedVoterLine, senderGradeIsSafe, senderStatement, tbhSenderLine } from "./feed-sender.js";
 import { PASSKEY_SETUP_NOT_COMPLETED_MESSAGE, clearEarlyChallenge, createAdditionalPasskey, createSignupPasskey, passkeysSupported, prefetchSignInChallenge, signInWithPasskey } from "./passkeys.js";
-import { authBrowserURL, checkPasskeyEnvironment, completeSignupSafely, enablePreviewSignup, reportAuthFailure, needsPhoneReverification } from './auth-reliability.js';
+import { authBrowserURL, signupInviteURL, checkPasskeyEnvironment, completeSignupSafely, enablePreviewSignup, reportAuthFailure, needsPhoneReverification } from './auth-reliability.js';
 import { startPerformanceMonitoring } from "./performance.js";
 import { createRealtimeList } from "./realtime-list.js";
 import { activateRoute, preloadRoute } from "./routes/route-loader.js";
@@ -481,7 +481,7 @@ const state = {
     playBlockedUserIds: [],
     // Whose list playBlockedUserIds is, and whether the server's was read.
     blockedPeopleAccount: null,
-    blockedPeopleLoadedFor: null,
+    blockedPeopleRead: null,
     playNeedsFriends: false,
     playLocked: null,
     playComplete: false,
@@ -499,6 +499,8 @@ const state = {
     highlightedQuestionSubmissionId: null,
     askLink: null,
     askAccess: null,
+    askSafetyRefresh: false,
+    askSafetyRefreshedAt: 0,
     askSafetyNotices: [],
     askSafetyNoticeHistory: [],
     pendingAskStoryPlatform: null,
@@ -607,7 +609,7 @@ const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults"
     "selectedTbhItem", "tbhTargets", "selectedTbhTargetId", "reactorTarget", "selectedTopPoll", "questions", "classmates",
     "activeClassmatesThisWeek", "classmatesStatus", "questionIndex", "choicesByQuestion", "playContacts", "playPool",
     "playChoiceHistory", "playBlockedUserIds", "playNeedsFriends", "playLocked", "playComplete", "playAuraEarned",
-    "skipsUsedInSet", "inviteStatus", "questionSubmissions", "highlightedQuestionSubmissionId", "askLink", "askAccess",
+    "skipsUsedInSet", "inviteStatus", "questionSubmissions", "highlightedQuestionSubmissionId", "askLink", "askAccess", "askSafetyRefresh", "askSafetyRefreshedAt",
     "askSafetyNotices", "askSafetyNoticeHistory", "topQuestionsWeekly", "topQuestionsAllTime", "classmateDirectory",
     "selectedClassmateProfile", "selectedClassmateAskTarget", "selectedClassmateTopQuestionsWeekly",
     "selectedClassmateTopQuestionsAllTime", "passkeyStatus", "targetedBoostClassmates", "godModeCancellation",
@@ -616,7 +618,7 @@ const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults"
     "personalFeedLoaded", "tabScrollPositions", "feedSearch", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
     "pendingQuestionDraft", "questionArtworkFile", "questionArtworkSourceFile", "questionArtworkPreviewURL", "questionArtworkProcessing",
     "pendingProfilePhoto", "askStoryFile", "askStoryShareURL", "profilePrompt", "pendingAskPrompt", "askLinkBusy", "pendingAskActivation", "pendingAuraPurchase", "selectedAnonymousQuestionId", "anonymousInbox",
-    "blockedPeopleLoadedFor", "blockedPeopleAccount"];
+    "blockedPeopleRead", "blockedPeopleAccount"];
 const ACCOUNT_STATE_DEFAULTS = structuredClone(Object.fromEntries(ACCOUNT_STATE_KEYS.map((key) => [key, state[key]])));
 const ACCOUNT_STATE_GENERATIONS = ["feedGeneration", "tbhGeneration", "questionSubmissionsGeneration", "classmateProfileGeneration",
     "feedbackHistoryGeneration", "anonymousInboxGeneration"];
@@ -1597,7 +1599,11 @@ async function showSignedIn() {
         if (chatsEnabled) void activityInbox().then((inbox) => inbox.start()).catch(() => null);
         void deferredAccountState.then(([askAccess, askSafetyNotices, askSafetyNoticeHistory, passkeyStatus]) => {
             if (!current()) return;
-            state.askAccess = askAccess;
+            // A later profile read may have completed while safety history loaded.
+            if (askAccess && !state.askAccess) {
+                state.askAccess = askAccess;
+                if (state.askLink) renderAskLink();
+            }
             state.askSafetyNotices = askSafetyNotices;
             state.askSafetyNoticeHistory = askSafetyNoticeHistory;
             state.askSafetyRefreshedAt = Date.now();
@@ -4542,8 +4548,8 @@ async function showNumberNotSignedUp(phoneNumber) {
     });
     if (!proceed) return;
     closeSignInSheet();
-    if (phoneNumber) $("#signupPhone").value = formatSignupPhone(phoneNumber);
     if (!$("#signupDialog").open) openSignupDialog();
+    if (phoneNumber) $("#signupPhone").value = formatSignupPhone(phoneNumber);
     setSignupStep(SIGNUP_STEP.age);
 }
 
@@ -4763,6 +4769,16 @@ function showAuthBrowserHelp(error, signup) {
     // Another browser on the same blocked network would fail the same way.
     const recoverable = ['embedded_browser', 'passkeys_unavailable', 'related_origins_unavailable', 'unsupported_origin', 'secure_context', 'passkey_security'].includes(error?.code)
         && error?.passkeyContext !== 'webauthn.related_origin_unreachable';
+    if (signup) {
+        // A new browser cannot read the in-app browser's tab storage.
+        const carry = recoverable && error.code === "embedded_browser" && Boolean(signupInviteURL(state.inviteToken));
+        $("#signupCopyInvite").classList.toggle("hidden", !carry);
+        if (carry) {
+            link.classList.add("hidden");
+            $("#signupStatus").textContent = "To keep your friend’s invite, copy the link and paste it in Chrome.";
+            return;
+        }
+    }
     link.classList.toggle('hidden', !recoverable);
     if (recoverable) {
         link.href = authBrowserURL({ signup });
@@ -4775,6 +4791,8 @@ function showAuthBrowserHelp(error, signup) {
 function openSignupDialog() {
     // Read before anything below resets the steps (and with them the draft).
     const draft = takeSignupDraft();
+    // Browsers can restore fields from a rejected draft independently of tab storage.
+    if (!draft && !demoMode) $("#signupForm").reset();
     // "Log in" here opens the passkey sheet in its tap: its challenge comes first.
     if (!demoMode && passkeysSupported()) prefetchSignInChallenge(api);
     state.signupCompletionUncertain = false;
@@ -4795,6 +4813,7 @@ function openSignupDialog() {
     $('#signupForm').querySelectorAll('button[type="submit"]').forEach(button => { button.disabled = false; });
     $('#signupRecoverAccount').classList.add('hidden');
     $('#signupBrowserHelp').classList.add('hidden');
+    $('#signupCopyInvite').classList.add('hidden');
     setRuntimeStyles($("#signupDialog"), { "--signup-layout-height": `${window.innerHeight}px` });
     $("#signupStatus").textContent = "";
     resetSignupPhotoPreview();
@@ -4853,18 +4872,22 @@ const INVITE_TOKEN_KEY = "valid:invite-token";
 
 function readInviteToken() {
     const url = new URL(location.href);
-    const token = url.searchParams.get("invite") || url.searchParams.get("inviteToken");
+    const token = url.searchParams.get("invite") ?? url.searchParams.get("inviteToken");
     if (token !== null) {
         url.searchParams.delete("invite");
         url.searchParams.delete("inviteToken");
         history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
-        if (/^[A-Za-z0-9_-]{8,128}$/.test(token)) {
-            state.inviteToken = token;
-            try { sessionStorage.setItem(INVITE_TOKEN_KEY, token); } catch (_) { /* Kept in memory for this page. */ }
-        }
-    }
-    if (!state.inviteToken) {
-        try { state.inviteToken = sessionStorage.getItem(INVITE_TOKEN_KEY) || null; } catch (_) { /* No stored invite. */ }
+        // An explicit invalid link must not copy or credit a previous invite.
+        state.inviteToken = signupInviteURL(token) ? token : null;
+        try {
+            if (state.inviteToken) sessionStorage.setItem(INVITE_TOKEN_KEY, token);
+            else sessionStorage.removeItem(INVITE_TOKEN_KEY);
+        } catch (_) { /* Kept in memory for this page. */ }
+    } else if (!state.inviteToken) {
+        try {
+            const stored = sessionStorage.getItem(INVITE_TOKEN_KEY);
+            state.inviteToken = signupInviteURL(stored) ? stored : null;
+        } catch (_) { /* No stored invite. */ }
     }
     return state.inviteToken;
 }
@@ -5298,6 +5321,7 @@ function setSignupStep(index) {
     $$('[data-signup-step]').forEach((step) => step.classList.toggle("hidden", Number(step.dataset.signupStep) !== state.signupStep));
     $("#signupStatus").textContent = "";
     $("#signupBrowserHelp").classList.add("hidden");
+    $("#signupCopyInvite").classList.add("hidden");
     const autofocusByStep = {
         [SIGNUP_STEP.phone]: "#signupPhone",
         [SIGNUP_STEP.code]: "#signupPhoneCode",
@@ -6049,6 +6073,7 @@ async function waitForNoOpenDialog(timeoutMs = 20_000) {
 async function runPostAuthSheets({ reason }) {
     if (state.postAuthSheetsRunning) return;
     state.postAuthSheetsRunning = true;
+    const current = accountScope();
     const userId = api.user?.id;
     try {
         await waitForNoOpenDialog();
@@ -6058,7 +6083,13 @@ async function runPostAuthSheets({ reason }) {
         if (api.user?.id !== userId) return;
         // Day1MementoEntry: after the invite sheet when contacts were given, else after Friends.
         const entry = state.signupContactUpload || state.signupPickedContacts?.length ? "after_invite" : "after_friends";
-        await openFriendsClassmatesSheet();
+        const { openFriendsClassmatesSheet } = await import("./signup/post-auth.js");
+        if (!current()) return;
+        await waitForNoOpenDialog();
+        await openFriendsClassmatesSheet({
+            api, state, current, $, demoMode, rememberContactAccounts, escapeHTML, initials, avatarMarkup, displayName,
+            formatSignupPhone, inviteLabel: isAppleTouchDevice() ? "Invite via iMessage" : "Invite via text",
+        });
         // Day1MementoFlow: once per account, right after sign-up's sheets.
         if (reason !== "signup" || !mementosOn() || state.config?.day1_memento_step_enabled !== true) return;
         await waitForNoOpenDialog();
@@ -6075,114 +6106,6 @@ async function runPostAuthSheets({ reason }) {
         state.postAuthSheetsRunning = false;
         state.signupPickedContacts = [];
     }
-}
-
-function friendsSectionHeader(title) {
-    return `<h3 class="friends-classmates-header">${escapeHTML(title)}</h3>`;
-}
-
-function inviteViaMessagesLabel() {
-    return isAppleTouchDevice() ? "Invite via iMessage" : "Invite via text";
-}
-
-function friendsInviteCard(title, subtitle) {
-    return `<div class="friends-classmates-card friends-classmates-empty">
-        <strong>${escapeHTML(title)}</strong>
-        <small>${escapeHTML(subtitle)}</small>
-        <button class="primary-button" type="button" data-onboarding-invite>${inviteViaMessagesLabel()}</button>
-    </div>`;
-}
-
-// FriendsAndClassmatesView.
-async function openFriendsClassmatesSheet() {
-    const userId = api.user?.id;
-    if (!userId) return;
-    const dialog = $("#friendsClassmatesDialog");
-    $("#friendsClassmatesPanel").classList.remove("hidden");
-    $("#howToPlayPanel").classList.add("hidden");
-    $("#friendsClassmatesDialog").classList.remove("how-to-play-step");
-    $("#inviteFriendsPanel").classList.add("hidden");
-    $("#friendsClassmatesTitle").textContent = "Friends & Classmates";
-    $("#friendsClassmatesTitle").classList.add("hidden");
-    $("#friendsClassmatesStatus").textContent = "Finding friends and classmates...";
-    $("#friendsClassmatesList").replaceChildren();
-    $("#friendsClassmatesContinue").classList.add("hidden");
-    const closed = new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
-    dialog.showModal();
-    await (state.signupContactUpload || Promise.resolve());
-    // The upload is processed in the background; matches show up on GET.
-    if (state.signupContactUpload) await new Promise((resolve) => setTimeout(resolve, demoMode ? 0 : 1200));
-    const [contacts, classmatesResult] = await Promise.all([
-        api.getAllContacts(userId).catch(() => null),
-        api.getClassmatesWithMetadata(userId, "", 500).catch(() => null),
-    ]);
-    state.signupContactUpload = null;
-    if (api.user?.id !== userId || !dialog.open) return closed;
-    if (Array.isArray(contacts)) {
-        state.playContacts = contacts;
-        rememberContactAccounts(contacts);
-    }
-    if (classmatesResult?.classmates) {
-        state.classmateDirectory = classmatesResult.classmates;
-        state.classmates = classmatesResult.classmates;
-    }
-    const contactRows = Array.isArray(contacts) ? contacts : [];
-    const friends = contactRows.filter((contact) => contact?.is_six7_user && contact.user_id && String(contact.user_id) !== String(userId));
-    const classmates = (classmatesResult?.classmates || []).filter((classmate) => String(classmate.user_id) !== String(userId));
-    const hasContactAccess = contactRows.length > 0 || state.signupPickedContacts.length > 0;
-    state.onboardingFriendsOnValid = new Set(friends.map((friend) => String(friend.phone_number || "").toLowerCase()));
-    const schoolName = state.profile?.school_name || "";
-    $("#friendsClassmatesTitle").textContent = hasContactAccess ? "Friends & Classmates" : "Classmates";
-    $("#friendsClassmatesTitle").classList.remove("hidden");
-    $("#friendsClassmatesStatus").textContent = "";
-    const parts = [];
-    if (friends.length) {
-        parts.push(friendsSectionHeader(`Friends on Valid (${friends.length})`));
-        parts.push(...friends.map((friend) => {
-            const votes = Math.max(0, Number(friend.vote_count || 0));
-            const mutuals = Math.max(0, Number(friend.recommendation_strength || 0));
-            const details = [mutuals ? `${mutuals} mutual${mutuals === 1 ? "" : "s"}` : "", votes ? `${votes} vote${votes === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ") || "Friend on Valid";
-            return `<div class="friends-classmates-row"><span class="friends-classmates-avatar" aria-hidden="true">${escapeHTML(initials({ first_name: String(friend.name || "").split(/\s+/)[0], last_name: String(friend.name || "").split(/\s+/)[1] || "" }))}</span><span class="friends-classmates-copy"><strong>${escapeHTML(friend.name || "Friend")}</strong><small>${escapeHTML(details)}</small></span><span class="friends-classmates-pill">On Valid</span></div>`;
-        }));
-    }
-    if (classmates.length) {
-        parts.push(friendsSectionHeader(`Classmates on Valid (${classmates.length})`));
-        parts.push(...classmates.map((classmate) => `<div class="friends-classmates-row">${avatarMarkup(classmate, "friends-classmates-avatar")}<span class="friends-classmates-copy"><strong>${escapeHTML(displayName(classmate))}</strong><small>${escapeHTML(classmate.username || "")}</small>${schoolName ? `<em>${escapeHTML(schoolName)}</em>` : ""}</span></div>`));
-    } else if (friends.length) {
-        parts.push(friendsSectionHeader("Classmates on Valid"));
-        parts.push(friendsInviteCard("No classmates yet", "Invite your classmates to join!"));
-    }
-    if (!friends.length && !classmates.length) {
-        parts.push(friendsInviteCard(hasContactAccess ? "No friends or classmates found yet" : "No classmates found yet", "Invite your friends to join!"));
-    }
-    $("#friendsClassmatesList").innerHTML = parts.join("");
-    $("#friendsClassmatesContinue").classList.remove("hidden");
-    return closed;
-}
-
-// FriendsAndClassmatesView step 1: EducationView ("How to Play"), then Get Started! closes it.
-function showHowToPlayPanel() {
-    $("#friendsClassmatesPanel").classList.add("hidden");
-    $("#friendsClassmatesDialog").classList.add("how-to-play-step");
-    $("#howToPlayPanel").classList.remove("hidden");
-    $("#howToPlayGetStarted").focus({ preventScroll: true });
-}
-
-// InviteFriendsView, after Friends & Classmates when contacts were picked.
-function showInviteFriendsPanel() {
-    $("#howToPlayPanel").classList.add("hidden");
-    $("#friendsClassmatesDialog").classList.remove("how-to-play-step");
-    const picked = state.signupPickedContacts.filter((contact) => {
-        const hash = state.signupContactHashes?.get(String(contact.phone_number));
-        return !hash || !state.onboardingFriendsOnValid?.has(hash);
-    });
-    if (!picked.length) {
-        $("#friendsClassmatesDialog").close();
-        return;
-    }
-    $("#friendsClassmatesPanel").classList.add("hidden");
-    $("#inviteFriendsPanel").classList.remove("hidden");
-    $("#inviteFriendsList").innerHTML = picked.map((contact) => `<div class="friends-classmates-row"><span class="friends-classmates-avatar" aria-hidden="true">${escapeHTML(initials({ first_name: String(contact.name || "").split(/\s+/)[0], last_name: String(contact.name || "").split(/\s+/)[1] || "" }))}</span><span class="friends-classmates-copy"><strong>${escapeHTML(contact.name || formatSignupPhone(contact.phone_number))}</strong></span><button class="friends-classmates-invite" type="button" data-onboarding-invite="${escapeHTML(contact.phone_number)}">Invite</button></div>`).join("");
 }
 
 // iOS opens the Messages composer with the invite link; the web opens the
@@ -7244,7 +7167,9 @@ function renderAnonymousInbox() {
 async function loadAnonymousInbox() {
     const generation = ++state.anonymousInboxGeneration;
     try {
-        const inbox = await (await asks()).load();
+        const view = await asks();
+        if (generation !== state.anonymousInboxGeneration || state.feedType !== "personal") return;
+        const inbox = await view.load();
         if (generation !== state.anonymousInboxGeneration || state.feedType !== "personal") return;
         state.anonymousInbox = inbox;
         renderAnonymousInbox();
@@ -7468,12 +7393,20 @@ async function loadFeed(reset = false) {
         state.feedCursor = null;
         if (!hadVisibleFeed) renderFeedSkeleton();
         useBlockedPeopleOf();
-        void loadBlockedPeople();
+        void loadBlockedPeople({ feed: true });
         loadTbhContent();
         if (feedType === "personal") loadAnonymousInbox();
         else {
             state.anonymousInboxGeneration += 1;
             renderAnonymousInbox();
+            // School can finish rendering before the Inbox's lazy Ask Me
+            // module arrives. Its row must not depend on another feed redraw.
+            if (!asksView && schoolContent === "all" && !myVotesOnly && !rawSearch &&
+                state.profile?.school_id && state.config?.enable_ngl_link !== false) {
+                void asks().then(view => {
+                    if (generation === state.feedGeneration && state.feedType === "school" && !isFeedVoteLocked()) view.renderChrome();
+                }).catch(() => null);
+            }
         }
     }
     const status = $("#feedStatus");
@@ -7627,19 +7560,20 @@ function useBlockedPeopleOf(userId = api?.user?.id) {
     const cached = readAppCache("blocked-people");
     state.playBlockedUserIds = Array.isArray(cached) ? cached.map(String) : [];
     state.blockedPeopleAccount = userId;
-    state.blockedPeopleLoadedFor = null;
+    state.blockedPeopleRead = null;
 }
 
 function setBlockedPeople(ids) {
     state.playBlockedUserIds = ids;
     state.blockedPeopleAccount = api?.user?.id || null;
     writeAppCache("blocked-people", ids);
+    window.dispatchEvent(new Event("valid:blocked-people-updated"));
 }
 
 function resetBlockedPeople() {
     state.playBlockedUserIds = [];
     state.blockedPeopleAccount = null;
-    state.blockedPeopleLoadedFor = null;
+    state.blockedPeopleRead = null;
 }
 
 // Until the server hides them (six7 feed block peers), a feed row naming
@@ -7657,6 +7591,9 @@ function setPersonBlocked(personId, blocked) {
     if (personId == null) return;
     useBlockedPeopleOf();
     const id = String(personId), ids = new Set(state.playBlockedUserIds || []);
+    // A successful mutation wins over a snapshot already in flight,
+    // including when this device's cached value happens to agree.
+    state.blockedPeopleRead?.changes?.set(id, blocked);
     if (ids.has(id) === blocked) return;
     if (blocked) ids.add(id); else ids.delete(id);
     setBlockedPeople([...ids]);
@@ -7674,23 +7611,41 @@ function afterBlockedPeopleChanged() {
     }
 }
 
-// The server's list once per account (Play refreshes it with its roster). A
-// failed read keeps this account's cached list, never another account's.
-async function loadBlockedPeople({ force = false } = {}) {
+// Feed, Play and a named match share one in-flight read. Only a hidden
+// sender report needs to supersede it. A failed lookup retains cached blocks
+// for the feed but cannot authorize revealing a repeat pick.
+function loadBlockedPeople({ force = false, roster = false, feed = false } = {}) {
     const userId = api?.user?.id;
-    if (!userId || typeof api.getBlockedUsers !== "function") return;
+    if (!userId || typeof api.getBlockedUsers !== "function") return false;
     useBlockedPeopleOf(userId);
-    if (!force && state.blockedPeopleLoadedFor === userId) return;
-    state.blockedPeopleLoadedFor = userId;
-    const current = accountScope();
-    try {
-        const blocked = await api.getBlockedUsers(userId);
-        if (!current() || !Array.isArray(blocked)) return;
-        setBlockedPeople(blocked.map((profile) => String(profile.user_id)));
+    const prior = state.blockedPeopleRead;
+    // Only an ordinary Feed or Play reload retries a failed read. A match
+    // arriving just after the failure cannot trigger a second request.
+    const refresh = roster || (feed && !prior?.ready);
+    if (!force && prior?.current() && (prior.changes || !refresh)) return prior.promise;
+    const read = state.blockedPeopleRead = { current: accountScope(), changes: new Map() };
+    read.promise = api.getBlockedUsers(userId).catch(() => null).then(blocked => {
+        if (!read.current() || state.blockedPeopleRead !== read) return false;
+        if (!Array.isArray(blocked) || blocked.some(person => !person?.user_id)) {
+            read.changes = null;
+            window.dispatchEvent(new Event("valid:blocked-people-updated"));
+            return false;
+        }
+        const ids = new Set(blocked.map(person => String(person.user_id)));
+        for (const [id, add] of read.changes) add ? ids.add(id) : ids.delete(id);
+        read.changes = null;
+        read.ready = true;
+        setBlockedPeople([...ids]);
         afterBlockedPeopleChanged();
-    } catch (_) {
-        if (state.blockedPeopleLoadedFor === userId) state.blockedPeopleLoadedFor = null;
-    }
+        return true;
+    });
+    if (force) window.dispatchEvent(new Event("valid:blocked-people-updated"));
+    return read.promise;
+}
+
+function repeatPartnerBlocked(viewer, person) {
+    const read = state.blockedPeopleRead;
+    return state.blockedPeopleAccount !== viewer || !read?.ready || !read.current() || state.playBlockedUserIds.includes(person);
 }
 
 // api.js announces every block, report and unblock that succeeds, wherever it
@@ -7923,20 +7878,18 @@ async function loadPlayRoster() {
     const userId = api.user.id;
     const current = accountScope();
     const friendsReady = refreshPlayFriends(userId);
-    const [contacts, classmates, blocked] = await Promise.all([
+    const [contacts, classmates] = await Promise.all([
         api.getAllContacts(userId).catch(() => state.playContacts || []),
         api.getClassmates(userId).catch((error) => {
             if (error?.status === 400) return [];
             throw error;
         }),
-        api.getBlockedUsers(userId).catch(() => null),
+        loadBlockedPeople({ roster: true }),
     ]);
     await friendsReady;
     if (!current()) return state.playPool;
     state.playContacts = Array.isArray(contacts) ? contacts : [];
     state.classmates = Array.isArray(classmates) ? classmates : [];
-    if (Array.isArray(blocked)) setBlockedPeople(blocked.map((profile) => String(profile.user_id)));
-    else useBlockedPeopleOf(userId);
     rememberContactAccounts(state.playContacts);
     return rebuildPlayPool();
 }
@@ -8844,7 +8797,7 @@ async function answerPlayQuestion(choiceId) {
         const { result } = submitted;
         const prompt = result.repeat_pick;
         const canOffer = () => current() && playChatsEnabled() && state.config.repeat_pick_connect_enabled === true &&
-            !state.playBlockedUserIds.includes(prompt.target_user_id);
+            !repeatPartnerBlocked(api.user.id, prompt.target_user_id);
         if (prompt && canOffer()) {
             // A missed optional prompt must never retry an accepted vote.
             void import("./repeat-picks/play.js")
@@ -9097,6 +9050,7 @@ function showNextAskSafetyNotice() {
 async function refreshAskSafetyState({ force = false } = {}) {
     // Three requests: refresh on foreground at most every 5 minutes.
     if (!api.user?.id || state.askSafetyRefresh || (!force && Date.now() - (state.askSafetyRefreshedAt || 0) < 300_000)) return;
+    const current = accountScope();
     state.askSafetyRefresh = true;
     state.askSafetyRefreshedAt = Date.now();
     try {
@@ -9105,6 +9059,7 @@ async function refreshAskSafetyState({ force = false } = {}) {
             api.getAnonymousAskSafetyNotices(api.user.id),
             api.getAnonymousAskSafetyNotices(api.user.id, true),
         ]);
+        if (!current()) return;
         state.askAccess = access;
         state.askSafetyNotices = notices;
         state.askSafetyNoticeHistory = history;
@@ -9112,9 +9067,9 @@ async function refreshAskSafetyState({ force = false } = {}) {
         showNextAskSafetyNotice();
     } catch (_) {
         // Keep the last authoritative safety state until the next refresh.
-        state.askSafetyRefreshedAt = 0;
+        if (current()) state.askSafetyRefreshedAt = 0;
     } finally {
-        state.askSafetyRefresh = false;
+        if (current()) state.askSafetyRefresh = false;
     }
 }
 
@@ -9159,12 +9114,28 @@ async function openAskSafetyHistory() {
     }
 }
 
+async function retryAskAccess(button) {
+    if (button.disabled || state.askAccess) return;
+    const current = accountScope();
+    button.disabled = true;
+    try {
+        const access = await api.getAnonymousAskAccess(api.user.id);
+        if (!current() || state.askAccess) return;
+        state.askAccess = access;
+        renderAskLink();
+    } catch (_) {
+        if (current()) showToast("We couldn’t check your Ask Me access.");
+    } finally {
+        if (current()) button.disabled = false;
+    }
+}
+
 function renderAskLink() {
     const link = state.askLink;
     if (!link) return;
     const restricted = askAccessRestricted();
     const host = $("#askLinkCard");
-    if (profileRedesign() && !restricted && !askLinkSectionHome.parentNode && state.config?.enable_ngl_link !== false) {
+    if (profileRedesign() && state.askAccess && !restricted && !askLinkSectionHome.parentNode && state.config?.enable_ngl_link !== false) {
         const draw = (module) => module.mountProfileAsk(host, {
             active: Boolean(link.is_active), busy: state.askLinkBusy, theme: state.profilePrompt,
             onTheme: (theme) => { state.profilePrompt = theme; }, shareIconMarkup,
@@ -9187,22 +9158,26 @@ function renderAskLink() {
 }
 
 function renderAskSettings(link, restricted) {
+    // Access and link are independent requests. On a partial response, let
+    // someone turn their link off, but never offer sharing or activation.
+    const unknown = !state.askAccess;
     const inactiveCopy = restricted
         ? "Your link is off while your Ask Me access is restricted."
         : "Turn this on when you are ready. You can switch it off again anytime.";
     const activeDescription = link.is_active && !restricted
-        ? "People can ask from your profile or shared link."
+        ? (unknown ? "You can still turn off your link." : "People can ask from your profile or shared link.")
         : "Your profile and shared links will not accept messages.";
     $("#askLinkCard").innerHTML = `<article class="ask-link-card">
         <div class="ask-link-heading"><div><strong>Ask Me</strong><span>Allow people with your Ask Me link to send you private questions. You'll see their grade and gender, but not their name. Nothing is posted to your school.</span></div></div>
+        ${unknown ? `<p role="status">We couldn’t check your Ask Me access.</p><button type="button" class="secondary-button" data-retry-ask-access>Try again</button>` : ""}
         ${restricted ? `<div class="ask-safety-restriction"><span>${escapeHTML(state.askAccess.message || "Your Ask Me access is currently unavailable.")}</span></div>` : ""}
-        <button class="ask-link-toggle-row" type="button" role="switch" aria-label="Allow private questions" aria-checked="${link.is_active && !restricted}" data-toggle-link ${restricted ? "disabled" : ""}>
+        <button class="ask-link-toggle-row" type="button" role="switch" aria-label="Allow private questions" aria-checked="${link.is_active && !restricted}" data-toggle-link ${restricted || (unknown && !link.is_active) ? "disabled" : ""}>
             <span><strong>${link.is_active && !restricted ? "Ask Me is on" : "Ask Me is off"}</strong><small>${escapeHTML(activeDescription)}</small></span>
             <span class="settings-switch" aria-hidden="true"><span></span></span>
         </button>
-        ${link.is_active && !restricted ? `<button class="ask-url" type="button" data-copy-link aria-label="Copy ask link"><span class="ask-url-icon">${appSymbolMarkup("link")}</span><span>${escapeHTML(link.share_url.replace(/^https:\/\//, ""))}</span><strong>Copy</strong></button>` : ""}
-        ${link.is_active && !restricted ? `<div class="share-platform-row"><span class="share-platform-label">Open On:</span><button class="share-platform-button snapchat" type="button" data-share-link="snapchat" aria-label="Share ask link to Snapchat">${shareIconMarkup("snapchat")}</button><button class="share-platform-button instagram" type="button" data-share-link="instagram" aria-label="Share ask link to Instagram">${shareIconMarkup("instagram")}</button></div>` : ""}
-        ${!link.is_active || restricted ? `<p class="ask-link-paused">${escapeHTML(inactiveCopy)}</p>` : ""}
+        ${link.is_active && !restricted && !unknown ? `<button class="ask-url" type="button" data-copy-link aria-label="Copy ask link"><span class="ask-url-icon">${appSymbolMarkup("link")}</span><span>${escapeHTML(link.share_url.replace(/^https:\/\//, ""))}</span><strong>Copy</strong></button>` : ""}
+        ${link.is_active && !restricted && !unknown ? `<div class="share-platform-row"><span class="share-platform-label">Open On:</span><button class="share-platform-button snapchat" type="button" data-share-link="snapchat" aria-label="Share ask link to Snapchat">${shareIconMarkup("snapchat")}</button><button class="share-platform-button instagram" type="button" data-share-link="instagram" aria-label="Share ask link to Instagram">${shareIconMarkup("instagram")}</button></div>` : ""}
+        ${(!link.is_active && !unknown) || restricted ? `<p class="ask-link-paused">${escapeHTML(inactiveCopy)}</p>` : ""}
         <div class="ask-link-controls"><button class="text-button icon-text-button" type="button" data-rotate-link>${appSymbolMarkup("reset")}<span>Reset ask link</span></button></div>
         ${state.askSafetyNoticeHistory.length ? `<button class="text-button ask-safety-history-button icon-text-button" type="button" data-ask-safety-history>${appSymbolMarkup("shield")}<span>Ask Me safety notices</span></button>` : ""}
     </article>`;
@@ -9219,7 +9194,10 @@ function requestAskStoryShare(platform) {
     const label = askStoryPlatformLabel(platform);
     $("#askStoryConfirmPlatformIcon").innerHTML = shareIconMarkup(platform);
     $("#askStoryConfirmTitle").textContent = `Share on ${label}?`;
-    $("#askStoryConfirmMessage").textContent = "Valid will create a story image and copy your ask link. On iPhone, choose Save Image in the next share sheet.";
+    const steps = platform === "instagram" ? "Add your link with a Link sticker." : "Add your link with Attach to Snap.";
+    $("#askStoryConfirmMessage").textContent = isAndroidDevice()
+        ? `Valid will create a Story image and copy your Ask Me link. ${steps}`
+        : "Valid will create a story image and copy your ask link. On iPhone, choose Save Image in the next share sheet.";
     $("#askStoryConfirmStatus").textContent = "";
     state.pendingAskPrompt = $("#askLinkCard [data-ask-preview]")?.getAttribute("aria-label") || undefined;
     state.askShareRevision++;
@@ -9281,11 +9259,11 @@ async function presentAskStoryFile(file) {
 
 async function prepareAskStoryShare() {
     const platform = state.pendingAskStoryPlatform;
-    if (!state.askLink || !platform || askAccessRestricted() || state.askLinkBusy) return;
+    if (!state.askLink || !platform || state.askAccess?.status !== "allowed" || state.askLinkBusy) return;
     const current = accountScope();
     const revision = state.askShareRevision;
     const sameRequest = () => current() && state.askShareRevision === revision;
-    const confirmed = () => sameRequest() && $("#askStoryConfirmDialog").open;
+    const confirmed = () => sameRequest() && state.askAccess?.status === "allowed" && $("#askStoryConfirmDialog").open;
     const prompt = state.pendingAskPrompt;
     const button = $("#confirmAskStoryShare");
     setButtonLoading(button, true, "Creating story…");
@@ -9384,10 +9362,11 @@ function openAskLinkSettings() {
  * `prompt`, the link copied, the share sheet or a download, then the posting
  * steps. Throws for the caller's alert.
  */
-async function startAskStoryShare(platform, { prompt, link } = {}) {
+async function startAskStoryShare(platform, { prompt, link, stillOpen } = {}) {
     const current = accountScope();
     const revision = ++state.askShareRevision;
-    const valid = () => current() && revision === state.askShareRevision;
+    const valid = () => current() && revision === state.askShareRevision && (!stillOpen || stillOpen());
+    if (!valid()) return;
     if (link) state.askLink = link;
     state.pendingAskStoryPlatform = platform;
     state.askStoryFile = null;
@@ -9409,7 +9388,7 @@ async function startAskStoryShare(platform, { prompt, link } = {}) {
 }
 
 async function shareAskLink(forceCopy, platform = "other") {
-    if (!state.askLink) return;
+    if (!state.askLink || !state.askAccess) return;
     if (askAccessRestricted()) {
         showToast(state.askAccess.message || "Your Ask Me access is restricted.");
         return;
@@ -9419,7 +9398,9 @@ async function shareAskLink(forceCopy, platform = "other") {
         return;
     }
     try {
+        const current = accountScope();
         const copied = await copyShareLink(state.askLink.share_url);
+        if (!current()) return;
         if (!copied) throw new Error("Copy failed");
         const copy = $("#askLinkCard .profile-ask [data-copy-link]");
         if (copy) {
@@ -9443,22 +9424,35 @@ async function shareAskLink(forceCopy, platform = "other") {
 }
 
 async function toggleAskLink() {
+    if (!state.askAccess && !state.askLink?.is_active) return;
     if (askAccessRestricted()) {
         showToast(state.askAccess.message || "Your Ask Me access is restricted.");
         return;
     }
+    return updateAskLink(id => api.setAskLinkActive(id, !state.askLink.is_active), "Could not update your link.");
+}
+
+async function rotateAskLink() {
+    const current = accountScope();
+    if (!await confirmSheet({ title: "Reset ask link?", message: "Your old link will stop working. Your Ask Me on/off setting will stay the same.", confirmLabel: "Reset link", destructive: true })) return;
+    if (!current()) return;
+    return updateAskLink(id => api.rotateAskLink(id), "Could not replace your link.", "New ask me link created");
+}
+
+async function updateAskLink(update, failure, success) {
     if (state.askLinkBusy || !state.askLink) return;
     const current = accountScope();
     state.askLinkBusy = true;
     const card = $("#askLinkCard");
     card.inert = true;
     try {
-        const link = await api.setAskLinkActive(api.user.id, !state.askLink.is_active);
+        const link = await update(api.user.id);
         if (!current()) return;
         state.askLink = link;
         asksView?.syncAskLink(link);
+        if (success) showToast(success);
     } catch (error) {
-        if (current()) showToast(userMessage(error, "Could not update your link."));
+        if (current()) showToast(userMessage(error, failure));
     } finally {
         if (current()) {
             card.inert = false;
@@ -9466,16 +9460,6 @@ async function toggleAskLink() {
             renderAskLink();
         }
     }
-}
-
-async function rotateAskLink() {
-    if (!await confirmSheet({ title: "Reset ask link?", message: "Your old link will stop working. Your Ask Me on/off setting will stay the same.", confirmLabel: "Reset link", destructive: true })) return;
-    try {
-        state.askLink = await api.rotateAskLink(api.user.id);
-        renderAskLink();
-        asksView?.syncAskLink(state.askLink);
-        showToast("New ask me link created");
-    } catch (error) { showToast(userMessage(error, "Could not replace your link.")); }
 }
 
 function profileOriginalInformation() {
@@ -11267,6 +11251,7 @@ function chatsRouteContext() {
         demoMode, openChatFromElsewhere, openDetailScreen, closeDetailScreen,
         getForYou: () => forYouPromise,
         onChatsLoaded: (chats) => mementoDay.setChats(chats),
+        isBlocked: repeatPartnerBlocked, ensureBlocks: loadBlockedPeople,
         // Chats → Requests: the Friends store's add requests beside the invitations.
         getFriends: () => (friendsMayShow() ? friends() : null),
         openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,
@@ -12576,6 +12561,23 @@ function bindEvents() {
     });
     $("#signInVerify").addEventListener("click", verifySignInCode);
     $("#useAnotherAccountButton").addEventListener("click", useAnotherAccount);
+    $("#signupCopyInvite").addEventListener("click", async event => {
+        const button = event.currentTarget;
+        const url = signupInviteURL(state.inviteToken);
+        if (button.disabled || button.classList.contains("hidden") || !url) return;
+        button.disabled = true;
+        // A modal makes document-level clipboard fallbacks inert.
+        let copied = false;
+        try {
+            await navigator.clipboard.writeText(url);
+            copied = true;
+        } catch (_) { /* The original invite also works in Chrome. */ }
+        button.disabled = false;
+        if (button.classList.contains("hidden") || !$("#signupDialog").open || url !== signupInviteURL(state.inviteToken)) return;
+        $("#signupStatus").textContent = copied
+            ? "Link copied. Paste it in Chrome to join."
+            : "Couldn’t copy. Open the original invite in Chrome.";
+    });
     $("#signupForm").addEventListener("submit", createAccount);
     $("#signupPicture").addEventListener("change", previewSignupPhoto);
     $("#signupPhone").addEventListener("input", (event) => {
@@ -12653,8 +12655,6 @@ function bindEvents() {
         const invite = event.target.closest("[data-onboarding-invite]");
         if (invite) inviteFromOnboarding(invite);
     });
-    $("#friendsClassmatesContinue").addEventListener("click", showHowToPlayPanel);
-    $("#howToPlayGetStarted").addEventListener("click", showInviteFriendsPanel);
     $("#inviteFriendsShare").addEventListener("click", (event) => shareOnboardingInvite(event.currentTarget));
     $("#inviteFriendsDone").addEventListener("click", () => $("#friendsClassmatesDialog").close());
     let signupAgeScrollFrame = null;
@@ -12958,6 +12958,8 @@ function bindEvents() {
         if (candidate) nominateClassmate(candidate.dataset.nomination);
     });
     $("#askLinkCard").addEventListener("click", (event) => {
+        const retry = event.target.closest("[data-retry-ask-access]");
+        if (retry) return void retryAskAccess(retry);
         if (event.target.closest("[data-profile-ask-settings]")) return openAskLinkSettings();
         const share = event.target.closest("[data-share-link]");
         if (share) shareAskLink(false, share.dataset.shareLink || "other");

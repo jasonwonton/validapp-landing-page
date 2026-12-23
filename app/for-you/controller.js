@@ -390,7 +390,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         button.setAttribute("aria-pressed", String(saved));
         button.setAttribute("aria-description", spokenCount(post.counts?.saves, "repost"));
         button.querySelector(".fy-rail-count").textContent = formatShort(post.counts?.saves);
-        if (!retry.hidden) retry.querySelector("span").textContent = saved ? COPY.removeRepostFailed : COPY.repostFailed;
+        if (!retry.hidden) retry.querySelector("span").textContent = retry.repostRequest.saved ? COPY.repostFailed : COPY.removeRepostFailed;
     }
 
     const unsubscribeReposts = hooks.reposts.subscribe((id, state, notice = state?.notice) => {

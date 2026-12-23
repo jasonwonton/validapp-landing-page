@@ -96,6 +96,31 @@ test("Edit profile checks the handle and the bio as typed", () => {
     assert.equal(checkEdit({ username: "jules", bio: "x".repeat(161) }).message, "Your bio can be up to 160 characters.");
 });
 
+test("follow list Message requires the chat gate and the server's eligibility for this profile", () => {
+    const eligible = { is_following: true, is_mutual: true, can_message: true };
+    const request = { is_following: true, can_message: true, message_request: true };
+    assert.equal(ownAction(eligible, "followers", true), "message");
+    assert.equal(ownAction(request, "following", true), "message");
+    assert.equal(othersAction(eligible, true, true), "message");
+    assert.equal(othersAction(request, true, true), "message");
+
+    assert.equal(othersAction(eligible, false, true), null);
+    assert.equal(othersAction(eligible, true, false), "following");
+    assert.equal(ownAction(eligible, "followers", false), null);
+    assert.equal(ownAction(eligible, "following", false), "following");
+    for (const can_message of [undefined, false, "true"]) {
+        const denied = { ...eligible, can_message, message_request: true };
+        assert.equal(othersAction(denied, true, true), "following");
+        assert.equal(ownAction(denied, "followers", true), null);
+        assert.equal(ownAction(denied, "following", true), "following");
+    }
+    assert.equal(ownAction({ ...eligible, is_self: true }, "followers", true), null);
+    assert.equal(ownAction(request, "followers", true), "followBack");
+    assert.equal(ownAction({ ...request, is_requested: true }, "followers", true), "requested");
+    assert.equal(othersAction({ ...request, is_following: false }, true, true), "follow");
+    assert.equal(othersAction({ ...request, is_following: false, is_requested: true }, true, true), "requested");
+});
+
 test("follow lists: Followed by, sorts, sections, row actions and closed lists", () => {
     assert.equal(knownLine({ known_preview: ["a"], known_count: 1 }), "Followed by @a");
     assert.equal(knownLine({ known_preview: ["a", "b"], known_count: 2 }), "Followed by @a and @b");

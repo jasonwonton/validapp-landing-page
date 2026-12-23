@@ -72,6 +72,10 @@ test("the Ask Me prompt cycles and keeps the Story confirmation", async ({ page 
     await page.locator('#askLinkCard [data-share-link="instagram"]').click();
     await expect(page.locator("#askStoryConfirmDialog")).toBeVisible();
     await expect(page.locator("#askStoryConfirmMessage")).toContainText("be honest, first impression of me?");
+    if (test.info().project.name === "android") {
+        await expect(page.locator("#askStoryConfirmMessage")).not.toContainText("iPhone");
+        await expect(page.locator("#askStoryConfirmMessage")).toContainText("Link sticker");
+    }
 });
 
 test("Ask Me settings keep reset separate and cancel leaves the link off", async ({ page }) => {
