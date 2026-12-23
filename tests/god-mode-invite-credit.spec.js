@@ -88,10 +88,16 @@ for (const mode of ["cancel","denied","switch","wait"]) test("no completed invit
     await button.click();
     if (mode==="wait") {
         await page.waitForFunction(()=>!!window.finishLink);
+        // A closed dialog parks its children in a fragment. Keep the original
+        // button so the assertion waits for its cleanup even after parking.
+        await button.evaluate(node=>{ window.pendingShareButton=node; });
         await sheet.getByRole("button",{name:"Close"}).click();
         await page.evaluate(()=>window.finishLink());
+        await page.waitForFunction(()=>!window.pendingShareButton.hasAttribute("aria-busy"));
+        await expect(sheet).not.toBeVisible();
+    } else {
+        await expect(button).not.toHaveAttribute("aria-busy","true");
     }
-    await expect(button).not.toHaveAttribute("aria-busy","true");
     const log=await events(page);
     expect(log.links).toHaveLength(1);
     expect([log.sent,log.shares,log.copies]).toEqual([[],[],[]]);
@@ -117,7 +123,7 @@ test("returning to Earn does not revive an abandoned copy",async ({page})=>{
     await openEarn(page);
     await page.evaluate(()=>window.finishLink());
     await expect(sheet.locator(".earn-god-mode-actions")).toHaveJSProperty("inert",false);
-    await expect(sheet.getByRole("status")).toBeEmpty();
+    await expect(sheet.locator("#earnGodModeStatus")).toBeEmpty();
     const log=await events(page);
     expect([log.sent,log.shares,log.copies]).toEqual([[],[],[]]);
 });
