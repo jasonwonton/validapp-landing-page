@@ -36,7 +36,7 @@ import {
     removeChatTextOutbox,
     holdChatTextOutbox,
 } from "./outbox.js";
-import { createDrafts, latestSequence, pendingMediaId, unsentPlace } from "./unsent.js";
+import { createDrafts, latestSequence, pendingMediaId, unsentPlace, withUnsent } from "./unsent.js";
 import { answeredOnNotification, callService } from "../calls/service.js";
 import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
@@ -1815,7 +1815,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
             store.state.displayedDailyRow = null;
         }
         if (messagesResult.status === "fulfilled") {
-            store.replaceMessages(chatId, messagesResult.value.items || [], messagesResult.value);
+            store.replaceMessages(chatId, withUnsent(messagesResult.value.items || [], store.messages(chatId), userId()), messagesResult.value);
             if (savedAnchor || unreadPage) {
                 historyHasNewer = (messagesResult.value.items || []).length === 100;
                 store.state.messagePageByChat.set(String(chatId), { next_before_sequence: store.messages()[0]?.room_sequence > 1 ? store.messages()[0].room_sequence : null });
@@ -2506,12 +2506,14 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
             for (const record of due) {
                 if (record.kind === "memento" && record.ledger_date !== localLedgerDate()) {
                     await removeChatMediaOutbox(record.id);
+                    dropPendingMessage(record.chat_id, pendingMediaId(record));
                     showToast?.("An unsent Memento expired at the end of its day.");
                     continue;
                 }
                 try {
                     await deliverMediaRecord(record);
                     await removeChatMediaOutbox(record.id);
+                    dropPendingMessage(record.chat_id, pendingMediaId(record));
                     completed += 1;
                     refreshActiveChat ||= record.chat_id === store.state.activeChatId
                         || record.chat_ids?.includes(store.state.activeChatId);
@@ -3980,6 +3982,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
     // A pending bubble the server's own message replaces.
     function dropPendingMessage(chatId, pendingId) {
         const kept = store.messages(chatId).filter(message => message.id !== pendingId);
+        if (kept.length === store.messages(chatId).length) return;
         store.replaceMessages(chatId, kept, store.state.messagePageByChat.get(String(chatId)) || {});
         // Keeps following the latest message when the room was there.
         if (store.state.activeChatId === chatId) renderMessages(false);
@@ -5550,7 +5553,8 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
                 if (needsFullResync) {
                     // Replace, never merge a safety repair: hidden/deleted content
                     // outside the authoritative response must not survive reconnect.
-                    store.replaceMessages(chatId, response.items || [], response);
+                    // The viewer's own unsent messages were never in it.
+                    store.replaceMessages(chatId, withUnsent(response.items || [], store.messages(chatId), userId()), response);
                     historyHasNewer = !!anchor && ((response.items || []).length === 100 || latest > latestSequence(store.messages()));
                     if (anchor) store.state.messagePageByChat.set(chatId, { next_before_sequence: store.messages()[0]?.room_sequence > 1 ? store.messages()[0].room_sequence : null });
                 } else {

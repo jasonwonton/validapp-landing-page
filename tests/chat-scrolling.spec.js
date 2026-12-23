@@ -449,3 +449,23 @@ test('a friend\'s message is neither skipped nor marked read behind unsent ones'
     await expect(page.getByText('from Maya')).toBeVisible();
     await expect.poll(() => page.evaluate(() => scrollFixture.reads.at(-1).sequence)).toBe(11);
 });
+
+test('unsent messages stay through a resync, and one the server has by then shows once', async ({ page }) => {
+    await mount(page, 10);
+    await failSends(page, 'first', 'second');
+    await page.evaluate(() => {
+        scrollFixture.messages.splice(scrollFixture.messages.findIndex(item => item.id === 'm-9'), 1);
+        scrollFixture.emit({ type: 'message_deleted' });
+    });
+    await expect(page.locator('[data-message-id="m-9"]')).toHaveCount(0);
+    expect(await lastRows(page)).toEqual([undefined, 'first', 'second']);
+    await expect(page.locator('.chat-message.failed')).toHaveCount(2);
+    await page.evaluate(() => {
+        const { id, ...unsent } = scrollFixture.view.store.messages().find(item => item.body === 'second');
+        scrollFixture.messages.push({ ...unsent, id: 'm-11', room_sequence: 11, delivery_state: undefined });
+        scrollFixture.emit({ type: 'message_updated' });
+    });
+    await expect(page.locator('[data-message-id="m-11"]')).toHaveCount(1);
+    await expect(page.locator('.chat-message').filter({ hasText: 'second' })).toHaveCount(1);
+    await expect(page.locator('.chat-message.failed')).toHaveCount(1);
+});

@@ -11,6 +11,26 @@ export const latestSequence = (messages) => messages.reduce((latest, message) =>
 /** Where the next unsent bubble goes: after every other one, and before the server's next message. */
 export const unsentPlace = (messages) => messages.reduce((place, message) => isUnsent(message) ? Math.max(place, message.room_sequence + 0.001) : place, latestSequence(messages) + 0.5);
 
+/**
+ * A page of the room read again, plus this viewer's own unsent bubbles, which
+ * no page can have. One the server has by now is left out: by its request id,
+ * or for a camera Memento (no id on its bubble) by its day.
+ */
+export function withUnsent(items, current, viewer) {
+    const own = (message) => String(message.sender_user_id) === String(viewer);
+    const sent = new Set(items.map((message) => message.client_request_id && String(message.client_request_id)));
+    const mementoDays = new Set(items.filter((message) => message.kind === "memento" && own(message)).map((message) => message.memento_ledger_date));
+    const rows = [...items];
+    const first = items.reduce((lowest, message) => Math.min(lowest, Number(message.room_sequence)), Infinity);
+    for (const message of current) {
+        if (!isUnsent(message) || !own(message) || !["sending", "failed"].includes(message.delivery_state)) continue;
+        if (message.client_request_id ? sent.has(message.client_request_id) : mementoDays.has(message.memento_ledger_date)) continue;
+        // From before this page: it goes below what is loaded now.
+        rows.push(message.room_sequence > first ? message : { ...message, room_sequence: unsentPlace(rows) });
+    }
+    return rows;
+}
+
 const DRAFTS_KEY = "valid:chat-drafts";
 
 const sessionStore = () => { try { return globalThis.sessionStorage || null; } catch { return null; } };
