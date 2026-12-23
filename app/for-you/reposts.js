@@ -167,6 +167,7 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
             }
             for (const copy of entry.copies) apply(copy, state);
             publish(id, state);
+            return state.retry;
         });
         return entry.tail;
     }

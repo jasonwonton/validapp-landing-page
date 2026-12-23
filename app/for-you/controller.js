@@ -396,6 +396,17 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }
 
     // ---- actions -------------------------------------------------------------------
+    async function toggleRepost(post, retry, trusted) {
+        const showing = current;
+        const failure = await hooks.reposts.toggle(post, retry);
+        // Only the original tap can announce a new Retry. Other pagers and
+        // recycled cards can display the same failure without another tick.
+        if (!trusted || !failure || !shown || current !== showing || current?.post.id !== post.id) return;
+        if (sheetsOpen || document.querySelector("dialog[open]")) return;
+        const button = pager.page(post.id)?.querySelector("[data-fy-action=retry-repost]");
+        if (button?.repostRequest === failure && button.getClientRects().length) window.ValidPreferences?.haptic?.("light");
+    }
+
     function paintRepost(post, state, page = pager.page(post.id)) {
         if (state) hooks.reposts.apply(post, state);
         const button = page?.querySelector("[data-fy-action=repost]");
@@ -697,7 +708,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
                 button.querySelector("svg").animate({ transform: ["scale(1)", "scale(1.2)", "scale(1)"] }, 220);
             }
-            return void hooks.reposts.toggle(post, retry);
+            return void toggleRepost(post, retry, event.isTrusted);
         }
         if (action === "follow") return void followFromPost(post);
         if (action === "comments") return void openComments(post);
