@@ -127,11 +127,13 @@ test("a deep link to Requests opens it after sign-in, and Back leaves it", async
 
 test("a refused Join says the server's reason in Couldn't update, and the request comes back", async ({ page }) => {
     await openChats(page);
-    await page.evaluate(async ([demo, api]) => {
-        const { DemoAPI } = await import(demo);
-        const { APIError } = await import(api);
-        DemoAPI.prototype.acceptChatInvitation = async function () { throw new APIError("This group is full.", 409, { code: "chat_full", message: "This group is full." }); };
-    }, [modulePath("demo-api.js"), modulePath("api.js")]);
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        DemoAPI.prototype.acceptChatInvitation = async function () {
+            const message = "This group is full.";
+            throw Object.assign(new Error(message), { status: 409, detail: { code: "chat_full", message } });
+        };
+    }, modulePath("demo-api.js"));
     await requestsRow(page).click();
     await screen(page).getByRole("button", { name: "Join Art Club" }).click();
     const alert = page.getByRole("dialog", { name: "Couldn't update" });
