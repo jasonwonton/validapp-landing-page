@@ -74,8 +74,7 @@ test("Choose Friends: names at once, then Add and Invite, and everyone is in the
     // Who was invited is remembered for this account only.
     const invited = () => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("valid:play:suggested-invites:")).length);
     expect(await invited()).toBe(1);
-    await page.locator("[data-profile-settings]").click();
-    await page.locator("#profileSignOutButton").click();
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page.getByRole("button", { name: "Get Started!" })).toBeVisible();
     expect(await invited()).toBe(0);
 });
