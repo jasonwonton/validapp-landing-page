@@ -124,6 +124,7 @@ export function createActivityInbox({
             summaryTask: null,
             readGeneration: 0,
             items: [],
+            blockedProfiles: new Set(),
             nextCursor: null,
             hasLoadedFirstPage: false,
             isLoading: false,
@@ -282,6 +283,13 @@ export function createActivityInbox({
         }
     }
 
+    // A feed refresh replaces its block list. Keep session blocks across
+    // that reset, including when an older Activity page is still in flight.
+    function allowedItem(item) {
+        return item.anonymous || !item.actors?.some(actor => isForYouProfile(actor) &&
+            (store.blockedProfiles.has(actor.user_id) || forYou?.activityBlocked(actor.user_id)));
+    }
+
     async function loadFirstPage() {
         const userId = currentUser();
         if (!userId || !activityEnabled()) return;
@@ -294,7 +302,8 @@ export function createActivityInbox({
         try {
             const page = await getActivityPage(request, userId);
             if (generation !== store.generation) return;
-            store.items = Array.isArray(page?.items) ? page.items : [];
+            store.items = Array.isArray(page?.items) ? page.items.filter(allowedItem) : [];
+            people?.reconcile(store.items);
             store.nextCursor = page?.next_cursor || null;
             store.hasLoadedFirstPage = true;
             store.pagingStopped = false;
@@ -321,7 +330,7 @@ export function createActivityInbox({
             const page = await getActivityPage(request, userId, store.nextCursor);
             if (generation !== store.generation) return;
             const known = new Set(store.items.map((item) => item.id));
-            const fresh = (Array.isArray(page?.items) ? page.items : []).filter((item) => !known.has(item.id));
+            const fresh = (Array.isArray(page?.items) ? page.items : []).filter((item) => !known.has(item.id) && allowedItem(item));
             store.items.push(...fresh);
             store.nextCursor = page?.next_cursor || null;
             // The server filters after its limit: a page can be empty with more after it.
@@ -490,10 +499,7 @@ export function createActivityInbox({
 
     function render() {
         if (!list || !isOpen() && !store.visit) return;
-        // A cached notification may predate a block. Never restore its faces
-        // from a late page or offer a way back to that profile.
-        const items = activityEnabled() ? store.items.filter(item => item.anonymous ||
-            !item.actors?.some(actor => isForYouProfile(actor) && forYou?.activityBlocked(actor.user_id))) : [];
+        const items = activityEnabled() ? store.items.filter(allowedItem) : [];
         const entries = merge(items, friendsEnabled() ? store.friends : [], now());
         const loading = store.isLoading || store.isLoadingFriends;
         const phase = entries.length ? "list" : loading ? "loading" : "empty";
@@ -544,15 +550,16 @@ export function createActivityInbox({
             const item = find();
             if (!item || !visit?.current()) return;
             visit.tap = null;
-            // Live refresh and paging can replace the row while its confirmation is open.
+            // Confirming cancellation must never unfollow a newly approved request.
+            const offered = item.follow_back;
             const current = () => {
                 const newer = find();
-                return visit.current() && newer && newer.profile?.id === item.profile?.id &&
-                    newer.actors?.[0]?.user_id === item.actors?.[0]?.user_id && !newer.anonymous &&
+                return visit.current() && newer?.follow_back === offered && Boolean(followButton(newer)) &&
+                    newer.profile.id === item.profile.id && newer.actors[0].user_id === item.actors[0].user_id &&
                     canOpen(item.actors[0].user_id, true);
             };
             void changeFollow({ item, owner:store.userId, current, button }).then(state => {
-                if (!state || !current() || button.isConnected) return;
+                if (!state || button.isConnected || !(find() === item ? visit.current() : current())) return;
                 find().follow_back = state;
                 render();
             });
@@ -679,10 +686,13 @@ export function createActivityInbox({
             started = true;
             document.addEventListener("visibilitychange", onVisibilityChange);
             window.addEventListener("valid:config-refreshed", () => { refreshProfiles(); if (store.visit) render(); });
-            window.addEventListener("valid:for-you-owner-blocked", () => queueMicrotask(() => {
-                people?.reset();
+            window.addEventListener("valid:for-you-owner-blocked", event => {
+                if (!store.userId || store.userId !== getUserId()) return;
+                if (event.detail?.profileId) store.blockedProfiles.add(event.detail.profileId);
+                store.items = store.items.filter(allowedItem);
+                people?.reconcile(store.items);
                 if (store.visit) render();
-            }));
+            });
             window.addEventListener("pagehide", banner.reset);
             window.addEventListener("valid:session-expired", banner.reset);
             window.addEventListener(PROFILE_ACTIVITY_READ, () => {

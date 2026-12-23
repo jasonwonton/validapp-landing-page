@@ -701,8 +701,8 @@ export async function createForYou(context) {
 
     function blockOwner(ownerId, { alt = true } = {}) {
         // Chat can also be loaded directly from the inbox.
-        window.dispatchEvent(new Event("valid:for-you-owner-blocked"));
         list.blockOwner(ownerId, { alt });
+        window.dispatchEvent(new CustomEvent("valid:for-you-owner-blocked", { detail: { profileId: alt ? ownerId : null } }));
         postRoute?.recheckReplies();
         discover?.applyRemovals();
         const owned = (post) => post.owner?.user_id === ownerId && (alt ? isAltOwner(post) : !isAltOwner(post));

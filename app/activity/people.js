@@ -30,9 +30,10 @@ export function faceAction(item, canOpen) {
 export function createPeople(context) {
     const { api, current, canOpen, openScreen, closeScreen, openDestination } = context;
     let media;
-    let panel, observer, pending;
+    let panel, observer, pending, source;
     function reset() {
         pending = null;
+        source = null;
         if (!panel) return;
         observer.disconnect();
         media.reset();
@@ -52,6 +53,7 @@ export function createPeople(context) {
 
     function open(item) {
         if (!current() || panel || !faceAction(item, canOpen)) return;
+        source = item;
         if (item.actors.length === 1) return profile(item.actors[0]);
         panel = document.createElement("section");
         panel.className = "detail-screen activity-screen hidden";
@@ -85,5 +87,16 @@ export function createPeople(context) {
         observer.observe(panel, { attributes:true, attributeFilter:["class"] });
     }
 
-    return { open, reset, cancelTap() { pending = null; } };
+    function reconcile(items) {
+        if (!source) return;
+        const fresh = items.find(item => item.id === source.id);
+        if (fresh && !fresh.anonymous && fresh.actors?.length === source.actors.length &&
+            fresh.actors.every((actor, index) => actor.user_id === source.actors[index].user_id &&
+                actor.identity_kind === source.actors[index].identity_kind &&
+                actorName(actor) === actorName(source.actors[index]))) return;
+        if (panel && history.state?.detail === panel.id) closeScreen(panel);
+        reset();
+    }
+
+    return { open, reset, reconcile, cancelTap() { pending = null; } };
 }

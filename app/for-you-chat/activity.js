@@ -125,8 +125,9 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
     const status = pane.querySelector("p");
     const more = pane.querySelector("button");
     const items = new Map();
-    const canOpen = id => current() && !host.blocked(id);
-    const denied = item => !item.anonymous && item.actors?.some(person => person.identity_kind === "alt" && host.blocked(person.user_id));
+    const blockedHere = new Set();
+    const canOpen = id => current() && !blockedHere.has(id) && !host.blocked(id);
+    const denied = item => !item.anonymous && item.actors?.some(person => person.identity_kind === "alt" && !canOpen(person.user_id));
     const context = { api: host.getAPI(), owner, current, canOpen, request };
     const media = createActivityMedia(context);
     const people = createPeople({ ...context, openScreen: host.openScreen, closeScreen: host.closeScreen,
@@ -198,8 +199,8 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
         if (!host.activityEnabled()) return back();
         if (resume && visible()) void load();
     }
-    function blocked() {
-        // The block event precedes the For You store update.
+    function blocked(event) {
+        if (event.detail?.profileId) blockedHere.add(event.detail.profileId);
         queueMicrotask(() => {
             if (!current()) return;
             people.reset();

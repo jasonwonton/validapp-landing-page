@@ -16,7 +16,9 @@ async function setup(page, theme, mode = "1") {
         { ...post, kind:"profile_followed", follow_back:"requested", actors:[{...actor, username:"studio.river", user_id:target.slice(0,-1)+"3",has_avatar:false}] },
         { ...post, anonymous:true, actors:[{...actor,username:"hidden_actor"}], kind:"profile_followed", follow_back:"follow" },
     ];
-    const fixture = moduleText("activity/demo.js").replace("const pageOne = [", `const pageOne = [
+    const fixture = moduleText("activity/demo.js")
+        .replace("return { pages: [pageOne", "window.demoActivityItems = pageOne; return { pages: [pageOne")
+        .replace("const pageOne = [", `const pageOne = [
         ...${JSON.stringify(rows)}.map((row, i) => item(row.kind, (i+1)*1000, {
             unread:true, text:"New activity", destination:{route:"post",post_id:"c3000000-0000-4000-8000-000000000004"},
             extra:{ profile:{id:"${mine}",username:"jules.plays"}, ...row },
@@ -51,7 +53,7 @@ for (const theme of ["light", "dark"]) test("the bell shows photos and follows f
         const gate = await import(path);
         const api = await gate.forYouSetupAPI();
         window.follows = [];
-        window.identities = (await api.profiles()).identities.map(identity => identity.id);
+        window.identities = (await api.profiles()).map(identity => identity.id);
         const call = api.follow;
         api.follow = (...args) => { window.follows.push(args); return call(...args); };
         return (await gate.currentForYouSelection()).identity_id;
@@ -100,4 +102,52 @@ test("blocking removes stale profile actions and thumbnails, even after the list
     await page.locator("[data-chat-header-actions] [data-open-notifications]").click();
     await expect(list).toContainText("studio.river");
     await expect(list).not.toContainText("maya.makes");
+});
+
+test("a pending cancellation cannot unfollow a request approved during confirmation", async ({page}) => {
+    await setup(page, "light");
+    const button = inbox(page).locator("[data-activity-row]").nth(2).locator("[data-activity-follow]");
+    await button.click();
+    const sheet = page.locator("dialog[open]");
+    await expect(sheet).toContainText("Cancel your request");
+    await page.evaluate(async path => {
+        const api = await (await import(path)).forYouSetupAPI();
+        window.unfollows = 0;
+        api.unfollow = async () => { window.unfollows++; return {following:false, requested:false}; };
+        window.demoActivityItems[2].follow_back = "following";
+        window.dispatchEvent(new Event("valid:profile-activity-read"));
+    }, modulePath("for-you/profile-gate.js"));
+    await expect(button).toHaveText("Following", {timeout:6500});
+    await sheet.getByRole("button", {name:"Cancel request", exact:true}).click();
+    await expect(button).toBeEnabled();
+    expect(await page.evaluate(() => window.unfollows)).toBe(0);
+    await expect(button).toHaveText("Following");
+});
+
+test("an open people list closes when the source becomes anonymous", async ({page}) => {
+    await setup(page, "light");
+    await inbox(page).getByRole("button", { name:"See who" }).first().click();
+    const panel = page.locator("#activityPeople");
+    await expect(panel).toContainText("leo_on_keys");
+    await page.evaluate(() => {
+        window.demoActivityItems[1].anonymous = true;
+        dispatchEvent(new Event("valid:profile-activity-read"));
+    });
+    await expect(panel).toHaveCount(0, {timeout:5500});
+    await expect(inbox(page).locator("[data-activity-row]").nth(1)).not.toContainText("leo_on_keys");
+});
+
+test("a feed reset cannot resurrect an actor hidden during a block", async ({page}) => {
+    await setup(page, "light");
+    await expect(inbox(page)).toContainText("maya.makes");
+    await page.evaluate(() => {
+        window.dispatchEvent(new CustomEvent("valid:for-you-owner-blocked", {
+            detail:{profileId:"a1000000-0000-4000-8000-000000000001"}
+        }));
+    });
+    await expect(inbox(page)).not.toContainText("maya.makes", {timeout:1500});
+    await page.goBack();
+    await page.locator("[data-chat-header-actions] [data-open-notifications]").click();
+    await expect(inbox(page)).toContainText("studio.river");
+    await expect(inbox(page)).not.toContainText("maya.makes");
 });
