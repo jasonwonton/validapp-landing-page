@@ -58,7 +58,8 @@ export function install(api, mode) {
         read: () => ({ web_contacts_enabled: enabled, contact_count: rows.length, picked_contact_count: rows.filter((item) => item.fromBrowser).length }),
         write(value) {
             enabled = value;
-            if (!value) rows = web ? [] : rows.map((item) => ({ ...item, fromBrowser: false }));
+            // Nothing leaves the account: it only forgets who was picked here.
+            if (!value) rows = rows.map((item) => ({ ...item, fromBrowser: false }));
             return this.read();
         },
     };

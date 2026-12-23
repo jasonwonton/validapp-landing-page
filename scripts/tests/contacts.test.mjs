@@ -35,11 +35,15 @@ test("only what the server said is claimed about the picked people", () => {
     assert.deepEqual(friendsOnValid(rows, { userId: "riley", isBlocked: () => false }).map((friend) => friend.id), ["blocked"]);
 });
 
-test("the switch shows only where it changes something, or is on", () => {
+test("the switch shows only with contacts for it to show or hide, and stays once used", () => {
     const shows = (enabled, contacts, picked) => showsSwitch(readSettings({ web_contacts_enabled: enabled, contact_count: contacts, picked_contact_count: picked }));
     assert.equal(shows(false, 40, 2), true);
     assert.equal(shows(false, 2, 2), false);
     assert.equal(shows(true, 2, 2), true);
+    assert.equal(shows(true, 0, 0), false);
+    assert.equal(shows(false, 0, 0), false);
+    assert.equal(showsSwitch(readSettings({ web_contacts_enabled: false, contact_count: 0, picked_contact_count: 0 }), true), true);
+    assert.equal(showsSwitch(null, true), false);
     assert.equal(showsSwitch(readSettings(null)), false);
     assert.equal(showsSwitch(readSettings({ detail: "Not Found" })), false);
 });

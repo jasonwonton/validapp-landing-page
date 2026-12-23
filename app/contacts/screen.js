@@ -19,7 +19,7 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
     let view = fresh();
 
     function fresh() {
-        return { tab: "not-on", limit: PAGE, loading: true, failed: false, settings: null, saving: false, switchFailed: false, invited: new Set() };
+        return { tab: "not-on", limit: PAGE, loading: true, failed: false, settings: null, switchUsed: false, saving: false, switchFailed: false, invited: new Set() };
     }
 
     const isOpen = () => Boolean(screen && !screen.classList.contains("hidden"));
@@ -38,7 +38,11 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         screen.addEventListener("click", onClick);
         // Under the profile screen in the page's order, so a profile opened from here draws on top.
         document.getElementById("classmateProfileDialog").before(screen);
-        window.addEventListener("valid:contacts-changed", () => { if (isOpen() && !view.loading) render(); });
+        window.addEventListener("valid:contacts-changed", () => {
+            if (!isOpen() || view.loading) return;
+            render();
+            if (!view.saving) void recount();
+        });
     }
 
     async function open() {
@@ -75,6 +79,17 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         render();
     }
 
+    /** People were just picked: the switch may have something to do now. */
+    async function recount() {
+        const own = visit, current = host.scope(), before = view.settings;
+        if (!before) return;
+        const answer = await settings.read().catch(() => null);
+        // A tap on the switch meanwhile has the newer answer.
+        if (!answer || !current() || visit !== own || view.settings !== before) return;
+        view.settings = answer;
+        render();
+    }
+
     const onValid = () => friendsOnValid(host.contacts(), { userId: host.userId(), isBlocked });
 
     async function toggle() {
@@ -85,6 +100,7 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         if (!enabled && !await confirmSheet({ title: COPY.offTitle, message: COPY.offMessage, confirmLabel: COPY.offConfirm, cancelLabel: COPY.cancel, signal: own.signal })) return;
         if (!current() || visit !== own) return;
         view.saving = true;
+        view.switchUsed = true;
         view.switchFailed = false;
         view.settings = { ...before, enabled };
         render();
@@ -143,7 +159,7 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         const friends = onValid(), others = host.invitable();
         const any = friends.length + others.length > 0;
         const loading = view.loading && !any;
-        const setting = showsSwitch(view.settings);
+        const setting = showsSwitch(view.settings, view.switchUsed);
         put("[data-contacts-switch]", setting ? switchMarkup({ enabled: view.settings.enabled, saving: view.saving, failed: view.switchFailed }) : "");
         put("[data-contacts-tabs]", any ? tabsMarkup({ tab: view.tab, notOnValid: others.length, onValid: friends.length }) : "");
         const bar = screen.querySelector("[data-contacts-bar]");

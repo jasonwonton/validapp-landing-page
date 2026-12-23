@@ -167,5 +167,8 @@ export function readSettings(answer) {
     return { enabled: answer.web_contacts_enabled, count: count(answer.contact_count), picked: count(answer.picked_contact_count) };
 }
 
-/** Only where it would change something, or to turn it off again. */
-export const showsSwitch = (settings) => Boolean(settings && (settings.enabled || settings.count > settings.picked));
+/**
+ * Only with contacts for it to show or hide: off, more than the picks; on, any.
+ * Once used it stays for that visit, so turning it off can be taken back.
+ */
+export const showsSwitch = (settings, used = false) => Boolean(settings && (used || (settings.count > 0 && (settings.enabled || settings.count > settings.picked))));

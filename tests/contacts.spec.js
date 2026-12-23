@@ -21,6 +21,9 @@ async function openContacts(page) {
 test("Choose Friends: names at once, then Add and Invite, and everyone is in the app without a reload", async ({ page }) => {
     await signIn(page, "web");
     const screen = await openContacts(page);
+    await expect(screen.getByRole("button", { name: "Choose Friends" })).toBeVisible();
+    // Nothing to show or hide yet, so no switch.
+    await expect(screen.getByRole("switch")).toHaveCount(0);
     await screen.getByRole("button", { name: "Choose Friends" }).click();
     const sheet = page.locator("#contactsSheet");
     await expect(sheet.getByRole("heading", { name: "Find your friends" })).toBeVisible();
@@ -52,6 +55,7 @@ test("Choose Friends: names at once, then Add and Invite, and everyone is in the
     await expect(sheet).toHaveCount(0);
     await expect(screen.getByRole("tab", { name: "Not on Valid (3)" })).toBeVisible();
     await expect(screen.getByRole("tab", { name: "On Valid (3)", exact: true })).toBeVisible();
+    await expect(screen.getByRole("switch", { name: "Show all my contacts" })).toHaveAttribute("aria-checked", "true");
 
     // Explained once: the next tap goes straight to the picker.
     await page.evaluate(() => { window.__demoPickedContacts = [{ name: ["Casey Demo"], tel: ["4155550112"] }]; });
@@ -108,6 +112,14 @@ test("with the switch off only the picks show, everyone with it on, nobody after
     await confirm.getByRole("button", { name: "Turn Off" }).click();
     await expect(screen.getByRole("button", { name: "Choose Friends" })).toBeVisible();
     await expect(screen.getByRole("tab")).toHaveCount(0);
+    // It can be turned back on, now or on the next visit.
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await page.goBack();
+    await expect(screen).toBeHidden();
+    await page.locator("#findContactsButton").click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await toggle.click();
+    await expect(screen.getByRole("tab", { name: "Not on Valid (61)" })).toBeVisible();
 });
 
 test("Samsung: a card under sign-in that keeps the invite, and stays away after Not now", async ({ page }) => {
