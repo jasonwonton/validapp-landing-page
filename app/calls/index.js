@@ -82,7 +82,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     let facingMode = 'user';
     let cameraPausedForBackground = false;
     let wakeLock = null, wantWakeLock = false;
-    let leavePromptOpen = false;
+    let leavePrompt = null;
     let minimized = false;
     let vibrationTimer = null;
     // When this page began ringing for an incoming call (performance.now()).
@@ -126,6 +126,9 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     dialog.innerHTML = `
         <section class="call-card">
             <header><span class="call-kind" aria-hidden="true">${uiIcon('phone')}</span><button class="call-minimize" type="button" data-call-minimize aria-label="Minimize call" hidden>${uiIcon('down')}</button><div><strong data-call-title>Valid call</strong><small data-call-status>Connecting…</small></div><button class="call-minimize call-people" data-call-people aria-label="Participants" type="button" hidden>${uiIcon('group')}<span></span></button></header>
+            <div class="call-deadline" data-call-deadline hidden>
+                ${uiIcon("clock")}<span role="alert">Call ending soon</span><span role="timer"></span>
+            </div>
             <div class="call-media-grid" data-call-media aria-live="polite"></div>
             <div class="call-incoming-actions hidden" data-call-incoming-actions>
                 <button class="call-decline" type="button" data-call-decline aria-label="Decline call">${uiIcon('hangup')}</button>
@@ -154,9 +157,12 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     compactBar.hidden = true;
     compactBar.setAttribute('role', 'region');
     compactBar.setAttribute('aria-label', 'Ongoing call');
-    compactBar.innerHTML = `<button type="button" class="call-compact-return" data-call-restore><b class="call-participant-avatar" aria-hidden="true"></b><span><strong data-call-compact-title></strong><small data-call-compact-status></small></span>${uiIcon('down')}</button><button type="button" class="call-compact-mute" data-call-compact-mute aria-label="Mute">${uiIcon('mic')}</button><button type="button" class="call-compact-end" data-call-compact-end aria-label="End call">${uiIcon('hangup')}</button>`;
+    compactBar.innerHTML = `<button type="button" class="call-compact-return" data-call-restore aria-describedby="callCompactStatus"><b class="call-participant-avatar" aria-hidden="true"></b><span><strong data-call-compact-title></strong><small id="callCompactStatus" data-call-compact-status></small></span>${uiIcon('down')}</button><button type="button" class="call-compact-mute" data-call-compact-mute aria-label="Mute">${uiIcon('mic')}</button><button type="button" class="call-compact-end" data-call-compact-end aria-label="End call">${uiIcon('hangup')}</button>`;
     document.body.append(compactBar);
 
+    const deadlineNotice = dialog.querySelector("[data-call-deadline]");
+    const countdown = deadlineNotice.querySelector('[role="timer"]');
+    const compactStatus = compactBar.querySelector("[data-call-compact-status]");
     const titleNode = dialog.querySelector("[data-call-title]");
     const statusNode = dialog.querySelector("[data-call-status]");
     statusNode.setAttribute('role', 'status');
@@ -214,7 +220,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
 
     function setStatus(value) {
         statusNode.textContent = value;
-        compactBar.querySelector('[data-call-compact-status]').textContent = value;
+        if (deadlineNotice.hidden) compactStatus.textContent = value;
     }
 
     async function acquireWakeLock() {
@@ -259,7 +265,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         const title = titleNode.textContent.trim();
         compactBar.querySelector('[data-call-compact-title]').textContent = title;
         compactBar.querySelector('.call-participant-avatar').textContent = title.slice(0, 1).toUpperCase();
-        compactBar.querySelector('[data-call-compact-status]').textContent = statusNode.textContent;
+        if (deadlineNotice.hidden) compactStatus.textContent = statusNode.textContent;
         compactBar.querySelector('[data-call-restore]').setAttribute('aria-label', `Return to call with ${title}`);
         compactBar.hidden = false;
         document.body.classList.add('call-minimized');
@@ -289,6 +295,37 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         return ringStarted.at + (Number.isFinite(window) ? Math.min(MAXIMUM_RING_MS, Math.max(15_000, window)) : DEFAULT_RING_MS);
     }
 
+    const DURATION_WARNING_MS = 5 * 60_000;
+    function showRemaining(ms) {
+        const warning = ms > 0 && ms <= DURATION_WARNING_MS;
+        deadlineNotice.hidden = !warning;
+        if (!warning) {
+            if (compactStatus.textContent !== statusNode.textContent) compactStatus.textContent = statusNode.textContent;
+            return;
+        }
+        const seconds = Math.ceil(ms / 1000);
+        const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+        countdown.textContent = time;
+        compactStatus.textContent = `Ends in ${time}`;
+    }
+
+    // Like CallCoordinator.scheduleDurationLimit, wake to recheck the server
+    // clock, never to poll the API. A hanging read must not keep the mic live.
+    function scheduleDurationLimit(call, deadline) {
+        if (ending || currentCall !== call) return;
+        const left = deadline - serverClock.now();
+        if (left <= 0) {
+            const compact = minimized;
+            void finish({ notifyBackend: false, outcome: compact ? null : "Call ended" });
+            if (compact) showToast?.("Call ended");
+            return;
+        }
+        showRemaining(left);
+        const next = left > DURATION_WARNING_MS ? Math.min(5000, left - DURATION_WARNING_MS)
+            : left % 1000 || 1000;
+        lifecycleTimer = setTimeout(() => scheduleDurationLimit(call, deadline), Math.ceil(next));
+    }
+
     // Past a deadline, a status read that fails or never answers is retried
     // every 15 s; an incoming ringer closes after this many.
     const STATUS_RETRY_MS = 15_000, MAX_STATUS_FAILURES = 4;
@@ -298,6 +335,10 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         lifecycleTimer = null;
         const deadline = call?.state === "active" ? call.max_ends_at : call?.ringing_expires_at;
         const deadlineTime = Date.parse(deadline || "");
+        if (call?.state === "active" && call.viewer_invitation_state === "accepted" && Number.isFinite(deadlineTime)) {
+            return scheduleDurationLimit(call, deadlineTime);
+        }
+        showRemaining(null);
         if (!Number.isFinite(deadlineTime)) return;
         const ringingHere = call.state !== "active" && call.viewer_invitation_state === "invited";
         const measured = serverClock.measuredMillisecondsUntil(deadlineTime);
@@ -337,7 +378,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             scheduleLifecycleCheck(currentCall, due ? { failures: failures + 1 } : {});
             try {
                 const refreshed = await api.getCall(userId(), call.id);
-                if (!isCurrent(token)) return;
+                if (!isCurrent(token) || currentCall !== call) return;
                 currentCall = refreshed;
                 if (TERMINAL_STATES.has(refreshed.state)) await finish({ notifyBackend: false, outcome: callOutcome(refreshed.state) });
                 else { scheduleLifecycleCheck(refreshed); renderParticipants(); }
@@ -800,8 +841,10 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         callStage = 'join_credentials';
         const credentials = await api.joinCall(userId(), call.id);
         if (!isCurrent(token)) return;
-        currentCall = credentials.call;
+        // An answer can arrive over realtime before older join credentials.
+        if (currentCall.state !== "active" || credentials.call.state !== "ringing") currentCall = credentials.call;
         scheduleLifecycleCheck(currentCall);
+        if (!isCurrent(token)) return;
         cameraReservationId = credentials.camera_slot_reservation_id || null;
         room = new liveKit.Room({ adaptiveStream: true, dynacast: true });
         const connectingRoom = room;
@@ -864,6 +907,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             markJoinedHere(call.id);
             currentCall = call;
             scheduleLifecycleCheck(call);
+            if (!isCurrent(token)) return;
             titleNode.textContent = chat.display_name || call.caller_name || "Valid call";
             notifyHistory(call);
             setStatus("Calling…");
@@ -936,13 +980,14 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             if (TERMINAL_STATES.has(call.state)) return showToast?.("That call has ended.");
             // Answered on another device (a leftover notification, or its Answer).
             if (answeredElsewhere(call)) return showAnsweredElsewhere(call);
-            scheduleLifecycleCheck(call);
             if (call.viewer_invitation_state === "accepted") {
                 outgoing = String(call.initiated_by_user_id) === String(userId());
                 ringbackFinished = call.state === 'active';
                 if (outgoing) ringback.prepare();
                 currentCall = call;
                 titleNode.textContent = call.caller_name || "Valid call";
+                scheduleLifecycleCheck(call);
+                if (!isCurrent(token)) return;
                 setIncomingMode(false);
                 showDialog();
                 callStage = 'preflight';
@@ -992,6 +1037,8 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             const accepted = await api.acceptCall(userId(), call.id);
             if (!isCurrent(token)) return;
             currentCall = accepted;
+            scheduleLifecycleCheck(accepted);
+            if (!isCurrent(token)) return;
             notifyHistory(accepted);
             setIncomingMode(false);
             setStatus("Connecting…");
@@ -1113,6 +1160,11 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             }
             return;
         }
+        // Background timers can be frozen. Check before resuming capture.
+        if (currentCall.state === "active" && currentCall.viewer_invitation_state === "accepted") {
+            scheduleLifecycleCheck(currentCall);
+            if (!currentCall || ending) return;
+        }
         if (wantWakeLock) void acquireWakeLock();
         if (cameraPausedForBackground && room) {
             cameraPausedForBackground = false;
@@ -1124,17 +1176,18 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     document.addEventListener('visibilitychange', () => { void handleVisibility(); });
 
     async function confirmLeave() {
-        if (leavePromptOpen || !currentCall) return;
-        leavePromptOpen = true;
+        if (leavePrompt || !currentCall) return;
+        const prompt = leavePrompt = new AbortController();
         try {
             const leave = await confirmSheet({
+                signal: prompt.signal,
                 title: 'Leave call?',
                 message: 'Everyone else can keep talking. To keep the call going while you use Valid, minimize it instead.',
                 confirmLabel: 'Leave', cancelLabel: 'Stay', destructive: true,
             });
-            if (leave && currentCall) void finish();
+            if (leave && !prompt.signal.aborted && currentCall) void finish();
         } finally {
-            leavePromptOpen = false;
+            if (leavePrompt === prompt) leavePrompt = null;
         }
     }
 
@@ -1156,6 +1209,8 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         if (ending) return;
         const viewer = userId(), revision = api.sessionRevision;
         const sameViewer = () => viewer && viewer === userId() && revision === api.sessionRevision;
+        leavePrompt?.abort();
+        leavePrompt = null;
         participantSheet?.close();
         participantSheet = null;
         peopleButton.hidden = true;
@@ -1174,6 +1229,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         currentCall = null;
         clearTimeout(lifecycleTimer);
         lifecycleTimer = null;
+        showRemaining(null);
         clearAttachedMedia();
         try { await room?.disconnect(); } catch (_) { /* Provider cleanup is best effort. */ }
         room = null;
@@ -1235,8 +1291,10 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             if (ringingHere && ["accepted", "declined"].includes(call.viewer_invitation_state)) {
                 return finish({ notifyBackend: false, outcome: call.viewer_invitation_state === "accepted" ? "Answered on another device" : "Call declined" });
             }
+            if (currentCall.state === "active" && call.state === "ringing") return;
             currentCall = call;
             scheduleLifecycleCheck(call);
+            if (!isCurrent(token)) return;
             if (TERMINAL_STATES.has(call.state)) return finish({ notifyBackend: false, outcome: callOutcome(call.state) });
             renderParticipants();
         } catch (_) {

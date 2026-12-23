@@ -217,3 +217,20 @@ body.call-minimized .chat-room-screen:not(.hidden) { padding-top: calc(max(0px, 
 .call-roster [data-leave] { min-height: 48px; border: none; border-radius: 24px; background: #ca223a; color: white; font-size: 18px; }
 .call-roster [data-leave]:active { background: #9c192c; }
 .call-people span { position: absolute; right: -4px; top: -3px; padding: 1px 4px; min-width: 18px; border-radius: 12px; background: #c4f7ef; color: #063d41; line-height: 16px; font-size: 13px; }
+
+.call-deadline {
+    align-self: center;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-radius: 24px;
+    padding: 8px 14px;
+    background: #473918;
+    color: #ffde8e;
+    font-size: .9rem;
+    line-height: 1.25;
+    font-weight: 600;
+}
+.call-deadline[hidden] { display: none; }
+.call-deadline .ui-icon { width: 18px; height: 18px; flex: none; }
+.call-deadline [role=timer] { color: #fff6d9; font-variant-numeric: tabular-nums; }

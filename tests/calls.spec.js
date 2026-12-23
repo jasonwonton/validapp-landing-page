@@ -1473,3 +1473,159 @@ test('answering, declining or ending in the page closes the call\'s system notif
     await page.locator('[data-call-decline]').click();
     await expect.poll(closes).toEqual(['incoming-2']);
 });
+
+// Active calls have a separate server deadline from the invitation's ring.
+// Keep the Playwright clock still for the exact warning and cutoff edges.
+async function startTimedCall(page, { left = 305_000, ahead = 47_000, media = "audio" } = {}) {
+    await installCallHarness(page);
+    const now = new Date("2026-12-23T17:00:00Z");
+    await page.clock.install({ time: now });
+    await page.clock.pauseAt(new Date(+now + 10_000));
+    await measureClock(page, ahead);
+    await page.evaluate(async ({ left, media }) => {
+        const join = __callAPI.joinCall;
+        __callAPI.joinCall = async (...args) => {
+            const answer = await join(...args);
+            answer.call.state = "active";
+            answer.call.max_ends_at = new Date(__serverNow() + left).toISOString();
+            window.__timedCall = { ...answer.call };
+            return answer;
+        };
+        await __calls.start(media, { id: "chat-1", display_name: "Maya", accepted_count: 2 });
+        __fakeRoom.remoteParticipants.set("user-2", { name:"Maya", identity:"user-2", trackPublications:new Map() });
+        __fakeRoom.handlers.get("participantConnected")();
+    }, { left, media });
+}
+
+for (const theme of ["light","dark"]) test("active deadline warns once on server time and ends through a stalled read, " + theme, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.setViewportSize({ width: theme === "light" ? 320 : 390, height: 780 });
+    await startTimedCall(page, { ahead: theme === "light" ? 47_000 : -60_000 });
+    const notice = page.locator("[data-call-deadline]");
+    await page.clock.fastForward(4_999);
+    await expect(notice).toBeHidden();
+    await page.clock.runFor(1);
+    await expect(notice).toContainText("Call ending soon", { timeout: 1200 });
+    await expect(notice).toContainText("5:00");
+    await page.screenshot({ path: info.outputPath("call-deadline-" + theme + ".png"), animations: "disabled", scale: "css" });
+    await page.evaluate(() => {
+        __callAPI.getCall = () => new Promise(resolve => { window.__resumeRead = resolve; });
+        void __calls.handleRealtimeEvent({ type: "call_updated", call_id: "call-1" });
+        document.querySelector("[data-call-minimize]").click();
+    });
+    await page.clock.fastForward(299_000);
+    await expect(page.locator("[data-call-compact-status]")).toHaveText("Ends in 0:01");
+    expect(await page.evaluate(() => __calls.isActive())).toBe(true);
+    await page.clock.runFor(1_000);
+    await expect(page.locator(".call-compact-bar")).toBeHidden();
+    expect(await page.evaluate(() => __calls.isActive())).toBe(false);
+    await page.evaluate(() => __resumeRead(__timedCall));
+    await page.clock.fastForward(20_000);
+    expect(await page.evaluate(() => __callLog.filter(([op]) => ["disconnect", "leave", "end"].includes(op)))).toEqual([["disconnect"]]);
+    await expect(notice).toBeHidden();
+});
+
+test("active deadline uses the remaining time for a late join and clears on hangup", async ({ page }) => {
+    await startTimedCall(page, { left: 46_000 });
+    const notice = page.locator("[data-call-deadline]");
+    await expect(notice).toContainText("0:46");
+    await page.evaluate(() => document.querySelector("[data-call-hangup]").click());
+    await expect(notice).toBeHidden();
+    await page.evaluate(async () => {
+        __callAPI.joinCall = async () => ({ call: { ...__timedCall, id:"next", max_ends_at:null } });
+        await __calls.start("audio", { id:"chat-2", accepted_count:2 });
+    });
+    await page.clock.fastForward(65_000);
+    expect(await page.evaluate(() => __calls.isActive())).toBe(true);
+    await expect(notice).toBeHidden();
+    expect(await page.evaluate(() => __callLog.filter(([op]) => op === "disconnect"))).toHaveLength(1);
+    await page.evaluate(() => __calls.beforeSessionEnd());
+});
+
+test("active deadline replaces the prior limit after a refresh and closes a pending leave prompt", async ({ page }) => {
+    await startTimedCall(page, { left: 2_000 });
+    await page.evaluate(async () => {
+        __callAPI.getCall = async () => ({ ...__timedCall, max_ends_at:new Date(__serverNow() + 302_000).toISOString() });
+        await __calls.handleRealtimeEvent({ type:"call_updated", call_id:"call-1" });
+    });
+    const notice = page.locator("[data-call-deadline]");
+    await expect(notice).toBeHidden();
+    await page.clock.fastForward(2_000);
+    await expect(notice).toContainText("5:00");
+    await page.evaluate(() => {
+        document.querySelector(".call-overlay").dispatchEvent(new Event("cancel", { cancelable:true }));
+    });
+    const leave = page.getByRole("dialog", { name:"Leave call?" });
+    await expect(leave).toBeVisible();
+    await page.clock.fastForward(300_000);
+    await expect(leave).toBeHidden();
+    await expect(page.locator("[data-call-status]")).toHaveText("Call ended");
+    expect(await page.evaluate(() => __callLog.filter(([op]) => ["disconnect", "leave", "end"].includes(op)))).toEqual([["disconnect"]]);
+});
+
+test("active deadline expires before a suspended camera can resume", async ({ page }) => {
+    await startTimedCall(page, { left: 40_000, ahead:0, media:"video" });
+    await page.evaluate(async () => {
+        const visibility = hidden => {
+            Object.defineProperty(document, "hidden", { configurable:true, get:() => hidden });
+            document.dispatchEvent(new Event("visibilitychange"));
+        };
+        visibility(true);
+        // The host resumed after the server cutoff, before a timer ran.
+        const clock = await __appServerClock();
+        clock.reset();
+        clock.record({ serverTime:Date.now() + 50_000, sentAt:performance.now(), receivedAt:performance.now() });
+        visibility(false);
+    });
+    expect(await page.evaluate(() => __callLog.filter(([op]) => ["camera","disconnect"].includes(op))))
+        .toEqual([["camera",true],["camera",false],["disconnect"]]);
+    await expect(page.locator("[data-call-deadline]")).toBeHidden();
+});
+
+test("active deadline belongs to a joined call and still cuts off stalled join credentials", async ({ page }) => {
+    await installCallHarness(page);
+    await page.clock.install({ time: new Date("2026-12-23T17:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-12-23T17:00:10Z"));
+    await measureClock(page, 0);
+    await page.evaluate(async () => {
+        const call = { id:"group", chat_id:"chat-1", initiated_by_user_id:"user-2", media_type:"audio",
+            state:"active", caller_name:"Maya", viewer_invitation_state:"invited", max_ends_at:new Date(__serverNow() + 20_000).toISOString() };
+        __callAPI.getCall = async () => call;
+        __callAPI.acceptCall = async () => ({ ...call, viewer_invitation_state:"accepted" });
+        __callAPI.joinCall = async () => new Promise(resolve => { window.__completeJoin = () => resolve({ call }); });
+        await __calls.open(call.id);
+    });
+    const notice = page.locator("[data-call-deadline]");
+    await expect(notice).toBeHidden();
+    await page.evaluate(() => document.querySelector("[data-call-accept]").click());
+    await expect(notice).toContainText("0:20");
+    await page.clock.fastForward(20_000);
+    await page.evaluate(() => __completeJoin());
+    expect(await page.evaluate(() => __calls.isActive())).toBe(false);
+    expect(await page.evaluate(() => __callLog.filter(([op]) => ["connect","microphone","leave","end"].includes(op)))).toEqual([]);
+});
+
+test("active deadline survives a delayed ringing snapshot after a realtime answer", async ({ page }) => {
+    await installCallHarness(page);
+    await page.clock.install();
+    await measureClock(page, 0);
+    await page.evaluate(() => {
+        const join = __callAPI.joinCall;
+        __callAPI.joinCall = async (...args) => {
+            const ringing = await join(...args);
+            return new Promise(resolve => { window.__releaseRingingJoin = () => resolve(ringing); });
+        };
+        window.__starting = __calls.start("audio", { id:"chat-1", accepted_count:2 });
+    });
+    await page.waitForFunction(() => typeof __releaseRingingJoin === "function");
+    await page.evaluate(async () => {
+        const call = await __callAPI.getCall("user-1", "call-1");
+        __callAPI.getCall = async () => ({ ...call, state:"active", max_ends_at:new Date(__serverNow() + 15_000).toISOString() });
+        await __calls.handleRealtimeEvent({type:"call_updated",call_id:call.id});
+        __releaseRingingJoin();
+        await __starting;
+    });
+    await expect(page.locator("[data-call-deadline]")).toBeVisible();
+    await page.clock.fastForward(15_001);
+    expect(await page.evaluate(() => __calls.isActive())).toBe(false);
+});
