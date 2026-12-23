@@ -406,6 +406,8 @@ test("another account's waiting post on this browser is never shown or sent, and
 test("openPostFlow from another feature: an unknown entry opens the recorder, and it resolves when the screen closes", async ({ page }) => {
     await openForYou(page);
     await expect(plus(page)).toBeVisible();
+    // The demo bridge is installed after the posting queue connects, independently of the + button.
+    await expect.poll(() => page.evaluate(() => typeof window.__validForYouPost?.open)).toBe("function");
     const cancelled = page.evaluate(() => window.__validForYouPost.open({ kind: "something-new" }));
     await expect(page.getByRole("button", { name: "Upload photos or videos" })).toBeVisible();
     await page.getByRole("dialog", { name: "Post to For You" }).getByRole("button", { name: "Close" }).click();
@@ -644,6 +646,121 @@ for (const [label, permissionAfter, title, button] of [
         await expect(screen.getByRole("button", { name: "Record" })).toBeVisible();
     });
 }
+
+async function readyCamera(page, browserName) {
+    test.skip(browserName !== "chromium", "fake camera and microphone are Chromium's");
+    await page.addInitScript(micHooks);
+    await openWithIngest(page);
+    await plus(page).click();
+    await expect.poll(() => page.locator("[data-fy-rec-preview]").evaluate(video => video.readyState >= 2)).toBe(true);
+}
+
+async function cameraHidden(page, hidden) {
+    await page.evaluate(value => {
+        Object.defineProperty(document, "hidden", { configurable: true, value });
+        document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+}
+
+for (const exit of ["Close", "background and reopen"]) {
+    test("a late microphone grant is released after " + exit, async ({ page, browserName }) => {
+        await readyCamera(page, browserName);
+        await page.evaluate(() => {
+            const getMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+            navigator.mediaDevices.getUserMedia = async constraints => {
+                const result = await getMedia(constraints);
+                if (constraints.audio) await new Promise(resolve => { window.finishGrant = resolve; });
+                return result;
+            };
+        });
+        await page.locator("[data-fy-rec-shutter]").click();
+        await page.waitForFunction(() => window.finishGrant !== undefined);
+        if (exit === "Close") {
+            await page.locator("[data-fy-rec-close]").click();
+            await expect(page.locator("[data-fy-rec]")).toHaveCount(0);
+        } else {
+            await cameraHidden(page, true);
+            await cameraHidden(page, false);
+            await expect.poll(() => page.locator("[data-fy-rec-preview]").evaluate(video => video.readyState >= 2)).toBe(true);
+        }
+        await page.evaluate(() => window.finishGrant());
+        await expect.poll(() => page.evaluate(() => window.__micTrack.readyState), { timeout: 1500 }).toBe("ended");
+        await expect(page.locator(".fy-rec.is-recording")).toHaveCount(0);
+        if (exit !== "Close") await expect(page.locator("[data-fy-rec-flip]")).toBeEnabled({ timeout: 1000 });
+    });
+}
+
+test("background while the audio context starts releases the unfinished capture", async ({ page, browserName }) => {
+    await readyCamera(page, browserName);
+    await page.evaluate(() => {
+        const capture = HTMLCanvasElement.prototype.captureStream;
+        HTMLCanvasElement.prototype.captureStream = function (...args) {
+            return (window.pendingCapture = capture.apply(this, args));
+        };
+        AudioContext.prototype.resume = () => new Promise(resolve => { window.resumeAudio = resolve; });
+    });
+    await page.locator("[data-fy-rec-shutter]").click();
+    await page.waitForFunction(() => window.resumeAudio !== undefined);
+    await cameraHidden(page, true);
+    await page.evaluate(() => window.resumeAudio());
+    expect(await page.evaluate(() => [window.__micTrack, ...window.pendingCapture.getTracks()].every(t => t.readyState === "ended"))).toBe(true);
+    await expect(page.locator(".fy-rec.is-recording")).toHaveCount(0);
+});
+
+test("background cancels a pending For You countdown", async ({ page, browserName }) => {
+    await readyCamera(page, browserName);
+    await page.locator("[data-fy-rec-timer]").click();
+    await page.locator("[data-fy-rec-shutter]").click();
+    const countdown = page.locator("[data-fy-rec-countdown]");
+    await expect(countdown).toBeVisible();
+    await cameraHidden(page, true);
+    await expect(countdown).toBeHidden({ timeout: 1000 });
+    expect(await page.evaluate(() => window.__audioAsks)).toBe(0);
+});
+
+test("recorder setup failure releases both microphone and capture before retry", async ({ page, browserName }) => {
+    await readyCamera(page, browserName);
+    await page.evaluate(() => {
+        const Native = window.MediaRecorder;
+        window.MediaRecorder = class extends Native {
+            constructor(stream) {
+                window.failedCapture = stream;
+                window.MediaRecorder = Native;
+                throw new Error("Unavailable encoder");
+            }
+        };
+    });
+    await page.locator("[data-fy-rec-shutter]").click();
+    await expect(page.locator("[data-fy-rec-retry]")).toBeVisible();
+    expect(await page.evaluate(() => [window.__micTrack, ...window.failedCapture.getTracks()].every(t => t.readyState === "ended"))).toBe(true);
+    await page.locator("[data-fy-rec-retry]").click();
+    await oneTake(page);
+});
+
+test("Flip between takes keeps both segments in the same recording", async ({ page, browserName }) => {
+    await readyCamera(page, browserName);
+    const screen = await oneTake(page);
+    await screen.getByRole("button", { name: "Stop recording" }).click();
+    const flip = page.locator("[data-fy-rec-flip]");
+    await expect(flip).toBeEnabled({ timeout: 1200 });
+    await page.evaluate(() => {
+        const getMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getUserMedia = async constraints => {
+            if (constraints.video) await new Promise(resolve => { window.finishFlip = resolve; });
+            return getMedia(constraints);
+        };
+    });
+    await flip.click();
+    await page.waitForFunction(() => window.finishFlip !== undefined);
+    await expect(page.locator("[data-fy-rec-shutter]")).toBeDisabled({ timeout: 1000 });
+    await page.evaluate(() => window.finishFlip());
+    await expect(page.locator("[data-fy-rec-preview]")).not.toHaveClass(/is-mirrored/);
+    await oneTake(page);
+    await screen.getByRole("button", { name: "Stop recording" }).click();
+    await expect(page.locator("[data-fy-rec-tick]")).toHaveCount(2);
+    await screen.getByRole("button", { name: "Next" }).click();
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+});
 
 test("hidden mid-recording: the microphone is let go, and the next take asks for it again without the primer", async ({ page, browserName }) => {
     test.skip(browserName !== "chromium", "fake camera and microphone are Chromium's");
