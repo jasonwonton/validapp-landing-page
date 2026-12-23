@@ -164,3 +164,119 @@ for (const source of ["pitch", "Contacts", "Play"]) test(`a delayed ${source} co
     await returnToProfile(page, 10_000);
     await expect(tracker(page)).toContainText("3 of 5 friends", { timeout: 1000 });
 });
+
+// A share receipt can finish before the friend signs up. They join while
+// the inviter is in Messages, without navigating away inside the PWA.
+async function returnFromMessages(page, joined) {
+    return page.evaluate(count => {
+        const before = invites.reads;
+        for (const hidden of [true, false]) {
+            Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+            Object.defineProperty(document, "visibilityState", { configurable: true, value: hidden ? "hidden" : "visible" });
+            if (hidden) invites.joined = count;
+            document.dispatchEvent(new Event("visibilitychange"));
+        }
+        return before;
+    }, joined);
+}
+
+for (const [surface, theme] of [["Profile", "light"], ["Earn", "dark"]]) test(`returning from Messages refreshes ${surface} once after a completed invite`, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await setup(page);
+    await page.evaluate(() => {
+        invites.shares = 0;
+        Object.defineProperty(navigator, "share", { value: async () => { invites.shares++; } });
+        Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => { invites.shares++; } } });
+    });
+    const earn = page.locator("#earnGodModeDialog");
+    if (surface === "Earn") {
+        await page.locator("#godModeCard button").click();
+        await page.locator("[data-earn-god-mode]").click();
+        await page.locator('[data-earn-option="invite"]').click();
+        await earn.getByRole("button", { name: "Copy link", exact: true }).click();
+        await expect(earn.getByRole("status")).toHaveText("Invite link copied.");
+    } else {
+        await tracker(page).locator('[data-profile-invite="imessage"]').last().click();
+    }
+    await expect.poll(() => page.evaluate(() => window.__validDemoInviteSends?.length)).toBe(1);
+    await expect(tracker(page)).toContainText("1 of 5 friends");
+    const before = await returnFromMessages(page, 5);
+    await expect(tracker(page)).toContainText("5 of 5 friends", { timeout: 2000 });
+    if (surface === "Earn") await expect(earn).toContainText("Invites: 5/5");
+    else await tracker(page).scrollIntoViewIfNeeded();
+    await expect(page.locator("#godModeCard button")).toContainText("Start God Mode");
+    await page.screenshot({ path: info.outputPath(`invite-return-${theme}.png`), animations: "disabled", scale: "css" });
+    await returnFromMessages(page, 4);
+    expect(await page.evaluate(() => [invites.reads, invites.shares, window.__validDemoInviteSends.length])).toEqual([before + 1, 1, 1]);
+});
+
+for (const change of ["cancel", "leave", "new session"]) test(`returning from Messages ignores an obsolete invite after ${change}`, async ({ page }) => {
+    await setup(page);
+    await page.evaluate(cancel => {
+        Object.defineProperty(navigator, "share", { value: async () => {
+            if (cancel) throw new DOMException("Cancelled", "AbortError");
+        } });
+    }, change === "cancel");
+    const before = await page.evaluate(() => invites.reads);
+    await tracker(page).locator('[data-profile-invite="imessage"]').last().click();
+    await expect.poll(() => page.evaluate(() => invites.reads)).toBe(before + 1);
+    if (change === "leave") await page.locator('[data-panel="feed"].nav-item').click();
+    if (change === "new session") await page.evaluate(() => {
+        invites.client.sessionRevision = (invites.client.sessionRevision || 0) + 1;
+    });
+    const initial = await returnFromMessages(page, 3);
+    expect(await page.evaluate(() => invites.reads)).toBe(initial);
+    await expect(tracker(page)).toContainText("1 of 5 friends");
+});
+
+test("a progress refresh preserves a press on the same Profile invite", async ({ page }) => {
+    await setup(page);
+    await page.evaluate(() => {
+        invites.delay = true;
+        invites.shares = 0;
+        Object.defineProperty(navigator, "share", { value: async () => { invites.shares++; } });
+    });
+    await returnToProfile(page, 61_000);
+    await page.waitForFunction(() => !!invites.release);
+    const button = tracker(page).locator('[data-profile-invite="imessage"]').last();
+    await button.scrollIntoViewIfNeeded();
+    const box = await button.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.evaluate(async () => {
+        invites.release();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    await page.mouse.up();
+    await expect.poll(() => page.evaluate(() => invites.shares), { timeout: 2000 }).toBe(1);
+    await expect.poll(() => page.evaluate(() => window.__validDemoInviteSends?.length)).toBe(1);
+});
+
+test("the yearly price arriving preserves a press on Start God Mode", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&recap=off");
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const original = DemoAPI.prototype.getGodModeBilling;
+        DemoAPI.prototype.getGodModeBilling = async function (...args) {
+            await new Promise(resolve => { window.releaseBilling = resolve; });
+            return original.apply(this, args);
+        };
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: /^sign in$/i }).first().click();
+    await profile(page);
+    await page.waitForFunction(() => !!window.releaseBilling, null, { timeout: 4000 });
+    const button = page.locator("#godModeCard button");
+    await expect(button).toBeVisible();
+    await button.scrollIntoViewIfNeeded();
+    const box = await button.boundingBox();
+    await expect(button).toHaveText("Start God Mode");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.evaluate(async () => {
+        window.releaseBilling();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    await page.mouse.up();
+    await expect(page.locator("#godModeCard")).toContainText("$79.99/year");
+    await expect(page.locator("#godModePitchDialog")).toBeVisible({ timeout: 2200 });
+});

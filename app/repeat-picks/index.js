@@ -135,7 +135,7 @@ export function createRepeatPicks({ root, api, getConfig, userId, isBlocked, ens
         return next;
     }
 
-    function render() {
+    function render(previous = null) {
         clearTimeout(timer);
         const show = visible();
         root.classList.toggle('hidden', !show);
@@ -145,10 +145,14 @@ export function createRepeatPicks({ root, api, getConfig, userId, isBlocked, ens
             return;
         }
         ensureStyles();
-        root.innerHTML = content(prompt, api);
         if (prompt.expires) {
             timer = setTimeout(render, Math.min(2_147_483_647, Math.max(1, prompt.expires - serverClock.now())));
         }
+        // A background read can land between pointerdown and click. Keep
+        // the original controls only for the same unanswered invitation.
+        if (previous?.state === 'open' && prompt.state === 'open' && previous.id === prompt.id &&
+            root.querySelector('[data-match=yes]:enabled')) return;
+        root.innerHTML = content(prompt, api);
         for (const button of root.querySelectorAll('button')) {
             button.onclick = () => { if (root.contains(button)) void act(button.dataset.match); };
         }
@@ -190,6 +194,7 @@ export function createRepeatPicks({ root, api, getConfig, userId, isBlocked, ens
             if (!visible()) render();
             return;
         }
+        const previous = prompt;
         const checking = prompt?.state === 'unconfirmed' ? prompt.id : null;
         if (checking) {
             const button = root.querySelector('[data-match=check]');
@@ -215,7 +220,7 @@ export function createRepeatPicks({ root, api, getConfig, userId, isBlocked, ens
         } finally {
             if (pending === request) {
                 pending = null;
-                render();
+                render(previous);
             }
         }
     }

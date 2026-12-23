@@ -1,3 +1,4 @@
+import { serveVideoRanges } from "./fixtures/for-you-video.js";
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
@@ -143,6 +144,71 @@ async function clearTicks(page) {
 }
 
 const pulses = page => page.evaluate(() => window.pulses);
+
+async function pendingRepost(page, mode) {
+    const first = await openFeed(page, { enabled: mode !== "disabled" });
+    await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        const save = api.setRepost;
+        api.setRepost = () => new Promise((_, reject) => {
+            window.failRepost = () => {
+                api.setRepost = save;
+                reject({ status: 400 });
+            };
+        });
+    }, modulePath("for-you/profile-gate.js"));
+    const button = first.locator("[data-fy-action=repost]");
+    await clearTicks(page);
+    if (mode === "synthetic") await button.evaluate(el => el.click());
+    else await button.click();
+    await page.waitForFunction(() => Boolean(window.failRepost));
+    expect(await pulses(page)).toEqual(["disabled", "synthetic"].includes(mode) ? [] : ["tick"]);
+    await clearTicks(page);
+    return first.locator("[data-fy-action=retry-repost]");
+}
+
+for (const theme of ["light", "dark"]) test("A new repost failure gives one light tick before Retry in " + theme, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: theme });
+    const retry = await pendingRepost(page);
+    await page.evaluate(() => window.failRepost());
+    await expect(retry).toBeVisible();
+    expect(await pulses(page)).toEqual(["tick"]);
+    await page.screenshot({ path: info.outputPath("repost-failed-" + theme + ".png"), scale: "css", animations: "disabled" });
+    await tick(page, retry);
+    await expect(retry).toBeHidden();
+});
+
+for (const mode of ["disabled", "synthetic", "offscreen", "covered"]) test("A repost failure stays silent when " + mode, async ({ page }) => {
+    const retry = await pendingRepost(page, mode);
+    if (mode === "covered") await page.evaluate(() => document.body.appendChild(document.createElement("dialog")).showModal());
+    if (mode === "offscreen") {
+        await page.locator("[data-fy-pager]").evaluate(pager => pager.scrollTo({ top: pager.clientHeight, behavior: "instant" }));
+        await page.waitForFunction(() => {
+            const { posts, current } = window.__validForYou.debug();
+            return current === posts[1];
+        });
+    }
+    await page.evaluate(() => window.failRepost());
+    await expect(retry).toHaveJSProperty("hidden", false);
+    expect(await pulses(page)).toEqual([]);
+});
+
+test("A repost failure stays silent when double speed hides Retry", async ({ page }) => {
+    await serveVideoRanges(page);
+    const retry = await pendingRepost(page);
+    const post = page.locator(".fy-layer .fy-page").first();
+    await expect.poll(() => post.locator("video").evaluate(v => !v.paused && v.readyState >= 2 && Number.isFinite(v.duration) && v.duration > 0)).toBe(true);
+    await post.getByRole("button", { name: "Play at double speed" }).press("Enter");
+    await expect(post.locator(".fy-info[inert]")).toHaveCSS("opacity", "0");
+    await clearTicks(page);
+    await page.evaluate(() => window.failRepost());
+    await expect(retry).toHaveJSProperty("hidden", false);
+    expect(await pulses(page)).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(retry).toBeVisible();
+    await tick(page, retry);
+    await expect(retry).toBeHidden();
+});
 
 async function ownProfile(page) {
     await page.locator(".fy-layer [data-fy-header-profile]").click();

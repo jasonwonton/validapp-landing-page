@@ -54,6 +54,7 @@ function summary(owner, host) {
     const pending = new Map();
     const queued = new Set();
     const changed = new Set();
+    let activityRevision = 0, appliedActivity = 0;
     let timer, unsubscribe, owned = new Set(), resuming = false;
     const api = host.getAPI(), revision = api.sessionRevision;
     const valid = () => owner === forYouUserId() && host === forYouScreens() && host.chatEnabled()
@@ -83,6 +84,29 @@ function summary(owner, host) {
         }
     }
 
+    function activityCounts(profiles) {
+        return new Map(profiles.slice(0, MAX_PROFILES).map(p => [p?.identity_id, positive(p?.unread)]));
+    }
+
+    // The visible inbox already reads every profile's Activity total with
+    // its own groups. Rank both reads by start order, but a picker that
+    // closes and cancels its read must not supersede a live inbox result.
+    function beginActivity(listener) {
+        const turn = ++activityRevision;
+        return profiles => {
+            if (!watchers.has(listener) || !valid()) return;
+            listener.shared = null;
+            if (turn > appliedActivity && Array.isArray(profiles)) {
+                appliedActivity = turn;
+                if (turn === activityRevision) pending.get("activity")?.abort();
+                listener.shared = { value: activityCounts(profiles), at: Date.now() };
+                counts.set("activity", listener.shared);
+                for (const watcher of watchers) render(watcher);
+            }
+            drain();
+        };
+    }
+
     // A five-profile switcher must not compete with the live feed for
     // six simultaneous network requests on a low-end device.
     function drain() {
@@ -102,6 +126,9 @@ function summary(owner, host) {
             for (const listener of watchers) {
                 if (!listener.header || !visible(listener) || listener.mainUnread?.() > 0 || otherUnread(listener, fresh)) continue;
                 const id = otherUnread(listener, cached);
+                // The groups list rechecks its stale summary on foreground.
+                // Wait for it, falling back to a counts-only read on failure.
+                if (id === "activity" && listener.shared === counts.get(id) && host.activityEnabled()) return;
                 if (id) return void load(id);
             }
         }
@@ -112,19 +139,22 @@ function summary(owner, host) {
         if (pending.has(id) || Date.now() - (counts.get(id)?.at || 0) < freshFor) return;
         const controller = new AbortController();
         pending.set(id, controller);
+        const turn = id === "activity" ? ++activityRevision : 0;
         try {
             const path = id === "activity" ? "/activity/for-you"
                 : "/for-you-chats?" + new URLSearchParams({ identity_id: id, folder: "inbox", limit: "30" });
             const page = await host.api.request(base + path, { signal: controller.signal });
-            if (!valid() || controller.signal.aborted) return;
+            if (!valid() || controller.signal.aborted || (turn && turn < appliedActivity)) return;
+            if (turn) appliedActivity = turn;
             const value = id === "activity"
-                ? new Map((page.enabled ? page.profiles : []).slice(0, MAX_PROFILES).map(p => [p.identity_id, positive(p.unread)]))
+                ? activityCounts(page.enabled ? page.profiles : [])
                 : page.chats.filter(room => room.identity_id === id && positive(room.unread_count)).length
                     + positive(page.requests?.unread);
             counts.set(id, { value, at: Date.now() });
             for (const listener of watchers) if (visible(listener)) render(listener);
         } catch {
-            if (controller.signal.aborted) return;
+            if (controller.signal.aborted || (turn && turn < appliedActivity)) return;
+            if (turn) appliedActivity = turn;
             counts.delete(id);
             if (valid()) for (const listener of watchers) render(listener);
         } finally {
@@ -150,6 +180,7 @@ function summary(owner, host) {
         drain();
     }
     function invalidate(id) {
+        if (id === "activity") appliedActivity = ++activityRevision;
         pending.get(id)?.abort();
         pending.delete(id);
         counts.delete(id);
@@ -209,7 +240,7 @@ function summary(owner, host) {
                 document.addEventListener("visibilitychange", visibilityChanged);
             }
             refresh();
-            return { stop: () => detach(listener), refresh };
+            return { stop: () => detach(listener), refresh, beginActivity: () => beginActivity(listener) };
         },
         stopHeaders() { for (const listener of watchers) if (listener.header) detach(listener); },
         stop,

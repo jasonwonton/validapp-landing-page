@@ -36,7 +36,7 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
             const {createDiscovery} = await import("../plans/discovery.js");
             if (!canDiscover() || !listVisible()) return;
             discovery ||= createDiscovery({api,viewer,enabled:canDiscover,visible:listVisible,
-                root:recent,refreshRecent,openPlans,closePlans:()=>plans?.closeDiscovery(),softHaptic});
+                root:recent,refreshRecent,openPlans:openRecent,closePlans:()=>plans?.closeDiscovery(),softHaptic});
         }
         discovery.refresh();
     }
@@ -63,7 +63,18 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
         const username = mainProfile()?.username;
         return username ? "@" + username : "Chats";
     }
-    let picking = false;
+    let picking = false, recentTurn = 0;
+    const cancelRecent = () => { recentTurn++; };
+    // The main list stays mounted behind the account sheet and For You inbox.
+    // A cold circle import can finish even after the user has returned to it.
+    const mainListReady = () => listVisible() && !picking && !document.hidden &&
+        !document.querySelector("dialog[open], .detail-screen:not(.hidden), .chat-search-form:not(.hidden)");
+    function openRecent(options) {
+        const turn = ++recentTurn, session = api.sessionRevision;
+        const isCurrent = () => turn === recentTurn && session === api.sessionRevision &&
+            mainListReady() && options.isCurrent?.() !== false;
+        if (isCurrent()) return openPlans({ ...options, isCurrent });
+    }
     function showAccounts(allowed) {
         if (!title) return;
         const button = title.querySelector("[data-chat-accounts]");
@@ -81,9 +92,8 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
     // activation would reopen it on Back, room links and notification routes.
     async function restoreAccount(account) {
         const actor = account(), route = location.href;
-        const eligible = () => route === location.href && canChoose() && listVisible() && !picking && !document.hidden &&
-            !location.hash && !history.state?.detail && !history.state?.sheet && account() === actor &&
-            !document.querySelector("dialog[open], .detail-screen:not(.hidden), .chat-search-form:not(.hidden)");
+        const eligible = () => route === location.href && canChoose() && mainListReady() &&
+            !location.hash && !history.state?.detail && !history.state?.sheet && account() === actor;
         if (!actor || rememberedChatAccount(viewer) !== actor || !eligible()) return;
         const query = new URLSearchParams(location.search);
         if (query.get("tab") !== "chats") return;
@@ -114,6 +124,7 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
         const revision = api.sessionRevision;
         const current = () => revision === api.sessionRevision && canChoose() && listVisible() && !document.hidden;
         if (picking || !current() || !valid()) return;
+        cancelRecent();
         picking = true;
         try {
             const { openSwitcher } = await import("../for-you/profile-switcher.js");
@@ -135,7 +146,7 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
     function click(event) {
         if (!event.target.closest("[data-plans]") || !enabled("plans_enabled") || !listVisible()) return;
         softHaptic();
-        void openPlans({ history: false, isCurrent: listVisible });
+        void openRecent({ history: false });
     }
     recent.addEventListener("click", click);
 
@@ -150,7 +161,7 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
         return start ? rows : [planCircle, ...rows];
     }
     return {
-        openPlans, restoreAccount,
+        openPlans, restoreAccount, cancelRecent,
         resumeMatches() {
             if (matches && !closed && !document.hidden && navigator.onLine !== false && listVisible()) void matches.resume();
         },
