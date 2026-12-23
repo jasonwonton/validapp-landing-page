@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { scrollToFeedPost } from "./fixtures/for-you-pager.js";
 import { modulePath, moduleRoute, moduleText } from "./fixtures/app-modules.js";
 
 const debug = page => page.evaluate(() => window.__validForYou.debug());
@@ -14,12 +15,12 @@ async function open(page, query = "foryou=1") {
 async function photo(page, index) {
     const pager = page.locator(".fy-layer [data-fy-pager]");
     await expect.poll(async () => (await debug(page)).posts.length).toBeGreaterThan(index);
-    await pager.evaluate((el, i) => el.scrollTo({ top: el.clientHeight * i, behavior: "instant" }), index);
+    await scrollToFeedPost(page, index);
     await expect.poll(async () => {
         const data = await debug(page);
         return data.posts.indexOf(data.current);
     }).toBe(index);
-    const post = pager.locator(".fy-page").nth(index);
+    const post = pager.locator("[data-fy-page]").nth(index);
     await expect(post.locator("[data-fy-carousel]")).toBeInViewport();
     return post;
 }
