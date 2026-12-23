@@ -395,12 +395,30 @@ test("a private profile's Followers starts with Follow requests: Approve and Rem
     const requests = page.locator(".fy-requests-screen:not(.hidden)");
     await expect(requests.getByRole("heading", { name: "Follow requests" })).toBeVisible();
     await expect(requests.getByText("Approve someone to let them see your posts. They aren’t told if you remove them.")).toBeVisible();
+    await page.evaluate(async path => {
+        const { forYouSetupAPI } = await import(path);
+        const setup = await forYouSetupAPI();
+        const approve = setup.approveRequest.bind(setup);
+        setup.approveRequest = async (...args) => {
+            await new Promise(resolve => { window.completeApproval = resolve; });
+            const response = await approve(...args);
+            window.approved = true;
+            return response;
+        };
+    }, modulePath("for-you/profile-gate.js"));
     const first = requests.locator(".fy-requests-item").first();
     const handle = (await first.locator(".fy-follows-handle span").first().textContent()).trim();
     await first.getByRole("button", { name: `Approve ${handle}` }).click();
     await expect(requests.locator(".fy-requests-item")).toHaveCount(2);
-    await requests.locator(".fy-requests-item").first().getByRole("button", { name: /^Remove .+’s request$/ }).click();
-    await requests.locator(".fy-requests-item").first().getByRole("button", { name: /^Remove .+’s request$/ }).click();
+    // The prior approval may finish while a finger or keyboard is on the next row.
+    const remove = first.getByRole("button", {name:/^Remove .+’s request$/});
+    await remove.focus();
+    await page.evaluate(() => window.completeApproval());
+    await page.waitForFunction(() => window.approved);
+    await expect(remove).toBeFocused({timeout:1000});
+    await remove.click();
+    await expect(requests.locator(".fy-requests-item")).toHaveCount(1);
+    await remove.click();
     await expect(requests.getByText("No follow requests right now.")).toBeVisible();
     const writes = await requestsTo(page, (request) => request.path.includes("/follow-requests/"));
     expect(writes.map((request) => request.method)).toEqual(["POST", "DELETE", "DELETE"]);
