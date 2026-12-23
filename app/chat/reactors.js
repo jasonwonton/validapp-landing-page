@@ -12,11 +12,12 @@ function personRow(person, index, api, kind, mark) {
     const label = kind === "readers" ? ` aria-label="${esc(name)}, seen"` : "";
     const detail = time ? `<time datetime="${esc(person.reacted_at)}">${time}</time>` : "";
     const badge = kind === "reactions" ? mark?.(person) || uiIcon("smile") : uiIcon("checkmark-circle-filled");
-    return `<button type="button" data-message-person="${index}"${label}>
+    return `<div class="chat-reactor-row"><button type="button" data-message-person="${index}"${label}>
         <span class="chat-avatar" aria-hidden="true">${avatar}</span>
-        <span><strong>${esc(name)}</strong>${detail}</span>
+        <span><strong>${esc(name)}</strong>${detail}</span></button>
         <b>${badge}</b>
-    </button>`;
+        ${kind === "reactions" ? `<span class="add-slot" data-add-slot="${esc(person.user_id)}" hidden></span>` : ""}
+    </div>`;
 }
 
 async function fetchPeople(api, item) {
@@ -26,7 +27,7 @@ async function fetchPeople(api, item) {
 
 // Each opening owns its requests, including when someone closes and reopens
 // the same message or switches from reactions to readers.
-export function bindMessagePeople({ dialog, api, ensureBlocks, isBlocked, openProfile, mark, onDrawn }) {
+export function bindMessagePeople({ dialog, api, ensureBlocks, isBlocked, openProfile, mark, onDrawn, offerAdds }) {
     dialog.innerHTML = `<div class="chat-reactors-content">
         <header><span></span><strong></strong><button type="button" data-close-people>Done</button></header>
         <section aria-live="polite"></section></div>`;
@@ -35,6 +36,7 @@ export function bindMessagePeople({ dialog, api, ensureBlocks, isBlocked, openPr
     let active = null;
 
     function close() {
+        active?.life.abort();
         active = null;
         heading.textContent = "";
         body.replaceChildren();
@@ -70,6 +72,7 @@ export function bindMessagePeople({ dialog, api, ensureBlocks, isBlocked, openPr
                 : reactions ? `<div class="chat-reactors-status">${uiIcon("smile")}<strong>No reactions yet</strong>Reactions to this message will appear here.</div>`
                 : `<p class="chat-reactors-status">No one has read this yet.</p>`;
             onDrawn?.();
+            item.adds?.fill();
         } catch (error) {
             if (!sync(item)) return;
             body.innerHTML = `<div class="chat-reactors-status"><strong>${reactions ? "Couldn't load reactions" : "Couldn't load receipts"}</strong>
@@ -99,9 +102,15 @@ export function bindMessagePeople({ dialog, api, ensureBlocks, isBlocked, openPr
 
     return { close, sync, show(scope) {
         if (!scope.current()) return;
-        active = { ...scope, people: [] };
+        active?.life.abort();
+        const item = active = { ...scope, people: [], life: new AbortController() };
         dialog.showModal();
         body.scrollTop = 0;
-        void load(active);
+        void load(item);
+        if (item.kind !== "reactions") return;
+        void offerAdds?.({
+            root: body, noticesAfter: body, signal: item.life.signal, current: () => active === item && dialog.open && item.current(),
+            find: id => { const person = item.people.find(reactor => reactor.user_id === id); return person ? { person } : null; },
+        })?.then(adds => { item.adds = adds; }, () => null);
     } };
 }

@@ -35,7 +35,8 @@ test("the header shows the request count and opens the Friends page", async ({ p
     await expect(screen.getByRole("heading", { name: "Friends" })).toBeVisible();
     await expect(screen.getByPlaceholder("Search people by name or @username")).toBeVisible();
     await expect(screen.locator("[data-friends-segment]")).toHaveCount(0);
-    await expect(screen.locator(".friends-requests h2")).toHaveAttribute("aria-label", "Added you, 2");
+    // Two add requests and a group invitation (chat-requests.spec.js).
+    await expect(screen.locator(".friends-requests h2")).toHaveAttribute("aria-label", "Requests, 3");
     await expect(screen.locator("[data-friends-request]")).toHaveCount(2);
     await expect(screen.locator("[data-friends-action=open-list]")).toContainText("Friends · 4");
     await expect(screen.locator(".friends-sent")).toContainText("Sent requests");
@@ -263,10 +264,11 @@ test("can_add_people false: no username lookup or quota, Add still offered, a re
     await expect(screen.locator("[data-friends-row='person-priya']")).toHaveCount(0);
 });
 
-test("many requests: three, then See all 7", async ({ page }) => {
+test("many requests: three, then See all 8, a group invitation among them", async ({ page }) => {
     const screen = await openFriends(page, "&friends=many");
-    await expect(screen.locator("[data-friends-request]")).toHaveCount(3);
-    await screen.locator("[data-friends-action=see-all]").click();
+    await expect(screen.locator(".friends-request")).toHaveCount(3);
+    await screen.getByRole("button", { name: "See all 8" }).click();
+    await expect(screen.locator(".friends-request")).toHaveCount(8);
     await expect(screen.locator("[data-friends-request]")).toHaveCount(7);
 });
 
@@ -318,7 +320,7 @@ test("Friends off: no button, no strip, no profile button", async ({ page }) => 
     await expect(page.locator("[data-quick-add]")).toHaveCount(0);
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await page.getByRole("button", { name: "Classmates", exact: true }).click();
-    await page.getByRole("dialog", { name: "Classmates", exact: true }).locator(".classmate-picker-row").first().click();
+    await page.getByRole("dialog", { name: "Classmates", exact: true }).locator("[data-directory-classmate]").first().click();
     await expect(profile(page).locator(".full-profile-card h3")).toBeVisible();
     await expect(page.locator("[data-friend-profile-act]")).toHaveCount(0);
     await expect(profile(page).locator(".detail-overflow-menu [role=menuitem]")).toHaveText(["Report", "Block"]);
@@ -459,7 +461,7 @@ for (const theme of ["light","dark"]) test("Friends one page with inline actions
     await expect(screen.getByRole("tablist")).toHaveCount(0);
     const adds = screen.locator(".friends-suggestions");
     await expect(adds.locator(".friends-suggestion")).toHaveCount(3);
-    await expect(screen.locator("h2")).toHaveText(["Added you2", "Find friends", "Friends · 4", "Sent requests2"]);
+    await expect(screen.locator("h2")).toHaveText(["Requests3", "Find friends", "Friends · 4", "Sent requests2"]);
     await expect(screen.getByRole("button", { name: /^Add back / })).toHaveCount(2);
     await expect(adds.getByRole("button", { name: /^Add / })).toHaveCount(3);
     await expect(screen.locator("[data-friends-act=chat]")).toHaveCount(4);

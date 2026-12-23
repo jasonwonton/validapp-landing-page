@@ -12,10 +12,10 @@ async function openChats(page, query = "") {
     await expect(page.locator(".chat-list .chat-row").first()).toBeVisible();
 }
 
-// Invitations open from Chats → Requests (ChatRequestsView).
+// Invitations open from Chats → Requests, at the top of Friends (FriendRequestsSection).
 async function openRequestFor(page, name) {
     await page.locator("[data-open-requests]").click();
-    await page.locator('[data-chat-screen="requests"] article.friends-request').filter({ hasText: name }).locator(".friends-request-person").click();
+    await page.locator('#friendsScreen article.friends-request').filter({ hasText: name }).locator(".friends-request-person").click();
 }
 
 async function recordDemoCalls(page, names) {
@@ -42,8 +42,8 @@ test("inbox rows read like iOS: status line, CHAT badge, peach unread capsule, n
     await expect(row("Mateo Lee").locator(".chat-status-visual")).toContainText("Delivered");
     // The invitations' lines live on their Requests rows.
     await page.locator("[data-open-requests]").click();
-    await expect(page.locator('[data-chat-screen="requests"]')).toContainText("Maya Chen invited you · 6 people");
-    await page.locator('[data-chat-screen="requests"]').getByRole("button", { name: "Back to chats" }).click();
+    await expect(page.locator("#friendsScreen")).toContainText("Maya Chen invited you · 6 people");
+    await page.locator("#friendsScreen").getByRole("button", { name: "Back", exact: true }).click();
     // Glyph fills: filled for new and delivered, hollow once opened.
     await expect(row("Weekend Crew").locator(".inbox-glyph.text.filled")).toHaveCount(1);
     await expect(row("Noah Williams").locator(".inbox-glyph.text.hollow")).toHaveCount(1);

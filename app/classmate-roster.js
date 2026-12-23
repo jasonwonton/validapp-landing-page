@@ -1,19 +1,27 @@
 import { unlockProgress, unlockStep } from "./asks/classmates-model.js";
 
-function rowOptions(classmate, { targeted, activeBoost, cost, escapeHTML, appSymbolMarkup, uiIcon }) {
-    if (targeted) {
-        const active = activeBoost("targeted", classmate.user_id);
-        return {
-            dataAttribute: `data-targeted-boost="${escapeHTML(classmate.user_id)}"`,
-            disabled: active,
-            trailingMarkup: `<span class="nomination-cost ${active ? "active" : ""}">${active ? "Active" : `<span>${cost().toLocaleString()}</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="aura">`}</span>`,
-        };
-    }
-    return {
-        dataAttribute: `data-directory-classmate="${escapeHTML(classmate.user_id)}"`,
-        extraClass: "classmate-directory-row",
-        trailingMarkup: `${classmate.ask_link_active ? `<span class="classmate-ask-indicator" aria-label="Ask Me is on">${appSymbolMarkup("ask", "ask-me-symbol")}</span>` : ""}<span class="classmate-row-meta"><strong><span aria-hidden="true">${uiIcon("heart")}</span> ${Number(classmate.weekly_vote_count || 0).toLocaleString()}</strong><small>this week</small></span>`,
-    };
+function boostRow(classmate, { activeBoost, cost, escapeHTML, classmatePickerRowMarkup }) {
+    const active = activeBoost("targeted", classmate.user_id);
+    return classmatePickerRowMarkup(classmate, {
+        dataAttribute: `data-targeted-boost="${escapeHTML(classmate.user_id)}"`,
+        disabled: active,
+        trailingMarkup: `<span class="nomination-cost ${active ? "active" : ""}">${active ? "Active" : `<span>${cost().toLocaleString()}</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="aura">`}</span>`,
+    });
+}
+
+// ClassmateAddCard: the person opens their profile, the week's hearts and Ask
+// Me sit beside the grade, and Add (friends/rows.js) has the trailing edge.
+function directoryRow(classmate, { escapeHTML, appSymbolMarkup, uiIcon, avatarMarkup, formatGrade, displayName }) {
+    const id = escapeHTML(classmate.user_id), grade = formatGrade(classmate.grade || "");
+    const hearts = Number(classmate.weekly_vote_count || 0).toLocaleString();
+    const label = [displayName(classmate), grade, `${hearts} this week`, classmate.ask_link_active && "Ask Me is on"].filter(Boolean).join(", ");
+    return `<div class="classmate-picker-row classmate-directory-row">
+        <button class="classmate-directory-person" type="button" data-directory-classmate="${id}" aria-label="${escapeHTML(label)}">
+            ${avatarMarkup(classmate, "row-avatar classmate-picker-avatar")}
+            <span class="classmate-picker-copy"><strong>${escapeHTML(displayName(classmate))}</strong><span class="classmate-directory-line">${grade ? `<small>${escapeHTML(grade)}</small>` : ""}<span class="classmate-row-meta">${uiIcon("heart")}${hearts}</span>${classmate.ask_link_active ? `<span class="classmate-ask-indicator">${appSymbolMarkup("ask", "ask-me-symbol")}</span>` : ""}</span></span>
+        </button>
+        <span class="add-slot" data-add-slot="${id}" hidden></span>
+    </div>`;
 }
 
 function showLock({ list, search, signal, current, vote, invite, onAccess }, progress) {
@@ -52,7 +60,7 @@ function boostOrder(roster, { gender, normalizedProfileGender, activeBoost }) {
 // while browsing, without replacing the small, persisted profile preview.
 export async function mountRoster(options) {
     const { api, current, signal, list, title, search, status, targeted, loadBlockedPeople,
-        blocked, sortClassmatesLikeIOS, classmatePickerRowMarkup, displayName, activeBoost, select } = options;
+        blocked, sortClassmatesLikeIOS, displayName, activeBoost, select, offerAdds, isContact } = options;
     const viewer = api.user.id;
     const access = await api.getClassmatesStatus(viewer);
     if (!current()) return;
@@ -80,18 +88,19 @@ export async function mountRoster(options) {
     more.type = "button";
     more.className = "secondary-button";
     more.textContent = "Load more";
-    const drawn = new Map();
-    let matches, offset;
+    const drawn = new Map(), row = targeted ? boostRow : directoryRow;
+    let matches = [], offset = 0, adds = null;
     function appendBatch() {
         if (!current() || !blocked()) return;
         more.remove();
         const batch = matches.slice(offset, offset + 50);
         list.insertAdjacentHTML("beforeend", batch.map(person => {
             drawn.set(String(person.user_id), person);
-            return classmatePickerRowMarkup(person, rowOptions(person, options));
+            return row(person, options);
         }).join(""));
         offset += batch.length;
-        if (offset < matches.length) list.append(more);
+        if (targeted && offset < matches.length) list.append(more);
+        adds?.fill();
     }
     function render() {
         if (!current()) return;
@@ -121,15 +130,20 @@ export async function mountRoster(options) {
     if (targeted) window.addEventListener("valid:config-refreshed", render, { signal });
     more.addEventListener("click", appendBatch, { signal });
     list.addEventListener("scroll", () => {
-        if (more.isConnected && list.scrollHeight - list.clientHeight - list.scrollTop < 300) appendBatch();
+        if (offset < matches.length && list.scrollHeight - list.clientHeight - list.scrollTop < 300) appendBatch();
     }, { signal, passive: true });
     list.addEventListener("click", event => {
         if (!current()) return;
-        const row = event.target.closest(".classmate-picker-row");
-        const id = targeted ? row?.dataset.targetedBoost : row?.dataset.directoryClassmate;
+        const tapped = event.target.closest("[data-targeted-boost], [data-directory-classmate]");
+        const id = targeted ? tapped?.dataset.targetedBoost : tapped?.dataset.directoryClassmate;
         const person = drawn.get(id);
         if (!person || blocked()?.includes(id) !== false || (targeted && activeBoost("targeted", id))) return;
         select(person);
     }, { signal });
     render();
+    if (targeted) return;
+    void offerAdds({
+        root: list, noticesAfter: list, signal, current,
+        find: id => drawn.has(id) ? { person: drawn.get(id), isContact: isContact(id) } : null,
+    }).then(ready => { adds = ready; }, () => null);
 }

@@ -1,7 +1,7 @@
 /* Friends and Add (friends/). Tokens from app/styles.css; the colours below
    are the iPhone's own for these (Six7Theme positiveGreen, error, warning,
    and iOS systemGreen, systemRed and link), light then dark. */
-.friends-screen, .chat-people-list, .chat-search-people, .chat-requests-screen, .chat-fans-screen, .quick-add, .friend-profile-slot, .friends-header-button {
+.friends-screen, .chat-people-list, .chat-search-people, .chat-requests-screen, .chat-fans-screen, .quick-add, .friend-profile-slot, .friends-header-button, .add-slot, .add-notices {
     --friends-accept: #34c759;
     --friends-warning: #ffcc00;
     --friends-yes: #33b34d;
@@ -10,7 +10,8 @@
     --friends-link: #007aff;
     --friends-placeholder: rgba(60,60,67,.3);
 }
-:root[data-theme="dark"] :is(.friends-screen, .chat-people-list, .chat-search-people, .chat-requests-screen, .chat-fans-screen, .quick-add, .friends-header-button) {
+:root[data-theme="dark"] :is(.friends-screen, .chat-people-list, .chat-search-people, .chat-requests-screen, .chat-fans-screen, .quick-add, .friends-header-button, .add-slot, .add-notices),
+.add-slot.on-media, .add-notices.on-media {
     --friends-accept: #61d98f;
     --friends-warning: #ffd166;
     --friends-yes: #61d98f;
@@ -242,6 +243,25 @@
 .friends-pill .friends-spinner { border-color: color-mix(in srgb, var(--on-peach) 25%, transparent); border-top-color: var(--on-peach); }
 .friends-pill-quiet { min-width: 0; border: 0; background: transparent; color: var(--muted); font-size: 15px; }
 .friends-pill-button { cursor: pointer; border: 1px solid var(--outline); }
+/* A block either way: greyed, never why. */
+.friends-pill-unavailable { padding: 0 16px; background: color-mix(in srgb, var(--muted) 12%, transparent); }
+/* 32 px drawn in a 44 px target, where there is little room (a Story's header). */
+.friends-pill-compact { position: relative; isolation: isolate; min-width: 0; gap: 4px; padding: 0 11px; border: 0; background: none; font-size: 14px; }
+.friends-pill-compact::before { content: ""; position: absolute; z-index: -1; inset: 6px 0; border: 2px solid var(--on-peach); border-radius: 999px; background: var(--peach); }
+.friends-pill-compact.friends-pill-accept::before { background: var(--friends-accept); }
+.friends-pill-compact .ui-icon { width: 14px; height: 14px; }
+.friends-pill-compact.friends-pill-busy { min-width: 60px; }
+
+/* MARK: Add on any list (rows.js) */
+.add-slot { flex: none; display: inline-flex; }
+.add-slot[hidden], .add-notices:empty { display: none; }
+.add-slot:focus { outline: none; }
+.add-slot .friends-pill-quiet { padding-inline: 0; }
+.add-slot .friends-pill-unavailable { padding-inline: 16px; }
+.add-notices { display: grid; gap: 8px; padding: 8px 16px; }
+/* Over a photo or video: drawn for the dark, whatever the theme. */
+.on-media { --muted: #c1d2d3; --ink: #f2f7f7; --white: #1b3437; }
+.on-media .friends-error { background: color-mix(in srgb, var(--friends-warning) 20%, var(--white)); }
 
 .friends-empty-card { overflow-wrap: anywhere; display: grid; justify-items: center; gap: 10px; padding: 24px; border: 2px solid var(--outline); border-radius: 20px; background: var(--white); text-align: center; }
 .friends-empty-card strong { font-size: 18px; font-weight: 400; }

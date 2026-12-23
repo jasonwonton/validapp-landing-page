@@ -5,7 +5,7 @@
 // Hooks:
 //   the sheet        [data-contacts-action] choose | not-now | done | retry | invite-friends
 //   the screen       [data-contacts-action] back | choose | tab (data-tab) | switch | reload | more | invite-friends
-//   a friend's row   [data-contacts-add] follow | follow-back (data-person-id), [data-contacts-profile]
+//   a friend's row   [data-add-slot] Add (friends/rows.js), [data-contacts-profile]
 //   anyone else's    [data-contacts-invite]
 
 import { uiIcon } from "../ui-icons.js";
@@ -86,10 +86,10 @@ function rowMarkup({ name, avatar = null, lines = [], trailing = "", profile = n
         : `<span class="contacts-person">${copy}</span>`}${trailing}</li>`;
 }
 
-/** A friend on Valid: their photo, and the iPhone's Add pill under its own rules. */
-export function friendRowMarkup(friend, { avatar, pill = "", opens = false }) {
+/** A friend on Valid: their photo, and Add (friends/rows.js). */
+export function friendRowMarkup(friend, { avatar, opens = false }) {
     return rowMarkup({
-        key: `friend-${friend.id}`, name: friend.name, avatar, trailing: pill, profile: opens ? friend.id : null,
+        key: `friend-${friend.id}`, name: friend.name, avatar, trailing: `<span class="add-slot" data-add-slot="${escapeHTML(friend.id)}" hidden></span>`, profile: opens ? friend.id : null,
         lines: [friend.school, countsLine(friend)],
     });
 }
@@ -134,7 +134,7 @@ export function switchMarkup({ enabled, saving, failed }) {
 
 export function tabsMarkup({ tab, notOnValid, onValid }) {
     const button = (name, label, count) => `<button type="button" role="tab" aria-selected="${tab === name}" data-contacts-action="tab" data-tab="${name}">${escapeHTML(`${label} (${count.toLocaleString()})`)}</button>`;
-    return `<div class="contacts-tabs" role="tablist">${button("not-on", "Not on Valid", notOnValid)}${button("on", "On Valid", onValid)}</div>`;
+    return `<div class="contacts-tabs" role="tablist">${button("on", "On Valid", onValid)}${button("not-on", "Not on Valid", notOnValid)}</div>`;
 }
 
 export const loadingMarkup = () => `<p class="contacts-empty"><span class="contacts-spinner" aria-hidden="true"></span>${escapeHTML(COPY.loading)}</p>`;

@@ -1,7 +1,5 @@
 /* Contacts on the web: the Choose Friends sheet, Settings > Contacts and the Chrome card. */
 
-/* FriendAddButton's green, for the Add back pill (friends/styles.css). */
-.contacts-sheet, .contacts-screen { --friends-accept: #34c759; }
 .contacts-sheet .invite-reward-card .eyebrow, .contacts-screen .invite-reward-card .eyebrow { color: var(--muted); }
 
 /* MARK: The sheet */
@@ -22,7 +20,7 @@
 
 /* The picks: a tall sheet from the first frame, so nothing jumps when the answer lands. */
 .contacts-sheet[data-step="picks"] { height: min(720px, calc(var(--visual-viewport-height, 100dvh) - 32px)); overflow: hidden; background: var(--aqua); }
-.contacts-picks { height: 100%; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.contacts-picks { height: 100%; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto; }
 .contacts-picks-header { display: grid; grid-template-columns: 64px minmax(0, 1fr) 64px; align-items: center; min-height: 60px; padding: 4px 8px; }
 .contacts-picks-header h2 { font-size: 22px; text-align: center; }
 .contacts-done { min-width: 64px; min-height: 48px; padding: 0 8px; border: 0; background: none; color: var(--ink); font-size: 18px; cursor: pointer; }
@@ -52,7 +50,6 @@ button.contacts-person { min-height: 48px; cursor: pointer; }
 .contacts-copy { min-width: 0; display: grid; gap: 2px; line-height: 1.15; }
 .contacts-copy strong { display: -webkit-box; overflow: hidden; font-size: 17px; font-weight: 400; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .contacts-copy small { overflow: hidden; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.contacts-row > .friends-pill { flex: none; }
 .contacts-invite { flex: none; min-width: 84px; min-height: 44px; padding: 0 18px; border: 1px solid var(--outline); border-radius: 999px; background: var(--peach); color: var(--on-peach); font-size: 16px; cursor: pointer; }
 .contacts-invite:active { background: var(--peach-pressed); }
 .contacts-invite:disabled { opacity: var(--button-disabled-opacity); }
@@ -70,8 +67,8 @@ button.contacts-person { min-height: 48px; cursor: pointer; }
     .contacts-copy strong { font-size: 16px; }
     .contacts-face { width: 40px; height: 40px; font-size: 16px; }
     .contacts-copy small { white-space: normal; }
-    .contacts-row > .friends-pill { min-width: 0; padding-inline: 12px; }
-    .contacts-row > .friends-pill .ui-icon { display: none; }
+    .contacts-row .friends-pill { min-width: 0; padding-inline: 12px; }
+    .contacts-row .friends-pill .ui-icon { display: none; }
 }
 
 /* MARK: The Friends page's row */
@@ -87,6 +84,8 @@ button.contacts-person { min-height: 48px; cursor: pointer; }
 .contacts-page { width: min(560px, 100%); flex: 1; display: grid; align-content: start; gap: 14px; margin: 0 auto; padding: 16px 16px 24px; }
 .contacts-page > :empty { display: none; }
 .contacts-screen > .contacts-bar { position: sticky; z-index: 2; bottom: 0; }
+.contacts-screen > .add-notices { position: sticky; z-index: 2; bottom: 0; width: min(560px, 100%); margin: 0 auto; background: var(--aqua); }
+.contacts-screen > .add-notices:has(+ .contacts-bar:not([hidden])) { bottom: calc(63px + max(12px, var(--safe-bottom))); }
 .contacts-screen > .contacts-bar .secondary-button { max-width: 528px; display: block; margin: 0 auto; }
 .contacts-switch { width: 100%; min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 16px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
 .contacts-switch > span:first-child { display: grid; gap: 3px; }

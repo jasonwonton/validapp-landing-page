@@ -7,7 +7,7 @@ import {
 } from "./model.js";
 import {
     contactsSlotMarkup, emptyCardMarkup, followContentMarkup, followRowMarkup, followTabsMarkup, inlineFriendsMarkup, listFrameMarkup, noticesMarkup,
-    pageFrameMarkup, requestsSectionMarkup, searchResultsMarkup, suggestionsSectionMarkup, sentSectionMarkup, spinnerMarkup, suggestionRowMarkup,
+    pageFrameMarkup, requestRowMarkup, requestsSectionMarkup, searchResultsMarkup, suggestionsSectionMarkup, sentSectionMarkup, spinnerMarkup, suggestionRowMarkup,
 } from "./view.js";
 import {
     FOLLOWS_COPY, actionLabel, emptyCopy, explainer, filterRows, followTabs, followerReason, followerRows, followingCount,
@@ -15,6 +15,7 @@ import {
 } from "./follows.js";
 
 import { schoolPeople } from "../classmate-directory.js";
+import { userMessage } from "../user-message.js";
 
 const SEARCH_BATCH = 50;
 // Search can bring the whole roster into the store. Render a page at a
@@ -106,6 +107,14 @@ export function createFriendsPages({
     };
     let schoolMark = null;
     let contactsSlot = null;
+    // Chats' own list of what waits (chat/requests.js), once Chats has run: with it the page
+    // also shows group invitations, and an answer here leaves Chats too. Without it, the add
+    // requests alone.
+    let requestSource = null;
+    let chatRequests = null;
+    // A public account's new followers: one row above, then their own list (chat/request-fans.js).
+    let fansModule = null;
+    let fans = null;
     const listView = { tab: "friends", query: "", error: null, moreFailed: false, loadingMore: false, observer: null };
 
     const faceOf = (person) => (person?.profile_picture_url ? faceURL(person.profile_picture_url) : null);
@@ -154,11 +163,50 @@ export function createFriendsPages({
         page.querySelector("[data-friends-search]").value = "";
         render();
         openScreen(page);
+        void loadChatRequests();
         land();
         void store.loadPage().then(() => {
             render();
             view.landing = null;
         });
+    }
+
+    async function loadChatRequests() {
+        if (!requestSource || !chatsOn()) return;
+        chatRequests = await requestSource.load().catch(() => null) || chatRequests;
+        refresh();
+    }
+
+    const waitingInChats = () => (chatsOn() ? chatRequests : null);
+
+    /** PeopleFansRow's place: drawn once its module is here (nobody without a public account loads it). */
+    function fansMarkup() {
+        const waiting = store.state.requests;
+        if (!(waiting?.fan_count > 0)) return "";
+        if (fansModule) return `<section class="friends-section friends-fans">${fansModule.fansRowMarkup(waiting)}</section>`;
+        void import("../chat/request-fans.js").then((module) => { fansModule = module; refresh(); }, () => null);
+        return "";
+    }
+
+    function openFansList() {
+        fans ||= fansModule.createRequestFans({
+            store, flows, faceURL, openProfile, openScreen, userMessage,
+            closeScreen: (screen, { fromHistory = false } = {}) => closeScreen(screen, { leaving: fromHistory }),
+            currentSession() {
+                const api = getAPI(), viewer = getUserId(), revision = api.sessionRevision;
+                return () => getAPI() === api && getUserId() === viewer && api.sessionRevision === revision;
+            },
+            onAnswered: (chatId, accepted) => requestSource?.answered(chatId, accepted),
+            feedback: (kind) => requestSource?.feedback(kind),
+        });
+        fans.open();
+    }
+
+    /** A chat invitation's own screen, on top of this page: Back and an answer come back here. */
+    function openInvitation(chat) {
+        if (!chat || !isOpen(page)) return;
+        if (requestSource.open(chat)) return closeAll({ leaving: true });
+        leaveForChat(chat.id, { overFriends: true });
     }
 
     function land() {
@@ -266,6 +314,14 @@ export function createFriendsPages({
         if (action === "retry") { void store.loadPage().then(render); return render(); }
         if (action === "see-suggestions") { view.allSuggestions = true; return render(); }
         if (action === "more-friends") return loadNextFriends();
+        if (event.target.closest("[data-open-fans]")) return openFansList();
+        const waiting = waitingInChats() && event.target.closest(".friends-requests button");
+        if (waiting?.disabled) return;
+        if (waiting?.dataset.requestOpen) return openInvitation(chatRequests.chatOf(waiting.dataset.requestOpen));
+        if (waiting && !waiting.dataset.friendsPerson) {
+            view.error = null;
+            return chatRequests.act(waiting, (message) => showResult({ message }));
+        }
         const button = event.target.closest("[data-friends-act]");
         if (button && !button.disabled) {
             const person = personById(button.dataset.personId);
@@ -404,8 +460,12 @@ export function createFriendsPages({
 
     function friendsMarkup() {
         const s = store.state;
-        let html = requestsSectionMarkup({
-            cards: store.incoming(), expanded: view.expanded, faceOf, busyOf, now: new Date(), badgeOf,
+        const waiting = waitingInChats()?.rows();
+        const now = new Date();
+        let html = fansMarkup() + requestsSectionMarkup({
+            rows: waiting ? waiting.map((entry) => entry.draw)
+                : store.incoming().map((card) => () => requestRowMarkup(card, { face: faceOf(card), busy: busyOf(card), now, badge: badgeOf(card) })),
+            mixed: waiting?.some((entry) => entry.invitation), expanded: view.expanded,
         }) + contactsSlotMarkup();
         const friends = store.friendItems();
         const suggestions = s.friends || s.friendsError ? suggestedMarkup(friends.length > 0) : "";
@@ -713,6 +773,7 @@ export function createFriendsPages({
         clearTimeout(view.lookupTimer);
         listView.observer?.disconnect();
         closeAll({ leaving: true });
+        fans?.reset();
         view.observer?.disconnect();
         contactsSlot?.replaceChildren(); // the last account's
         Object.assign(view, { paging: null, moreFailed: false, allSuggestions: false, expanded: false, query: "", lookupKey: null, lookupState: null, lookupPerson: null, classmates: null, error: null, openingId: null, landing: null, returnTo: null });
@@ -721,6 +782,7 @@ export function createFriendsPages({
 
     return {
         open, close, openList, refresh, closeAll, reset,
+        setRequestSource(source) { requestSource = source; chatRequests = null; },
         get screen() { return page; },
         get listScreen() { return list; },
         get contactsSlot() { return ensurePage() && contactsSlot; },

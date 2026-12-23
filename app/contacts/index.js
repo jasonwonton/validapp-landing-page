@@ -11,7 +11,7 @@
 // account; nothing here stores, logs or shows one.
 
 import { createFeatureRequest } from "../feature-request.js";
-import { connectAdds } from "./adds.js";
+import { personCard } from "../chat/creation-friends.js";
 import { inviteByText } from "./invite.js";
 import { COPY, addPicks, pendingRows, phoneKey, readSettings, sortPicks } from "./model.js";
 import { createContactsScreen } from "./screen.js";
@@ -104,8 +104,6 @@ export function createContacts(host) {
             if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) sheet.dialog.close();
             return;
         }
-        const add = event.target.closest("[data-contacts-add]");
-        if (add) return void sheet.adds?.act(add.dataset.personId, add.dataset.contactsAdd);
         const invite = event.target.closest("[data-contacts-invite]");
         if (invite) return void invitePick(invite);
         const action = event.target.closest("[data-contacts-action]")?.dataset.contactsAction;
@@ -165,10 +163,11 @@ export function createContacts(host) {
         const own = sheet, current = host.scope();
         if (own.connecting) return;
         own.connecting = true;
-        void connectAdds(host, {
-            signal: own.controls.signal, current: () => current() && sheet === own,
-            find: (id) => picks.sorted?.onValid.find((friend) => friend.id === id), refresh: renderPills,
-        }).then((adds) => { own.adds = adds; renderPills(); }).catch(() => null);
+        const list = own.dialog.querySelector("[data-contacts-list]");
+        void host.offerAdds({
+            root: list, noticesAfter: list, signal: own.controls.signal, current: () => current() && sheet === own,
+            find: (id) => contactCard(picks.sorted?.onValid, id),
+        }).then((adds) => { own.adds = adds; }, () => null);
     }
 
     /** Uploads whatever the server doesn't have yet (picks made meanwhile too), then asks it who is on Valid. */
@@ -217,7 +216,7 @@ export function createContacts(host) {
     // MARK: - Drawing the picks
 
     function friendRow(friend) {
-        return friendRowMarkup(friend, { avatar: host.assetURL(friend.avatar), pill: sheet?.adds?.markup(friend) || "" });
+        return friendRowMarkup(friend, { avatar: host.assetURL(friend.avatar) });
     }
 
     function inviteRow(person, invites = true) {
@@ -240,17 +239,10 @@ export function createContacts(host) {
         list.innerHTML = sectionMarkup("", limited ? [] : waiting.map((person) => inviteRow(person, false)))
             + sectionMarkup(sorted.onValid.length ? `${COPY.onValid} (${sorted.onValid.length})` : "", sorted.onValid.map(friendRow))
             + sectionMarkup(COPY.inviteFriends, [...(limited ? waiting : []), ...sorted.others].map((person) => inviteRow(person)));
+        sheet.adds?.fill();
         list.scrollTop = top;
         if (phase === "done" && sorted.onValid.length) {
             status.innerHTML = `<span class="visually-hidden">${escapeHTML(`${COPY.onValid} (${sorted.onValid.length})`)}</span>`;
-        }
-    }
-
-    /** Only the pills change after an Add, so nothing being read or tapped is redrawn. */
-    function renderPills() {
-        if (sheet?.step !== "picks" || !picks.sorted) return;
-        for (const friend of picks.sorted.onValid) {
-            replaceTrailing(sheet.dialog.querySelector(`[data-key="friend-${CSS.escape(friend.id)}"]`), sheet.adds?.markup(friend) || "");
         }
     }
 
@@ -323,7 +315,7 @@ export function createContacts(host) {
         }
     }
 
-    const screen = createContactsScreen(host, { settings, invite, isBlocked, reward, replaceTrailing });
+    const screen = createContactsScreen(host, { settings, invite, isBlocked, reward, contactCard });
 
     /** The account left (signed out or switched): nothing of it stays. */
     function reset() {
@@ -341,6 +333,12 @@ export function createContacts(host) {
             screen.render();
         },
     };
+}
+
+/** Someone on Valid from the viewer's own contacts, for Add (friends/rows.js). */
+function contactCard(friends, id) {
+    const friend = friends?.find((item) => item.id === id);
+    return friend ? { person: personCard(friend), isContact: true } : null;
 }
 
 function replaceTrailing(row, markup) {

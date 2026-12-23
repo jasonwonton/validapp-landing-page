@@ -44,6 +44,15 @@ async function preview(page, incoming, friends) {
             }` });
     });
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=chats&friends=empty");
+    // The preview has add requests alone; chat invitations have this place too (chat-requests.spec.js).
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const chats = DemoAPI.prototype.getChats;
+        DemoAPI.prototype.getChats = function (...args) {
+            this.chats = this.chats.filter(chat => chat.membership_status !== "invited");
+            return chats.apply(this, args);
+        };
+    }, modulePath("demo-api.js"));
     await page.getByRole("button", { name: /^sign in$/i }).first().click();
     await page.locator("[data-open-friends]").click();
     return page.locator("#friendsScreen");

@@ -65,3 +65,59 @@ test("a late answer cannot carry requests or friendships to a new session", asyn
     assert.equal(store.relation("target"), null);
     assert.deepEqual(store.friendItems(), []);
 });
+
+// MARK: - Everyone the lists with Add read (friendGraph, readCard)
+
+test("the friends are read once for ten minutes, again after a friendship changes, and never after only an Add", async () => {
+    let reads = 0, clock = Date.parse("2026-12-23T12:00:00Z");
+    const friends = [member("friend")], outgoing = [];
+    const store = createFriendsStore({ getUserId: () => "u1", now: () => new Date(clock), request: async (path, options = {}) => {
+        const { pathname } = new URL(path, "https://demo.invalid");
+        if (pathname.endsWith("/accept")) return { relation: "added", chat_id: null };
+        if (options.method === "POST") { outgoing.push(member("new")); return { relation: "requested", chat_id: null }; }
+        if (pathname.endsWith("/requests")) return { can_add_people: true, incoming: [member("asks")], outgoing };
+        reads++;
+        return { friends, total: friends.length, next_cursor: null };
+    } });
+    const [first, second] = await Promise.all([store.friendGraph(), store.friendGraph()]);
+    assert.equal(first, second);
+    assert.deepEqual([[...first.ids], first.complete, reads], [["friend"], true, 1]);
+    await store.add(member("new"));
+    clock += 9 * 60_000;
+    await store.friendGraph();
+    assert.equal(reads, 1);
+    clock += 2 * 60_000;
+    await store.friendGraph();
+    assert.equal(reads, 2);
+    await store.accept(member("asks"));
+    await store.friendGraph();
+    assert.equal(reads, 3);
+});
+
+test("past 2,000 friends the read says it isn't everyone, and a failed one is asked again", async () => {
+    let page = 0, fails = true;
+    const store = fixture(async path => {
+        if (path.endsWith("requests")) return pending;
+        if (fails) throw new Error("offline");
+        page++;
+        return { friends: [member(`friend-${page}`)], total: 2_001, next_cursor: String(page) };
+    });
+    assert.equal(await store.friendGraph(), null);
+    fails = false;
+    const graph = await store.friendGraph();
+    assert.deepEqual([graph.complete, graph.ids.size], [false, 4]);
+});
+
+test("a card that can't be read never throws, and one read already isn't read again", async () => {
+    let lookups = 0;
+    const store = fixture(async path => {
+        if (path.includes("lookup")) { lookups++; return { user_id: "maya", username: "maya", relation: "none", can_add: true, asks_before_adding: false }; }
+        return { can_add_people: true, incoming: [], outgoing: [] };
+    });
+    await store.loadRequests();
+    await store.readCard({ user_id: "gone" }, async () => { throw new Error("offline"); });
+    assert.equal(store.card("gone").failed, true);
+    for (const person of [{ user_id: "maya" }, { user_id: "maya" }]) await store.readCard(person, async () => "maya");
+    assert.equal(lookups, 1);
+    assert.equal(store.card("maya").can_add, true);
+});

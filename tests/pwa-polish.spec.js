@@ -192,7 +192,7 @@ test("feed timestamps sit directly below the reaction control", async ({ page })
     expect(geometry.timeTop).toBeGreaterThanOrEqual(geometry.reactionBottom);
 });
 
-test("classmate browsing, targeted boost, and TBH use the same iOS-style rows", async ({ page }) => {
+test("targeted boost and TBH share the iOS-style row; a classmate's row keeps its look and adds hearts and Add", async ({ page }) => {
     await signInToDemo(page);
     await page.getByRole("button", { name: "Profile", exact: true }).click();
 
@@ -207,11 +207,14 @@ test("classmate browsing, targeted boost, and TBH use the same iOS-style rows", 
         const style = getComputedStyle(element);
         return [style.minHeight, style.borderTopWidth, style.borderRadius, style.backgroundColor];
     });
-    const directoryStyles = await pickerStyles(directoryRow);
+    // ClassmateAddCard: the same card, with Add on its trailing edge.
+    await expect(directoryRow).toHaveCSS("min-height", "72px");
+    await expect(directoryRow).toHaveCSS("border-radius", "14px");
+    await expect(directoryRow).toHaveCSS("border-bottom-width", "1px");
+    await expect(directoryRow).toHaveCSS("background-color", "rgb(255, 255, 255)");
     const directorySearchStyles = await searchStyles(directory.locator(".classmate-picker-search"));
-    expect(directoryStyles).toEqual(["grid", "46px", "12px", "12px", "72px", "1px", "14px", "rgb(255, 255, 255)"]);
     expect(directorySearchStyles).toEqual(["44px", "1px", "12px", "rgb(255, 255, 255)"]);
-    await expect(directoryRow.getByText("this week", { exact: true })).toBeVisible();
+    await expect(directoryRow.getByRole("button", { name: /^Maya Chen, Senior, \d+ this week/ })).toBeVisible();
     await expect(directoryRow).not.toContainText("@maya_c");
     const askIndicator = directoryRow.locator(".classmate-ask-indicator");
     await expect(askIndicator.locator(".ask-me-symbol")).toBeVisible();
@@ -224,7 +227,7 @@ test("classmate browsing, targeted boost, and TBH use the same iOS-style rows", 
     });
     expect(trailingAlignment).toBeLessThan(1);
 
-    await directoryRow.click();
+    await directoryRow.locator("[data-directory-classmate]").click();
     const classmateProfile = page.getByRole("dialog", { name: "Profile", exact: true });
     const askButton = classmateProfile.getByRole("link", { name: "Ask anonymously", exact: true });
     await expect(askButton).toHaveAttribute("href", "../a/demo-maya_c");
@@ -256,13 +259,13 @@ test("classmate browsing, targeted boost, and TBH use the same iOS-style rows", 
     const targeted = page.locator("#targetedBoostDialog .classmate-picker-row").first();
     const targetedStyles = await pickerStyles(targeted);
     const targetedSearchStyles = await searchStyles(page.locator("#targetedBoostDialog .classmate-picker-search"));
-    expect(targetedStyles).toEqual(directoryStyles);
+    expect(targetedStyles).toEqual(["grid", "46px", "12px", "12px", "72px", "1px", "14px", "rgb(255, 255, 255)"]);
     expect(targetedSearchStyles).toEqual(directorySearchStyles);
     await page.locator("#targetedBoostDialog [data-close-dialog]").click();
 
     await page.getByRole("button", { name: /Request a TBH for/ }).click();
     const tbh = page.locator("#tbhRequestDialog .classmate-picker-row").first();
-    expect(await pickerStyles(tbh)).toEqual(directoryStyles);
+    expect(await pickerStyles(tbh)).toEqual(targetedStyles);
     expect(await searchStyles(page.locator("#tbhRequestDialog .classmate-picker-search"))).toEqual(directorySearchStyles);
     const tbhMaya = page.getByRole("dialog", { name: "Request a TBH" }).getByRole("button", { name: "Maya Chen, Senior" });
     await expect(tbhMaya.locator("img")).toBeVisible();

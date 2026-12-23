@@ -70,18 +70,19 @@ export function headerButtonMarkup({ label, count }) {
 
 // MARK: - Pills
 
-/** A row's pill (FriendAddButton). `act` is the data-*-act attribute name. */
-export function pillMarkup(pill, { personId, act = "data-friends-act", busy = false } = {}) {
+/** A row's pill (FriendAddButton). `act` is the data-*-act attribute name; `compact` where there is little room (a Story's header). */
+export function pillMarkup(pill, { personId, act = "data-friends-act", busy = false, compact = false } = {}) {
     if (!pill || pill.kind === "none") return "";
-    if (busy) return `<span class="friends-pill friends-pill-busy" role="status" aria-label="${attr(COPY.loading)}"><span class="friends-spinner" aria-hidden="true"></span></span>`;
+    const size = compact ? " friends-pill-compact" : "";
+    if (busy) return `<span class="friends-pill friends-pill-busy${size}" role="status" aria-label="${attr(COPY.loading)}"><span class="friends-spinner" aria-hidden="true"></span></span>`;
     const id = attr(personId);
     switch (pill.kind) {
     case "follow":
-        return `<button class="friends-pill friends-pill-follow" type="button" ${act}="follow" data-person-id="${id}" aria-label="${attr(pill.ariaLabel)}"${pill.disabled ? ` disabled aria-description="${attr(pill.ariaValue || "")}"` : ""}>${icon("add")}<span>${escapeHTML(pill.label)}</span></button>`;
+        return `<button class="friends-pill friends-pill-follow${size}" type="button" ${act}="follow" data-person-id="${id}" aria-label="${attr(pill.ariaLabel)}"${pill.disabled ? ` disabled aria-description="${attr(pill.ariaValue || "")}"` : ""}>${icon("add")}<span>${escapeHTML(pill.label)}</span></button>`;
     case "follow_back":
-        return `<button class="friends-pill friends-pill-accept" type="button" ${act}="follow-back" data-person-id="${id}" aria-label="${attr(pill.ariaLabel)}">${uiIcon("check")}<span>${escapeHTML(pill.label)}</span></button>`;
+        return `<button class="friends-pill friends-pill-accept${size}" type="button" ${act}="follow-back" data-person-id="${id}" aria-label="${attr(pill.ariaLabel)}">${uiIcon("check")}<span>${escapeHTML(pill.label)}</span></button>`;
     default:
-        return `<span class="friends-pill friends-pill-quiet">${escapeHTML(pill.label)}</span>`;
+        return `<span class="friends-pill friends-pill-quiet${pill.kind === "unavailable" ? " friends-pill-unavailable" : ""}">${escapeHTML(pill.label)}</span>`;
     }
 }
 
@@ -162,12 +163,18 @@ export function requestRowMarkup(card, { face, busy = false, now = new Date(), b
     </article>`;
 }
 
-export function requestsSectionMarkup({ cards, expanded, faceOf, busyOf, now, badgeOf = () => "" }) {
-    const layout = requestsLayout(cards.length, expanded);
+/**
+ * What waits on the viewer, three rows until See all. `rows`: how each is drawn
+ * (requestRowMarkup, or a chat invitation's, chat/requests.js). `mixed`: a chat
+ * invitation is among them, so "Added you" isn't true of all.
+ */
+export function requestsSectionMarkup({ rows, mixed = false, expanded }) {
+    const layout = requestsLayout(rows.length, expanded);
     if (!layout.shown) return "";
-    return `<section class="friends-section friends-requests" aria-label="${attr(COPY.requestsTitle)}">
-        ${sectionTitle(COPY.requestsTitle, cards.length, { red: true, label: COPY.requestsLabel(cards.length) })}
-        ${cards.slice(0, layout.shown).map((card) => requestRowMarkup(card, { face: faceOf(card), busy: busyOf(card), now, badge: badgeOf(card) })).join("")}
+    const title = mixed ? COPY.requestsMixedTitle : COPY.requestsTitle;
+    return `<section class="friends-section friends-requests" aria-label="${attr(title)}">
+        ${sectionTitle(title, rows.length, { red: true, label: COPY.requestsLabel(title, rows.length) })}
+        ${rows.slice(0, layout.shown).map((draw) => draw()).join("")}
         ${layout.seeAll ? `<button class="friends-see-all" type="button" data-haptic="selection" data-friends-action="see-all"><span>${escapeHTML(COPY.seeAll(layout.seeAll))}</span>${icon("expand")}</button>` : ""}
     </section>`;
 }

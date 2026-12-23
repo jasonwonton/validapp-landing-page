@@ -103,7 +103,7 @@ function sendSummary(names) {
 
 export function createStoryViewer({
     root, api, getUser, getConfig = () => null, escapeHTML, showToast,
-    safeURL, displayName, onViewed, onChanged, onClosed, openProfile = null,
+    safeURL, displayName, onViewed, onChanged, onClosed, openProfile = null, offerAdds = null,
 }) {
     const chatsEnabled = () => {
         const config = getConfig?.();
@@ -131,6 +131,7 @@ export function createStoryViewer({
                     <header>
                         <button type="button" class="story-author-link" data-story-author-profile><span class="story-header-avatar" aria-hidden="true"></span><strong></strong></button>
                         <span class="story-author"><small></small></span>
+                        <span class="add-slot on-media" hidden></span>
                         <button type="button" class="story-icon-button" data-story-options aria-label="Story options" aria-haspopup="dialog">${uiIcon("more")}</button>
                         <button type="button" class="story-icon-button" data-close-story aria-label="Close Story" autofocus>${uiIcon("close")}</button>
                     </header>
@@ -364,6 +365,30 @@ export function createStoryViewer({
         $(".story-person-actions [data-story-previous-person]").disabled = authorIndex === 0;
         $(".story-person-actions [data-story-next-person]").disabled = authorIndex + 1 >= authors.length;
         dialog.classList.toggle("owner", Boolean(author.is_owner));
+        offerAuthorAdd(author);
+    }
+
+    // Not friends yet: Add, small, in the Story's header (StoryViewerChrome). The Story waits
+    // from the tap until it is sent or cancelled. One offer per author, so an answer that
+    // comes late never asks about someone whose Story has gone by.
+    let authorAdds = null;
+    function offerAuthorAdd(author) {
+        const id = author?.is_owner ? "" : String(author?.user_id || "");
+        if (authorAdds?.id === id) return;
+        authorAdds?.life.abort();
+        setPaused("adding", false);
+        const slot = $(".story-top .add-slot"), life = new AbortController(), mine = authorAdds = { id, life };
+        const empty = slot.cloneNode();
+        empty.hidden = true;
+        empty.dataset.addSlot = id;
+        slot.replaceWith(empty);
+        if (!id) return;
+        void offerAdds?.({
+            root: $(".story-top"), noticesAfter: $(".story-top"), onMedia: true, showsFriends: false, signal: life.signal,
+            current: () => authorAdds === mine && (dialog.open || suspended),
+            find: () => ({ person: author }),
+            onAsking: (asking) => { if (authorAdds === mine) setPaused("adding", asking); },
+        }).catch(() => null);
     }
 
     // "with Mia, Jake" under a Story; each name opens that classmate's profile (StoryTagChips).
@@ -839,6 +864,8 @@ export function createStoryViewer({
     });
     function teardown() {
         generation += 1;
+        authorAdds?.life.abort();
+        authorAdds = null;
         clearTimeout(heldAdvance);
         heldAdvance = null;
         awaitsMore = false;
@@ -1340,7 +1367,26 @@ export function createStoryViewer({
         renderViewersTitle();
         setPaused("viewers", true);
         if (!viewersSheet.open) viewersSheet.showModal();
+        offerViewerAdds();
         await loadViewers({ reset: true });
+    }
+
+    // Someone who isn't a friend yet has Add in the chat bubble's place, and Chat first in
+    // their … (StoryViewersSheet.viewerRow); the bubble stays until that's known.
+    let viewerAdds = null;
+    function offerViewerAdds() {
+        viewerAdds?.life.abort();
+        const life = new AbortController(), mine = viewerAdds = { life, ready: null };
+        void offerAdds?.({
+            root: $(".story-viewers-list"), noticesAfter: $(".story-viewers-list"), showsFriends: false, signal: life.signal,
+            current: () => viewerAdds === mine && viewersSheet.open,
+            find: (id) => { const person = viewerById(id); return person ? { person } : null; },
+            onChange: () => placeViewerAdds(),
+        }).then((adds) => { mine.ready = adds; placeViewerAdds(); }, () => null);
+    }
+    const offersViewerAdd = (id) => Boolean(viewerAdds?.ready?.action(id));
+    function placeViewerAdds() {
+        for (const row of viewersSheet.querySelectorAll(".story-viewer-row")) row.classList.toggle("offers-add", offersViewerAdd(row.querySelector(".add-slot").dataset.addSlot));
     }
 
     // StoryViewersModel.title(knownCount:).
@@ -1388,7 +1434,7 @@ export function createStoryViewer({
             // Photo and name open their profile; the bubble opens the chat; … opens their actions.
             const identity = `<span class="story-viewer-avatar">${avatar ? mediaImageMarkup(avatar, { initials: name.slice(0, 1).toUpperCase() }) : `<span>${escapeHTML(name.slice(0, 1).toUpperCase())}</span>`}</span><span class="story-viewer-copy"><strong>${escapeHTML(name)}</strong><small>${escapeHTML(subtitle)}</small></span>`;
             const chat = chats ? `<button type="button" class="story-viewer-chat" data-message-viewer="${id}" aria-label="${escapeHTML(`Chat with ${name}`)}">${uiIcon("chat")}</button>` : "";
-            return `<article class="story-viewer-row"><button type="button" class="story-viewer-identity" data-viewer-profile="${id}" ${openProfile ? "" : "disabled"}>${identity}</button>${badge}${chat}<button type="button" class="story-viewer-more" data-viewer-more="${id}" aria-label="${escapeHTML(`More for ${name}`)}">${uiIcon("more")}</button></article>`;
+            return `<article class="story-viewer-row"><button type="button" class="story-viewer-identity" data-viewer-profile="${id}" ${openProfile ? "" : "disabled"}>${identity}</button>${badge}<span class="add-slot" data-add-slot="${id}" hidden></span>${chat}<button type="button" class="story-viewer-more" data-viewer-more="${id}" aria-label="${escapeHTML(`More for ${name}`)}">${uiIcon("more")}</button></article>`;
         }).join("");
         if (viewerCursor && viewerRows.length < MAX_STORY_VIEWERS) {
             // The next page loads as the last row comes on screen (StoryViewersModel.viewerAppeared): an unlabelled sentinel.
@@ -1400,6 +1446,7 @@ export function createStoryViewer({
                 viewersObserver.observe(list.querySelector("[data-more-story-viewers]"));
             }
         }
+        viewerAdds?.ready?.fill();
     }
 
     async function loadViewers({ reset = false } = {}) {
@@ -1437,7 +1484,8 @@ export function createStoryViewer({
         return viewerRows.find((viewer) => String(viewer.user_id) === String(userId)) || null;
     }
 
-    // A viewer's …: Report or Block them (PersonActionsSheet's safety rows).
+    // A viewer's …: Chat while Add has the bubble's place, then Report or Block them
+    // (PersonActionsSheet's safety rows).
     async function viewerActions(userId) {
         const viewer = viewerById(userId);
         if (!viewer) return;
@@ -1449,11 +1497,14 @@ export function createStoryViewer({
         const firstName = viewer.first_name || displayName(viewer);
         const avatar = safeURL(viewer.profile_picture_url);
         const initial = displayName(viewer).slice(0, 1).toUpperCase();
+        const bubble = [...viewersSheet.querySelectorAll("[data-message-viewer]")].find((button) => button.dataset.messageViewer === String(userId));
+        const chats = bubble && !bubble.disabled && offersViewerAdd(userId) ? [{ value: "chat", label: "Chat", icon: "chat" }] : [];
         const choice = await storyOptionsSheet({
             title: displayName(viewer),
             avatar: avatar ? mediaImageMarkup(avatar, { initials: initial, loading: "eager" }) : `<span>${escapeHTML(initial)}</span>`,
-            groups: [PERSON_ROWS], escapeHTML,
+            groups: [chats, PERSON_ROWS], escapeHTML,
         });
+        if (choice === "chat") return void messageViewer(viewer.user_id, bubble);
         if (choice === "report") {
             const sent = await flows.reportPerson({
                 api, viewerId: getUser().id, reportedUserId: viewer.user_id, firstName,
@@ -1582,6 +1633,8 @@ export function createStoryViewer({
     });
     viewersSheet.addEventListener("close", () => {
         viewersObserver?.disconnect();
+        viewerAdds?.life.abort();
+        viewerAdds = null;
         viewersItem = null;
         setPaused("viewers", false);
     });

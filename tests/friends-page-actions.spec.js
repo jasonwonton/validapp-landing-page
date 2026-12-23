@@ -72,9 +72,19 @@ async function signIn(page, query = "", setup = null) {
     await page.getByRole("button", { name: /^sign in$/i }).first().click();
 }
 
+// Chat invitations have the top of the page too (chat-requests.spec.js); here, only add requests.
+const noInvitations = (page) => page.evaluate(async (path) => {
+    const { DemoAPI } = await import(path);
+    const chats = DemoAPI.prototype.getChats;
+    DemoAPI.prototype.getChats = function (...args) {
+        this.chats = this.chats.filter((chat) => chat.membership_status !== "invited");
+        return chats.apply(this, args);
+    };
+}, modulePath("demo-api.js"));
+
 async function openFriends(page, data) {
     await serve(page, data);
-    await signIn(page, "&tab=chats");
+    await signIn(page, "&tab=chats", () => noInvitations(page));
     await page.locator("[data-open-friends]").click();
     await expect(friends(page).locator(".friends-inline")).toBeVisible();
     return friends(page);

@@ -9,7 +9,8 @@ import * as API from "./api.js";
 import { COPY, QUICK_ADD, asksBeforeAdding, failureMessage, resetsAtOf, sameId } from "./model.js";
 
 const REQUESTS_MAX_AGE_MS = 60_000;
-const GROUP_GRAPH_MAX_AGE_MS = 10 * 60_000; // FriendGraphCache.ttl
+const GRAPH_MAX_AGE_MS = 10 * 60_000; // FriendGraphCache.ttl
+const GRAPH_PAGES = 4;
 const FRIENDS_PAGE = 100;
 const FRIENDS_SEARCH_PAGE = 500;
 const FRIENDS_MAX_PAGES = 40;
@@ -53,7 +54,7 @@ function freshState() {
 export function createFriendsStore({ request, getUserId, userMessage, now = () => new Date() }) {
     let state = freshState();
     let generation = 0;
-    let groupRead = null;
+    let graphRead = null;
     // A fresh read replaces the whole list. Rollbacks only apply to the
     // version the user acted on, including pages appended to that version.
     let rosterRead = 0, suggestionsRead = 0, poolRead = 0;
@@ -61,8 +62,9 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
     const tasks = { requests: null, friends: null, allFriends: null, suggestions: null };
     let limitTimer = null;
 
+    /** `changed`: who the account's friends are may have changed. */
     const emit = (detail = {}) => {
-        if (detail.changed) groupRead = null;
+        if (detail.changed) graphRead = null;
         events.dispatchEvent(new CustomEvent("change", { detail }));
     };
     const viewer = () => {
@@ -179,6 +181,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         tasks.requests = API.getRequests(request, userId)
             .then((answer) => {
                 if (!alive(userId, epoch)) return null;
+                const waited = [...incoming(), ...outgoing()];
                 state.requests = {
                     can_add_people: answer?.can_add_people !== false,
                     outgoingKnown: Array.isArray(answer?.outgoing) && answer.outgoing.every(person => person?.user_id),
@@ -195,7 +198,10 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
                 for (const person of [...state.requests.incoming, ...state.requests.outgoing]) {
                     state.relations.delete(String(person.user_id).toLowerCase());
                 }
-                emit({ kind: "requests" });
+                // Gone from both lists with no answer here: maybe a friend now
+                // (accepted elsewhere), which a graph read before that can't say.
+                const answered = waited.filter((person) => !relation(person.user_id)).map((person) => person.user_id);
+                emit({ kind: "requests", answered, changed: answered.length > 0 });
                 return state.requests;
             })
             .catch((error) => {
@@ -280,33 +286,45 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         return tasks.allFriends;
     }
 
-    // GroupAddFriendsModel only offers a batch after a complete graph. Share
-    // the bounded friend read across rooms until a relationship changes.
-    async function groupKnown() {
+    /**
+     * Who the account's friends are, all at once (iOS FriendGraphCache): one
+     * bounded read shared by every list with Add (rows.js) and the group
+     * chip, kept ten minutes, dropped when a friendship changes (a request
+     * sent or cancelled leaves the friends as they were). `complete` is false
+     * past the pages it goes through: someone it doesn't name may still be a
+     * friend. Null when it, or the requests beside it, can't be read.
+     */
+    async function friendGraph() {
         const userId = viewer(), epoch = generation;
         if (!userId) return null;
         const pending = await loadRequests();
         if (!alive(userId, epoch) || !pending?.outgoingKnown) return null;
         const at = now().getTime();
-        if (groupRead && at - groupRead.at < GROUP_GRAPH_MAX_AGE_MS) return groupRead.promise;
+        if (graphRead && at - graphRead.at < GRAPH_MAX_AGE_MS) return graphRead.promise;
         const read = { at };
-        groupRead = read;
+        graphRead = read;
         read.promise = (async () => {
             const ids = new Set();
             let cursor = null;
-            for (let page = 0; page < 4; page++) {
+            for (let page = 0; page < GRAPH_PAGES; page++) {
                 const data = await API.getFriends(request, userId, { limit: FRIENDS_SEARCH_PAGE, cursor });
-                if (groupRead !== read || !alive(userId, epoch) || !Array.isArray(data?.friends) || data.friends.some(p => !p?.user_id)) return null;
+                if (graphRead !== read || !alive(userId, epoch) || !Array.isArray(data?.friends) || data.friends.some(p => !p?.user_id)) return null;
                 for (const person of data.friends) ids.add(person.user_id);
-                if (data.next_cursor == null) return data.total === ids.size ? ids : null;
+                if (data.next_cursor == null) return data.total === ids.size ? { ids, complete: true } : null;
                 if (!data.next_cursor || cursor === data.next_cursor) return null;
                 cursor = data.next_cursor;
             }
-            return null;
+            return { ids, complete: false };
         })().catch(() => null);
-        const ids = await read.promise;
-        if (!ids && groupRead === read) groupRead = null;
-        return ids;
+        const graph = await read.promise;
+        if (!graph && graphRead === read) graphRead = null;
+        return graph;
+    }
+
+    /** GroupAddFriendsModel only offers a batch after a complete graph. */
+    async function groupKnown() {
+        const graph = await friendGraph();
+        return graph?.complete ? graph.ids : null;
     }
 
     async function addGroupFriends(chatId, members) {
@@ -544,6 +562,26 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
     }
 
     /**
+     * Their card before Add on a list (AddPeopleModel.loadCardFindingUsername):
+     * read once, `findUsername` saying the username where the list doesn't.
+     * Never throws: with the card unread, Add asks "Do you know them?" first.
+     */
+    async function readCard(person, findUsername) {
+        const userId = viewer(), epoch = generation;
+        const looked = card(person.user_id);
+        if (!userId || !canAddPeople() || (looked && !looked.failed && !looked.notFound)) return;
+        try {
+            const username = person.username || await findUsername(person.user_id);
+            if (!alive(userId, epoch)) return;
+            if (!username) throw new Error("No username");
+            await lookup(username, { personId: person.user_id });
+        } catch (_) {
+            const id = String(person.user_id).toLowerCase();
+            if (alive(userId, epoch) && !state.cards.has(id)) state.cards.set(id, { failed: true });
+        }
+    }
+
+    /**
      * An add link opened here (AddLinkProfileModel.load): the person's card,
      * kept like a lookup's. Throws the server's error (404
      * add_link_not_found, 403 people_adding_unavailable, 429).
@@ -631,7 +669,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
                 emit({ kind: "relation", personId: person.user_id });
                 return { ok: false, message: COPY.requestNotSent };
             }
-            emit({ kind: "relation", personId: person.user_id, changed: true });
+            emit({ kind: "relation", personId: person.user_id, changed: outcome.relation === "added" });
             return { ok: true, relation: outcome.relation, outcome };
         } catch (error) {
             if (!alive(userId, epoch)) return { ok: false };
@@ -745,7 +783,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         emit({ kind: "relation", personId: person.user_id });
         try {
             await API.ignoreRequest(request, userId, person.user_id);
-            if (alive(userId, epoch)) emit({ kind: "relation", personId: person.user_id, changed: true });
+            if (alive(userId, epoch)) emit({ kind: "relation", personId: person.user_id });
             return { ok: true };
         } catch (error) {
             if (!alive(userId, epoch)) return { ok: false };
@@ -776,7 +814,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
             state.chatIds.delete(id);
             const looked = state.cards.get(id);
             if (looked && !looked.notFound && !looked.failed) state.cards.set(id, { ...looked, relation: "none", relationship: "none" });
-            emit({ kind: "relation", personId: person.user_id, changed: true });
+            emit({ kind: "relation", personId: person.user_id });
             return { ok: true };
         } catch (error) {
             if (!alive(userId, epoch)) return { ok: false };
@@ -896,7 +934,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
 
     function reset() {
         generation++;
-        groupRead = null;
+        graphRead = null;
         clearTimeout(limitTimer);
         for (const key of Object.keys(tasks)) tasks[key] = null;
         state = freshState();
@@ -907,8 +945,8 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         events,
         get state() { return state; },
         relation, isResolved, card, isForgotten: (personId) => state.forgotten.has(String(personId).toLowerCase()), isPublic, chatId, isBusy, canAddPeople, addLimitMessage, asksBefore,
-        incoming, outgoing, friendItems, groupKnown, addGroupFriends,
-        loadRequests, loadFriends, loadMoreFriends, loadAllFriends, loadSuggestions, loadQuickAdd, loadAddQuota, loadPage, lookup, resolveLink, myLink,
+        incoming, outgoing, friendItems, friendGraph, groupKnown, addGroupFriends,
+        loadRequests, loadFriends, loadMoreFriends, loadAllFriends, loadSuggestions, loadQuickAdd, loadAddQuota, loadPage, lookup, readCard, resolveLink, myLink,
         loadFollows, loadFans, fansPage, answeredFan, ignoreAllFans, dropFan, dropFollowing, noteFollowerGone,
         add, accept, ignore, cancel, unfriend, dismiss, forget, noteRequestAnswer, noteChatSend, requestFromChat, reset,
     };
