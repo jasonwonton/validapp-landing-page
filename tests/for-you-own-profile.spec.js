@@ -352,17 +352,22 @@ test("a tap stays on the profile button when the avatar finishes loading mid-pre
 
 // The real /current response is account-wide, with no destination identity.
 async function importFixture(page, scenario) {
+    const resumed = ["restart", "lost-stop", "resume", "retired"].includes(scenario);
     await signIn(page, "foryou=1", IMPORT);
-    await page.evaluate(async ({ path, scenario }) => {
+    await page.evaluate(async ({ path, scenario, resumed }) => {
         const { importTikTok } = await import(path);
         const job = { import_id: "i1", handle: "test.demo", state: "importing", counts: {}, poll_after_ms: 1500,
             items: [{ state: "queued", source_video_id: "v1", caption: "First clip" }] };
-        let selected = "p1", current = scenario === "restart", polls = 0;
+        let selected = "p1", current = resumed, polls = 0;
+        window.importHidden = hidden => {
+            Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+            document.dispatchEvent(new Event("visibilitychange"));
+        };
         window.importRequests = [];
         window.switchElsewhere = () => { selected = "p2"; };
         window.openImport = (id) => {
             selected = id;
-            void importTikTok({ api, current: () => true, identity: { id, username: id, allowed_post_audiences: ["followers"] } });
+            void importTikTok({ api, current: () => scenario !== "retired" || selected === id, identity: { id, username: id, allowed_post_audiences: ["followers"] } });
         };
         const api = {
             userId: () => "u1",
@@ -370,6 +375,13 @@ async function importFixture(page, scenario) {
             request: async (url, { method = "GET" } = {}) => {
                 window.importRequests.push([method, url.split("/tiktok-imports").pop()]);
                 if (url.endsWith("/current")) return current ? { ...job } : null;
+                if (scenario === "lost-stop") {
+                    if (method === "DELETE") {
+                        job.state = "cancelled";
+                        throw { status: 0 };
+                    }
+                    return { ...job };
+                }
                 if (url.endsWith("/undo")) return { ...job, counts: { removed: 1 }, can_undo: false };
                 if (method === "POST") {
                     current = true;
@@ -381,11 +393,11 @@ async function importFixture(page, scenario) {
             },
         };
         window.finishImport = () => Object.assign(job, { state: "done", counts: { posted: 1 }, can_undo: true });
-        if (current) window.finishImport();
+        if (scenario === "restart") window.finishImport();
         window.openImport("p1");
-    }, { path: modulePath("for-you/tiktok-import.js"), scenario });
+    }, { path: modulePath("for-you/tiktok-import.js"), scenario, resumed });
     const dialog = page.getByRole("dialog", { name: "Import from TikTok" });
-    if (scenario !== "restart") {
+    if (!resumed) {
         await dialog.getByRole("textbox").fill("@test.demo");
         await dialog.getByRole("button", { name: "Find my TikToks" }).click();
     }
@@ -443,4 +455,66 @@ test("TikTok rechecks the active profile before stopping an import", async ({ pa
     await sheet.getByRole("button", { name: "Stop", exact: true }).click();
     await expect(sheet).toHaveCount(0);
     expect(await page.evaluate(() => window.importRequests.some(([method]) => method === "DELETE"))).toBe(false);
+});
+
+test("TikTok reads status after a lost Stop reply without repeating the cancellation", async ({ page }, info) => {
+    await page.clock.install();
+    const sheet = await importFixture(page, "lost-stop");
+    await sheet.getByRole("button", { name: "Stop importing" }).click();
+    await sheet.getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(sheet.getByRole("status")).toContainText("Couldn’t load your import.");
+    await page.evaluate(() => importHidden(true));
+    await page.clock.fastForward(5000);
+    expect(await page.evaluate(() => importRequests)).toEqual([["GET", "/current"], ["DELETE", "/i1"]]);
+    await page.evaluate(() => importHidden(false));
+    await page.clock.fastForward(100);
+    await expect(sheet).toContainText("Import stopped.", { timeout: 1300 });
+    for (const [colorScheme, width] of [["dark", 320], ["light", 390]]) {
+        await page.emulateMedia({ colorScheme });
+        await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+        await page.screenshot({ path: info.outputPath("stop-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
+    }
+    await page.clock.fastForward(5000);
+    expect(await page.evaluate(() => importRequests)).toEqual([["GET", "/current"], ["DELETE", "/i1"], ["GET", "/i1"]]);
+});
+
+for (const scenario of ["resume", "retired"]) test("TikTok status on return · " + scenario, async ({ page }) => {
+    await page.clock.install();
+    const sheet = await importFixture(page, scenario);
+    await expect(sheet.locator("progress")).toBeVisible();
+    await page.evaluate(() => importHidden(true));
+    await page.clock.fastForward(5000);
+    expect(await page.evaluate(() => importRequests)).toEqual([["GET", "/current"]]);
+    await page.evaluate(retired => {
+        if (retired) switchElsewhere();
+        importHidden(false);
+        importHidden(false);
+    }, scenario === "retired");
+    await page.clock.fastForward(100);
+    if (scenario === "retired") {
+        await expect(sheet).toHaveCount(0);
+        expect(await page.evaluate(() => importRequests)).toEqual([["GET", "/current"]]);
+    } else {
+        await expect(sheet.getByText("1 posted", { exact: true })).toBeVisible();
+        expect(await page.evaluate(() => importRequests)).toEqual([["GET", "/current"], ["GET", "/i1"]]);
+    }
+});
+
+test("TikTok returning during Stop confirmation leaves the decision to the user", async ({ page }) => {
+    await page.clock.install();
+    const sheet = await importFixture(page, "resume");
+    await sheet.getByRole("button", { name: "Stop importing" }).click();
+    await page.evaluate(() => importHidden(true));
+    await page.clock.fastForward(5000);
+    await page.evaluate(() => importHidden(false));
+    await page.clock.fastForward(5000);
+    await expect(sheet).toContainText("Stop importing?");
+    expect(await page.evaluate(() => importRequests)).toEqual([["GET", "/current"]]);
+    await sheet.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.evaluate(() => { importHidden(true); importHidden(false); });
+    await page.clock.fastForward(200);
+    expect(await page.evaluate(() => importRequests)).toEqual([["GET", "/current"]]);
+    await page.clock.fastForward(1500);
+    await expect(sheet.getByText("1 posted", { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => importRequests)).toEqual([["GET", "/current"], ["GET", "/i1"]]);
 });

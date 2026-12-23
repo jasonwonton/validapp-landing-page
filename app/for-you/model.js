@@ -283,7 +283,10 @@ export class FeedList {
             added.push(post);
         }
         this.posts.push(...added);
-        this.cursor = page?.next_cursor || null;
+        // ForYouFeedPages.receive treats a repeated cursor as the end,
+        // even when this page added a post.
+        const next = page?.next_cursor || null;
+        this.cursor = next === this.cursor ? null : next;
         this.loadedOnce = true;
         return added;
     }

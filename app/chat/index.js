@@ -1,3 +1,4 @@
+import { appendPage, requestBody } from "../search/paging.js";
 import { cameraStreamRequest, releaseStreamRequest } from "../camera/stream-request.js";
 import { planTokenFromURL } from "../routes/plan-link.js";
 import { bindMessageActions, messageActionsMarkup } from './actions.js';
@@ -709,8 +710,11 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
     }
     $('[data-retake-memento]').addEventListener('click', startMementoCamera);
     let searchGeneration = 0;
-    function closeSearch() {
+    let searchSession;
+    function resetSearch() {
         searchGeneration++;
+        searchSession = null;
+        $('.chat-search-results').replaceChildren();
         $('.chat-search-form').classList.add('hidden');
         $('.chat-search-form input').value = '';
         $('.chat-search-results').classList.add('hidden');
@@ -719,6 +723,9 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         $('[data-focus-chat-search]').setAttribute('aria-expanded', 'false');
         $('[data-clear-chat-search]').hidden = true;
         searchSubmitted = false; searchResponse = null; searchError = ''; searchLoading = false;
+    }
+    function closeSearch() {
+        resetSearch();
         renderRecentConversations();
         renderSayHi();
         $('[data-focus-chat-search]').focus({ preventScroll: true });
@@ -732,6 +739,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
     });
     $('[data-focus-chat-search]').addEventListener('click', () => {
         social?.cancelRecent();
+        if (!searchCurrent()) searchSession = { owner: userId(), revision: api.sessionRevision };
         $('.chat-search-form').classList.remove('hidden');
         $('[data-focus-chat-search]').setAttribute('aria-expanded', 'true');
         $('.chat-search-form input').focus();
@@ -1156,6 +1164,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         } catch { /* A failed optional module must leave ordinary chats usable. */ }
     }
     window.addEventListener("valid:signed-out", () => {
+        resetSearch();
         activation = null;
         resetSocial();
     });
@@ -1163,6 +1172,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
     window.addEventListener("valid:config-refreshed", () => void syncSocial(true));
 
     function resetForUser() {
+        resetSearch();
         resetSocial();
         listGeneration += 1;
         store.state.loadingList = false;
@@ -1197,6 +1207,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
 
     async function activate(context) {
         if ((userId() ? String(userId()) : null) !== viewUserId) resetForUser();
+        if (searchSession) searchCurrent();
         social?.cancelRecent();
         ensureHistoryReceipts();
         activation = context;
@@ -1592,11 +1603,28 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         });
     }
 
+    // The inbox view survives sign-out. A late page must not redraw a
+    // previous viewer's search, even on re-login to the same account.
+    function searchCurrent(generation = searchGeneration) {
+        if (generation !== searchGeneration || !searchSession) return false;
+        if (searchSession.owner && searchSession.owner === userId() && searchSession.revision === api.sessionRevision) return true;
+        resetSearch();
+        return false;
+    }
+
+    const resultRow = (item, messageId = null) => `<article class="chat-row chat-search-row"><button class="chat-row-main" type="button" data-search-chat="${escapeChatHTML(item.chat_id)}" ${messageId ? `data-search-message="${escapeChatHTML(messageId)}"` : ''}><span class="chat-avatar-wrap"><span class="chat-avatar"><span>${escapeChatHTML(String(item.title || "C").slice(0, 1).toUpperCase())}</span></span></span><span class="chat-row-copy"><span class="chat-row-title"><strong>${escapeChatHTML(item.title || "Chat")}</strong></span><span class="chat-status-line plain"><span class="chat-status-text">${escapeChatHTML(item.snippet || item.subtitle || "")}</span></span></span></button></article>`;
+
+    function nextSearchButton(type) {
+        if (!searchResponse?.[type]?.next_cursor) return "";
+        return `<button type="button" data-search-more="${type}" aria-describedby="chat-search-${type}">Show more</button>`;
+    }
+
     function renderSearchResults() {
         const query = $(".chat-search-form input").value.trim();
         const results = $(".chat-search-results");
         $('[data-clear-chat-search]').hidden = !query;
         if (!query) {
+            results.replaceChildren();
             results.classList.add("hidden");
             $(".chat-list").classList.remove("hidden");
             renderRecentConversations();
@@ -1608,18 +1636,18 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         const localIds = new Set(local.map(chat => chat.id));
         const remoteChats = (searchResponse?.chats?.items || []).filter(item => !localIds.has(String(item.chat_id || item.id)));
         const remoteMessages = searchResponse?.messages?.items || [];
-        const hasResults = local.length || remoteChats.length || remoteMessages.length;
-        const resultRow = (item, messageId = null) => `<article class="chat-row chat-search-row"><button class="chat-row-main" type="button" data-search-chat="${escapeChatHTML(item.chat_id)}" ${messageId ? `data-search-message="${escapeChatHTML(messageId)}"` : ''}><span class="chat-avatar-wrap"><span class="chat-avatar"><span>${escapeChatHTML(String(item.title || "C").slice(0, 1).toUpperCase())}</span></span></span><span class="chat-row-copy"><span class="chat-row-title"><strong>${escapeChatHTML(item.title || "Chat")}</strong></span><span class="chat-status-line plain"><span class="chat-status-text">${escapeChatHTML(item.snippet || item.subtitle || "")}</span></span></span></button></article>`;
+        const hasChats = local.length || remoteChats.length || searchResponse?.chats?.next_cursor;
+        const hasMessages = remoteMessages.length || searchResponse?.messages?.next_cursor;
         let html = '';
-        if (local.length || remoteChats.length) html += `<h2>Chats</h2>${local.map(chatRowMarkup).join('')}${remoteChats.map(item => resultRow(item)).join('')}`;
-        if (remoteMessages.length) html += `<h2>Messages</h2>${remoteMessages.map(item => resultRow(item, item.id)).join('')}`;
+        if (hasChats) html += `<h2 id="chat-search-chats">Chats</h2>${local.map(chatRowMarkup).join('')}${remoteChats.map(item => resultRow(item)).join('')}${nextSearchButton("chats")}`;
+        if (hasMessages) html += `<h2 id="chat-search-messages">Messages</h2>${remoteMessages.map(item => resultRow(item, item.id)).join('')}${nextSearchButton("messages")}`;
         if (!searchSubmitted && query.length >= 2) html += `<button type="button" class="chat-search-all" data-search-all><span class="chat-search-all-icon" aria-hidden="true">${uiIcon('text-search')}</span><span><strong>Search all chats &amp; messages</strong><small>Look through older message history for “${escapeChatHTML(query)}”</small></span>${uiIcon('arrow-right')}</button>`;
-        if (!hasResults && (searchSubmitted || query.length < 2)) {
+        if (searchError) html += `<p class="chat-search-loading" role="status">${escapeChatHTML(searchError)}</p><button type="button" data-search-all>Try again</button>`;
+        else if (!hasChats && !hasMessages && (searchSubmitted || query.length < 2)) {
             html += searchLoading
                 ? `<div class="chat-search-state" role="status"><p>Searching all chats and messages…</p></div>`
-                : `<div class="chat-search-state" role="status"><span aria-hidden="true">${uiIcon('search')}</span><h3>${query.length < 2 ? "Keep typing" : "No results found"}</h3><p>${escapeChatHTML(searchError || (query.length < 2 ? "Type at least two characters to search message history." : `No chats or messages matched “${query}”.`))}</p></div>`;
+                : `<div class="chat-search-state" role="status"><span aria-hidden="true">${uiIcon('search')}</span><h3>${query.length < 2 ? "Keep typing" : "No results found"}</h3><p>${escapeChatHTML(query.length < 2 ? "Type at least two characters to search message history." : `No chats or messages matched “${query}”.`)}</p></div>`;
         } else if (searchLoading) html += `<p class="chat-search-loading" role="status">Searching all chats and messages…</p>`;
-        else if (searchError) html += `<p class="chat-search-loading" role="status">${escapeChatHTML(searchError)}</p>`;
         results.innerHTML = html;
         results.classList.remove("hidden");
         $(".chat-list").classList.add("hidden");
@@ -1629,6 +1657,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
     }
 
     function searchInput() {
+        if (!searchCurrent()) return;
         searchGeneration++;
         searchSubmitted = false;
         searchResponse = null;
@@ -1639,26 +1668,61 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
 
     async function searchChats(event) {
         event?.preventDefault?.();
+        if (!searchCurrent()) return;
         const query = $(".chat-search-form input").value.trim();
         if (query.length < 2) { searchSubmitted = true; renderSearchResults(); return; }
         const generation = ++searchGeneration;
+        searchSession.query = query;
         searchSubmitted = true;
+        searchResponse = null;
         searchLoading = true;
         searchError = '';
         renderSearchResults();
         try {
             const response = await api.searchChats(userId(), query, 8);
-            if (generation !== searchGeneration) return;
+            if (!searchCurrent(generation)) return;
             searchResponse = response;
         } catch (error) {
-            if (generation !== searchGeneration) return;
+            if (!searchCurrent(generation)) return;
             searchError = userMessage(error, "Could not search chats.");
         } finally {
-            if (generation === searchGeneration) { searchLoading = false; renderSearchResults(); }
+            if (searchCurrent(generation)) { searchLoading = false; renderSearchResults(); }
+        }
+    }
+
+    async function moreSearchResults(button) {
+        const type = button.dataset.searchMore;
+        const cursor = searchResponse?.[type]?.next_cursor;
+        if (!cursor || button.disabled || !searchCurrent() || !["chats", "messages"].includes(type)) return;
+        const generation = searchGeneration;
+        const query = searchSession.query;
+        button.disabled = true;
+        button.textContent = "Loading…";
+        try {
+            const page = await api.searchContent(userId(), requestBody({
+                query, scope: "personal", types: [type], cursorType: type, cursor,
+                timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            }));
+            if (!searchCurrent(generation) || !button.isConnected) return;
+            if (!Array.isArray(page?.[type]?.items)) throw new Error();
+            const start = searchResponse[type].items.length;
+            const next = appendPage(searchResponse, page, type);
+            // Append in place: the other section may be loading or under a tap.
+            const local = type === "chats" ? new Set(Array.from($$(".chat-search-results [data-open-chat]"), row => row.dataset.openChat)) : null;
+            const rows = next[type].items.slice(start).filter(item => !local?.has(item.chat_id));
+            button.insertAdjacentHTML("beforebegin", rows.map(item => resultRow(item, type === "messages" ? item.id : null)).join(""));
+            searchResponse = next;
+            if (!next[type].next_cursor || next[type].next_cursor === cursor) button.remove();
+            else button.textContent = "Show more";
+        } catch {
+            if (searchCurrent(generation)) button.textContent = "Try again";
+        } finally {
+            button.disabled = false;
         }
     }
 
     async function openSearchResult(chatId, messageId = null) {
+        if (!searchCurrent()) return;
         const url = new URL(location.href);
         url.searchParams.set("tab", "chats");
         url.searchParams.set("chat", chatId);
@@ -5670,6 +5734,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         }
         if (target.matches("[data-dismiss-say-hi]")) return dismissSayHi();
         if (target.matches("[data-search-all]")) return searchChats();
+        if (target.matches("[data-search-more]")) return moreSearchResults(target);
         if (target.matches("[data-wave-back]")) return acceptInvitation({ wave: true });
         if (target.matches("[data-invite-open]")) return acceptInvitation();
         if (target.matches("[data-invite-accept]")) return reviewAndAcceptInvitation();
@@ -5932,6 +5997,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
     }
 
     return { activate, refresh, openChat, openDirect, store, openCaptureFlow, beforeSessionEnd: async () => {
+        resetSearch();
         activation = null;
         resetSocial();
         closeRowMenus();
