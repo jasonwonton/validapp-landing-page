@@ -163,7 +163,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     let viewedMementoOwner = null;
     let viewedMementoPrimaryURL = null;
     let viewedMementoSwappedURL = null;
-    let viewedMementoShowsSwapped = false;
+    let viewedMementoSide = null;
     let typingTimer = null;
     let typingSent = false;
     let roomGeneration = 0;
@@ -371,7 +371,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         <dialog class="chat-sheet" data-chat-settings-dialog aria-label="Chat settings"><div class="chat-settings-content"></div></dialog>
         <dialog class="chat-sheet" data-chat-reactors-dialog aria-label="Message reactions"></dialog>
         <dialog class="chat-sheet" data-chat-readers-dialog aria-label="Read receipts"><div class="chat-readers-content"></div></dialog>
-        <dialog class="chat-media-viewer" data-chat-media-viewer aria-label="Chat media" aria-describedby="chatViewerHint"><span class="visually-hidden" id="chatViewerHint">Drag down to close. Pinch or double-tap to zoom.</span><button type="button" data-close-media aria-label="Close">${uiIcon('close')}</button><div class="chat-viewer-stage"><div class="chat-viewer-media"><img class="chat-viewer-placeholder" alt="" aria-hidden="true" hidden><img alt="" hidden><video playsinline controls hidden></video><div class="chat-viewer-overlay" hidden></div></div></div><progress class="chat-ephemeral-progress" max="1" value="0" aria-label="Media time remaining" hidden></progress><small class="chat-capture-note" hidden>Screenshots aren’t detected on the web</small><button type="button" data-pause-ephemeral aria-label="Pause media" hidden>${uiIcon("pause")}</button><p></p><div class="chat-viewer-actions"><button type="button" data-swap-viewed-memento aria-label="Swap front and back photos" hidden>⇄ Swap views</button><button type="button" data-share-viewed-memento hidden>Send</button><button type="button" data-reply-viewed-media hidden>Reply</button><button type="button" data-react-viewed-media hidden>${uiIcon("heart")} React</button></div><div class="chat-viewer-memento-share" data-viewer-memento-share></div></dialog>`;
+        <dialog class="chat-media-viewer" data-chat-media-viewer aria-label="Chat media" aria-describedby="chatViewerHint"><span class="visually-hidden" id="chatViewerHint">Drag down to close. Pinch or double-tap to zoom.</span><button type="button" data-close-media aria-label="Close">${uiIcon('close')}</button><div class="chat-viewer-stage"><div class="chat-viewer-media"><img class="chat-viewer-placeholder" alt="" aria-hidden="true" hidden><img alt="" hidden><video playsinline controls hidden></video><div class="chat-viewer-overlay" hidden></div></div></div><progress class="chat-ephemeral-progress" max="1" value="0" aria-label="Media time remaining" hidden></progress><small class="chat-capture-note" hidden>Screenshots aren’t detected on the web</small><button type="button" data-pause-ephemeral aria-label="Pause media" hidden>${uiIcon("pause")}</button><p></p><div class="chat-memento-retry" role="status" hidden>${uiIcon("photo")}<strong>Photo unavailable</strong><button type="button" data-retry-viewed-memento>Retry</button></div><div class="chat-viewer-actions"><button type="button" data-swap-viewed-memento aria-label="Swap front and back photos" hidden>⇄ Swap views</button><button type="button" data-share-viewed-memento hidden>Send</button><button type="button" data-reply-viewed-media hidden>Reply</button><button type="button" data-react-viewed-media hidden>${uiIcon("heart")} React</button></div><div class="chat-viewer-memento-share" data-viewer-memento-share></div></dialog>`;
 
     // The camera, Memento and viewer sheets open over any tab (the Camera tab,
     // the Story rail's +), so they live outside the hidden Chats panel.
@@ -2182,8 +2182,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     async function openMementoGallery() {
         if (!dailyLedgerEnabled() || !store.state.dailyRow) return;
         const chatId = String(store.state.activeChatId);
-        const generation = roomGeneration;
-        const isCurrent = () => generation === roomGeneration && String(store.state.activeChatId) === chatId;
+        const generation = roomGeneration, viewer = userId(), revision = api.sessionRevision;
+        const isCurrent = () => generation === roomGeneration && String(store.state.activeChatId) === chatId
+            && viewer === userId() && revision === api.sessionRevision && dailyLedgerEnabled();
         softHaptic?.();
         mementoDays = await import("../memento/days.js");
         if (!isCurrent()) return;
@@ -2413,16 +2414,16 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         return true;
     }
 
-    async function fetchVideoMessage(chatId, message) {
-        try {
-            const response = await api.getChatMessages(userId(), chatId, {
-                limit: 1,
-                afterSequence: Math.max(0, Number(message.room_sequence) - 1),
-            });
-            return (response.items || []).find((item) => String(item.id) === String(message.id)) || null;
-        } catch (_) {
-            return null;
-        }
+    async function readMediaMessage(chatId, message) {
+        const response = await api.getChatMessages(userId(), chatId, {
+            limit: 1,
+            afterSequence: Math.max(0, Number(message.room_sequence) - 1),
+        });
+        return (response.items || []).find(item => String(item.id) === String(message.id)) || null;
+    }
+
+    function fetchVideoMessage(chatId, message) {
+        return readMediaMessage(chatId, message).catch(() => null);
     }
 
     // Returns the updated message once it is no longer processing.
@@ -3995,7 +3996,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     function openMementoComposer({ showExisting = false } = {}) {
         const row = store.state.dailyRow;
         if (showExisting || row?.viewer_has_shared || row?.viewer_is_eligible === false) {
-            const first = (row?.entries || []).find((entry) => entry.image_url);
+            const first = (row?.entries || []).find(entry => entry.image_url && (!row.view_gate_locked || entry.user_id === userId()));
             if (first) return viewMemento(
                 safeMediaURL(first.image_url, api),
                 displayMember(first),
@@ -5081,72 +5082,157 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (kind === "photo") settle();
     }
 
-    function viewMemento(url, owner, entryId = null, swappedURL = null) {
+    function viewMemento(url, owner, entryId = null, swappedURL = null, messageId = null) {
+        const generation = ++mediaOpenGeneration, chatId = store.state.activeChatId;
+        const viewer = userId(), revision = api.sessionRevision;
+        const dailyDate = store.state.dailyRow?.ledger_date;
+        const dialog = $("[data-chat-media-viewer]");
+        const current = () => generation === mediaOpenGeneration && dialog.open && viewer === userId()
+            && revision === api.sessionRevision && chatId === store.state.activeChatId;
         viewedMementoEntryId = entryId ? String(entryId) : null;
         viewedMementoOwner = owner || "Student";
-        viewedMessageId = entryId ? store.messages().find((message) => String(message.daily_entry_id || "") === String(entryId))?.id || null : null;
+        viewedMessageId = messageId || (entryId ? store.messages().find(message => String(message.daily_entry_id) === String(entryId))?.id : null);
         viewedMementoPrimaryURL = url;
         viewedMementoSwappedURL = swappedURL && swappedURL !== url ? swappedURL : null;
-        viewedMementoShowsSwapped = false;
         const swapButton = $("[data-swap-viewed-memento]");
-        swapButton.hidden = !viewedMementoSwappedURL;
-        swapButton.disabled = false;
-        swapButton.textContent = "⇄ Alternate view";
-        swapButton.setAttribute("aria-label", "Show alternate Memento view");
+        const retry = $(".chat-memento-retry");
+        const tray = $("[data-viewer-memento-share]");
         $("[data-share-viewed-memento]").hidden = !viewedMementoEntryId;
-        mountViewedMementoShare(viewedMessageId ? store.messages().find((message) => message.id === viewedMessageId) : null);
         $("[data-reply-viewed-media]").hidden = !viewedMessageId;
         $("[data-react-viewed-media]").hidden = !viewedMessageId;
-        void showMediaViewer(url, { label: `${owner || "Memento"} · preserved in this chat` }).catch((error) => showToast?.(userMessage(error, "That Memento could not be opened.")));
+
+        // The bubble, day and composer can retain the same signed pair.
+        // Update them together so reopening cannot resurrect a withdrawn side.
+        function replaceSources(message, primary = null, alternate = null) {
+            viewedMementoPrimaryURL = primary;
+            viewedMementoSwappedURL = primary && alternate && alternate !== primary ? alternate : null;
+            if (message) {
+                // The timeline normally carries a decoded bitmap across URL
+                // changes. A renewed pair must not inherit that old image.
+                if (primary !== message.memento_image_url) {
+                    timelineElement.querySelector(`[data-message-media="${CSS.escape(message.id)}"]`)?.removeAttribute("data-media-key");
+                }
+                store.updateMessage(chatId, { ...message, memento_image_url: primary,
+                    memento_swapped_image_url: viewedMementoSwappedURL });
+                renderMessages(false, { preservePosition: true });
+            }
+            if (!entryId) return;
+            const date = message?.memento_ledger_date || dailyDate;
+            for (const row of [store.state.dailyRow, store.state.dailyRowsByDate.get(date)]) {
+                if (row?.ledger_date !== date) continue;
+                const entry = row?.entries?.find(item => item.entry_id === entryId);
+                if (entry && (!primary || !row.view_gate_locked || entry.user_id === viewer)) {
+                    entry.image_url = primary;
+                    entry.swapped_image_url = viewedMementoSwappedURL;
+                }
+            }
+            if (sharedMementoDraft?.entryId === entryId) {
+                if (!primary) clearSharedMementoDraft();
+                else { sharedMementoDraft.imageURL = primary; renderSharedMementoDraft(); }
+            }
+        }
+
+        const liveMessage = () => store.messages().find(item => item.id === viewedMessageId);
+        const mayView = message => message?.chat_id === chatId && message.kind === "memento"
+            && message.status === "active" && !message.view_once && message.memento_image_url
+            && !mementoIsHidden(message, { today: localLedgerDate(), revealsToday: mementosRevealedToday() });
+
+        function revoke(message) {
+            const latest = liveMessage();
+            if (!message || latest?.daily_entry_id === message.daily_entry_id) replaceSources(latest);
+            closeMediaViewer();
+        }
+
+        let swapped = false, loading = false;
+        async function showSide(refresh = false) {
+            if (loading) return;
+            loading = true;
+            swapButton.disabled = true;
+            swapButton.textContent = swapped ? "⇄ Primary view" : "⇄ Alternate view";
+            swapButton.setAttribute("aria-label", swapped ? "Show primary Memento view" : "Show alternate Memento view");
+            retry.hidden = tray.hidden = true;
+            let message = liveMessage();
+            try {
+                if (viewedMessageId && !mayView(message)) return closeMediaViewer();
+                if (refresh) {
+                    // While access is unknown, neither the previous side nor
+                    // an in-flight save from its tray may complete.
+                    clearViewedMementoShare();
+                    viewedMementoPrimaryURL = viewedMementoSwappedURL = null;
+                    swapButton.hidden = $("[data-share-viewed-memento]").hidden = true;
+                    viewerImage().removeAttribute("src");
+                    if (message) {
+                        const fresh = await readMediaMessage(chatId, message);
+                        if (!current()) return;
+                        const latest = liveMessage();
+                        if (!mayView(latest) || latest.daily_entry_id !== message.daily_entry_id) return closeMediaViewer();
+                        message = latest;
+                        // Renew only the same visible entry, never a replacement or a withdrawn photo.
+                        if (!mayView(fresh) || fresh.daily_entry_id !== message.daily_entry_id
+                            || fresh.sender_user_id !== message.sender_user_id
+                            || fresh.memento_ledger_date !== message.memento_ledger_date) return revoke(message);
+                        replaceSources(message, safeMediaURL(fresh.memento_image_url, api), safeMediaURL(fresh.memento_swapped_image_url, api));
+                    } else if (entryId && dailyDate && dailyLedgerEnabled()) {
+                        const row = await api.getChatDailyRow(viewer, chatId, dailyDate);
+                        if (!current()) return;
+                        const entry = row?.entries?.find(item => item.entry_id === entryId);
+                        if (!entry || row.chat_id !== chatId || row.ledger_date !== dailyDate
+                            || (row.view_gate_locked && entry.user_id !== viewer)) return revoke(null);
+                        replaceSources(null, safeMediaURL(entry.image_url, api), safeMediaURL(entry.swapped_image_url, api));
+                    }
+                }
+                if (!viewedMementoPrimaryURL || (swapped && !viewedMementoSwappedURL)) return closeMediaViewer();
+                $("[data-share-viewed-memento]").hidden = !viewedMementoEntryId;
+                swapButton.hidden = !viewedMementoSwappedURL;
+                await showMediaViewer(swapped ? viewedMementoSwappedURL : viewedMementoPrimaryURL,
+                    { label: `${owner || "Memento"} · preserved in this chat` });
+                if (!current()) return;
+                tray.hidden = false;
+                if (!viewedMementoShare) mountViewedMementoShare(message, () => current() && mayView(liveMessage()), () => swapped);
+                else viewedMementoShare.then(row => row?.refresh());
+            } catch (error) {
+                if (!current()) return;
+                if (refresh && [401, 403, 404, 410].includes(error?.status)) return revoke(message);
+                viewerImage().hidden = true;
+                dialog.classList.remove("is-loading");
+                retry.hidden = false;
+            } finally {
+                loading = false;
+                if (current()) swapButton.disabled = false;
+            }
+        }
+        viewedMementoSide = {
+            swap() { if (!loading && current() && viewedMementoSwappedURL) { swapped = !swapped; void showSide(); } },
+            retry() { if (!loading && current() && !retry.hidden) { softHaptic?.(); void showSide(true); } },
+        };
+        void showSide();
     }
 
     // ViewerMementoShareBar on a Memento opened from its chat bubble
     // (MementoShareSource(message:)): memento/share.js draws the row.
     let viewedMementoShare = null;
-    function mountViewedMementoShare(message) {
-        const host = $("[data-viewer-memento-share]");
-        viewedMementoShare?.then((row) => row?.destroy());
+    function clearViewedMementoShare() {
+        viewedMementoShare?.then(row => row?.destroy());
         viewedMementoShare = null;
-        host.innerHTML = "";
+        $("[data-viewer-memento-share]").replaceChildren();
+    }
+    function mountViewedMementoShare(message, current, showsSwapped) {
+        const host = $("[data-viewer-memento-share]");
+        clearViewedMementoShare();
         const ownerId = message?.sender_user_id || (message?.viewer_is_sender ? userId() : null);
         if (getConfig()?.memento_share_card_enabled !== true || !message || message.kind !== "memento" || message.view_once || message.status !== "active"
-            || message.delivery_state !== "sent" || !message.memento_ledger_date || !ownerId || !message.memento_image_url) return;
-        const generation = mediaOpenGeneration;
-        const mounting = import("../memento/share.js").then(({ mountShareRow }) => (generation !== mediaOpenGeneration || viewedMementoShare !== mounting ? null : mountShareRow({
+            || message.delivery_state !== "sent" || !message.memento_ledger_date || !ownerId || !viewedMementoPrimaryURL) return;
+        const mounting = import("../memento/share.js").then(({ mountShareRow }) => (!current() || viewedMementoShare !== mounting ? null : mountShareRow({
             host, api, userId: userId(), username: getUser()?.username || null,
-            isCurrent: () => generation === mediaOpenGeneration,
+            showsSwapped,
+            isCurrent: () => current() && viewedMementoShare === mounting && getConfig()?.memento_share_card_enabled === true,
             source: {
                 ownerId: String(ownerId), ledgerDate: message.memento_ledger_date,
-                primaryURL: safeMediaURL(message.memento_image_url, api), swappedURL: safeMediaURL(message.memento_swapped_image_url, api) || null,
+                primaryURL: viewedMementoPrimaryURL, swappedURL: viewedMementoSwappedURL,
                 postedAt: message.created_at || null, tag: null,
             },
         }))).catch(() => null);
         viewedMementoShare = mounting;
-    }
-
-    async function swapViewedMemento() {
-        if (!viewedMementoPrimaryURL || !viewedMementoSwappedURL) return;
-        const image = viewerImage();
-        const button = $("[data-swap-viewed-memento]");
-        const previousURL = image.getAttribute("src");
-        const nextShowsSwapped = !viewedMementoShowsSwapped;
-        const nextURL = nextShowsSwapped ? viewedMementoSwappedURL : viewedMementoPrimaryURL;
-        button.disabled = true;
-        image.src = nextURL;
-        try {
-            await Promise.race([
-                image.decode(),
-                new Promise((_, reject) => setTimeout(() => reject(new Error("That Memento view took too long to open.")), 10_000)),
-            ]);
-            viewedMementoShowsSwapped = nextShowsSwapped;
-            button.textContent = viewedMementoShowsSwapped ? "⇄ Primary view" : "⇄ Alternate view";
-            button.setAttribute("aria-label", viewedMementoShowsSwapped ? "Show primary Memento view" : "Show alternate Memento view");
-        } catch (error) {
-            if (previousURL) image.src = previousURL;
-            showToast?.(userMessage(error, "That Memento view could not be opened."));
-        } finally {
-            button.disabled = false;
-        }
     }
 
     function closeMediaViewer() {
@@ -5187,14 +5273,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         viewedMementoOwner = null;
         viewedMementoPrimaryURL = null;
         viewedMementoSwappedURL = null;
-        viewedMementoShowsSwapped = false;
+        viewedMementoSide = null;
+        $(".chat-memento-retry").hidden = true;
         $("[data-swap-viewed-memento]").hidden = true;
         $("[data-share-viewed-memento]").hidden = true;
         $("[data-reply-viewed-media]").hidden = true;
         $("[data-react-viewed-media]").hidden = true;
-        viewedMementoShare?.then((row) => row?.destroy());
-        viewedMementoShare = null;
-        $("[data-viewer-memento-share]").innerHTML = "";
+        clearViewedMementoShare();
     }
 
     function replyToViewedMedia() {
@@ -6163,7 +6248,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (target.matches("[data-save-memento]")) return saveMemento();
         if (target.matches("[data-delete-voice]")) return resetChatMediaComposer();
         if (target.matches("[data-swap-memento-capture]")) return swapSelectedMementoViews();
-        if (target.dataset.viewMemento) return viewMemento(target.dataset.viewMemento, target.dataset.mementoOwner, target.dataset.mementoEntry || null, target.dataset.mementoSwapped || null);
+        if (target.dataset.viewMemento) return viewMemento(target.dataset.viewMemento, target.dataset.mementoOwner, target.dataset.mementoEntry || null, target.dataset.mementoSwapped || null, target.closest("[data-message-id]")?.dataset.messageId);
         if (target.dataset.openChatMediaMessage) return openPersistentChatMedia(target.dataset.openChatMediaMessage);
         if (target.dataset.sendSticker) {
             if (!photoStickerMode) return sendSticker(target.dataset.sendSticker);
@@ -6183,7 +6268,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (target.matches('[data-pause-ephemeral]')) return setEphemeralPaused(!ephemeralPaused);
         if (target.dataset.viewOnceReceipts) return showViewOnceReceipts(target.dataset.viewOnceReceipts);
         if (target.matches("[data-share-viewed-memento]")) return shareViewedMemento();
-        if (target.matches("[data-swap-viewed-memento]")) return void swapViewedMemento();
+        if (target.matches("[data-swap-viewed-memento]")) return viewedMementoSide?.swap();
+        if (target.matches("[data-retry-viewed-memento]")) return viewedMementoSide?.retry();
         if (target.matches("[data-reply-viewed-media]")) return replyToViewedMedia();
         if (target.matches("[data-react-viewed-media]")) return reactToViewedMedia();
         if (target.matches("[data-close-media]")) return closeMediaViewer();
