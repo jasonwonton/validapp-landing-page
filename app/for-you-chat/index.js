@@ -152,6 +152,11 @@ function start(host, owner, profile, options) {
             <button type="button" class="fy-icon-button" aria-label="Chat options" data-options hidden>${ICONS.more}</button>
         </header><div class="dm-pane"></div>`;
         screen.querySelector("[data-dm-back]").onclick = back;
+        if (!chat && !searching && options.chooseAccount) {
+            const title = screen.querySelector("strong");
+            title.innerHTML = `<button type="button" data-dm-accounts data-haptic="selection" aria-haspopup="dialog" aria-description="Switches accounts"><span>For You</span><b>@${esc(profile.username)}</b></button>`;
+            title.firstChild.onclick = () => void options.chooseAccount(actor, back, valid);
+        }
         const context = { actor, screen, host, valid, read, write, block, back, show, request, base };
         if (searching) dispose = newMessage(context, search, profile.username);
         else if (chat) dispose = openRoom(context, chat, preview);

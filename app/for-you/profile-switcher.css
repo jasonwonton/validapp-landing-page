@@ -197,3 +197,10 @@ span.fy-manage-stat { cursor: default; }
     .fy-find-body .fy-setup-avatar[data-size="44"] { width: 32px; height: 32px; }
 }
 .fy-switcher-use .fy-unread-count { border-radius: 99px; background: #ff3b30; color: white; padding: 3px 7px; font: 14px/1.2 var(--app-font); }
+
+dialog.fy-switcher[data-chat-picker] { min-height: 0; }
+.fy-switcher[data-chat-picker] .fy-title-tag { display: block; width: fit-content; margin-top: 3px; }
+.fy-switcher[data-chat-picker] h3, .fy-switcher[data-chat-picker] small {
+    display: block; margin: 3px 0 0; color: var(--muted); font-size: 13px;
+}
+.fy-switcher[data-chat-picker] h3 { margin-top: 12px; }

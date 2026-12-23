@@ -89,3 +89,16 @@
 .fy-dm .dm-people button.dm-row + button { border-top: 1px solid var(--divider); }
 .fy-dm .dm-find svg, .fy-dm .dm-people button > svg { flex: none; width: 20px; height: 20px; color: var(--muted); }
 .fy-dm .dm-people b svg { width: 16px; height: 16px; margin-left: 4px; vertical-align: middle; }
+
+.fy-dm .fy-screen-bar button[data-dm-accounts] {
+    display: inline-flex; justify-content: center; align-items: center; gap: 6px;
+    max-width: 100%; padding: 0 3px; font-size: clamp(16px, 5vw, 23px); white-space: nowrap;
+}
+.fy-dm [data-dm-accounts] b { overflow: hidden; text-overflow: ellipsis; }
+.fy-dm [data-dm-accounts] span {
+    flex: none; padding: 3px 7px; font-size: 12px; color: #fff; background: #003f42; border-radius: 99px;
+}
+.fy-dm [data-dm-accounts]::after {
+    content: ""; flex: none; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0;
+    transform: translateY(-2px) rotate(45deg);
+}
