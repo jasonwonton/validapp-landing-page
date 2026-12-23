@@ -7,6 +7,7 @@
 // is never looked up.
 
 import { createFeatureRequest } from "../feature-request.js";
+import { createActivityBanner } from "./banner.js";
 import { chatRealtime } from "../chat/realtime.js";
 import { getActivityPage, getActivitySummary, getRecentFriends, markActivityRead } from "./api.js";
 import {
@@ -88,11 +89,14 @@ export function activityEntry(item, id, index, api, at, isUnread, line, canOpen 
  * @param {(chatId: string) => void} options.openChat
  * @param {(filter: "polls"|"tbhs"|"ask_me") => void} options.openInboxFilter the Feed Inbox on a filter
  * @param {(destination: object) => void} [options.openPokes] the Pokes list, once the web has one
- * @param {(destination: object) => void} [options.openForYou] For You screens, once the web has them
+ * @param {(destination: object) => void} [options.openForYou] For You screens
+ * @param {() => void} options.showChats
+ * @param {() => {permission: string, categories: object}} options.notificationReach
+ * @param {(destination: object) => boolean} options.bannerAllowed
  */
 export function createActivityInbox({
     getAPI, demoMode = false, getUserId, getConfig, openScreen, closeScreen, routeTo, openChat, openInboxFilter,
-    openPokes, openForYou, getForYou, storage = globalThis.localStorage, now = () => new Date(),
+    openPokes, openForYou, getForYou, showChats, notificationReach, bannerAllowed, storage = globalThis.localStorage, now = () => new Date(),
 }) {
     let people, forYou;
     const canOpen = (id, writing) => Boolean(forYou?.activityActor(id, writing));
@@ -140,6 +144,11 @@ export function createActivityInbox({
 
     const config = () => ({ ...(getConfig?.() || {}), ...(demoConfig || {}) });
     const activityEnabled = () => config().activity_log_enabled === true;
+    const banner = createActivityBanner({
+        notificationReach,
+        allowed: destination => activityEnabled() && bannerAllowed?.(destination),
+        open: openDestination,
+    });
     const friendsEnabled = () => config().friends_enabled === true;
 
     async function ready() {
@@ -612,7 +621,11 @@ export function createActivityInbox({
         store.newThisVisit.delete(item.id);
         renderBells();
         render();
-        const action = destinationAction(item.destination);
+        openDestination(item.destination, current);
+    }
+
+    function openDestination(destination, current) {
+        const action = destinationAction(destination);
         if (action.type === "link") {
             routeTo?.(appURL(action.params));
         } else if (action.type === "inbox") {
@@ -626,7 +639,12 @@ export function createActivityInbox({
         } else if (action.type === "hook") {
             const hook = hooks[action.name];
             // Until the web has that screen, the row stays put, as an unknown route.
-            if (typeof hook === "function") hook(item.destination, current);
+            if (typeof hook === "function") hook(destination, current);
+        } else if (action.type === "none" && !isOpen() && current()) {
+            // MainTabView.showInbox sends a removed post or a future
+            // destination back to Activity, now in the Chats bell.
+            showChats?.();
+            void open();
         }
     }
 
@@ -643,6 +661,7 @@ export function createActivityInbox({
 
     function onVisibilityChange() {
         plans?.sync();
+        if (document.hidden) banner.reset();
         if (document.hidden || !currentUser()) return;
         // Back in the foreground: the summary (30 s reuse) and recent friendships.
         void refreshSummary();
@@ -651,8 +670,11 @@ export function createActivityInbox({
 
     /** Right after sign-in: the count, then the friendships 3 s later, and live updates. */
     async function start() {
-        if (!currentUser()) return;
+        const user = currentUser(), api = getAPI(), revision = api?.sessionRevision, generation = store.generation;
+        if (!user || !api) return;
+        const current = () => user === getUserId() && api === getAPI() && revision === api.sessionRevision && generation === store.generation;
         await ready();
+        if (!current()) return;
         if (!started) {
             started = true;
             document.addEventListener("visibilitychange", onVisibilityChange);
@@ -661,6 +683,8 @@ export function createActivityInbox({
                 people?.reset();
                 if (store.visit) render();
             }));
+            window.addEventListener("pagehide", banner.reset);
+            window.addEventListener("valid:session-expired", banner.reset);
             window.addEventListener(PROFILE_ACTIVITY_READ, () => {
                 if (currentUser() && activityEnabled()) live.receive({ type: "activity_changed" });
             });
@@ -668,9 +692,28 @@ export function createActivityInbox({
         if (!realtimeOff) {
             try {
                 const stream = chatRealtime({ api: getAPI(), getUser: () => ({ id: getUserId?.() }) });
-                realtimeOff = stream.subscribe((event) => {
-                    if (currentUser() && activityEnabled()) live.receive(event);
+                const unsubscribe = stream.subscribe(event => {
+                    if (!current() || !activityEnabled() || !live.receive(event)) return;
+                    // Ignore an old account's queued copy, even if the same
+                    // browser signed back in before the stream reconnected.
+                    if (typeof event.id === "string" && event.id.startsWith("activity:") && !event.id.startsWith(`activity:${user}:`)) return;
+                    banner.receive(event, current);
                 });
+                // Calls may be off and Chats may not have opened yet. start()
+                // is idempotent on this account's one shared connection.
+                const sync = () => {
+                    banner.reset();
+                    if (current() && activityEnabled() && bannerAllowed?.()) stream.start();
+                };
+                window.addEventListener("valid:config-refreshed", sync);
+                realtimeOff = () => {
+                    unsubscribe();
+                    window.removeEventListener("valid:config-refreshed", sync);
+                    // Stop only on sign-out, never on muting Activity: the
+                    // shared stream may still be carrying calls or chats.
+                    if (!getUserId() || user === getUserId()) stream.stop();
+                };
+                sync();
             } catch (_) { /* No live stream: the foreground and 30 s rule still hold. */ }
         }
         void refreshSummary();
@@ -683,6 +726,7 @@ export function createActivityInbox({
         people?.reset();
         store.visit?.media.reset();
         forYou = null;
+        banner.reset();
         plans?.reset();
         clearTimeout(launchFriendsTimer);
         headerObserver?.disconnect();

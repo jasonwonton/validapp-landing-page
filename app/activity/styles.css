@@ -218,3 +218,54 @@
 @media (max-width: 359px) {
     .activity-content { --row-gap: 8px; --row-leading: 10px; --row-trailing: 10px; }
 }
+
+/* ActivityLiveBanner sits above the tab content and below a chat push. */
+.activity-live-banner {
+    position: fixed;
+    z-index: 55;
+    inset: calc(env(safe-area-inset-top, 0px) + 6px) 14px auto;
+    max-width: 520px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    border: 2.5px solid var(--outline);
+    border-radius: 18px;
+    background: var(--white);
+    color: var(--ink);
+    box-shadow: 0 5px 10px rgb(0 0 0 / .18);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .activity-live-banner { animation: activity-arrive .34s cubic-bezier(.2,.8,.32,1.1); }
+    @keyframes activity-arrive { from { transform: translateY(-110%); opacity: 0; } }
+}
+.activity-live-banner button { border: 0; color: inherit; background: transparent; cursor: pointer; }
+.activity-live-open {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    text-align: start;
+    padding: 10px 4px 10px 10px;
+}
+.activity-live-icon {
+    flex: 0 0 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--mint);
+    font-size: 24px;
+}
+.activity-live-icon.is-pink { background: var(--soft-pink); }
+.activity-live-copy { display: grid; gap: 2px; min-width: 0; line-height: 1.2; }
+.activity-live-copy strong { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.activity-live-copy small { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.activity-live-copy :empty { display: none; }
+.activity-live-close { display: grid; place-items: center; flex: 0 0 44px; height: 44px; padding: 0; margin-right: 10px; }
+.activity-live-close .ui-icon { color: var(--muted); width: 28px; height: 28px; padding: 6px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+@media (max-width: 350px) {
+    .activity-live-open { gap: 8px; padding-inline: 8px 2px; }
+    .activity-live-close { margin-right: 4px; }
+    .activity-live-copy strong { font-size: 15px; }
+}

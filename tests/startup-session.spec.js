@@ -1146,3 +1146,30 @@ test("an interrupted signup never redirects a different account or an explicit t
     }
     expect(server.requests.some(row => row.path.endsWith("/questions/unanswered"))).toBe(false);
 });
+
+test("live Activity honors a muted vote switch before opening Profile and never duplicates subscribed pushes", async ({ page }) => {
+    const server = { config: { ...CALLS_ON, activity_log_enabled: true } };
+    await page.addInitScript(PUSH_STUB);
+    await mockServer(page, server);
+    let reads = 0;
+    await page.route("**/api/v1/notification-preferences", route => {
+        reads++;
+        return route.fulfill({ json: { categories: { votes: false, activity: true } } });
+    });
+    await previousVisit(page, server, "user-alpha");
+    expect(registrations(server, "user-alpha", "POST")).toHaveLength(1);
+    const receive = kind => page.evaluate(kind => {
+        window.__emit({ type: "activity_changed", activity: { kind, title: kind, body: "", destination: { route: "inbox", filter: "polls" } } });
+    }, kind);
+    const banner = page.locator(".activity-live-banner");
+    await receive("aura_gifted");
+    await expect(banner).toHaveCount(0);
+    await receive("vote_received");
+    await expect(banner).toContainText("vote_received", { timeout: 1800 });
+    await banner.getByRole("button", { name: "Dismiss" }).click();
+    await page.evaluate(() => { window.Notification.permission = "default"; });
+    await receive("aura_gifted");
+    await expect(banner).toContainText("aura_gifted", { timeout: 1800 });
+    expect(reads).toBe(1);
+    expect(await page.evaluate(() => window.__sources.filter(source => !source.closed).length)).toBe(1);
+});

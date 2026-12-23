@@ -2738,6 +2738,13 @@ function activityInbox() {
         openChat: openChatFromElsewhere,
         openInboxFilter: openFeedInboxFilter,
         openPokes: () => void pokes().then((module) => module.open()).catch(() => null),
+        showChats: () => { if (state.activePanel !== "chats") switchPanel("chats"); },
+        notificationReach: () => ({
+            permission: notificationPermissionState() === "allowed" && Notification.permission === "granted" ? "allowed" : "off",
+            categories: notificationCategoryStoreFor(api.user.id).values,
+        }),
+        bannerAllowed: destination => !state.webPushSigningOut && chatsOn() && !api.user?.deletion_requested_at
+            && (!["post", "for_you_profile", "for_you_follow_requests"].includes(destination?.route) || forYouMayShow()),
         // A For You row (a like, a comment, a follow): its post or profile, as the iPhone opens them.
         getForYou: () => forYouMayShow() ? forYouPromise : null,
         openForYou: (destination, valid) => forYouPromise?.then(fy => valid() && fy.openDestination(destination, valid)).catch(() => null),
@@ -12225,6 +12232,11 @@ function urlBase64ToUint8Array(value) {
 }
 
 function renderWebPushStatus() {
+    // The bell needs the account's muted categories before Profile is opened.
+    // Share Settings' five-minute read and any request already in flight.
+    if (api.user?.id && state.config?.activity_log_enabled && chatsOn() && notificationPermissionState() === "allowed") {
+        void loadNotificationCategories();
+    }
     // Settings → Notifications: the row's summary and the sheet's banner
     // follow permission and subscription changes.
     renderNotificationSettings();
