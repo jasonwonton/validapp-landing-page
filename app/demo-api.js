@@ -1129,6 +1129,8 @@ export class DemoAPI {
                 { plans_enabled: true, plans_whos_down_enabled: true, plans_memento_enabled: true }),
             ...(["social", "fychat"].some(k => query.get(k) === "1") &&
                 { enable_web_for_you: true, for_you_enabled: true, for_you_chat_enabled: true }),
+            // ?postbell=1: a server that sends the For You bell to browsers (?push= fakes the permission).
+            ...(query.has("postbell") && { web_push_post_bell_enabled: true }),
             enable_chat_daily_ledger: true,
             enable_web_mementos: true,
             day1_memento_step_enabled: true,

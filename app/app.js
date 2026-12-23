@@ -127,6 +127,7 @@ function syncForYou() {
         feedTabActive: () => state.activePanel === "feed" && document.body.classList.contains("authenticated"),
         openScreen: (screen) => openDetailScreen(screen),
         closeScreen: (screen) => closeDetailScreen(screen),
+        notifications: () => (demoMode && demoNotificationBridge()) || chatNotificationBridge,
     })).catch((error) => {
         forYouPromise = null;
         throw error;
@@ -12735,6 +12736,7 @@ const chatNotificationBridge = {
     install: () => openIOSInstall(),
     enable: enableWebPushFromPrompt,
     ensureSubscribed: (source) => resubscribeWebPushQuietly(source),
+    subscribed: () => Boolean(state.webPushSubscription) && !webPushTurnedOff(api.user?.id),
     record: (action, source) => api.recordNotificationPreferencesAction(action, source),
 };
 
@@ -12753,6 +12755,7 @@ function demoNotificationBridge() {
             return new Promise((resolve) => setTimeout(() => resolve({ permission, prompted, subscribed: permission === "granted" }), 150));
         },
         ensureSubscribed: () => Promise.resolve(false),
+        subscribed: () => permission === "granted",
         record: () => Promise.resolve(null),
     };
 }
