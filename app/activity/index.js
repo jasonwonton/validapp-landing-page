@@ -14,6 +14,7 @@ import {
     faces, isForYouProfile, isNewFriendship, lastVisitKey, merge, newFriendCount, profileLine, readRequest,
     sections, sentence, shownCount,
 } from "./model.js";
+import { alertSheet } from "../ui-dialogs.js";
 import { bellMarkup, listMarkup, screenFrameMarkup } from "./view.js";
 
 const SCREEN_ID = "activityScreen";
@@ -62,6 +63,7 @@ export function createActivityInbox({
     openPokes, openForYou, storage = globalThis.localStorage, now = () => new Date(),
 }) {
     let demoConfig = null;
+    let plans;
     const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
     const hooks = { openPokes, openForYou };
     const bells = new Set();
@@ -480,8 +482,31 @@ export function createActivityInbox({
         if (isOpen()) closeScreen(screen, { leaving: true });
     }
 
+    async function openPlan(planId, visit, row) {
+        const api = getAPI(), revision = api.sessionRevision;
+        const isCurrent = () => {
+            const flags = getConfig();
+            return Boolean(visit && visit === store.visit && visit.row === row && isOpen()
+                && store.userId && store.userId === getUserId() && api === getAPI() && revision === api.sessionRevision
+                && flags?.plans_enabled === true && flags.enable_chats && flags.enable_web_chats);
+        };
+        if (!isCurrent()) return;
+        try {
+            const { createPlans } = await import("../plans/index.js");
+            if (!isCurrent()) return;
+            plans ||= createPlans({ getAPI, getUserId, getConfig, demoMode, openChat, closeScreen,
+                openScreen: next => { leave(); openScreen(next); } });
+            await plans.open({ activityPlanId: planId, isCurrent });
+            // A session change while loading discards the read. Retire its loading screen too.
+            plans.sync();
+        } catch {
+            if (isCurrent()) void alertSheet({ title: "Couldn’t load. Try again." });
+        }
+    }
+
     /** NotificationsScreen.open: the row's dot clears, then its route runs. */
     function openRow(id) {
+        if (store.visit) store.visit.row = id;
         if (id.startsWith("new-friend-")) {
             const friend = store.friends.find((candidate) => `new-friend-${candidate.user_id}` === id);
             if (!friend) return;
@@ -512,6 +537,8 @@ export function createActivityInbox({
         } else if (action.type === "chat") {
             leave();
             openChat?.(action.chatId);
+        } else if (action.type === "plan") {
+            void openPlan(action.planId, store.visit, id);
         } else if (action.type === "hook") {
             const hook = hooks[action.name];
             // Until the web has that screen, the row stays put, as an unknown route.
@@ -531,6 +558,7 @@ export function createActivityInbox({
     // MARK: - Lifecycle
 
     function onVisibilityChange() {
+        plans?.sync();
         if (document.hidden || !currentUser()) return;
         // Back in the foreground: the summary (30 s reuse) and recent friendships.
         void refreshSummary();
@@ -560,6 +588,7 @@ export function createActivityInbox({
 
     /** Signed out: nothing of the account stays. */
     function reset() {
+        plans?.reset();
         clearTimeout(launchFriendsTimer);
         headerObserver?.disconnect();
         headerObserver = null;

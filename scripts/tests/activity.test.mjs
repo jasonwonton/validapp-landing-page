@@ -193,7 +193,9 @@ test("destinations map to the web's existing screens, or stay put", () => {
     for (const filter of ["polls", "tbhs", "ask_me"]) assert.deepEqual(destinationAction({ route: "inbox", filter }), { type: "inbox", filter });
     assert.deepEqual(destinationAction({ route: "inbox", filter: "activity" }), { type: "none" });
     assert.deepEqual(destinationAction({ route: "plan", chat_id: "c" }), { type: "chat", chatId: "c" });
-    assert.deepEqual(destinationAction({ route: "plan", plan_id: "p" }), { type: "none" });
+    assert.deepEqual(destinationAction({ route: "plan", plan_id: "p", chat_id: "c" }), { type: "chat", chatId: "c" });
+    assert.deepEqual(destinationAction({ route: "plan", plan_id: "p" }), { type: "plan", planId: "p" });
+    assert.deepEqual(destinationAction({ route: "plan" }), { type: "none" });
     assert.deepEqual(destinationAction({ route: "pokes" }), { type: "hook", name: "openPokes" });
     for (const route of ["post", "for_you_profile", "for_you_follow_requests"]) assert.deepEqual(destinationAction({ route }), { type: "hook", name: "openForYou" });
     assert.deepEqual(destinationAction({ route: "camera_filter", filter_id: "f" }), { type: "none" });
