@@ -96,6 +96,7 @@ export function createDiscovery({api,viewer,enabled,visible,root,refreshRecent,o
     window.addEventListener(BLOCK_CHANGE_EVENT,onBlock);
     document.addEventListener("visibilitychange",onVisible);
     return {
+        hasStart:()=>valid() && data?.open_plans_left > 0,
         rows:()=>valid() ? rows : [],refresh,read,invalidate,
         reset() {
             closed = true;

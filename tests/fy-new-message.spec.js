@@ -1,3 +1,4 @@
+import { openForYouInbox } from "./fixtures/chat-accounts.js";
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
@@ -11,7 +12,7 @@ async function start(page) {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=chats&fychat=1");
     await page.getByRole("button", { name: /^sign in$/i }).first().click();
-    await page.locator("[data-fy-inbox]").click();
+    await openForYouInbox(page);
     await button(page, "New message").click({ timeout: 3500 });
     const field = dm(page).getByRole("searchbox", { name: "Search For You profiles" });
     await expect(field).toBeFocused();
@@ -158,7 +159,7 @@ test("browser Back unwinds room, search, then inbox without leaving the app", as
     await expect(button(page, "New message")).toBeVisible();
     await page.goBack();
     await expect(dm(page)).toHaveCount(0);
-    await expect(page.locator("[data-fy-inbox]")).toBeVisible();
+    await expect(page.locator("[data-chat-accounts]")).toBeVisible();
 });
 
 test("a parent turning off profile interactions closes stale search before room access", async ({ page }) => {

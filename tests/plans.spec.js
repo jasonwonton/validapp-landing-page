@@ -200,7 +200,8 @@ test("Not now is private, Another time accepts, leaving keeps chat",async ({page
 
 test("School pages never offer private album actions even with stale add fields",async ({page})=>{
     const screen = await chats(page,"school");
-    await page.locator("[data-hangouts]").click();
+    await page.locator("[data-plans]").click();
+    await page.locator("#plansScreen [data-plan=hangouts]").click();
     await tap(screen,"hangout");
     await expect(screen.locator(".pl-album")).toBeVisible();
     await expect(screen.locator("input,[role=switch],[data-plan=chat],[data-plan=remove]")).toHaveCount(0);
@@ -208,7 +209,8 @@ test("School pages never offer private album actions even with stale add fields"
 
 test("a server without Hangout and Who's down routes keeps direct invitations usable",async ({page})=>{
     const screen = await chats(page,"old");
-    await page.locator("[data-hangouts]").click();
+    await page.locator("[data-plans]").click();
+    await page.locator("#plansScreen [data-plan=hangouts]").click();
     await expect(screen.locator("[data-plan=compose]")).toBeVisible();
     await expect(screen.locator("[data-plan=hangouts],[data-plan=open-plan]")).toHaveCount(0);
     await tap(screen,"plan");
@@ -249,7 +251,8 @@ test("a photo preview sends only after confirmation, bound to the plan and the c
             return send.call(this,viewer,room,payload);
         };
     },modulePath("demo-api.js"));
-    await page.locator("[data-hangouts]").click();
+    await page.locator("[data-plans]").click();
+    await page.locator("#plansScreen [data-plan=hangouts]").click();
     await tap(screen,"hangout");
     await screen.locator("[name=library]").setInputFiles("assets/app/rocket.png");
     await expect(screen.locator(".pl-viewer img")).toBeVisible();
@@ -299,7 +302,8 @@ test("an invitation lost to a cancellation race removes the old response buttons
 
 test("closing a slow album releases it and ignores the late reply",async ({page})=>{
     const screen = await chats(page,"slow");
-    await page.locator("[data-hangouts]").click();
+    await page.locator("[data-plans]").click();
+    await page.locator("#plansScreen [data-plan=hangouts]").click();
     await tap(screen,"hangout");
     await page.waitForFunction(()=>!!window.finishPlanRead);
     await screen.getByRole("button",{name:"Close"}).click();
@@ -646,7 +650,8 @@ async function pagedAlbum(page,mode = "") {
             return data;
         };
     },[modulePath("demo-api.js"),mode]);
-    await page.locator("[data-hangouts]").click();
+    await page.locator("[data-plans]").click();
+    await page.locator("#plansScreen [data-plan=hangouts]").click();
     await tap(screen,"hangout");
     await tap(screen,"photo");
     return screen;
