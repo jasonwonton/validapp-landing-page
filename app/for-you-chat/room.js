@@ -67,6 +67,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
     const typing = $("[data-typing]");
     const openId = options.requestId || crypto.randomUUID();
     const received = () => room.state === "request_received";
+    let olderFailed = false;
     let refusalLine, delivery, highlightTimer;
     const writable = () => !refusalLine && room.can_send === true && !received() && !(room.state === "request_sent" && room.requests_left === 0);
     const canReact = () => room.state === "open" && writable();
@@ -263,7 +264,10 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
         const pending = delivery && writable();
         const markers = receipts(sorted, room, mine, pending);
         const entries = sorted.map((msg, i) => ({ key: msg.id, html: bubble(msg, sorted[i-1], markers) }));
-        if (before) entries.unshift({ key: "earlier", html: action("older", "Earlier messages") });
+        // Older messages load as the top comes near; only a failure needs a tap.
+        if (before) entries.unshift({ key: "earlier", html: olderFailed
+            ? `<div class="dm-earlier">Couldn't load messages. ${action("older", "Try again")}</div>`
+            : '<div class="dm-earlier"><span class="fy-spinner fy-spinner-dark" role="img" aria-label="Loading"></span></div>' });
         if (pending) entries.push({ key: "pending", html: pendingBubble(sorted.at(-1)) });
         if (entries.length) reconcileKeyedElements(list, entries);
         renderControls();
@@ -274,7 +278,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
     }
 
     // Re-read one affected history page at a time. The latest 50 rows do
-    // not include reactions on messages reached through Earlier messages.
+    // not include reactions on messages from earlier pages.
     async function refreshReactions(fresh) {
         const batch = new Map(reactionsDue);
         let end = 0;
@@ -364,7 +368,10 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
                 if (pagingHints && (pagingHints.size > pageSize || pagingHints.has(msg.id))) reactionsDue.set(msg.id, msg);
             }
             if (pagingHints?.size && reactionsDue.size) refreshSoon(false);
+            const asked = before;
             if (older || initial || !page.next_before || page.next_before <= before) before = page.next_before;
+            olderFailed = false;
+            if (older && before >= asked) before = null; // No progress: stop there.
             error.replaceChildren();
             // Wait for both room authorization and history. Later page
             // refreshes must never overwrite what the user is typing.
@@ -388,12 +395,21 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
                 room = null;
                 updateJump();
             } else if (priorRefusal !== refusalLine) return;
+            else if (older) {
+                olderFailed = true;
+                return render(false, true);
+            }
             error.innerHTML = `${esc(err.detail?.message || "Couldn't load messages.")} ${action("retry", "Try again")}`;
         } finally {
             pagingHints = null;
             loading = false;
             schedule(mode !== "latest");
+            loadNear();
         }
+    }
+    // ForYouChatRoomScreen: the oldest row coming near brings the page before it.
+    function loadNear() {
+        if (room && before && !olderFailed && scroll.clientHeight > 0 && scroll.scrollTop < 200) void load("older");
     }
     function schedule(keepDeadline = false) {
         clearTimeout(timer);
@@ -428,7 +444,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
         typing.hidden = true;
         if (event.type === "for_you_chat_reaction" && pagingHints && event.message_id
             && !messages.has(event.message_id) && (!event.sequence || event.sequence < before)) {
-            // Keep one page of IDs while Earlier messages is in flight. If
+            // Keep one page of IDs while an earlier page is in flight. If
             // more than 50 arrive, repair the returned page once as a whole.
             if (pagingHints.size <= pageSize) pagingHints.add(event.message_id);
             return;
@@ -560,7 +576,12 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
         const button = e.target.closest("[data-do]");
         if (!button) return;
         const name = button.dataset.do;
-        if (name === "retry" || name === "older") return load(name === "older" ? "older" : "latest");
+        if (name === "retry") return load();
+        if (name === "older") {
+            olderFailed = false;
+            render(false);
+            return load("older");
+        }
         if (!room || (name === "accept" && (refusalLine || !received() || room.can_send !== true))) return;
         if (name === "peer") return title.open(button);
         if (name === "retry-send" || name === "discard") {
@@ -570,7 +591,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
         const msg = menu.contains(button) ? selected : messages.get(button.closest("[data-id]")?.dataset.id);
         return perform(name, msg, button);
     };
-    scroll.onscroll = () => { updateJump(); void markRead(); };
+    scroll.onscroll = () => { updateJump(); void markRead(); loadNear(); };
     const resize = new ResizeObserver(() => updateJump());
     resize.observe(scroll);
     document.addEventListener("visibilitychange", onVisibility);

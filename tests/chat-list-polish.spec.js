@@ -43,10 +43,11 @@ for (const width of [320, 390]) {
             await clear.click();
             await expect(search).toBeFocused();
             await expect(search).toHaveValue("");
+            await expect(requests).toBeHidden();
+            await page.locator("[data-cancel-chat-search]").click();
             await expect(requests).toBeVisible();
             await expect(page.locator(".quick-add")).toBeVisible();
             await expect(page.locator(".chat-say-hi-dismiss")).toBeVisible();
-            await page.locator("[data-cancel-chat-search]").click();
             await expect(page.locator(".chat-list .chat-row").first()).toBeVisible();
         });
     }

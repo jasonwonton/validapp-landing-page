@@ -29,6 +29,8 @@
     border: 2px solid var(--outline); background: var(--white); box-shadow: 2px 3px var(--outline); margin: 2px 3px 10px 0;
 }
 .fy-dm .dm-scroll h2 { margin: 16px 4px 10px; font-size: 17px; text-align: left; }
+.fy-dm .dm-loading:not([hidden]) { display: block; margin: 14px auto; }
+.fy-dm .dm-earlier { display: flex; align-items: center; justify-content: center; min-height: 50px; font-size: 14px; color: var(--muted); }
 .fy-dm .dm-folder-title { display: grid; align-items: center; grid-template-columns: 1fr auto 1fr; }
 .fy-dm .dm-folder-title button { display: flex; gap: 4px; align-items: center; justify-self: start; }
 .fy-dm .dm-folder-title svg { width: 17px; height: 17px; }
@@ -116,6 +118,7 @@
     width: 100%; margin-bottom: 10px; background: var(--white); color: var(--muted);
     border: 2px solid var(--outline); border-radius: 14px;
 }
+.fy-dm .dm-find span { flex: 1; min-width: 0; text-align: left; }
 .fy-dm .dm-find:focus-within { box-shadow: 2px 3px var(--outline); }
 .fy-dm .dm-find input { flex: 1; min-width: 0; padding: 8px 0; font: inherit; font-size: 16px; outline: none; background: none; color: var(--ink); border: 0; }
 .fy-dm .dm-find input::placeholder { color: var(--muted); }

@@ -20,7 +20,7 @@ async function inbox(page, requests = false) {
     await page.getByRole("button", {name:/^sign in$/i}).first().click();
     await openForYouInbox(page);
     if (requests) await button(page,"Requests (1)").click();
-    await expect(dm(page).locator(".dm-row")).toHaveCount(requests ? 1 : 2);
+    await expect(dm(page).locator(".dm-row")).toHaveCount(requests ? 1 : 3);
 }
 async function openMenu(page) {
     // The previous sheet can be closed while its row write is still pending.
@@ -177,7 +177,9 @@ test("A late page after muting is discarded and refreshes the inbox without a pa
             return result;
         };
     },modulePath("for-you/profile-gate.js"));
-    await button(page,"Show more").click();
+    // The next page starts by itself; hold it while a row changes.
+    await button(page,"Back").click();
+    await openForYouInbox(page);
     await page.waitForFunction(()=>typeof window.finishPage==="function");
     await select(page,"mute");
     await expect(entry(page).locator(".dm-row > svg")).toBeVisible();
@@ -185,7 +187,7 @@ test("A late page after muting is discarded and refreshes the inbox without a pa
     await expect(entry(page)).toContainText("Fresh inbox preview");
     await expect(dm(page).locator(".dm-row")).toHaveCount(2);
     await expect(entry(page).locator(".dm-row > svg")).toBeVisible();
-    expect(await page.evaluate(()=>window.pages)).toEqual(["2",null]);
+    expect(await page.evaluate(()=>window.pages)).toEqual(["2",null,"2"]);
     expect(errors).toEqual([]);
 });
 

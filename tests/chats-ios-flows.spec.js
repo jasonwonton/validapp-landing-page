@@ -208,6 +208,8 @@ test("search filters loaded chats as you type and searches history on request", 
     await expect(page.locator(".chat-search-results")).toContainText("No results found");
     await expect(page.locator(".chat-search-results")).toContainText("No chats or messages matched “zzzz”.");
     await page.getByRole("button", { name: "Clear search" }).click();
+    await expect(page.locator(".chat-search-results")).toContainText("Keep typing");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(page.locator(".chat-list")).toBeVisible();
 });
 

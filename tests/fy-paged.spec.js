@@ -5,6 +5,7 @@ import { modulePath } from "./fixtures/app-modules.js";
 const dm = page => page.locator(".fy-dm");
 const requests = page => dm(page).locator("[data-folder=requests]");
 const rows = page => dm(page).locator(".dm-row");
+const toEnd = page => dm(page).locator(".dm-scroll").evaluate(el => { el.scrollTop = el.scrollHeight; });
 
 async function open(page, mode, colorScheme = "light") {
     await page.setViewportSize({ width: 320, height: 640 });
@@ -44,7 +45,7 @@ async function open(page, mode, colorScheme = "light") {
                 if (cursor === "second") return { chats: [make(3), make(4)], next_cursor: "third" };
                 if (cursor === "shift" && window.offline) throw new Error("Offline");
                 if (cursor === "shift") return { chats: [make(2), make(3)], next_cursor: "shifted-third" };
-                if (cursor === "third") return { chats: [make(5)] };
+                if (cursor === "third" || cursor === "shifted-third") return { chats: [make(5)] };
                 return window.changed
                     ? { chats: [make(0), make(1)], next_cursor: "shift", requests }
                     : { chats: [make(1), make(2)], next_cursor: "second", requests };
@@ -86,7 +87,7 @@ for (const theme of ["light", "dark"]) test("Requests separates total and unread
 
 test("a paged inbox refreshes on a burst without jumping or losing later rooms", async ({ page }) => {
     await open(page, "paged");
-    await dm(page).getByRole("button", { name: "Show more" }).click();
+    await toEnd(page);
     await expect(rows(page)).toHaveCount(33);
     const anchor = rows(page).filter({ hasText: "@peer26" });
     await anchor.evaluate(node => node.scrollIntoView({ block: "center" }));
@@ -97,7 +98,6 @@ test("a paged inbox refreshes on a burst without jumping or losing later rooms",
     await expect(rows(page).nth(1)).toContainText("Updated preview");
     await expect(rows(page).filter({ hasText: "@peer31" })).toHaveCount(1);
     await expect(rows(page).last()).toContainText("@peer32");
-    await expect(dm(page).getByRole("button", { name: "Show more" })).toBeHidden();
     expect(Math.abs((await anchor.boundingBox()).y - y)).toBeLessThan(2);
     expect(await page.evaluate(() => pages.slice(-3))).toEqual([null, "older", null]);
 });
@@ -116,7 +116,7 @@ test("retry refresh reads page one and a shortened inbox drops stale rows", asyn
     await page.evaluate(() => { window.offline = false; });
     await dm(page).getByRole("button", { name: "Try again" }).click();
     await expect(rows(page).first()).toContainText("New preview");
-    await dm(page).getByRole("button", { name: "Show more" }).click();
+    await toEnd(page);
     await expect(rows(page)).toHaveCount(32);
     await page.evaluate(() => { window.shrunk = true; bump(); });
     await expect(rows(page)).toHaveCount(1);
@@ -126,33 +126,28 @@ test("retry refresh reads page one and a shortened inbox drops stale rows", asyn
 
 test("a new chat displaces the old page boundary without skipping a room", async ({ page }) => {
     await open(page, "boundary");
-    const more = dm(page).getByRole("button", { name: "Show more" });
-    await more.click();
-    await expect(rows(page)).toHaveCount(4);
+    await expect(rows(page)).toHaveCount(5);
     await page.evaluate(() => bump());
-    await expect(rows(page).first()).toContainText("@peer0");
-    await expect(rows(page)).toHaveCount(5, { timeout: 1250 });
-    await more.click();
     await expect(rows(page).locator(".dm-peer b")).toHaveText(["@peer0", "@peer1", "@peer2", "@peer3", "@peer4", "@peer5"]);
-    expect(await page.evaluate(() => pages)).toEqual([null, "second", null, "shift", "third"]);
+    expect(await page.evaluate(() => pages)).toEqual([null, "second", "third", null, "shift"]);
 });
 
-test("an unavailable page boundary never restores an unverified old preview", async ({ page }) => {
+test("an unavailable page boundary never restores an unverified old preview, and Try again continues", async ({ page }) => {
     await open(page, "boundary");
-    const more = dm(page).getByRole("button", { name: "Show more" });
-    await more.click();
-    await expect(rows(page)).toHaveCount(4);
+    await expect(rows(page)).toHaveCount(5);
     await page.evaluate(() => { window.offline = true; bump(); });
+    const retry = dm(page).getByRole("button", { name: "Try again" });
+    await expect(retry).toBeVisible();
     await expect(rows(page).locator(".dm-peer b")).toHaveText(["@peer0", "@peer1"]);
     await page.evaluate(() => { window.offline = false; });
-    await more.click();
-    await expect(rows(page).locator(".dm-peer b")).toHaveText(["@peer0", "@peer1", "@peer2", "@peer3"]);
-    expect(await page.evaluate(() => pages)).toEqual([null, "second", null, "shift", "shift"]);
+    await retry.click();
+    await expect(rows(page).locator(".dm-peer b")).toHaveText(["@peer0", "@peer1", "@peer2", "@peer3", "@peer5"]);
+    await expect(retry).toBeHidden();
 });
 
 test("a promoted chat near the end clamps only to the new scroll limit", async ({ page }) => {
     await open(page, "paged");
-    await dm(page).getByRole("button", { name: "Show more" }).click();
+    await toEnd(page);
     await expect(rows(page)).toHaveCount(33);
     const anchor = rows(page).filter({ hasText: "@peer29" });
     await anchor.evaluate(node => node.scrollIntoView({ block: "center" }));

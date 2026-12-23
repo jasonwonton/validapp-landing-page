@@ -236,12 +236,13 @@ function inbox(context, folder, select, find, openGroup) {
     pane.innerHTML = `<div class="dm-scroll">
         ${received ? `<div class="dm-folder-title"><button type="button" data-folder="inbox" data-haptic="selection">${ICONS.back}Chats</button><b>Requests</b></div>
             <p><small>Messages from profiles that aren’t your mutuals. They won’t know you’ve read them until you accept.</small></p>`
-            : `<button type="button" data-new-message class="dm-find" aria-label="New message" data-haptic="selection">${ICONS.search}Search For You profiles</button>`}
+            : `<button type="button" data-new-message class="dm-find" aria-label="New message" data-haptic="selection">${ICONS.search}<span>Search For You profiles</span>${uiIcon("compose")}</button>`}
         <div data-pause></div><div data-groups></div>
         ${received ? "" : `<button type="button" class="dm-summary" hidden data-folder="requests" data-haptic="selection">
             <i>${uiIcon("chat")}</i><span><b>Requests</b><small></small></span>${ICONS.back}
         </button><h2>Messages</h2>`}
         <div data-list></div>
+        <span class="fy-spinner fy-spinner-dark dm-loading" role="img" aria-label="Loading" data-paging hidden></span>
         <p role="status"></p><button class="fy-follow-button" data-more hidden></button>
         ${received ? "" : `<button type="button" data-dm-blocks aria-description="See and unblock For You profiles">${ICONS.hand}Blocked profiles${ICONS.back}</button>`}
     </div>`;
@@ -282,7 +283,9 @@ function inbox(context, folder, select, find, openGroup) {
         };
     }
     const list = pane.querySelector("[data-list]");
+    // Only a failed page needs a tap; the next one loads near the list's end.
     const more = pane.querySelector("[data-more]");
+    const paging = pane.querySelector("[data-paging]");
     const status = pane.querySelector('[role="status"]');
     const scroll = pane.querySelector(".dm-scroll");
     let seen = new Map(), firstCount = 0;
@@ -360,6 +363,7 @@ function inbox(context, folder, select, find, openGroup) {
                 if (!activity.pending && activity.shortcut) activity.shortcut.disabled = false;
                 menu.removeAttribute("aria-busy");
                 if (dirty && valid()) refresh();
+                else loadNear();
             }
         }
         menu.onclick = manage;
@@ -420,7 +424,7 @@ function inbox(context, folder, select, find, openGroup) {
                 next = boundary.next_cursor;
                 for (const [id, room] of second) if (!incoming.has(id)) incoming.set(id, room);
             } else {
-                // Keep only the verified page. Show more retries its cursor.
+                // Keep only the verified page. The next page retries its cursor.
                 later = [];
             }
         }
@@ -457,10 +461,12 @@ function inbox(context, folder, select, find, openGroup) {
         loading = true;
         if (!replace || !seen.size) {
             more.hidden = true;
-            status.textContent = "Loading…";
+            paging.hidden = !seen.size;
+            status.textContent = seen.size ? "" : "Loading…";
         }
+        const asked = replace ? null : cursor;
         try {
-            const page = await read("", { folder, ...(!replace && cursor && { cursor }) });
+            const page = await read("", { folder, ...(asked && { cursor: asked }) });
             if (!valid()) return;
             if (acting || dirty) { dirty = true; return; }
             if (replace) {
@@ -473,12 +479,11 @@ function inbox(context, folder, select, find, openGroup) {
                     seen.set(id, entry);
                     list.append(entry);
                 }
-                cursor = page.next_cursor;
+                cursor = page.next_cursor === asked ? null : page.next_cursor;
             }
             status.textContent = seen.size ? "" : received ? "No message requests" : "No messages yet";
             retryRefresh = false;
-            more.textContent = "Show more";
-            more.hidden = !cursor;
+            more.hidden = true;
         } catch (_) {
             if (!valid() || dirty) return;
             retryRefresh = replace;
@@ -487,9 +492,17 @@ function inbox(context, folder, select, find, openGroup) {
             more.hidden = false;
         } finally {
             loading = false;
+            paging.hidden = true;
             if (dirty && valid()) refresh();
+            else loadNear();
         }
     }
+    // ForYouInboxView.rowAppeared: the last row coming near brings the next page.
+    function loadNear() {
+        if (!cursor || loading || acting || !more.hidden || !valid() || document.hidden) return;
+        if (scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 200) void load();
+    }
+    scroll.addEventListener("scroll", loadNear, { passive: true });
     pane.querySelectorAll("[data-folder]").forEach(tab => tab.onclick = () => select(tab.dataset.folder));
     more.onclick = () => load(retryRefresh);
     function refresh() {
