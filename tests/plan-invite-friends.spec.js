@@ -6,15 +6,20 @@ async function plan(page, scenario = "") {
     await page.evaluate(async ([path, scenario]) => {
         const { DemoAPI } = await import(path);
         const request = DemoAPI.prototype.request;
-        let spots = scenario === "full" ? 0 : 2;
+        const partialDaily = scenario === "plan_daily_partial";
+        const reduced = scenario === "plan_reduced";
+        let spots = scenario === "full" ? 0 : reduced ? 6 : 2;
         let stale = false, failRead = scenario === "plan_recheck";
         window.invites = [];
+        window.eligibilityReads = 0;
         DemoAPI.prototype.request = async function (url, options) {
             if (url.endsWith("/plans/movie/invites") || url.endsWith("/plans/school/invites")) {
                 invites.push(JSON.parse(options.body).recipient_user_ids);
                 if (!stale && scenario.startsWith("plan_")) {
                     stale = true;
                     if (scenario === "plan_full") spots = 0;
+                    if (partialDaily) throw {status:429,detail:{code:"plan_daily_limit"}};
+                    if (reduced) throw {status:409,detail:{code:"plan_full"}};
                     if (failRead) throw Object.assign(new Error(),{status:403,detail:{code:"plan_recipient_unavailable"}});
                     const status = {plan_full:409, plan_recipient_unavailable:403, plan_daily_limit:429, plan_not_found:404}[scenario];
                     throw Object.assign(new Error(), {status, detail:{code:scenario, message:"private @hidden"}});
@@ -33,13 +38,17 @@ async function plan(page, scenario = "") {
                 ], spots_left:spots};
             }
             if (url.endsWith("/plans/eligibility") && JSON.parse(options.body).plan_id === "movie") {
+                eligibilityReads++;
                 const people = result.people.map((p,i) => {
                     if (i === 1) return {...p,eligible:false,reason:"in_plan",incoming_plan_id:"other"};
                     if (i === 3) return {...p,eligible:false,reason:"asked_you",incoming_plan_id:"other"};
-                    if (scenario === "none" || (stale && i === 0)) return {...p,eligible:false,reason:"unavailable"};
+                    if (scenario === "none" || (stale && !partialDaily && !reduced && i === 0)) return {...p,eligible:false,reason:"unavailable"};
                     return p;
                 });
-                return {...result,people,spots_left:spots};
+                if (reduced) people.push({user_id:"guest",first_name:"Guest",eligible:true});
+                const daily = stale && scenario === "plan_daily_limit" ? 0 : stale && partialDaily ? 1 : result.daily_invites_left;
+                // Eligibility can be newer than the plan detail we just read.
+                return {...result,people,spots_left:stale && reduced ? 4 : spots,daily_invites_left:daily};
             }
             return result;
         };
@@ -157,3 +166,29 @@ test("a member sees their own group and invites only the selected friend",async 
     await expect(screen.locator("[data-plan=chat]")).toBeVisible();
     expect(await sent(page)).toEqual([["classmate-2"]]);
 });
+
+
+for (const [scenario,size,limit] of [["plan_daily_partial",2,1],["plan_reduced",5,4]]) {
+    test(`a rejected group can be picked again up to the refreshed limit · ${scenario}`,async ({page},info) => {
+        await page.setViewportSize({width:320,height:568});
+        await page.emulateMedia({colorScheme:limit === 1 ? "light" : "dark"});
+        const screen = await plan(page,scenario);
+        await tap(screen,"invite");
+        const unpicked = screen.locator("[data-plan=pick][aria-pressed=false]");
+        for (let i = 0; i < size; i++) await unpicked.first().click({timeout:2500});
+        await tap(screen,"send-invite");
+        await expect(screen.getByRole("status")).toHaveText(
+            limit === 1 ? "Your daily limit allows 1 more invite. Pick again." : "You can invite 4 more friends right now. Pick again.",
+            {timeout:1600});
+        expect(await page.evaluate(() => eligibilityReads)).toBe(2);
+        await expect(send(screen)).toBeDisabled();
+        await expect(screen.locator("[data-plan=pick][aria-pressed=true]")).toHaveCount(0);
+        await expect(screen).not.toContainText("Try again tomorrow.");
+        expect((await sent(page)).map(group => group.length)).toEqual([size]);
+        await page.screenshot({path:info.outputPath(scenario+".png"),scale:"css"});
+        for (let i = 0; i < limit; i++) await unpicked.first().click();
+        await expect(unpicked.first()).toBeDisabled();
+        await tap(screen,"send-invite");
+        await expect.poll(async () => (await sent(page)).map(group => group.length)).toEqual([size,limit]);
+    });
+}

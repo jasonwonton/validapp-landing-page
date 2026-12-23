@@ -654,15 +654,12 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         } catch (error) {
             if (!valid(s) || s.draft !== d) return;
             const code = error?.detail?.code;
-            if (code === "plan_daily_limit" && error.status === 429) {
-                d.daily_invites_left = 0;
-                d.picked = [];
-                return drawPeople(s);
-            }
+            const daily = code === "plan_daily_limit" && error.status === 429;
+            const full = code === "plan_full" && error.status === 409;
             const unavailable = code === "plan_recipient_unavailable" && error.status === 403;
-            if (!unavailable && !(code === "plan_full" && error.status === 409)) throw error;
-            // The group or consent changed after the picker opened. Retry only
-            // the reads, never another invitation or a guessed subset of it.
+            if (!daily && !full && !unavailable) throw error;
+            // The server checks the whole group. A smaller pick might still
+            // fit either limit. Recheck only reads, never resend a subset.
             const id = d.planId;
             s.draft = null;
             s.loading = async () => {
@@ -672,7 +669,13 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
                 if (!actions(plan).invite) return showPlanResult(s,plan);
                 s.plan = plan;
                 await compose(s,{planId:id});
+                if (!valid(s) || s.draft?.planId !== id) return;
+                const limit = selectionLimit(s.draft);
+                if (!limit) return;
                 if (unavailable) notice(s,"Someone you picked can't be invited. Pick again.");
+                else if (daily && limit === s.draft.daily_invites_left) {
+                    notice(s,`Your daily limit allows ${limit} more ${limit === 1 ? "invite" : "invites"}. Pick again.`);
+                } else notice(s,`You can invite ${limit} more ${limit === 1 ? "friend" : "friends"} right now. Pick again.`);
             };
             return s.loading();
         }
