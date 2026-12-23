@@ -62,6 +62,19 @@
 .pl-viewer[data-album-item] img { touch-action:pan-y pinch-zoom; }
 .pl-viewer { display:grid; gap:10px; }
 .pl-viewer :is(img,video) { width:100%; max-height:62vh; object-fit:contain; background:var(--white); border:var(--line); border-radius:20px; }
+/* The album uses dark camera chrome in either theme. Leave the composer alone. */
+.plans-screen:has([data-album-item]),
+.plans-screen:has([data-album-item]) :is(.pl-top,.pl-dock) { background:#090909; color:white; }
+.pl-main:has([data-album-item]) { gap:10px; }
+.pl-main:has([data-album-item]) .pl-tip { color:#dedede; text-align:center; }
+.pl-viewer[data-album-item] :is(img,video) {
+    background:#090909; border:0; border-radius:14px;
+    max-height:clamp(150px,calc(100dvh - 238px - var(--safe-bottom) - env(safe-area-inset-top)),740px);
+}
+.plans-screen .pl-album-pager button,
+.plans-screen [data-album-swap] { background:#262626; color:white; border:1px solid #747474; min-height:44px; }
+.plans-screen .pl-album-pager button:disabled { background:#161616; border-color:#333; color:#aaa; opacity:1; }
+.plans-screen [data-album-swap][aria-busy] { opacity:.65; }
 @media (min-width:440px) { .pl-album { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 .plans-screen:has(.pl-link-message) { display:grid; grid-template-rows:auto 1fr auto; }
 .pl-link-message { place-self:center; display:grid; justify-items:center; gap:16px; text-align:center; font-size:1.25rem; max-width:300px; }

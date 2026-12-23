@@ -121,3 +121,53 @@ test("Hangout viewer orders media within each page, retains identity and drops a
     assert.ok(!merged.next_cursor);
     assert.deepEqual(ids(mergePage(merged,{view:"school",plan_id:"a",pics:[pic("public",13)]})),["public"]);
 });
+
+test("Hangout viewer starts with one photo and only offers a distinct alternate view",async ()=>{
+    const {photoView}=await import("../../app/plans/view.js");
+    const api={assetURL:path=>new URL(path,"https://validapp.lol").href};
+    const draw=(second_image_url,image_url="/primary.jpg")=>photoView({
+        pics:[{first_name:"Sam",item_id:"one",kind:"photo",image_url,second_image_url}],
+    },0,api);
+    const html=draw("/alternate.jpg");
+    assert.equal(html.match(/<img /g).length,1);
+    assert.match(html,/src="https:\/\/validapp.lol\/primary.jpg"/);
+    assert.doesNotMatch(html,/alternate\.jpg/);
+    assert.match(html,/aria-label="Show alternate Memento view"/);
+    for (const url of [null,"/primary.jpg","javascript:invalid"]) assert.doesNotMatch(draw(url),/data-album-swap/);
+    assert.match(draw("/alternate.jpg",null),/alternate\.jpg/);
+    assert.doesNotMatch(draw("/alternate.jpg",null),/data-album-swap/);
+});
+
+test("Memento swapping commits a decoded photo only to its current album item",async t=>{
+    const {mountAlbumSwap}=await import("../../app/plans/album-swap.js");
+    const loads=[],attrs={},notices=[];
+    let visible="original", current=true;
+    class Photo {
+        replaceWith(next) { visible=next.src; }
+        removeAttribute(){ this.src=""; }
+        decode(){ return new Promise((resolve,reject)=>loads.push({resolve,reject})); }
+    }
+    globalThis.Image=Photo;
+    const button={setAttribute:(key,value)=>attrs[key]=value,removeAttribute:key=>delete attrs[key]};
+    const swap=mountAlbumSwap({button,image:new Photo(),views:["original","alternate"],current:()=>current,notice:text=>notices.push(text)});
+    t.after(()=>{swap.dispose();delete globalThis.Image;});
+    const first=button.onclick();
+    await button.onclick();
+    assert.equal(loads.length,1);
+    assert.equal(visible,"original");
+    loads[0].resolve();
+    await first;
+    assert.equal(visible,"alternate");
+    assert.equal(attrs["aria-label"],"Show primary Memento view");
+    const second=button.onclick();
+    loads[1].reject();
+    await second;
+    assert.equal(visible,"alternate");
+    assert.match(notices.at(-1),/could not be opened/);
+    const third=button.onclick();
+    current=false;
+    loads[2].resolve();
+    await third;
+    assert.equal(visible,"alternate");
+    assert.equal(attrs["aria-busy"],undefined);
+});

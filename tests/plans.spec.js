@@ -625,6 +625,7 @@ async function pagedAlbum(page,mode = "") {
             if (!url.pathname.endsWith("/hangout")) return original.call(this,route,options);
             const data = await original.call(this,route,options);
             const [mine,other] = data.pics;
+            if (mode === "dual") return {...data,pics:[{...mine,second_image_url:other.image_url},other]};
             if (!url.searchParams.has("cursor")) return { ...data, pics:[mine], next_cursor:"older / +" };
             window.albumReads++;
             window.albumCursor = url.searchParams.get("cursor");
@@ -828,4 +829,56 @@ test("School-only access on the second Hangout page drops all earlier member med
     await expect(screen.locator("[data-plan=photo]")).toContainText("Noah");
     await expect(screen.locator(".pl-viewer, [data-plan=take], [data-plan=school], [data-plan=chat], [data-plan=remove]")).toHaveCount(0);
     expect(await page.evaluate(()=>window.albumCursors)).toEqual(["older / +","second"]);
+});
+
+test("Dual Hangout photos show one camera view at a time and retain keyboard focus",async ({page},info)=>{
+    await page.setViewportSize({width:320,height:568});
+    const screen=await pagedAlbum(page,"dual");
+    const image=screen.locator("[data-album-item] img");
+    const swap=screen.locator("[data-album-swap]");
+    await expect(image).toHaveCount(1);
+    await expect(image).toHaveAttribute("src",/rocket\.webp/);
+    await expect(swap).toHaveAccessibleName("Show alternate Memento view");
+    await swap.focus();
+    await page.keyboard.press("Enter");
+    await expect(image).toHaveAttribute("src",/aura\.webp/);
+    await expect(swap).toBeFocused();
+    await expect(swap).toHaveAccessibleName("Show primary Memento view");
+    for (const colorScheme of ["light","dark"]) {
+        await page.emulateMedia({colorScheme});
+        await expect(page.locator("html")).toHaveAttribute("data-theme",colorScheme);
+        expect(await screen.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+        expect((await swap.boundingBox()).height).toBeGreaterThanOrEqual(44);
+        await page.screenshot({path:info.outputPath("hangout-dual-"+colorScheme+".png"),scale:"css"});
+    }
+    await swap.click();
+    await expect(image).toHaveAttribute("src",/rocket\.webp/);
+    await tap(screen,"next");
+    await expect(swap).toHaveCount(0);
+    await expect(image).toHaveAttribute("alt","Noah");
+    await tap(screen,"prev");
+    await expect(image).toHaveAttribute("src",/rocket\.webp/);
+});
+
+test("A failed camera swap keeps the original and a late swap cannot replace a new item",async ({page})=>{
+    const screen=await pagedAlbum(page,"dual");
+    const swap=screen.locator("[data-album-swap]");
+    await page.evaluate(()=>{
+        const decode=HTMLImageElement.prototype.decode;
+        let attempts=0;
+        HTMLImageElement.prototype.decode=function(){
+            if (this.isConnected || !this.src.endsWith("aura.webp")) return decode.call(this);
+            if (!attempts++) return Promise.reject(new Error("Unavailable"));
+            return new Promise(resolve=>window.finishSwap=resolve);
+        };
+    });
+    await swap.click();
+    await expect(screen.locator(".pl-dock [role=status]")).toContainText("could not be opened");
+    await expect(screen.locator("[data-album-item] img")).toHaveAttribute("src",/rocket\.webp/);
+    await swap.click();
+    await page.waitForFunction(()=>!!window.finishSwap);
+    await tap(screen,"next");
+    await page.evaluate(async ()=>{window.finishSwap();await new Promise(requestAnimationFrame);});
+    await expect(screen.locator("[data-album-item] img")).toHaveAttribute("alt","Noah");
+    await expect(swap).toHaveCount(0);
 });
