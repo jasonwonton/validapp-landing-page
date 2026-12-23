@@ -791,21 +791,6 @@
         </div>
     </dialog>
 
-    <dialog id="feedbackDialog" class="modal" aria-labelledby="feedbackDialogTitle">
-        <form id="feedbackForm">
-            <div class="modal-heading"><div><h2 id="feedbackDialogTitle">Feedback</h2><p class="feedback-intro">We read every note. Tell us what could be better and the team will jump on it.</p></div><button class="icon-button" type="button" data-close-dialog aria-label="Close">×</button></div>
-            <label><span class="visually-hidden">What should we improve?</span><textarea id="feedbackText" minlength="3" maxlength="2000" required></textarea></label>
-            <label class="feedback-photo-field">Add a screenshot <span>(optional)</span><span class="feedback-photo-picker"><strong>Choose screenshot</strong><small id="feedbackPhotoName">No screenshot selected</small><input id="feedbackPhoto" type="file" accept="image/jpeg,image/png,image/webp"></span></label>
-            <p id="feedbackStatus" class="status-message" role="status"></p>
-            <button id="feedbackSubmitButton" class="primary-button" type="submit">Send feedback</button>
-            <section class="feedback-history" aria-labelledby="feedbackHistoryTitle">
-                <div class="feedback-history-heading"><h3 id="feedbackHistoryTitle">Your feedback &amp; replies</h3><small>Most recent 20</small></div>
-                <p id="feedbackHistoryStatus" class="status-message" role="status"></p>
-                <div id="feedbackHistoryList" class="feedback-history-list"></div>
-            </section>
-        </form>
-    </dialog>
-
     <dialog id="pollSummaryDialog" class="modal">
         <div class="poll-summary-content">
             <div class="modal-heading">

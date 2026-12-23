@@ -522,7 +522,7 @@ h3 { font-size: 1.45rem; }
 }
 
 /* PlayLockedView (1.6034): no card frame; one column on the aqua background,
-   every action a full-width 52 pt peach button with a 32 pt icon. */
+   every action a full-width 56 pt peach button with a 32 pt icon. */
 .locked-play-card { display: grid; justify-items: center; gap: 15px; padding: 24px 0; border: 0; background: transparent; box-shadow: none; text-align: center; }
 .locked-play-card h3 { margin: 0; padding: 0 16px; font-size: 44px; font-weight: 400; line-height: 1.05; }
 .lock-art { width: 200px; height: 200px; object-fit: contain; }
@@ -534,7 +534,7 @@ h3 { font-size: 1.45rem; }
 .play-invite-limit { margin: 0; padding: 0 32px; color: var(--muted); font-size: 18px; line-height: 1.3; }
 .play-invite-checking { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--muted); font-size: 16px; }
 .play-spinner { width: 18px; height: 18px; border: 2px solid rgba(5,9,20,.18); border-top-color: var(--ink); border-radius: 50%; animation: play-gear-spin .8s linear infinite; }
-.play-locked-action { width: calc(100% - 80px); max-width: 420px; min-height: 52px; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 6px 20px; border: 0; border-radius: 27px; background: var(--peach); color: var(--on-peach); font-size: 18px; line-height: 1.15; cursor: pointer; }
+.play-locked-action { width: calc(100% - 80px); max-width: 420px; min-height: 56px; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 6px 20px; border: 0; border-radius: 27px; background: var(--peach); color: var(--on-peach); font-size: 18px; line-height: 1.15; cursor: pointer; }
 .play-locked-action:active { background: var(--peach-pressed); opacity: var(--button-pressed-opacity); }
 .play-locked-action:disabled { background: rgba(142,142,147,.3); color: #6b6b6b; cursor: not-allowed; }
 .play-locked-action-icon { flex: 0 0 28px; height: 32px; display: grid; place-items: center; }
@@ -710,10 +710,8 @@ h3 { font-size: 1.45rem; }
 .feed-profile-button { position: relative; display: block; width: 60px; height: 60px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
 .feed-profile-button .row-avatar { width: 100%; height: 100%; }
 .feed-profile-name { display: inline; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; font: inherit; font-weight: inherit; }
-.locked-card { display: grid; justify-items: center; gap: 8px; }
 .locked-card strong { color: var(--ink); font-size: 1.25rem; }
 .locked-card span { font-size: .9rem; }
-.empty-state-art { width: 112px; height: 96px; object-fit: contain; }
 
 .full-profile-card {
     display: grid;
@@ -1234,26 +1232,6 @@ body.play-active .play-actions { margin: 0; }
 .modal label span { color: var(--muted); }
 .modal textarea { width: 100%; display: block; min-height: 125px; resize: vertical; padding: 13px; border: 2px solid var(--outline); border-radius: 14px; background: var(--white); }
 .modal input[type="file"] { width: 100%; padding: 10px; border: 2px dashed var(--outline); border-radius: 13px; background: var(--white); }
-.feedback-intro { max-width: 34ch; margin: 5px 0 0; color: var(--muted); line-height: 1.35; }
-.feedback-photo-field { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 5px; }
-.feedback-photo-field > span { font-size: .82rem; }
-.feedback-photo-picker { position: relative; grid-column: 1 / -1; min-height: 54px; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; margin-top: 7px; padding: 8px; border: 2px dashed var(--outline); border-radius: 14px; background: var(--white); cursor: pointer; }
-.feedback-photo-picker strong { padding: 9px 12px; border-radius: 10px; background: var(--ink); color: var(--white); font-size: .84rem; text-align: center; }
-.feedback-photo-picker small { min-width: 0; overflow: hidden; color: var(--muted); font-size: .82rem; text-overflow: ellipsis; white-space: nowrap; }
-.feedback-photo-picker input[type="file"] { position: absolute; width: 1px; height: 1px; overflow: hidden; padding: 0; border: 0; opacity: 0; pointer-events: none; }
-.feedback-history { display: grid; gap: 10px; margin-top: 4px; padding-top: 14px; border-top: 2px solid color-mix(in srgb, var(--outline) 18%, transparent); }
-.feedback-history-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.feedback-history-heading h3 { margin: 0; font-size: 1rem; }
-.feedback-history-heading small { color: var(--muted); font-size: .74rem; }
-.feedback-history-list { display: grid; gap: 9px; max-height: min(38vh, 340px); overflow: auto; overscroll-behavior: contain; }
-.feedback-history-card { display: grid; gap: 7px; padding: 11px; border: 2px solid var(--outline); border-radius: 14px; background: var(--white); scroll-margin: 12px; }
-.feedback-history-card.notification-target { box-shadow: 0 0 0 4px color-mix(in srgb, var(--peach-pressed) 48%, transparent); }
-.feedback-history-card header { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: .76rem; }
-.feedback-history-card p { margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
-.feedback-team-response { display: grid; gap: 3px; padding: 9px; border-radius: 10px; background: color-mix(in srgb, var(--mint) 42%, var(--white)); }
-.feedback-team-response strong { display: inline-flex; align-items: center; gap: 4px; font-size: .76rem; }
-.feedback-team-seal { width: 14px; height: 14px; color: #1a73e8; }
-.feedback-team-response time { color: var(--muted); font-size: .7rem; }
 .modal input:not([type="file"]):not([type="radio"]):not([type="checkbox"]), .modal select { width: 100%; min-height: 44px; padding: 9px 11px; border: 2px solid var(--outline); border-radius: 11px; background: var(--white); }
 .android-install-dialog { position: fixed; inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom)); border: 0; background: var(--aqua); }
 .android-install-dialog::backdrop { background: var(--aqua); }

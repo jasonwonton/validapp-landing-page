@@ -165,7 +165,7 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         /** One post on its own (a link, a notification): GET /users/{u}/posts/{p}. */
         post(postId, { signal, cache } = {}) { return call(`/users/${u()}/posts/${enc(postId)}`, { signal, cache }); },
         /** Settings (settings.js): the For You feed switch and Refresh your For You. */
-        feedSettings() { return call(`/users/${u()}/for-you-feed`); },
+        feedSettings({ playEndCard = false } = {}) { return call(`/users/${u()}/for-you-feed${playEndCard ? "?play_end_card=true" : ""}`); },
         setFeedSettings(enabled) { return call(`/users/${u()}/for-you-feed`, { method: "PUT", body: { enabled } }); },
         refresh(requestId) { return call(`/users/${u()}/for-you-refresh`, { method: "POST", body: { request_id: requestId } }); },
         /** The share sheet (share.js): the account's chats, a send, and the finished shares. */

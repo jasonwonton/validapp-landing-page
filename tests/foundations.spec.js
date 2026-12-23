@@ -71,7 +71,8 @@ test("reason sheet requires a reason and returns optional details for Something 
 test("sheets open above an already open modal", async ({ page }) => {
     await signIn(page);
     await page.getByRole("button", { name: "Profile", exact: true }).click();
-    await page.evaluate(() => document.querySelector("#feedbackDialog").showModal());
+    await page.locator("#feedbackButton").evaluate((button) => button.click());
+    await expect(page.locator("#feedbackDialog")).toBeVisible();
     await openSheet(page, "confirmSheet", { title: "On top?", confirmLabel: "Yes" });
     await page.getByRole("button", { name: "Yes" }).click();
     await expect.poll(() => page.evaluate(() => window.sheetResult)).toBe(true);
@@ -135,7 +136,8 @@ test("toasts paint above an open modal dialog", async ({ page }) => {
     await expect.poll(() => toastIsPaintedOnTop(page)).toBe(true);
     await page.getByRole("button", { name: "Cancel" }).click();
     // A modal opened after the first toast is still covered by the next one.
-    await page.evaluate(() => document.querySelector("#feedbackDialog").showModal());
+    await page.locator("#feedbackButton").evaluate((button) => button.click());
+    await expect(page.locator("#feedbackDialog")).toBeVisible();
     await page.evaluate(async () => (await import("/app/toast.js")).showToast("Second toast"));
     await expect(toast).toHaveText("Second toast");
     await expect.poll(() => toastIsPaintedOnTop(page)).toBe(true);

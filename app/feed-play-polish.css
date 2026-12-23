@@ -189,3 +189,15 @@ body.play-active .play-progress { font-size: clamp(.875rem, 4.6vw, 1.125rem); wh
 [data-school-invite] strong { display: block; font-size: 16px; font-weight: 400; }
 [data-school-invite] small { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
 [data-school-invite] .ui-icon { width: 14px; height: 14px; color: var(--muted); }
+
+/* PlayGameView: the action row leaves while the answer shows; its space stays. */
+.play-actions.answered { visibility: hidden; }
+/* With no status row the card is the panel's only row, so Congrats sits in the
+   middle of the screen (PlayCongratsView). */
+body.play-active #playPanel.play-header-hidden:has(> #playStatus:empty) { grid-template-rows: minmax(0, 1fr); }
+/* NotEnoughFriendsView: the lock at 220, then the title. */
+.play-needs-friends { min-height: 100%; display: grid; align-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; }
+.play-needs-friends img { width: min(220px, 60%); height: auto; object-fit: contain; }
+.play-needs-friends strong { font-size: 28px; font-weight: 400; line-height: 1.15; }
+.play-needs-friends > span { margin-bottom: 8px; color: var(--muted); font-size: 18px; line-height: 1.25; }
+.play-needs-friends button { max-width: 420px; }

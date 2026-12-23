@@ -77,7 +77,7 @@ async function patchDemo(page, patch) {
     await expect(page.getByRole('button', { name: 'Feed', exact: true })).toHaveAttribute('aria-current', 'page');
 }
 
-test('play vote selects instantly, holds 1.2 s even with a fast API, and never double-answers', async ({ page }) => {
+test('play vote selects instantly, holds 0.6 s even with a fast API, and never double-answers', async ({ page }) => {
     await patchDemo(page, async () => {
         const { DemoAPI } = await import('/app/demo-api.js');
         const original = DemoAPI.prototype.answerQuestion;
@@ -91,12 +91,12 @@ test('play vote selects instantly, holds 1.2 s even with a fast API, and never d
     await first.click();
     await expect(first).toHaveClass(/selected/);
     await expect(page.locator('#playCard .play-card:not(.play-card-leaving) [data-choice]').nth(1)).toBeDisabled();
-    await expect(page.getByRole('button', { name: /Skip \(3\)/ })).toBeDisabled();
+    await expect(page.getByRole('button', { name: /Skip \(3\)/ })).toBeHidden();
     // The API resolves at once; a second tap during the hold is ignored.
     await page.locator('#playCard [data-choice]').nth(1).dispatchEvent('click');
     await expect(page.getByText('Who should plan the senior trip?')).toBeVisible();
     const elapsed = await page.evaluate((start) => performance.now() - start, started);
-    expect(elapsed).toBeGreaterThanOrEqual(1100);
+    expect(elapsed).toBeGreaterThanOrEqual(550);
     expect(await page.evaluate(() => window.__answers.length)).toBe(1);
     await expect(page.locator('#auraCount')).toHaveText('1,285');
 });
@@ -121,7 +121,7 @@ test('play keeps moving when a vote fails and takes back only its aura', async (
     await expect(page.locator('#playCard .play-card:not(.play-card-leaving) [data-choice]').first()).toBeEnabled();
 });
 
-test('play skip waits 0.5 s, shakes the aura counter, and retries failed skips', async ({ page }) => {
+test('play skip waits 0.35 s, shakes the aura counter, and retries failed skips', async ({ page }) => {
     await patchDemo(page, async () => {
         const { DemoAPI } = await import('/app/demo-api.js');
         window.__skipAttempts = 0;
@@ -136,7 +136,7 @@ test('play skip waits 0.5 s, shakes the aura counter, and retries failed skips',
     await page.getByRole('button', { name: 'Skip (3)' }).click();
     await expect(page.locator('.play-aura-chip')).toHaveClass(/aura-shake/);
     await expect(page.getByRole('button', { name: 'Skip (2)' })).toBeVisible();
-    expect(await page.evaluate((start) => performance.now() - start, started)).toBeGreaterThanOrEqual(450);
+    expect(await page.evaluate((start) => performance.now() - start, started)).toBeGreaterThanOrEqual(300);
     await expect(page.locator('#toast')).toContainText("Skipped. We'll save it when your connection is back.");
     await expect.poll(() => page.evaluate(() => window.__skipAttempts), { timeout: 5000 }).toBe(2);
 });
