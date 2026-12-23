@@ -1,6 +1,7 @@
 // Story-sized share images for polls, Ask Me replies, Ask Me links and the
 // votes are in. Loaded on demand the first time someone shares, so it stays
 // out of the startup shell.
+import { showToast } from "./toast.js";
 import { COPY, initials, pickedMe } from "./votes-are-in/model.js";
 
 let api = null;
@@ -10,6 +11,75 @@ let formatVoterDemographicsStatement = () => "Poll";
 
 export function configureShareCards(context) {
     ({ api, state, displayName, formatVoterDemographicsStatement } = context);
+}
+
+// Keep image generation and retries together. A retry needs the original File
+// synchronously on the new tap, even if preparing it took several seconds.
+export async function shareDetailImage({ item, reply, platform, label, imageOnly, linkCopy, pollURL }, view, files) {
+    const { current, busy, finish, status, message } = view;
+    const { copyShareLink, downloadShareFile } = files;
+    const file = await (reply ? createAnonymousAnswerShareFile(item) : createPollShareFile(item));
+    if (!current()) return;
+    const payload = { files: [file] };
+    const supported = navigator.share && navigator.canShare?.(payload);
+    const copied = await (linkCopy || (!reply && !supported && copyShareLink(pollURL)));
+    if (!current()) return;
+    if (!imageOnly) {
+        payload.title = reply ? `Share your Valid reply to ${label}` : `Share to ${label}`;
+        if (!reply) payload.text = `A poll on Valid · ${pollURL}`;
+    }
+
+    function download() {
+        if (!current()) return;
+        downloadShareFile(file);
+        if (!reply && !imageOnly) {
+            showToast(copied ? "Image saved • Link copied" : "Image saved");
+            finish(copied ? `Poll photo saved and link copied. Open ${label} to post it.` : `Poll photo saved. Open ${label} to post it.`);
+            return;
+        }
+        message.textContent = `Download started. Choose the image in ${label}.`;
+        status.replaceChildren(message);
+    }
+
+    function offerImage(retry) {
+        message.textContent = retry ? "Your image is ready." : `Download the image and open it in ${label}.`;
+        const actions = document.createElement("span");
+        actions.className = "ui-sheet-actions";
+        actions.innerHTML = '<button type="button" class="secondary-button">Download image</button><button type="button" class="primary-button">Share image</button>';
+        const [save, share] = actions.children;
+        save.addEventListener("click", download);
+        if (retry) share.addEventListener("click", () => void handoff(false));
+        else {
+            share.textContent = "Cancel";
+            share.addEventListener("click", () => finish());
+        }
+        status.replaceChildren(message, actions);
+        status.scrollIntoView({ block: "center" });
+    }
+
+    async function handoff(first) {
+        if (!current()) return;
+        status.replaceChildren(message);
+        message.textContent = copied ? `Link copied. Choose ${label} in the share sheet, then paste it.` : `Choose ${label} in the share sheet.`;
+        if (!first) busy(true);
+        try {
+            await navigator.share(payload);
+        } catch (error) {
+            if (!current()) return;
+            if (error.name === "AbortError") finish();
+            else offerImage(first && error.name === "NotAllowedError");
+            return;
+        } finally {
+            if (!first) busy(false);
+        }
+        if (!current()) return;
+        finish();
+        if (reply) api.trackAskShare(api.user.id, platform).catch(() => null);
+        else showToast(copied ? "Poll photo shared • Link copied" : "Poll photo shared");
+    }
+
+    if (supported) await handoff(true);
+    else download();
 }
 
 function canvasRoundedRect(context, x, y, width, height, radius) {

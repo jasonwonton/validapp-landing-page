@@ -120,6 +120,7 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
         return import("./owner-actions.js").then(({ ownerActions }) => ownerActions({ api, owner, post, onOwnerChange }),
             () => { if (owner === api.account()) showToast("Couldn't open post options. Try again."); });
     }
+    const sameSession = api.shareSession(owner);
     const style = api.linkStyle();
     // A profile's link carries no token and its shares are not reported (ForYouShareSheet.shared).
     const linkFor = (token) => (post ? postLink(post.id, { ...style, token }) : profileLink(profile.identityId, style));
@@ -164,6 +165,7 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
         </div>`,
         onReady: ({ dialog, done }) => {
             const $ = (selector) => dialog.querySelector(selector);
+            const current = () => dialog.open && sameSession();
             let chats = [];
             let query = "";
             let loadState = "loading";
@@ -175,7 +177,7 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
 
             function report(destination, extra = {}) {
                 // A system share or clipboard prompt can outlive this session.
-                if (!post || !owner || api.account() !== owner) return;
+                if (!post || !sameSession()) return;
                 const share = {
                     client_share_id: crypto.randomUUID(), post_id: post.id, destination,
                     ...(post.recommendation?.token ? { impression_token: post.recommendation.token } : {}), ...extra,
@@ -192,7 +194,8 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                 const caption = status === "sending" ? SHARE_COPY.sending : status === "sent" ? SHARE_COPY.sent : status === "failed" ? SHARE_COPY.retry : name;
                 const state = { idle: "select", selected: "selected", sending: "sending", sent: "sent", failed: "not sent, selected to retry" }[status];
                 const group = chat.name != null || Number(chat.accepted_count || 0) >= 3;
-                return `<button class="fy-share-chat is-${status}" type="button" data-haptic="selection" data-fy-chat="${esc(chat.id)}" aria-label="${esc(`${name}, ${state}`)}">
+                const locked = sends.sending.size || status === "sent" || closing;
+                return `<button class="fy-share-chat is-${status}" type="button" data-haptic="selection" data-fy-chat="${esc(chat.id)}" aria-label="${esc(`${name}, ${state}`)}"${locked ? " disabled" : ""}>
                     <span class="fy-share-chat-photo">${photo ? `<img src="${esc(photo)}" alt="" decoding="async">` : (group ? ICON_GROUP : ICON_PERSON)}</span>
                     <span class="fy-share-chat-mark" aria-hidden="true">${status === "failed" ? "!" : status === "selected" || status === "sent" ? ICONS.check : ""}</span>
                     <span class="fy-share-chat-name">${esc(caption)}</span>
@@ -219,7 +222,7 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                     const found = [];
                     for (let offset = 0; offset < MAX_CHATS; offset += CHAT_PAGE) {
                         const page = await api.chats(offset);
-                        if (!dialog.open || api.account() !== owner) return;
+                        if (!current()) return done(null);
                         const before = seen.size;
                         for (const chat of page) if (chat?.id && !seen.has(chat.id)) { seen.add(chat.id); found.push(chat); }
                         if (page.length < CHAT_PAGE || seen.size === before) break;
@@ -231,7 +234,7 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                     chats = sendableChats(found);
                     loadState = "ready";
                 } catch (error) {
-                    if (error?.staleAccount) return done(null);
+                    if (error?.staleAccount || !current()) return done(null);
                     loadState = chats.length ? "ready" : "failed";
                 }
                 renderChats();
@@ -249,27 +252,30 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                 button.disabled = sending || closing;
                 button.setAttribute("aria-busy", String(sending));
                 button.hidden = !(picked || closing);
+                for (const action of dialog.querySelectorAll("[data-fy-choice], [data-fy-app], [data-fy-copy]")) {
+                    action.disabled = sending || closing;
+                }
             }
             async function sendToChats() {
-                const round = [...sends.selected].filter((id) => !sends.sending.has(id));
+                const round = [...sends.selected];
                 if (!round.length) return;
                 const error = $("[data-fy-send-error]");
                 error.hidden = true;
                 for (const id of round) { sends.sending.add(id); sends.failed.delete(id); if (!sends.requestIds.has(id)) sends.requestIds.set(id, crypto.randomUUID()); }
                 renderChats();
                 const queue = round.slice();
-                // The round belongs to the account it started for: a sign-out (or another
-                // account signing in) stops what is still queued, and nothing more is reported.
+                // A dismissed sheet can still have sends in flight. No new
+                // sends or reports belong to a later profile or sign-in.
                 async function worker() {
                     while (queue.length) {
-                        if (api.account() !== owner) { queue.length = 0; return; }
+                        if (!current()) return;
                         const chatId = queue.shift();
                         let sent = false;
                         try {
                             await api.sendToChat(chatId, internalLink, sends.requestIds.get(chatId), owner);
                             sent = true;
                         } catch (_) { sent = false; }
-                        if (api.account() !== owner) { queue.length = 0; return; }
+                        if (!current()) return;
                         sends.sending.delete(chatId);
                         if (sent) {
                             sends.selected.delete(chatId);
@@ -281,9 +287,9 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                     }
                 }
                 await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT_SENDS, round.length) }, worker));
-                if (api.account() !== owner) return done(null);
+                if (!current()) return done(null);
                 const failed = round.filter((id) => sends.failed.has(id));
-                if (dialog.open) window.ValidPreferences?.haptic?.(failed.length ? "error" : "success");
+                window.ValidPreferences?.haptic?.(failed.length ? "error" : "success");
                 if (!failed.length) {
                     closing = true;
                     renderChats();
@@ -337,15 +343,15 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
             }
 
             dialog.addEventListener("click", (event) => {
+                if (!current()) return done(null);
+                // A fast failure stays selected until the whole round has finished.
+                if ((sends.sending.size || closing) && !event.target.closest("[data-fy-search], [data-fy-search-cancel]")) return;
                 const choice = event.target.closest("[data-fy-choice]");
-                if (choice) {
-                    if (sends.sending.size || closing) return;
-                    return done(choice.dataset.fyChoice || null);
-                }
+                if (choice) return done(choice.dataset.fyChoice || null);
                 const chat = event.target.closest("[data-fy-chat]");
                 if (chat) {
                     const id = chat.dataset.fyChat;
-                    if (sends.sending.has(id) || sends.sent.has(id) || closing) return;
+                    if (sends.sent.has(id)) return;
                     if (sends.selected.has(id)) { sends.selected.delete(id); sends.failed.delete(id); } else sends.selected.add(id);
                     $("[data-fy-send-error]").hidden = true;
                     return renderChats();

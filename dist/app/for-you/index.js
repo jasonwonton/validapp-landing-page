@@ -394,6 +394,8 @@ export async function createForYou(context) {
         selectionDirty = false;
         if (previous?.identity_id === next?.identity_id && previous?.for_you_mode === next?.for_you_mode
             && (previous?.for_you_mode_reason ?? null) === (next?.for_you_mode_reason ?? null)) return false;
+        // Chats use the main account, but access to the shared post may change with the profile.
+        if (previous) document.querySelectorAll("dialog.fy-share-sheet[open]").forEach(dialog => dialog.close());
         hearts.reset();
         selection = next;
         discover?.selectionChanged();
