@@ -87,6 +87,8 @@ test("too many wrong codes are refused in the server's words", async ({ page }) 
     await expect(flow.getByRole("alert")).toHaveText("Too many verification attempts. Request a new code to continue.");
     // A new code starts over; so does another number.
     await flow.getByRole("button", { name: "Resend Code" }).click();
+    // The old code goes once the new one is on its way (ParentLinkModel.sendCode).
+    await expect(flow.getByLabel("Verification code")).toHaveValue("");
     await flow.getByLabel("Verification code").fill("123456");
     await expect(flow.getByRole("button", { name: "Link parent" })).toBeEnabled();
     await flow.getByRole("button", { name: "Change phone number" }).click();
