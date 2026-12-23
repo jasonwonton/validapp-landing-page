@@ -60,12 +60,12 @@ function content(prompt, api) {
     </div>`}`;
 }
 
-export function createRepeatPicks({ root, api, getConfig, userId, isBlocked, softHaptic, openChat, knownChat, updateChat }) {
+export function createRepeatPicks({ root, api, getConfig, userId, isBlocked, ensureBlocks, softHaptic, openChat, knownChat, updateChat }) {
     // A match can outlive a block, and its room may be outside the first
     // inbox page. Check this viewer's list as well as live block events.
     const blocked = new Set();
     let uid, revision, prompt, pending, timer, nextLoad = 0, seen = [];
-    const partnerBlocked = id => blocked.has(id) || isBlocked?.(uid, id);
+    const partnerBlocked = id => blocked.has(id) || isBlocked?.(uid, id) !== false;
 
     function enabled() {
         const config = getConfig();
@@ -101,7 +101,10 @@ export function createRepeatPicks({ root, api, getConfig, userId, isBlocked, sof
         if (!enabled()) return null;
         const next = readPrompt(result, uid, seen);
         if (next?.state !== 'matched') return next;
-        if (partnerBlocked(next.partnerId)) return null;
+        // The match can arrive ahead of the account's blocks or while Feed
+        // is locked. Do not load even the avatar until the list is known.
+        if (!await ensureBlocks?.()) return null;
+        if (request !== pending || !enabled() || partnerBlocked(next.partnerId)) return null;
         const previous = knownChat?.(next.chatId);
         if (!previous || accepted(previous)) return next;
         if (previous.has_viewer_blocked_member || !['active', 'pending'].includes(previous.status) ||

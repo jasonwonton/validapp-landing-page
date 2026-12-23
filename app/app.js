@@ -481,7 +481,7 @@ const state = {
     playBlockedUserIds: [],
     // Whose list playBlockedUserIds is, and whether the server's was read.
     blockedPeopleAccount: null,
-    blockedPeopleLoadedFor: null,
+    blockedPeopleRead: null,
     playNeedsFriends: false,
     playLocked: null,
     playComplete: false,
@@ -616,7 +616,7 @@ const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults"
     "personalFeedLoaded", "tabScrollPositions", "feedSearch", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
     "pendingQuestionDraft", "questionArtworkFile", "questionArtworkSourceFile", "questionArtworkPreviewURL", "questionArtworkProcessing",
     "pendingProfilePhoto", "askStoryFile", "askStoryShareURL", "profilePrompt", "pendingAskPrompt", "askLinkBusy", "pendingAskActivation", "pendingAuraPurchase", "selectedAnonymousQuestionId", "anonymousInbox",
-    "blockedPeopleLoadedFor", "blockedPeopleAccount"];
+    "blockedPeopleRead", "blockedPeopleAccount"];
 const ACCOUNT_STATE_DEFAULTS = structuredClone(Object.fromEntries(ACCOUNT_STATE_KEYS.map((key) => [key, state[key]])));
 const ACCOUNT_STATE_GENERATIONS = ["feedGeneration", "tbhGeneration", "questionSubmissionsGeneration", "classmateProfileGeneration",
     "feedbackHistoryGeneration", "anonymousInboxGeneration"];
@@ -7468,7 +7468,7 @@ async function loadFeed(reset = false) {
         state.feedCursor = null;
         if (!hadVisibleFeed) renderFeedSkeleton();
         useBlockedPeopleOf();
-        void loadBlockedPeople();
+        void loadBlockedPeople({ feed: true });
         loadTbhContent();
         if (feedType === "personal") loadAnonymousInbox();
         else {
@@ -7627,7 +7627,7 @@ function useBlockedPeopleOf(userId = api?.user?.id) {
     const cached = readAppCache("blocked-people");
     state.playBlockedUserIds = Array.isArray(cached) ? cached.map(String) : [];
     state.blockedPeopleAccount = userId;
-    state.blockedPeopleLoadedFor = null;
+    state.blockedPeopleRead = null;
 }
 
 function setBlockedPeople(ids) {
@@ -7640,7 +7640,7 @@ function setBlockedPeople(ids) {
 function resetBlockedPeople() {
     state.playBlockedUserIds = [];
     state.blockedPeopleAccount = null;
-    state.blockedPeopleLoadedFor = null;
+    state.blockedPeopleRead = null;
 }
 
 // Until the server hides them (six7 feed block peers), a feed row naming
@@ -7658,6 +7658,9 @@ function setPersonBlocked(personId, blocked) {
     if (personId == null) return;
     useBlockedPeopleOf();
     const id = String(personId), ids = new Set(state.playBlockedUserIds || []);
+    // A successful mutation wins over a snapshot already in flight,
+    // including when this device's cached value happens to agree.
+    state.blockedPeopleRead?.changes?.set(id, blocked);
     if (ids.has(id) === blocked) return;
     if (blocked) ids.add(id); else ids.delete(id);
     setBlockedPeople([...ids]);
@@ -7675,23 +7678,41 @@ function afterBlockedPeopleChanged() {
     }
 }
 
-// The server's list once per account (Play refreshes it with its roster). A
-// failed read keeps this account's cached list, never another account's.
-async function loadBlockedPeople({ force = false } = {}) {
+// Feed, Play and a named match share one in-flight read. Only a hidden
+// sender report needs to supersede it. A failed lookup retains cached blocks
+// for the feed but cannot authorize revealing a repeat pick.
+function loadBlockedPeople({ force = false, roster = false, feed = false } = {}) {
     const userId = api?.user?.id;
-    if (!userId || typeof api.getBlockedUsers !== "function") return;
+    if (!userId || typeof api.getBlockedUsers !== "function") return false;
     useBlockedPeopleOf(userId);
-    if (!force && state.blockedPeopleLoadedFor === userId) return;
-    state.blockedPeopleLoadedFor = userId;
-    const current = accountScope();
-    try {
-        const blocked = await api.getBlockedUsers(userId);
-        if (!current() || !Array.isArray(blocked)) return;
-        setBlockedPeople(blocked.map((profile) => String(profile.user_id)));
+    const prior = state.blockedPeopleRead;
+    // Only an ordinary Feed or Play reload retries a failed read. A match
+    // arriving just after the failure cannot trigger a second request.
+    const refresh = roster || (feed && !prior?.ready);
+    if (!force && prior?.current() && (prior.changes || !refresh)) return prior.promise;
+    const read = state.blockedPeopleRead = { current: accountScope(), changes: new Map() };
+    read.promise = api.getBlockedUsers(userId).catch(() => null).then(blocked => {
+        if (!read.current() || state.blockedPeopleRead !== read) return false;
+        if (!Array.isArray(blocked) || blocked.some(person => !person?.user_id)) {
+            read.changes = null;
+            window.dispatchEvent(new Event("valid:blocked-people-updated"));
+            return false;
+        }
+        const ids = new Set(blocked.map(person => String(person.user_id)));
+        for (const [id, add] of read.changes) add ? ids.add(id) : ids.delete(id);
+        read.changes = null;
+        read.ready = true;
+        setBlockedPeople([...ids]);
         afterBlockedPeopleChanged();
-    } catch (_) {
-        if (state.blockedPeopleLoadedFor === userId) state.blockedPeopleLoadedFor = null;
-    }
+        return true;
+    });
+    if (force) window.dispatchEvent(new Event("valid:blocked-people-updated"));
+    return read.promise;
+}
+
+function repeatPartnerBlocked(viewer, person) {
+    const read = state.blockedPeopleRead;
+    return state.blockedPeopleAccount !== viewer || !read?.ready || !read.current() || state.playBlockedUserIds.includes(person);
 }
 
 // api.js announces every block, report and unblock that succeeds, wherever it
@@ -7924,20 +7945,18 @@ async function loadPlayRoster() {
     const userId = api.user.id;
     const current = accountScope();
     const friendsReady = refreshPlayFriends(userId);
-    const [contacts, classmates, blocked] = await Promise.all([
+    const [contacts, classmates] = await Promise.all([
         api.getAllContacts(userId).catch(() => state.playContacts || []),
         api.getClassmates(userId).catch((error) => {
             if (error?.status === 400) return [];
             throw error;
         }),
-        api.getBlockedUsers(userId).catch(() => null),
+        loadBlockedPeople({ roster: true }),
     ]);
     await friendsReady;
     if (!current()) return state.playPool;
     state.playContacts = Array.isArray(contacts) ? contacts : [];
     state.classmates = Array.isArray(classmates) ? classmates : [];
-    if (Array.isArray(blocked)) setBlockedPeople(blocked.map((profile) => String(profile.user_id)));
-    else useBlockedPeopleOf(userId);
     rememberContactAccounts(state.playContacts);
     return rebuildPlayPool();
 }
@@ -8845,7 +8864,7 @@ async function answerPlayQuestion(choiceId) {
         const { result } = submitted;
         const prompt = result.repeat_pick;
         const canOffer = () => current() && playChatsEnabled() && state.config.repeat_pick_connect_enabled === true &&
-            !state.playBlockedUserIds.includes(prompt.target_user_id);
+            !repeatPartnerBlocked(api.user.id, prompt.target_user_id);
         if (prompt && canOffer()) {
             // A missed optional prompt must never retry an accepted vote.
             void import("./repeat-picks/play.js")
@@ -11268,7 +11287,7 @@ function chatsRouteContext() {
         demoMode, openChatFromElsewhere, openDetailScreen, closeDetailScreen,
         getForYou: () => forYouPromise,
         onChatsLoaded: (chats) => mementoDay.setChats(chats),
-        isBlocked: (viewer, person) => state.blockedPeopleAccount === viewer && state.playBlockedUserIds.includes(person),
+        isBlocked: repeatPartnerBlocked, ensureBlocks: loadBlockedPeople,
         // Chats → Requests: the Friends store's add requests beside the invitations.
         getFriends: () => (friendsMayShow() ? friends() : null),
         openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,

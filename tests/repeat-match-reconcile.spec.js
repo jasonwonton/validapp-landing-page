@@ -106,7 +106,7 @@ test("Only a verified 1:1 may replace a pending invitation",async ({page})=>{
                     return {chat,members};
                 },
             };
-            const model = createRepeatPicks({root, api,userId:()=>viewer,knownChat:()=>row,updateChat:chat=>{updates++;row=chat;},
+            const model = createRepeatPicks({root, api,userId:()=>viewer,ensureBlocks:()=>true,isBlocked:()=>false,knownChat:()=>row,updateChat:chat=>{updates++;row=chat;},
                 getConfig:()=>({enable_chats:true,enable_web_chats:true,repeat_pick_connect_enabled:enabled})});
             await model.refresh();
             answer[mode] = [requests,updates,images,root.textContent.includes("Noah")];
@@ -173,4 +173,48 @@ for (const mode of ["cached","refreshed"]) test("A "+mode+" account block hides 
     await expect(card).toBeEmpty();
     await expect(card).toBeHidden();
     expect(await page.evaluate(()=>window.reads)).toEqual({matches:1,details:0});
+});
+
+for (const mode of ["delayed","force","direct","offline"]) test("Block read ordering protects repeat matches · "+mode,async ({page})=>{
+    await page.goto("/app/?demo=1&signin=1&recap=off&social=1");
+    await page.evaluate(async ({path,mode})=>{
+        const {DemoAPI} = await import(path);
+        const proto = DemoAPI.prototype;
+        const {request,assetURL} = proto;
+        window.blockRace = {lists:0,avatars:0,matches:0};
+        proto.getBlockedUsers = async () => {
+            const turn = ++window.blockRace.lists;
+            if (mode === "offline") throw new Error("Offline");
+            if (turn !== 1) return [{user_id:"off-page"}];
+            await new Promise(resolve => { window.finishOldBlocks = resolve; });
+            return mode === "delayed" ? [{user_id:"off-page"}] : [];
+        };
+        proto.assetURL = function(url) {
+            if (url === "/off-page-avatar") window.blockRace.avatars++;
+            return assetURL.call(this,url);
+        };
+        proto.request = async function(route,options) {
+            if (!route.includes("/repeat-picks/match")) return request.call(this,route,options);
+            window.blockRace.matches++;
+            return {prompt:{state:"matched",match_id:"mutual",chat_id:"off-page-room",expires_at:new Date().toISOString(),
+                partner:{user_id:"off-page",first_name:"Alex",avatar_url:"/off-page-avatar"}}};
+        };
+    },{path:modulePath("demo-api.js"),mode});
+    await page.getByRole("button",{name:/^sign in$/i}).first().click();
+    await page.getByRole("button",{name:"Chats",exact:true}).click();
+    await page.waitForFunction(()=>window.blockRace.matches > 0);
+    const card = section(page);
+    await expect(card).toBeEmpty();
+    if (mode !== "offline") {
+        expect(await page.evaluate(()=>window.blockRace.lists)).toBe(1);
+        if (mode !== "delayed") await page.evaluate(mode=>{
+            window.dispatchEvent(new CustomEvent("valid:block-change",{
+                detail:{viewerId:"demo-user",personId:mode === "direct" ? "off-page" : null,blocked:true},
+            }));
+        },mode);
+        await page.evaluate(async ()=>{window.finishOldBlocks(); await new Promise(requestAnimationFrame);});
+        expect(await page.evaluate(()=>JSON.parse(localStorage.getItem("valid:pwa:v1:demo-user:blocked-people")).data)).toContain("off-page");
+    }
+    expect(await page.evaluate(()=>window.blockRace.avatars)).toBe(0);
+    await expect(card).toBeHidden();
 });

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRepeatPicks } from "../../app/repeat-picks/index.js";
 
-function setup(t, knownChat) {
+function setup(t, knownChat, ensureBlocks = () => true) {
     const events = new EventTarget();
     globalThis.addEventListener = events.addEventListener.bind(events);
     globalThis.removeEventListener = events.removeEventListener.bind(events);
@@ -30,7 +30,7 @@ function setup(t, knownChat) {
         },
     };
     const model = createRepeatPicks({
-        root, api, userId: () => user.id, knownChat,
+        root, api, userId: () => user.id, knownChat, ensureBlocks,
         getConfig: () => ({ enable_chats:true, enable_web_chats:true, repeat_pick_connect_enabled:true }),
         isBlocked: (viewer, person) => blocked.get(viewer) === person,
         updateChat() { calls.updates++; },
@@ -85,4 +85,48 @@ test("A block discovered during a pending-room read prevents the row repair and 
     await model.refresh();
     assert.deepEqual(calls, { reads:1, images:0, details:1, updates:0 });
     assert.equal(root.innerHTML, "");
+});
+
+test("A fresh-account match never resolves a name or avatar before the block list", async t => {
+    let finish;
+    const gate = new Promise(resolve => { finish = resolve; });
+    const { root, model, blocked, calls } = setup(t, undefined, () => gate);
+    const pending = model.refresh();
+    await new Promise(setImmediate);
+    assert.equal(root.innerHTML, "");
+    assert.equal(calls.images, 0);
+    blocked.set("viewer", "peer");
+    finish(true);
+    await pending;
+    assert.equal(root.innerHTML, "");
+    assert.equal(calls.images, 0);
+});
+
+test("A failed block read cannot reveal or reconcile a matched room", async t => {
+    const conflict = () => ({status:"pending",membership_status:"invited"});
+    const { root, model, calls } = setup(t, conflict, async () => false);
+    await model.refresh();
+    assert.equal(root.innerHTML, "");
+    assert.deepEqual(calls, { reads:1, images:0, details:0, updates:0 });
+});
+
+test("An older host without the block readiness check cannot reveal a match", async t => {
+    const { root, model, calls } = setup(t, undefined, null);
+    await model.refresh();
+    assert.equal(root.innerHTML, "");
+    assert.equal(calls.images, 0);
+});
+
+test("A block read finishing after sign-out cannot reveal or repair the old room", async t => {
+    let finish;
+    const gate = new Promise(resolve => { finish = resolve; });
+    const conflict = () => ({status:"pending",membership_status:"invited"});
+    const { root, model, api, calls } = setup(t, conflict, () => gate);
+    const pending = model.refresh();
+    await new Promise(setImmediate);
+    api.sessionRevision++;
+    finish(true);
+    await pending;
+    assert.equal(root.innerHTML, "");
+    assert.deepEqual(calls, { reads:1, images:0, details:0, updates:0 });
 });
