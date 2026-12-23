@@ -56,17 +56,25 @@ export function isOffAnswer(error) {
     return error.status === 403 && code === "for_you_parent_off";
 }
 
-/** The connection the viewer is on, as the browser says (Chrome/Android only). */
+/** The connection the viewer is on: as the browser says (Chrome/Android only), and as playback found it. */
 export function connectionHint(nav = globalThis.navigator) {
     const connection = nav?.connection;
     return {
         saveData: connection?.saveData === true,
         cellular: connection?.type === "cellular" || ["slow-2g", "2g", "3g"].includes(connection?.effectiveType),
+        slow: linkIsSlow(),
     };
 }
 
+const SLOW_LINK_MS = 10 * 60 * 1000;
+let slowUntil = 0;
+
+/** A clip ran dry (player.js). iPhones don't say what link they are on, so this is how we find out. */
+export function markSlowLink(at = Date.now()) { slowUntil = at + SLOW_LINK_MS; }
+export const linkIsSlow = (at = Date.now()) => at < slowUntil;
+
 /**
- * The video file to play (§2): 480p on cellular or Save-Data, else 720p;
+ * The video file to play (§2): 480p on cellular, Save-Data or a link that just ran dry, else 720p;
  * `media.url` (already the web's H.264 file) when there are no variants.
  * Never anything else, so never the phone's original.
  * @returns {{ url: string, rendition: string } | null}
@@ -74,7 +82,7 @@ export function connectionHint(nav = globalThis.navigator) {
 export function pickVideo(media, hint = connectionHint()) {
     if (!media) return null;
     const variants = (media.variants || []).filter((variant) => variant?.url && /^(480p|720p)$/.test(variant.quality));
-    const want = hint.saveData || hint.cellular ? "480p" : "720p";
+    const want = hint.saveData || hint.cellular || hint.slow ? "480p" : "720p";
     const chosen = variants.find((variant) => variant.quality === want) || variants[0];
     if (chosen) return { url: chosen.url, rendition: chosen.quality };
     if (!media.url) return null;

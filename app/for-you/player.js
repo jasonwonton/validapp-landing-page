@@ -7,6 +7,9 @@
 //   pages only after a swipe settles; the next one is loaded ahead so its
 //   first frame is ready, and one more than a page away gives its decoder
 //   back (src removed);
+// - on a slow link the clip on screen downloads alone until it is 2 s ahead,
+//   then the next one, then the others; if it still runs dry, clips not
+//   loaded yet come as 480p for ten minutes (contract.js, markSlowLink);
 // - posters and photos load only within two pages of the current one, and
 //   off-screen pages skip rendering (content-visibility, in styles.css);
 // - the progress line is a compositor animation synced to the video, never
@@ -14,11 +17,36 @@
 
 import { isVideoPost } from "./model.js";
 import { postPageMarkup, feedCardMarkup, endPageMarkup } from "./view.js";
-import { pickVideo, setVideoSource } from "./contract.js";
+import { linkIsSlow, markSlowLink, pickVideo, setVideoSource } from "./contract.js";
 
 const POOL_SIZE = 3;
 const IMAGE_WINDOW = 2;
 const SETTLE_IDLE_MS = 140;
+const LEAD_SECONDS = 2;
+// A clip should be moving 1 s after its first bytes. Before those it is only
+// the round trips, which say nothing about 720p, unless nothing comes at all.
+const SLOW_START_MS = 1000;
+const NO_DATA_MS = 4000;
+
+/** Enough is here to play on for a moment: 2 s past the playhead, or the rest of the clip. */
+function hasLead({ buffered, currentTime: at, duration }) {
+    for (let i = 0; i < buffered.length; i++) {
+        if (buffered.start(i) <= at + 0.1 && buffered.end(i) > at) return buffered.end(i) - at >= Math.min(LEAD_SECONDS, duration - at - 0.25);
+    }
+    return false;
+}
+
+/**
+ * It can play on while others load. Safari (the only one with presentation
+ * modes) updates `buffered` just every few seconds and says "can play
+ * through" late, so there the first picture is enough until the link has
+ * proved slow.
+ */
+const canPlayOn = (video) => hasLead(video)
+    || ("webkitSetPresentationMode" in video && video.readyState >= (linkIsSlow() ? 4 : 2));
+
+/** Still using the link. A new source reads "no source" until its request starts. */
+const isLoading = (video) => !video.error && video.networkState >= HTMLMediaElement.NETWORK_LOADING;
 
 export function createPager({
     root, onActive = () => {}, onSettled = () => {}, onVideoEvent = () => {}, onFilled = () => {}, onUnfilled = () => {}, pageOptions = () => ({}),
@@ -40,6 +68,9 @@ export function createPager({
     let activeIndex = -1;
     let endState = null;
     let settleTimer = null;
+    let startTimer = null;
+    // Neighbours are waiting for the link (loadNeighbours).
+    let queued = false;
     const pool = Array.from({ length: constrained ? 1 : POOL_SIZE }, () => createVideo());
     const assigned = new Map();
 
@@ -61,9 +92,14 @@ export function createPager({
                 if (type === "loadeddata") pages.get(postId)?.classList.add("has-frame");
                 if (type === "playing" || type === "ratechange" || type === "seeked") syncProgress(video);
                 if (type === "pause" || type === "waiting") video.__progress?.pause();
+                if (type === "loadedmetadata" && postId && postId === activePost()?.id) judgeStart(video);
+                // A cold start waits too, at 0: that is judgeStart's to say.
+                if (type === "waiting" && video.currentTime > 0) ranDry(video);
                 if (postId) onVideoEvent(type, postId, video, event);
             });
         }
+        // More arrived, or the browser stopped fetching: the next in line may start.
+        for (const type of ["progress", "suspend", "canplay", "error"]) video.addEventListener(type, () => { if (queued && live()) loadNeighbours(); });
         return video;
     }
 
@@ -82,8 +118,14 @@ export function createPager({
     }, { root, threshold: [0.6] });
 
     function scheduleSettle() {
+        queued = false;
         clearTimeout(settleTimer);
         settleTimer = setTimeout(settle, SETTLE_IDLE_MS);
+    }
+    function stopLoading() {
+        queued = false;
+        clearTimeout(settleTimer);
+        clearTimeout(startTimer);
     }
     root.addEventListener("scroll", scheduleSettle, { passive: true, signal: lifetime.signal });
     root.addEventListener("scrollend", () => { clearTimeout(settleTimer); settle(); }, { passive: true, signal: lifetime.signal });
@@ -190,7 +232,7 @@ export function createPager({
             activeIndex = -1;
             activeCard = null;
             resumeAt = null;
-            clearTimeout(settleTimer);
+            stopLoading();
             return;
         }
         if (newIndex >= 0) activeIndex = newIndex;
@@ -206,7 +248,7 @@ export function createPager({
         if (!live()) return;
         fillNear(Math.max(0, activeIndex), 1, 2);
         loadImages();
-        // Load the neighbours once the first frame has had its turn.
+        // The neighbours load once the current clip can play on (loadNeighbours).
         scheduleSettle();
     }
 
@@ -250,14 +292,61 @@ export function createPager({
         if (activeIndex < 0 || !live()) return;
         trim(radius);
         fillNear(activeIndex, radius, radius);
+        loadNeighbours();
+        loadImages();
+        onSettled({ index: activeIndex, post: activePost() });
+    }
+
+    /**
+     * Free the far videos and load the near ones, in turn: the clip on screen
+     * has the link to itself until it can play on, then the next one loads,
+     * and the others once that one's opening is here. On a fast link the
+     * turns pass at once. Runs when a swipe settles, then on the videos' own
+     * events while something is still queued.
+     */
+    function loadNeighbours() {
         const wanted = [activeIndex, activeIndex + 1, activeIndex - 1, activeIndex + 2]
             .filter(index => (!constrained || index === activeIndex) && posts[index] && isVideoPost(posts[index]))
             .slice(0, pool.length)
             .map((index) => posts[index].id);
-        for (const [video, postId] of [...assigned]) if (!wanted.includes(postId)) release(video);
-        for (const postId of wanted) if (!videoFor(postId)) attach(posts.find((post) => post.id === postId), takeFreeVideo(postId));
-        loadImages();
-        onSettled({ index: activeIndex, post: activePost() });
+        const shownId = activePost()?.id;
+        const nextId = posts[activeCard ? activeIndex : activeIndex + 1]?.id;
+        const hungry = () => {
+            const video = shownId && videoFor(shownId);
+            return Boolean(video) && isLoading(video) && !canPlayOn(video);
+        };
+        const nextOpening = () => {
+            const video = nextId && videoFor(nextId);
+            return Boolean(video) && isLoading(video) && video.readyState < 3;
+        };
+        // A neighbour that has finished loading costs the link nothing: keep it.
+        const alone = hungry();
+        for (const [video, postId] of [...assigned]) {
+            if (!wanted.includes(postId) || (alone && postId !== shownId && isLoading(video))) release(video);
+        }
+        queued = false;
+        for (const postId of wanted) {
+            if (videoFor(postId)) continue;
+            if (postId !== shownId && (hungry() || (postId !== nextId && nextOpening()))) { queued = true; return; }
+            attach(posts.find((post) => post.id === postId), takeFreeVideo(postId));
+        }
+    }
+
+    /**
+     * The clip on screen stopped (or never started) with nothing left to play:
+     * this link can't carry 720p. Clips loaded from now on are 480p; the one on
+     * screen keeps its file and gets the link back.
+     */
+    function ranDry(video) {
+        if (!live() || video.paused || video.seeking || video.dataset.postId !== activePost()?.id || !isLoading(video) || hasLead(video)) return;
+        markSlowLink();
+        loadNeighbours();
+    }
+
+    function judgeStart(video) {
+        const { postId } = video.dataset, from = video.currentTime;
+        clearTimeout(startTimer);
+        startTimer = setTimeout(() => { if (video.dataset.postId === postId && video.currentTime === from) ranDry(video); }, video.readyState ? SLOW_START_MS : NO_DATA_MS);
     }
 
     function videoFor(postId) {
@@ -333,6 +422,7 @@ export function createPager({
         page?.classList.add("is-playing");
         const postId = video.dataset.postId;
         const started = video.play();
+        judgeStart(video);
         started?.catch?.((error) => {
             if (!live() || video.dataset.postId !== postId || error?.name === "AbortError") return;
             page?.classList.remove("is-playing");
@@ -407,13 +497,14 @@ export function createPager({
             scheduleSettle();
         },
         pause() {
-            clearTimeout(settleTimer);
+            stopLoading();
             trim(0);
             for (const video of assigned.keys()) pauseVideo(video);
         },
         // A page parked in the back/forward cache can hold a decoder indefinitely.
         suspend() {
             const video = this.activeVideo();
+            stopLoading();
             if (video) resumeAt = { post: posts[activeIndex], time: video.currentTime };
             for (const page of rendered) retire(page);
         },
@@ -463,7 +554,7 @@ export function createPager({
         destroy() {
             lifetime.abort();
             observer.disconnect();
-            clearTimeout(settleTimer);
+            stopLoading();
             for (const page of rendered) retire(page);
             resumeAt = null;
             posts = [];
