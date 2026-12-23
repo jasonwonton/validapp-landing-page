@@ -295,7 +295,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 <div class="chat-typing hidden" aria-live="polite"><span class="chat-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="chat-typing-text"></span></div>
                 <div class="chat-notification-nudge-slot" data-nudge-slot="conversation" hidden></div>
                 <div class="chat-memento-capture hidden"><button type="button" class="chat-memento-capture-button" data-open-memento aria-describedby="chatMementoCaptureHint"><img src="${MEMENTO_CAMERA_ART}" alt="" width="28" height="28" decoding="async"><span>Take a Memento</span></button><span class="visually-hidden" id="chatMementoCaptureHint">Opens the camera to share a photo with this chat</span></div>
-                <div class="chat-reply-draft hidden"><span></span><button type="button" data-cancel-reply aria-label="Cancel reply">${uiIcon('close')}</button></div>
+                <div class="chat-reply-draft hidden"><div><strong></strong><span></span></div><button type="button" data-cancel-reply aria-label="Cancel reply">${uiIcon('close')}</button></div>
                 <div class="chat-friendship-line hidden" role="note"></div>
                 <div class="chat-room-alt-composer hidden"></div>
                 <form class="chat-composer">
@@ -669,10 +669,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     });
 
     // Interaction-only code loads with the first room, outside the app shell.
-    let roomTools = null;
+    let roomTools = null, cancelTimelineGestures;
     function loadRoomTools() {
         roomTools ||= import('./room-tools.js').then((tools) => {
-            tools.bindTimeReveal($('.chat-timeline'), { width: TIME_REVEAL_WIDTH });
+            cancelTimelineGestures = tools.bindTimelineGestures($('.chat-timeline'), { width: TIME_REVEAL_WIDTH, actionsFor: messageGestures });
             return { ...tools, voice: tools.bindVoicePlayers(root, { composerAudio: voiceAudio, showToast, onChange: () => softHaptic?.() }) };
         }).catch(() => { roomTools = null; return null; });
         return roomTools;
@@ -1926,6 +1926,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             $('[data-memento-gallery-dialog]').close();
         }
         closeGroupFriends();
+        cancelTimelineGestures?.();
         const generation = ++roomGeneration;
         void loadRoomTools();
         historyLoading = null;
@@ -5466,16 +5467,18 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     async function toggleSavedMessage(messageId) {
         const chatId = store.state.activeChatId, uid = userId();
         const message = store.messages().find(m => m.id === messageId);
-        if (!message || !canSaveMessage(message)) return;
+        if (!message || !canSaveMessage(message) || !historyVisible(message)) return;
+        const generation = roomGeneration, revision = api.sessionRevision;
+        const current = () => uid === userId() && revision === api.sessionRevision && generation === roomGeneration && chatId === store.state.activeChatId;
         const button = $(`[data-save-message="${CSS.escape(messageId)}"]`);
         if (button?.disabled) return;
         if (button) button.disabled = true;
         try {
             const updated = await api.saveChatMessage(uid, chatId, messageId, !message.saved_in_chat);
-            if (uid !== userId() || chatId !== store.state.activeChatId) return;
+            if (!current() || updated?.id !== messageId || updated.chat_id !== chatId) return;
             store.updateMessage(chatId, updated); renderMessages(false);
             void refreshSharedHistory();
-        } catch (_) { showToast?.('Could not change the saved message. Try again.'); }
+        } catch (_) { if (current()) showToast?.('Could not change the saved message. Try again.'); }
         finally { if (button?.isConnected) button.disabled = false; }
     }
 
@@ -5589,12 +5592,15 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const message = store.messages().find((item) => item.id === messageId);
         if (!message) return;
         const reaction = message.current_user_reaction === type ? null : type;
+        const chatId = store.state.activeChatId, uid = userId(), generation = roomGeneration, revision = api.sessionRevision;
+        const current = () => uid === userId() && revision === api.sessionRevision && generation === roomGeneration && chatId === store.state.activeChatId;
         try {
-            const updated = await api.setChatMessageReaction(userId(), store.state.activeChatId, messageId, reaction);
-            store.updateMessage(store.state.activeChatId, updated);
+            const updated = await api.setChatMessageReaction(uid, chatId, messageId, reaction);
+            if (!current() || updated?.id !== messageId || updated.chat_id !== chatId) return;
+            store.updateMessage(chatId, updated);
             renderMessages(false);
             softHaptic?.();
-        } catch (error) { showToast?.(userMessage(error, "Could not add that reaction.")); }
+        } catch (error) { if (current()) showToast?.(userMessage(error, "Could not add that reaction.")); }
     }
 
     async function showMessageReactors(messageId) {
@@ -5681,17 +5687,50 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
 
     function toggleMessageActions(messageId, forceOpen = null) { messageActions.toggle(messageId, forceOpen); }
 
+    function beginReply(id) {
+        const message = store.messages().find(m => m.id === id);
+        const field = $(".chat-composer textarea");
+        if (!message || message.status !== "active" || message.delivery_state !== "sent" || message.kind === "system"
+            || !historyVisible(message) || field.disabled || field.closest(".hidden")) return;
+        closeMessageActions();
+        store.state.replyToMessageId = id;
+        renderReplyDraft();
+        field.focus({ preventScroll: true });
+    }
+
+    function messageGestures(row) {
+        const id = row.dataset.messageId, generation = roomGeneration, revision = api.sessionRevision;
+        const uid = userId(), chatId = store.state.activeChatId;
+        const message = store.messages().find(m => m.id === id);
+        if (!message || message.status !== "active" || message.delivery_state !== "sent" || message.kind === "system") return;
+        // The save timer can outlive a visit. A replacement row, account or room
+        // must never inherit a gesture from the previous one.
+        const current = () => generation === roomGeneration && uid === userId() && revision === api.sessionRevision
+            && chatId === store.state.activeChatId && row.isConnected && !document.hidden
+            && !row.closest(".hidden,.chat-content-locked,.actions-open") && historyVisible(message);
+        const save = canSaveMessage(message) ? () => current() && toggleSavedMessage(id) : null;
+        const tap = save && (message.kind === "sticker" || (message.kind === "text" && !row.querySelector("a")));
+        return { tap, save, reply: () => current() && beginReply(id), love: () => current() && reactToMessage(id, "love") };
+    }
+
     function handleMessageDoubleClick(event) {
-        if (event.target.closest("button")) return;
-        const bubble = event.target.closest("[data-message-bubble]");
-        if (bubble) void reactToMessage(bubble.dataset.messageBubble, "love");
+        if (event.target.closest("button, a")) return;
+        const row = event.target.closest("[data-message-bubble]")?.closest("[data-message-id]");
+        const actions = row && messageGestures(row);
+        if (actions && !actions.tap) void actions.love();
     }
 
     function renderReplyDraft() {
         const draft = $(".chat-reply-draft");
         const message = store.messages().find((item) => item.id === store.state.replyToMessageId);
         draft.classList.toggle("hidden", !message);
-        if (message) draft.querySelector("span").textContent = `Replying to ${message.sender_first_name || "message"}: ${message.kind === "memento" ? "Memento" : message.body || "Media"}`;
+        if (!message) return;
+        const mine = message.viewer_is_sender || String(message.sender_user_id) === String(userId());
+        const name = [message.sender_first_name, message.sender_last_name].filter(Boolean).join(" ").trim() || "Deleted user";
+        draft.querySelector("strong").textContent = mine ? "Replying to yourself" : "Replying to " + name;
+        const labels = { memento: "Memento", photo: "Photo", video: "Video", audio: "Voice message", sticker: "Sticker", story: "Story" };
+        draft.querySelector("span").textContent = message.status !== "active" ? "Message unavailable" :
+            labels[message.kind] || message.body?.trim() || "Message unavailable";
     }
 
     function renderSharedMementoDraft() {
@@ -5873,6 +5912,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     // Every way out of a room (back button, browser Back, tab switch, account
     // change) runs this, so typing, receipts and timers always stop.
     function leaveRoom() {
+        cancelTimelineGestures?.();
         schoolOffer?.abort();
         closeGroupFriends();
         const chatId = store.state.activeChatId;
@@ -6187,7 +6227,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (target.matches("[data-cancel-reply]")) { store.state.replyToMessageId = null; return renderReplyDraft(); }
         if (target.matches("[data-remove-memento-draft]")) return clearSharedMementoDraft();
         if (target.dataset.messageMenu) return toggleMessageActions(target.dataset.messageMenu);
-        if (target.dataset.replyMessage) { closeMessageActions(); store.state.replyToMessageId = target.dataset.replyMessage; renderReplyDraft(); return $(".chat-composer textarea").focus(); }
+        if (target.dataset.replyMessage) return beginReply(target.dataset.replyMessage);
         if (target.dataset.reactMessage) return reactToMessage(target.dataset.reactMessage, target.dataset.reaction);
         if (target.dataset.viewReactions) return showMessageReactors(target.dataset.viewReactions);
         if (target.dataset.viewReaders) return showMessageReaders(target.dataset.viewReaders);

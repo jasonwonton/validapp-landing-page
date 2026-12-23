@@ -1,7 +1,7 @@
 // Room interactions that are not needed to paint a chat, loaded when a room
 // opens: the swipe-to-reveal time lane, voice players and the report flow.
 import { uiIcon } from "../ui-icons.js";
-import { setRuntimeStyles } from "../runtime-style.js";
+import { setRuntimeStyles, clearRuntimeStyles } from "../runtime-style.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { SAFETY_FLOWS_UNAVAILABLE } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
@@ -29,52 +29,139 @@ export function formatClock(seconds) {
     return `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
 }
 
-// iOS messageTimeRevealGesture: a leftward drag (22 pt, clearly more horizontal
-// than vertical) slides every row up to 86 pt to show send times, then springs back.
-export function bindTimeReveal(timeline, { width = 86 } = {}) {
-    let gesture = null, suppressClickUntil = 0;
-    const set = (offset, settle) => {
+// One recognizer owns horizontal drags so Back, timestamps, Reply, a tap
+// and a hold cannot all win for the same pointer.
+export function bindTimelineGestures(timeline, { width = 86, actionsFor }) {
+    const press = 360, tapWindow = 350, replyThreshold = 58;
+    let gesture, tap, suppressClickUntil = 0;
+    function reveal(offset, settle) {
         timeline.classList.toggle("is-revealing-times", offset > 0 || settle);
         timeline.classList.toggle("is-settling", settle);
         setRuntimeStyles(timeline, {
             "--chat-time-reveal": `${offset}px`,
             "--chat-time-reveal-opacity": String(Math.min(1, offset / (width * 0.55))),
         });
-    };
-    timeline.addEventListener("transitionend", (event) => {
+    }
+    timeline.addEventListener("transitionend", event => {
         if (event.target.parentElement === timeline && timeline.classList.contains("is-settling")) timeline.classList.remove("is-settling", "is-revealing-times");
     });
-    timeline.addEventListener("pointerdown", (event) => {
-        if (!event.isPrimary || event.button > 0 || event.target.closest("input, textarea, audio, .chat-message-actions")) return;
-        gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, active: false };
-    });
-    timeline.addEventListener("pointermove", (event) => {
-        if (!gesture || event.pointerId !== gesture.id) return;
-        const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
-        if (!gesture.active) {
-            if (Math.hypot(dx, dy) < 22) return;
-            if (!(dx < 0 && Math.abs(dx) > Math.abs(dy) * 1.25)) { gesture = null; return; }
-            gesture.active = true;
-            try { timeline.setPointerCapture(event.pointerId); } catch (_) { /* Pointer already released. */ }
-            for (const time of timeline.querySelectorAll(".chat-reveal-time[datetime]")) time.textContent = relativeSentTime(time.getAttribute("datetime"));
-        }
-        set(Math.min(width, Math.max(0, -dx)), false);
-    });
-    const end = (event) => {
-        if (!gesture || event.pointerId !== gesture.id) return;
-        const active = gesture.active;
+    function cancelTap() {
+        clearTimeout(tap?.timer);
+        tap = null;
+    }
+    function finish() {
+        const g = gesture;
         gesture = null;
-        if (!active) return;
-        suppressClickUntil = performance.now() + 350;
-        set(0, !reduceMotion());
-        if (reduceMotion()) timeline.classList.remove("is-revealing-times");
-    };
-    timeline.addEventListener("dragstart", (event) => { if (event.target instanceof HTMLImageElement) event.preventDefault(); });
-    timeline.addEventListener("pointerup", end);
-    timeline.addEventListener("pointercancel", end);
-    timeline.addEventListener("click", (event) => {
+        if (!g) return;
+        clearTimeout(g.timer);
+        g.row?.classList.remove("is-save-hold", "is-replying");
+        if (g.mode === "reply") clearRuntimeStyles(g.row, "--chat-reply-offset");
+        if (g.mode === "time") reveal(0, !reduceMotion());
+        if (g.mode) suppressClickUntil = performance.now() + 200;
+    }
+    function cancel() { finish(); cancelTap(); }
+    document.addEventListener("visibilitychange", cancel);
+    window.addEventListener("pagehide", cancel);
+    // A tap aimed at the moving composer must not save the row underneath.
+    function disarmSave() {
+        if (!tap?.reacted) cancelTap();
+        if (gesture && (!gesture.mode || gesture.mode === "hold")) finish();
+    }
+    window.visualViewport?.addEventListener("resize", disarmSave);
+    const composer = timeline.parentElement.querySelector(".chat-composer");
+    composer?.addEventListener("focusin", disarmSave);
+    composer?.addEventListener("focusout", disarmSave);
+    timeline.addEventListener("scroll", disarmSave, { passive: true });
+    timeline.addEventListener("pointerdown", event => {
+        if (gesture) { cancel(); return; }
+        suppressClickUntil = 0;
+        const target = event.target;
+        if (!event.isPrimary || event.button !== 0 || target.closest("input, textarea, audio, .chat-message-actions, [data-message-menu], [data-replay], .chat-reply-preview")) return;
+        const bubble = target.closest("[data-message-bubble]");
+        const row = bubble?.closest("[data-message-id]");
+        const actions = row && actionsFor(row);
+        const allowed = actions?.tap && (!target.closest("button, a") || target.closest(".chat-message-media.sticker"));
+        const previous = allowed && tap?.id === row.dataset.messageId ? tap : null;
+        cancelTap();
+        const g = gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, row, actions, allowed, previous, start: performance.now() };
+        if (target !== timeline || g.x <= 24) return;
+        // Bind the blank side to the original row before incoming messages
+        // shift the timeline. A hold never retargets a different person.
+        const beside = [...timeline.querySelectorAll(":scope > [data-message-id]")].find(el => {
+            const rect = el.getBoundingClientRect();
+            return rect.top <= g.y && rect.bottom >= g.y;
+        });
+        const hold = beside && actionsFor(beside);
+        if (!hold?.save) return;
+        g.timer = setTimeout(() => {
+            if (!beside.isConnected) return;
+            const rect = beside.getBoundingClientRect();
+            if (g.y < rect.top || g.y > rect.bottom) return;
+            g.mode = "hold";
+            g.row = beside;
+            g.actions = hold;
+            g.timer = setTimeout(finish, 800);
+            beside.classList.add("is-save-hold");
+        }, press);
+    });
+    timeline.addEventListener("pointermove", event => {
+        const g = gesture;
+        if (!g || event.pointerId !== g.id) return;
+        const dx = event.clientX - g.x, dy = event.clientY - g.y;
+        const distance = Math.hypot(dx, dy);
+        if (distance > 10) {
+            g.allowed = false;
+            if (g.mode === "hold") return finish();
+            clearTimeout(g.timer);
+        }
+        if (!g.mode) {
+            if (distance < 22) return;
+            if (Math.abs(dx) <= Math.abs(dy) * 1.25 || g.row?.classList.contains("actions-open")) return finish();
+            if (dx > 0) {
+                if (g.x <= 24 || !g.actions?.reply) return finish();
+                g.mode = "reply";
+                g.row.classList.add("is-replying");
+            } else {
+                g.mode = "time";
+                for (const time of timeline.querySelectorAll(".chat-reveal-time[datetime]")) time.textContent = relativeSentTime(time.dateTime);
+            }
+            try { timeline.setPointerCapture(event.pointerId); } catch (_) { /* Already released. */ }
+        }
+        if (g.mode === "reply") setRuntimeStyles(g.row, { "--chat-reply-offset": Math.min(Math.max(0, dx * .72), 68) + "px" });
+        if (g.mode === "time") reveal(Math.min(width, Math.max(0, -dx)), false);
+    });
+    timeline.addEventListener("pointerup", event => {
+        const g = gesture;
+        if (!g || event.pointerId !== g.id) return;
+        const dx = event.clientX - g.x, dy = event.clientY - g.y;
+        const elapsed = performance.now() - g.start;
+        finish();
+        if (g.mode === "reply" && dx >= replyThreshold && dx > Math.abs(dy) * 1.25) return g.actions.reply();
+        if (Math.hypot(dx, dy) > 10) return;
+        if (g.mode === "hold" && elapsed <= press + 800) return g.actions.save();
+        if (g.mode || !g.allowed || elapsed >= press || !g.row.contains(event.target)) return;
+        if (g.row.querySelector(".chat-message-media.sticker")) suppressClickUntil = performance.now() + 200;
+        // Keep the second lift through a reaction repaint so a third tap
+        // cannot start a new Save while the double tap is still settling.
+        tap = { id: g.row.dataset.messageId, reacted: !!g.previous, timer: setTimeout(() => {
+            tap = null;
+            if (!g.previous) g.actions.save();
+        }, tapWindow) };
+        if (g.previous && !g.previous.reacted) g.actions.love();
+    });
+    // Taking capture from a button bubbles its lostpointercapture to the
+    // timeline. Only losing the timeline's own capture ends a drag.
+    timeline.addEventListener("lostpointercapture", e => {
+        if (e.target === timeline && gesture?.id === e.pointerId) finish();
+    });
+    for (const event of ["pointercancel", "pointerleave"]) {
+        timeline.addEventListener(event, e => { if (gesture?.id === e.pointerId) finish(); });
+    }
+    timeline.addEventListener("dragstart", event => { if (event.target instanceof HTMLImageElement) event.preventDefault(); });
+    timeline.addEventListener("click", event => {
         if (performance.now() < suppressClickUntil) { event.preventDefault(); event.stopImmediatePropagation(); }
     }, true);
+    return cancel;
 }
 
 // One small player for the composer preview and every voice bubble (iOS

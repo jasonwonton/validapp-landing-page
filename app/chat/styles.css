@@ -302,11 +302,32 @@
 .chat-retry, .chat-discard { min-height: 44px; padding: 4px 12px; border: 0; border-radius: 999px; background: transparent; color: #c32243; font-size: 12px; font-weight: 700; }
 .chat-discard { color: var(--muted); font-weight: 600; }
 .chat-typing { position: fixed; z-index: 7; bottom: calc(139px + var(--safe-bottom)); padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.88); color: var(--muted); font-size: .7rem; }
-.chat-reply-draft { position: fixed; z-index: 8; left: 50%; bottom: calc(133px + var(--safe-bottom)); width: min(620px, calc(100% - 28px)); display: flex; justify-content: space-between; gap: 8px; padding: 7px 10px; border: 2px solid var(--outline); border-bottom: 0; border-radius: 13px 13px 0 0; background: #fff4dc; font-size: .72rem; transform: translateX(-50%); }
-.chat-reply-draft span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-reply-draft { align-items: center; }
-.chat-reply-draft button { flex: 0 0 44px; width: 44px; height: 44px; margin: -10px -8px -10px 0; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--ink); }
-.chat-reply-draft button .ui-icon { width: 16px; height: 16px; }
+.chat-reply-draft {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 14px;
+    background: color-mix(in srgb, var(--dark-teal) 9%, var(--mint));
+    color: var(--dark-teal);
+    font: 600 .75rem/1.4 var(--chat-appearance-font, var(--app-font));
+}
+.chat-reply-draft > div { min-width: 0; border-left: 4px solid currentColor; padding-left: 10px; }
+.chat-reply-draft span { color: var(--muted); font-weight: 400; }
+.chat-reply-draft strong, .chat-reply-draft span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-reply-draft button {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    margin: -6px -10px -6px 0;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+}
+.chat-reply-draft button .ui-icon { width: 20px; height: 20px; padding: 4px; background: var(--muted); border-radius: 50%; color: var(--mint); }
 .chat-composer { position: fixed; z-index: 8; left: 50%; bottom: calc(82px + var(--safe-bottom)); width: min(650px, calc(100% - 20px)); min-height: 54px; display: grid; grid-template-columns: 40px 40px minmax(0, 1fr) 40px; align-items: end; gap: 4px; padding: 6px; border: 2px solid var(--outline); border-radius: 20px; background: rgba(255,255,255,.97); box-shadow: 0 7px 22px rgba(5,9,20,.18); transform: translateX(-50%); }
 .chat-memento-draft { grid-column: 1 / -1; min-width: 0; display: grid; grid-template-columns: 48px minmax(0, 1fr) 44px; align-items: center; gap: 9px; padding: 5px; border-radius: 14px; background: #fff4dc; }
 .chat-memento-draft img { width: 48px; height: 48px; border-radius: 10px; object-fit: cover; }
@@ -479,7 +500,6 @@
 :root[data-theme="dark"] .chat-voice-record,
 :root[data-theme="dark"] .chat-media-overlay { background: #0f2c2f; border-color: rgba(245,251,251,.2); color: var(--ink); }
 :root[data-theme="dark"] .chat-message-actions button.active { background: color-mix(in srgb, var(--peach) 42%, var(--white)); border-color: var(--dark-teal); }
-:root[data-theme="dark"] .chat-reply-draft,
 :root[data-theme="dark"] .chat-memento-draft { background: #493c21; }
 :root[data-theme="dark"] .memento-preview,
 :root[data-theme="dark"] .chat-media-preview,
@@ -738,6 +758,11 @@
 
 /* Swipe left across the timeline to reveal send times; rows spring back. */
 .chat-timeline { touch-action: pan-y; }
+.chat-message.is-replying { transform: translateX(var(--chat-reply-offset, 0px)); }
+.chat-message.is-save-hold .chat-bubble { outline: 3px solid var(--peach); }
+@media (prefers-reduced-motion: no-preference) {
+    .chat-timeline:not(.is-revealing-times) > .chat-message:not(.is-replying) { transition: transform .23s ease-out; }
+}
 .chat-timeline.is-revealing-times > .chat-message, .chat-timeline.is-revealing-times > .chat-call-history { transform: translateX(calc(-1 * var(--chat-time-reveal, 0px))); }
 .chat-timeline.is-settling > .chat-message, .chat-timeline.is-settling > .chat-call-history { transition: transform .28s cubic-bezier(.34, 1.3, .5, 1); }
 .chat-reveal-time { position: absolute; left: calc(100% + 8px); top: 50%; width: 78px; overflow: hidden; color: var(--muted); font: 400 10px/1.2 var(--chat-appearance-font, var(--app-font)); white-space: nowrap; text-overflow: ellipsis; opacity: 0; pointer-events: none; transform: translateY(-50%); }
