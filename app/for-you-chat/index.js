@@ -6,6 +6,7 @@ import { showToast } from "../toast.js";
 import { inboxRowMarkup } from "./inbox-row.js";
 import { chatActions } from "./actions.js";
 import { newMessage } from "./new-message.js";
+import { activityGroups, activityList } from "./activity.js";
 import { openRoom } from "./room.js";
 import { invalidateUnread, watchOtherAccounts } from "./unread.js";
 import { listen } from "./signals.js";
@@ -88,7 +89,7 @@ function start(host, owner, profile, options, ids) {
 
     // Each level needs its own detail entry for Android Back. Keep only
     // the active level subscribed, and rebuild its parent from fresh data.
-    function push({ chat, preview, searching = false }) {
+    function push({ chat, preview, group, searching = false }) {
         const parent = stack.at(-1);
         if (parent) {
             dispose?.();
@@ -98,7 +99,7 @@ function start(host, owner, profile, options, ids) {
             parent.screen.replaceChildren();
         }
         const screen = screenElement("fy-dm", searching ? "New message" : "For You messages");
-        const entry = { screen, chat, preview, searching };
+        const entry = { screen, chat, preview, group, searching };
         stack.push(entry);
         host.openScreen(screen);
         whenHidden(screen).then(() => {
@@ -113,7 +114,7 @@ function start(host, owner, profile, options, ids) {
         render(entry);
     }
 
-    function render({ screen, chat, preview, searching }) {
+    function render({ screen, chat, preview, group, searching }) {
         dispose?.();
         const run = ++visit;
         const valid = () => run === visit && !screen.classList.contains("hidden") && sameProfile();
@@ -124,7 +125,8 @@ function start(host, owner, profile, options, ids) {
                 // Leaving the screen cannot undo a committed write. Update
                 // the profile before dropping the departed visit's UI work.
                 if (options?.method && sameProfile()) {
-                    if (/\/(read|unread|accept|decline|block|for-me)([?]|$)/.test(path)) invalidateUnread(actor);
+                    if (path.endsWith("/activity/read")) invalidateUnread("activity");
+                    else if (/\/(read|unread|accept|decline|block|for-me)([?]|$)/.test(path)) invalidateUnread(actor);
                     onCommit?.();
                 }
                 if (!valid()) throw new Error("Stale chat");
@@ -153,16 +155,18 @@ function start(host, owner, profile, options, ids) {
             <button type="button" class="fy-icon-button" aria-label="Chat options" data-options hidden>${ICONS.more}</button>
         </header><div class="dm-pane"></div>`;
         screen.querySelector("[data-dm-back]").onclick = back;
-        if (!chat && !searching && options.chooseAccount) {
+        if (!group && !chat && !searching && options.chooseAccount) {
             const title = screen.querySelector("strong");
             title.innerHTML = `<button type="button" data-dm-accounts data-haptic="selection" aria-haspopup="dialog" aria-description="Switches accounts"><span>For You</span><b>@${esc(profile.username)}</b></button>`;
             title.firstChild.onclick = () => void options.chooseAccount(actor, back, valid);
         }
-        const context = { actor, screen, host, valid, read, write, block, back, show, request, base };
+        const context = { actor, owner, screen, host, valid, read, write, block, back, show, request, base };
         if (searching) dispose = newMessage(context, search, profile.username);
+        else if (group) dispose = activityList(context, group, profile.username);
         else if (chat) dispose = openRoom(context, chat, preview);
         else {
-            const stop = inbox(context, folder, next => { folder = next; render(stack.at(-1)); }, find);
+            const stop = inbox(context, folder, next => { folder = next; render(stack.at(-1)); }, find,
+                group => { if (valid()) push({ group }); });
             const header = screen.querySelector("[data-dm-accounts]");
             const watcher = watchOtherAccounts(header, actor, ids, options.mainUnread, valid);
             dispose = () => { watcher?.stop(); stop(); };
@@ -177,7 +181,7 @@ function start(host, owner, profile, options, ids) {
 // applies across the account's profiles, never across sign-in sessions.
 const rowActivity = new WeakMap();
 
-function inbox(context, folder, select, find) {
+function inbox(context, folder, select, find, openGroup) {
     const { actor, screen, valid, read, show, base, request } = context;
     const pane = screen.querySelector(".dm-pane");
     const received = folder === "requests";
@@ -186,7 +190,7 @@ function inbox(context, folder, select, find) {
         <button type="button" aria-pressed="${received}" data-folder="requests">Requests<span></span></button>
     </nav><div class="dm-scroll">
         ${received ? "<p><small>Messages from profiles that aren’t your mutuals. They won’t know you’ve read them until you accept.</small></p>" : `<button type="button" data-new-message class="dm-find" aria-label="New message" data-haptic="selection">${ICONS.search}Search For You profiles</button>`}
-        <div data-pause></div><div data-list></div>
+        <div data-pause></div><div data-groups></div><div data-list></div>
         <p role="status"></p><button class="fy-follow-button" data-more hidden></button>
         ${received ? "" : `<button type="button" data-dm-blocks aria-description="See and unblock For You profiles">${ICONS.hand}Blocked profiles${ICONS.back}</button>`}
     </div>`;
@@ -367,9 +371,10 @@ function inbox(context, folder, select, find) {
             if (seen.size <= 30 && pane.querySelector(".dm-scroll").scrollTop < 20) void load(true);
         }, 500);
     }
+    const groups = received ? null : activityGroups(context, pane.querySelector("[data-groups]"), openGroup);
     const stop = listen(context, event => {
         if (event.type !== "for_you_chat_typing" && event.type !== "for_you_chat_reaction") refresh();
-    });
+    }, groups?.receive);
     document.addEventListener("visibilitychange", refresh);
     void load();
     const pause = pane.querySelector("[data-pause]");
@@ -390,6 +395,7 @@ function inbox(context, folder, select, find) {
     void request(path).then(renderPause).catch(() => {});
     return () => {
         stop();
+        groups?.stop();
         actions.close();
         if (activity.shortcut === blocks) activity.shortcut = null;
         clearTimeout(hold);

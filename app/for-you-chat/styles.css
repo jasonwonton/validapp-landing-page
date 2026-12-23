@@ -126,3 +126,30 @@
 .fy-dm .dm-peer-title [data-title] { overflow: hidden; text-overflow: ellipsis; }
 .fy-dm .dm-peer-title strong svg { flex: none; width: 15px; height: 15px; color: var(--dark-teal); }
 .fy-dm .dm-peer-title small { font-size: 12px; }
+
+/* ForYouInboxView's profile activity card, above the first conversation. */
+.fy-dm [data-groups]:not(:empty) {
+    background: var(--white); border: 2px solid var(--outline); border-radius: 18px;
+    margin: 2px 3px 14px 0; overflow: hidden;
+}
+.fy-dm [data-groups] button[data-group] {
+    display: flex; gap: 12px; align-items: center; text-align: left; padding: 8px 14px;
+    min-height: 64px; width: 100%; position: relative; border-radius: 0;
+}
+.fy-dm [data-group]:not(:first-child)::before {
+    content: ""; position: absolute; top: 0; right: 0; left: 66px; height: 1px; background: var(--divider);
+}
+.fy-dm [data-groups] button[data-group]:active { background: var(--tab-selection); }
+.fy-dm [data-group] > span:first-of-type { flex: 1; min-width: 0; }
+.fy-dm [data-group] small { display: block; margin-top: 2px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-dm [data-group]:has(.fy-unread-count) small { font-weight: bold; color: var(--ink); }
+.fy-dm [data-group] .fy-unread-count { background: var(--peach); color: var(--on-peach); padding: 3px 7px; border-radius: 99px; font-size: 13px; }
+.fy-dm [data-group] > svg { width: 15px; height: 15px; transform: rotate(180deg); color: var(--muted); }
+.fy-dm [data-group] i { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: #003f42; color: white; }
+.fy-dm [data-group] i svg { width: 19px; height: 19px; }
+.fy-dm [data-group=likes] i { background: var(--heart-pink); }
+.fy-dm [data-group=comments] i { background: var(--peach); color: var(--on-peach); }
+.fy-dm [data-group=reposts] i { background: #ffde44; color: black; }
+.fy-dm .activity-rows.activity-content { --row-leading: 4px; --row-trailing: 4px; padding: 0; }
+.fy-dm .activity-rows button.activity-row { padding: 13px 4px; border-radius: 12px; }
+.fy-dm .activity-rows button.activity-row.is-unread { background: color-mix(in srgb, var(--peach) 12%, transparent); }

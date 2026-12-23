@@ -29,19 +29,44 @@ const ROUTE_PARAMS = ["tab", "chat", "message", "call", "answer", "story", "view
     "anonymous_question_id", "anonymous_answer_id", "manage"];
 
 /** Loaded with this module, on demand, so neither joins the startup shell. */
-function ensureStylesheet() {
+export function ensureStylesheet() {
     const existing = document.querySelector("link[data-activity-styles]");
-    if (existing) return existing.sheet ? Promise.resolve() : new Promise((resolve) => existing.addEventListener("load", resolve, { once: true }));
+    if (existing) return existing.sheet ? Promise.resolve() : new Promise((resolve) => {
+        existing.addEventListener("load", resolve, { once: true });
+        existing.addEventListener("error", resolve, { once: true });
+    });
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href = new URL("./styles.css", import.meta.url).href;
     link.dataset.activityStyles = "";
     const loaded = new Promise((resolve) => {
         link.addEventListener("load", resolve, { once: true });
-        link.addEventListener("error", resolve, { once: true });
+        link.addEventListener("error", () => { link.remove(); resolve(); }, { once: true });
     });
     document.head.append(link);
     return loaded;
+}
+
+export const PROFILE_ACTIVITY_READ = "valid:profile-activity-read";
+
+// The profile inbox already identifies the profile in its header.
+export function activityEntry(item, id, index, api, at, isUnread, line) {
+    const words = sentence(item);
+    const shape = faces(item);
+    // A person's photo; a For You profile's needs the account's headers, so its letter.
+    const faceOf = (actor) => ({
+        url: !isForYouProfile(actor) && actor.profile_picture_url ? api?.assetURL?.(actor.profile_picture_url) || null : null,
+        letter: faceLetter(actor),
+        name: actorName(actor),
+    });
+    const shaped = shape.kind === "one" ? { ...shape, face: { ...faceOf(shape.actor), size: "one" } }
+        : shape.kind === "two" ? { ...shape, front: { ...faceOf(shape.front), size: "two" }, back: { ...faceOf(shape.back), size: "two" } }
+            : shape;
+    return {
+        type: "activity", id, index, isUnread, sentence: words, profileLine: line,
+        time: compactTime(item.latest_at, at), faces: shaped,
+        label: [words.plain, line, abbreviatedTime(item.latest_at, at), isUnread ? COPY.unread : null].filter(Boolean).join(", "),
+    };
 }
 
 /**
@@ -415,25 +440,8 @@ export function createActivityInbox({
                     label: [title, detail, time, isUnread ? COPY.unread : null].filter(Boolean).join(", "),
                 };
             }
-            const item = entry.item;
-            const isUnread = item.unread === true || store.newThisVisit.has(item.id);
-            const words = sentence(item);
-            const line = profileLine(item);
-            const shape = faces(item);
-            // A person's photo; a For You profile's needs the account's headers, so its letter.
-            const faceOf = (actor) => ({
-                url: !isForYouProfile(actor) && actor.profile_picture_url ? api?.assetURL?.(actor.profile_picture_url) || null : null,
-                letter: faceLetter(actor),
-                name: actorName(actor),
-            });
-            const shaped = shape.kind === "one" ? { ...shape, face: { ...faceOf(shape.actor), size: "one" } }
-                : shape.kind === "two" ? { ...shape, front: { ...faceOf(shape.front), size: "two" }, back: { ...faceOf(shape.back), size: "two" } }
-                    : shape;
-            return {
-                type: "activity", id: entry.id, index, isUnread, sentence: words, profileLine: line,
-                time: compactTime(item.latest_at, at), faces: shaped,
-                label: [words.plain, line, abbreviatedTime(item.latest_at, at), isUnread ? COPY.unread : null].filter(Boolean).join(", "),
-            };
+            const { item, id } = entry;
+            return activityEntry(item, id, index, api, at, item.unread === true || store.newThisVisit.has(item.id), profileLine(item));
         });
     }
 
@@ -572,6 +580,9 @@ export function createActivityInbox({
         if (!started) {
             started = true;
             document.addEventListener("visibilitychange", onVisibilityChange);
+            window.addEventListener(PROFILE_ACTIVITY_READ, () => {
+                if (currentUser() && activityEnabled()) live.receive({ type: "activity_changed" });
+            });
         }
         if (!realtimeOff) {
             try {

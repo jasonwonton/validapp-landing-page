@@ -60,7 +60,7 @@ function dot(isUnread) {
 }
 
 /** An Activity row (ActivityInboxRow). */
-function activityRowMarkup(row) {
+export function activityRowMarkup(row) {
     const profileLine = row.profileLine ? `<span class="activity-profile-line">${escapeHTML(row.profileLine)}</span>` : "";
     return `<button class="activity-row${row.isUnread ? " is-unread" : ""}" type="button" data-activity-row="${escapeHTML(row.id)}" data-activity-index="${row.index}" aria-label="${escapeHTML(row.label)}">
         ${facesMarkup(row.faces)}
