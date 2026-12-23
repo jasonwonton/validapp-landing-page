@@ -12,6 +12,7 @@ async function signIn(page, query = "foryou=1") {
 }
 
 const settings = (page) => page.locator("#forYouSettings");
+const activity = (page) => page.locator("#forYouActivity");
 
 async function openSettings(page) {
     await page.getByRole("button", { name: "Profile", exact: true }).click();
@@ -58,7 +59,7 @@ test("held off by a parent: off, can't be changed, and says who", async ({ page 
     await expect(toggle).toBeDisabled();
     await expect(toggle).toContainText("Off: no For You on this account");
     await expect(settings(page).getByText("Turned off by your parent.")).toBeVisible();
-    await expect(settings(page).getByRole("button", { name: /Refresh your For You/ })).toHaveCount(0);
+    await expect(activity(page).getByRole("button", { name: /Refresh your For You/ })).toHaveCount(0);
 });
 
 test("a parent's lock that lands on save (for_you_feed_locked_by_parent) shows the locked state, not an error", async ({ page }) => {
@@ -83,7 +84,7 @@ test("a failed save shows the server's words as text", async ({ page }) => {
 test("Refresh your For You asks first, then says it's fresh; a limit says so", async ({ page }) => {
     await signIn(page);
     await openSettings(page);
-    await settings(page).getByRole("button", { name: /Refresh your For You/ }).click();
+    await activity(page).getByRole("button", { name: /Refresh your For You/ }).click();
     await expect(page.getByText("For You forgets what it learned about you and shows you new posts. Your likes, saves and follows stay.")).toBeVisible();
     await page.getByRole("button", { name: "Start fresh", exact: true }).last().click();
     await expect(page.getByText("Your For You is fresh")).toBeVisible();
@@ -94,7 +95,7 @@ test("Refresh your For You asks first, then says it's fresh; a limit says so", a
 test("Refresh at its daily limit says so", async ({ page }) => {
     await signIn(page, "foryou=1&foryourefresh=limited");
     await openSettings(page);
-    await settings(page).getByRole("button", { name: /Refresh your For You/ }).click();
+    await activity(page).getByRole("button", { name: /Refresh your For You/ }).click();
     await page.getByRole("button", { name: "Start fresh", exact: true }).last().click();
     await expect(page.getByText("You've refreshed For You a few times today. Try again tomorrow.")).toBeVisible();
 });
@@ -105,6 +106,7 @@ test("a sign-out leaves no For You settings drawn", async ({ page }) => {
     await page.evaluate(() => window.dispatchEvent(new Event("valid:session-expired")));
     await expect(settings(page)).toBeHidden();
     await expect(settings(page).locator("*")).toHaveCount(0);
+    await expect(activity(page).locator("*")).toHaveCount(0);
 });
 
 test("Privacy's Blocked For You profiles opens Manage profiles' blocked list (profiles-manage.js)", async ({ page }) => {
@@ -122,7 +124,7 @@ test("Privacy's Blocked For You profiles opens Manage profiles' blocked list (pr
 test("Watch history (behind its readiness switch): days, the only-you line, a tile plays, Clear asks first, then empty", async ({ page }) => {
     await signIn(page, "foryou=1&foryouwatch=1");
     await openSettings(page);
-    await settings(page).getByRole("button", { name: /Watch history/ }).click();
+    await activity(page).getByRole("button", { name: /Watch history/ }).click();
     const screen = page.locator(".fy-watch-screen:not(.hidden)");
     await expect(screen.getByText("Only you can see your watch history")).toBeVisible();
     await expect(screen.getByRole("heading", { name: "Today" })).toBeVisible();
@@ -141,13 +143,13 @@ test("Watch history (behind its readiness switch): days, the only-you line, a ti
 test("Watch history is not offered until its server route is ready", async ({ page }) => {
     await signIn(page);
     await openSettings(page);
-    await expect(settings(page).getByRole("button", { name: /Watch history/ })).toHaveCount(0);
+    await expect(activity(page).getByRole("button", { name: /Watch history/ })).toHaveCount(0);
 });
 
 test("Watch history removes dismissed posts from both player and list", async ({page}) => {
     await signIn(page, "foryou=1&foryouwatch=1");
     await openSettings(page);
-    await settings(page).getByRole("button", { name: /Watch history/ }).click();
+    await activity(page).getByRole("button", { name: /Watch history/ }).click();
     const screen = page.locator(".fy-watch-screen:not(.hidden)");
     await screen.locator(".fy-tile").first().click();
     const player = page.locator(".fy-list-screen:not(.hidden)");

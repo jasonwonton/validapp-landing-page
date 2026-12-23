@@ -390,7 +390,7 @@ for (const result of ["success", "limited", "disabled", "sign-out"]) test("For Y
     await openFeed(page, { enabled: result !== "disabled" });
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await page.locator("[data-profile-settings]").click();
-    const row = page.locator("#forYouSettings [data-fy-refresh]");
+    const row = page.locator("#forYouActivity [data-fy-refresh]");
     await expect(row).toBeVisible();
     await page.evaluate(async path => {
         const { api } = (await import(path)).forYouScreens();

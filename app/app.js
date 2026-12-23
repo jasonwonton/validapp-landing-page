@@ -2232,22 +2232,26 @@ function arrangeSettings(redesigned, editable) {
         row.dataset.editProfile = "";
         row.setAttribute("aria-label", "Account");
         row.innerHTML = '<span class="settings-icon"></span><span><strong>Account</strong><small></small></span><span aria-hidden="true">›</span>';
-        $("#privacyButton").before(row);
-        $("#notificationButton").before($("#privacyButton"));
-        content.append($("#devicePreferencesHeading").parentElement, $("#privacySettings"), $("#forYouSettings"),
+        $("#notificationButton").before(row, $("#privacyButton"));
+        content.append($("#devicePreferencesHeading").parentElement, $("#privacySettings"), $("#forYouSettings"), $("#forYouActivity"),
             $("#installAppButton"), $("#feedbackButton"), $("#addPasskeyButton"), $("#profileSignOutButton"));
     } else if (!redesigned && content.children.length) {
         if (!screen.classList.contains("hidden")) closeDetailScreen(screen);
         content.querySelector("[data-edit-profile]").remove();
         $("#privacyButton").before($("#notificationButton"));
-        screen.after($("#devicePreferencesHeading").parentElement, $("#forYouSettings"), $("#privacySettings"),
+        screen.after($("#devicePreferencesHeading").parentElement, $("#forYouSettings"), $("#forYouActivity"), $("#privacySettings"),
             $("#installAppButton"), $("#feedbackButton"), $("#addPasskeyButton"), $("#profileSignOutButton"));
+        content.replaceChildren();
+        content.classList.remove("settings-ios");
+        $("#profileSignOutButton").textContent = "Sign out";
     }
     if (!redesigned) return;
     const account = content.querySelector("[data-edit-profile]");
-    account.querySelector(".settings-icon").innerHTML = profileInformationIcon(editable);
     account.querySelector("small").textContent = !editable ? "Name, username, grade (locked for now)"
         : state.config?.enable_delete_account === false ? "Name, username, grade" : "Name, username, grade, delete account";
+    void import("./settings/screen.js").then(({ drawSettingsScreen }) => {
+        drawSettingsScreen(content, { openScreen: openDetailScreen, closeScreen: closeDetailScreen });
+    }).catch(() => null);
 }
 
 function academicLine(profile) {

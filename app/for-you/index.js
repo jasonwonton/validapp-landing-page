@@ -74,7 +74,7 @@ export async function createForYou(context) {
     listenForSupportPrompts();
     // Settings' For You feed switch and Refresh your For You (settings.js).
     const settings = createForYouSettings({
-        host: document.getElementById("forYouSettings"), api, getUserId,
+        host: document.getElementById("forYouSettings"), activityHost: document.getElementById("forYouActivity"), api, getUserId,
         onFeedChanged: (on) => { if (on) { off = false; renderSwitch(); sync(); } else turnOff(); },
         onRefreshed: () => { if (shown) void loadFirst("feed"); else resetFeed(); },
         openWatchHistory: historyOn() ? () => void openWatchHistory() : null,

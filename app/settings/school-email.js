@@ -99,7 +99,9 @@ export async function loadSchoolEmail({ getAPI, demoMode, getConfig, getProfile,
                 if (ownProfile()?.school_email_verified === true) void remove();
                 else openSheet("settings");
             });
-            document.querySelector("#privacySettings").append(row);
+            // SchoolEmailSettingsRow sits above the For You feed switch (settings/screen.js puts that in this card).
+            const card = document.querySelector("#privacySettings");
+            card.insertBefore(row, card.querySelector("#forYouSettings"));
         }
         row.innerHTML = settingsRowMarkup(kind);
         row.disabled = removing;
