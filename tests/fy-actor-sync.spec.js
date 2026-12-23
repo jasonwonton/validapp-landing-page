@@ -390,6 +390,60 @@ test("a delayed profile heart drops queued writes and events on sign-out", async
 const repostButton = page => page.locator(".fy-layer .fy-page").first().locator("[data-fy-action=repost]");
 const retryButton = page => page.locator(".fy-layer .fy-page").first().locator("[data-fy-action=retry-repost]");
 
+async function pauseWithoutActor(page, mode) {
+    const actor = (await state(page)).selection.identity_id;
+    await page.evaluate(async ({ path, mode }) => {
+        const { forYouScreens } = await import(path);
+        const { api } = forYouScreens();
+        const selection = api.profileSelection;
+        api.profileSelection = async () => ({ identity_id: null, for_you_mode: mode, for_you_mode_reason: mode === "watch_only" ? "parent" : null });
+        window.restoreActor = () => {
+            api.profileSelection = async function () {
+                api.profileSelection = selection;
+                await new Promise(resolve => { window.releaseActor = resolve; });
+                return selection.call(this);
+            };
+            document.dispatchEvent(new Event("visibilitychange"));
+        };
+        document.dispatchEvent(new Event("visibilitychange"));
+    }, { path: modulePath("for-you/profile-gate.js"), mode });
+    await expect.poll(async () => (await state(page)).selection?.identity_id).toBeNull();
+    return actor;
+}
+
+for (const mode of ["watch_only", "profile"]) test(`a repost during restoration from ${mode} without an actor needs a fresh tap`, async ({ page }, info) => {
+    const colorScheme = mode === "watch_only" ? "light" : "dark";
+    await page.emulateMedia({ colorScheme });
+    await open(page);
+    const actor = await pauseWithoutActor(page, mode);
+    await page.evaluate(() => window.restoreActor());
+    await activate(repostButton(page));
+    await pressed(repostButton(page), true);
+    await page.evaluate(() => window.releaseActor());
+    await expect.poll(async () => (await state(page)).selection?.identity_id).toBe(actor);
+    expect(await writes(page)).toEqual([]);
+    await pressed(repostButton(page), false);
+    await expect(retryButton(page)).toBeHidden();
+    await expect(page.locator("#toast.visible")).toHaveText("Profile changed. Tap Repost again.");
+    await page.screenshot({ path: info.outputPath("repost-restored-" + colorScheme + ".png") });
+    await activate(repostButton(page));
+    await expect.poll(async () => (await writes(page)).length).toBe(1);
+    expect((await writes(page))[0].path).toMatch(/\/save\?public=true$/);
+});
+
+test("a failed private repost retry stays private even after a profile returns", async ({ page }) => {
+    await open(page, "&fysave=fail");
+    const actor = await pauseWithoutActor(page, "watch_only");
+    await activate(repostButton(page));
+    await expect(retryButton(page)).toBeVisible();
+    await page.evaluate(() => { window.restoreActor(); window.releaseActor(); });
+    await expect.poll(async () => (await state(page)).selection?.identity_id).toBe(actor);
+    await activate(retryButton(page));
+    await expect.poll(async () => (await writes(page)).length).toBe(2);
+    for (const call of await writes(page)) expect(call.path).toMatch(/\/save$/);
+    await pressed(repostButton(page), true);
+});
+
 for (const colorScheme of ["light", "dark"]) test("a public repost retry expires on profile switch in "+colorScheme, async ({ page }, info) => {
     await page.emulateMedia({ colorScheme });
     await open(page, "&fysave=fail");

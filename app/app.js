@@ -938,6 +938,7 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     state.playLoading = null;
     state.profilePanelLoading = null;
     profileInviteRead = null;
+    rewardReturn = null;
     $("#profileInviteCard").inert = false;
     feedView?.resetStories?.();
     lockedUnreadRefreshedAt = 0;
@@ -2388,6 +2389,12 @@ function profileEarns(invites) {
     return godModeInviteGoal() && state.inviteStatus.god_mode_invite_goal_reached !== true;
 }
 
+// A refresh can land between touch down and release. Keep the same controls
+// within a Profile visit, never across a user or session change.
+function profileCardKey(...fields) {
+    return JSON.stringify([api.sessionRevision, api.user?.id, profileInviteVisit, ...fields]);
+}
+
 // SettingsView+InviteAndPurchases.inviteFriendsSection.
 function renderProfileInviteCard() {
     const container = $("#profileInviteCard");
@@ -2395,6 +2402,8 @@ function renderProfileInviteCard() {
     const creator = state.config?.enable_god_mode_ugc_program === true;
     const compact = profileRedesign() && !hasActiveGodMode();
     const shareLabel = isAndroidDevice() ? "Share invite link" : "Invite via iMessage";
+    const signature = profileCardKey(invites, profileEarns(invites), creator, compact, shareLabel);
+    if (container.firstElementChild?.inviteSignature === signature) return;
     const reward = compact && invites ? profileInviteTracker(invites) : invites
         ? `<p class="profile-invite-reward">${invites.reached ? "God Mode invite goal reached " : `Get ${invites.goal} verified friends to join for `}<strong>\u{1F451} GOD MODE</strong></p>
         <div class="profile-invite-progress"><progress max="${invites.goal}" value="${invites.progress}" aria-label="${invites.progress} of ${invites.goal} qualifying invites"></progress><small>Qualifying invites: ${invites.progress} / ${invites.goal}</small></div>`
@@ -2410,6 +2419,7 @@ function renderProfileInviteCard() {
         ${creator ? `<button class="profile-creator-link" type="button" data-open-creator-program><span>Or earn God Mode through our Creator program</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>` : ""}
         <p id="profileInviteStatus" class="status-message" role="status"></p>
     </article>`;
+    container.firstElementChild.inviteSignature = signature;
 }
 
 let receipts;
@@ -2446,6 +2456,7 @@ async function createTrackedInvite(...args) {
 
 // A sent link only becomes eligible for credit after a verified signup.
 // A cancelled native share must never fall through to copying the link.
+let rewardReturn;
 async function shareRewardLink(channel, surface, current, visible) {
     const share = channel !== "web" && typeof navigator.share === "function";
     const source = channel === "imessage" && isAndroidDevice() ? "other" : channel;
@@ -2458,6 +2469,9 @@ async function shareRewardLink(channel, surface, current, visible) {
     }
     if (!current()) return;
     void invite.sent();
+    // Copy and Android Share may finish before the inviter leaves for
+    // Messages. Recheck once on return if the same tracker is still open.
+    if (visible()) rewardReturn = { current, visible };
     return share ? "" : "Invite link copied.";
 }
 
@@ -3001,7 +3015,15 @@ function renderGodModeCard() {
     const price = plans ? `${formatCents(plans.yearly.price_cents)}/year` : loading || blocked ? "" : weeklyPrice();
     // SettingsView.task: Memify's line waits for the server's yes.
     refreshGodModeMemify(userId);
-    $("#godModeCard").innerHTML = `<article class="god-mode-card ${active ? "active" : ""}">
+    const container = $("#godModeCard");
+    const signature = profileCardKey(active, compact, blocked, compact ? godModeRevealsPerWeek() : valueProps);
+    if (container.firstElementChild?.offerSignature === signature) {
+        // Price can arrive after the Start button is already under a finger.
+        const label = container.querySelector(".god-mode-title small");
+        if (!active && label.textContent !== price) label.textContent = price;
+        return;
+    }
+    container.innerHTML = `<article class="god-mode-card ${active ? "active" : ""}">
         <div class="god-mode-title"><span>${GOD_MODE_CROWN_ICON}</span><div><strong>${active ? "God Mode Active" : "God Mode"}</strong><small>${active ? "Your benefits are active" : escapeHTML(price)}</small></div>${active ? `<span class="god-mode-active">\u2728 Active</span>` : ""}</div>
         ${compact ? `<div class="profile-benefits"><strong>See who picked you in polls.</strong>
             <span>${godModeRevealsPerWeek()} reveals a week · first-letter hints</span>
@@ -3009,6 +3031,7 @@ function renderGodModeCard() {
         <ul>${valueProps.map((prop) => `<li>${escapeHTML(prop)}</li>`).join("")}</ul>`}
         ${active ? "" : `<button class="god-mode-start-button" type="button" data-open-god-mode><span><strong>${blocked ? "Earn God Mode" : "Start God Mode"}</strong></span></button>`}
     </article>`;
+    container.firstElementChild.offerSignature = signature;
 }
 
 function hasActiveGodMode() {
@@ -13333,6 +13356,9 @@ function bindEvents() {
         }
         if (document.visibilityState === "visible") {
             resumeReceipts();
+            const invite = rewardReturn;
+            rewardReturn = null;
+            if (invite?.current() && invite.visible()) void refreshInviteStatus(invite.visible);
             refreshWebPushStatus();
             refreshAskSafetyState();
             refreshFeedIfStale(FEED_FOREGROUND_REFRESH_MS);

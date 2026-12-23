@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { modulePath } from "./fixtures/app-modules.js";
+import { modulePath, moduleRoute } from "./fixtures/app-modules.js";
+import { openForYouInbox } from "./fixtures/chat-accounts.js";
 for (const on of [true, false]) test(`Chats honors social gates (enabled=${on})`, async ({page}) => {
     await page.setViewportSize({width:320, height:710});
     await page.goto('/app/?demo=1&signin=1&recap=off&social='+Number(on));
@@ -91,4 +92,48 @@ test("Chats swaps the leading circle on live plan gate changes without duplicate
     await update({plans_enabled:true});
     await expect(first).toHaveAccessibleName("Make a plan");
     await expect(page.locator("[data-plans]")).toHaveCount(1);
+});
+
+for (const target of ["For You", "search", "main Chats after switching back"]) test("a delayed Recent circle cannot cover " + target + " and works on return", async ({page}) => {
+    const switching = target !== "search";
+    await page.goto("/app/?demo=1&signin=1&recap=off&tab=chats&social=1&fysetup=two");
+    await page.evaluate(async ({path,switching}) => {
+        const {DemoAPI} = await import(path);
+        const config = DemoAPI.prototype.getConfig;
+        DemoAPI.prototype.getConfig = async function() {
+            return {...await config.call(this), plans_whos_down_enabled:!switching, enable_web_mementos:false};
+        };
+    }, {path:modulePath("demo-api.js"),switching});
+    await page.getByRole("button",{name:/^sign in$/i}).first().click();
+    const circle = page.locator(switching ? ".chat-recent-rail [data-plans]" : "[data-down=start]");
+    await expect(circle).toBeVisible();
+    let release;
+    const cold = new Promise(resolve => { release = resolve; });
+    await page.route(moduleRoute("plans/index.js"), async route => {
+        await cold;
+        await route.continue();
+    });
+    const accounts = page.locator(".fy-dm [data-dm-accounts]");
+    const cancel = page.locator("[data-cancel-chat-search]");
+    async function backToMain() {
+        await accounts.click();
+        await page.locator("[data-switcher-main]").click();
+        await expect(accounts).toHaveCount(0);
+    }
+    try {
+        const requested = page.waitForRequest(moduleRoute("plans/index.js"), {timeout:6000});
+        await circle.click();
+        await requested;
+        if (switching) await openForYouInbox(page);
+        else await page.locator("[data-focus-chat-search]").click();
+        await expect(switching ? accounts : cancel).toBeVisible();
+        if (target.startsWith("main")) await backToMain();
+    } finally { release(); }
+    await page.evaluate(async path => { await import(path); },modulePath("plans/index.js"));
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator("#plansScreen")).toHaveCount(0,{timeout:1200});
+    if (target === "For You") await backToMain();
+    if (target === "search") await cancel.click();
+    await circle.click();
+    await expect(page.locator("#plansScreen h2")).toHaveText(switching ? "Plans" : "Who's down?");
 });

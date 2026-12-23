@@ -1152,9 +1152,9 @@ test("without MediaRecorder the For You camera still opens the library", async (
     await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
 });
 
-async function portraitCamera(page, bright = false) {
+async function portraitCamera(page, bright = false, flipFacing = null) {
     test.skip(await page.evaluate(() => typeof MediaRecorder === "undefined"), "This browser only supports library uploads");
-    await page.evaluate(bright => {
+    await page.evaluate(({ bright, flipFacing }) => {
         // Retain the mock on Navigator even if WebKit collects a MediaDevices wrapper.
         Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
             getUserMedia: async ({ video }) => {
@@ -1163,11 +1163,18 @@ async function portraitCamera(page, bright = false) {
                 canvas.height = video.facingMode === "user" ? 960 : 1280;
                 const ctx = canvas.getContext("2d");
                 const stream = canvas.captureStream(10);
+                if (flipFacing && video.facingMode === "environment") {
+                    stream.getVideoTracks()[0].getSettings = () => ({ facingMode: flipFacing });
+                }
                 const draw = () => {
                     ctx.fillStyle = bright ? "#fff" : "#186269";
                     ctx.fillRect(0, 0, canvas.width, canvas.height);
                     ctx.fillStyle = "#ffae94";
                     for (const x of [0, 696]) ctx.fillRect(x, 0, 24, canvas.height);
+                    if (flipFacing) {
+                        ctx.fillStyle = "#00ff00";
+                        ctx.fillRect(0, 0, 24, canvas.height);
+                    }
                     ctx.beginPath();
                     ctx.arc(360, canvas.height / 2, 118, 0, Math.PI * 2);
                     ctx.fill();
@@ -1177,7 +1184,7 @@ async function portraitCamera(page, bright = false) {
                 return stream;
             },
         } });
-    }, bright);
+    }, { bright, flipFacing });
 }
 
 for (const [width, height, theme] of [[320, 568, "dark"], [393, 778, "light"]]) {
@@ -1268,3 +1275,59 @@ test("WebKit Blob storage errors still allow a draft to reopen and post once", a
     expect(await page.evaluate(() => window.rejectedBlobs)).toEqual(["drafts","jobs"]);
     expect((await demo(page)).uploads).toHaveLength(1);
 });
+
+for (const [theme, actualFacing] of [["dark", "user"], ["light", "environment"]]) {
+    test("recorded framing and actual lens after Flip in " + theme, async ({ page, browserName }, info) => {
+        test.skip(browserName !== "chromium", "Uses the Chromium recording fixture");
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.emulateMedia({ colorScheme: theme });
+        await openWithIngest(page);
+        await portraitCamera(page, false, actualFacing);
+        await page.evaluate(() => {
+            localStorage.setItem("valid.camera.recordWithoutSound", "1");
+            Object.defineProperty(navigator, "permissions", { configurable: true, value: { query: async () => ({ state: "denied" }) } });
+        });
+        await plus(page).click();
+        const video = page.locator("[data-fy-rec-preview]");
+        const shutter = page.locator("[data-fy-rec-shutter]");
+        const progress = page.locator("[data-fy-rec-progress]");
+        await shutter.click();
+        await expect(progress).toHaveAttribute("aria-label", /^Recorded [1-9]/);
+        await shutter.click();
+        await page.locator("[data-fy-rec-flip]").click();
+        await expect.poll(() => video.evaluate(v => v.videoHeight)).toBe(1280);
+        const mirrored = actualFacing === "user";
+        expect(await video.evaluate(v => getComputedStyle(v).transform !== "none")).toBe(mirrored);
+        // The 720x1280 second feed must fit the original 720x960 canvas even after rotation.
+        for (const [width, height] of [[844, 390], [390, 844]]) {
+            await page.setViewportSize({ width, height });
+            const scale = Math.min(width / 720, height / 960);
+            await expect.poll(() => video.boundingBox()).toEqual({
+                width: expect.closeTo(720 * scale, 0),
+                height: expect.closeTo(960 * scale, 0),
+                x: expect.closeTo((width - 720 * scale) / 2, 0),
+                y: expect.closeTo((height - 960 * scale) / 2, 0),
+            });
+        }
+        await shutter.click();
+        await expect(shutter).toHaveAccessibleName("Stop recording");
+        await page.screenshot({ path: info.outputPath("lens-" + theme + ".png"), scale: "css", animations: "disabled" });
+        await expect(progress).toHaveAttribute("aria-label", /^Recorded [3-9]/);
+        await shutter.click();
+        await page.locator("[data-fy-rec-next]").click();
+        // Decode the actual recording. The second take has 90px side bars
+        // and a green stripe on the left, or the right for the selfie lens.
+        const review = page.locator("[data-fy-step] video.fy-step-video");
+        await expect(review).toBeVisible();
+        await expect.poll(() => review.evaluate((v, mirrored) => {
+            const canvas = document.createElement("canvas");
+            canvas.width = 720;
+            canvas.height = 1;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(v, 0, 480, 720, 1, 0, 0, 720, 1);
+            const pixel = x => ctx.getImageData(x, 0, 1, 1).data;
+            return pixel(20)[1] < 20 && pixel(700)[1] < 20
+                && pixel(mirrored ? 621 : 99)[1] > 220 && pixel(mirrored ? 99 : 621)[0] > 220;
+        }, mirrored), { timeout: 8000 }).toBe(true);
+    });
+}
