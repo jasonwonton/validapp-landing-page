@@ -5224,10 +5224,14 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         chatMediaEncoded = null;
     }
 
-    async function prepareSelectedChatMedia(file, { durationMsHint = null, poster = null, prepared: preparedMedia = null } = {}) {
+    async function prepareSelectedChatMedia(file, { durationMsHint = null, poster = null, prepared: preparedMedia = null, fromLibrary = false } = {}) {
         if (!file || chatMediaPublishing) return;
         showChatMediaReview();
         const isPhotoSource = !(file instanceof Blob) || file.type.startsWith("image/") || /\.hei[cf]$/i.test(file.name || "");
+        // A photo from the library stays in the chat; one just taken, and every
+        // video, opens once (CaptureReviewItem.startsViewOnce). Each starts from
+        // its own default, and the sender's switch holds from here on.
+        setChatViewOnce(!(isPhotoSource && fromLibrary));
         photoStickers.reset();
         releaseSelectedChatMedia();
         selectedChatMediaSourceFile = null;
@@ -5263,7 +5267,6 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             }
             if (generation !== chatMediaPreparationGeneration) return;
             const isAudio = selectedChatMedia.kind === "audio";
-            setChatViewOnce(true);
             $("[data-chat-view-once]").disabled = isAudio;
             chatMediaSaved = false;
             renderChatMediaSave();
@@ -5329,7 +5332,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             $(".chat-media-status").textContent = "Choose a photo or video.";
             return;
         }
-        await prepareSelectedChatMedia(file);
+        await prepareSelectedChatMedia(file, { fromLibrary: true });
     }
 
     function voiceRecordingElapsed() {
@@ -5491,7 +5494,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     // Shoot-first "Send" (CameraFirstFlowView): pick in Send to, queue every
-    // destination, close the camera. Chats open once unless ∞ was chosen.
+    // destination, close the camera. Chats open once or keep it, as ①/∞ says.
     async function sendShootFirst() {
         const context = shootFirst;
         const media = selectedChatMedia;
