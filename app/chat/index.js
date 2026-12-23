@@ -9,6 +9,7 @@ import { viewOncePresentation } from './view-once.js';
 import { presenceLabel } from "./presence.js";
 import { reconcileKeyedElements } from "../keyed-list.js";
 import { ingestEnabled, ingestSegmentCount, photoPipeline, prepareChatMedia, prepareMementoImages } from "./media.js";
+import { bindMessageReactors } from './reactors.js';
 import { bindPhotoPaste } from './photo-paste.js';
 import { createPhotoStickers } from './photo-stickers.js';
 import { bindVoiceGesture, createVoiceWaveform, VOICE_LOCKED_HINT } from './voice-interaction.js';
@@ -368,7 +369,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             </form>
         </dialog>
         <dialog class="chat-sheet" data-chat-settings-dialog aria-label="Chat settings"><div class="chat-settings-content"></div></dialog>
-        <dialog class="chat-sheet" data-chat-reactors-dialog aria-label="Message reactions"><div class="chat-reactors-content"></div></dialog>
+        <dialog class="chat-sheet" data-chat-reactors-dialog aria-label="Message reactions"></dialog>
         <dialog class="chat-sheet" data-chat-readers-dialog aria-label="Read receipts"><div class="chat-readers-content"></div></dialog>
         <dialog class="chat-media-viewer" data-chat-media-viewer aria-label="Chat media" aria-describedby="chatViewerHint"><span class="visually-hidden" id="chatViewerHint">Drag down to close. Pinch or double-tap to zoom.</span><button type="button" data-close-media aria-label="Close">${uiIcon('close')}</button><div class="chat-viewer-stage"><div class="chat-viewer-media"><img class="chat-viewer-placeholder" alt="" aria-hidden="true" hidden><img alt="" hidden><video playsinline controls hidden></video><div class="chat-viewer-overlay" hidden></div></div></div><progress class="chat-ephemeral-progress" max="1" value="0" aria-label="Media time remaining" hidden></progress><small class="chat-capture-note" hidden>Screenshots aren’t detected on the web</small><button type="button" data-pause-ephemeral aria-label="Pause media" hidden>${uiIcon("pause")}</button><p></p><div class="chat-viewer-actions"><button type="button" data-swap-viewed-memento aria-label="Swap front and back photos" hidden>⇄ Swap views</button><button type="button" data-share-viewed-memento hidden>Send</button><button type="button" data-reply-viewed-media hidden>Reply</button><button type="button" data-react-viewed-media hidden>${uiIcon("heart")} React</button></div><div class="chat-viewer-memento-share" data-viewer-memento-share></div></dialog>`;
 
@@ -380,6 +381,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     document.body.append(overlayHost);
     const $ = (selector) => root.querySelector(selector) || overlayHost.querySelector(selector);
     const $$ = (selector) => [...root.querySelectorAll(selector), ...overlayHost.querySelectorAll(selector)];
+    const messageReactors = bindMessageReactors({
+        dialog: $("[data-chat-reactors-dialog]"), api, ensureBlocks, isBlocked, openProfile,
+    });
     const notificationNudge = createNotificationNudge({
         notifications,
         getUserId: () => getUser()?.id,
@@ -1928,6 +1932,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             $('[data-memento-gallery-dialog]').close();
         }
         closeGroupFriends();
+        messageReactors.close();
         cancelTimelineGestures?.();
         const generation = ++roomGeneration;
         void loadRoomTools();
@@ -2224,6 +2229,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const timeline = timelineElement;
         const position = timelineScroll.capture();
         recap?.sync();
+        messageReactors.sync();
         if (viewedMessageId) {
             const viewed = store.messages().find(message => message.id === viewedMessageId);
             if (!viewed || viewed.status !== 'active' || !historyVisible(viewed)) closeMediaViewer();
@@ -5601,17 +5607,12 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
 
     function reactToMessage(messageId, type) { reactions.choose(messageId, type); }
 
-    async function showMessageReactors(messageId) {
-        const dialog = $("[data-chat-reactors-dialog]");
-        const content = $(".chat-reactors-content");
-        content.innerHTML = `<header><button type="button" data-close-reactors>Done</button><strong>Reactions</strong><span></span></header><p class="chat-reactors-status">Loading…</p>`;
-        dialog.showModal();
-        try {
-            const reactors = await api.getChatMessageReactors(userId(), store.state.activeChatId, messageId);
-            content.innerHTML = `<header><button type="button" data-close-reactors>Done</button><strong>Reactions</strong><span></span></header><div class="chat-reactors-list">${(reactors || []).map((reactor) => `<div><span>${escapeChatHTML(displayMember(reactor))}</span><b aria-label="${escapeChatHTML(reactor.reaction_type)}">${CHAT_REACTIONS.find(([type]) => type === reactor.reaction_type)?.[1] || uiIcon("smile")}</b></div>`).join("") || `<p>No reactions yet.</p>`}</div>`;
-        } catch (error) {
-            content.querySelector(".chat-reactors-status").textContent = userMessage(error, "Could not load reactions.");
-        }
+    function showMessageReactors(messageId) {
+        const viewer = userId(), chatId = store.state.activeChatId, generation = roomGeneration, revision = api.sessionRevision;
+        const current = () => viewer && viewer === userId() && revision === api.sessionRevision && generation === roomGeneration
+            && chatId === store.state.activeChatId && activation?.isCurrent()
+            && store.messages().some(message => message.id === messageId && message.status === "active" && historyVisible(message));
+        messageReactors.show({ viewer, chatId, messageId, current });
     }
 
     function showMessageReaders(messageId) {
@@ -5918,6 +5919,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         closeRowMenus();
         closePhoneNumberWarning();
         closeMessageActions();
+        messageReactors.close();
         void historyReceipts?.leave(chatId);
         viewOnceSessionByMessage.clear(); viewOnceStates.clear();
         closeMediaViewer();
@@ -6146,7 +6148,6 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             return social?.openPlans({ chatId: store.state.activeChatId });
         }
         if (target.matches("[data-close-settings]")) return $("[data-chat-settings-dialog]").close();
-        if (target.matches("[data-close-reactors]")) return $("[data-chat-reactors-dialog]").close();
         if (target.matches("[data-close-readers]")) return $("[data-chat-readers-dialog]").close();
         if (target.matches("[data-add-current-chat]")) {
             $("[data-chat-settings-dialog]").close();

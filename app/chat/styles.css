@@ -350,6 +350,24 @@
 .memento-form, .chat-media-form, .chat-settings-content, .chat-reactors-content, .chat-readers-content { display: grid; gap: 13px; padding: 17px; }
 .memento-form header, .chat-media-form header, .chat-settings-content > header, .chat-reactors-content > header, .chat-readers-content > header { display: grid; grid-template-columns: 70px minmax(0, 1fr) 70px; align-items: center; text-align: center; }
 .memento-form header button, .chat-media-form header button, .chat-settings-content header button, .chat-reactors-content header button, .chat-readers-content header button { min-height: 44px; padding: 4px; border: 0; background: transparent; text-align: left; }
+.chat-sheet[data-chat-reactors-dialog] { margin: auto auto 0; width: min(100%, 520px); max-width: 100%; border-radius: 24px 24px 0 0; background: var(--white); color: var(--ink); overflow: hidden; }
+.chat-reactors-content { padding: 8px 0 max(10px, var(--safe-bottom)); gap: 0; grid-template-rows: auto minmax(0,1fr); height: min(50dvh, 480px); }
+.chat-reactors-content:has([data-reactor]:nth-child(6)) { height: min(80dvh, 720px); }
+.chat-reactors-content > header { min-height: 52px; border-bottom: 1px solid var(--tab-selection); font-size: 20px; }
+.chat-reactors-content header button { text-align: center; color: var(--dark-teal); font-size: 16px; }
+.chat-reactors-content section { overflow: auto; overscroll-behavior: contain; padding: 0 18px; }
+.chat-reactors-content [data-reactor] { width: 100%; display: grid; grid-template-columns: 38px minmax(0,1fr) 38px; align-items: center; gap: 11px; padding: 0; margin: 0; border: none; background: transparent; color: inherit; text-align: left; font-size: 16px; }
+.chat-reactors-content [data-reactor]:active { background: var(--tab-selection); }
+.chat-reactors-content .chat-avatar { width: 38px; height: 38px; border: 0; font-size: 17px; }
+.chat-reactors-content [data-reactor] > span:nth-child(2) { display: grid; gap: 2px; padding: 10px 0; }
+.chat-reactors-content [data-reactor] + button > span:nth-child(2) { border-top: 1px solid var(--tab-selection); }
+.chat-reactors-content [data-reactor] strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-reactors-content time { color: var(--muted); font-size: 13px; }
+.chat-reactors-content b { display: grid; place-items: center; height: 32px; border-radius: 16px; background: var(--tab-selection); font-size: 20px; }
+.chat-reactors-status { min-height: 100%; margin: 0; display: grid; place-content: center; justify-items: center; text-align: center; gap: 10px; color: var(--muted); font-size: 15px; }
+.chat-reactors-status strong { color: var(--ink); font-size: 18px; }
+.chat-reactors-status .ui-icon { width: 30px; height: 30px; }
+.chat-reactors-status button { color: var(--dark-teal); background: var(--tab-selection); border-radius: 24px; border: 0; padding: 0 20px; min-height: 44px; }
 .chat-reactors-list { display: grid; gap: 2px; }
 .chat-reactors-list > div { min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 4px; border-bottom: 1px solid rgba(5,9,20,.12); }
 .chat-reactors-list b { font-size: 1.25rem; }
@@ -728,7 +746,7 @@
 .chat-reaction-cluster > span { flex: none; padding: 3px 4px; font: 400 13px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
 .chat-reaction-cluster > span + span { margin-left: -4px; }
 .chat-reaction-count { font-size: 11px; line-height: 1; }
-.chat-reaction-summary.has-own-reaction { border-width: 1.5px; border-color: var(--chat-appearance-color); color: var(--chat-appearance-color); }
+.chat-reaction-summary.has-own-reaction { border-width: 1.5px; border-color: color-mix(in srgb, var(--chat-appearance-color) 35%, var(--dark-teal)); color: var(--dark-teal); }
 .chat-read-receipt { padding-top: 0; padding-bottom: 0; }
 .chat-list { gap: 12px; }
 /* Include the existing 3px border in iOS's 16×12 card content inset. */

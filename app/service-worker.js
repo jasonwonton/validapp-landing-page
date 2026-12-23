@@ -13,6 +13,7 @@ const APP_SHELL = [
     "./app.js",
     "./reaction-state.js",
     "./chat/reactions.js",
+    "./chat/reactors.js",
     "./invite-receipts.js",
     "./api.js",
     "./server-clock.js",

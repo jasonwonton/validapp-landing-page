@@ -39,6 +39,16 @@ for (const theme of ["light", "dark"]) test("last reaction appears immediately a
     await pick(page, "fire");
     await expect(cluster(page)).toHaveText("🔥");
     await expect(row(page).locator(".chat-reaction-count")).toHaveText("1");
+    const contrast = await row(page).locator(".has-own-reaction").evaluate(button => {
+        const luminance = css => css.match(/\d+/g).slice(0, 3).reduce((total, value, i) => {
+            const c = Number(value) / 255;
+            return total + [0.2126, 0.7152, 0.0722][i] * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+        }, 0);
+        const style = getComputedStyle(button);
+        const a = luminance(style.color), b = luminance(style.backgroundColor);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    });
+    expect(contrast).toBeGreaterThanOrEqual(4.5);
     expect(await writes(page)).toEqual(["love"]);
     await reply(page);
     await expect.poll(() => writes(page)).toEqual(["love", "fire"]);
