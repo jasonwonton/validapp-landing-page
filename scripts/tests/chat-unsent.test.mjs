@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createDrafts, forgetDrafts, latestSequence, unsentPlace } from "../../app/chat/unsent.js";
+import { createDrafts, forgetDrafts, latestSequence, unsentPlace, withUnsent } from "../../app/chat/unsent.js";
 
 function tab() {
     const data = new Map();
@@ -65,4 +65,26 @@ test("only the server's messages say how far a room goes; unsent bubbles keep th
     assert.ok(unsentPlace(messages) > 43);
     assert.equal(latestSequence([]), 0);
     assert.equal(unsentPlace([]), 0.5);
+});
+
+test("a room read again keeps only this viewer's own unsent bubbles", () => {
+    const page = [
+        { id: "m-1", room_sequence: 1, sender_user_id: "ben", kind: "text" },
+        { id: "m-2", room_sequence: 2, sender_user_id: "ana", kind: "text", client_request_id: "arrived" },
+        { id: "m-3", room_sequence: 3, sender_user_id: "ana", kind: "memento", memento_ledger_date: "2026-12-23" },
+    ];
+    const unsent = (id, extra = {}) => ({ id: `pending:${id}`, client_request_id: id, room_sequence: 3.5, sender_user_id: "ana", kind: "text", delivery_state: "failed", ...extra });
+    const current = [
+        { id: "m-deleted", room_sequence: 2, sender_user_id: "ana", kind: "text", delivery_state: "sent" },
+        unsent("arrived"), unsent("waiting"), unsent("sending", { delivery_state: "sending", room_sequence: 3.501 }), unsent("theirs", { sender_user_id: "ben" }),
+        unsent("memento:today", { client_request_id: null, kind: "memento", memento_ledger_date: "2026-12-23" }),
+        unsent("memento:other", { client_request_id: null, kind: "memento", memento_ledger_date: "2026-12-22" }),
+    ];
+    const kept = withUnsent(page, current, "ana").slice(page.length).map((message) => message.id);
+    assert.deepEqual(kept, ["pending:waiting", "pending:sending", "pending:memento:other"]);
+    // A newer page of the room is loaded: they go below it, still in order.
+    const later = withUnsent([{ id: "m-90", room_sequence: 90 }, { id: "m-91", room_sequence: 91 }], current, "ana").slice(2);
+    assert.ok(later.every((message) => message.room_sequence > 91 && message.room_sequence < 92));
+    assert.equal(later[0].id, "pending:arrived");
+    assert.ok(later[0].room_sequence < later[1].room_sequence);
 });
