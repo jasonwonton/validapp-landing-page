@@ -127,7 +127,7 @@ test("a late carousel settle ignores artwork retired by a vertical swipe", async
     await open(page);
     await swipe(page, 3);
     await swipe(page, 6);
-    const photo = page.locator(pager + " .fy-page").nth(6).locator("[data-fy-carousel]");
+    const photo = page.locator(pager + " [data-fy-page]").nth(6).locator("[data-fy-carousel]");
     await photo.evaluate(carousel => {
         // The previous photo was the second. After removal the browser reports
         // zero width and scroll position, even on a scroll back to the first.
