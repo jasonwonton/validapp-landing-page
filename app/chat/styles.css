@@ -1336,7 +1336,7 @@
 .memento-sheet.is-capturing .memento-form > header strong, .memento-sheet.is-capturing .memento-form > header > span { display: none; }
 .memento-sheet.is-capturing .memento-close { width: 46px; height: 46px; background: rgba(0,0,0,.52); }
 .chat-row-trailing { align-self: center; display: grid; place-items: center; }
-.chat-invite-screen .chat-room-header strong { text-align: center; font-size: 20px; font-weight: 400; }
+:is(.chat-invite-screen, .chat-requests-screen) .chat-room-header strong { text-align: center; font-size: 20px; font-weight: 400; }
 .chat-person-copy .chat-row-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .chat-person-copy .chat-row-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The review's bottom row: Save, the chat chip, then the Send pill taking the rest. */
