@@ -123,3 +123,26 @@ test("an import.meta.url use the bundle cannot keep stops the build", async () =
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test("route retries use the exact lazy chunk from this document's release", async () => {
+    const { root, output } = await fixture();
+    const routes = ["feed", "chats", "play", "profile"];
+    try {
+        await mkdir(path.join(root, "app/routes"));
+        for (const name of routes) {
+            await writeFile(path.join(root, "app/routes", name + ".js"), `export const route = "${name}";`);
+        }
+        const entry = path.join(root, "app/app.js");
+        await writeFile(entry, await readFile(entry, "utf8") + routes.map(name =>
+            `export const ${name} = () => import("./routes/${name}.js");`).join("\n"));
+        const manifest = await bundleApp({ repositoryRoot: root, outputRoot: output });
+        const html = await readFile(path.join(output, "app/index.html"), "utf8");
+        for (const name of routes) {
+            const url = manifest.exports["/app/routes/" + name + ".js"];
+            assert.ok(html.includes(`data-route-${name}="${path.basename(url)}"`));
+            assert.ok(!manifest.startup.includes(url));
+        }
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
