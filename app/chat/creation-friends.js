@@ -42,6 +42,7 @@ export async function connectFriends(creation, friends, { current, isBlocked, en
         const person = creation.people.find(person => person.id === row.dataset.pickPerson);
         if (!person) return;
         feedback("selection");
+        creation.profileOpen = true;
         return openProfile(personCard(person), { unavailableToast: true });
     }
 

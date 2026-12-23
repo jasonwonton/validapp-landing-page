@@ -536,6 +536,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const cancel = () => { clearTimeout(pending?.timer); pending = null; };
         list.addEventListener('pointerdown', (event) => {
             cancel();
+            // Android can cancel the original pointer when the profile opens.
+            // Never carry that hold's suppressed click into the next gesture.
+            if (event.isPrimary) suppressClickUntil = 0;
             if (!event.isPrimary || event.button !== 0 || event.pointerType === 'mouse') return;
             const row = rowAt(event.target);
             if (!row || event.target.closest('.chat-inbox-action')) return;
@@ -548,11 +551,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         list.addEventListener('pointermove', (event) => {
             if (pending && (event.pointerId !== pending.pointerId || Math.hypot(event.clientX - pending.x, event.clientY - pending.y) > 10)) cancel();
         });
-        for (const name of ['pointercancel', 'pointerleave']) list.addEventListener(name, cancel);
-        list.addEventListener('pointerup', () => {
+        list.addEventListener('pointerleave', cancel);
+        const finish = () => {
             cancel();
             if (suppressClickUntil === Infinity) suppressClickUntil = performance.now() + 400;
-        });
+        };
+        list.addEventListener('pointerup', finish);
+        list.addEventListener('pointercancel', finish);
         // The press that opened the menu never opens the row as well.
         list.addEventListener('click', (event) => {
             if (suppressClickUntil !== Infinity && performance.now() >= suppressClickUntil) return;
@@ -1434,6 +1439,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             return;
         }
         if (invitation?.fromFriends && sameInvitation(invitation) && history.state?.friendReview) return;
+        // Back from a person held in New Chat restores the existing picker
+        // (including search and selection). Explicit chat routes still win.
+        if (currentCreation(creation) && creation.profileOpen) {
+            creation.profileOpen = false;
+            const route = new URLSearchParams(location.search);
+            if (!inviteToken && !route.get("chat") && route.get("requests") !== "1") return;
+        }
         // A new visit at the top of the page starts from the first rows again.
         // Never on the way back from a room: that returns to its place, also
         // when the browser put the page back at the top while the room was open.
