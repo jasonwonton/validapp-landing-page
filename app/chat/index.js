@@ -4182,7 +4182,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     // ---- Chat invite (ChatInvitationReviewView) ----------------------------
-    let invitation = null;
+    let invitation = null, blockRetry = 0;
     function clearInvitation() {
         invitation = null;
         $(".chat-invite-body").replaceChildren();
@@ -4213,6 +4213,12 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             invitation.preview = { count: 0 };
             invitation.cardLoaded = false;
             renderInvitation();
+            // A failed read looks like a block and keeps Follow back off: ask
+            // again until one answers (this event follows each failure).
+            clearTimeout(blockRetry);
+            blockRetry = setTimeout(() => {
+                if (sameInvitation(invitation) && senderUnavailable(invitation)) void ensureBlocks?.({ feed: true });
+            }, 5_000);
         } else if (!invitation.cardLoaded && !invitation.cardLoading) {
             void loadInvitationRequestCard();
         }
