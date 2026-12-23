@@ -100,7 +100,11 @@ async function installCallHarness(page, { chatUI = false } = {}) {
                 this.localParticipant = {
                     name: "You",
                     trackPublications: new Map(),
-                    setMicrophoneEnabled: async (enabled) => { log.push(["microphone", enabled]); },
+                    setMicrophoneEnabled: async (enabled) => {
+                        log.push(["microphone", enabled]);
+                        const mic = this.localParticipant.trackPublications.get("mic");
+                        if (mic) mic.isMuted = !enabled;
+                    },
                     setCameraEnabled: async (enabled) => {
                         log.push(["camera", enabled]);
                         if (enabled) this.localParticipant.trackPublications.set("camera", { track: new FakeTrack("video") });
@@ -1851,4 +1855,130 @@ test("mute safety reports a rejected mute and keeps both repeat taps from queuin
     await expect(mute).toHaveAttribute("aria-label", "Mute");
     expect(await micChanges(page)).toEqual([true, false]);
     expect(await page.evaluate(() => __callLog.some(([name]) => name === "toast"))).toBe(true);
+});
+
+// LiveKit emits LocalTrackPublished before setMicrophoneEnabled resolves.
+// A remote may already be present when the local camera prompt appears.
+async function publishLocalMicrophone(page, { video = false } = {}) {
+    await page.evaluate(video => {
+        window.__delayConnect = true;
+        if (video) {
+            const enable = __callAPI.enableCallCamera;
+            __callAPI.enableCallCamera = (...args) => new Promise(resolve => { window.finishVideo = () => resolve(enable(...args)); });
+        }
+        window.starting = __calls.start(video ? "video" : "audio", { id: "chat-1", display_name: "Maya", accepted_count: 2 });
+    }, video);
+    await page.waitForFunction(() => typeof window.__resolveConnect === "function");
+    await page.evaluate(() => {
+        const room = __fakeRoom, local = room.localParticipant;
+        room.remoteParticipants.set("maya", { name: "Maya", trackPublications: new Map() });
+        const mic = window.localMic = { source: "microphone", kind: "audio", isMuted: false, track: new __FakeTrack("audio") };
+        mic.track.mediaStreamTrack = { readyState: "live" };
+        const apply = local.setMicrophoneEnabled;
+        local.setMicrophoneEnabled = async enabled => {
+            await apply(enabled);
+            const published = local.trackPublications.has("mic");
+            local.trackPublications.set("mic", mic);
+            mic.isMuted = !enabled;
+            mic.track.mediaStreamTrack.readyState = "live";
+            room.handlers.get(!published ? "localTrackPublished" : enabled ? "trackUnmuted" : "trackMuted")(mic, local);
+        };
+        __resolveConnect();
+    });
+    if (video) await page.waitForFunction(() => typeof window.finishVideo === "function");
+    else await page.evaluate(() => starting);
+}
+
+const ownTile = page => page.locator(".call-participant.is-local");
+for (const theme of ["light", "dark"]) test("mic tile reflects live publication before camera permission in " + theme, async ({page}, info) => {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await installCallHarness(page, { chatUI: true });
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.locator("#signInDialog")).toBeHidden();
+    await publishLocalMicrophone(page, { video: true });
+    await expect(ownTile(page)).toHaveAttribute("aria-label", /You, Mic on/, { timeout: 1100 });
+    await expect(ownTile(page)).not.toHaveClass(/is-muted/);
+    await expect(page.locator("[data-call-status]:visible")).toHaveText("Connected");
+    await page.screenshot({ path: info.outputPath("mic-tile-" + theme + ".png"), scale: "css", animations: "disabled" });
+    await page.locator("[data-call-audio]:visible").click();
+    await expect(ownTile(page)).toHaveAttribute("aria-label", /You, Muted/);
+    await page.evaluate(async () => { finishVideo(); await starting; });
+    await expect(ownTile(page)).toHaveClass(/is-muted/);
+    expect(await micChanges(page)).toEqual([true, false]);
+});
+
+test("mic tile and both controls reflect a provider interruption until explicit retry", async ({page}) => {
+    await installCallHarness(page);
+    await publishLocalMicrophone(page);
+    await page.evaluate(() => {
+        localMic.track.mediaStreamTrack.readyState = "ended";
+        localMic.isMuted = true;
+        __fakeRoom.handlers.get("trackMuted")(localMic, __fakeRoom.localParticipant);
+        __fakeRoom.handlers.get("reconnecting")();
+        __fakeRoom.handlers.get("reconnected")();
+    });
+    await expect(ownTile(page)).toHaveAttribute("aria-label", /You, Muted/);
+    const mute = page.locator("[data-call-audio]");
+    await expect(mute).toHaveAttribute("aria-label", "Unmute", { timeout: 1100 });
+    await expect(page.locator("[data-call-compact-mute]")).toHaveAttribute("aria-label", "Unmute");
+    expect(await micChanges(page)).toEqual([true]);
+    await mute.click();
+    await expect(ownTile(page)).toHaveAttribute("aria-label", /You, Mic on/);
+    expect(await micChanges(page)).toEqual([true, true]);
+});
+
+test("mic tile re-applies explicit mute when a provider reconnect republishes a live mic", async ({page}) => {
+    await installCallHarness(page);
+    await publishLocalMicrophone(page);
+    await page.locator("[data-call-audio]").click();
+    await page.evaluate(() => {
+        __fakeRoom.handlers.get("reconnecting")();
+        localMic.isMuted = false;
+        __fakeRoom.handlers.get("reconnected")();
+    });
+    await expect.poll(() => micChanges(page), { timeout: 1100 }).toEqual([true, false, false]);
+    await expect(ownTile(page)).toHaveAttribute("aria-label", /You, Muted/);
+});
+
+for (const enabled of [false, true]) test("mic tile fallback flip retires the old camera after delayed " + (enabled ? "enable" : "disable"), async ({page}) => {
+    await installCallHarness(page);
+    await page.evaluate(async hold => {
+        await __calls.start("video", { id: "chat-1", accepted_count: 2 });
+        const local = __fakeRoom.localParticipant, apply = local.setCameraEnabled;
+        window.oldCamera = local;
+        local.setCameraEnabled = async next => {
+            if (hold === next) await new Promise(resolve => { window.finishFlip = resolve; });
+            await apply(next);
+        };
+    }, enabled);
+    await page.locator("[data-call-flip]").click();
+    await page.waitForFunction(() => typeof window.finishFlip === "function");
+    await page.locator("[data-call-hangup]").click();
+    await expect(page.locator(".call-overlay")).toBeHidden();
+    await page.evaluate(() => __calls.start("audio", { id: "chat-2", accepted_count: 2 }));
+    await page.evaluate(() => finishFlip());
+    const cameras = await page.evaluate(() => [oldCamera, __fakeRoom.localParticipant].map(person => person.trackPublications.has("camera")));
+    expect(cameras).toEqual([false, false]);
+});
+
+test("mic tile honors a newer mute when the live unmute later rejects", async ({ page }) => {
+    await installCallHarness(page);
+    await publishLocalMicrophone(page);
+    const mute = page.locator("[data-call-audio]");
+    await mute.click();
+    await page.evaluate(() => {
+        const local = __fakeRoom.localParticipant;
+        const apply = local.setMicrophoneEnabled;
+        local.setMicrophoneEnabled = async enabled => {
+            await apply(enabled);
+            if (enabled) await new Promise((_, reject) => { window.rejectUnmute = () => reject(new Error("offline")); });
+        };
+    });
+    await mute.click();
+    await expect(ownTile(page)).toHaveAttribute("aria-label", /You, Mic on/);
+    await mute.click();
+    await page.evaluate(() => rejectUnmute());
+    await expect.poll(() => micChanges(page), { timeout: 1100 }).toEqual([true, false, true, false]);
+    await expect(ownTile(page)).toHaveAttribute("aria-label", /You, Muted/);
+    await expect(mute).toHaveAttribute("aria-label", "Unmute");
 });

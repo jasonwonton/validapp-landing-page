@@ -546,7 +546,9 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         if (tile.label.textContent !== name) tile.label.textContent = name;
         if (tile.avatar.textContent !== name.slice(0, 1).toUpperCase()) tile.avatar.textContent = name.slice(0, 1).toUpperCase();
         tile.person = participant;
-        tile.muted = isLocal ? muted : participant.isMicrophoneEnabled === false;
+        // LiveKit publishes before its enable promise resolves. An open camera
+        // prompt can then delay the next redraw indefinitely.
+        tile.muted = isLocal ? (microphonePublication()?.isMuted ?? muted) : participant.isMicrophoneEnabled === false;
         tile.hasCamera = false;
         let showsVideo = false;
         const present = new Set();
@@ -832,9 +834,23 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         const rerender = () => { if (isCurrent(token)) renderParticipants(); };
         room.on(liveKit.RoomEvent.TrackSubscribed, rerender);
         room.on(liveKit.RoomEvent.TrackUnsubscribed, rerender);
-        room.on(liveKit.RoomEvent.TrackMuted, rerender);
-        room.on(liveKit.RoomEvent.TrackUnmuted, rerender);
-        room.on(liveKit.RoomEvent.LocalTrackPublished, rerender);
+        const syncPublication = (publication, participant) => {
+            if (!isCurrent(token)) return;
+            const mic = microphonePublication();
+            if ((!participant || participant === room.localParticipant) && (!publication || publication === mic)
+                && !changingMic && typeof mic?.isMuted === "boolean" && muted !== mic.isMuted) {
+                muted = mic.isMuted;
+                // After failed device recovery, wait for an explicit Unmute.
+                // Conversely, a restored track must respect a prior Mute.
+                if (muted) muteRequested = true;
+                else if (muteRequested) void applyMicrophoneIntent();
+                updateControls();
+            }
+            renderParticipants();
+        };
+        room.on(liveKit.RoomEvent.TrackMuted, syncPublication);
+        room.on(liveKit.RoomEvent.TrackUnmuted, syncPublication);
+        room.on(liveKit.RoomEvent.LocalTrackPublished, syncPublication);
         room.on(liveKit.RoomEvent.LocalTrackUnpublished, rerender);
         if (liveKit.RoomEvent.ActiveSpeakersChanged) {
             room.on(liveKit.RoomEvent.ActiveSpeakersChanged, active => {
@@ -846,7 +862,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         room.on(liveKit.RoomEvent.ParticipantConnected, rerender);
         room.on(liveKit.RoomEvent.ParticipantDisconnected, rerender);
         room.on(liveKit.RoomEvent.Reconnecting, () => { if (isCurrent(token)) { reconnecting = true; audioHealth?.reconnectStarted(Date.now()); renderParticipants(); } });
-        room.on(liveKit.RoomEvent.Reconnected, () => { if (isCurrent(token)) { reconnecting = false; audioHealth?.reconnectFinished(Date.now()); renderParticipants(); } });
+        room.on(liveKit.RoomEvent.Reconnected, () => { if (isCurrent(token)) { reconnecting = false; audioHealth?.reconnectFinished(Date.now()); syncPublication(); } });
         // LiveKit could not start remote audio without a tap.
         const playbackRoom = room;
         // LiveKit also reports its AudioContext being suspended, which does not
@@ -892,7 +908,10 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         mediaReadyAt = Date.now();
         outputDeviceId = '';
         callStage = 'camera_publish';
-        if (currentCall.media_type === "video") await setCamera(true, { insideOperation: true });
+        if (currentCall.media_type === "video") {
+            renderParticipants();
+            await setCamera(true, { insideOperation: true });
+        }
         if (!isCurrent(token)) { await connectingRoom.disconnect(); return; }
         callStage = null;
         updateControls();
@@ -1167,8 +1186,11 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             const track = localCameraTrack();
             if (track?.restartTrack) await track.restartTrack({ facingMode: next });
             else {
-                await room.localParticipant.setCameraEnabled(false);
-                await room.localParticipant.setCameraEnabled(true, { facingMode: next });
+                const participant = room.localParticipant;
+                await participant.setCameraEnabled(false);
+                if (!isCurrent(token)) return;
+                await participant.setCameraEnabled(true, { facingMode: next });
+                if (!isCurrent(token)) { await participant.setCameraEnabled(false); return; }
             }
             if (!isCurrent(token)) return;
             facingMode = next;
@@ -1239,18 +1261,35 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         try {
             while (muted !== muteRequested) {
                 const next = muteRequested;
-                await participant.setMicrophoneEnabled(!next);
+                try {
+                    await participant.setMicrophoneEnabled(!next);
+                } catch (error) {
+                    // Publication can precede a failed acknowledgement. A newer
+                    // Mute must still run if the microphone is already live.
+                    if (isCurrent(token) && !next && muteRequested && microphonePublication()?.isMuted === false) {
+                        muted = false;
+                        continue;
+                    }
+                    throw error;
+                }
                 if (!isCurrent(token)) {
                     // An unmute may have completed after disconnect. Never touch
                     // the room of a subsequent call while retiring this capture.
                     if (!next) await participant.setMicrophoneEnabled(false);
                     return;
                 }
-                muted = next;
+                muted = microphonePublication()?.isMuted ?? next;
+                if (muted !== next) {
+                    // A device interruption can land during an outstanding
+                    // command. Never keep retrying an unmute on its own.
+                    if (muted) muteRequested = true;
+                    else throw new Error("Could not change the microphone.");
+                }
             }
         } catch (error) {
             if (!isCurrent(token)) return;
             if (connecting) throw error;
+            muted = microphonePublication()?.isMuted ?? muted;
             muteRequested = muted;
             showToast?.(userMessage(error, "Could not change the microphone."));
         } finally {
