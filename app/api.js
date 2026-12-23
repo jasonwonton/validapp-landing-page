@@ -820,10 +820,10 @@ export class ValidAPI {
         return this.request(`/users/${userId}/classmates?${params}`);
     }
 
-    async getClassmatesWithMetadata(userId, search = "", limit = 500) {
+    async getClassmatesWithMetadata(userId, search = "", limit = 500, { signal } = {}) {
         const params = new URLSearchParams({ limit: String(limit) });
         if (search.trim()) params.set("search", search.trim());
-        const response = await this.request(`/users/${userId}/classmates?${params}`, { includeResponseHeaders: true });
+        const response = await this.request(`/users/${userId}/classmates?${params}`, { includeResponseHeaders: true, signal });
         const activeHeader = response.headers.get("x-active-classmates-this-week");
         const activeThisWeekCount = activeHeader === null ? null : Number(activeHeader);
         return {
@@ -1087,11 +1087,12 @@ export class ValidAPI {
         return this.request(`/users/${userId}/anonymous-inbox?${params}`);
     }
 
-    getTbhRequestTargets(userId, search = "") {
+    getTbhRequestTargets(userId, search = "", cursor = null, { signal } = {}) {
         const params = new URLSearchParams();
         if (search.trim()) params.set("search", search.trim());
+        if (cursor) params.set("cursor", cursor);
         const query = params.size ? `?${params}` : "";
-        return this.request(`/users/${userId}/tbh-request-targets${query}`);
+        return this.request(`/users/${userId}/tbh-request-targets${query}`, { signal });
     }
 
     createTbhRequest(userId, recipientUserId, promptKey, idempotencyKey) {

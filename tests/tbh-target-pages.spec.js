@@ -65,7 +65,7 @@ test("scrolling past A and B reaches a later eligible TBH recipient without spen
     await expect(picker(page)).toContainText("Asking Zoe");
 });
 
-test("search covers classmates beyond page one and respects server eligibility", async ({ page }) => {
+test("search covers classmates beyond page one and respects server eligibility", async ({ page }, info) => {
     await openPicker(page);
     await search(page).fill("Zoe");
     await expect(rows(page)).toHaveCount(4);
@@ -74,6 +74,11 @@ test("search covers classmates beyond page one and respects server eligibility",
     for (const [name, status] of [[/Zoe Hill/, /Again in/], [/Zoe Day/, /Requested/], [/Zoe Fox/, /Unavailable/]]) {
         await expect(target(page, name)).toBeDisabled();
         await expect(target(page, name)).toContainText(status);
+    }
+    for (const colorScheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+        await page.screenshot({ path: info.outputPath("tbh-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
     }
 });
 
@@ -111,4 +116,30 @@ test("a failed later page keeps existing TBH recipients and retries the same cur
     await expect(target(page, /Zoe Reed/)).toBeEnabled();
     await expect(rows(page)).toHaveCount(55);
     expect(await page.evaluate(() => window.tbhReads)).toEqual([["", null], ["", "after-ab"], ["", "after-ab"]]);
+});
+
+test("TBH browser Back releases the roster and Forward restores a working search", async ({ page }) => {
+    await openPicker(page);
+    await holdSearch(page);
+    await page.goBack();
+    await expect(picker(page)).toBeHidden();
+    await expect(page.locator("#tbhRequestBody")).toBeEmpty();
+    await page.goForward();
+    await expect(rows(page)).toHaveCount(50);
+    await finishSearch(page);
+    await search(page).fill("Zoe");
+    await target(page, /Zoe Reed/).click();
+    await expect(picker(page)).toContainText("Asking Zoe");
+    await picker(page).getByRole("button", { name: "Back", exact: true }).click();
+    await expect(search(page)).toHaveValue("Zoe");
+    await expect(rows(page)).toHaveCount(4);
+});
+
+test("TBH expiry removes the picker and late results", async ({ page }) => {
+    await openPicker(page);
+    await holdSearch(page);
+    await page.evaluate(() => window.dispatchEvent(new Event("valid:session-expired")));
+    await finishSearch(page);
+    await expect(page.locator("#tbhRequestDialog")).toHaveClass(/hidden/);
+    await expect(page.locator("#tbhRequestBody")).toBeEmpty();
 });

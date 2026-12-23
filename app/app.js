@@ -1055,7 +1055,10 @@ function handleAppPopState(event) {
         // with the URL, e.g. Chats returns to its list, without touching scroll.
         else if (!event.state?.sheet) void activatePanelRoute(panel);
         const detail = event.state?.detail ? document.getElementById(event.state.detail) : null;
-        if (detail?.classList.contains("detail-screen") && detail.classList.contains("hidden")) openDetailScreen(detail, { historyMode: "none" });
+        if (detail?.classList.contains("detail-screen") && detail.classList.contains("hidden")) {
+            if (detail.id === "tbhRequestDialog") void openTbhRequestPurchase(null, "none");
+            else openDetailScreen(detail, { historyMode: "none" });
+        }
         state.handlingPopState = false;
     }
     deferredSheets.filter((dialog) => dialog.open).forEach(trackSheetHistory);
@@ -1342,6 +1345,7 @@ function openDetailScreen(screen, { historyMode = "push" } = {}) {
 }
 
 function closeDetailScreen(screen, { fromHistory = false } = {}) {
+    if (screen.id === "tbhRequestDialog") closeTbhPicker();
     closeDetailActionMenus();
     screen.classList.add("hidden");
     if (!$(".detail-screen:not(.hidden)")) {
@@ -1382,6 +1386,7 @@ function toggleDetailActionMenu(button) {
 }
 
 function showSignedOut(message = "") {
+    if (tbhPicker) closeDetailScreen($("#tbhRequestDialog"), { fromHistory: true });
     window.dispatchEvent(new Event("valid:signed-out"));
     syncAppearance(null);
     const settings = $("#profileSettingsScreen");
@@ -3533,16 +3538,6 @@ function newIdempotencyKey() {
     return crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-function tbhTargetStatus(target) {
-    if (target.state === "active") return "Requested";
-    if (target.state !== "cooldown" || !target.next_allowed_at) return "Unavailable";
-    const remaining = Date.parse(target.next_allowed_at) - Date.now();
-    if (remaining <= 0) return "Available";
-    if (remaining < 3_600_000) return "Again soon";
-    if (remaining < 86_400_000) return `Again in ${Math.max(1, Math.ceil(remaining / 3_600_000))}h`;
-    return "Again tomorrow";
-}
-
 function classmatePickerRowMarkup(classmate, { dataAttribute, trailingMarkup = "", disabled = false, extraClass = "" } = {}) {
     const grade = formatGrade(classmate.grade || "");
     return `<button class="classmate-picker-row ${extraClass}" type="button" ${dataAttribute} ${disabled ? "disabled" : ""} aria-label="${escapeHTML([displayName(classmate), grade].filter(Boolean).join(", "))}">
@@ -3568,35 +3563,13 @@ function renderClassmatePickerList(list, items, { query = "", rowOptions, emptyM
         : `<div class="classmate-picker-empty">${escapeHTML(emptyMessage)}</div>`;
 }
 
-function renderTbhTargetList() {
-    const query = $("#tbhTargetSearch")?.value.trim().toLowerCase() || "";
-    const targets = [...state.tbhTargets]
-        .sort((left, right) => Number(right.state === "eligible") - Number(left.state === "eligible") || left.first_name.localeCompare(right.first_name));
-    const list = $("#tbhTargetList");
-    if (!list) return;
-    renderClassmatePickerList(list, targets, {
-        query,
-        rowOptions: (target) => ({
-            dataAttribute: `data-tbh-target="${escapeHTML(target.user_id)}"`,
-            disabled: target.state !== "eligible",
-            trailingMarkup: target.state === "eligible" ? '<span class="classmate-picker-chevron" aria-hidden="true">›</span>' : `<small>${escapeHTML(tbhTargetStatus(target))}</small>`,
-        }),
-    });
-}
-
-function mergeTbhTargetsWithClassmates(targets, classmates) {
-    const classmatesById = new Map((classmates || []).map((classmate) => [String(classmate.user_id), classmate]));
-    return (targets || []).map((target) => {
-        const classmate = classmatesById.get(String(target.user_id));
-        if (!classmate) return target;
-        return {
-            ...classmate,
-            ...target,
-            profile_picture_url: classmate.profile_picture_url || target.profile_picture_url || null,
-            profile_picture_url_thumb: classmate.profile_picture_url_thumb || target.profile_picture_url || null,
-            profile_picture_url_medium: classmate.profile_picture_url_medium || classmate.profile_picture_url || target.profile_picture_url || null,
-        };
-    });
+let tbhPicker;
+function closeTbhPicker() {
+    tbhPicker?.lifetime.abort();
+    tbhPicker = null;
+    $("#tbhRequestBody").replaceChildren();
+    state.tbhTargets = [];
+    state.selectedTbhTargetId = null;
 }
 
 function renderTbhRequestFlow() {
@@ -3607,9 +3580,10 @@ function renderTbhRequestFlow() {
         $("#tbhRequestTitle").textContent = "Request a TBH";
         $("#tbhRequestDialog [data-close-tbh-request] span").textContent = "Close";
         body.innerHTML = `<p class="classmate-picker-note">Who do you want an honest take from?</p>${classmateSearchMarkup("tbhTargetSearch")}<div id="tbhTargetList" class="classmate-picker-list"></div>`;
-        renderTbhTargetList();
+        tbhPicker?.mount?.($("#tbhTargetSearch"), $("#tbhTargetList"));
         return;
     }
+    tbhPicker?.pause?.();
     body.classList.remove("classmate-picker-page");
     $("#tbhRequestTitle").textContent = "Choose an angle";
     $("#tbhRequestDialog [data-close-tbh-request] span").textContent = "Back";
@@ -3619,38 +3593,42 @@ function renderTbhRequestFlow() {
         <button class="primary-button" type="button" data-send-tbh-request>Continue · ${tbhAuraCost().toLocaleString()} aura</button><p id="tbhRequestStatus" class="status-message" role="status"></p>`;
 }
 
-async function openTbhRequestPurchase(targetId = null) {
-    const current = accountScope();
+async function openTbhRequestPurchase(profile = null, historyMode = "push") {
     if (!tbhRequestsEnabled()) return;
-    state.selectedTbhTargetId = null;
+    closeTbhPicker();
+    const picker = tbhPicker = { lifetime: new AbortController() };
+    const sameAccount = accountScope();
+    const dialog = $("#tbhRequestDialog");
+    const current = () => !picker.lifetime.signal.aborted && sameAccount() && !dialog.classList.contains("hidden") && tbhRequestsEnabled();
     state.selectedTbhPrompt = "anything";
     state.tbhRequestIdempotencyKey = newIdempotencyKey();
     $("#tbhRequestTitle").textContent = "Request a TBH";
+    $("#tbhRequestDialog [data-close-tbh-request] span").textContent = "Close";
     $("#tbhRequestBody").classList.add("classmate-picker-page");
     $("#tbhRequestBody").innerHTML = '<div class="empty-card">Loading classmates…</div>';
-    openDetailScreen($("#tbhRequestDialog"));
+    if (dialog.classList.contains("hidden")) openDetailScreen(dialog, { historyMode });
     try {
-        const [targetResponse, classmateResponse] = await Promise.all([
-            api.getTbhRequestTargets(api.user.id),
-            api.getClassmatesWithMetadata(api.user.id, "", 500),
-        ]);
+        const { createTargetPicker } = await import("./tbh-targets.js");
         if (!current()) return;
-        state.classmateDirectory = classmateResponse.classmates;
-        state.classmates = classmateResponse.classmates;
-        if (classmateResponse.activeThisWeekCount !== null) state.activeClassmatesThisWeek = classmateResponse.activeThisWeekCount;
-        state.tbhTargets = mergeTbhTargetsWithClassmates(targetResponse.items, classmateResponse.classmates);
-        if (targetId && state.tbhTargets.some(item => item.user_id === targetId && item.state === "eligible")) {
-            state.selectedTbhTargetId = targetId;
-        }
+        Object.assign(picker, createTargetPicker({
+            api, profile, current, signal: picker.lifetime.signal, classmatePickerRowMarkup, escapeHTML,
+            onTargets: targets => { state.tbhTargets = targets; },
+            onProfile: id => {
+                state.selectedTbhTargetId = id;
+                renderTbhRequestFlow();
+            },
+        }));
         renderTbhRequestFlow();
-    } catch (error) {
-        $("#tbhRequestBody").innerHTML = `<div class="empty-card"><strong>Couldn't load classmates</strong><p>${escapeHTML(userMessage(error, "Please try again."))}</p></div>`;
+    } catch {
+        if (!current()) return;
+        $("#tbhRequestBody").innerHTML = '<div class="empty-card">Couldn\'t load classmates</div><button type="button" class="secondary-button">Try again</button>';
+        $("#tbhRequestBody button").onclick = () => openTbhRequestPurchase(profile);
     }
 }
 
 async function submitTbhRequest(button) {
     const target = state.tbhTargets.find((item) => String(item.user_id) === String(state.selectedTbhTargetId));
-    if (!target) return;
+    if (target?.state !== "eligible" || !tbhRequestsEnabled()) return;
     openAuraSpend("tbh", target);
 }
 
@@ -13043,7 +13021,7 @@ function bindEvents() {
             return;
         }
         const target = event.target.closest("[data-tbh-target]");
-        if (target) {
+        if (target && !target.disabled) {
             state.selectedTbhTargetId = target.dataset.tbhTarget;
             state.selectedTbhPrompt = "anything";
             state.tbhRequestIdempotencyKey = newIdempotencyKey();
@@ -13053,9 +13031,6 @@ function bindEvents() {
         if (prompt) { state.selectedTbhPrompt = prompt.dataset.tbhPrompt; renderTbhRequestFlow(); }
         const submit = event.target.closest("[data-send-tbh-request]");
         if (submit) submitTbhRequest(submit);
-    });
-    $("#tbhRequestDialog").addEventListener("input", (event) => {
-        if (event.target.id === "tbhTargetSearch") renderTbhTargetList();
     });
     $("#tbhComposerDialog").addEventListener("click", (event) => {
         if (event.target.closest("[data-close-tbh-composer]")) closeDetailScreen($("#tbhComposerDialog"));
@@ -13169,7 +13144,7 @@ function bindEvents() {
         const poll = event.target.closest("[data-top-poll]");
         if (poll) openTopPoll(poll.dataset.topPoll, poll.closest("#classmateWeeklyPolls")
             ? state.selectedClassmateTopQuestionsWeekly : state.selectedClassmateTopQuestionsAllTime);
-        if (event.target.closest("[data-classmate-tbh]")) void openTbhRequestPurchase(state.selectedClassmateProfile?.user_id);
+        if (event.target.closest("[data-classmate-tbh]")) void openTbhRequestPurchase(state.selectedClassmateProfile);
     });
     $("#backToClassmatesButton").addEventListener("click", backToClassmates);
     $("#chooseContactsButton").addEventListener("click", chooseContacts);
