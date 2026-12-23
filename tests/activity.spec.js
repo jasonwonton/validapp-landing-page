@@ -54,6 +54,8 @@ test("one read request a visit: through the newest unread row, its ids, nothing 
 });
 
 test("Today, This week and Earlier, with iOS's sentences", async ({ page }) => {
+    // The demo's last Today row is eight hours old. Use noon in the browser's time zone.
+    await page.clock.setFixedTime(await page.evaluate(() => Date.parse("2026-12-23T12:00:00")));
     await openChats(page);
     await openBell(page);
     await expect(screen(page).locator(".activity-section-title")).toHaveText(["Today", "This week", "Earlier"]);
@@ -73,6 +75,18 @@ test("Today, This week and Earlier, with iOS's sentences", async ({ page }) => {
     // A friendship older than a week is not on the list.
     await expect(screen(page)).not.toContainText("You and Maya are now friends");
     await expect(row(page, "Maya reacted 🔥").locator(".activity-time")).toHaveText(" · 2m");
+});
+
+test("Today starts at local midnight, with earlier minutes in This week", async ({ page }) => {
+    // The reaction is exactly two minutes old and the comment is twenty minutes old.
+    await page.clock.setFixedTime(await page.evaluate(() => Date.parse("2026-12-23T00:02:00")));
+    await openChats(page);
+    await openBell(page);
+    const sections = screen(page).locator(".activity-section");
+    const today = sections.filter({ hasText: "Today" });
+    await expect(today.locator("[data-activity-row]")).toHaveCount(1);
+    await expect(today).toContainText("Maya reacted 🔥 to a vote you're in.");
+    await expect(sections.filter({ hasText: "This week" })).toContainText("Noah, Maya and 2 others commented on a poll you're in.");
 });
 
 test("tapping a poll row opens that poll", async ({ page }) => {
