@@ -70,7 +70,7 @@ test("the real adapter sends { plan } only when a plan was picked", async ({ pag
 test("a yearly the server stopped selling falls back to the weekly paywall with its sentence", async ({ page }) => {
     const pitch = await openPitch(page);
     await page.evaluate(() => {
-        const error = Object.assign(new Error("Yearly isn't available right now. Try weekly."), { status: 409 });
+        const error = Object.assign(new Error("Yearly isn't available right now. Try weekly."), { status: 409, detail: "Yearly isn't available right now. Try weekly." });
         window.__validDemoCheckoutRefusal = error;
     });
     await page.evaluate(async (path) => {
