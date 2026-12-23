@@ -1,3 +1,4 @@
+import { createCallLayout, createCallTile } from "./layout.js";
 import { uiIcon } from '../ui-icons.js';
 import { userMessage } from '../user-message.js';
 import { confirmSheet } from '../ui-dialogs.js';
@@ -168,6 +169,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     statusNode.setAttribute('role', 'status');
     statusNode.setAttribute('aria-live', 'polite');
     const mediaNode = dialog.querySelector("[data-call-media]");
+    const layout = createCallLayout(mediaNode);
     const incomingActions = dialog.querySelector("[data-call-incoming-actions]");
     const activeActions = dialog.querySelector("[data-call-active-actions]");
     const soundButton = dialog.querySelector("[data-call-enable-sound]");
@@ -503,6 +505,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     }
 
     function clearAttachedMedia() {
+        layout.reset();
         for (const key of [...tiles.keys()]) removeTile(key);
         for (const element of [...attachedMedia.keys()]) detachElement(element);
         placeholderTile?.remove();
@@ -529,38 +532,38 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     function syncTile(key, participant, isLocal) {
         let tile = tiles.get(key);
         if (!tile) {
-            const card = document.createElement("article");
-            card.className = "call-participant";
-            const avatar = document.createElement('b'); avatar.className = 'call-participant-avatar';
-            const label = document.createElement("span");
-            card.append(avatar, label);
-            tile = { card, avatar, label, tracks: new Map() };
+            tile = createCallTile(isLocal);
             tiles.set(key, tile);
         }
         const name = isLocal ? "You" : participant.name || "Student";
         if (tile.label.textContent !== name) tile.label.textContent = name;
         if (tile.avatar.textContent !== name.slice(0, 1).toUpperCase()) tile.avatar.textContent = name.slice(0, 1).toUpperCase();
+        tile.person = participant;
+        tile.muted = isLocal ? muted : participant.isMicrophoneEnabled === false;
+        tile.hasCamera = false;
+        let showsVideo = false;
         const present = new Set();
         for (const publication of participant.trackPublications?.values?.() || []) {
             const track = publication.track;
+            if (publication.source === "microphone" && publication.isMuted) tile.muted = true;
+            if (publication.source === "camera" || track?.kind === "video") tile.hasCamera = true;
             if (!track) continue;
             present.add(track);
             if (!tile.tracks.has(track)) tile.tracks.set(track, attachTrack(track, tile.card, isLocal));
+            if (track.kind === "video") {
+                const element = tile.tracks.get(track);
+                element.hidden = Boolean(publication.isMuted || track.isMuted);
+                element.classList.toggle("mirrored", isLocal && facingMode === "user");
+                showsVideo ||= !element.hidden;
+            }
         }
         for (const [track, element] of [...tile.tracks]) {
             if (present.has(track)) continue;
             detachElement(element);
             tile.tracks.delete(track);
         }
-        let showsVideo = false;
-        for (const [track, element] of tile.tracks) {
-            if (track.kind !== 'video') continue;
-            showsVideo = true;
-            // The front-camera self view is mirrored, like every camera app.
-            element.classList.toggle('mirrored', isLocal && facingMode === 'user');
-        }
         tile.avatar.hidden = showsVideo;
-        return tile.card;
+        return tile;
     }
 
     const peopleButton = dialog.querySelector("[data-call-people]");
@@ -599,6 +602,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         const count = room?.remoteParticipants.size || 0;
         const connectionStatus = reconnecting ? 'Reconnecting…' : !mediaReady ? 'Connecting…' : count > 0 ? 'Connected' : currentCall?.state === 'active' ? 'Connecting audio…' : 'Waiting for an answer…';
         if (!room || (!room.remoteParticipants.size && !cameraEnabled)) {
+            layout.reset();
             for (const key of [...tiles.keys()]) removeTile(key);
             if (!placeholderTile) {
                 placeholderTile = document.createElement('div');
@@ -620,8 +624,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             order.push(syncTile(tileKey, participant, false));
         }
         for (const key of [...tiles.keys()]) if (!keys.has(key)) removeTile(key);
-        // Moving a playing element can pause it: only reorder when the order changed.
-        if (order.some((card, index) => mediaNode.children[index] !== card) || mediaNode.children.length !== order.length) mediaNode.replaceChildren(...order);
+        layout.sync(order);
         setStatus(connectionStatus);
     }
 
@@ -827,8 +830,10 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         room.on(liveKit.RoomEvent.LocalTrackPublished, rerender);
         room.on(liveKit.RoomEvent.LocalTrackUnpublished, rerender);
         if (liveKit.RoomEvent.ActiveSpeakersChanged) {
-            room.on(liveKit.RoomEvent.ActiveSpeakersChanged, () => {
-                if (isCurrent(token)) participantSheet?.refresh();
+            room.on(liveKit.RoomEvent.ActiveSpeakersChanged, active => {
+                if (!isCurrent(token)) return;
+                layout.speakers(active);
+                participantSheet?.refresh();
             });
         }
         room.on(liveKit.RoomEvent.ParticipantConnected, rerender);
@@ -1221,6 +1226,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             await room.localParticipant.setMicrophoneEnabled(muted);
             if (!isCurrent(token)) return;
             muted = !muted;
+            renderParticipants();
         } catch (error) { showToast?.(userMessage(error, "Could not change the microphone.")); }
         finally { if (isCurrent(token)) { operationInFlight = false; updateControls(); } }
     }

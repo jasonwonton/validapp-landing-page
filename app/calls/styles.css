@@ -199,6 +199,176 @@
 body.call-minimized #appView { padding-top: 60px; }
 body.call-minimized .chat-room-screen:not(.hidden) { padding-top: calc(max(0px, env(safe-area-inset-top)) + 60px); }
 
+/* ActiveCallView. One grid keeps the same playing elements as people join,
+   leave and take the stage. The stage spans the scrolling columns but stays
+   one viewport wide. Only the thumbnails beneath it move. */
+.call-media-grid[data-layout] {
+    display: flex;
+    flex-direction: column;
+    container-type: size;
+    overflow: hidden;
+    gap: 0;
+    margin-inline: -10px;
+}
+.call-tile-grid {
+    display: grid;
+    flex: 1;
+    min-height: 0;
+    grid-template: minmax(0,1fr) / minmax(0,1fr);
+    position: relative;
+    gap: 8px;
+    overflow: hidden;
+}
+.call-tile-grid .call-participant {
+    isolation: isolate;
+    min-height: 0;
+    min-width: 0;
+    border-radius: 16px;
+    background: radial-gradient(ellipse at top left, #24575b, #12373b 72%);
+    outline: 1px solid #ffffff2b;
+    outline-offset: -1px;
+}
+.call-tile-grid .call-participant.is-speaking { outline: 3px solid #4aeba8; outline-offset: -3px; }
+.call-tile-grid .call-participant::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(transparent 45%, rgb(0 0 0 / 68%));
+    pointer-events: none;
+}
+.call-tile-grid .call-participant-avatar {
+    width: min(92px, 68%, 30cqh);
+    height: auto;
+    aspect-ratio: 1;
+    background: #437078;
+    border: 1px solid #ffffff38;
+    font-size: clamp(22px,7cqw,36px);
+}
+.call-video-track { position: absolute; inset: 0; }
+.call-video-track[hidden], .call-pin[hidden], .call-pages[hidden] { display: none; }
+.call-tile-grid .call-participant > span {
+    inset: auto 8px 9px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0;
+    background: none;
+    color: white;
+    text-shadow: 0 1px 4px #0009;
+    font-size: 14px;
+}
+.call-participant strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.call-participant > span .ui-icon, .call-speaking { display: none; }
+.call-participant.is-muted > span .ui-icon { display: block; flex: none; width: 15px; height: 15px; }
+.is-speaking .call-speaking {
+    display: block;
+    flex: none;
+    width: 3px;
+    height: 15px;
+    margin-inline: 5px;
+    background: #4aeba8;
+    border-radius: 3px;
+    position: relative;
+}
+.is-speaking .call-speaking::before {
+    content: "";
+    position: absolute;
+    inset: 3px 0;
+    border-radius: inherit;
+    box-shadow: -5px 0 #4aeba8, 5px 0 #4aeba8;
+}
+.call-pin, .call-pages button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    color: #fff;
+    border: none;
+    background: transparent;
+    border-radius: 50%;
+}
+.call-pin { position: absolute; top: 1px; right: 1px; z-index: 3; }
+.call-pin .ui-icon { box-sizing: content-box; width: 16px; height: 16px; padding: 8px; background: #0008; border-radius: 50%; }
+.call-pin[aria-pressed="true"] .ui-icon { color: #082629; background: #f7ffff; }
+.call-pin[aria-pressed="false"] .call-pin-slash { display: none; }
+.call-pages { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.call-pages .ui-icon { width: 16px; height: 16px; }
+.call-pages button:disabled { opacity: .32; }
+
+[data-layout="pair"] .is-local {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    width: min(112px,32%);
+    height: min(164px,40%);
+    z-index: 3;
+    border-radius: 18px;
+    box-shadow: 0 3px 16px #0005;
+}
+[data-layout="gallery"] .call-tile-grid {
+    grid-template: repeat(2,minmax(0,1fr)) / repeat(var(--columns),minmax(0,1fr));
+}
+[data-layout="strip"] .call-tile-grid, [data-layout="pages"] .call-tile-grid {
+    overflow-x: auto;
+    overflow-anchor: none;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+}
+[data-layout="strip"] .call-tile-grid {
+    grid-template: minmax(0,1fr) min(136px,35cqh) / repeat(var(--columns),112px);
+    gap: 10px;
+}
+[data-layout="pages"] .call-tile-grid {
+    grid-template: minmax(0,1fr) repeat(2,min(82px,23cqh)) / repeat(var(--columns),calc((100% - 12px)/3));
+    gap: 6px;
+    scroll-snap-type: x mandatory;
+}
+.call-tile-grid .call-participant { grid-column: var(--call-column,auto); }
+.call-tile-grid .page-start { scroll-snap-align: start; }
+.call-tile-grid .is-stage {
+    grid-area: 1 / 1 / 2 / -1;
+    width: 100cqw;
+    position: sticky;
+    left: 0;
+    border-radius: 18px;
+}
+:is([data-layout="pages"],[data-layout="strip"]) .call-participant:not(.is-stage) .call-participant-avatar {
+    width: min(48px, 12cqh);
+    font-size: 19px;
+    margin: 0 16px 14px 0;
+}
+[data-layout="pages"] .call-participant:not(.is-stage) > span { font-size: 12px; bottom: 5px; }
+.call-active-actions { max-width: 100%; box-sizing: border-box; padding: 10px; gap: clamp(6px,2vw,14px); }
+.call-active-actions button {
+    flex: 0 0 auto;
+    width: clamp(44px,14vw,60px);
+    height: clamp(44px,14vw,60px);
+    padding: clamp(11px,3.5vw,16px);
+}
+@media (max-height: 660px) {
+    .call-card { gap: 10px; padding-block: max(12px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-bottom)); }
+}
+@media (max-height: 450px) and (orientation: landscape) {
+    .call-card { padding-right: calc(88px + env(safe-area-inset-right)); gap: 8px; }
+    /* Use both sides of the screen rather than cropping the stage to a thin strip. */
+    [data-layout="pages"] .call-tile-grid {
+        grid-template: 0 repeat(2,minmax(0,1fr)) / 45% repeat(var(--columns),calc((55% - 18px)/3));
+        scroll-padding-left: calc(45% + 6px);
+    }
+    [data-layout="pages"] .is-stage {
+        grid-area: 2 / 1 / 4 / -1;
+        width: 45cqw;
+        z-index: 4;
+        box-shadow: 0 0 0 8px #0b2023;
+        clip-path: inset(0 -6px 0 0);
+    }
+    [data-layout="pages"] .call-participant:not(.is-stage) { grid-column: calc(var(--call-column) + 1); }
+    .call-active-actions { position: absolute; top: 50%; right: calc(8px + env(safe-area-inset-right)); transform: translateY(-50%); flex-direction: column; gap: 6px; }
+    .call-active-actions button { width: 44px; height: 44px; padding: 11px; }
+    .call-note { display: none; }
+}
+
 .call-card > header div { min-width: 0; max-width: calc(100% - 96px); }
 .call-card > header strong { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .call-minimize.call-people { left: auto; right: 0; }
