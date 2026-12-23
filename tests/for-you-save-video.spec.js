@@ -119,8 +119,8 @@ test("today's server: no row, no request", async ({ page }) => {
 });
 
 // Needs MP4 playback (the Mac, not the Spark).
-test("the video plays on behind a cancelled and a failed save", async ({ page }) => {
-    const id = await openShare(page, { mode: "failed", share: "ok" });
+for (const mode of ["slow", "failed"]) test(`the video plays on behind a ${mode === "slow" ? "cancelled" : "failed"} save`, async ({ page }) => {
+    const id = await openShare(page, { mode, share: "ok" });
     const playing = () => page.evaluate((postId) => {
         const video = document.querySelector(`[data-fy-page="${postId}"] video`);
         return { paused: video.paused, time: video.currentTime };
@@ -131,9 +131,10 @@ test("the video plays on behind a cancelled and a failed save", async ({ page })
     };
     await advances();
     await row(page, "Save video").click();
-    await page.getByRole("dialog", { name: "Couldn't save video" }).getByRole("button", { name: "OK" }).click();
-    await advances();
-    await row(page, "Save video").click();
+    if (mode === "failed") {
+        await page.getByRole("dialog", { name: "Couldn't save video" }).getByRole("button", { name: "OK" }).click();
+        await advances();
+    }
     await row(page, "Close").click();
     await expect(sheet(page)).toHaveCount(0);
     await advances();
