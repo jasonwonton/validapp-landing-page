@@ -365,17 +365,29 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     // Photos leave the overlay transparent to touches for native swiping.
     // A drag, cancelled pointer or scroll separates taps, even on one post.
     let photoDown = null;
-    let switchedDuringPress = false;
+    let reactionPress;
+    const isReaction = action => action === "like" || action === "repost" || action === "retry-repost";
     function cancelTapPair() {
         photoDown = null;
         lastTap = null;
     }
     root.addEventListener("pointerdown", event => {
-        if (event.isPrimary) switchedDuringPress = false;
+        // A delayed receipt or rollback can turn Like into Unlike or Undo into
+        // a public repost while the same button stays under the finger.
+        const control = event.target.closest("[data-fy-action]");
+        const action = control?.dataset.fyAction;
+        reactionPress = event.isPrimary && isReaction(action) ? {
+            action, postId: control.closest("[data-fy-page]")?.dataset.fyPage,
+            pressed: control.getAttribute("aria-pressed"), retry: control.repostRequest,
+            sameSession: api.shareSession(api.account()),
+        } : null;
         photoDown = event.isPrimary && event.target.closest("[data-fy-carousel]")
             ? { x: event.clientX, y: event.clientY } : null;
     }, { passive: true, signal });
-    root.addEventListener("pointercancel", cancelTapPair, { passive: true, signal });
+    root.addEventListener("pointercancel", () => {
+        reactionPress = null;
+        cancelTapPair();
+    }, { passive: true, signal });
 
     let carouselTimer = null;
     root.addEventListener("scroll", (event) => {
@@ -570,8 +582,11 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 showToast(restriction === "for_you_profile_age" ? COPY.watchOnlyAge : COPY.watchOnlyParent);
                 hooks.refreshActor();
             } else if (!followersOnly) {
-                const message = reactionNotice(error) || "Couldn't update your like. Try again.";
-                if (staleHearts.has(post)) {
+                const notice = reactionNotice(error);
+                const message = notice || "Couldn't update your like. Try again.";
+                // Retire a generic retry prompt when a fresh tap restores the
+                // heart, but leave explicit restriction notices on screen.
+                if (!notice || staleHearts.has(post)) {
                     heartNotice = { id: post.id, like, controller: new AbortController() };
                     showToast(message, { signal: heartNotice.controller.signal });
                 } else showToast(message);
@@ -850,7 +865,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }, { root, rootMargin: "100% 0px" });
 
     root.addEventListener("click", (event) => {
-        const action = event.target.closest("[data-fy-action]")?.dataset.fyAction;
+        const control = event.target.closest("[data-fy-action]");
+        const action = control?.dataset.fyAction;
         if (action === "reload" || action === "more-posts") return hooks.retryEnd?.(action);
         const id = event.target.closest("[data-fy-page]")?.dataset.fyPage;
         const post = posts.find((item) => item.id === id);
@@ -869,9 +885,14 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         // success feedback in index.js, never on a pending request.
         const selectionTap = event.target.closest("[data-fy-action=follow], [data-fy-action=retry-repost], [data-fy-tag], [data-fy-caption-mention]");
         if (selectionTap) selectionTap.dataset.haptic = "selection";
-        // An account update can leave the same button under a finger.
-        // Only a new press may act for that profile. Keyboard clicks have no pointer.
-        if (event.detail && switchedDuringPress && ["like", "repost", "retry-repost"].includes(action)) return;
+        // Keyboard and assistive clicks have no pointer. A confirmation that
+        // left the action unchanged still allows an immediate Undo.
+        if (event.detail && isReaction(action)) {
+            const press = reactionPress;
+            reactionPress = null;
+            if (!press || press.action !== action || press.postId !== id || !press.sameSession()
+                || press.pressed !== control.getAttribute("aria-pressed") || press.retry !== control.repostRequest) return;
+        }
         if (action === "like") return void (post.liked_by_me ? toggleLike(post, false) : likeAsProfile(post));
         if (action === "repost" || action === "retry-repost") {
             const retry = action === "retry-repost" ? event.target.closest("button").repostRequest : undefined;
@@ -945,6 +966,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         },
         /** Stops; the current showing sends its final checkpoint. */
         hide({ leftApp = false } = {}) {
+            reactionPress = null;
             clearTimeout(carouselTimer);
             clearTimeout(lastTap?.commit);
             cancelTapPair();
@@ -962,7 +984,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         selectionChanged(previous) {
             heartNotice?.controller.abort();
             heartNotice = null;
-            switchedDuringPress = true;
+            reactionPress = null;
             playback.cancel({ resume: true });
             current?.followersSheet?.close();
             current?.friendsSheet?.close();
