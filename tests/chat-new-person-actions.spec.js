@@ -6,9 +6,9 @@ const person = (page, id) => picker(page).locator(`[data-pick-person="${id}"]`);
 const writes = page => page.evaluate(() => window.__validFriendsDemo.requests.filter(r => r.method === "POST"));
 const add = (page, name) => picker(page).getByRole("button", { name, exact: true });
 
-async function openPicker(page, mode = "") {
+async function openPicker(page, mode = "", pair = null) {
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=chats&friends=" + mode);
-    await page.evaluate(async path => {
+    await page.evaluate(async ({ path, pair }) => {
         const { DemoAPI } = await import(path);
         const api = DemoAPI.prototype;
         const roster = [
@@ -19,6 +19,15 @@ async function openPicker(page, mode = "") {
             ["classmate-2", "Noah"],
             ["person-dana", "Dana", "Fox", "dana_f"],
         ].map(([user_id, first_name, last_name, username]) => ({ user_id, first_name, last_name, username, grade: "Junior" }));
+        if (pair) {
+            const { getChats } = api;
+            api.getChats = async function (...args) {
+                const response = await getChats.apply(this, args);
+                const room = response.items.find(row => row.id === "chat-noah");
+                if (room) Object.assign(room, { member_previews: [roster[0]], ...pair });
+                return response;
+            };
+        }
         const { getClassmatesStatus } = api;
         api.getClassmatesStatus = async function (...args) {
             return { ...await getClassmatesStatus.apply(this, args), total_classmates: roster.length, is_unlocked: true, lock_reasons: [] };
@@ -27,7 +36,7 @@ async function openPicker(page, mode = "") {
         api.getClassmatesWithMetadata = async () => ({ classmates: roster, headers: new Headers({ "X-Classmates-Unlocked": "true" }) });
         api.getAllContacts = async () => [];
         api.getBlockedUsers = async () => [{ user_id: "person-dana" }];
-    }, modulePath("demo-api.js"));
+    }, { path: modulePath("demo-api.js"), pair });
     await page.getByRole("button", { name: /^sign in$/i }).first().click();
     await page.getByRole("button", { name: "New chat", exact: true }).click();
     await expect(person(page, "person-ben")).toBeVisible();
@@ -213,3 +222,44 @@ test("an unsuccessful shared block refresh hides actions, keeps selection, then 
     await expect(add(page, "Add back Chris")).toBeVisible();
     await expect(person(page, "person-ben")).toHaveAttribute("aria-pressed", "true");
 });
+
+test("daily add reset appears only when separate messages need a new request", async ({ page }, info) => {
+    await openPicker(page, "limit");
+    const notice = picker(page).getByRole("status").filter({ hasText: "Daily add limit reached" });
+    await expect(add(page, "Add Ben Carter")).toBeDisabled();
+    await person(page, "classmate-2").click();
+    await picker(page).locator("[data-pick-group]").first().click();
+    const draft = picker(page).locator("[data-separate-message]");
+    await draft.fill("Save my message");
+    await expect(notice).toHaveCount(0);
+    await person(page, "person-ben").click();
+    await expect(notice).toContainText(/resets (tomorrow )?at /);
+    await expect(picker(page).locator("[data-create-send]")).toBeEnabled();
+    for (const [colorScheme, width] of [["light", 390], ["dark", 320]]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+        await expect(notice).toBeInViewport();
+        await page.screenshot({ path: info.outputPath("add-reset-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
+    }
+    await person(page, "person-ben").click();
+    await expect(notice).toHaveCount(0);
+    await expect(draft).toHaveValue("Save my message");
+});
+
+for (const [name, pair, needsAdd] of [
+    ["writable", {}, false],
+    ["held", { people_request_messages_held: true }, true],
+    ["ended", { friendship: "ended" }, true],
+    ["read-only", { read_only: true }, true],
+]) {
+    test(`daily add reset for a nonfriend when the chat is ${name}`, async ({ page }) => {
+        await openPicker(page, "limit", pair);
+        await expect(add(page, "Add Ben Carter")).toBeDisabled();
+        await person(page, "person-ben").click();
+        await expect(picker(page).getByText(/Daily add limit reached/)).toHaveCount(0);
+        await person(page, "classmate-2").click();
+        await expect(picker(page).locator("[data-separate-message]")).toBeVisible();
+        await expect(picker(page).getByText(/Daily add limit reached/)).toHaveCount(needsAdd ? 1 : 0);
+    });
+}

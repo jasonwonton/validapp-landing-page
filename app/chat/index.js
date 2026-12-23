@@ -3412,7 +3412,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 const active = () => currentCreation(current) && activation?.isCurrent() && chatsEnabled();
                 void Promise.all([import("./creation-friends.js"), getFriends()])
                     .then(([{ connectFriends }, friends]) => connectFriends(current, friends, {
-                        current: active, isBlocked, ensureBlocks, render: renderCreationPeople, renderSelection: renderCreation,
+                        current: active, isBlocked, ensureBlocks, render: () => { renderCreationPeople(); renderCreationQuota(); }, renderSelection: renderCreation,
                         showToast, openProfile, feedback,
                     })).catch(() => { /* Keep the chat picker available without Friends. */ });
             }
@@ -3499,6 +3499,18 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }).join('')}</div></section>`;
     }
 
+    // Quota updates can arrive while typing. Keep the textarea and its focus.
+    function renderCreationQuota() {
+        const field = $('.chat-create-bar .chat-separate-message');
+        if (!field) return;
+        const message = creation.friendActions?.quotaNotice(store.state.chats);
+        const notice = $('.chat-create-quota');
+        if (!message) return notice?.remove();
+        if (!notice) field.insertAdjacentHTML('beforebegin', `<div class="chat-create-quota" role="status">${uiIcon('clock')}<span></span></div>`);
+        const label = $('.chat-create-quota span');
+        if (label.textContent !== message) label.textContent = message;
+    }
+
     function renderCreationBar() {
         const bar = $('.chat-create-bar');
         const count = creationRecipientCount();
@@ -3518,6 +3530,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (step === 'people' && creationSendsSeparately()) {
             const draft = bar.querySelector('[data-separate-message]')?.value ?? creation.message;
             bar.innerHTML = `${summary}<label class="chat-separate-message"><span class="visually-hidden">Message each of them</span><textarea rows="1" maxlength="2000" placeholder="${escapeChatHTML(SEPARATE_MESSAGE_PLACEHOLDER)}" data-separate-message>${escapeChatHTML(draft)}</textarea></label><button type="button" class="send-pill chat-create-start" data-create-send ${working ? 'disabled' : ''}><span class="send-pill-title">${working ? 'Sending…' : names.length === 1 ? `Send to ${escapeChatHTML(names[0])}` : `Send to ${names.length}`}</span>${uiIcon('send')}</button>`;
+            renderCreationQuota();
             return;
         }
         const soleGroup = mode === 'direct' && !creation.selected.length && creation.groups.length === 1 ? selectedCreationGroups()[0] : null;

@@ -1,5 +1,6 @@
 // New Chat and the profile share one relationship graph. Resolve it once for
 // the picker, and look up a username only on an explicit Add, never per row.
+import { isGroupChatSummary } from "./models.js";
 import { BLOCK_CHANGE_EVENT } from "../api.js";
 import { COPY, rowPill, sameId } from "../friends/model.js";
 import { pillMarkup } from "../friends/view.js";
@@ -80,6 +81,25 @@ export async function connectFriends(creation, friends, { current, isBlocked, en
         });
     }
 
+    // NewChatSend.route: an accepted, writable pair can receive a message
+    // without spending an add. Groups never spend one either.
+    function quotaNotice(chats) {
+        const message = store.addLimitMessage();
+        if (!message || !store.state.friendsComplete || store.state.friendsError) return null;
+        const needsAdd = new Set(creation.selected
+            .filter(id => available(id) && store.relation(id) !== "added")
+            .map(id => id.toLowerCase()));
+        if (!needsAdd.size) return null;
+        for (const chat of chats) {
+            if (isGroupChatSummary(chat) || chat.membership_status !== "accepted" || chat.read_only
+                || chat.friendship === "ended" || chat.people_request_messages_held) continue;
+            const others = (chat.member_previews || []).filter(member => !sameId(member.user_id, creation.owner));
+            if (others.length === 1) needsAdd.delete(String(others[0].user_id).toLowerCase());
+            if (!needsAdd.size) return null;
+        }
+        return message;
+    }
+
     function markup(person) {
         return pillMarkup(action(person), {
             personId: person.id, act: "data-create-friend", busy: pending.has(person.id) || store.isBusy(person.id),
@@ -119,7 +139,7 @@ export async function connectFriends(creation, friends, { current, isBlocked, en
         }
     }
 
-    creation.friendActions = { markup, act, profileRow, showProfile };
+    creation.friendActions = { markup, act, profileRow, showProfile, quotaNotice };
     window.addEventListener("valid:config-refreshed", refresh, { signal });
     window.addEventListener("valid:blocked-people-updated", syncBlocks, { signal });
     window.addEventListener(BLOCK_CHANGE_EVENT, ({ detail }) => {
