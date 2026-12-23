@@ -990,11 +990,11 @@ h3 { font-size: 1.45rem; }
 .god-mode-legal a { color: inherit; }
 .earn-god-mode-dialog { width: min(520px, calc(var(--visual-viewport-width, 100%) - 24px)); max-height: min(760px, calc(var(--visual-viewport-height, 100dvh) - 34px)); border: 3px solid var(--outline); border-radius: 28px; }
 .earn-god-mode-content { display: grid; gap: 18px; padding: 18px 18px 22px; }
-.earn-god-mode-heading { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: start; }
+.earn-god-mode-heading { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; }
 .earn-god-mode-heading > .icon-button { width: 44px; height: 44px; display: grid; place-items: center; padding: 0 0 4px; border: 0; background: transparent; }
 .earn-god-mode-title-row { min-width: 0; display: flex; align-items: center; justify-content: center; gap: 3px; }
-.earn-god-mode-title-row img { width: 76px; height: 76px; object-fit: contain; }
-.earn-god-mode-title-row h2 { margin: 0; font-size: clamp(1.65rem, 7vw, 2rem); line-height: 1; white-space: nowrap; }
+.earn-god-mode-title-row img { width: clamp(42px, 15vw, 76px); height: auto; object-fit: contain; }
+.earn-god-mode-title-row h2 { margin: 0; font-size: clamp(1.25rem, 6.5vw, 2rem); line-height: 1.1; text-align: center; }
 .earn-god-mode-subtitle { max-width: 360px; margin: -7px auto 0; color: var(--muted); font-size: 1rem; line-height: 1.3; text-align: center; }
 .earn-invite-progress { display: grid; gap: 9px; padding: 14px 16px; border: 2px solid var(--outline); border-radius: 16px; background: var(--white); box-shadow: 0 4px 8px rgba(0,0,0,.12); }
 .earn-invite-progress > span { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -1007,16 +1007,15 @@ h3 { font-size: 1.45rem; }
 .earn-god-mode-actions { display: grid; gap: 12px; }
 .earn-invite-card, .earn-message-button { width: 100%; min-height: 78px; display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 14px; border: 3px solid var(--outline); border-radius: 18px; color: var(--ink); box-shadow: 0 4px 8px rgba(0,0,0,.12); text-align: left; }
 .earn-invite-card { grid-template-columns: 48px minmax(0, 1fr); font: inherit; cursor: pointer; }
-.earn-invite-card.snapchat { background: linear-gradient(90deg, #fffc00, #ffe800); }
+.earn-invite-card.snapchat { color: #000; background: linear-gradient(90deg, #fffc00, #ffe800); }
 .earn-invite-card > img { width: 48px; height: 48px; object-fit: contain; }
 .earn-imessage-icon { width: 48px; height: 48px; color: var(--white); }
 .earn-invite-card > span, .earn-message-button > span:nth-child(2) { min-width: 0; display: grid; gap: 2px; }
 .earn-invite-card strong, .earn-message-button strong { font-size: 1.05rem; }
-.earn-invite-card small, .earn-message-button small { overflow: hidden; color: var(--muted); font-size: .78rem; text-overflow: ellipsis; white-space: nowrap; }
+.earn-invite-card small, .earn-message-button small { color: inherit; font-size: .78rem; line-height: 1.25; }
 .earn-invite-card:disabled, .earn-message-button:disabled { opacity: .62; cursor: wait; }
-.earn-message-button { background: #00e02d; color: var(--white); cursor: pointer; }
-.earn-message-button small { color: rgba(255,255,255,.88); }
-.earn-message-button > span:last-child { color: var(--white); font-size: 2rem; line-height: 1; }
+.earn-message-button { background: #00e02d; color: #000; cursor: pointer; }
+.earn-message-button > span:last-child { color: inherit; font-size: 2rem; line-height: 1; }
 .earn-god-mode-content > .status-message:empty { display: none; }
 .ask-story-confirm-content, .ask-story-instructions-content { display: grid; justify-items: center; gap: 14px; padding: 24px; text-align: center; }
 .ask-story-confirm-content h2, .ask-story-confirm-content p, .ask-story-instructions-content h2, .ask-story-instructions-content p { margin: 0; }
@@ -2047,9 +2046,6 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .haptics-control[aria-checked="true"] .settings-switch > span { transform: translateX(18px); }
 :root[data-theme="dark"] .anonymous-response-card.reply,
 :root[data-theme="dark"] .invite-reward-card { background: var(--white); }
-:root[data-theme="dark"] .earn-invite-card.snapchat,
-:root[data-theme="dark"] .earn-message-button,
-:root[data-theme="dark"] .earn-message-button small { color: #000; }
 :root[data-theme="dark"] .ask-url > strong,
 :root[data-theme="dark"] .nomination-cost.active,
 :root[data-theme="dark"] .signup-library-button { color: #ffc58f; }

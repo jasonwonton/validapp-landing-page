@@ -41,14 +41,16 @@ test("production CSP permits only Cloudflare's Turnstile script and frame host",
     await page.goto("/app/?demo=1&signin=1");
 
     const policy = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute("content");
-    expect(policy).toContain("script-src 'self' https://challenges.cloudflare.com");
-    expect(policy).toContain("frame-src https://challenges.cloudflare.com");
-    const connections = policy.match(/connect-src ([^;]+)/)[1].split(' ');
-    expect(connections).toEqual([
-        "'self'", 'https://9472d27fa2e1a3762bd91728bb7d9437.r2.cloudflarestorage.com',
+    const directives = policy.split(";").map(value => value.trim().split(/\s+/));
+    const sources = name => directives.find(([key]) => key === name)?.slice(1).sort();
+    const challenge = ["'self'", "https://challenges.cloudflare.com"];
+    expect(sources("script-src")).toEqual(challenge);
+    expect(sources("frame-src")).toEqual(challenge);
+    expect(sources("connect-src")).toEqual([
+        "'self'", 'https://stories.validappcdn.com', 'https://9472d27fa2e1a3762bd91728bb7d9437.r2.cloudflarestorage.com',
         'https://api.six7.lol', 'https://api.validappcdn.com', 'https://validappcdn.com', 'https://six7.lol', 'wss://livekit.six7.lol',
         'wss://livekit-staging-150-136-43-223.sslip.io', 'wss://livekit-prod-150-136-43-223.sslip.io',
-    ]);
+    ].sort());
 });
 
 

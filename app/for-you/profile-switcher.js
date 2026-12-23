@@ -123,6 +123,14 @@ function dismissedHere(id) {
     try { return localStorage.getItem(dismissalKey(id)) === "1"; } catch { return false; }
 }
 
+function syncBannerImport(card) {
+    if (!card) return;
+    const button = card.querySelector("[data-auto-import]");
+    if (forYouConfig().for_you_tiktok_import_enabled !== true) button?.remove();
+    else if (!button) card.querySelector("[data-auto-dismiss]").insertAdjacentHTML("beforebegin",
+        '<button type="button" aria-label="Use my TikTok" data-auto-import>Use my TikTok</button>');
+}
+
 function autoProfileBanner(layer, api, enabled, identity) {
     if (!identity?.auto_named || dismissedHere(identity.id) || !enabled()) return null;
     const owner = api.userId();
@@ -133,10 +141,11 @@ function autoProfileBanner(layer, api, enabled, identity) {
     card.innerHTML = `<span class="fy-auto-avatar">${ICONS.person}</span>
         <span class="fy-auto-name"><span>You’re <strong>@${esc(identity.username.slice(0, -4))}</strong></span><strong>${esc(identity.username.slice(-4))}</strong></span>
         <button type="button" aria-label="Edit" data-auto-edit>Edit</button>
-        ${allowImport() ? '<button type="button" aria-label="Use my TikTok" data-auto-import>Use my TikTok</button>' : ""}
         <button type="button" data-auto-dismiss aria-label="Dismiss">×</button>`;
+    syncBannerImport(card);
     layer.querySelector(".fy-header").append(card);
-    const current = () => card.isConnected && enabled() && owner === api.userId() && identity.id === store.active()?.id;
+    const active = () => enabled() && owner === api.userId() && identity.id === store.active()?.id;
+    const current = () => card.isConnected && active();
     card.addEventListener("click", async event => {
         const action = event.target.closest("button");
         if (!action || !current() || card.inert) return;
@@ -149,9 +158,11 @@ function autoProfileBanner(layer, api, enabled, identity) {
         card.inert = true;
         try {
             if (action.hasAttribute("data-auto-edit")) {
-                const { openProfileEditor } = await import("./profile-edit.js");
+                const { openProfileEditor, editorImport } = await import("./profile-edit.js");
                 const setupAPI = await forYouSetupAPI();
-                if (current() && setupAPI && await openProfileEditor({ identity, setupAPI }) && current()) profilesChanged();
+                if (!current() || !setupAPI) return;
+                const saved = await openProfileEditor({ identity, setupAPI, ...editorImport(identity, setupAPI, active) });
+                if (saved && active()) profilesChanged();
             } else {
                 const { importTikTok } = await import("./tiktok-import.js");
                 const available = () => current() && allowImport();
@@ -224,6 +235,7 @@ export async function mountHeaderProfile(layer, api, enabled) {
         await requireForYouProfile("header");
         return undefined;
     });
+    globalThis.addEventListener("valid:config-refreshed", () => syncBannerImport(layer.querySelector("[data-fy-auto-profile]")));
     globalThis.addEventListener(PROFILES_CHANGED, (event) => {
         if (event.detail?.reset) store.reset();
         void draw();
@@ -330,12 +342,13 @@ export async function openSwitcher({ onImport = null, isCurrent = null } = {}) {
         body.inert = true;
         state.error = null;
         try {
-            const { openProfileEditor } = await import("./profile-edit.js");
+            const { openProfileEditor, editorImport } = await import("./profile-edit.js");
             const setupAPI = await forYouSetupAPI();
             const identity = store.profiles.find((item) => item.id === id);
             if (!dialog.open || userId !== forYouUserId() || !setupAPI || !identity) return;
             const saved = await openProfileEditor({
-                identity, setupAPI, onImport: store.active()?.id === id ? onImport : null,
+                identity, setupAPI,
+                ...editorImport(identity, setupAPI, () => dialog.open && store.active()?.id === id, onImport),
             });
             if (!dialog.open || userId !== forYouUserId()) return;
             // Photo and privacy changes save independently of the text fields.

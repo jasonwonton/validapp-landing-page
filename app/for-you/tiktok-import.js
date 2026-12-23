@@ -48,6 +48,16 @@ function handleLine(s, current, match) {
     }
 }
 
+// TikTokImportCopy.profileNote. A preview can say a handle is available
+// and lose it before the actual import. Never infer a match from post counts.
+function profileNote(status, current) {
+    const reason = status.profile?.notes?.name;
+    const handle = status.profile?.handle || status.handle;
+    if (reason === "taken" && handle) return `@${handle} was taken on Valid, so you’re still @${current}.`;
+    if (["invalid", "refused", "taken"].includes(reason)) return `Your handle didn’t change, so you’re still @${current}.`;
+    return "";
+}
+
 function cover(item, chosen) {
     const enabled = item.state === "listed" && !item.reason;
     const seconds = Math.round(item.duration_ms / 1000);
@@ -111,9 +121,12 @@ export async function importTikTok({ api, identity, current }) {
             const path = () => base + "/" + encodeURIComponent(status.import_id);
             const selected = () => [...host.querySelectorAll("[data-video]:checked")].map((input) => input.value);
             const close = () => done(null);
+            const checkAccess = () => { if (!active()) close(); };
+            window.addEventListener("valid:config-refreshed", checkAccess);
             window.addEventListener(PROFILES_CHANGED, close);
             dialog.addEventListener("close", () => {
                 clearTimeout(timer);
+                window.removeEventListener("valid:config-refreshed", checkAccess);
                 window.removeEventListener(PROFILES_CHANGED, close);
             }, { once: true });
 
@@ -213,13 +226,15 @@ export async function importTikTok({ api, identity, current }) {
                         ${button("another", "Try again")}`;
                     return;
                 }
+                const nameNote = bound() && count && s.profile?.use_profile ? profileNote(s, identity.username) : "";
                 const summary = [count + " posted"];
                 if (s.counts?.skipped) summary.push(s.counts.skipped + " skipped");
                 if (s.counts?.failed) summary.push(s.counts.failed + " failed");
                 const failed = items.filter(item => item.state === "failed" || (item.state === "skipped" && item.reason !== "cancelled"));
                 host.innerHTML = `<div class="fy-import-card fy-import-center">
                     ${removed && !count ? `<h3>Removed ${removed} ${removed === 1 ? "post" : "posts"}</h3><p>Your imported TikToks are off your profile.</p>`
-                        : `<h3>${esc(summary.join(" · "))}</h3>${count ? `<p>${esc(scope() || "They’re on your For You profile now.")}</p>` : ""}`}</div>
+                        : `<h3>${esc(summary.join(" · "))}</h3>${count ? `<p>${esc(scope() || "They’re on your For You profile now.")}</p>` : ""}`}
+                    ${nameNote ? `<p>${esc(nameNote)}</p>` : ""}</div>
                     ${failed.length ? `<div class="fy-import-card">${rows(failed)}</div>` : ""}
                     ${s.can_retry && bound() ? button("confirm-retry", "Try again") : ""}`;
                 footer.innerHTML = button("done", "Done", "primary") + (s.can_undo && canManage() ? button("remove", "Remove imported posts") : button("another", "Import more"));

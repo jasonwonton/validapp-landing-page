@@ -9,9 +9,9 @@
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { COPY, formatShort } from "./model.js";
 import { ICONS, esc } from "./view.js";
-import { forYouConfig, forYouScreens, forYouSetupAPI, forYouUserId, profilesChanged } from "./profile-gate.js";
+import { forYouScreens, forYouSetupAPI, forYouUserId, profilesChanged } from "./profile-gate.js";
 import {
-    MAX_PROFILES, SETUP_COPY, hasForYouProfile, isWatchOnly, createJournal, creationFailure, refusalMessage, setupPhase,
+    MAX_PROFILES, SETUP_COPY, isWatchOnly, createJournal, creationFailure, refusalMessage, setupPhase,
 } from "./setup-model.js";
 import { ensureSetupStyles, noticeMarkup, openSetup, openWhySheet, sendFirstPhoto, unsentFirstPhotos } from "./setup.js";
 
@@ -346,22 +346,12 @@ export async function openManageProfiles({ startsCreating = false, onImport = nu
     }
 
     async function edit(identity) {
-        const { openProfileEditor } = await import("./profile-edit.js");
+        const { openProfileEditor, editorImport } = await import("./profile-edit.js");
         if (!current()) return;
-        const eligible = () => current() && activeId() === identity.id && forYouConfig().for_you_tiktok_import_enabled === true;
-        const saved = await openProfileEditor({ identity, setupAPI, onImport: eligible() ? async fresh => {
-            try {
-                const selected = await setupAPI.selection();
-                if (!eligible() || !hasForYouProfile(selected) || selected.identity_id !== fresh.id) throw new Error("Profile changed");
-                if (initialActive === fresh.id && onImport) return await onImport(fresh);
-                if (!await screens.importVideos(fresh, eligible) || !current()) return;
-                profilesChanged();
-                const list = await setupAPI.profiles().catch(() => null);
-                return { identity: listOf(list).find(item => item.id === fresh.id) };
-            } catch {
-                if (current()) await alertSheet({ title: "Couldn’t load your import. Try again.", confirmLabel: COPY.ok });
-            }
-        } : null });
+        const saved = await openProfileEditor({
+            identity, setupAPI,
+            ...editorImport(identity, setupAPI, () => current() && activeId() === identity.id, initialActive === identity.id ? onImport : null),
+        });
         if (current() && saved) profilesChanged();
         await load();
     }

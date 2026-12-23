@@ -50,6 +50,9 @@ jobs:
             browser: webkit
     steps:
       - uses: actions/checkout@v5
+        with:
+          # Compare the PR merge with the base tree. A normal push keeps the original order.
+          fetch-depth: 2
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
@@ -57,14 +60,33 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - name: Run each spec in a fresh browser process without retries
+      - name: Run changed browser specs in fresh processes without retries
         run: |
+          # Exercise the PR before unrelated failures can stop the suite.
+          changed=()
+          rest=()
           for spec in tests/*.spec.js; do
             if [[ "$spec" == "tests/deployed-origin.spec.js" ]]; then
               continue
             fi
-            npm run test:e2e -- --project=${{ matrix.project }} "$spec" --retries=0
+            if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet HEAD^1 HEAD -- "$spec"; then
+              changed+=("$spec")
+            else
+              rest+=("$spec")
+            fi
           done
+          # Keep failures from every changed file, then fail the job if any failed.
+          failed=0
+          for spec in "${changed[@]}"; do
+            npm run test:e2e -- --project=${{ matrix.project }} "$spec" --retries=0 --output="test-results/${spec##*/}" || failed=1
+          done
+          if (( failed )); then exit 1; fi
+          for spec in "${rest[@]}"; do printf '%s\0' "$spec"; done > "$RUNNER_TEMP/remaining-specs"
+      - name: Run remaining browser specs in fresh processes without retries
+        run: |
+          while IFS= read -r -d '' spec; do
+            npm run test:e2e -- --project=${{ matrix.project }} "$spec" --retries=0 < /dev/null
+          done < "$RUNNER_TEMP/remaining-specs"
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

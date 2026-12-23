@@ -1,3 +1,4 @@
+import { COPY } from "./model.js";
 import { isWebOff } from "./contract.js";
 import { errorCode, hasForYouProfile } from "./setup-model.js";
 
@@ -22,9 +23,22 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
     const enabled = () => config()?.for_you_saves_enabled === true;
     const publicProfile = () => config()?.for_you_reposts_public === true && hasForYouProfile(selection())
         ? selection().identity_id : null;
-    const publish = (id, state) => {
-        for (const listener of listeners) listener(id, state);
+    const publish = (id, state, notice) => {
+        for (const listener of listeners) listener(id, state, notice);
     };
+
+    // As in ForYouFeedModel.saveFailure, retain only the last failed action.
+    // Rebuilding a card can recover it without retaining its DOM or media.
+    let failure;
+    // A confirmed private request (null) stays private even when public
+    // reposts become available. A public request must still match its actor.
+    const wrongProfile = profile => profile !== null && (profile ?? null) !== publicProfile();
+    const retryNotice = profile => profile && profile === selection()?.identity_id ? COPY.repostFailed : COPY.repostProfileChanged;
+    function retryFor(post) {
+        if (!failure || failure.id !== post.id || failure.owner !== api.userId() || !enabled()) return;
+        const { request } = failure;
+        if (request.saved !== Boolean(post.saved_by_me) && !wrongProfile(request.profile)) return request;
+    }
 
     // A player can close before a response arrives. Its grid still holds the
     // same post, so retain each affected copy only until the queue finishes.
@@ -43,7 +57,8 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
             owner, copies: new Set(), saved: Boolean(post.saved_by_me), count: Number(post.counts?.saves) || 0, tail: Promise.resolve(),
         };
         const saved = !(entry.preview?.saved ?? entry.saved);
-        if (retry && retry.saved !== saved) return;
+        if (retry && (retry.saved !== saved || retry !== retryFor(post))) return;
+        if (failure?.id === id) failure = null;
         // null means a confirmed private save. An unresolved selection must
         // not turn a public tap into a bookmark, including on a retry.
         let profile = retry ? retry.profile : !saved || !config()?.for_you_reposts_public
@@ -89,9 +104,16 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
             // Earlier failures can't roll back a more recent tap.
             if (entry.preview !== preview) return;
             pending.delete(id);
-            const state = { saved: entry.saved, count: entry.count, failed: failed && saved !== entry.saved && (!profile || profile === publicProfile()) };
-            if (state.failed && notice) state.notice = notice;
-            else if (state.failed) state.retry = { saved, profile };
+            const state = { saved: entry.saved, count: entry.count, failed: failed && saved !== entry.saved };
+            if (state.failed && wrongProfile(profile)) {
+                if (enabled()) state.notice = retryNotice(profile);
+            } else if (state.failed && notice) state.notice = notice;
+            else if (state.failed && enabled()) {
+                const old = failure;
+                state.retry = { saved, profile };
+                failure = { owner, id, request: state.retry };
+                if (old) publish(old.id);
+            }
             for (const copy of entry.copies) apply(copy, state);
             publish(id, state);
         });
@@ -100,7 +122,7 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
 
     let showing = enabled();
     return {
-        toggle, enabled, apply,
+        toggle, enabled, apply, retryFor,
         preview(id) {
             const entry = pending.get(id);
             return entry?.owner === api.userId() ? entry?.preview : undefined;
@@ -110,10 +132,15 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
             return () => listeners.delete(listener);
         },
         sync() {
+            if (failure && (!enabled() || failure.owner !== api.userId() || wrongProfile(failure.request.profile))) {
+                const { id, owner, request } = failure;
+                failure = null;
+                publish(id, undefined, enabled() && owner === api.userId() ? retryNotice(request.profile) : undefined);
+            }
             if (showing === enabled()) return;
             showing = enabled();
             publish(null);
         },
-        reset: () => pending.clear(),
+        reset() { pending.clear(); failure = null; },
     };
 }

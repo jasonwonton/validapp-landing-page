@@ -64,14 +64,14 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
             if (getUserId() !== owner) throw Object.assign(new Error("The account changed"), { status: 0, staleAccount: true });
             return answer;
         },
-        page({ cursor = null, entry = null } = {}) {
+        page({ cursor = null, entry = null, signal } = {}) {
             const query = new URLSearchParams({ ring: "for_you" });
             if (cursor) query.set("cursor", cursor);
             if (entry) query.set("entry", entry);
-            return call(`/users/${u()}/for-you?${query}`);
+            return call(`/users/${u()}/for-you?${query}`, { signal });
         },
-        refreshPosts(postIds) {
-            return call(`/users/${u()}/for-you-profile-posts/refresh`, { method: "POST", body: { post_ids: postIds } });
+        refreshPosts(postIds, { signal } = {}) {
+            return call(`/users/${u()}/for-you-profile-posts/refresh`, { method: "POST", body: { post_ids: postIds }, signal });
         },
         postEvents(body, { keepalive = false } = {}) {
             return call(`/users/${u()}/post-events`, { method: "POST", body, keepalive });
@@ -149,7 +149,7 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         watchedPosts(cursor = null) { return call(`/users/${u()}/watched-posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
         clearWatchedPosts() { return call(`/users/${u()}/watched-posts`, { method: "DELETE" }); },
         /** One post on its own (a link, a notification): GET /users/{u}/posts/{p}. */
-        post(postId) { return call(`/users/${u()}/posts/${enc(postId)}`); },
+        post(postId, { signal } = {}) { return call(`/users/${u()}/posts/${enc(postId)}`, { signal }); },
         /** Settings (settings.js): the For You feed switch and Refresh your For You. */
         feedSettings() { return call(`/users/${u()}/for-you-feed`); },
         setFeedSettings(enabled) { return call(`/users/${u()}/for-you-feed`, { method: "PUT", body: { enabled } }); },
