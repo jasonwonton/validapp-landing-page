@@ -1505,11 +1505,12 @@ export class ValidAPI {
         return this.request("/camera-filters/featured");
     }
 
-    setChatMessageReaction(userId, chatId, messageId, reactionType) {
+    setChatMessageReaction(userId, chatId, messageId, reactionType, stickerId) {
         return this.request(`/users/${userId}/chats/${chatId}/messages/${messageId}/reaction`, {
             method: "PUT", retryAfterOnUnavailable: true,
             body: JSON.stringify({
                 reaction_type: reactionType || null,
+                sticker_id: stickerId || undefined,
                 timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
             }),
         });

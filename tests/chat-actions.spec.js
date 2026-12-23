@@ -74,7 +74,7 @@ test('Memento menu preserves native eligibility and reactions close the menu', a
     await expect(menu(page).getByRole('button', { name: 'React funny' })).toHaveAttribute('aria-pressed', 'false');
     await menu(page).getByRole('button', { name: 'React love' }).click();
     await expect(menu(page)).toHaveCount(0);
-    await expect(memento.locator('.chat-reaction-cluster')).toContainText('❤️');
+    await expect(memento.locator('.chat-reaction-cluster [data-mark="love"]')).toBeVisible();
 });
 
 test('menu fits a short narrow screen and outside dismissal works after right click', async ({ page }) => {

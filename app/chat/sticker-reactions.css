@@ -1,0 +1,39 @@
+/* Reactions drawn as stickers (reaction-marks.js, sticker-reactions.js). */
+.chat-reaction-mark { display: block; flex: none; object-fit: contain; -webkit-user-drag: none; }
+
+/* ChatReactionRow: no tile until it is the viewer's own reaction. */
+.chat-message-actions .chat-reaction-picker button:not(.active) { border-color: transparent; background: transparent; }
+.chat-message-actions .chat-reaction-picker button:active { transform: none; }
+.chat-reaction-picker .chat-reaction-mark { width: 36px; height: 36px; transition: transform .25s cubic-bezier(.34, 1.56, .64, 1); }
+.chat-reaction-picker button:active .chat-reaction-mark { transform: scale(1.2); }
+/* The viewer's stickers, the six, then "+", in one row that slides. */
+.chat-reaction-picker.slides { display: flex; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.chat-reaction-picker.slides::-webkit-scrollbar { display: none; }
+.chat-reaction-picker.slides button { flex: 1 0 44px; }
+.chat-reaction-picker.slides button:focus-visible { outline-offset: -3px; }
+/* None of their own: the six and "+" share the row where they fit. */
+.chat-reaction-picker.slides:not(:has([data-reaction-sticker])) { gap: 0; }
+.chat-reaction-picker.slides:not(:has([data-reaction-sticker])) button { flex-basis: 40px; }
+.chat-message-actions .chat-reaction-more .ui-icon { width: 20px; height: 20px; }
+
+/* ChatReactionStickerCluster: overlapping a little, no taller than the pill. */
+.chat-reaction-summary:has(.chat-reaction-mark) { padding: 0 7px 0 5px; }
+.chat-reaction-cluster > span:has(.chat-reaction-mark) { padding: 0; }
+.chat-reaction-cluster > span[hidden] { display: none; }
+.chat-reaction-cluster .chat-reaction-mark { width: 22px; height: 22px; }
+
+/* The library, opened from "+", has no hint line. */
+.chat-stickers-content > p:empty { display: none; }
+
+/* Who reacted. */
+.chat-reactors-content b:has(.chat-reaction-mark) { border-radius: 0; background: none; }
+
+/* For You chat draws the six the same way. */
+.fy-dm .dm-line button em .chat-reaction-mark { display: inline-block; width: 22px; height: 22px; margin-right: -4px; vertical-align: middle; }
+.fy-dm [data-menu] div button .chat-reaction-mark { width: 36px; height: 36px; }
+.fy-dm [data-menu] div button:has(.chat-reaction-mark) { display: grid; place-items: center; }
+
+@media (prefers-reduced-motion: reduce) {
+    .chat-reaction-picker .chat-reaction-mark { transition: none; }
+    .chat-reaction-picker button:active .chat-reaction-mark { transform: none; opacity: .6; }
+}
