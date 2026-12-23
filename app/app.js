@@ -4542,8 +4542,8 @@ async function showNumberNotSignedUp(phoneNumber) {
     });
     if (!proceed) return;
     closeSignInSheet();
-    if (phoneNumber) $("#signupPhone").value = formatSignupPhone(phoneNumber);
     if (!$("#signupDialog").open) openSignupDialog();
+    if (phoneNumber) $("#signupPhone").value = formatSignupPhone(phoneNumber);
     setSignupStep(SIGNUP_STEP.age);
 }
 
@@ -4785,6 +4785,8 @@ function showAuthBrowserHelp(error, signup) {
 function openSignupDialog() {
     // Read before anything below resets the steps (and with them the draft).
     const draft = takeSignupDraft();
+    // Browsers can restore fields from a rejected draft independently of tab storage.
+    if (!draft && !demoMode) $("#signupForm").reset();
     // "Log in" here opens the passkey sheet in its tap: its challenge comes first.
     if (!demoMode && passkeysSupported()) prefetchSignInChallenge(api);
     state.signupCompletionUncertain = false;
