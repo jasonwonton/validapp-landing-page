@@ -15,6 +15,7 @@ const notices = {
 };
 const reactions = CHAT_REACTIONS.map(([, emoji]) => emoji);
 const enc = encodeURIComponent;
+const pageSize = 50;
 const requestLimit = "Wait for a reply to send more.";
 const readOnly = "You can no longer send messages in this chat.";
 const action = (name, label, extra = "") => `<button type="button" data-do="${name}" ${extra}>${label}</button>`;
@@ -38,7 +39,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
     const messages = new Map();
     const revealed = new Set();
     const reactionsDue = new Map();
-    let latestBefore, latestDue = false;
+    let latestBefore, latestDue = false, pagingHints, checkAt;
     const actions = chatActions({ actor, valid, write, block });
     const mine = msg => msg.sender_identity_id === actor;
     let room, path, before, selected, busy, loading, timer, readThrough = -1, inFlight = false;
@@ -267,6 +268,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             // New arrivals can push a reacted row off this page. Only
             // consume hints actually covered, and keep any arriving mid-read.
             const batch = !older && new Map(reactionsDue);
+            if (older) pagingHints = new Set();
             const page = await read(path + "/messages", older ? { before } : {});
             if (!fresh() || busy || draft.busy()) return;
             const initial = !room;
@@ -281,7 +283,11 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
                     messages.delete(id);
                 }
             }
-            for (const msg of page.messages) messages.set(msg.id, msg);
+            for (const msg of page.messages) {
+                messages.set(msg.id, msg);
+                if (pagingHints && (pagingHints.size > pageSize || pagingHints.has(msg.id))) reactionsDue.set(msg.id, msg);
+            }
+            if (pagingHints?.size && reactionsDue.size) refreshSoon(false);
             if (older || initial || !page.next_before || page.next_before <= before) before = page.next_before;
             error.replaceChildren();
             render(initial || atBottom(), older);
@@ -302,16 +308,19 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             } else if (priorRefusal !== refusalLine) return;
             error.innerHTML = `${esc(err.detail?.message || "Couldn't load messages.")} ${action("retry", "Try again")}`;
         } finally {
+            pagingHints = null;
             loading = false;
-            schedule();
+            schedule(mode !== "latest");
         }
     }
-    function schedule() {
+    function schedule(keepDeadline = false) {
         clearTimeout(timer);
+        // Only a latest-page load checks the room's current send permission.
+        if (!keepDeadline || !checkAt) checkAt = performance.now() + 60000;
         if (room && valid() && !document.hidden) timer = setTimeout(() => {
             if (!busy && !draft.busy() && menu.hidden && !document.querySelector("dialog[open]")) void load();
             else schedule();
-        }, 60000);
+        }, Math.max(0, checkAt - performance.now()));
     }
     function refreshSoon(latest = true) {
         latestDue ||= latest;
@@ -335,6 +344,13 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         if (event.type === "for_you_chat_read" && event.actor_identity_id === actor) return;
         if (event.type === "for_you_chat_message_deleted") withdraw(event.message_id);
         typing.hidden = true;
+        if (event.type === "for_you_chat_reaction" && pagingHints && event.message_id
+            && !messages.has(event.message_id) && (!event.sequence || event.sequence < before)) {
+            // Keep one page of IDs while Earlier messages is in flight. If
+            // more than 50 arrive, repair the returned page once as a whole.
+            if (pagingHints.size <= pageSize) pagingHints.add(event.message_id);
+            return;
+        }
         if (event.type === "for_you_chat_reaction" && messages.has(event.message_id)) {
             reactionsDue.set(event.message_id, event);
             if (messages.get(event.message_id).sequence < latestBefore) return refreshSoon(false);

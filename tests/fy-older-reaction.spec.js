@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { openForYouInbox } from "./fixtures/chat-accounts.js";
 import { modulePath } from "./fixtures/app-modules.js";
 
-async function history(page, theme = "light") {
+async function history(page, theme = "light", earlier = true) {
     await page.setViewportSize({ width: theme === "light" ? 320 : 390, height: 680 });
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await page.addInitScript(() => {
@@ -22,14 +22,19 @@ async function history(page, theme = "light") {
         const { api } = (await import(path)).forYouScreens();
         const request = api.request;
         window.reads = [];
+        window.permissionChecks = 0;
         window.reactions = {};
         api.request = async (url, options) => {
             const { pathname, searchParams } = new URL(url, location.origin);
+            if (window.revoke && /\/for-you-chats\/room-\d+$/.test(pathname)) {
+                permissionChecks++;
+                return { ...await request(url, options), can_send: false };
+            }
             if (!pathname.endsWith("/messages") || options?.method) return request(url, options);
             const actor = searchParams.get("identity_id");
-            window.signal = (n, type = "reaction") => {
+            window.signal = (n, type = "reaction", id = "m" + n) => {
                 const event = { identity_id: actor, for_you_chat_id: pathname.split("/").at(-2),
-                    type: "for_you_chat_" + type, message_id: "m" + n };
+                    type: "for_you_chat_" + type, sequence: n, message_id: id };
                 fixtureStream.dispatchEvent(new MessageEvent("chat", { data: JSON.stringify(event) }));
             };
             const before = Number(searchParams.get("before"));
@@ -50,8 +55,8 @@ async function history(page, theme = "light") {
     }, modulePath("for-you/profile-gate.js"));
     const dm = page.locator(".fy-dm");
     await dm.locator(".dm-row").first().click();
-    await dm.getByText("Earlier messages").click();
-    await expect(dm.locator(".dm-line")).toHaveCount(100);
+    if (earlier) await dm.getByText("Earlier messages").click();
+    await expect(dm.locator(".dm-line")).toHaveCount(earlier ? 100 : 50);
     await dm.locator(".dm-scroll").evaluate(el => { el.scrollTop = 240; });
     await page.evaluate(() => { reads.length = 0; });
     return dm;
@@ -109,4 +114,57 @@ test("a new arrival can move the reacted message just outside the latest page", 
     await expect(dm.locator("[data-id=m111]")).toHaveCount(1);
     await expect(dm.locator("[data-id=m61] em")).toHaveText("🔥", { timeout: 2500 });
     expect(await page.evaluate(() => reads)).toEqual([0, 62]);
+});
+
+test("a reaction during pagination repairs only messages that arrive in that page", async ({ page }) => {
+    const dm = await history(page);
+    await page.evaluate(() => { window.hold = true; });
+    await dm.getByText("Earlier messages").click();
+    await page.waitForFunction(() => !!window.release);
+    await page.evaluate(() => {
+        reactions[5] = "🔥";
+        signal(5);
+        signal(9, "reaction", "missing");
+        window.hold = false;
+        release();
+    });
+    await expect(dm.locator(".dm-line")).toHaveCount(110);
+    await expect(dm.locator("[data-id=m5] em")).toHaveText("🔥", { timeout: 2200 });
+    expect(await page.evaluate(() => reads)).toEqual([11, 6]);
+});
+
+for (const held of [false, true]) test("older reactions preserve the permission refresh deadline, held = " + held, async ({ page }) => {
+    await page.clock.install();
+    const dm = await history(page);
+    await page.clock.fastForward(57_000);
+    await page.evaluate(hold => { window.hold = hold; window.revoke = true; reactions[18] = "🔥"; signal(18); }, held);
+    await page.clock.fastForward(500);
+    await expect.poll(() => page.evaluate(() => reads)).toEqual([19]);
+    if (!held) await expect(dm.locator("[data-id=m18] em")).toHaveText("🔥");
+    await page.clock.fastForward(4000);
+    if (held) {
+        expect(await page.evaluate(() => permissionChecks)).toBe(0);
+        expect(await page.evaluate(() => reads)).toEqual([19]);
+        await page.evaluate(() => { window.hold = false; release(); });
+        await page.clock.fastForward(500);
+    }
+    await expect(dm.locator("form")).toBeHidden({ timeout: 2000 });
+    await expect(dm).toContainText("You can no longer send messages");
+    expect(await page.evaluate(() => permissionChecks)).toBe(1);
+    expect(await page.evaluate(() => reads)).toEqual([19, 0]);
+});
+
+test("a burst larger than one pending page repairs that page just once", async ({ page }) => {
+    const dm = await history(page, "light", false);
+    await page.evaluate(() => { window.hold = true; });
+    await dm.getByText("Earlier messages").click();
+    await page.waitForFunction(() => !!window.release);
+    await page.evaluate(() => {
+        for (let i = 1; i <= 60; i++) { reactions[i] = "🔥"; signal(i); }
+        window.hold = false;
+        release();
+    });
+    await expect(dm.locator(".dm-line em")).toHaveCount(50);
+    await expect(dm.locator(".dm-line")).toHaveCount(100);
+    expect(await page.evaluate(() => reads)).toEqual([61, 61]);
 });
