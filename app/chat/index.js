@@ -530,19 +530,19 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         return chat?.membership_status === 'accepted' ? chat : null;
     }
 
-    function bindRowMenuGestures(list) {
+    function bindRowMenuGestures(list, rowAt, open) {
         let pending = null;
         let suppressClickUntil = 0;
         const cancel = () => { clearTimeout(pending?.timer); pending = null; };
         list.addEventListener('pointerdown', (event) => {
             cancel();
             if (!event.isPrimary || event.button !== 0 || event.pointerType === 'mouse') return;
-            const chat = rowMenuChat(event.target);
-            if (!chat || event.target.closest('.chat-inbox-action')) return;
+            const row = rowAt(event.target);
+            if (!row || event.target.closest('.chat-inbox-action')) return;
             pending = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, timer: setTimeout(() => {
                 pending = null;
                 suppressClickUntil = Infinity;
-                void openRowMenu(chat.id);
+                void open(row);
             }, 400) };
         });
         list.addEventListener('pointermove', (event) => {
@@ -561,15 +561,18 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             event.stopImmediatePropagation();
         }, true);
         list.addEventListener('contextmenu', (event) => {
-            const chat = rowMenuChat(event.target);
-            if (!chat) return;
+            const row = rowAt(event.target);
+            if (!row) return;
             event.preventDefault();
             // A touch long press also fires contextmenu: the timer opens it once.
             if (pending || suppressClickUntil === Infinity || performance.now() < suppressClickUntil) return;
-            void openRowMenu(chat.id);
+            void open(row);
         });
     }
-    bindRowMenuGestures($('.chat-list'));
+    bindRowMenuGestures($('.chat-list'), rowMenuChat, chat => openRowMenu(chat.id));
+    bindRowMenuGestures($('.chat-people-list'),
+        target => creation?.friendActions?.profileRow(target),
+        row => creation?.friendActions?.showProfile(row));
 
     // ChatInboxRowMenu.otherPerson: a 1:1's other member, when the row names them.
     function rowMenuPerson(chat) {
@@ -3393,6 +3396,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             Object.assign(current, loaded);
             current.loading = false;
             renderCreation();
+            if (!addToCurrent && getFriends) {
+                const active = () => currentCreation(current) && activation?.isCurrent() && chatsEnabled();
+                void Promise.all([import("./creation-friends.js"), getFriends()])
+                    .then(([{ connectFriends }, friends]) => connectFriends(current, friends, {
+                        current: active, isBlocked, ensureBlocks, render: renderCreationPeople, showToast, openProfile, feedback,
+                    })).catch(() => { /* Keep the chat picker available without Friends. */ });
+            }
         } catch {
             if (!currentCreation(current)) return;
             $(".chat-create-status").textContent = "Couldn't load people.";
@@ -6623,6 +6633,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (target.matches("[data-create-back]")) return creationBack();
         if (target.matches("[data-chat-list]")) return backFromRoom();
         if (target.matches("[data-new-group]")) { feedback('selection'); creation.mode = 'group'; creation.groups = []; $(".chat-person-search input").value = ''; return renderCreation(); }
+        if (target.dataset.createFriend) return creation?.friendActions?.act(target.dataset.personId, target.dataset.createFriend);
         if (target.dataset.pickPerson) return togglePerson(target.dataset.pickPerson);
         if (target.dataset.pickGroup) return toggleGroup(target.dataset.pickGroup);
         if (target.matches("[data-create-start]")) return startCreation();

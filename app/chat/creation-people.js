@@ -33,7 +33,9 @@ function renderPeople({ list, query, members, groups, api, partners, conversatio
         const selected = creation.selected.includes(person.id);
         const image = safeMediaURL(person.avatar, api);
         const blocked = creation.blocked.has(person.id);
-        return `<button type="button" class="chat-person-row ${selected ? 'selected' : ''}" data-pick-person="${escapeChatHTML(person.id)}" aria-pressed="${selected}"><span class="chat-avatar">${image ? mediaImageMarkup(image, { initials: person.name.slice(0, 1) }) : `<span>${escapeChatHTML(person.name.slice(0, 1))}</span>`}</span><span class="chat-person-copy"><strong>${escapeChatHTML(person.name)}</strong>${blocked ? `<small class="blocked">You blocked them</small>` : `<small>${escapeChatHTML(chatPersonSubtitle(person, partners.has(person.id)))}</small>`}</span><span class="chat-person-check" aria-hidden="true">${selected ? uiIcon('check') : ''}</span></button>`;
+        const button = `<button type="button" class="chat-person-row ${selected ? 'selected' : ''}" data-pick-person="${escapeChatHTML(person.id)}" aria-pressed="${selected}"><span class="chat-avatar">${image ? mediaImageMarkup(image, { initials: person.name.slice(0, 1) }) : `<span>${escapeChatHTML(person.name.slice(0, 1))}</span>`}</span><span class="chat-person-copy"><strong>${escapeChatHTML(person.name)}</strong>${blocked ? `<small class="blocked">You blocked them</small>` : `<small>${escapeChatHTML(chatPersonSubtitle(person, partners.has(person.id)))}</small>`}</span><span class="chat-person-check" aria-hidden="true">${selected ? uiIcon('check') : ''}</span></button>`;
+        const action = creation.mode === "direct" && creation.friendActions?.markup(person);
+        return action ? `<div class="chat-person-with-action">${button}${action}</div>` : button;
     }
 
     function groupRow(chat) {

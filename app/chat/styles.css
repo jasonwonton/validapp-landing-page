@@ -1161,6 +1161,20 @@
 .chat-new-group-row small { color: var(--muted); font-size: 13px; }
 .chat-new-group-row > .ui-icon { width: 14px; height: 14px; color: var(--muted); stroke-width: 3; }
 .chat-people-list .chat-person-row { width: 100%; min-height: 64px; grid-template-columns: 44px minmax(0, 1fr) 26px; color: var(--ink); text-align: left; }
+.chat-person-with-action {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; position: relative;
+    padding-right: 46px; border: 2px solid var(--outline); border-radius: 15px; background: var(--white);
+}
+.chat-people-list .chat-person-with-action .chat-person-row {
+    grid-template-columns: 44px minmax(0, 1fr); min-width: 0; padding-right: 6px; border: 0; background: transparent;
+}
+.chat-person-with-action .chat-person-check { position: absolute; right: 11px; }
+.chat-person-with-action .chat-person-check::before { content: ""; position: absolute; inset: -10px; }
+.chat-person-with-action .friends-pill { padding-inline: 8px; }
+@media (max-width: 359px) {
+    .chat-person-with-action .friends-pill { min-width: 60px; padding-inline: 6px; font-size: 14px; }
+    .chat-person-with-action .friends-pill .ui-icon { display: none; }
+}
 .chat-person-row .chat-avatar { width: 44px; height: 44px; font-size: 1rem; }
 .chat-person-copy { min-width: 0; display: grid; gap: 2px; }
 .chat-person-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }

@@ -32,6 +32,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["chat/valid-link.js", "In-chat shares require live viewer permissions. Offline, anchors keep their browser fallback."],
     ["chat/social.js", "For You messages, invitations and repeat matches require a live account and current server permissions"],
     ["classmate-roster.js", "the expanded school list requires fresh unlock and blocked-account checks"],
+    ["chat/creation-friends.js", "New Chat friend actions need current permissions and relationships"],
     ["chat/creation-people.js", "Chat invitations need current school eligibility and block lists"],
     ["tbh-targets.js", "a TBH request requires current server eligibility and aura confirmation"],
     ["chat/group-friends.js", "only shown after reading the full live graph; requires a server request"],

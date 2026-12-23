@@ -1,0 +1,101 @@
+// New Chat and the profile share one relationship graph. Resolve it once for
+// the picker, and look up a username only on an explicit Add, never per row.
+import { COPY, rowPill, sameId } from "../friends/model.js";
+import { pillMarkup } from "../friends/view.js";
+
+function personCard(person) {
+    return {
+        user_id: person.id, first_name: person.first, last_name: person.name.slice(person.first.length).trim(),
+        username: person.username, profile_picture_url: person.avatar, school_name: person.school, grade: person.grade,
+    };
+}
+
+export async function connectFriends(creation, friends, { current, isBlocked, ensureBlocks, render, showToast, openProfile, feedback }) {
+    if (!friends?.enabled() || !current()) return;
+    const { store, flows } = friends;
+    const { signal } = creation.controller;
+    const requests = await store.loadRequests();
+    if (!current() || !requests?.can_add_people) return;
+    await Promise.all([store.loadAddQuota(), store.loadAllFriends()]);
+    if (!current()) return;
+
+    const pending = new Set();
+    const active = () => current() && !signal.aborted && creation.mode === "direct" && creation.step === "people";
+    const refresh = () => { if (active()) render(); };
+    function available(id) {
+        const card = store.card(id);
+        return active() && friends.enabled() && sameId(store.state.userId, creation.owner)
+            && store.canAddPeople() && !creation.blocked.has(id) && !isBlocked(creation.owner, id)
+            && !store.isForgotten(id) && !card?.blocked_by_viewer && !card?.notFound;
+    }
+
+    function profileRow(target) {
+        const row = target.closest("[data-pick-person]");
+        return row && openProfile && available(row.dataset.pickPerson) ? row : null;
+    }
+
+    async function showProfile(row) {
+        if (!row.isConnected || !profileRow(row)) return;
+        const ready = await ensureBlocks({ feed: true });
+        if (!row.isConnected || !profileRow(row) || creation.working || document.hidden) return;
+        if (!ready) return showToast("Couldn’t load the profile. Try again.");
+        const person = creation.people.find(person => person.id === row.dataset.pickPerson);
+        if (!person) return;
+        feedback("selection");
+        return openProfile(personCard(person), { unavailableToast: true });
+    }
+
+    function action({ id, name }) {
+        const { state } = store;
+        if (!available(id) || state.requestsError || !state.requests?.outgoingKnown || !state.friendsComplete
+            || state.friendsError || state.friends?.total !== store.friendItems().length) return null;
+        return rowPill({
+            name, relation: store.relation(id) || "none", canAdd: store.card(id)?.can_add !== false,
+            isPublic: store.isPublic(id), addPaused: Boolean(store.addLimitMessage()),
+        });
+    }
+
+    function markup(person) {
+        return pillMarkup(action(person), {
+            personId: person.id, act: "data-create-friend", busy: pending.has(person.id) || store.isBusy(person.id),
+        });
+    }
+
+    async function act(id, kind) {
+        const person = creation.people.find(row => row.id === id);
+        const accept = kind === "follow-back";
+        const eligible = () => {
+            const pill = action(person);
+            return !creation.working && !document.hidden && !store.isBusy(id) && !pill?.disabled
+                && pill?.kind === (accept ? "follow_back" : "follow");
+        };
+        if (!person || pending.has(id) || !eligible()) return;
+        pending.add(id);
+        refresh();
+        try {
+            if (!accept && person.username && !store.card(id)?.user_id) {
+                const lookup = await store.lookup(person.username, { personId: id });
+                if (!sameId(lookup?.user_id, id)) throw new Error();
+                if (!eligible()) return;
+            }
+            const card = personCard(person);
+            const options = { signal, current: eligible };
+            const result = accept
+                ? await flows.followBack(card, { ...options, confirmLabel: COPY.followBack })
+                : await flows.follow(card, options);
+            if (!active()) return;
+            if (!accept && available(id) && store.relation(id) === "requested") friends.offerWave(card, result);
+            if (result.message) showToast(result.message);
+        } catch {
+            if (active()) showToast(COPY.requestNotSent);
+        } finally {
+            pending.delete(id);
+            refresh();
+        }
+    }
+
+    creation.friendActions = { markup, act, profileRow, showProfile };
+    window.addEventListener("valid:config-refreshed", refresh, { signal });
+    store.events.addEventListener("change", refresh, { signal });
+    refresh();
+}
