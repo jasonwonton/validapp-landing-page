@@ -39,7 +39,7 @@ function requestPanel(room, actor, reason) {
     </fieldset>`;
 }
 
-export function openRoom({ actor, host, valid, screen, read, write, block, drafts, back }, options, preview) {
+export function openRoom({ actor, host, valid, screen, read, write, block, drafts, back, push }, options, preview) {
     const pane = screen.querySelector(".dm-pane");
     pane.innerHTML = `<div class="dm-timeline"><div class="dm-scroll" tabindex="0" aria-label="Messages">
         <div data-messages></div></div>
@@ -55,7 +55,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
     const form = $("form");
     const error = $("[data-error]");
     const more = screen.querySelector("[data-options]");
-    const title = peerTitle({ host, screen, actor, valid, back });
+    const title = peerTitle({ host, screen, actor, valid, back, push });
     const messages = new Map();
     const revealed = new Set();
     const reactionsDue = new Map();
@@ -345,6 +345,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
                 renderControls();
             }
             path = "/" + enc(next.id);
+            screen.dataset.forYouChat = next.id;
             // New arrivals can push a reacted row off this page. Only
             // consume hints actually covered, and keep any arriving mid-read.
             const batch = !older && new Map(reactionsDue);

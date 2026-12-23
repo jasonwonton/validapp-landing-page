@@ -314,3 +314,49 @@ test("the page closes a call's system notification once it handled the call", as
     await worker.message({ type: "VALID_CLOSE_CALL_NOTIFICATION", callId: "call-7" }, "page-1");
     assert.equal(worker.shown[0].closed, true);
 });
+
+test("a For You message alerts in the app, or as a notification whose tap keeps the server's link", async () => {
+    const push = { title: "@leo_on_keys", body: "New message", type: "profile_chat_message", tag: "valid-fy-chat-f1",
+        url: "/app/?signin=1&tab=feed&open=for_you_chat&for_you_chat_id=f1&identity_id=i1&r=0123456789ab", data: { for_you_chat_id: "f1", identity_id: "i1" } };
+    const page = client("a", "/app/?tab=feed");
+    const warm = harness({ clients: [page] });
+    await warm.push(push);
+    assert.equal(warm.shown.length, 0);
+    // The page skips it when that room is the one on screen.
+    assert.deepEqual(plain(page.messages), [{ type: "VALID_PUSH_FOREGROUND", payload: { title: push.title, body: push.body, type: push.type, url: ORIGIN + push.url, forYouChatId: "f1" } }]);
+
+    const cold = harness();
+    await cold.push(push);
+    assert.equal(cold.shown[0].tag, "valid-fy-chat-f1");
+    assert.equal(cold.shown[0].data.url, ORIGIN + push.url);
+});
+
+test("a friend request opens Friends; its accept opens the chat, quiet while that chat is on screen", async () => {
+    const request = { title: "Maya", body: "wants to add you", type: "people_request", url: "/app/?signin=1&tab=chats&r=0123456789ab", data: { user_id: "u2" } };
+    const worker = harness();
+    await worker.push(request);
+    assert.equal(worker.shown[0].data.url, `${ORIGIN}/app/?signin=1&tab=chats&r=0123456789ab&open=friend_requests`);
+    await worker.push({ ...request, url: "/app/?signin=1&tab=chats&chat=c1&r=0123456789ab" });
+    assert.equal(new URL(worker.shown[1].data.url).searchParams.has("open"), false);
+
+    const page = client("a", "/app/?tab=chats&chat=c1");
+    const viewing = harness({ clients: [page] });
+    await viewing.push({ title: "Maya", body: "added you back", type: "people_request_accepted", url: "/app/?signin=1&tab=chats&chat=c1", data: { chat_id: "c1" } });
+    assert.equal(viewing.shown.length, 0);
+    assert.equal(page.messages[0].type, "VALID_PUSH_IN_ACTIVE_CHAT");
+});
+
+test("a broadcast's screen the link doesn't name is named here; one it names, or an unknown one, is left alone", async () => {
+    const worker = harness();
+    const link = async (destination, url) => {
+        await worker.push({ title: "t", type: "daily_blast", url, data: { destination } });
+        return worker.shown.at(-1).data.url.replace(`${ORIGIN}/app/?`, "");
+    };
+    assert.equal(await link("camera", "/app/?signin=1&tab=play&r=0123456789ab"), "signin=1&tab=feed&r=0123456789ab&open=camera");
+    assert.equal(await link("submit_question", "/app/?signin=1&tab=play"), "signin=1&tab=profile&open=submit_question");
+    assert.equal(await link("inbox", "/app/?signin=1&notification=inbox"), "signin=1&tab=feed&open=inbox");
+    assert.equal(await link("ask_me", "/app/?signin=1&notification=inbox"), "signin=1&notification=inbox");
+    assert.equal(await link("votes_are_in", "/app/?signin=1&notification=feed&tab=feed&open=votes_are_in"), "signin=1&notification=feed&tab=feed&open=votes_are_in");
+    assert.equal(await link("camera", "/app/?signin=1&open=camera"), "signin=1&open=camera");
+    for (const unknown of ["aura_card", "constructor", undefined]) assert.equal(await link(unknown, "/app/?signin=1&tab=play"), "signin=1&tab=play");
+});

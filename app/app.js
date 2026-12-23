@@ -1618,16 +1618,8 @@ async function showSignedIn() {
         renderProfileHeader();
         renderFeedGate();
         // A cold notification may have arrived before this account signed in.
-        const push = new URL(location.href);
-        if (hintedBoostPush(push.searchParams)) {
-            const allowed = await matchesBoostRecipient(push.searchParams);
-            if (!current()) return;
-            if (!allowed && push.href === location.href) {
-                for (const key of ["notification", "target_user_id", "boost_type", "r"]) push.searchParams.delete(key);
-                if (push.searchParams.get("tab") === "profile") push.searchParams.delete("tab");
-                history.replaceState(history.state, "", push);
-            }
-        }
+        await checkLaunchPush();
+        if (!current()) return;
         initializeAppNavigation();
         syncForYou();
         void refreshBanner({ force: true });
@@ -1638,7 +1630,7 @@ async function showSignedIn() {
         if (!current()) return;
         if (chatsEnabled || storiesOn()) warmChatsRoute();
         await handleNotificationRoute();
-        await handleForYouLinkRoute();
+        await handleOpenLink();
         await handleGodModeManagementRoute();
         void openPendingSharedLink();
         if (launchURL.searchParams.get('quiz') === 'rankings') {
@@ -1756,19 +1748,31 @@ function openChatFromElsewhere(chatId) {
     switchPanel("chats", { historyMode: "replace", restoreScroll: false });
 }
 
-// Older pushes have no recipient. Check hinted ones before opening a
-// profile on launch or dismissing the current screen in a running app.
-function hintedBoostPush(params) {
-    return params.has("r") && ["targeted_by_boost", "aura_gifted", "boost_expired", "target_voted"].includes(params.get("notification"));
-}
+// What a tapped push's link can carry besides its tab and chat (six7 app/services/web_push.py).
+const PUSH_LINK_PARAMS = ["notification", "open", "r", "bell", "notice_id", "tbh_request_id", "tbh_response_id", "question_answer_id",
+    "submission_id", "streak_warning_id", "feedback_id", "activity_id", "comment_id", "root_comment_id", "boost_type", "target_user_id",
+    "anonymous_question_id", "anonymous_answer_id", "identity_id", "post_id", "for_you_chat_id", "plan_id"];
 
-async function matchesBoostRecipient(params) {
+// PushTapRoute.isForAnotherAccount: `r` names the account a push was for
+// (push-recipient.js). Older links have none and open as before.
+async function pushIsForThisAccount(params) {
+    if (!params.has("r")) return true;
     const current = accountScope();
-    const userId = api.user?.id;
     try {
         const { linkIsForSignedInAccount } = await import("./push-recipient.js");
-        return await linkIsForSignedInAccount(params, userId, { requireHint: true }) && current();
+        return await linkIsForSignedInAccount(params, api.user?.id) && current();
     } catch { return false; }
+}
+
+// Before the first tab shows. Another account's push only opens the app.
+async function checkLaunchPush() {
+    const url = new URL(location.href);
+    if (!url.searchParams.has("r")) return;
+    const allowed = await pushIsForThisAccount(url.searchParams);
+    if (url.href !== location.href) return;
+    if (!allowed) for (const name of [...PUSH_LINK_PARAMS, "tab", "chat", "message", "requests", "story", "viewers"]) url.searchParams.delete(name);
+    else if (!url.searchParams.has("open")) url.searchParams.delete("r");
+    history.replaceState(history.state, "", url);
 }
 
 function focusProfileNotification(target) {
@@ -1900,23 +1904,10 @@ async function handleNotificationRoute() {
             if (commentId && commentsEnabled()) await openCommentsForTarget("poll", answerId, { commentId, rootCommentId });
         }
     }
-    if (hintedBoostPush(params)) params.delete("r");
-    params.delete("notification");
-    params.delete("tbh_request_id");
-    params.delete("tbh_response_id");
-    params.delete("question_answer_id");
-    params.delete("submission_id");
-    params.delete("streak_warning_id");
-    params.delete("feedback_id");
-    params.delete("activity_id");
-    params.delete("comment_id");
-    params.delete("root_comment_id");
-    params.delete("boost_type");
-    params.delete("target_user_id");
-    params.delete("anonymous_question_id");
-    params.delete("anonymous_answer_id");
-    params.delete("open");
-    params.delete("notice_id");
+    const open = params.get("open");
+    for (const name of PUSH_LINK_PARAMS) params.delete(name);
+    // Votes are in shows over the Feed: handleOpenLink opens it next.
+    if (notification === "feed" && open) params.set("open", open);
     history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
 }
 
@@ -1958,14 +1949,27 @@ async function routeToAppURL(href) {
     const requested = target.searchParams.get("tab");
     // The Pokes list opens over the tab the person is on, and Back returns to it.
     const stay = target.searchParams.get("notification") === "pokes" && state.activePanel;
-    const panel = ["feed", "play", "chats", "profile"].includes(requested) ? requested : stay || "feed";
-    const url = `${target.pathname}${target.search}`;
+    let panel = ["feed", "play", "chats", "profile"].includes(requested) ? requested : stay || "feed";
+    let url = `${target.pathname}${target.search}`;
     if (!api?.hasSession() || !document.body.classList.contains("authenticated")) {
         // Signed-out or still starting: sign-in picks the route up from the URL.
         history.replaceState(history.state, "", url);
         return;
     }
-    if (hintedBoostPush(target.searchParams) && !await matchesBoostRecipient(target.searchParams)) return;
+    if (!await pushIsForThisAccount(target.searchParams)) return;
+    const open = target.searchParams.get("open");
+    if (!open) target.searchParams.delete("r");
+    // As on the iPhone, these cover whatever tab or chat is up, and Back returns to it.
+    const covers = /^(for_you_chat|hangout|camera)/.test(open || "") && state.activePanel;
+    if (covers) {
+        panel = covers;
+        const here = new URLSearchParams(location.search);
+        for (const name of ["tab", "chat", "requests"]) {
+            if (here.has(name)) target.searchParams.set(name, here.get(name));
+            else target.searchParams.delete(name);
+        }
+    }
+    url = `${target.pathname}${target.search}`;
     closeVisibleDetailScreens({ fromHistory: true });
     for (const dialog of $$("dialog.modal[open]")) {
         if (!dialog.matches("#pendingDeletionDialog, #askSafetyNoticeDialog")) dialog.close();
@@ -1977,36 +1981,33 @@ async function routeToAppURL(href) {
     }
     if (target.searchParams.has("notification")) {
         await handleNotificationRoute();
+        await handleOpenLink();
         return;
     }
+    if (covers) return handleOpenLink();
     // Switching (even to the current tab) re-activates the route, which reads
     // ?chat=/&message=/&call= itself.
     switchPanel(panel, { historyMode: "none", restoreScroll: false });
     if (panel === "feed" && target.searchParams.has("story")) await (await prepareFeedView()).refreshStories?.();
-    if (target.searchParams.has("open")) await handleForYouLinkRoute();
+    if (open) await handleOpenLink();
 }
 
-// For You's push destinations (?open=for_you_profile|for_you_follow_requests|
-// for_you_post&…): the one place `open` is read. Only while For You may show,
-// only for the account the push was for (push-recipient.js: `r` must be
-// there and match), then the link's parameters leave the URL. An older
-// build ignores `open` and lands on the Feed.
-const FOR_YOU_LINK_PARAMS = ["open", "identity_id", "post_id", "comment_id", "root_comment_id", "r"];
-async function handleForYouLinkRoute() {
+// A link's `open` screen (routes/push-links.js). Its parameters leave the URL
+// first. An older build ignores `open` and lands on the link's tab.
+async function handleOpenLink() {
     const url = new URL(location.href);
-    const open = url.searchParams.get("open");
-    if (!open) return;
     const params = new URLSearchParams(url.search);
-    for (const name of FOR_YOU_LINK_PARAMS) url.searchParams.delete(name);
+    if (!params.has("open")) return;
+    for (const name of PUSH_LINK_PARAMS) url.searchParams.delete(name);
     history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
-    const userId = api?.user?.id;
-    if (!["for_you_profile", "for_you_follow_requests", "for_you_post"].includes(open) || !userId || !forYouMayShow()) return;
-    const { linkIsForSignedInAccount } = await import("./push-recipient.js");
-    if (!(await linkIsForSignedInAccount(params, userId, { requireHint: true })) || api?.user?.id !== userId) return;
+    const current = accountScope();
+    if (!current()) return;
     syncForYou();
-    const forYou = await forYouPromise?.catch(() => null);
-    if (api?.user?.id !== userId) return;
-    await forYou?.openFromLink?.(open, params).catch(() => null);
+    await import("./routes/push-links.js").then(({ openPushLink }) => openPushLink(params, {
+        api, state, demoMode, current, chatsOn, showToast, switchPanel, votesAreIn, openCamera, openQuestionDialog, openChatFromElsewhere,
+        openDetailScreen, closeDetailScreen, openInbox: openProfileInbox, friends: () => friendsMayShow() ? friends() : null,
+        forYou: () => forYouMayShow() ? forYouPromise : null,
+    })).catch(() => null);
 }
 
 function handleServiceWorkerMessage(event) {
@@ -2030,8 +2031,10 @@ function handleServiceWorkerMessage(event) {
 
 // iOS shows chat pushes as an in-app banner while the app is open; the worker
 // hands them here instead of showing a second, system notification.
-function showInAppPushBanner({ title = "Valid", body = "", url = "" } = {}) {
+function showInAppPushBanner({ title = "Valid", body = "", url = "", forYouChatId } = {}) {
     if (!document.body.classList.contains("authenticated")) return;
+    // Never for the For You room on screen, which already shows the message.
+    if (forYouChatId && $$(".detail-screen:not(.hidden)").at(-1)?.dataset.forYouChat === forYouChatId) return;
     let banner = $("#inAppPushBanner");
     if (!banner) {
         banner = document.createElement("button");
@@ -11406,7 +11409,7 @@ async function stopCallListener() {
     await import("./calls/service.js").then(({ stopCallListener: stop }) => stop(api)).catch(() => null);
 }
 
-function switchPanel(panel, { historyMode = "push", restoreScroll = true, tabTap = false, requestReview } = {}) {
+function switchPanel(panel, { historyMode = "push", restoreScroll = true, tabTap = false, ...chats } = {}) {
     if (!["feed", "play", "chats", "profile"].includes(panel)) return;
     if (panel === "chats" && !(state.config?.enable_chats === true && state.config?.enable_web_chats === true)) return;
     const previousPanel = state.activePanel;
@@ -11433,7 +11436,7 @@ function switchPanel(panel, { historyMode = "push", restoreScroll = true, tabTap
     syncForYou();
     // A return to the Inbox starts a new visit; redraw its chip counts.
     if (panel === "feed" && previousPanel !== panel && state.feedItems.length) renderFeed();
-    void activatePanelRoute(panel, tabTap, requestReview);
+    void activatePanelRoute(panel, tabTap, chats);
 }
 
 let panelScrollRestoreGeneration = 0;
@@ -11559,7 +11562,7 @@ async function openCamera({ startsWithStory = false, day1 = null } = {}) {
 // Tabs whose route code failed to load; the next visit or reconnect retries.
 const failedPanelRoutes = new Set();
 
-function activatePanelRoute(panel, tabTap, requestReview) {
+function activatePanelRoute(panel, tabTap, chats) {
     const context = { isCurrent: () => state.activePanel === panel };
     if (panel === "feed") Object.assign(context, {
         refreshGate: refreshFeedGateStatus,
@@ -11570,7 +11573,7 @@ function activatePanelRoute(panel, tabTap, requestReview) {
     });
     if (panel === "play") context.load = loadPlay;
     if (panel === "chats") {
-        Object.assign(context, chatsRouteContext(), { requestReview });
+        Object.assign(context, chatsRouteContext(), chats);
         if (pendingPlanInvite) {
             const viewer = api.user.id;
             context.takePlanInvite = () => {

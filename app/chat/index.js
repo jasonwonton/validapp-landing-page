@@ -1383,6 +1383,14 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             if (visit?.chatAccount && activation === visit) {
                 void social.restoreAccount(() => activation === visit && visit.chatAccount());
             }
+            // A For You message push for the profile Chats shows (routes/push-links.js).
+            const push = activation === visit && visit?.forYouChat;
+            if (push) {
+                visit.forYouChat = null;
+                if (store.state.activeChatId) leaveRoom();
+                showScreen("list");
+                void social.openInbox(push.identityId, push.wanted, { ...push.target, inboxBehind: true }).then(push.opened, () => push.opened(false));
+            }
             await social.sync(refresh);
         } catch { /* A failed optional module must leave ordinary chats usable. */ }
     }

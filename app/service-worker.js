@@ -528,6 +528,10 @@ async function presentCallEnded(payload, url) {
     });
 }
 
+const OPENS = new Map(Object.entries({
+    people_request: ["friend_requests", "chats"], inbox: ["inbox", "feed"], camera: ["camera", "feed"], submit_question: ["submit_question", "profile"],
+}));
+
 async function presentPush(payload) {
     const type = notificationType(payload);
     // call_ended still closes a ring it replaces; everything else is neutral.
@@ -550,11 +554,20 @@ async function presentPush(payload) {
         url.searchParams.delete("tab");
         url.searchParams.set("notification", "pokes");
     }
+    // Screens the iPhone opens that the server's link doesn't name yet (routes/push-links.js).
+    const [open, tab] = OPENS.get(type === "people_request" && !url.searchParams.has("chat") ? type : payload.data?.destination) || [];
+    if (open && !url.searchParams.has("open")) {
+        url.searchParams.delete("notification");
+        url.searchParams.set("tab", tab);
+        url.searchParams.set("open", open);
+    }
     const data = { url: url.href, type };
     const title = payload.title || "Valid";
     const tag = typeof payload.tag === "string" && payload.tag.trim() ? payload.tag.trim() : undefined;
 
-    if (type.startsWith("chat_")) {
+    // For You messages and friend requests alert as chat messages do, on the iPhone too.
+    const forYouChatId = type === "profile_chat_message" ? String(payload.data?.for_you_chat_id || "") : undefined;
+    if (type.startsWith("chat_") || type.startsWith("people_request") || forYouChatId) {
         const chatId = String(payload.data?.chat_id || url.searchParams.get("chat") || "");
         const viewer = await clientViewingChat(chatId);
         if (viewer) {
@@ -565,7 +578,7 @@ async function presentPush(payload) {
         // instead of a second system notification.
         const foreground = (await appWindows()).find((client) => client.focused && client.visibilityState === "visible");
         if (foreground) {
-            foreground.postMessage({ type: "VALID_PUSH_FOREGROUND", payload: { title, body: payload.body || "", type, url: data.url } });
+            foreground.postMessage({ type: "VALID_PUSH_FOREGROUND", payload: { title, body: payload.body || "", type, url: data.url, forYouChatId } });
             return Promise.all([showSuppressedOnWebKit(title, data), updateAppBadge(payload)]);
         }
     }

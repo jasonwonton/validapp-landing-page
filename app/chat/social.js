@@ -123,12 +123,12 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
             await openInbox(actor, eligible);
         } catch { /* A failed check leaves the main inbox available. */ }
     }
-    async function openInbox(identityId, eligible = () => true) {
+    async function openInbox(identityId, eligible = () => true, target = {}) {
         const session = api.sessionRevision;
         const fy = await getForYou();
         const stillOpen = () => session === api.sessionRevision && canChoose() && listVisible() && !document.hidden && eligible();
-        if (!stillOpen()) return;
-        await fy?.openChat({ ...(identityId ? { identityId } : {}), stillOpen, chooseAccount, mainUnread });
+        if (!stillOpen()) return false;
+        return await fy?.openChat({ ...(identityId ? { identityId } : {}), ...target, stillOpen, chooseAccount, mainUnread }) === true;
     }
     async function chooseAccount(currentId, back, valid = () => true) {
         const revision = api.sessionRevision;
@@ -169,7 +169,7 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
         return [start ? startCircle : planCircle, ...(discovery?.rows() || [])];
     }
     return {
-        openPlans, restoreAccount, cancelRecent,
+        openPlans, restoreAccount, openInbox, cancelRecent,
         resumeMatches() {
             if (matches && !closed && !document.hidden && navigator.onLine !== false && listVisible()) void matches.resume();
         },
