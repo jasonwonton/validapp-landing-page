@@ -1,3 +1,4 @@
+import { recapAvailable, recapButton } from "./plan-recap-card.js";
 import { appendPage, requestBody } from "../search/paging.js";
 import { cameraStreamRequest, releaseStreamRequest } from "../camera/stream-request.js";
 import { planTokenFromURL } from "../routes/plan-link.js";
@@ -163,6 +164,40 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     let typingTimer = null;
     let typingSent = false;
     let roomGeneration = 0;
+    let recap;
+    let openingRecap = false;
+    async function openPlanRecap(target) {
+        if (openingRecap || recap) return;
+        const viewer = userId(), revision = api.sessionRevision, generation = roomGeneration;
+        const chatId = store.state.activeChatId, visit = activation;
+        const messageId = target.dataset.planRecap;
+        const message = () => store.messages().find(m => m.id === messageId);
+        const planId = message()?.plan_id;
+        const current = () => {
+            const chat = store.state.detail?.chat, row = message();
+            return visit && visit === activation && visit.isCurrent() && !document.hidden &&
+                userId() === viewer && api.sessionRevision === revision && generation === roomGeneration &&
+                chatsEnabled() && getConfig()?.plans_enabled === true && store.state.activeChatId === chatId &&
+                chat?.id === chatId && chat.status === "active" && chat.membership_status === "accepted" && !chat.has_viewer_blocked_member &&
+                recapAvailable(row, chatId, viewer) && row.plan_id === planId && historyVisible(row);
+        };
+        if (!current()) return;
+        openingRecap = true;
+        try {
+            const [{ openRecap }, ready] = await Promise.all([import("./plan-recap.js"), ensureBlocks({ feed: true })]);
+            if (!current() || !target.isConnected) return;
+            if (!ready) return showToast("Couldn't load the Hangout. Try again.");
+            recap = openRecap({ viewer, api, planId, current, title: target.querySelector("strong").textContent,
+                canShow: photo => {
+                    if (isBlocked(viewer, photo.user_id)) return false;
+                    const source = store.messages().find(m => m.id === photo.message_id);
+                    return !source || (source.status === "active" && !source.view_once && historyVisible(source));
+                },
+                haptic: softHaptic, onClose: () => { recap = null; } });
+        } catch {
+            if (current()) showToast("Couldn't load the Hangout. Try again.");
+        } finally { openingRecap = false; }
+    }
     let historyLoading = null;
     let historyEdgeFocus = null;
     let chatListPlace = null;
@@ -1983,6 +2018,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     window.addEventListener("valid:config-refreshed", syncGroupFriends);
 
     function renderRoomHeader(chat) {
+        recap?.sync();
         syncGroupFriends();
         renderFriendshipState();
         renderRoomTyping();
@@ -2159,6 +2195,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     function renderMessages(scrollToBottom = false, { focusMessageId = null, focusAlignment = "center", preservePosition = false } = {}) {
         const timeline = timelineElement;
         const position = timelineScroll.capture();
+        recap?.sync();
         if (viewedMessageId) {
             const viewed = store.messages().find(message => message.id === viewedMessageId);
             if (!viewed || viewed.status !== 'active' || !historyVisible(viewed)) closeMediaViewer();
@@ -2218,6 +2255,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const positions = new Map(visible.items.map((message) => [String(message.id), positionOf(message)]));
         for (const row of timeline.children) {
             if (!positions.has(row.dataset.listKey)) continue;
+            // Reserve the final recap height before the lazy stylesheet arrives.
+            const card = row.firstElementChild;
+            if (card?.dataset.planRecap && !card.style.height) setRuntimeStyles(card, { height: "6rem" });
             const position = positions.get(row.dataset.listKey);
             if (row.getAttribute("aria-setsize") !== "-1") row.setAttribute("aria-setsize", "-1");
             if (position === null) {
@@ -2492,10 +2532,12 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             const call = callHistoryPresentation(message, userId());
             return `<article class="chat-call-history ${call.mine ? 'mine' : ''} ${call.attention ? 'attention' : ''}" ${position} data-list-key="${escapeChatHTML(message.id)}"><div class="chat-call-history-icon">${uiIcon(call.icon)}</div><div><strong>${escapeChatHTML(call.title)}</strong><small>${escapeChatHTML(call.detail)}</small></div><time>${escapeChatHTML(messageTime(message.created_at))}</time></article>`;
         }
-        if (message.kind === "system" && message.plan_id && getConfig()?.plans_enabled === true &&
-            ["card", "recap"].includes(message.plan_message_role)) {
-            const recap = message.plan_message_role === "recap";
-            return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}"><button type="button" class="chat-plan-card" data-open-plan="${escapeChatHTML(message.plan_id)}" data-recap="${recap}"><strong>${escapeChatHTML(message.body || message.plan?.activity?.label || "Plans")}</strong><span>${recap ? "View hangout" : "View plan"}</span></button></article>`;
+        if (message.kind === "system" && message.plan_id && getConfig()?.plans_enabled === true) {
+            if (recapAvailable(message, store.state.activeChatId, userId())) {
+                const button = recapButton(message, userId(), id => isBlocked(userId(), id));
+                return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}">${button}</article>`;
+            }
+            if (message.plan_message_role === "card") return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}"><button type="button" class="chat-plan-card" data-open-plan="${escapeChatHTML(message.plan_id)}"><strong>${escapeChatHTML(message.body || message.plan?.activity?.label || "Plans")}</strong><span>View plan</span></button></article>`;
         }
         if (message.kind === "system") return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}"><span>${escapeChatHTML(message.body || "Chat updated")}</span></article>`;
         const mine = message.viewer_is_sender || String(message.sender_user_id) === String(userId());
@@ -4990,6 +5032,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     function closeMediaViewer() {
+        recap?.close();
         mediaOpenGeneration++;
         for (const [id, state] of viewOnceStates) if (state.loading) viewOnceStates.delete(id);
         const dialog = $("[data-chat-media-viewer]");
@@ -5991,10 +6034,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (target.matches("[data-close-media]")) return closeMediaViewer();
         if (target.matches("[data-chat-settings]")) { void refreshSharedHistory(); renderSettings(); return $("[data-chat-settings-dialog]").showModal(); }
         if (target.dataset.chatAppearanceColor) return updateChatAppearance({ color: target.dataset.chatAppearanceColor });
+        if (target.dataset.planRecap) return openPlanRecap(target);
         if (target.dataset.openPlan) {
             await syncSocial();
             const id = target.dataset.openPlan;
-            if (target.isConnected) return social?.openPlans(target.dataset.recap === "true" ? { hangoutId: id } : { planId: id });
+            if (target.isConnected) return social?.openPlans({ planId: id });
             return;
         }
         if (target.matches("[data-chat-plan]")) {

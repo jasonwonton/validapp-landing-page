@@ -66,6 +66,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["notification-soft-prompt.js", "the notification ask ends in a Web Push subscription, which needs the network"],
     ["media-delivery.js", "delivers queued media; runs only online"],
     ["settings/notification-controls.js", "the fine notification controls load with the server's /notification-preferences answer and save through it; offline the sheet keeps the switches it last drew"],
+    ["chat/plan-recap.js", "Hangout photos require fresh server authorization for the current member"],
     ["chat/room-tools.js", "reporting and voice playback in an open chat need the network"],
     ["chat/viewer-gestures.js", "the media viewer shows network media"],
     ["stories/viewer.js", "Stories are network media"],
