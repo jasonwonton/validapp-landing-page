@@ -103,7 +103,9 @@ export function createFriends({
         openChat(chatId);
     }
 
+    let reviewRequest;
     const pages = createFriendsPages({
+        openRequest: card => enabled() && reviewRequest?.(card),
         store, flows, faceURL, getUserId, getClassmates, openScreen, closeScreen, openProfile, leaveForChat, offerWave, postingIdentities,
     });
 
@@ -405,6 +407,7 @@ export function createFriends({
         if (slot) {
             slot.innerHTML = profileActionMarkup({
                 action, name: displayName(profile.person), isPublic,
+                request: action === "accept" ? flows.requestCard(profile.person) : null,
                 busy: store.isBusy(profile.person.user_id), chatAvailable: chatsOn(), opening: profile.opening, error: profile.error,
             });
             slot.hidden = !slot.innerHTML.trim();
@@ -514,6 +517,7 @@ export function createFriends({
             return (store.state.friends || await store.loadFriends())?.total;
         },
         start, mountChats, open: openPage, renderProfileAction, reset, enabled,
+        setRequestReviewer(review) { reviewRequest = review; },
         /** Someone blocked or reported elsewhere (the safety pack): off every list. */
         forget: (personId) => store.forget(personId),
         /** Add me links (add-link/): the card an opened link names, and the account's own link. */

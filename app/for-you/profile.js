@@ -174,17 +174,22 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             const setupAPI = await forYouSetupAPI();
             const list = await setupAPI?.profiles();
             const acting = (Array.isArray(list) ? list : list?.identities || []).find((item) => item.id === mine.identity_id);
-            if (!acting || visit.actingHandle === acting.username) return;
+            if (!acting || !open.has(visit) || visit.isMine || selection()?.identity_id !== acting.id) return;
             visit.actingHandle = acting.username;
             visit.actingIdentityId = acting.id;
-            if (visit.profile) renderHeader(visit);
+            // A header rebuild between pointerdown and click discards the Message press.
+            const follow = visit.screen.querySelector('.fy-profile-header [data-fy-follow-action="follow"]');
+            if (!follow || !visit.profile) return;
+            const { title, label } = followButton(visit);
+            follow.textContent = title;
+            follow.setAttribute("aria-label", label);
         } catch (_) { /* the plain title */ }
     }
 
     /** Followers and Following open the lists: yours always; others' while the server has them and you use For You as a profile. */
     const listsOpen = (visit) => visit.isMine || (forYouConfig().for_you_follow_lists_enabled === true && canFollow(selection()));
 
-    function followMarkup(visit) {
+    function followButton(visit) {
         const { profile } = visit;
         const handle = `@${profile.username}`;
         const mineSelected = selection();
@@ -192,10 +197,14 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const hasProfile = hasForYouProfile(mineSelected);
         const button = profileFollowButton({ ...profile, can_follow: true });
         const follows = button.action === "follow";
-        const title = follows && visit.actingHandle && hasProfile ? `${button.label} as @${visit.actingHandle}` : button.label;
+        const title = follows && visit.actingHandle && hasProfile && visit.actingIdentityId === mineSelected.identity_id ? `${button.label} as @${visit.actingHandle}` : button.label;
         const label = button.label === COPY.followBack ? `${COPY.followBack} ${handle}` : title;
-        const hint = { follow: profile.follows_you ? "Follow this profile back" : "Follow this profile", unfollow: "Unfollow", cancel: "Cancel your follow request" }[button.action];
-        const disabled = follows && profile.can_follow === false && hasProfile;
+        return { title, label, button, disabled: follows && profile.can_follow === false && hasProfile };
+    }
+
+    function followMarkup(visit) {
+        const { title, label, button, disabled } = followButton(visit);
+        const hint = { follow: visit.profile.follows_you ? "Follow this profile back" : "Follow this profile", unfollow: "Unfollow", cancel: "Cancel your follow request" }[button.action];
         return `<button class="fy-follow-button${button.primary ? " is-primary" : ""}" type="button" data-fy-follow-action="${button.action}" aria-label="${esc(label)}" aria-description="${esc(hint)}"${disabled ? " disabled" : ""}>${esc(title)}</button>
             ${disabled ? `<p class="fy-profile-note">${COPY.followUnavailable}</p>` : ""}`;
     }
@@ -438,6 +447,15 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         visit.screen.querySelector("[data-fy-grid-host]").innerHTML = `<div class="fy-private-card">${ICONS.lock}<strong>${COPY.privateTitle}</strong><span>${COPY.privateMessage}</span></div>`;
     }
 
+    // Grids outlive their players. Clear the previous profile's heart and
+    // let the player recheck the visible cards in its usual batches.
+    function invalidateHearts(posts) {
+        for (const post of posts) {
+            post.liked_by_me = false;
+            hooks.hearts.stale.add(post);
+        }
+    }
+
     async function loadPosts(visit, first = false) {
         if (visit.loadingPosts || (!first && !visit.cursor)) return;
         const request = Symbol("grid");
@@ -445,6 +463,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const host = visit.screen.querySelector("[data-fy-grid-host]");
         try {
             const tab = visit.tab;
+            const actor = selection();
             const page = await fetchTab(visit, tab, first ? null : visit.cursor);
             if (visit.loadingPosts !== request) return;
             for (const id of page?.private_repost_ids || []) visit.privateRepostIds.add(id);
@@ -456,6 +475,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             }
             if (visit.loadingPosts !== request) return;
             visit.loaded = true;
+            if (actor !== selection()) invalidateHearts(fresh);
             visit.posts.push(...fresh);
             visit.cursor = page?.next_cursor || null;
             renderGrid(visit);
@@ -885,6 +905,12 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
 
     return {
         open: openProfile,
+        selectionChanged() {
+            for (const visit of open) {
+                invalidateHearts(visit.posts);
+                for (const grid of Object.values(visit.byTab)) invalidateHearts(grid.posts);
+            }
+        },
         ownerChanged(post, change) {
             if (!("pinned" in change || "audience" in change)) return;
             for (const visit of open) {

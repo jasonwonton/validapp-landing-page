@@ -203,6 +203,17 @@ test("Opening a profile from view history gives one selection tick", async ({ pa
     await tick(page, views.locator("[data-viewer]").first());
 });
 
+test("Opening a viewer from Edit profile gives one selection tick", async ({ page }) => {
+    await openFeed(page, { setup: "tools" });
+    await (await ownProfile(page)).locator("[data-fy-edit-profile]").click();
+    await page.locator("[data-for-you-edit] [data-history]").click();
+    const views = page.getByRole("dialog", { name: "Profile views" });
+    await views.locator("[data-toggle]").click();
+    const viewer = views.locator("[data-viewer]").first();
+    await expect(viewer).toBeVisible({ timeout: 1500 });
+    await tick(page, viewer);
+});
+
 test("A slow change to view history does not buzz again on completion", async ({ page }) => {
     await openFeed(page, { setup: "tools", delay: 200 });
     await (await ownProfile(page)).locator("[data-fy-views]").click();
@@ -337,4 +348,34 @@ for (const result of ["success", "limited", "disabled", "sign-out"]) test("For Y
     }
     const success = browserName === "webkit" ? ["tick", "tick"] : [[16, 40, 24]];
     expect(await pulses(page)).toEqual(result === "limited" ? ["tick"] : result === "success" ? success : []);
+});
+
+test("a late acting handle cannot consume a Message press or lose its haptic", async ({ page }) => {
+    const first = await openFeed(page, { chat: true });
+    await page.evaluate(async path => {
+        const api = await (await import(path)).forYouSetupAPI();
+        const read = api.profiles;
+        const gate = new Promise(resolve => { window.finishActing = resolve; });
+        api.profiles = async (...args) => {
+            const result = await read(...args);
+            await gate;
+            window.actingReturned = true;
+            return result;
+        };
+    }, modulePath("for-you/profile-gate.js"));
+    await first.locator(".fy-owner").click();
+    const message = page.locator("[data-fy-message]");
+    await expect(message).toBeVisible();
+    await clearTicks(page);
+    await message.hover();
+    await page.mouse.down();
+    await message.evaluate(async original => {
+        window.finishActing();
+        window.pressedMessage = original;
+    });
+    await page.waitForFunction(() => window.actingReturned, null, { timeout: 3000 });
+    await page.mouse.up();
+    expect(await message.evaluate(current => current === window.pressedMessage)).toBe(true);
+    await expect(page.locator(".fy-dm textarea")).toBeVisible();
+    expect(await pulses(page)).toEqual(["tick"]);
 });

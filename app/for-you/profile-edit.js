@@ -12,6 +12,7 @@ import { COPY } from "./model.js";
 import { forYouConfig, forYouScreens, forYouUserId, profilesChanged } from "./profile-gate.js";
 import { SETUP_COPY, errorCode, errorDetail, hasForYouProfile, refusalMessage } from "./setup-model.js";
 import { createPrivacyCards } from "./profile-edit-privacy.js";
+import { onProfileDismiss } from "./profile-detail.js";
 import { EDIT_COPY, checkEdit } from "./profile-edit-model.js";
 import { SETUP_ICONS, avatarImage, ensureSetupStyles, noticeMarkup, pickPhoto } from "./setup.js";
 
@@ -441,12 +442,12 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null, c
         if (dialog.open && onImport && Boolean(dialog.querySelector("[data-edit=import]")) !== Boolean(canImport())) render();
     };
     window.addEventListener("valid:config-refreshed", syncImport);
-    dialog.addEventListener("close", () => {
+    onProfileDismiss(dialog, () => {
         window.removeEventListener("valid:config-refreshed", syncImport);
         dialog.remove();
         for (const url of urls) URL.revokeObjectURL(url);
         if (!finished) { finished = true; settle(null); }
-    }, { once: true });
+    });
 
     document.body.append(dialog);
     render();

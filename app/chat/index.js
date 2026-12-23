@@ -3233,6 +3233,18 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
             const friends = await getFriends();
             if (!friends || friendsInstance) return;
             friendsInstance = friends;
+            friends.setRequestReviewer?.(card => {
+                const config = getConfig();
+                if (!activation?.isCurrent?.() || !userId() || String(userId()) !== viewUserId ||
+                    config?.enable_chats !== true || config.enable_web_chats !== true || store.state.activeChatId) return false;
+                // Resolve at tap time. A stale chat ID must never open a joined room or a different sender.
+                const chat = currentRequestEntries().find(entry => entry.card === card)?.chat;
+                if (!chat || chat.owner_user_id !== card.user_id || chat.has_viewer_blocked_member || !invitationIsFriendRequest(chat)) return false;
+                // Only the current request card may preview a message, never an older wave.
+                requestsFromRequests = false;
+                openInvitation({ ...chat, invitation_preview: null });
+                return true;
+            });
             friends.store?.events?.addEventListener("change", () => { renderRequestsRow(); requestsView?.render(); });
             await friends.start?.();
             renderRequestsRow();

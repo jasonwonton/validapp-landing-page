@@ -1,3 +1,4 @@
+import { readReactionCard } from "./api.js";
 import { COPY } from "./model.js";
 import { isWebOff } from "./contract.js";
 import { errorCode, hasForYouProfile } from "./setup-model.js";
@@ -74,6 +75,7 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
         let profile = retry ? retry.profile : !saved || !config()?.for_you_reposts_public
             ? null : selection() == null ? undefined : publicProfile();
         const count = () => Math.max(0, entry.count + Number(saved) - Number(entry.saved));
+        entry.read?.abort();
         const preview = { saved, count: count() };
         entry.preview = preview;
         entry.copies.add(post);
@@ -87,7 +89,7 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
         };
         entry.tail = entry.tail.then(async () => {
             if (!current()) return;
-            let failed = false, writing = false, notice, retryAt, retryRemoval = false;
+            let failed = false, writing = false, notice, retryAt, retryRemoval = false, confirmedCount;
             try {
                 if (profile === undefined) {
                     await ensureSelection();
@@ -106,9 +108,29 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
                 // A lost reply can leave a public repost behind. A rejected
                 // Undo cannot prove that the first write never committed.
                 const status = error?.status;
-                if (writing && saved !== entry.saved && (status === 0 || status === 408 || status >= 500)) entry.uncertain = true;
+                const ambiguous = writing && saved !== entry.saved && (status === 0 || status === 408 || status >= 500);
+                if (ambiguous) entry.uncertain = true;
                 if (current() && isWebOff(error)) turnOff();
                 failed = true;
+                // saved_by_me establishes an account save only. False is also
+                // the server default with saves disabled, so it cannot prove
+                // a removal. Keep an unacknowledged Undo explicitly retryable.
+                const recoverable = () => current() && entry.preview === preview && enabled() && !wrongProfile(profile);
+                if (ambiguous && saved && recoverable()) {
+                    const read = entry.read = new AbortController();
+                    try {
+                        const card = await readReactionCard(api, post, read.signal);
+                        if (card?.saved_by_me === true && recoverable()) {
+                            failed = false;
+                            const saves = card.counts?.saves;
+                            if (Number.isSafeInteger(saves) && saves >= 0) confirmedCount = saves;
+                        }
+                    } catch (readError) {
+                        if (current() && isWebOff(readError)) turnOff();
+                    } finally {
+                        entry.read = null;
+                    }
+                }
                 notice = reactionNotice(error);
                 // A temporary write restriction says nothing about the lost
                 // PUT. Preserve the explicit Undo even when showing a notice.
@@ -121,7 +143,8 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
             if (!current()) return;
             if (!failed) {
                 entry.uncertain = false;
-                entry.count = count();
+                entry.count = confirmedCount ?? count();
+                if (entry.preview === preview) preview.count = entry.count;
                 entry.saved = saved;
                 onChange(id, entry.preview);
             }
@@ -169,6 +192,10 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
             showing = enabled();
             publish(null);
         },
-        reset() { pending.clear(); failure = null; },
+        reset() {
+            for (const entry of pending.values()) entry.read?.abort();
+            pending.clear();
+            failure = null;
+        },
     };
 }

@@ -9,6 +9,7 @@
 // Manage profiles.
 
 import { ICONS, esc, onAvatarError } from "./view.js";
+import { onProfileDismiss } from "./profile-detail.js";
 import { rememberedChatAccount, rememberChatAccount } from "../chat/active-account.js";
 import {
     PROFILES_CHANGED, forYouConfig, forYouUserId, currentForYouSelection, forYouScreens, forYouSetupAPI, profilesChanged, requireForYouProfile,
@@ -486,7 +487,7 @@ export async function openSwitcher({ onImport = null, isCurrent = null, chats = 
         }
         return undefined;
     });
-    const closed = new Promise((resolve) => dialog.addEventListener("close", () => { dialog.remove(); resolve(); }, { once: true }));
+    const closed = new Promise((resolve) => onProfileDismiss(dialog, () => { dialog.remove(); resolve(); }));
     document.body.append(dialog);
     render();
     dialog.showModal();

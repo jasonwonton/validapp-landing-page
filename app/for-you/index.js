@@ -384,6 +384,15 @@ export async function createForYou(context) {
             },
             openProfile: async (owner) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null }),
             openScreen: context.openScreen, closeScreen: context.closeScreen, mediaKeys,
+            enabled, blocked: id => list.blockedProfiles.has(id),
+            // A viewer visit can suspend several dialogs while the profile
+            // module loads. Check access again before adding a history entry.
+            openViewer: async (owner, current) => {
+                const screens = await ensureProfiles();
+                if (current() && !list.blockedProfiles.has(owner.user_id)) {
+                    return screens.open({ owner, sourcePost: null, dwell: null });
+                }
+            },
         },
     });
     // Your For You profile in the header (the profile slot before Search).
@@ -398,6 +407,7 @@ export async function createForYou(context) {
         if (previous) document.querySelectorAll("dialog.fy-share-sheet[open]").forEach(dialog => dialog.close());
         hearts.reset();
         selection = next;
+        profiles?.selectionChanged();
         discover?.selectionChanged();
         reposts.sync();
         for (const player of players()) player.selectionChanged(previous);

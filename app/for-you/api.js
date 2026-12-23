@@ -8,6 +8,15 @@ import { clientVersion } from "./contract.js";
 
 const enc = encodeURIComponent;
 
+// Reconcile an ambiguous reaction using the exact post in this session.
+// Profile posts are only readable through the profile refresh endpoint.
+export async function readReactionCard(api, post, signal) {
+    const card = isAltOwner(post)
+        ? (await api.refreshPosts([post.id], { signal })).posts.find(item => item.id === post.id)
+        : await api.post(post.id, { signal });
+    if (card?.id === post.id) return card;
+}
+
 export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, demo = null }) {
     const headers = () => {
         const version = clientVersion();

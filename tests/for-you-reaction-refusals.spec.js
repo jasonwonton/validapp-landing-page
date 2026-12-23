@@ -172,3 +172,42 @@ test("a slow accepted video heart stays pink until I undo it", async ({ page }) 
         .toEqual([["PUT", put.path], ["DELETE", put.path]]);
     await expect(button).toHaveAttribute("aria-pressed", "false");
 });
+
+test("a stored repost with a lost response stays removable with no second PUT", async ({ page }, info) => {
+    await open(page, "fysetup=two");
+    const button = first(page).locator("[data-fy-action=repost]");
+    await expect(button).toHaveAccessibleName("Repost");
+    const id = await first(page).getAttribute("data-fy-page");
+    await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        const send = api.setRepost;
+        api.setRepost = async (...args) => {
+            await send(...args);
+            if (args[1]) throw { status: 408 };
+        };
+        for (const name of ["refreshPosts", "post"]) {
+            const load = api[name];
+            api[name] = async (...args) => {
+                const result = await load(...args);
+                if ((result.posts || [result]).some(post => post.saved_by_me)) window.confirmedRepostRead = true;
+                return result;
+            };
+        }
+    }, modulePath("for-you/profile-gate.js"));
+    await button.click();
+    await page.waitForFunction(() => window.confirmedRepostRead, null, { timeout: 3000 });
+    await expect(button).toHaveAccessibleName("Remove repost");
+    await expect(button).toHaveText("1");
+    await expect(first(page).locator("[data-fy-action=retry-repost]")).toBeHidden();
+    expect((await writes(page)).filter(r => r.path.includes("/save")).map(r => r.method)).toEqual(["PUT"]);
+    for (const colorScheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+        await page.screenshot({ path: info.outputPath("readback-" + colorScheme + ".png"), animations: "disabled", scale: "css" });
+    }
+    await button.click();
+    await expect.poll(async () => (await writes(page)).filter(r => r.path.includes("/save")).map(r => r.method)).toEqual(["PUT", "DELETE"]);
+    await expect(button).toHaveAccessibleName("Repost");
+    await expect(button).toHaveText("0");
+    expect((await writes(page)).filter(r => r.path.includes("/save")).every(r => r.path.includes("/posts/" + id + "/save"))).toBe(true);
+});
