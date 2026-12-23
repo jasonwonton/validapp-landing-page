@@ -888,11 +888,16 @@ export class ValidAPI {
         return this.request(`/users/${userId}/invites/status`);
     }
 
-    createInvite(userId, shareChannel = "web", { surface = null } = {}) {
+    createInvite(userId, shareChannel = "web", { surface = null, godMode = false } = {}) {
         return this.request(`/users/${userId}/invites`, {
             method: "POST",
-            // invite_surface names the screen for the invite funnel (play_lock, vote_prompt…).
-            body: JSON.stringify(surface ? { share_channel: shareChannel, invite_surface: surface } : { share_channel: shareChannel }),
+            // Only god_mode_pitch links enter verified referral progress.
+            // The screen name is separate and has no effect on eligibility.
+            body: JSON.stringify({
+                share_channel: shareChannel,
+                ...(surface ? { invite_surface: surface } : {}),
+                ...(godMode ? { invite_origin: "god_mode_pitch" } : {}),
+            }),
         });
     }
 
@@ -901,7 +906,7 @@ export class ValidAPI {
     // recorded; the same sendEventId makes a retry a no-op.
     recordInviteSent(userId, inviteId, { sendEventId = crypto.randomUUID(), recipientCount = 1 } = {}) {
         return this.request(`/users/${userId}/invites/${inviteId}/sent`, {
-            method: "POST",
+            method: "POST", keepalive: true,
             body: JSON.stringify({ send_event_id: sendEventId, recipient_count: recipientCount, recipient_phone_numbers: [] }),
         });
     }
