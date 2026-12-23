@@ -1010,9 +1010,7 @@ test("the send sheet cannot change profiles while making one public", async ({ p
     await expect(host.getByRole("radio", { name: /^Everyone/ })).toHaveAttribute("aria-checked", "true");
 });
 
-test("the + camera keeps both edges of a portrait feed on a tall phone, even after Flip", async ({ page }, testInfo) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await openWithIngest(page);
+async function portraitCamera(page) {
     await page.evaluate(() => {
         // Retain the mock on Navigator even if WebKit collects a MediaDevices wrapper.
         Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
@@ -1037,6 +1035,55 @@ test("the + camera keeps both edges of a portrait feed on a tall phone, even aft
             },
         } });
     });
+}
+
+for (const [width, height, theme] of [[320, 568, "dark"], [393, 778, "light"]]) {
+    test("For You shutter stays centered between takes in " + theme, async ({ page }, info) => {
+        await page.setViewportSize({ width, height });
+        await page.emulateMedia({ colorScheme: theme });
+        await openWithIngest(page);
+        await portraitCamera(page);
+        await page.evaluate(() => {
+            localStorage.setItem("valid.camera.recordWithoutSound", "1");
+            Object.defineProperty(navigator, "permissions", { configurable: true, value: { query: async () => ({ state: "denied" }) } });
+        });
+        await plus(page).click();
+        const preview = page.locator("[data-fy-rec-preview]");
+        await expect.poll(() => preview.evaluate(v => v.videoHeight)).toBe(960);
+        const shutter = page.locator("[data-fy-rec-shutter]");
+        const next = page.locator("[data-fy-rec-next]");
+        const shot = state => page.screenshot({ path: info.outputPath(`fy-${theme}-${state}.png`), animations: "disabled", scale: "css" });
+        await shot("ready");
+        const before = await shutter.boundingBox();
+        const selected = page.locator("[data-fy-rec-length].is-on");
+        await expect(selected).toHaveCSS("color", "rgb(255, 255, 255)");
+        expect((await selected.boundingBox()).width).toBeGreaterThanOrEqual(56);
+        await shutter.click();
+        await expect(shutter).toHaveAccessibleName("Stop recording");
+        await expect(page.locator("[data-fy-rec-progress]")).toHaveAttribute("aria-label", /^Recorded [1-9]/);
+        await shot("recording");
+        expect(await shutter.boundingBox()).toEqual(before);
+        await shutter.click();
+        await expect(next).toBeVisible();
+        await shot("paused");
+        expect(await shutter.boundingBox()).toEqual(before);
+        expect(before.x + before.width / 2).toBeCloseTo(width / 2, 0);
+        const done = await next.boundingBox();
+        const after = await shutter.boundingBox();
+        expect(after.x + after.width).toBeLessThanOrEqual(done.x);
+        // A selector-based click would follow a displaced shutter and miss this regression.
+        const press = () => page.mouse.click(before.x + before.width / 2, before.y + before.height / 2);
+        await press();
+        await expect(shutter).toHaveAccessibleName("Stop recording");
+        await press();
+        await expect(next).toBeVisible();
+    });
+}
+
+test("the + camera keeps both edges of a portrait feed on a tall phone, even after Flip", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWithIngest(page);
+    await portraitCamera(page);
     await plus(page).click();
     const video = page.locator("[data-fy-rec-preview]");
     for (const [height, mirrored] of [[960, true], [1280, false]]) {
