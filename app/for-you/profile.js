@@ -12,7 +12,7 @@ import { hasForYouProfile } from "./setup-model.js";
 import { createPostPlayer } from "./controller.js";
 import { CREATOR_MARK, ICONS, SCHOOL_MARK, avatarMarkup, esc } from "./view.js";
 import { shareSheet } from "./share.js";
-import { PROFILE_MORE_COPY, bellMarkup, bioMarkup, favoriteSongMarkup, loadFailedMarkup, openPhoto, setBell } from "./profile-more.js";
+import { PROFILE_MORE_COPY, bellAlerts, bellMarkup, bioMarkup, favoriteSongMarkup, loadFailedMarkup, openPhoto, setBell } from "./profile-more.js";
 
 // ProfileLoadErrorCard: a read that fails, or runs past 8 s, says so.
 const PROFILE_LOAD_BUDGET_MS = 8000;
@@ -761,18 +761,36 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         else { renderGrid(visit); void loadPosts(visit, true); }
     }
 
-    /** The bell (ForYouPostBell): a tap flips it; the line under Follow says what changed. */
+    /** The line under Follow. The iPhone shows what changed for 3 seconds; how to allow notifications stays. */
+    function bellLine(visit, text, stays = false) {
+        clearTimeout(visit.bellTimer);
+        visit.bellNotice = text;
+        renderHeader(visit);
+        if (text && !stays) visit.bellTimer = setTimeout(() => { if (open.has(visit)) bellLine(visit, null); }, 3_000);
+    }
+
+    /** The bell (AltPostProfileScreen.setBell): a tap flips it for the selected profile's follow. */
     async function toggleBell(visit) {
         const { profile } = visit;
         const button = visit.screen.querySelector("[data-fy-bell]");
         if (!profile || button?.disabled) return;
         button.disabled = true;
-        const result = await setBell(api, profile, selection()?.identity_id || null);
+        const alerts = profile.post_notifications === true ? null : bellAlerts(config(), hooks.notifications()).catch(() => "off");
+        const { on, error } = await setBell(api, profile, selection()?.identity_id || null);
         if (button.isConnected) button.disabled = false;
-        if (!result) return;
-        profile.post_notifications = result.on;
-        visit.bellNotice = result.on ? PROFILE_MORE_COPY.bellOn(profile.username) : PROFILE_MORE_COPY.bellOff(profile.username);
-        renderHeader(visit);
+        if (!open.has(visit) || visit.profile !== profile || error?.staleAccount) return;
+        if (error) {
+            // Not following any more (409), or switched off (404): the profile says whether to show the bell.
+            if (error.status === 409 || error.status === 404) await loadProfile(visit);
+            if (error.status !== 409 && open.has(visit) && visit.profile) bellLine(visit, PROFILE_MORE_COPY.bellFailed, true);
+            return;
+        }
+        profile.post_notifications = on;
+        bellLine(visit, on ? null : PROFILE_MORE_COPY.bellOff(profile.username));
+        const alert = on ? await alerts : null;
+        if (!alert || !open.has(visit) || visit.profile !== profile || profile.post_notifications !== true) return;
+        if (alert === "on") bellLine(visit, PROFILE_MORE_COPY.bellOn(profile.username));
+        else bellLine(visit, alert === "blocked" ? PROFILE_MORE_COPY.bellBlocked : PROFILE_MORE_COPY.bellNotEnabled, true);
     }
 
     async function followAction(visit, button) {
@@ -800,6 +818,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         if (!state) return;
         const wasFollowing = profile.is_following;
         Object.assign(profile, { is_following: state.following, requested: state.requested });
+        if (!state.following) visit.bellNotice = null;
         if (Number.isFinite(profile.followers) && wasFollowing !== state.following) profile.followers += state.following ? 1 : -1;
         renderHeader(visit);
         if (state.following && profile.is_private && !visit.posts.length) void loadPosts(visit, true);

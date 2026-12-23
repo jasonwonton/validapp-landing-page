@@ -174,6 +174,8 @@ export async function createForYou(context) {
     const hooks = {
         postShown: () => opening.postShown(),
         hearts, reposts, actorCheck, refreshActor: () => recheckSelection(true),
+        // The browser's notification permission, for the bell.
+        notifications: () => context.notifications?.() || null,
         // Posting (post.js), for the comments' Reply with video.
         loadPostFlow: () => import("./post.js"),
         openPost,
@@ -249,11 +251,12 @@ export async function createForYou(context) {
     }
     async function openChat(options = {}) {
         const account = getUserId();
-        if (!await canChat()) return false;
-        const actor = selection?.identity_id;
+        // A push opens as the profile it was sent to, whichever is selected.
+        if (options.push ? !chatEnabled() : !await canChat()) return false;
+        const actor = options.push ? options.identityId : selection?.identity_id;
         if (!actor) return false;
         chat = await import("../for-you-chat/index.js");
-        if (!chatEnabled() || account !== getUserId() || actor !== selection?.identity_id) return false;
+        if (!chatEnabled() || account !== getUserId() || (!options.push && actor !== selection?.identity_id)) return false;
         return chat.openForYouChat({ identityId: actor, ...options });
     }
 
@@ -935,7 +938,7 @@ export async function createForYou(context) {
     }
 
     /**
-     * A push's destination (app.js handleForYouLinkRoute, after it checked
+     * A push's destination (routes/push-links.js, after it checked
      * the link is this account's): `for_you_profile` opens that profile,
      * `for_you_follow_requests` your private profile's requests (the
      * iPhone's ForYouFollowRequestsSheet, with Done), and `for_you_post`

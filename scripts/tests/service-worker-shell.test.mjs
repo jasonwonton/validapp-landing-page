@@ -60,6 +60,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["asks/index.js", "Ask Me Received / Sent and Hidden askers load with the inbox, which needs the network"],
     ["asks/prompt-model.js", "the one-time Ask Me prompt's due check runs after sign-in reads /config and the profile from the server"],
     ["asks/prompt.js", "the one-time Ask Me prompt reads the link and sender access and turns the link on through the server; offline it waits for the next open"],
+    ["routes/push-links.js", "where a tapped push's open= goes: every one of those screens reads the server first; offline the tap leaves the person on the link's tab"],
     ["routes/deep-links.js", "a shared link (poll, TBH, profile, post, filter) is resolved through the server before it opens anything; offline it waits for the next start"],
     ["search/index.js", "searching all inbox history is a server search (POST /users/{id}/search); offline the loaded results stay and Enter says the search didn’t finish"],
     ["creator/index.js", "the Creator program reads and sends the account's submissions through the server"],

@@ -155,7 +155,11 @@ export function createDemoBackend({ getUserId }) {
         await delay(Number(params.get("foryoudelay") || 60));
         const p = url.pathname;
         if (p.endsWith("/activity/for-you")) return { enabled: true, profiles: [], groups: [] };
-        if (p.endsWith("/for-you-profiles/search") || p.includes("/for-you-chats") || p.includes("/for-you-messaging-pause")) return chatDemo(url, method, body, selection.identity_id);
+        if (p.endsWith("/for-you-profiles/search") || p.includes("/for-you-chats") || p.includes("/for-you-messaging-pause")) {
+            // As the server: any of this account's own profiles may act, not only the selected one.
+            const asked = body?.identity_id ?? url.searchParams.get("identity_id");
+            return chatDemo(url, method, body, selection.identity_id && asked?.startsWith("d4000000-") ? asked : selection.identity_id);
+        }
         if (p === "/for-you/chats/opener-rules") return null;
         let match;
         if ((match = p.match(/\/posts\/([^/]+)\/insight$/))) {

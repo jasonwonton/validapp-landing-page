@@ -6,7 +6,7 @@ import { showToast } from "../toast.js";
 
 // A room names an alternate identity, never a main account. Only make the
 // title actionable once the room has verified the peer for this visit.
-export function peerTitle({ host, screen, actor, valid, back }) {
+export function peerTitle({ host, screen, actor, valid, back, push = false }) {
     const title = screen.querySelector("header strong");
     const acting = "For You · " + title.querySelector("small").textContent;
     const button = document.createElement("button");
@@ -51,7 +51,7 @@ export function peerTitle({ host, screen, actor, valid, back }) {
         opening = true;
         try {
             const selection = await currentForYouSelection();
-            if (!current() || selection?.for_you_mode !== "profile" || selection.identity_id !== actor) return;
+            if (!current() || (!push && (selection?.for_you_mode !== "profile" || selection.identity_id !== actor))) return;
             await host.openProfile(owner, {
                 current,
                 opened(profile) {

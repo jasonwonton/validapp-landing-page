@@ -21,9 +21,9 @@ import { parentAccessRow } from "../parents/link.js";
 const KINDS = ["add", "message", "posts", "comments"];
 
 /**
- * @param {{ api: object, userId: string, showsActivityStatus?: boolean, presence?: { invalidate(): void }, openBlocked: () => void }} options
+ * @param {{ api: object, userId: string, showsActivityStatus?: boolean, presence?: { invalidate(): void }, openBlocked: () => void, parentCodeCheck?: (slot: Element) => Promise<string|null> }} options
  */
-export async function openPrivacy({ api, userId, showsActivityStatus = false, presence, openBlocked, openForYouBlocks = null }) {
+export async function openPrivacy({ api, userId, showsActivityStatus = false, presence, openBlocked, openForYouBlocks = null, parentCodeCheck }) {
     const existing = document.querySelector("dialog.privacy-screen");
     if (existing) return void existing.focus();
     const revision = api.sessionRevision;
@@ -80,7 +80,7 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
     };
 
     const discovery = usernameDiscovery({ api, userId, current, draw });
-    const parentAccess = parentAccessRow({ api, userId, current, draw, linked: () => void loadWhoCan() });
+    const parentAccess = parentAccessRow({ api, userId, current, draw, botCheck: parentCodeCheck, linked: () => void loadWhoCan() });
 
     async function loadWhoCan() {
         await Promise.all(KINDS.map(async (kind) => {

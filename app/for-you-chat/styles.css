@@ -4,6 +4,9 @@
 }
 .fy-dm > * { width: min(100%, 560px); margin-inline: auto; }
 .fy-dm .fy-screen-bar { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+.fy-dm .fy-screen-bar[data-dm-done] { grid-template-columns: 60px minmax(0, 1fr) 60px; }
+.fy-dm .fy-screen-bar[data-dm-done] > :last-child { justify-self: end; }
+.fy-dm .fy-screen-bar[data-dm-done] button[data-dm-back] { padding: 0 4px; color: var(--dark-teal); }
 .fy-dm .fy-screen-bar strong > * { display: block; overflow: hidden; text-overflow: ellipsis; }
 .fy-dm small { font-size: 14px; color: var(--muted); }
 .fy-dm .dm-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; padding: 8px 14px calc(12px + var(--safe-bottom)); }
