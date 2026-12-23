@@ -5,6 +5,7 @@
 // request shows once, with Remove / Follow back (Decline / Join for a group),
 // the warning when the viewer has no connection with the sender, and "…"
 // (Report, Block). Loaded when Requests opens; it needs the network.
+import { reconcileKeyedElements } from "../keyed-list.js";
 import { createFlows } from "../friends/flows.js";
 import { requestRowMarkup, faceMarkup, escapeHTML } from "../friends/view.js";
 import { COPY as FRIENDS_COPY } from "../friends/model.js";
@@ -36,6 +37,12 @@ export function createChatRequests({
     const handled = new Set();
     const busy = new Set();
     let entriesCache = [];
+    let generation = 0;
+
+    function currentSession() {
+        const turn = generation, owner = getUserId(), revision = api.sessionRevision;
+        return () => turn === generation && owner === getUserId() && revision === api.sessionRevision;
+    }
 
     function entries() {
         const chats = chatStore.state.chats;
@@ -105,70 +112,84 @@ export function createChatRequests({
         const body = screen.querySelector(".chat-requests-body");
         if (!body) return;
         entriesCache = entries();
-        const rows = entriesCache.map((entry) => entry.card
-            // The one request row, as on the Friends page; its keys say which entry.
-            ? requestRowMarkup(entry.card, { face: faceURL(entry.card.profile_picture_url || entry.chat?.pair_profile_picture_url), busy: busy.has(entry.key) })
-                .replace('<article class="friends-card friends-request"', `<article class="friends-card friends-request" data-request-key="${escapeHTML(entry.key)}"`)
-            : chatRowMarkup(entry));
-        body.innerHTML = `<p class="chat-requests-explainer">${escapeHTML(REQUESTS_EXPLAINER)}</p>${rows.length ? rows.join("")
-            : `<div class="friends-card chat-requests-empty"><span class="chat-requests-empty-icon">${TRAY}</span><strong>${escapeHTML(REQUESTS_EMPTY)}</strong></div>`}`;
+        // An earlier response can arrive between pointerdown and click.
+        // Keep unaffected request buttons attached through that refresh.
+        const rows = [{ key: "intro", html: `<p class="chat-requests-explainer">${escapeHTML(REQUESTS_EXPLAINER)}</p>` }];
+        for (const entry of entriesCache) {
+            const html = entry.card
+                ? requestRowMarkup(entry.card, { face: faceURL(entry.card.profile_picture_url || entry.chat?.pair_profile_picture_url), busy: busy.has(entry.key) })
+                    .replace('<article class="friends-card friends-request"', `<article class="friends-card friends-request" data-request-key="${escapeHTML(entry.key)}"`)
+                : chatRowMarkup(entry);
+            rows.push({ key: entry.key, html });
+        }
+        if (!entriesCache.length) rows.push({
+            key: "empty",
+            html: `<div class="friends-card chat-requests-empty"><span class="chat-requests-empty-icon">${TRAY}</span><strong>${escapeHTML(REQUESTS_EMPTY)}</strong></div>`,
+        });
+        reconcileKeyedElements(body, rows);
     }
 
     // ChatRequestsView's alert ("Couldn't update", the server's reason): a
     // Join or Decline the server refused (ChatRequestsModel.accept/ignore).
-    async function refused(error) {
+    async function refused(error, current) {
         const { alertSheet } = await import("../ui-dialogs.js");
+        if (!current()) return;
         await alertSheet({ title: "Couldn't update", message: userMessage(error, "Try again.") });
     }
 
     const entryFor = (key) => entriesCache.find((entry) => entry.key === key) || null;
     const entryForPerson = (personId) => entriesCache.find((entry) => entry.card && sameId(entry.card.user_id, personId)) || null;
 
-    async function accept(entry) {
-        if (!entry || busy.has(entry.key)) return;
-        if (entry.card) {
-            // Follow back: "Do you know {first}?" first when the card warns.
-            busy.add(entry.key); render();
-            try {
-                const result = await flows.followBack(entry.card);
-                if (result?.ok) {
-                    answer(entry);
-                    feedback?.("success");
-                    onAnswered?.(entry.chat?.id || result.chat_id || entry.card.chat_id || null, true);
-                } else if (result?.message) showToast?.(result.message);
-            } finally { busy.delete(entry.key); render(); }
-            return;
-        }
+    async function answerInvitation(entry, accepting) {
+        const current = currentSession();
         busy.add(entry.key);
         const restore = answer(entry);
         try {
-            const chat = await api.acceptChatInvitation(getUserId(), entry.chat.membership_id);
-            feedback?.("success");
-            onAnswered?.(chat?.id || entry.chat.id, true, chat);
+            if (accepting) {
+                const chat = await api.acceptChatInvitation(getUserId(), entry.chat.membership_id);
+                if (!current()) return;
+                feedback?.("success");
+                onAnswered?.(chat?.id || entry.chat.id, true, chat);
+            } else {
+                await api.declineChatInvitation(getUserId(), entry.chat.membership_id);
+                if (current()) onAnswered?.(entry.chat.id, false);
+            }
         } catch (error) {
+            if (!current()) return;
             restore();
-            void refused(error);
-        } finally { busy.delete(entry.key); render(); }
+            void refused(error, current);
+        } finally {
+            if (current()) { busy.delete(entry.key); render(); }
+        }
+    }
+
+    async function accept(entry) {
+        if (!entry || busy.has(entry.key)) return;
+        if (!entry.card) return answerInvitation(entry, true);
+        const current = currentSession();
+        busy.add(entry.key);
+        render();
+        try {
+            const result = await flows.followBack(entry.card);
+            if (!current()) return;
+            if (result?.ok) {
+                answer(entry);
+                feedback?.("success");
+                onAnswered?.(entry.chat?.id || result.chat_id || entry.card.chat_id || null, true);
+            } else if (result?.message) showToast?.(result.message);
+        } finally {
+            if (current()) { busy.delete(entry.key); render(); }
+        }
     }
 
     async function ignore(entry) {
         if (!entry || busy.has(entry.key)) return;
-        if (entry.card) {
-            // Remove asks first (FollowersCopy); quiet on the server.
-            const result = await flows.removeRequest(entry.card);
-            if (result?.ok) { answer(entry); onAnswered?.(entry.chat?.id || entry.card.chat_id || null, false); }
-            else if (result?.message) showToast?.(result.message);
-            return;
-        }
-        busy.add(entry.key);
-        const restore = answer(entry);
-        try {
-            await api.declineChatInvitation(getUserId(), entry.chat.membership_id);
-            onAnswered?.(entry.chat.id, false);
-        } catch (error) {
-            restore();
-            void refused(error);
-        } finally { busy.delete(entry.key); render(); }
+        if (!entry.card) return answerInvitation(entry, false);
+        const current = currentSession();
+        const result = await flows.removeRequest(entry.card);
+        if (!current()) return;
+        if (result?.ok) { answer(entry); onAnswered?.(entry.chat?.id || entry.card.chat_id || null, false); }
+        else if (result?.message) showToast?.(result.message);
     }
 
     async function more(entry) {
@@ -178,7 +199,9 @@ export function createChatRequests({
             last_name: entry.chat.invited_by_last_name || "", username: entry.chat.invited_by_username || null,
             display_name: inviterName(entry.chat), profile_picture_url: entry.chat.pair_profile_picture_url || null,
         };
+        const current = currentSession();
         const result = await flows.personMenu(person);
+        if (!current()) return;
         // Report (which blocks) and Block end the request.
         if (result?.ok) { answer(entry); onAnswered?.(entry.chat?.id || entry.card?.chat_id || null, false); }
         else if (result?.message) showToast?.(result.message);
@@ -215,6 +238,12 @@ export function createChatRequests({
         entries,
         /** Pull the requests list again (the screen opening, a push). */
         refresh: () => friends?.store?.loadRequests?.({ force: true }),
-        reset() { handled.clear(); busy.clear(); entriesCache = []; },
+        reset() {
+            generation++;
+            handled.clear();
+            busy.clear();
+            entriesCache = [];
+            screen.querySelector(".chat-requests-body")?.replaceChildren();
+        },
     };
 }

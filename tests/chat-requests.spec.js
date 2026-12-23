@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
 
 // Chats → Requests as iOS 1.6072 draws it (ChatRequestsInboxRow,
 // ChatRequestsView, ChatRequestsModel.entries): invitations leave the list
@@ -92,6 +93,31 @@ test("invitations alone still make the row; with nothing waiting it is gone and 
     await expect(requestsRow(page)).toHaveCount(0);
 });
 
+test("the first decline completing mid-press keeps the next Remove button active", async ({ page }) => {
+    await openChats(page, "&friends=empty");
+    await requestsRow(page).click();
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const decline = DemoAPI.prototype.declineChatInvitation;
+        window.declines = [];
+        DemoAPI.prototype.declineChatInvitation = async function (owner, membership) {
+            window.declines.push(membership);
+            if (window.declines.length === 1) await new Promise(resolve => { window.finishDecline = resolve; });
+            await decline.call(this, owner, membership);
+        };
+    }, modulePath("demo-api.js"));
+    await screen(page).getByRole("button", { name: "Decline Art Club" }).click();
+    const remove = screen(page).getByRole("button", { name: /^Remove Ava/ });
+    await remove.focus();
+    await remove.hover();
+    await page.mouse.down();
+    await page.evaluate(() => window.finishDecline());
+    await page.mouse.up();
+    await expect(screen(page)).toContainText("No requests right now");
+    expect(await page.evaluate(() => new Set(window.declines).size)).toBe(2);
+    expect(await page.evaluate(() => window.declines.length)).toBe(2);
+});
+
 test("a deep link to Requests opens it after sign-in, and Back leaves it", async ({ page }) => {
     await page.goto("/app/?demo=1&signin=1&tab=chats&requests=1");
     await page.getByRole("button", { name: /^sign in$/i }).click();
@@ -101,11 +127,13 @@ test("a deep link to Requests opens it after sign-in, and Back leaves it", async
 
 test("a refused Join says the server's reason in Couldn't update, and the request comes back", async ({ page }) => {
     await openChats(page);
-    await page.evaluate(async () => {
-        const { DemoAPI } = await import("/app/demo-api.js");
-        const { APIError } = await import("/app/api.js");
-        DemoAPI.prototype.acceptChatInvitation = async function () { throw new APIError("This group is full.", 409, { code: "chat_full", message: "This group is full." }); };
-    });
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        DemoAPI.prototype.acceptChatInvitation = async function () {
+            const message = "This group is full.";
+            throw Object.assign(new Error(message), { status: 409, detail: { code: "chat_full", message } });
+        };
+    }, modulePath("demo-api.js"));
     await requestsRow(page).click();
     await screen(page).getByRole("button", { name: "Join Art Club" }).click();
     const alert = page.getByRole("dialog", { name: "Couldn't update" });
@@ -115,15 +143,14 @@ test("a refused Join says the server's reason in Couldn't update, and the reques
 });
 
 test("one account's answered requests never hide the next account's", async ({ page }) => {
-    test.skip(Boolean(process.env.PLAYWRIGHT_DIST), "demo-api.js is inside the bundle: its decline can't be stubbed there");
     await page.goto("/app/?demo=1&signin=1");
-    await page.evaluate(async () => {
-        const { DemoAPI } = await import("/app/demo-api.js");
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
         const getChats = DemoAPI.prototype.getChats;
         DemoAPI.prototype.getChats = async function (...args) { window.__demo = this; return getChats.apply(this, args); };
         // The decline fails quietly on the server's side for this test: the row stays in the data.
         DemoAPI.prototype.declineChatInvitation = async function () { return {}; };
-    });
+    }, modulePath("demo-api.js"));
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await requestsRow(page).click();
@@ -136,4 +163,52 @@ test("one account's answered requests never hide the next account's", async ({ p
         window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
     });
     await expect(screen(page).locator("article.friends-request").filter({ hasText: "Art Club" })).toHaveCount(1, { timeout: 15_000 });
+});
+
+test("an invitation reply cannot update another session's requests", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1");
+    const outcomes = await page.evaluate(async path => {
+        const { createChatRequests } = await import(path);
+        const answers = [];
+        for (const action of ["accept", "ignore"]) {
+            const screen = document.createElement("section");
+            screen.innerHTML = '<div class="chat-requests-body"></div>';
+            const chat = { id: "group", membership_id: "invite", membership_status: "invited", name: "Club", display_name: "Club" };
+            let finish;
+            const pending = new Promise(resolve => { finish = resolve; });
+            const api = { acceptChatInvitation: () => pending, declineChatInvitation: () => pending };
+            const view = createChatRequests({
+                screen, api, chatStore: { state: { chats: [chat] } },
+                getUserId: () => "viewer", inviterName: () => "Friend", faceURL: () => "",
+                onAnswered: () => answers.push(action),
+            });
+            view.render();
+            screen.querySelector("[data-request-" + action + "]").click();
+            // The same user signs in again and sees the same group.
+            view.reset();
+            view.render();
+            finish(chat);
+            await pending;
+            if (!screen.querySelector("[data-request-" + action + "]")) answers.push("lost row");
+        }
+        return answers;
+    }, modulePath("chat/requests.js"));
+    expect(outcomes).toEqual([]);
+});
+
+test("Join and Follow back use the Friends action colors in both themes", async ({ page }, info) => {
+    await openChats(page);
+    await requestsRow(page).click();
+    const actions = screen(page).locator(".friends-decision-accept");
+    await expect(actions.first()).toBeVisible();
+    for (const colorScheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+        const colors = await actions.evaluateAll(buttons => buttons.map(button => {
+            const style = getComputedStyle(button);
+            return [style.backgroundColor, style.color];
+        }));
+        for (const pair of colors) expect(pair).toEqual(["rgb(52, 199, 89)", "rgb(0, 0, 0)"]);
+        await page.screenshot({ path: info.outputPath("requests-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
+    }
 });

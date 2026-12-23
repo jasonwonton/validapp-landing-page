@@ -1164,6 +1164,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         } catch { /* A failed optional module must leave ordinary chats usable. */ }
     }
     window.addEventListener("valid:signed-out", () => {
+        requestsView?.reset();
         resetSearch();
         activation = null;
         resetSocial();

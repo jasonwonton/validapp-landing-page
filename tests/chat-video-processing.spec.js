@@ -74,14 +74,21 @@ test("a processing video waits, then plays its H.264 rendition", async ({ page }
         const readyState = element.readyState;
         const before = element.currentTime;
         await element.play();
-        await new Promise((resolve) => setTimeout(resolve, 400));
-        return { readyState, before, after: element.currentTime, width: element.videoWidth,
+        return { readyState, before, width: element.videoWidth,
             h264: element.canPlayType('video/mp4; codecs="avc1.640028"') };
     });
     expect(playback.h264).not.toBe("");
     expect(playback.readyState).toBeGreaterThanOrEqual(3);
     expect(playback.width).toBeGreaterThan(0);
-    expect(playback.after).toBeGreaterThan(playback.before);
+    // The fixture loops every 200 ms. A fixed 400 ms sample can land
+    // at the start again even when two full loops have played.
+    let previous = playback.before;
+    await expect.poll(async () => {
+        const { time, paused } = await video.evaluate(el => ({ time: el.currentTime, paused: el.paused }));
+        const advanced = !paused && time > previous;
+        previous = time;
+        return advanced;
+    }, { intervals: [43, 79, 113] }).toBe(true);
 });
 
 test("a video with no rendition sends the viewer to the app", async ({ page }) => {
