@@ -10,7 +10,7 @@ import { uiIcon } from "../ui-icons.js";
 import { userMessage } from "../user-message.js";
 import { escapeChatHTML as esc } from "../chat/models.js";
 import { acceptedRoom, safetyPeople, activities, actions, appendUnique, canShowHangout, createPayload, mergePage, reviewTitle, schoolChoice, selectionLimit, sentNotice, whenPayload } from "./model.js";
-import { action, album, shortName, canAdd, changeView, detail, editor, frame, friendView, historyView, home, homeAlbum, inviteButton, isMember, linkMessage, media, peopleView, photoView, sentView, whatStep, whenStep } from "./view.js";
+import { action, album, shortName, canAdd, changeView, detail, editor, frame, friendView, historyView, home, homeAlbum, inviteButton, isMember, linkMessage, media, peopleView, photoView, planRows, rowAction, sentView, whatStep, whenStep } from "./view.js";
 
 const encode = encodeURIComponent;
 const cursor = value => value ? "?cursor=" + encode(value) : "";
@@ -136,6 +136,9 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             const button = event.target.closest("[data-plan]");
             if (!button || button.disabled || !valid(s)) return;
             const {plan,id} = button.dataset;
+            // A tap on a swiped row puts it back, like the iPhone's list.
+            const swiped = button.closest(".pl-swipe");
+            if (plan === "plan" && swiped?.scrollLeft > 4) return void (swiped.scrollLeft = 0);
             if (plan === "exit" || (plan === "back" && !s.back)) return void exit(s);
             if (plan === "back" && s.busy?.page) {
                 s.busy.page.abort();
@@ -143,6 +146,12 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             }
             void run(s,() => click(s,plan,id));
         });
+        // One row is open at a time: touching or focusing elsewhere closes it.
+        const closeRows = event => {
+            for (const row of screen.querySelectorAll(".pl-swipe")) if (!row.contains(event.target)) row.scrollLeft = 0;
+        };
+        screen.addEventListener("pointerdown",closeRows);
+        screen.addEventListener("focusin",closeRows);
         const pager = () => screen.querySelector(".pl-friend, [data-album-item]");
         function pageBy(surface,delta) {
             if (!valid(s) || !surface || surface !== pager()) return;
@@ -905,15 +914,32 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         reset();
         return openChat(room);
     }
+    // PlanEndCopy: the same question from the plan's page and from a swiped row.
+    const confirmEnd = (p,key) => confirmSheet({
+        title:key === "leave" ? "Can't make it?" : "Cancel this plan?",
+        message:key === "leave" ? "You stay in the chat."
+            : p.status === "pending" ? "It just ends. Nobody's told why." : "Everyone in the chat sees it was cancelled. The chat stays.",
+        confirmLabel:key === "leave" ? "I can't make it" : "Cancel plan",cancelLabel:"Keep it",destructive:true});
+    // PlansListModel.perform: a swiped row leaves the list once the server
+    // agrees. A plan that was already over has nothing left to end.
+    async function endRow(s,key,id) {
+        const p = s.plans?.find(row=>row.id === id);
+        if (!p || rowAction(p) !== key || !await confirmEnd(p,key) || !valid(s)) return;
+        s.planId = id;
+        try { await write(s,planPath(id,"/"+key)); }
+        catch (error) {
+            if (!valid(s)) return;
+            if (!["plan_unavailable","plan_not_found"].includes(error?.detail?.code)) return notice(s,userMessage(error,"That didn't go through. Try again."));
+        }
+        notice(s,"");
+        s.plans = s.plans.filter(row=>row.id !== id);
+        const section = screen.querySelector(".pl-plans");
+        if (section) section.innerHTML = planRows(s.plans,s.user);
+    }
     async function end(s,key) {
         const p = s.plan;
-        const pass = key === "pass";
-        const title = pass ? "Not now?" : key === "leave" ? "Can't make it?" : "Cancel this plan?";
-        const message = pass ? (p.invited_by || p.organizer).first_name + " won't be told." : key === "leave" ? "You stay in the chat."
-            : p.status === "pending" ? "It just ends. Nobody's told why." : "Everyone in the chat sees it was cancelled. The chat stays.";
         // Not now is one private tap; ending or leaving a plan asks first.
-        const label = pass ? "Not now" : key === "leave" ? "I can't make it" : "Cancel plan";
-        if (!pass && !await confirmSheet({title,message,confirmLabel:label,cancelLabel:"Keep it",destructive:true})) return;
+        if (key !== "pass" && !await confirmEnd(p,key)) return;
         if (s.fromStrip) {
             if (!valid(s)) return;
             const index = friendCards(s.strip.plans,p.organizer.user_id).indexOf(p);
@@ -1011,6 +1037,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         switch (key) {
         case "back": return s.back();
         case "retry": s.loading = s.retry; return s.retry();
+        case "row-cancel": case "row-leave": return endRow(s,key.slice(4),id);
         case "more-history": return history(s,true);
         case "plan": {
             // A row of the list goes to the plan's chat once it has one.
