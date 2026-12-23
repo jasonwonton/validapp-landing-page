@@ -6,7 +6,7 @@ import {
     COPY, displayName, isSearching, listFailureMessage, looksLikeUsername, matchesQuery, normalizeUsername, rowPill, sameId,
 } from "./model.js";
 import {
-    emptyCardMarkup, followContentMarkup, followRowMarkup, followTabsMarkup, inlineFriendsMarkup, listFrameMarkup, noticesMarkup,
+    contactsSlotMarkup, emptyCardMarkup, followContentMarkup, followRowMarkup, followTabsMarkup, inlineFriendsMarkup, listFrameMarkup, noticesMarkup,
     pageFrameMarkup, requestsSectionMarkup, searchResultsMarkup, suggestionsSectionMarkup, sentSectionMarkup, spinnerMarkup, suggestionRowMarkup,
 } from "./view.js";
 import {
@@ -24,14 +24,27 @@ const LOOKUP_DEBOUNCE_MS = 400;
 
 // Keep each unchanged request in place through a refresh. Replacing a pressed
 // button loses the click. Changed identities, warnings and actions must redraw.
+// A section stays the same element while others come and go around it, and
+// what contacts/ drew in its slot is never touched.
 function updateRows(container, incoming) {
     let current = container.firstElementChild;
     for (const row of Array.from(incoming.children)) {
+        if (row.matches(".friends-section, [data-friends-contacts]")) {
+            let same = current;
+            while (same && same.className !== row.className) same = same.nextElementSibling;
+            if (!same) { container.insertBefore(row, current); continue; }
+            while (current !== same) {
+                const gone = current;
+                current = current.nextElementSibling;
+                gone.remove();
+            }
+            if (!same.matches("[data-friends-contacts]")) updateRows(same, row);
+            current = same.nextElementSibling;
+            continue;
+        }
         const next = current?.nextElementSibling;
         if (!current) container.append(row);
-        else if (current.matches(".friends-section") && current.className === row.className) {
-            updateRows(current, row);
-        } else if (!current.isEqualNode(row)) current.replaceWith(row);
+        else if (!current.isEqualNode(row)) current.replaceWith(row);
         current = next;
     }
     while (current) {
@@ -66,6 +79,7 @@ const isOpen = (screen) => Boolean(screen && !screen.classList.contains("hidden"
 export function createFriendsPages({
     store, flows, faceURL, getUserId, getAPI, openScreen, closeScreen, openProfile, leaveForChat, chatsOn,
     offerWave = (_, result) => result, postingIdentities = () => false, openRequest, reviewOutsideChats,
+    schoolEmailBadges = () => false,
 }) {
     let page = null;
     let list = null;
@@ -87,7 +101,11 @@ export function createFriendsPages({
         limit: SEARCH_BATCH,
         error: null,
         openingId: null,
+        landing: null, // the section to show first, until the lists have loaded or someone moves the page
+        returnTo: null, // where the page was when it was left for a chat or a request
     };
+    let schoolMark = null;
+    let contactsSlot = null;
     const listView = { tab: "friends", query: "", error: null, moreFailed: false, loadingMore: false, observer: null };
 
     const faceOf = (person) => (person?.profile_picture_url ? faceURL(person.profile_picture_url) : null);
@@ -99,18 +117,30 @@ export function createFriendsPages({
         if (page) return page;
         page = makeScreen("friendsScreen", COPY.title);
         page.innerHTML = pageFrameMarkup();
+        contactsSlot = document.createElement("div");
+        contactsSlot.innerHTML = contactsSlotMarkup();
+        contactsSlot = contactsSlot.firstElementChild;
         page.addEventListener("click", onPageClick);
         // Back restores the mounted page without open(). A request may have
         // been answered or its sender blocked while this page was hidden.
         window.addEventListener("popstate", event => {
-            if (event.state?.detail === page.id && isOpen(page)) render();
+            if (event.state?.detail !== page.id || !isOpen(page)) return;
+            render();
+            // Hidden, the page lost its place; reopening it starts at the top.
+            if (view.returnTo != null) page.scrollTop = view.returnTo;
+            view.returnTo = null;
         });
+        for (const type of ["pointerdown", "wheel", "keydown"]) page.addEventListener(type, () => { view.landing = null; }, { passive: true });
         page.querySelector("[data-friends-search]").addEventListener("input", (event) => onSearch(event.target.value));
         return page;
     }
 
-    /** Opens the page (Chats header, or Quick Add's See all on Suggested). */
-    function open({ opensAllSuggestions = false } = {}) {
+    /**
+     * Opens the page at the top: Added you, then Find friends (Chats, a push,
+     * Notifications), with every suggestion after Quick Add's See all.
+     * `section: "friends"` shows "Friends · 4" first (your profile's Friends).
+     */
+    function open({ opensAllSuggestions = false, section = null } = {}) {
         ensurePage();
         clearDirectory();
         view.allSuggestions = opensAllSuggestions;
@@ -118,11 +148,21 @@ export function createFriendsPages({
         view.moreFailed = false;
         view.expanded = false;
         view.error = null;
+        view.landing = section;
+        view.returnTo = null;
         setQuery("");
         page.querySelector("[data-friends-search]").value = "";
         render();
         openScreen(page);
-        void store.loadPage().then(render);
+        land();
+        void store.loadPage().then(() => {
+            render();
+            view.landing = null;
+        });
+    }
+
+    function land() {
+        if (view.landing === "friends") page.querySelector(".friends-inline")?.scrollIntoView({ block: "start" });
     }
 
     function close() {
@@ -215,6 +255,12 @@ export function createFriendsPages({
         if (action === "more-matches") { view.limit += SEARCH_BATCH; return render(); }
         if (action === "retry-directory") { void readDirectory(); return render(); }
         if (action === "dismiss-error") { view.error = null; return render(); }
+        if (action === "clear-search") {
+            const input = page.querySelector("[data-friends-search]");
+            input.value = "";
+            onSearch("");
+            return input.focus();
+        }
         if (action === "open-list") return openList();
         if (action === "see-all") { view.expanded = true; return render(); }
         if (action === "retry") { void store.loadPage().then(render); return render(); }
@@ -295,7 +341,7 @@ export function createFriendsPages({
         try {
             const result = await flows.chatRoom(person);
             if (!current() || !eligible()) return;
-            if (result.ok) return leaveForChat(result.chatId);
+            if (result.ok) return leaveForChat(result.chatId, { overFriends: true });
             showResult(result);
         } finally { intent.abort(); }
     }
@@ -324,14 +370,19 @@ export function createFriendsPages({
     function render() {
         if (!page) return;
         view.observer?.disconnect();
+        page.querySelector("[data-friends-action='clear-search']").hidden = !page.querySelector("[data-friends-search]").value;
         page.querySelector("[data-friends-notices]").innerHTML = noticesMarkup({ limit: store.addLimitMessage(), error: view.error });
         const content = page.querySelector("[data-friends-content]");
         content.setAttribute("aria-busy", String(!store.state.requests && !store.state.requestsError));
         const incoming = document.createElement("template");
         incoming.innerHTML = isSearching(view.query) ? searchMarkup() : friendsMarkup();
         updateRows(content, incoming.content);
-        const more = content.querySelector('[data-friends-action="more-friends"]');
-        if (more && !view.moreFailed && typeof IntersectionObserver === "function") {
+        // The one slot, with whatever contacts/ drew, comes back after a search.
+        const slot = content.querySelector("[data-friends-contacts]");
+        if (slot && slot !== contactsSlot) slot.replaceWith(contactsSlot);
+        if (isOpen(page)) land();
+        const more = content.querySelector("[data-friends-more]");
+        if (more) {
             view.observer ??= new IntersectionObserver(entries => {
                 if (entries.some(entry => entry.isIntersecting && content.contains(entry.target))) void loadNextFriends();
             }, { root: page, rootMargin: "160px" });
@@ -339,11 +390,23 @@ export function createFriendsPages({
         }
     }
 
+    /** The School email verified mark after a request's name (ChatRequestRow), when the server shows badges. */
+    function badgeOf(card) {
+        if (card.school_email_verified !== true || !schoolEmailBadges()) return "";
+        if (schoolMark) return schoolMark();
+        void import("../settings/school-email-badge.js").then(async (badge) => {
+            await badge.ensureBadgeStyles();
+            schoolMark = badge.markMarkup;
+            refresh();
+        }).catch(() => { /* The name stands alone. */ });
+        return "";
+    }
+
     function friendsMarkup() {
         const s = store.state;
         let html = requestsSectionMarkup({
-            cards: store.incoming(), expanded: view.expanded, faceOf, busyOf, now: new Date(),
-        });
+            cards: store.incoming(), expanded: view.expanded, faceOf, busyOf, now: new Date(), badgeOf,
+        }) + contactsSlotMarkup();
         const friends = store.friendItems();
         const suggestions = s.friends || s.friendsError ? suggestedMarkup(friends.length > 0) : "";
         html += suggestions;
@@ -351,7 +414,9 @@ export function createFriendsPages({
         else if (s.friendsError && !friends.length) html += emptyCardMarkup({ icon: "person", title: COPY.loadFailed, retry: true });
         else if (friends.length) html += inlineFriendsMarkup({
             friends: friends.slice(0, view.inlineLimit), total: s.friends.total ?? friends.length, faceOf, busyOf, openingId: view.openingId, chatAvailable: chatsOn(),
-            more: friends.length > view.inlineLimit || s.friends.nextCursor, failed: view.moreFailed, loading: view.paging,
+            more: friends.length > view.inlineLimit || s.friends.nextCursor, failed: view.moreFailed,
+            // With For You profiles on there are only Friends and Sent, and both are here.
+            opensList: !postingIdentities(),
         });
         else if (!suggestions) html += emptyCardMarkup({ icon: "group", title: COPY.noFriends, detail: COPY.noFriendsDetail });
         // Sent requests still waiting (a follow of a public account waits on no one).
@@ -638,7 +703,9 @@ export function createFriendsPages({
 
     function closeAll({ leaving = false } = {}) {
         if (isOpen(list)) closeScreen(list, { leaving });
-        if (isOpen(page)) closeScreen(page, { leaving });
+        if (!isOpen(page)) return;
+        view.returnTo = leaving ? page.scrollTop : null;
+        closeScreen(page, { leaving });
     }
 
     function reset() {
@@ -647,7 +714,8 @@ export function createFriendsPages({
         listView.observer?.disconnect();
         closeAll({ leaving: true });
         view.observer?.disconnect();
-        Object.assign(view, { paging: null, moreFailed: false, allSuggestions: false, expanded: false, query: "", lookupKey: null, lookupState: null, lookupPerson: null, classmates: null, error: null, openingId: null });
+        contactsSlot?.replaceChildren(); // the last account's
+        Object.assign(view, { paging: null, moreFailed: false, allSuggestions: false, expanded: false, query: "", lookupKey: null, lookupState: null, lookupPerson: null, classmates: null, error: null, openingId: null, landing: null, returnTo: null });
         Object.assign(listView, { tab: "friends", query: "", error: null, moreFailed: false, loadingMore: false });
     }
 
@@ -655,6 +723,7 @@ export function createFriendsPages({
         open, close, openList, refresh, closeAll, reset,
         get screen() { return page; },
         get listScreen() { return list; },
+        get contactsSlot() { return ensurePage() && contactsSlot; },
         isOpen: () => isOpen(page) || isOpen(list),
     };
 }

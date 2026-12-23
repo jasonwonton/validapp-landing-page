@@ -15,6 +15,7 @@ export const COPY = Object.freeze({
     noMatches: "No matches",
     sentRequestsTitle: "Sent requests",
     loadMoreFailed: "Couldn't load more friends.",
+    clearSearch: "Clear search",
     unfriendTitle: (name) => `Remove ${name} as a friend?`,
     removeFriend: "Remove friend",
     remove: "Remove",
