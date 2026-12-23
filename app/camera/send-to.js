@@ -114,6 +114,28 @@ export function sendSummary(names) {
     return names.length <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} +${names.length - 2}`;
 }
 
+// SendToSelection.selectAllCeiling: the most one Select all chooses.
+const SELECT_ALL_CEILING = 100;
+
+// MementoAudienceMemory: the chats the last Memento sent from Send To went to,
+// chat ids only, per account on this browser.
+const lastTimeKey = (userId) => `valid:memento-last-audience:${userId}`;
+export function rememberAudience(userId, chatIds) {
+    try { localStorage.setItem(lastTimeKey(userId), JSON.stringify([...chatIds].map(String))); } catch (_) { /* No row next time. */ }
+}
+export function recallAudience(userId) {
+    try {
+        const ids = JSON.parse(localStorage.getItem(lastTimeKey(userId)) || "[]");
+        return new Set(Array.isArray(ids) ? ids.map(String) : []);
+    } catch (_) { return new Set(); }
+}
+
+// SendToLastTime.subtitle: "Crew, Ana, Ben and 20 more".
+export function lastTimeSubtitle(names) {
+    const head = names.slice(0, 3).join(", ");
+    return names.length > 3 ? `${head} and ${names.length - 3} more` : head;
+}
+
 const activity = (chat) => Math.max(...[chat.last_message_at, chat.unacknowledged_missed_call_at].map((value) => Date.parse(value) || 0))
     || Date.parse(chat.updated_at) || 0;
 const normalizedQuery = (value) => String(value || "").trim().toLowerCase().replace(/^@/, "");
@@ -152,6 +174,7 @@ export function openSendTo({
     const id = `send-to-${++sheetSequence}`;
     const cap = memento ? mementoAudienceCap(config) : Infinity;
     const kept = keptChat ? normalizeChat(keptChat) : null;
+    const remembered = memento ? recallAudience(userId) : new Set();
     const state = {
         loading: true, error: "", query: "", working: false, limit: PEOPLE_BATCH, peopleFailed: false,
         chats: kept ? [kept] : [], people: [], classmates: [], blocked: new Set(),
@@ -229,7 +252,7 @@ export function openSendTo({
             { key: "invites", title: inviteCopy.title, note: inviteCopy.note, invites: state.invites },
             { key: "streaks", title: "Save your streaks", chats: streaks },
             { key: "best", title: "Best friends", chats: best },
-            { key: "recent", title: "Recent chats", chats: recent, selectAll: memento },
+            { key: "recent", title: "Recent chats", chats: recent },
             { key: "people", title: recent.length ? "Start a chat with" : "People", people: state.people.filter((person) => !picked.has(person.id)) },
         ];
     }
@@ -244,6 +267,44 @@ export function openSendTo({
     // Select all covers Save your streaks, Best friends and Recent chats, in list order.
     function selectAllIds() {
         return sections().filter((section) => section.chats).flatMap((section) => section.chats).filter(selectable).map((chat) => chat.id);
+    }
+
+    // MementoAudienceMemory.lastTime: only chats still offered today, and up to
+    // the cap; the row shows for a send that went to several chats.
+    function lastTimeIds() {
+        if (normalizedQuery(state.query)) return [];
+        const ids = selectAllIds().filter((chatId) => remembered.has(chatId) && chatId !== kept?.id).slice(0, cap);
+        return ids.length > 1 ? ids : [];
+    }
+
+    const selectAllLimit = Math.min(cap, SELECT_ALL_CEILING);
+    // SendToSelection.allSelected: everything covered is chosen, or as many as one tap chooses.
+    const allSelected = (ids) => ids.length > 0 && (ids.every((chatId) => state.chosenChats.has(chatId))
+        || (chosenCount() >= selectAllLimit && ids.some((chatId) => state.chosenChats.has(chatId))));
+
+    // SendToRecipientList.groupRow.
+    function groupRow(kind, title, subtitle, icon, on) {
+        return `<button type="button" class="send-to-row send-to-group ${on ? "is-on" : ""}" data-send-to-group="${kind}" aria-pressed="${on}" aria-label="${title}" aria-description="${escapeHTML(subtitle)}"><span class="send-to-avatar send-to-group-icon" aria-hidden="true">${uiIcon(icon)}</span><span class="send-to-row-copy"><strong>${title}</strong><small>${escapeHTML(subtitle)}</small></span>${mark(on)}</button>`;
+    }
+
+    function quickRows() {
+        const all = selectAllIds(), last = lastTimeIds();
+        let rows = "";
+        if (last.length) {
+            const chats = chatById();
+            rows += groupRow("last", "Same as last time", lastTimeSubtitle(last.map((chatId) => chats.get(chatId).display_name)), "clock", allSelected(last));
+        }
+        if (all.length > 1) {
+            const on = allSelected(all);
+            const cutOff = chosenCount() >= selectAllLimit && all.some((chatId) => !state.chosenChats.has(chatId));
+            const friends = config?.friends_enabled === true && state.chats.some((chat) => !isGroupChatSummary(chat) && chat.friendship === "friends");
+            rows += groupRow("all", on ? "Deselect all" : "Select all",
+                !cutOff ? `All ${all.length} ${friends ? "friends and chats" : "chats"}`
+                    : cap <= SELECT_ALL_CEILING ? `Selected ${selectAllLimit} \u2014 the most per send`
+                        : `Selected the first ${selectAllLimit} \u2014 tap anyone else to add them`,
+                "group", on);
+        }
+        return rows;
     }
 
     function avatar(name, url) {
@@ -301,15 +362,11 @@ export function openSendTo({
             list.innerHTML = `<p class="send-to-empty">${state.error ? escapeHTML(state.error) : state.query.trim() ? "No matches." : "No one to send to yet."}</p>`;
             return;
         }
-        const allIds = memento ? selectAllIds() : [];
-        const allChosen = allIds.length > 0 && allIds.every((chatId) => state.chosenChats.has(chatId));
-        list.innerHTML = retry + groups.map((section) => {
+        list.innerHTML = retry + quickRows() + groups.map((section) => {
             const rows = section.chats ? section.chats.map(chatRow) : section.invites ? section.invites.map(inviteRow) : section.people.slice(0, state.limit).map(personRow);
             if (section.people?.length > state.limit) rows.push(MORE_PEOPLE);
-            const selectAll = section.selectAll && allIds.length > 1
-                ? `<button type="button" class="send-to-select-all" data-send-to-select-all="${allChosen ? "off" : "on"}">${allChosen ? "Deselect all" : "Select all"}</button>` : "";
             const note = section.note ? `<p class="send-to-section-note">${escapeHTML(section.note)}</p>` : "";
-            return `<section class="send-to-section" aria-label="${escapeHTML(section.title)}"><header><h3>${escapeHTML(section.title)}</h3>${selectAll}</header>${note}${rows.join("")}</section>`;
+            return `<section class="send-to-section" aria-label="${escapeHTML(section.title)}"><header><h3>${escapeHTML(section.title)}</h3></header>${note}${rows.join("")}</section>`;
         }).join("") + (Number.isFinite(cap) && full() ? `<p class="send-to-cap">You can send to ${cap} at a time.</p>` : "");
     }
 
@@ -386,17 +443,21 @@ export function openSendTo({
         render();
     }
 
-    function selectAll(on) {
-        if (on) {
-            for (const chatId of selectAllIds()) {
-                if (full()) break;
+    // SendToSelection.toggleAll: from the top of the list up to the limit; again, untick them.
+    function toggleGroup(kind) {
+        if (state.working) return;
+        const ids = kind === "last" ? lastTimeIds() : selectAllIds();
+        if (allSelected(ids)) {
+            for (const chatId of ids) if (chatId !== kept?.id) state.chosenChats.delete(chatId);
+        } else {
+            for (const chatId of ids) {
+                if (chosenCount() >= selectAllLimit) break;
                 if (!state.chosenChats.has(chatId)) { state.chosenChats.add(chatId); state.order.push(`chat:${chatId}`); }
             }
-        } else {
-            state.chosenChats = new Set(kept ? [kept.id] : []);
         }
         haptic?.("selection");
         render();
+        $(`[data-send-to-group="${kind}"]`)?.focus({ preventScroll: true });
     }
 
     async function load() {
@@ -670,6 +731,7 @@ export function openSendTo({
             const list = sections().filter((section) => section.chats).flatMap((section) => section.chats);
             const order = new Map(list.map((chat, index) => [chat.id, index]));
             const chats = chosen().chats.sort((a, b) => Number(isKept(b)) - Number(isKept(a)) || (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
+            if (memento && chats.length) rememberAudience(userId, chats.map((chat) => chat.id));
             haptic?.("success");
             const chosenIds = new Set(chats.map((chat) => chat.id));
             const started = [...state.started.values()].filter((chat) => chosenIds.has(chat.id));
@@ -687,7 +749,7 @@ export function openSendTo({
             if (target.matches("[data-send-to-story]")) { state.story = !state.story; haptic?.("selection"); return render(); }
             if (target.matches("[data-send-to-tags]")) return void openTags();
             if (target.matches("[data-send-to-clear]")) { search.value = ""; state.query = ""; state.limit = PEOPLE_BATCH; render(); return search.focus(); }
-            if (target.dataset.sendToSelectAll) return selectAll(target.dataset.sendToSelectAll === "on");
+            if (target.dataset.sendToGroup) return toggleGroup(target.dataset.sendToGroup);
             if (target.dataset.sendToChat) return toggleChat(target.dataset.sendToChat);
             if (target.dataset.sendToPerson) return togglePerson(target.dataset.sendToPerson);
             if (target.dataset.sendToInvite) return toggleInvite(target.dataset.sendToInvite);

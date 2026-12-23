@@ -54,6 +54,8 @@
 /* The review is black around the photo in both themes, as on iOS. */
 :root .chat-camera-sheet .chat-media-preview:has(> .review-stage) { background: #000; border-radius: 0; }
 .chat-media-preview > .review-stage { position: absolute; overflow: hidden; background: #000; touch-action: none; -webkit-user-select: none; user-select: none; }
+/* A 9:16 shot stays where the camera had it (CameraCaptureWindow). */
+.chat-media-preview > .review-stage.is-camera-window { border-radius: 22px; }
 .review-stage > canvas, .chat-camera-sheet .chat-media-preview .review-stage > video { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .review-stage > canvas[hidden] { display: none; }
 .review-stage > .review-photo:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
@@ -243,7 +245,8 @@
 .send-to-section header { display: flex; align-items: baseline; justify-content: space-between; margin: 16px 2px 8px; }
 .send-to-section h3 { margin: 0; font-size: 15px; color: var(--muted); }
 .send-to-section-note { margin: -4px 2px 8px; color: var(--muted); font-size: 13px; }
-.send-to-select-all { padding: 4px 2px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 15px; text-decoration: underline; cursor: pointer; }
+.send-to-group .send-to-group-icon { border: 0; background: color-mix(in srgb, var(--peach) 45%, transparent); color: var(--dark-teal); }
+.send-to-group-icon .ui-icon { width: 24px; height: 24px; }
 .send-to-row { width: 100%; min-height: 72px; display: flex; align-items: center; gap: 12px; margin: 0 0 8px; padding: 10px 14px 10px 12px; border: 1px solid rgba(0,0,0,.12); border-radius: 19px; background: rgb(var(--surface-rgb)); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .send-to-row.selected { padding: 9px 13px 9px 11px; border: 2px solid var(--dark-teal); background: color-mix(in srgb, var(--peach) 45%, rgb(var(--surface-rgb))); }
 .send-to-row:disabled:not(.selected) { opacity: .45; cursor: default; }
@@ -253,6 +256,10 @@
 .send-to-story-icon .ui-icon { width: 30px; height: 30px; }
 .send-to-row-copy { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .send-to-row-copy strong { overflow: hidden; font-size: 17px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.send-to-row.send-to-group { border-color: color-mix(in srgb, var(--dark-teal) 35%, transparent); }
+.send-to-row.send-to-group.is-on, :root[data-theme="dark"] .send-to-row.send-to-group.is-on { padding: 9px 13px 9px 11px; border: 2px solid var(--dark-teal); }
+.send-to-group:first-child { margin-top: 10px; }
+.send-to-row.send-to-group .send-to-row-copy small { white-space: normal; }
 .send-to-row-copy small { overflow: hidden; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .send-to-row .chat-moment-streak { flex: 0 0 auto; }
 .send-to-mark { width: 26px; height: 26px; flex: 0 0 26px; color: rgba(0,0,0,.28); }

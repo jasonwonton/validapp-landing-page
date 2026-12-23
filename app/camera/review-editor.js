@@ -138,7 +138,9 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
         if (!width || !height) return;
         let w = width, h = width / aspect;
         if (h > height) { h = height; w = height * aspect; }
-        setRuntimeStyles(stage, { left: `${(width - w) / 2}px`, top: `${(height - h) / 2}px`, width: `${w}px`, height: `${h}px` });
+        const cameraWindow = Math.abs(aspect - 9 / 16) < 0.01 && w === width;
+        stage.classList.toggle("is-camera-window", cameraWindow);
+        setRuntimeStyles(stage, { left: `${(width - w) / 2}px`, top: `${cameraWindow ? 0 : (height - h) / 2}px`, width: `${w}px`, height: `${h}px` });
         const ratio = Math.min(2, devicePixelRatio || 1);
         for (const canvas of [photoCanvas, drawingCanvas]) {
             const cw = Math.max(1, Math.round(w * ratio)), ch = Math.max(1, Math.round(h * ratio));
