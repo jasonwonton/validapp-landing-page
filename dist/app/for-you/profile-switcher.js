@@ -311,6 +311,7 @@ export async function openSwitcher({ onImport = null, isCurrent = null, chats = 
     if (chats && !store.active()) throw new Error(SETUP_COPY.loadFailed);
     const state = { activating: null, editing: false, error: null };
     const dialog = document.createElement("dialog");
+    const canChoose = () => dialog.open && allowed() && isCurrent?.(dialog) !== false;
     dialog.className = "ui-sheet fy-sheet fy-switcher";
     dialog.setAttribute("aria-labelledby", "fySwitcherTitle");
     dialog.dataset.forYouSwitcher = "";
@@ -416,7 +417,7 @@ export async function openSwitcher({ onImport = null, isCurrent = null, chats = 
         render();
         try {
             const setupAPI = await forYouSetupAPI();
-            if (!dialog.open || !allowed() || isCurrent?.() === false || turn !== choiceVersion) return dialog.close();
+            if (!canChoose() || turn !== choiceVersion) return dialog.close();
             let answer;
             try {
                 answer = await setupAPI.select(identity.id);
@@ -436,7 +437,7 @@ export async function openSwitcher({ onImport = null, isCurrent = null, chats = 
             if (!sameSession() || turn !== choiceVersion) return dialog.close();
             if (!hasForYouProfile(answer) || answer.identity_id !== identity.id) throw new Error();
             // Back or backgrounding cancels navigation, not a committed server change.
-            if (dialog.open && route === location.href && allowed() && isCurrent?.() !== false && !document.hidden) {
+            if (route === location.href && canChoose() && !document.hidden) {
                 rememberChatAccount(userId, identity.id);
                 picked = chats ? identity.id : true;
             }
@@ -446,7 +447,7 @@ export async function openSwitcher({ onImport = null, isCurrent = null, chats = 
             if (!chats || previous !== identity.id) profilesChanged({ selection: answer });
             return;
         } catch (error) {
-            if (!dialog.open || !allowed() || isCurrent?.() === false) return dialog.close();
+            if (!canChoose()) return dialog.close();
             state.error = refusalMessage(error) || SWITCHER_COPY.switchFailed;
         }
         state.activating = null;
@@ -455,14 +456,14 @@ export async function openSwitcher({ onImport = null, isCurrent = null, chats = 
     }
 
     const dismiss = () => dialog.close();
-    const checkAccess = () => { if (!allowed() || isCurrent?.() === false) dismiss(); };
+    const checkAccess = () => { if (!canChoose()) dismiss(); };
     if (chats) {
         window.addEventListener(PROFILES_CHANGED, dismiss);
         window.addEventListener("valid:config-refreshed", checkAccess);
     }
     let next = null;
     dialog.addEventListener("click", (event) => {
-        if (!allowed() || (chats && isCurrent?.() === false)) return dialog.close();
+        if (!canChoose()) return dialog.close();
         if (state.editing || state.activating) return;
         if (event.target === dialog) return dialog.close();
         if (chats && event.target.closest("[data-switcher-main]")) {
