@@ -70,6 +70,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["pokes/index.js", "Poke on a profile and the Pokes list read the server's pokes before they show anything"],
     ["signup/post-auth.js", "only explicit online sign-in and signup launch Friends and Classmates with a live roster"],
     ["signup/index.js", "the grade step asks the server for the school's kind and the majors list before it shows anything"],
+    ["parents/index.js", "the parent's sign-in and read-only view read the server at every step, and nothing of a child's is kept offline"],
     ["signup/parent-approval/index.js", "under-13 parent approval (off: localhost demo only) talks to the approval routes at every step"],
 ]);
 

@@ -16,6 +16,7 @@ import {
     schoolDetailsState, schoolDetailsSubtitle,
 } from "../settings/school-details.js";
 import { usernameDiscovery } from "./username-discovery.js";
+import { parentAccessRow } from "../parents/link.js";
 
 const KINDS = ["add", "message", "posts", "comments"];
 
@@ -67,7 +68,7 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
             copy: PRIVACY_COPY, pollsCopy: POLL_PARTICIPATION_COPY, lockedText: LOCKED_BY_PARENT,
             username: discovery.row(), discoveryError: discovery.error,
             rows: rows(), polls: state.polls, activity: state.activity, forYouBlocks: typeof openForYouBlocks === "function",
-            texts: state.texts, textsCopy: TEXT_SETTINGS_COPY,
+            texts: state.texts, textsCopy: TEXT_SETTINGS_COPY, parentAccess: parentAccess.row(),
             // SchoolDetailsRow: only once the server has the setting.
             school: schoolDetailsState(userId).settings
                 ? { title: SCHOOL_DETAILS_COPY.title, subtitle: schoolDetailsSubtitle(userId), icon: SCHOOL_DETAILS_ROW_ICON } : null,
@@ -77,6 +78,7 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
     };
 
     const discovery = usernameDiscovery({ api, userId, current, draw });
+    const parentAccess = parentAccessRow({ api, userId, current, draw, linked: () => void loadWhoCan() });
 
     async function loadWhoCan() {
         await Promise.all(KINDS.map(async (kind) => {
@@ -272,6 +274,7 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
         if (target.closest("[data-privacy-blocked]")) return void openBlocked?.();
         if (target.closest("[data-privacy-for-you-blocks]")) return void openForYouBlocks?.();
         if (target.closest("[data-privacy-username]")) return void discovery.open(showSheet);
+        if (target.closest("[data-privacy-parent]")) return void parentAccess.open(() => dialog.querySelector("[data-privacy-parent]")?.focus({ preventScroll: true }));
         if (target.closest("[data-privacy-school]")) {
             return void openSchoolDetailsSheet({ api, userId, returnFocus: () => dialog.querySelector("[data-privacy-school]")?.focus({ preventScroll: true }) });
         }
@@ -289,5 +292,5 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
     document.body.append(dialog);
     dialog.showModal();
     dialog.querySelector("#privacyScreenTitle")?.focus({ preventScroll: true });
-    await Promise.all([discovery.load(), loadWhoCan(), loadPolls(), loadActivity(), loadTexts(), loadSchoolDetails(api, userId)]);
+    await Promise.all([discovery.load(), loadWhoCan(), loadPolls(), loadActivity(), loadTexts(), loadSchoolDetails(api, userId), parentAccess.load()]);
 }

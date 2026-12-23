@@ -1065,6 +1065,8 @@ export class DemoAPI {
         if (/^\/users\/[^/]+\/(plans|whos-down|hangouts|plan-mutes|plan-links|plan-contact-invites)(\/|\?|$)/.test(path)
             || (/^\/users\/[^/]+\/chats\/[^/]+\/clip-messages$/.test(path) && JSON.parse(options.body || "{}").plan_id))
             return (await import("./plans/demo.js")).demoPlansRequest(this, path, options);
+        // Privacy → Parent access (the under-13 approval keeps its own fixtures).
+        if (path === "/parent-approvals/my-status" || path.startsWith("/parent-links/")) return (await import("./parents/demo.js")).demoLinkRequest(this, path, options);
         if (path.includes("/repeat-picks/")) {
             this.repeatDemo ||= (await import("./repeat-picks/demo.js")).createRepeatPickDemo();
             return this.repeatDemo(path, options);

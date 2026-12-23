@@ -72,6 +72,11 @@ async function safetyFlows() {
         return null;
     }
 }
+// A parent's sign-in and read-only view (app/parents/): "offer" on the sign-in
+// sheet, "resume" at a start. It borrows these startup functions from here:
+// importing them itself would split them out of the first load, which is at
+// its budget (scripts/check-performance-budgets.mjs).
+const parents = (step) => import("./parents/index.js").then((module) => module[step](api, [endWebSession, feedVoterLine, withSignOutLock]), () => 0);
 let votesAreInPromise = null;
 function votesAreIn() {
     votesAreInPromise ||= import("./votes-are-in/index.js").then(({ createVotesAreIn }) => createVotesAreIn({
@@ -4543,6 +4548,8 @@ function openSignInSheet({ startPasskey = false, message = "" } = {}) {
     }
     renderSignInPhoneOption();
     void loadSignedOutConfig().then(renderSignInPhoneOption);
+    // "Sign in as a parent", when the server offers it (app/parents/).
+    void parents("offer");
     if (startPasskey && !$("#passkeyButton").disabled) void handlePasskeySignIn();
     else if (message) requestAnimationFrame(() => $("#passkeyButton").focus());
 }
@@ -13477,6 +13484,8 @@ function startApp() {
 async function restoreOrStartAuthFlow() {
     if (sessionRestoreInFlight || (authFlowStarted && !sessionRestorePending)) return;
     authFlowStarted = true;
+    // This tab's parent view (app/parents/session.js) comes back before any account is looked for.
+    try { if (sessionStorage["valid:parent"] && await parents("resume")) return; } catch (_) { /* No storage, no parent view. */ }
     if (!demoMode && signOutPending()) {
         forgetSignedInAccount();
         sessionRestorePending = false;
