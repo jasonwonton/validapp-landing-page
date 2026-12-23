@@ -106,6 +106,31 @@ async function sendPair(page) {
     return id;
 }
 
+async function tapBackdrop(page, info) {
+    const { width } = page.viewportSize();
+    expect((await sheet(page).boundingBox()).y).toBeGreaterThan(8);
+    if (info.project.use.hasTouch) await page.touchscreen.tap(width / 2, 8);
+    else await page.mouse.click(width / 2, 8);
+}
+
+test("a backdrop tap cannot abandon a send round but can dismiss its retry", async ({ page }, info) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openForYou(page, { share: "partial" });
+    await sendPair(page);
+    const dialog = sheet(page);
+    await expect(dialog.locator('[data-fy-chat="chat-noah"]')).toContainText("Retry");
+    await expect(dialog.locator('[data-fy-chat="chat-friends"]')).toContainText("Sending…");
+    await tapBackdrop(page, info);
+    await page.evaluate(() => window.releaseFriends());
+    await expect(dialog.locator("[data-fy-send]")).toHaveText("Retry", { timeout: 2000 });
+    await expect.poll(async () => (await debug(page)).shares).toEqual([
+        expect.objectContaining({ destination: "in_app_dm", chat_id: "chat-friends" }),
+    ]);
+    await tapBackdrop(page, info);
+    await expect(dialog).toHaveCount(0);
+    expect(await page.evaluate(() => window.__chatSends)).toHaveLength(2);
+});
+
 for (const [colorScheme, width, height] of [["light", 320, 568], ["dark", 390, 844]]) {
     test("a partial round keeps its recipients fixed and retries only the failed chat in " + colorScheme, async ({ page }, info) => {
         await page.setViewportSize({ width, height });

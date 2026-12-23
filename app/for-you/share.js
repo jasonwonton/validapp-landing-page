@@ -380,8 +380,14 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                 query = event.target.value;
                 renderChats();
             });
-            // A send under way finishes before the sheet can close (iOS interactiveDismissDisabled).
-            dialog.addEventListener("cancel", (event) => { if (sends.sending.size || closing) event.preventDefault(); });
+            // Like iOS interactiveDismissDisabled, keep the round and its
+            // retries together. openSheet closes directly on a backdrop tap
+            // without a cancel event, so intercept that tap before it bubbles.
+            const dismissLocked = () => (sends.sending.size || closing) && current();
+            dialog.addEventListener("cancel", event => { if (dismissLocked()) event.preventDefault(); });
+            dialog.addEventListener("click", event => {
+                if (event.target === dialog && dismissLocked()) event.stopImmediatePropagation();
+            }, { capture: true });
             if (chatsEnabled) void loadChats();
             else renderSendBar();
         },
