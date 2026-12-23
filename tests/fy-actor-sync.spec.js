@@ -591,3 +591,27 @@ for (const overlap of [false, true]) test("a different server profile supersedes
     await pressed(feedHeart(page), false);
     expect((await writes(page)).map(r => r.method)).toEqual(["PUT"]);
 });
+
+for (const action of ["like", "repost"]) test("a held " + action + " cannot land on the profile selected between touch and release", async ({ page, context }, info) => {
+    test.skip(info.project.name !== "android", "Touch injection requires mobile Chromium");
+    await open(page);
+    const first = page.locator(".fy-layer [data-fy-page]").first();
+    const button = first.locator(`[data-fy-action=${action}]`);
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+    // Keep a deliberate hold from becoming 2× playback.
+    await first.locator("video").evaluate(video => video.pause());
+    const { x, y, width, height } = await button.boundingBox();
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x + width / 2, y: y + height / 2 }] });
+    const other = await switchOnServer(page, true);
+    await expect.poll(async () => (await state(page)).selection.identity_id).toBe(other);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    // The new actor refreshes the visible cards before accepting taps.
+    await expect.poll(async () => (await state(page)).requests.some(r => r.path.endsWith("/for-you-profile-posts/refresh"))).toBe(true);
+    await page.waitForTimeout(200); // Covers the demo's 60 ms read and any deferred write.
+    expect(await writes(page)).toEqual([]);
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+    await activate(button);
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(async () => (await writes(page)).map(r => r.method)).toEqual(["PUT"]);
+});

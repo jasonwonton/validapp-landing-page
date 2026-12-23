@@ -353,11 +353,13 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     // Photos leave the overlay transparent to touches for native swiping.
     // A drag, cancelled pointer or scroll separates taps, even on one post.
     let photoDown = null;
+    let switchedDuringPress = false;
     function cancelTapPair() {
         photoDown = null;
         lastTap = null;
     }
     root.addEventListener("pointerdown", event => {
+        if (event.isPrimary) switchedDuringPress = false;
         photoDown = event.isPrimary && event.target.closest("[data-fy-carousel]")
             ? { x: event.clientX, y: event.clientY } : null;
     }, { passive: true, signal });
@@ -835,6 +837,9 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         // success feedback in index.js, never on a pending request.
         const selectionTap = event.target.closest("[data-fy-action=follow], [data-fy-action=retry-repost], [data-fy-tag], [data-fy-caption-mention]");
         if (selectionTap) selectionTap.dataset.haptic = "selection";
+        // An account update can leave the same button under a finger.
+        // Only a new press may act for that profile. Keyboard clicks have no pointer.
+        if (event.detail && switchedDuringPress && ["like", "repost", "retry-repost"].includes(action)) return;
         if (action === "like") return void (post.liked_by_me ? toggleLike(post, false) : likeAsProfile(post));
         if (action === "repost" || action === "retry-repost") {
             const retry = action === "retry-repost" ? event.target.closest("button").repostRequest : undefined;
@@ -923,6 +928,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         openComments,
         paintLike,
         selectionChanged(previous) {
+            switchedDuringPress = true;
             playback.cancel({ resume: true });
             current?.followersSheet?.close();
             current?.friendsSheet?.close();
