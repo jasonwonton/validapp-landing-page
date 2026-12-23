@@ -15,6 +15,7 @@ import { isGroupChatSummary, requestEntries } from "./models.js";
 
 export const REQUESTS_EXPLAINER = "Accept to add each other and start chatting.";
 export const REQUESTS_EMPTY = "No requests right now";
+const ASKED_AGAIN_MS = 30_000;
 
 const sameId = (a, b) => a != null && b != null && String(a).toLowerCase() === String(b).toLowerCase();
 
@@ -24,17 +25,19 @@ const TRAY = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><pat
 /**
  * @param {object} options
  * @param {HTMLElement} options.screen the [data-chat-screen="requests"] section
+ * @param {() => object[]} options.chats the signed-in account's chat list, empty when it holds another's
  */
 export function createChatRequests({
-    screen, api, getUserId, getConfig, friends, chatStore, faceURL, inviterName,
+    screen, api, getUserId, getConfig, friends, chats, faceURL, inviterName,
     openInvitation, openProfile, onAnswered, onBlocked, onChange, showToast, feedback, safety,
 }) {
     const flows = friends ? createFlows({
         store: friends.store, getAPI: () => api, getUserId, safety, getConfig, userMessage,
         onBlocked: (personId) => onBlocked?.(personId),
     }) : null;
-    // Answered here, hidden until both lists catch up (ChatRequestsModel.handledKeys).
-    const handled = new Set();
+    // Answered here, hidden until both lists catch up (ChatRequestsModel.handledKeys):
+    // key -> { at, gone }, `gone` once the lists dropped it.
+    const handled = new Map();
     const busy = new Set();
     let entriesCache = [];
     let generation = 0;
@@ -45,18 +48,24 @@ export function createChatRequests({
     }
 
     function entries() {
-        const chats = chatStore.state.chats;
+        const mine = chats();
         const store = friends?.store;
         const incoming = (store?.incoming?.() || []).filter((card) => !store.isForgotten?.(card.user_id));
         // Added since (this session or the friends list): answered with their add request.
         const added = new Set([...(store?.friendItems?.() || []).map((item) => String(item.user_id)),
             ...incoming.filter((card) => store.relation?.(card.user_id) === "added").map((card) => String(card.user_id))]);
         const list = requestEntries({
-            invitedChats: chats.filter((chat) => chat.membership_status === "invited"),
+            invitedChats: mine.filter((chat) => chat.membership_status === "invited"),
             incoming,
             addedIds: added,
-            joinedChatIds: new Set(chats.filter((chat) => chat.membership_status === "accepted").map((chat) => String(chat.id))),
+            joinedChatIds: new Set(mine.filter((chat) => chat.membership_status === "accepted").map((chat) => String(chat.id))),
         });
+        const waiting = new Set(list.flatMap(keysOf));
+        for (const [key, answered] of handled) {
+            if (!waiting.has(key)) answered.gone = true;
+            // Back after it was gone: they asked again. A read that began before the answer lands sooner.
+            else if (answered.gone && Date.now() - answered.at > ASKED_AGAIN_MS) handled.delete(key);
+        }
         return list.filter((entry) => !keysOf(entry).some((key) => handled.has(key)));
     }
 
@@ -70,7 +79,7 @@ export function createChatRequests({
 
     function answer(entry) {
         const keys = keysOf(entry).filter((key) => !handled.has(key));
-        keys.forEach((key) => handled.add(key));
+        keys.forEach((key) => handled.set(key, { at: Date.now(), gone: false }));
         render();
         return () => { keys.forEach((key) => handled.delete(key)); render(); };
     }

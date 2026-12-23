@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 const list = page => page.locator(".chat-list-screen");
-async function open(page, { theme = "light", width = 412, height = 915 } = {}) {
+async function open(page, { theme = "light", width = 412, height = 915, friends = "" } = {}) {
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-    await page.goto("/app/?demo=1&signin=1&recap=off&tab=chats&social=1&friends=");
+    await page.goto(`/app/?demo=1&signin=1&recap=off&tab=chats&social=1&friends=${friends}`);
     await page.getByRole("button", { name: /^sign in$/i }).first().click();
     await expect(list(page).locator(".chat-list .chat-row").first()).toBeVisible();
 }
@@ -42,7 +42,8 @@ for (const way of ["Cancel", "Back"]) test(`${way} leaves search and returns the
 });
 
 test("the Requests title is centered", async ({ page }) => {
-    await open(page);
+    // With Friends on, requests wait on its page (chat-requests.spec.js).
+    await open(page, { friends: "off" });
     await list(page).locator(".chat-requests-slot button").first().click();
     const title = page.locator(".chat-requests-screen .chat-room-header strong");
     await expect(title).toHaveText("Requests");

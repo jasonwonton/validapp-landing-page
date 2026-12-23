@@ -105,7 +105,7 @@ export function createQuoteJumps({ timeline, states, scope, busy, has, cursor, f
         setState(id, "loading");
         const outcome = await find(own);
         if (search !== own) return;
-        if (own.scope !== scope()) { search = null; states.delete(id); return; }
+        if (own.scope !== scope()) return end(own);
         if (outcome !== "found") return end(own, outcome);
         search = null;
         states.delete(id);

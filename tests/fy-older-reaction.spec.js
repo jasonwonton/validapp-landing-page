@@ -75,8 +75,8 @@ for (const theme of ["light", "dark"]) test("older reactions add and clear in pl
         reactions[11] = reactions[18] = reactions[110] = "🔥";
         for (let i = 0; i < 10; i++) { signal(11); signal(18); signal(110); }
     });
-    await expect(target.locator("em")).toHaveText("🔥", { timeout: 3000 });
-    await expect(dm.locator("[data-id=m110] em")).toHaveText("🔥");
+    await expect(target.locator("em").getByRole("img", { name: "🔥" })).toBeVisible({ timeout: 3000 });
+    await expect(dm.locator("[data-id=m110] em").getByRole("img", { name: "🔥" })).toBeVisible();
     await expect(dm.locator(".dm-line")).toHaveCount(100);
     expect(await y()).toBeCloseTo(top, 0);
     expect(await page.evaluate(() => reads)).toEqual([0, 19]);
@@ -108,7 +108,7 @@ test("retry repairs an older reaction after a failed read", async ({ page }) => 
     const dm = await history(page);
     await page.evaluate(() => { window.failOnce = true; reactions[18] = "🔥"; signal(18); });
     await dm.getByRole("button", { name: "Try again" }).click();
-    await expect(dm.locator("[data-id=m18] em")).toHaveText("🔥");
+    await expect(dm.locator("[data-id=m18] em").getByRole("img", { name: "🔥" })).toBeVisible();
     expect(await page.evaluate(() => reads)).toEqual([19, 0, 19]);
 });
 
@@ -116,7 +116,7 @@ test("a new arrival can move the reacted message just outside the latest page", 
     const dm = await history(page);
     await page.evaluate(() => { window.newest = 111; reactions[61] = "🔥"; signal(61); signal(111, "message"); });
     await expect(dm.locator("[data-id=m111]")).toHaveCount(1);
-    await expect(dm.locator("[data-id=m61] em")).toHaveText("🔥", { timeout: 2500 });
+    await expect(dm.locator("[data-id=m61] em").getByRole("img", { name: "🔥" })).toBeVisible({ timeout: 2500 });
     expect(await page.evaluate(() => reads)).toEqual([0, 62]);
 });
 
@@ -133,7 +133,7 @@ test("a reaction during pagination repairs only messages that arrive in that pag
         release();
     });
     await expect(dm.locator(".dm-line")).toHaveCount(110);
-    await expect(dm.locator("[data-id=m5] em")).toHaveText("🔥", { timeout: 2200 });
+    await expect(dm.locator("[data-id=m5] em").getByRole("img", { name: "🔥" })).toBeVisible({ timeout: 2200 });
     expect(await page.evaluate(() => reads)).toEqual([11, 6]);
 });
 
@@ -144,7 +144,7 @@ for (const held of [false, true]) test("older reactions preserve the permission 
     await page.evaluate(hold => { window.hold = hold; window.revoke = true; reactions[18] = "🔥"; signal(18); }, held);
     await page.clock.fastForward(500);
     await expect.poll(() => page.evaluate(() => reads)).toEqual([19]);
-    if (!held) await expect(dm.locator("[data-id=m18] em")).toHaveText("🔥");
+    if (!held) await expect(dm.locator("[data-id=m18] em").getByRole("img", { name: "🔥" })).toBeVisible();
     await page.clock.fastForward(4000);
     if (held) {
         expect(await page.evaluate(() => permissionChecks)).toBe(0);

@@ -481,3 +481,22 @@ test('a friend\'s reaction shows in the open room, beside unsent messages', asyn
     await expect(page.locator('.chat-message.failed')).toHaveCount(1);
     expect(await page.evaluate(() => scrollFixture.maxActive)).toBe(1);
 });
+
+test('a quote stops saying Loading… when the room is read again under its search', async ({ page }) => {
+    await mount(page, 750);
+    await page.evaluate(async () => {
+        scrollFixture.messages[748].reply_to_message_id = 'm-400';
+        const read = scrollFixture.api.getChatMessages;
+        scrollFixture.api.getChatMessages = async (...args) => {
+            const page = await read(...args);
+            if (args[2].beforeSequence) await new Promise(resolve => setTimeout(resolve, 600));
+            return page;
+        };
+        await scrollFixture.view.openChat('scroll-chat', { updateHistory: false, force: true });
+    });
+    const quote = page.locator('[data-message-id="m-749"] .chat-reply-preview');
+    await quote.click();
+    await expect(quote).toContainText('Loading…');
+    await page.evaluate(() => void scrollFixture.view.refresh());
+    await expect(quote).toContainText('Tap to view');
+});

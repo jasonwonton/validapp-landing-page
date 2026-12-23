@@ -259,7 +259,7 @@ test("an invitation reply cannot update another session's requests", async ({ pa
             const pending = new Promise(resolve => { finish = resolve; });
             const api = { acceptChatInvitation: () => pending, declineChatInvitation: () => pending };
             const view = createChatRequests({
-                screen, api, chatStore: { state: { chats: [chat] } },
+                screen, api, chats: () => [chat],
                 getUserId: () => "viewer", inviterName: () => "Friend", faceURL: () => "",
                 onAnswered: () => answers.push(action),
             });

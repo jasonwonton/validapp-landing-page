@@ -2325,7 +2325,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         // A hidden chat opened again (search, a push) is back in the list.
         if (hiddenChats.isHidden(userId(), chatId)) { hiddenChats.unhide(userId(), chatId); renderChatList(); }
         // An invitation opens its review screen (ChatInvitationReviewView).
-        if (chat?.membership_status === "invited") return openInvitation(chat, { updateHistory });
+        if (chat?.membership_status === "invited") return openInvitation(chat, { updateHistory, overFriends: history.state?.fromFriends === true });
         const savedPosition = store.state.activeChatId === String(chatId) && !latest ? timelineScroll.capture() : null;
         const savedAnchor = savedPosition && !savedPosition.bottom
             ? savedPosition.anchors.map(anchor => rowFor(store.messages(), anchor.key)).find(Boolean) : null;
@@ -4318,11 +4318,14 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         } catch (_) { /* Requests then counts the invitations alone. */ }
     }
 
+    // The list outlives a sign-out until Chats opens again; the Friends page can draw before that.
+    const accountChats = () => viewUserId && String(userId()) === viewUserId ? store.state.chats : [];
+
     function currentRequestEntries() {
         if (requestsView) return requestsView.entries();
         const store2 = friendsInstance?.store;
         const incoming = (store2?.incoming?.() || []).filter((card) => !store2.isForgotten?.(card.user_id));
-        const chats = store.state.chats;
+        const chats = accountChats();
         return requestEntries({
             invitedChats: chats.filter((chat) => chat.membership_status === "invited"),
             incoming,
@@ -4375,7 +4378,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         requestsViewPromise ||= import("./requests.js").then(({ createChatRequests }) => {
             requestsView = createChatRequests({
                 screen: $('[data-chat-screen="requests"]'), api, getUserId: userId, getConfig,
-                friends: friendsInstance, chatStore: store,
+                friends: friendsInstance, chats: accountChats,
                 faceURL: (path) => safeMediaURL(path, api), inviterName: invitedByDisplayName,
                 openInvitation: (chat) => { requestsFromRequests = true; openInvitation(chat); },
                 openProfile: (card) => openProfile?.(card),
@@ -4735,7 +4738,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             const chat = await api.acceptChatInvitation(userId(), current.chat.membership_id);
             // Back cancels navigation, not a confirmed answer for the same account.
             if (!sameInvitationSession(current) || chat.id !== current.chat.id) return;
-            if (current.fromFriends) friendsInstance?.store.noteRequestAnswer(current.chat, true);
+            friendsInstance?.store.noteRequestAnswer(current.chat, true);
             if (!sameInvitation(current)) return;
             // A fast answer can beat the Back that closes the safety confirmation.
             // Replace the review itself, never the sheet above it.
@@ -4796,9 +4799,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         } else if (choice === "block") {
             if (!await blockInSheet(first, personId)) return done();
         } else return done();
+        // The server withdraws a pending request on a block (and a user report blocks).
+        if (sameInvitationSession(current)) friendsInstance?.store.forget(personId);
         if (!sameInvitation(current)) return;
         invitation = null;
-        // The server withdraws a pending request on a block (and a user report blocks).
         removeChatRow(chat.id);
         renderInvitation();
         leaveInvitationScreen(current);
@@ -4860,7 +4864,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         try {
             await api.declineChatInvitation(userId(), current.chat.membership_id);
             if (!sameInvitationSession(current)) return;
-            if (current.fromFriends) friendsInstance?.store.noteRequestAnswer(current.chat, false);
+            friendsInstance?.store.noteRequestAnswer(current.chat, false);
             if (!sameInvitation(current)) return;
             clearInvitation();
             removeChatRow(current.chat.id);
