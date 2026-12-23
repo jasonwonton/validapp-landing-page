@@ -14,6 +14,8 @@ import {
     faces, isForYouProfile, isNewFriendship, lastVisitKey, merge, newFriendCount, profileLine, readRequest,
     sections, sentence, shownCount,
 } from "./model.js";
+import { createActivityMedia } from "./media.js";
+import { changeFollow, followButton } from "./follow.js";
 import { createPeople, faceAction } from "./people.js";
 import { alertSheet } from "../ui-dialogs.js";
 import { bellMarkup, listMarkup, screenFrameMarkup } from "./view.js";
@@ -54,7 +56,7 @@ export const PROFILE_ACTIVITY_READ = "valid:profile-activity-read";
 export function activityEntry(item, id, index, api, at, isUnread, line, canOpen = () => false) {
     const words = sentence(item);
     const shape = faces(item);
-    // A person's photo; a For You profile's needs the account's headers, so its letter.
+    // For You photos arrive separately through the viewer's authorized media loader.
     const faceOf = (actor) => ({
         url: !isForYouProfile(actor) && actor.profile_picture_url ? api?.assetURL?.(actor.profile_picture_url) || null : null,
         letter: faceLetter(actor),
@@ -63,8 +65,12 @@ export function activityEntry(item, id, index, api, at, isUnread, line, canOpen 
     const shaped = shape.kind === "one" ? { ...shape, face: { ...faceOf(shape.actor), size: "one" } }
         : shape.kind === "two" ? { ...shape, front: { ...faceOf(shape.front), size: "two" }, back: { ...faceOf(shape.back), size: "two" } }
             : shape;
+    const action = faceAction(item, canOpen);
+    const follow = item.follow_back && action && item.actors.length === 1 && canOpen(item.actors[0].user_id, true)
+        ? followButton(item) : "";
     return {
-        type: "activity", id, index, isUnread, sentence: words, profileLine: line, faceAction: faceAction(item, canOpen),
+        follow, thumbnail: !follow && Boolean(item.thumbnail?.url) && (!item.profile || canOpen()),
+        type: "activity", id, index, isUnread, sentence: words, profileLine: line, faceAction: action,
         time: compactTime(item.latest_at, at), faces: shaped,
         label: [words.plain, line, abbreviatedTime(item.latest_at, at), isUnread ? COPY.unread : null].filter(Boolean).join(", "),
     };
@@ -89,7 +95,7 @@ export function createActivityInbox({
     openPokes, openForYou, getForYou, storage = globalThis.localStorage, now = () => new Date(),
 }) {
     let people, forYou;
-    const canOpen = id => Boolean(forYou?.activityActor(id));
+    const canOpen = (id, writing) => Boolean(forYou?.activityActor(id, writing));
     let demoConfig = null;
     let plans;
     const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
@@ -429,11 +435,11 @@ export function createActivityInbox({
         if (store.visit) return;
         const visit = store.visit = { seenThrough: store.lastVisitAt };
         const api = getAPI(), revision = api.sessionRevision, userId = store.userId;
-        people = createPeople({
-            api, openScreen, closeScreen, canOpen, openDestination: openForYou,
-            current: () => store.visit === visit && isOpen() && activityEnabled() &&
-                userId === getUserId() && api === getAPI() && revision === api.sessionRevision,
-        });
+        visit.current = () => store.visit === visit && isOpen() && activityEnabled() &&
+            userId === getUserId() && api === getAPI() && revision === api.sessionRevision;
+        const context = { api, owner:userId, current:visit.current, canOpen, request:path => forYou?.activityPhoto(path) };
+        visit.media = createActivityMedia(context);
+        people = createPeople({ ...context, openScreen, closeScreen, openDestination: openForYou });
         refreshProfiles();
         recordVisit();
         renderBells();
@@ -441,6 +447,7 @@ export function createActivityInbox({
 
     function endVisit() {
         people?.reset();
+        store.visit?.media.reset();
         store.visit = null;
         store.newThisVisit = new Set();
         recordVisit();
@@ -474,7 +481,11 @@ export function createActivityInbox({
 
     function render() {
         if (!list || !isOpen() && !store.visit) return;
-        const entries = merge(activityEnabled() ? store.items : [], friendsEnabled() ? store.friends : [], now());
+        // A cached notification may predate a block. Never restore its faces
+        // from a late page or offer a way back to that profile.
+        const items = activityEnabled() ? store.items.filter(item => item.anonymous ||
+            !item.actors?.some(actor => isForYouProfile(actor) && forYou?.activityBlocked(actor.user_id))) : [];
+        const entries = merge(items, friendsEnabled() ? store.friends : [], now());
         const loading = store.isLoading || store.isLoadingFriends;
         const phase = entries.length ? "list" : loading ? "loading" : "empty";
         const rows = entryRows(entries);
@@ -484,7 +495,12 @@ export function createActivityInbox({
             rows: section.rows.map(({ index }) => rows[index]),
         }));
         list.setAttribute("aria-busy", String(phase === "loading"));
+        store.visit?.media.clearRows();
         list.innerHTML = listMarkup({ copy: COPY, phase, sections: grouped, loadingMore: store.isLoadingMore });
+        if (store.visit) for (const row of list.querySelectorAll("[data-activity-index]")) {
+            const { item } = entries[Number(row.dataset.activityIndex)];
+            if (item) store.visit.media.mount(row, item);
+        }
         watchForPaging(entries.length);
     }
 
@@ -512,6 +528,27 @@ export function createActivityInbox({
         const row = event.target.closest("[data-activity-row]");
         if (!row) return;
         people?.cancelTap();
+        const button = event.target.closest("[data-activity-follow]");
+        if (button) {
+            const visit = store.visit;
+            const find = () => store.items.find(candidate => "activity-" + candidate.id === row.dataset.activityRow);
+            const item = find();
+            if (!item || !visit?.current()) return;
+            visit.tap = null;
+            // Live refresh and paging can replace the row while its confirmation is open.
+            const current = () => {
+                const newer = find();
+                return visit.current() && newer && newer.profile?.id === item.profile?.id &&
+                    newer.actors?.[0]?.user_id === item.actors?.[0]?.user_id && !newer.anonymous &&
+                    canOpen(item.actors[0].user_id, true);
+            };
+            void changeFollow({ item, owner:store.userId, current, button }).then(state => {
+                if (!state || !current() || button.isConnected) return;
+                find().follow_back = state;
+                render();
+            });
+            return;
+        }
         if (event.target.closest("[data-activity-faces]")) {
             const item = store.items.find(candidate => "activity-" + candidate.id === row.dataset.activityRow);
             if (item && store.visit) {
@@ -644,6 +681,7 @@ export function createActivityInbox({
     /** Signed out: nothing of the account stays. */
     function reset() {
         people?.reset();
+        store.visit?.media.reset();
         forYou = null;
         plans?.reset();
         clearTimeout(launchFriendsTimer);

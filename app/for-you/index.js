@@ -996,7 +996,9 @@ export async function createForYou(context) {
             if (slot?.isConnected && enabled()) await mountProfileSwitch(slot, enabled);
         },
         openFromLink,
-        activityActor: id => enabled() && !list.blockedProfiles.has(id),
+        activityActor: (id, writing) => enabled() && !list.blockedProfiles.has(id) && (!writing || !watchOnlyLine(selection)),
+        activityBlocked: id => list.blockedProfiles.has(id),
+        activityPhoto: path => api.raw(path),
         /** A main account blocked elsewhere in the app: its posts go at once. */
         accountBlocked(userId) { blockOwner(userId, { alt: false }); },
         /** Opens a For You profile by id (a comment's author, a link, a list). */

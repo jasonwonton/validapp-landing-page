@@ -1,5 +1,6 @@
 // ActivityPeopleScreen lists only the actors already returned by Activity.
 // A main account is a name here, never an invitation to look up a profile.
+import { createActivityMedia } from "./media.js";
 import { actorName, isForYouProfile } from "./model.js";
 import { personMarkup, screenFrameMarkup } from "./view.js";
 
@@ -26,12 +27,15 @@ export function faceAction(item, canOpen) {
     return actorId(item.actors[0], canOpen) ? "Open profile" : null;
 }
 
-export function createPeople({ api, current, canOpen, openScreen, closeScreen, openDestination }) {
+export function createPeople(context) {
+    const { api, current, canOpen, openScreen, closeScreen, openDestination } = context;
+    let media;
     let panel, observer, pending;
     function reset() {
         pending = null;
         if (!panel) return;
         observer.disconnect();
+        media.reset();
         if (!panel.classList.contains("hidden")) closeScreen(panel, { leaving:true });
         panel.remove();
         panel = null;
@@ -73,6 +77,8 @@ export function createPeople({ api, current, canOpen, openScreen, closeScreen, o
         });
         document.body.append(panel);
         openScreen(panel);
+        media = createActivityMedia(context);
+        media.mount(panel, item);
         observer = new MutationObserver(() => {
             if (panel?.classList.contains("hidden")) reset();
         });

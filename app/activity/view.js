@@ -77,6 +77,7 @@ export function activityRowMarkup(row) {
     return `<div class="activity-row${row.isUnread ? " is-unread" : ""}" role="group" data-activity-row="${escapeHTML(row.id)}" data-activity-index="${row.index}" aria-label="${escapeHTML(row.label)}">
         ${faces}
         <button type="button" class="activity-text" data-haptic="selection" aria-label="${escapeHTML(row.label)}">${sentenceMarkup(row.sentence, row.time)}${profileLine}</button>
+        ${row.follow || (row.thumbnail ? '<span data-activity-thumbnail aria-hidden="true"></span>' : "")}
         ${dot(row.isUnread)}
     </div>`;
 }

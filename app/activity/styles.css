@@ -188,3 +188,33 @@
 .activity-person .activity-face { flex: 0 0 44px; }
 .activity-person .ui-icon { width: 13px; height: 13px; margin-left: auto; color: var(--muted); }
 .activity-others { margin: 16px; color: var(--muted); font-size: 14px; }
+
+.activity-row [data-activity-thumbnail] {
+    flex: 0 0 44px;
+    height: 44px;
+    overflow: hidden;
+    border-radius: 6px;
+    background: var(--dark-teal);
+    pointer-events: none;
+}
+.activity-row [data-activity-thumbnail] img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.activity-content .activity-row button.activity-follow {
+    position: relative;
+    min-height: 44px;
+    flex: none;
+    font-size: 13px;
+    white-space: nowrap;
+}
+.activity-follow span {
+    display: grid;
+    place-items: center;
+    min-height: 30px;
+    padding: 0 12px;
+    border-radius: 100px;
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.activity-follow[data-activity-follow="follow"] span { background: var(--peach); color: var(--on-peach); }
+.activity-follow:disabled, .activity-follow:active { opacity: .5; }
+@media (max-width: 359px) {
+    .activity-content { --row-gap: 8px; --row-leading: 10px; --row-trailing: 10px; }
+}
