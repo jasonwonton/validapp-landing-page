@@ -5600,7 +5600,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const selected = messages.find(message => message.id === id);
         if (!current() || chat?.id !== chatId || chat.membership_status !== "accepted"
             || !selected || !canSaveMessage(selected) || !historyVisible(selected) || selected.deleted_at
-            || (viewerSave.paged && blocked(selected.sender_user_id))) {
+            || blocked(selected.sender_user_id)) {
             closeMediaViewer();
             return null;
         }
@@ -5940,8 +5940,25 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         button.querySelector("span").textContent = saved ? "Saved in chat" : "Save in chat";
     }
 
-    function openPersistentChatMedia(messageId, { retried = false, paged = false } = {}) {
-        const message = store.messages().find((item) => item.id === messageId);
+    async function openPersistentChatMedia(messageId, { retried = false, paged = false } = {}) {
+        let message = store.messages().find((item) => item.id === messageId);
+        const viewer = userId(), revision = api.sessionRevision, chatId = store.state.activeChatId;
+        if (message?.kind === "photo" && canSaveMessage(message) && message.sender_user_id !== viewer) {
+            const sender = message.sender_user_id;
+            // The shared block check also returns true while the first read is pending.
+            if (isBlocked(viewer, sender) && !paged && !retried) {
+                const attempt = ++mediaOpenGeneration, visit = roomGeneration;
+                await ensureBlocks({ feed: true });
+                if (attempt !== mediaOpenGeneration || visit !== roomGeneration || !activation?.isCurrent()
+                    || viewer !== userId() || revision !== api.sessionRevision || chatId !== store.state.activeChatId) return;
+                message = store.messages().find(item => item.id === messageId);
+                if (message?.sender_user_id !== sender || message.chat_id !== chatId || !canSaveMessage(message)) return;
+            }
+            if (isBlocked(viewer, sender) || store.state.detail?.members?.some(member => member.user_id === sender && member.is_blocked_by_viewer)) {
+                if (paged || retried) closeMediaViewer();
+                return showToast?.("That media could not be opened.");
+            }
+        }
         if (!message || message.view_once || message.status !== "active" || !historyVisible(message)) return;
         const videoState = videoPlaybackState(message);
         if (videoState === "processing") return void openProcessingVideo(message);
@@ -5955,16 +5972,15 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const overlay = isStory ? { text: message.story_text_overlay, x: message.story_text_overlay_x, y: message.story_text_overlay_y } : message.media_text_overlay;
         const poster = safeMediaURL(isStory ? message.story_thumbnail_url : message.video_thumbnail_url, api) || null;
         const placeholder = safeMediaURL(message.photo_thumbnail_url, api) || thumbHashDataURL(message.preview_hash) || null;
-        const viewer = userId(), revision = api.sessionRevision, chatId = store.state.activeChatId;
         const generation = ++mediaOpenGeneration;
         const current = () => generation === mediaOpenGeneration && mediaViewer.open && viewer && viewer === userId()
             && revision === api.sessionRevision && chatId === store.state.activeChatId && activation?.isCurrent();
         if (url && ["photo", "video"].includes(message.kind) && message.chat_id === chatId && canSaveMessage(message)) {
             viewedMessageId = messageId;
-            viewerSave = { id: messageId, kind, current, ready: false, paged };
+            viewerSave = { id: messageId, kind, current, ready: false };
             $("[data-viewer-save]").hidden = true;
             $("[data-viewer-save-error]").hidden = true;
-            if (kind === "photo" && !paged && !retried) void ensureBlocks?.();
+            if (kind === "photo" && message.sender_user_id === viewer && !paged && !retried) void ensureBlocks?.();
         }
         void showMediaViewer(url, { kind, label: isStory ? `${message.story_owner_first_name || "Student"} · Story` : `${message.sender_first_name || "Student"} · ${kind}`, overlay, poster, placeholder })
             .then(() => {
@@ -6267,7 +6283,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         } catch (_) {
             if (!current()) return;
             if (!source) showToast?.("Could not change the saved message. Try again.");
-            else if (source === viewerSave && source.current()) {
+            else if (viewerSave?.id === messageId && viewerSave.current()) {
                 const error = $("[data-viewer-save-error]");
                 error.textContent = pending.saved ? "Couldn't save this in chat. Try again." : "Couldn't unsave this. Try again.";
                 error.hidden = false;

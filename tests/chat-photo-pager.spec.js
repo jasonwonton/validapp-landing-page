@@ -6,7 +6,7 @@ const shown = page => viewer(page).locator(".chat-viewer-media > img:not(.chat-v
 const save = page => viewer(page).locator("[data-viewer-save]");
 const position = page => viewer(page).getByRole("status");
 
-async function room(page, mode = "normal") {
+async function room(page, mode = "normal", initial = "msg-n3") {
     await page.goto("/app/?demo=1&signin=1&tab=chats&chat=chat-noah");
     await page.evaluate(async ({ path, mode }) => {
         const { DemoAPI } = await import(path);
@@ -42,11 +42,14 @@ async function room(page, mode = "normal") {
         };
         DemoAPI.prototype.saveChatMessage = function (...args) {
             window.writes.push(args.slice(1));
+            if (mode === "delayed-save") {
+                return new Promise((_, reject) => { window.failSave = () => reject(new Error("Offline")); });
+            }
             return saveChatMessage.apply(this, args);
         };
     }, { path: modulePath("demo-api.js"), mode });
     await page.getByRole("button", { name: /^sign in$/i }).click();
-    await page.locator('[data-open-chat-media-message="msg-n3"]').click();
+    await page.locator(`[data-open-chat-media-message="${initial}"]`).click();
     await expect(save(page)).toBeVisible();
     await expect(viewer(page).locator(".chat-viewer-media")).toHaveAttribute("data-valid-runtime-style", "");
 }
@@ -143,9 +146,27 @@ test("a long sequence only mounts immediate neighbours, one turn per swipe", asy
     await expect(viewer(page).locator('[src*="rocket.webp"]')).toHaveCount(0);
 });
 
-test("a new block closes a paged photo from the blocked sender", async ({ page }) => {
-    await room(page);
-    await swipe(page, 230);
+test("returning to the original photo shows a pending save failure on that photo", async ({ page }) => {
+    await room(page, "delayed-save");
+    await save(page).click();
+    await expect(save(page)).toBeDisabled();
+    await viewer(page).getByRole("button", { name: "Previous photo" }).click();
+    await expect(shown(page)).toHaveAttribute("alt", "Noah · photo");
+    await expect(save(page)).toBeEnabled();
+    await viewer(page).getByRole("button", { name: "Next photo" }).click();
+    await expect(shown(page)).toHaveAttribute("alt", "Jules · photo");
+    await expect(save(page)).toBeVisible();
+    await expect(save(page)).toBeDisabled();
+    await page.evaluate(() => window.failSave());
+    await expect(save(page)).toBeEnabled();
+    await expect(viewer(page).locator("[data-viewer-save-error]")).toBeVisible();
+    await expect(viewer(page).locator("[data-viewer-save-error]")).toHaveText("Couldn't save this in chat. Try again.");
+    expect(await page.evaluate(() => window.writes)).toEqual([["chat-noah", "msg-n3", true]]);
+});
+
+for (const entry of ["original", "paged"]) test("a new block closes the " + entry + " photo from the blocked sender", async ({ page }) => {
+    await room(page, "normal", entry === "original" ? "msg-n1" : "msg-n3");
+    if (entry === "paged") await swipe(page, 230);
     await expect(position(page)).toHaveText("Photo 1 of 2");
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:block-change", {
         detail: { viewerId: "demo-user", personId: "classmate-2", blocked: true },
