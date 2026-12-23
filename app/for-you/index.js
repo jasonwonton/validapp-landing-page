@@ -145,7 +145,10 @@ export async function createForYou(context) {
 
     const reposts = createReposts({
         api, ensureSelection, actorCheck, config: () => enabled() ? getConfig() : null, selection: () => selection, turnOff,
-        onChange: (id, state) => profiles?.repostsChanged(id, state),
+        onChange(id, state) {
+            profiles?.repostsChanged(id, state);
+            discover?.repostsChanged(id, state);
+        },
     });
     let school;
     const hearts = createHearts({
@@ -158,7 +161,10 @@ export async function createForYou(context) {
                 hearts.apply(copy, state);
                 player.paintLike(copy);
             }
-            if (changed) profiles?.likeChanged(id, state, selection?.identity_id);
+            if (changed) {
+                profiles?.likeChanged(id, state, selection?.identity_id);
+                discover?.likeChanged(id, state);
+            }
         },
     });
     const hooks = {

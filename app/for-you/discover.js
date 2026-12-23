@@ -250,35 +250,62 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         screen.remove();
     }
 
+    // A grid read can predate a successful reaction but land afterwards.
+    // Keep only overlapping changes, as on a creator grid, and release each
+    // read on every exit including cancellation or a rejected cursor.
+    const reads = new Set();
+    function trackReactions(current) {
+        const actor = selection();
+        const read = { current, changes: new Map() };
+        reads.add(read);
+        return {
+            apply(post) {
+                const copy = read.changes.get(post.id);
+                if (actor !== selection()) hooks.hearts.invalidate(post);
+                else if (copy?.liked_by_me != null) {
+                    hooks.hearts.apply(post, { liked: copy.liked_by_me, likes: copy.counts.likes });
+                    if (hooks.hearts.stale.has(copy)) hooks.hearts.stale.add(post);
+                }
+                if (copy?.saved_by_me != null) hooks.reposts.apply(post, { saved: copy.saved_by_me, count: copy.counts.saves });
+            },
+            done() { reads.delete(read); },
+        };
+    }
+
     /** A grid read page by page (tag, sound, search videos), its tiles opening the player. */
     function gridController(host, title, fetchPage, emptyText) {
         const state = { posts: [], cursor: null, loading: false, failed: false, loaded: false };
+        const sameSession = api.shareSession(api.account());
+        const screen = host.closest(".fy-screen");
+        const live = () => sameSession() && host.isConnected && !screen.classList.contains("hidden");
         // A sort or scope change starts a new list: an answer for the old one is dropped.
         let generation = 0;
         async function more() {
-            if (state.loading || (state.loaded && !state.cursor)) return null;
+            if (!live() || state.loading || (state.loaded && !state.cursor)) return null;
             state.loading = true;
             const mine = generation;
+            const current = () => mine === generation && live();
             render();
+            const reactions = trackReactions(current);
             try {
-                const owner = getUserId();
-                const actor = selection();
                 const page = await fetchPage(state.cursor);
-                if (getUserId() !== owner || mine !== generation) return null;
+                if (!current()) return null;
                 const keep = await playable(page);
-                if (mine !== generation) return null;
+                if (!current()) return null;
                 const seen = new Set(state.posts.map((post) => post.id));
                 const fresh = (page?.posts || []).filter(keep).filter((post) => !denies(post) && !seen.has(post.id));
-                if (actor !== selection()) fresh.forEach(hooks.hearts.invalidate);
+                fresh.forEach(reactions.apply);
                 state.posts.push(...fresh);
                 state.cursor = page?.next_cursor || null;
                 state.loaded = true;
                 state.failed = false;
             } catch (error) {
+                if (!current()) return null;
                 if (isWebOff(error)) { hooks.turnOff(); return null; }
                 state.failed = true;
             } finally {
-                if (mine === generation) { state.loading = false; render(); }
+                reactions.done();
+                if (current()) { state.loading = false; render(); }
             }
             return state.failed ? null : state.posts;
         }
@@ -295,6 +322,11 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                     : state.cursor ? `<button class="fy-state-button fy-state-button-dark fy-grid-more" type="button" data-fy-grid-more>${DISCOVER_COPY.loadMore}</button>` : ""}`;
         }
         host.addEventListener("click", (event) => {
+            if (!live()) {
+                event.stopPropagation();
+                if (screen.isConnected && !screen.classList.contains("hidden")) closeScreen(screen);
+                return;
+            }
             if (event.target.closest("[data-fy-grid-retry]") || event.target.closest("[data-fy-grid-more]")) return void more();
             const tile = event.target.closest("[data-fy-list-tile]");
             if (!tile) return;
@@ -308,7 +340,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             state.posts = state.posts.filter(post => !denies(post));
             render();
         }
-        grids.set(prune, () => state.posts);
+        grids.set(prune, () => live() ? state.posts : []);
         return { more, dispose() { generation++; grids.delete(prune); }, reset() { generation += 1; Object.assign(state, { posts: [], cursor: null, loading: false, failed: false, loaded: false }); render(); } };
     }
 
@@ -484,6 +516,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
     // ---- Discover ----------------------------------------------------------------------
     async function open() {
         const owner = getUserId();
+        const sameSession = api.shareSession(owner);
         const school = getSchoolName();
         const screen = screenElement("fy-screen fy-discover-screen", DISCOVER_COPY.search);
         let query = "";
@@ -541,16 +574,17 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             renderHome();
             try {
                 const answer = await api.discover();
-                if (getUserId() !== owner) return;
+                if (!live()) return;
                 home = answer || {};
             } catch (error) {
+                if (!live()) return;
                 if (isWebOff(error)) { hooks.turnOff(); closeScreen(screen); return; }
                 homeFailed = true;
             }
             if (!query) renderHome();
         }
 
-        const live = () => screen.isConnected && !screen.classList.contains("hidden") && getUserId() === owner;
+        const live = () => screen.isConnected && !screen.classList.contains("hidden") && sameSession();
         const videoGrid = '<div class="fy-grid" role="list" data-search-tiles></div><div data-search-footer></div>';
         function paintVideos() {
             const grid = body.querySelector("[data-search-tiles]");
@@ -636,9 +670,10 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
 
         // A tile reports its index in the combined grid and the search id of
         // the page that supplied it, even when two pages overlap (SearchModel).
-        function appendVideos(state, answer, keep) {
+        function appendVideos(state, answer, keep, reactions) {
             for (const post of answer.videos || []) {
                 if (!post?.id || state.ids.has(post.id) || denies(post) || !keep(post)) continue;
+                reactions.apply(post);
                 state.ids.set(post.id, answer.search_id);
                 state.videos.push(post);
             }
@@ -676,6 +711,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             state.loading = true;
             state.pageFailed = false;
             paintVideos();
+            const reactions = trackReactions(current);
             try {
                 let answer;
                 try {
@@ -691,7 +727,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                 const keep = await playable({ posts: answer.videos || [] });
                 if (!current()) return null;
                 state.seen.add(cursor);
-                appendVideos(state, answer, keep);
+                appendVideos(state, answer, keep, reactions);
                 return state.videos;
             } catch (error) {
                 if (!current()) return null;
@@ -704,6 +740,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                 state.pageFailed = true;
                 return null;
             } finally {
+                reactions.done();
                 state.loading = false;
                 if (current()) {
                     if (!state.videos.length && !state.cursor) renderResults();
@@ -719,6 +756,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             if (!text) { results = null; renderHome(); return; }
             results = null;
             renderResults();
+            const reactions = trackReactions(current);
             try {
                 const answer = await api.search(text, { scope: "all", source });
                 if (!current()) return;
@@ -731,12 +769,12 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                     accounts,
                     text, sections: new Map(), query: answer.query || text, top: answer.top, search_id: answer.search_id, videos: [], ids: new Map(), seen: new Set(),
                 };
-                appendVideos(results, answer, keep);
+                appendVideos(results, answer, keep, reactions);
             } catch (error) {
                 if (!current()) return;
                 if (isWebOff(error)) { hooks.turnOff(); closeScreen(screen); return; }
                 results = { failed: true };
-            }
+            } finally { reactions.done(); }
             renderResults();
         }
 
@@ -752,7 +790,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             if (!results.videos.length && results.playerScreen) closeScreen(results.playerScreen);
             renderResults();
         }
-        grids.set(prune, () => results?.videos || []);
+        grids.set(prune, () => live() ? results?.videos || [] : []);
         const searchObserver = {
             changed: (id, state) => results?.accounts?.changed(id, state),
             reset() {
@@ -776,7 +814,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             if (event.key === "Enter") { recents = rememberRecent(owner, query); clearTimeout(searchTimer); void search("typed"); }
         });
         screen.addEventListener("click", (event) => {
-            if (event.target.closest("[data-fy-close]")) return closeScreen(screen);
+            if (!live() || event.target.closest("[data-fy-close]")) return closeScreen(screen);
             if (event.target.closest("[data-fy-discover-clear]")) { input.value = ""; input.dispatchEvent(new Event("input")); input.focus(); return; }
             if (event.target.closest("[data-fy-discover-retry]")) return void loadHome();
             if (event.target.closest("[data-fy-search-retry]")) {
@@ -829,9 +867,33 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         screen.remove();
     }
 
+    // A creator profile can confirm a change while the search that opened
+    // it still holds its own copy. Only update tiles still in those grids.
+    function updateTiles(id, apply) {
+        for (const read of reads) {
+            if (!read.current()) continue;
+            if (!read.changes.has(id)) read.changes.set(id, { id });
+            apply(read.changes.get(id));
+        }
+        for (const posts of grids.values()) {
+            const tile = posts().find(post => post.id === id);
+            if (tile && !denies(tile)) apply(tile);
+        }
+    }
+
     return {
         open, openTag, openSound,
         players: () => [...players],
+        likeChanged(id, state) {
+            updateTiles(id, post => {
+                hooks.hearts.apply(post, state);
+                if (state.uncertain) hooks.hearts.stale.add(post);
+            });
+        },
+        repostsChanged(id, state) {
+            // Register the tile with the queue too, so a refused Undo rolls back.
+            updateTiles(id, post => hooks.reposts.apply(post, state));
+        },
         followChanged(id, state) { for (const search of searches) search.changed(id, state); },
         selectionChanged() {
             for (const posts of grids.values()) posts().forEach(hooks.hearts.invalidate);
