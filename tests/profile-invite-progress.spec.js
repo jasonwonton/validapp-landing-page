@@ -251,3 +251,32 @@ test("a progress refresh preserves a press on the same Profile invite", async ({
     await expect.poll(() => page.evaluate(() => invites.shares), { timeout: 2000 }).toBe(1);
     await expect.poll(() => page.evaluate(() => window.__validDemoInviteSends?.length)).toBe(1);
 });
+
+test("the yearly price arriving preserves a press on Start God Mode", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&recap=off");
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const original = DemoAPI.prototype.getGodModeBilling;
+        DemoAPI.prototype.getGodModeBilling = async function (...args) {
+            await new Promise(resolve => { window.releaseBilling = resolve; });
+            return original.apply(this, args);
+        };
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: /^sign in$/i }).first().click();
+    await profile(page);
+    await page.waitForFunction(() => !!window.releaseBilling, null, { timeout: 4000 });
+    const button = page.locator("#godModeCard button");
+    await expect(button).toBeVisible();
+    await button.scrollIntoViewIfNeeded();
+    const box = await button.boundingBox();
+    await expect(button).toHaveText("Start God Mode");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.evaluate(async () => {
+        window.releaseBilling();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    await page.mouse.up();
+    await expect(page.locator("#godModeCard")).toContainText("$79.99/year");
+    await expect(page.locator("#godModePitchDialog")).toBeVisible({ timeout: 2200 });
+});

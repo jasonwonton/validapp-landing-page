@@ -2389,6 +2389,12 @@ function profileEarns(invites) {
     return godModeInviteGoal() && state.inviteStatus.god_mode_invite_goal_reached !== true;
 }
 
+// A refresh can land between touch down and release. Keep the same controls
+// within a Profile visit, never across a user or session change.
+function profileCardKey(...fields) {
+    return JSON.stringify([api.sessionRevision, api.user?.id, profileInviteVisit, ...fields]);
+}
+
 // SettingsView+InviteAndPurchases.inviteFriendsSection.
 function renderProfileInviteCard() {
     const container = $("#profileInviteCard");
@@ -2396,10 +2402,7 @@ function renderProfileInviteCard() {
     const creator = state.config?.enable_god_mode_ugc_program === true;
     const compact = profileRedesign() && !hasActiveGodMode();
     const shareLabel = isAndroidDevice() ? "Share invite link" : "Invite via iMessage";
-    // Profile details and invite progress can finish under the same tap.
-    // Replace the targets only when the card or its account has changed.
-    const signature = JSON.stringify([api.sessionRevision, api.user?.id, profileInviteVisit,
-        invites, profileEarns(invites), creator, compact, shareLabel]);
+    const signature = profileCardKey(invites, profileEarns(invites), creator, compact, shareLabel);
     if (container.firstElementChild?.inviteSignature === signature) return;
     const reward = compact && invites ? profileInviteTracker(invites) : invites
         ? `<p class="profile-invite-reward">${invites.reached ? "God Mode invite goal reached " : `Get ${invites.goal} verified friends to join for `}<strong>\u{1F451} GOD MODE</strong></p>
@@ -3012,7 +3015,15 @@ function renderGodModeCard() {
     const price = plans ? `${formatCents(plans.yearly.price_cents)}/year` : loading || blocked ? "" : weeklyPrice();
     // SettingsView.task: Memify's line waits for the server's yes.
     refreshGodModeMemify(userId);
-    $("#godModeCard").innerHTML = `<article class="god-mode-card ${active ? "active" : ""}">
+    const container = $("#godModeCard");
+    const signature = profileCardKey(active, compact, blocked, compact ? godModeRevealsPerWeek() : valueProps);
+    if (container.firstElementChild?.offerSignature === signature) {
+        // Price can arrive after the Start button is already under a finger.
+        const label = container.querySelector(".god-mode-title small");
+        if (!active && label.textContent !== price) label.textContent = price;
+        return;
+    }
+    container.innerHTML = `<article class="god-mode-card ${active ? "active" : ""}">
         <div class="god-mode-title"><span>${GOD_MODE_CROWN_ICON}</span><div><strong>${active ? "God Mode Active" : "God Mode"}</strong><small>${active ? "Your benefits are active" : escapeHTML(price)}</small></div>${active ? `<span class="god-mode-active">\u2728 Active</span>` : ""}</div>
         ${compact ? `<div class="profile-benefits"><strong>See who picked you in polls.</strong>
             <span>${godModeRevealsPerWeek()} reveals a week · first-letter hints</span>
@@ -3020,6 +3031,7 @@ function renderGodModeCard() {
         <ul>${valueProps.map((prop) => `<li>${escapeHTML(prop)}</li>`).join("")}</ul>`}
         ${active ? "" : `<button class="god-mode-start-button" type="button" data-open-god-mode><span><strong>${blocked ? "Earn God Mode" : "Start God Mode"}</strong></span></button>`}
     </article>`;
+    container.firstElementChild.offerSignature = signature;
 }
 
 function hasActiveGodMode() {
