@@ -11,6 +11,7 @@ const ROUTES = {
         return [`/users/${userId}/vault?${params}`, unlock(unlockToken)];
     },
     privacy: (userId, itemId, makePrivate, unlockToken = null) => [`/users/${userId}/vault/${itemId}/privacy`, { ...unlock(unlockToken), ...post({ private: makePrivate }) }],
+    create: (userId, payload) => [`/users/${userId}/vault`, post(payload)],
     delete: (userId, itemId, unlockToken = null) => [`/users/${userId}/vault/${itemId}`, { ...unlock(unlockToken), method: "DELETE" }],
     status: (userId) => [`/users/${userId}/vault/pin`, {}],
     setPin: (userId, pin, currentPin = null) => [`/users/${userId}/vault/pin`, { method: "PUT", body: JSON.stringify({ pin, current_pin: currentPin }) }],
@@ -26,6 +27,7 @@ export function vaultClient(api) {
     return {
         getVault: (...args) => call("list", ...args),
         setVaultItemPrivacy: (...args) => call("privacy", ...args),
+        createVaultItem: (...args) => call("create", ...args),
         deleteVaultItem: (...args) => call("delete", ...args),
         getVaultPinStatus: (...args) => call("status", ...args),
         setVaultPin: (...args) => call("setPin", ...args),

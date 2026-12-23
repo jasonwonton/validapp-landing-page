@@ -4,7 +4,7 @@
 //
 // Query switches: vault=0 (flag off), vaultpin=1 (PIN 1234 already set, with
 // three items in the Vault), vaultempty=1, vaultexpired=1 (the first page has
-// expired signed URLs), vaultreset=old (the session is too old to reset).
+// expired signed URLs), vaultsavefail=1 (the first save fails), vaultreset=old (the session is too old to reset).
 import { APIError } from "../api.js";
 
 const MAX_ATTEMPTS = 5;
@@ -92,6 +92,7 @@ function state(api) {
         lockedUntil: 0,
         tokens: new Map(),
         signedInAt: params.get("vaultreset") === "old" ? Date.now() - 60 * 60_000 : Date.now(),
+        failSaves: Number(params.get("vaultsavefail") || 0),
         expireFirstPage: params.get("vaultexpired") === "1",
     };
     return api.vaultDemoState;
@@ -190,6 +191,17 @@ const actions = {
         if (makePrivate && !st.pin) throw fail(409, "vault_pin_not_set", "Set a Vault PIN first.");
         item.is_private = Boolean(makePrivate);
         return publicItem(item);
+    },
+    create(st, [_userId, { client_request_id: requestId, media_asset_id: assetId, captured_at: capturedAt }]) {
+        if (st.failSaves > 0) { st.failSaves -= 1; throw fail(503, "unavailable", "Temporary outage"); }
+        if (!st.items.some((item) => item.id === requestId)) {
+            st.items.push({
+                id: requestId, media_asset_id: assetId, source: "capture", story_id: null, media_type: "photo",
+                media_url: art(3), thumbnail_url: null, video_duration_ms: null, text_overlays: null,
+                captured_at: capturedAt, is_private: false, deleted: false,
+            });
+        }
+        return publicItem(find(st, requestId));
     },
     delete(st, [_userId, itemId, unlockToken]) {
         const item = st.items.find((entry) => entry.id === itemId);

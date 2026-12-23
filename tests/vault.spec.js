@@ -247,3 +247,23 @@ test("Forgot PIN resets only after a recent sign-in", async ({ page }) => {
     await sheet.getByRole("button", { name: "Close" }).click();
     await expect(gate(page)).toBeVisible();
 });
+
+const photo = { name: "photo.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") };
+
+test("Camera Roll adds a photo from this device to Memories", async ({ page }) => {
+    const screen = await openMemories(page, "&vaultempty=1");
+    await expect(screen.getByRole("heading", { name: "No Memories yet" })).toBeVisible();
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), screen.getByRole("button", { name: "Camera Roll" }).click()]);
+    await chooser.setFiles(photo);
+    await expect(screen.locator(".vault-cell")).toHaveCount(1);
+    await expect(screen.locator(".vault-saving")).toHaveCount(0);
+});
+
+test("a save that fails stays with Retry, and Retry adds it once", async ({ page }) => {
+    const screen = await openMemories(page, "&vaultempty=1&vaultsavefail=1");
+    await screen.locator("[data-vault-file]").setInputFiles(photo);
+    await expect(screen.getByRole("alert")).toContainText("1 item didn't save.");
+    await screen.getByRole("button", { name: "Retry" }).click();
+    await expect(screen.locator(".vault-cell")).toHaveCount(1);
+    await expect(screen.getByRole("alert")).toHaveCount(0);
+});

@@ -40,6 +40,7 @@ const ICONS = {
     backspace: svg('<path d="M21 5H9l-6 7 6 7h12Z"/><path d="m12 9 6 6m0-6-6 6"/>'),
     story: svg('<circle cx="12" cy="12" r="9" stroke-dasharray="3.2 2.4"/><circle cx="12" cy="12" r="5" fill="currentColor" stroke="none"/>'),
     playFill: svg('<path d="M7 4.5v15l12-7.5Z" fill="currentColor" stroke="none"/>'),
+    warning: svg('<path d="M12 3 1.8 20.5h20.4Z" fill="currentColor"/><path d="M12 9.5v5m0 3v.1" stroke="var(--white)"/>'),
     chevronLeft: svg('<path d="m15 5-7 7 7 7"/>'),
     chevronRight: svg('<path d="m9 5 7 7-7 7"/>'),
     muted: svg('<path d="M4 9h4l5-4v14l-5-4H4Z"/><path d="m17 9 5 6m0-6-5 6"/>'),
@@ -206,6 +207,41 @@ export function createVault(context) {
         moving: false, muted: false, observer: null, returnFocus: null,
     };
 
+    // MARK: Adding from this device (VaultCameraRollTab)
+
+    // The iPhone draws the system picker inside its Camera Roll tab; a browser
+    // can only open it over the page, so the tab opens it and Memories shows
+    // the save, with the iPhone's own status line.
+    let saves = null;
+    const savingCount = () => saves?.saving(ui.userId) || 0;
+    const failedCount = () => saves?.failed(ui.userId) || 0;
+
+    async function addFromDevice(input) {
+        const file = input.files?.[0];
+        input.value = "";
+        const id = userId();
+        if (!file || !id) return;
+        if (ui.tab !== "memories") selectTab("memories");
+        try {
+            const { createMemorySaves } = await import("./import.js");
+            saves ||= createMemorySaves({
+                api: context.api, client: api, getConfig: () => context.getConfig?.(),
+                onChange: () => render(),
+                onSaved: (owner) => { if (owner === userId()) void loadPage(stores.memories, { reset: true, limit: Math.max(PAGE_SIZE, stores.memories.items.length) }); },
+            });
+            await saves.add(id, file, () => id === userId());
+        } catch (error) {
+            if (id === userId()) showToast(userMessage(error, "Couldn’t load that photo. Please try again."));
+        }
+    }
+
+    function savingMarkup() {
+        const saving = savingCount();
+        const failed = failedCount();
+        return `${saving ? `<div class="vault-saving" role="status"><span class="vault-spinner" aria-hidden="true"></span><span>${saving === 1 ? "Saving 1 item…" : `Saving ${saving} items…`}</span></div>` : ""}
+            ${failed ? `<div class="vault-saving is-failed" role="alert">${ICONS.warning}<span>${failed === 1 ? "1 item didn't save." : `${failed} items didn't save.`}</span><button type="button" data-vault-retry-saves>Retry</button><button type="button" class="is-destructive" data-vault-discard-saves>Discard</button></div>` : ""}`.trim();
+    }
+
     // MARK: Identity
 
     function userId() {
@@ -214,6 +250,7 @@ export function createVault(context) {
             ui.userId = id;
             stores.memories = createStore("memories");
             stores.private = createStore("private");
+            saves?.stop();
             Object.assign(lock, { status: null, statusError: "", statusLoading: null, token: null, expiresAt: 0 });
             clearTimeout(lock.timer);
         }
@@ -432,9 +469,13 @@ export function createVault(context) {
                     <button class="vault-icon-button" type="button" data-vault-close aria-label="Close">${uiIcon("close")}</button>
                 </div>
             </div>
-            <div class="segmented-control vault-tabs" role="tablist" aria-label="Memories and Vault">
+            <div class="segmented-control vault-tabs">
+                <button class="segment" type="button" data-vault-add>Camera Roll</button>
+                <div class="vault-tablist" role="tablist" aria-label="Memories and Vault">
                 <button class="segment active" type="button" role="tab" aria-selected="true" data-vault-tab="memories">Memories</button>
                 <button class="segment" type="button" role="tab" aria-selected="false" data-vault-tab="vault">Vault</button>
+                </div>
+                <input type="file" hidden data-vault-file aria-label="Camera Roll">
             </div>
             <div class="vault-body" data-vault-body role="tabpanel" aria-labelledby="vaultTitle"></div>
             <div class="vault-viewer hidden" role="dialog" aria-modal="true" aria-label="Memory viewer" data-vault-viewer></div>
@@ -442,6 +483,7 @@ export function createVault(context) {
         (mount || document.body).append(screen);
         screen.addEventListener("click", handleClick);
         screen.addEventListener("keydown", handleKeydown);
+        screen.querySelector("[data-vault-file]").addEventListener("change", (event) => void addFromDevice(event.target));
         screen.addEventListener("error", handleImageError, true);
         ui.observer = new MutationObserver(() => {
             if (screen.classList.contains("hidden") && ui.open) handleScreenClosed();
@@ -580,7 +622,8 @@ export function createVault(context) {
                 ? `<div class="vault-message"><p>${escapeHTML(store.error)}</p><button class="secondary-button vault-inline-button" type="button" data-vault-retry>Try again</button></div>`
                 : '<div class="vault-message"><span class="vault-spinner" role="progressbar" aria-label="Loading"></span></div>');
         }
-        if (!store.items.length) {
+        const status = scope === "memories" ? savingMarkup() : "";
+        if (!store.items.length && !status) {
             const vault = scope === "private";
             return setBody(body, `${scope}-empty`, `<div class="vault-message vault-empty">
                 <span class="vault-hero-icon" aria-hidden="true">${vault ? ICONS.lock : ICONS.stack}</span>
@@ -590,7 +633,9 @@ export function createVault(context) {
                     : "Tap Save after you take a photo or video to keep it here. Stories you post are saved here too. Only you can see your Memories."}</p>
             </div>`);
         }
-        setBody(body, `${scope}-grid`, `<div class="vault-grid" data-vault-grid></div><div class="vault-sentinel" data-vault-sentinel aria-hidden="true"></div><div class="vault-more hidden" data-vault-more><span class="vault-spinner" role="progressbar" aria-label="Loading more"></span></div>`);
+        setBody(body, `${scope}-grid`, `<div data-vault-saving></div><div class="vault-grid" data-vault-grid></div><div class="vault-sentinel" data-vault-sentinel aria-hidden="true"></div><div class="vault-more hidden" data-vault-more><span class="vault-spinner" role="progressbar" aria-label="Loading more"></span></div>`);
+        const statusSlot = body.querySelector("[data-vault-saving]");
+        if (statusSlot.__markup !== status) statusSlot.innerHTML = statusSlot.__markup = status;
         const entries = [];
         let lastMonth = null;
         for (const item of store.items) {
@@ -1307,6 +1352,13 @@ export function createVault(context) {
         if (!target || target.disabled) return;
         if (target.matches("[data-pin-key]")) return pressKey(padFor(target), target.dataset.pinKey);
         if (target.matches("[data-vault-close]")) return close();
+        if (target.matches("[data-vault-add]")) {
+            const input = $("[data-vault-file]");
+            input.accept = context.getConfig?.()?.enable_web_media_ingest === true ? "image/*,video/*" : "image/*,video/mp4";
+            return input.click();
+        }
+        if (target.matches("[data-vault-retry-saves]")) return saves.retry(userId());
+        if (target.matches("[data-vault-discard-saves]")) return saves.discard(userId());
         if (target.matches("[data-vault-tab]")) return selectTab(target.dataset.vaultTab);
         if (target.matches("[data-vault-retry]")) return void loadPage(ui.tab === "vault" ? stores.private : stores.memories, { reset: true });
         if (target.matches("[data-vault-retry-status]")) { lock.statusError = ""; render(); return void refreshStatus().then(render); }
