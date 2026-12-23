@@ -1320,7 +1320,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
         realtime.start();
         if (context.requestReview?.account()) {
-            void startFriendsRequests();
+            void startFriendsRequests({ fromFriends: true });
             requestsFromRequests = false;
             const { chat, card } = context.requestReview;
             delete context.requestReview;
@@ -1959,7 +1959,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         notificationNudge.roomShown();
         $(".chat-room-status").textContent = "";
         renderRoomHeader(chat || { display_name: "Chat", accepted_count: 0 });
-        if (updateHistory) pushRoomHistory(chatId);
+        if (updateHistory) setRoomHistory(chatId);
+        const fromFriends = history.state?.fromFriends && history.state.chatId === chatId;
+        $(".chat-room-screen [data-chat-list]").setAttribute("aria-label", fromFriends ? "Back to Friends" : "Back to chats");
         // Fixed for the visit: the viewer's read position when the room opened.
         if (!savedAnchor && unreadAnchor.chatId !== String(chatId)) {
             const boundary = Number(chat?.last_read_sequence || 0);
@@ -3471,7 +3473,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         return match ? { chat: detail.chat, card: match } : null;
     }
 
-    async function startFriendsRequests() {
+    async function startFriendsRequests({ fromFriends = false } = {}) {
         if (friendsInstance || !getFriends) return;
         try {
             const friends = await getFriends();
@@ -3490,7 +3492,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 return true;
             });
             friends.store?.events?.addEventListener("change", () => { renderRequestsRow(); requestsView?.render(); });
-            await friends.start?.();
+            // Friends is already running and prepareFriendReview just rechecked the card.
+            // A second snapshot could arrive after the answer and restore the request.
+            if (!fromFriends) await friends.start?.();
             syncGroupFriends();
             renderRequestsRow();
         } catch (_) { /* Requests then counts the invitations alone. */ }
@@ -3596,8 +3600,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         invitation = null;
         $(".chat-invite-body").replaceChildren();
     }
+    function sameInvitationSession(item) {
+        return item && item.viewer === userId() && item.revision === api.sessionRevision;
+    }
     function sameInvitation(item) {
-        return item && invitation === item && item.viewer === userId() && item.revision === api.sessionRevision &&
+        return sameInvitationSession(item) && invitation === item &&
             (!item.fromFriends || (activation?.isCurrent() && chatsEnabled() && previewEnabled()));
     }
     window.addEventListener("popstate", () => {
@@ -3639,7 +3646,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             url.searchParams.set("tab", "chats");
             url.searchParams.delete("chat");
             history.pushState({ validApp: true, panel: "chats", friendReview: true }, "", url.pathname + url.search);
-        } else if (updateHistory) pushRoomHistory(chat.id);
+        } else if (updateHistory) setRoomHistory(chat.id);
         showScreen('invite');
         renderInvitation();
         if (isGroupChatSummary(chat)) void loadInvitationPeople();
@@ -3872,8 +3879,16 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         renderInvitation();
         try {
             const chat = await api.acceptChatInvitation(userId(), current.chat.membership_id);
-            if (!sameInvitation(current) || chat.id !== current.chat.id) return;
+            // Back cancels navigation, not a confirmed answer for the same account.
+            if (!sameInvitationSession(current) || chat.id !== current.chat.id) return;
             if (current.fromFriends) friendsInstance?.store.noteRequestAnswer(current.chat, true);
+            if (!sameInvitation(current)) return;
+            // A fast answer can beat the Back that closes the safety confirmation.
+            // Replace the review itself, never the sheet above it.
+            if (current.fromFriends && history.state?.sheet) {
+                await new Promise(resolve => window.addEventListener("popstate", resolve, { once: true }));
+                if (!sameInvitation(current) || !history.state?.friendReview) return;
+            }
             if (wave) await api.sendChatMessage(userId(), chat.id, { body: SAY_HI_WAVE, client_request_id: current.waveRequestId ||= crypto.randomUUID(), reply_to_message_id: null }).catch(() => null);
             if (!sameInvitation(current)) return;
             store.upsertChat(chat);
@@ -3881,9 +3896,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             clearInvitation();
             requestsFromRequests = false;
             renderChatList();
-            await openChat(chat.id, { updateHistory: current.fromFriends, force: true, latest: Boolean(current.preview?.count) });
+            if (current.fromFriends) setRoomHistory(chat.id, { replaceReview: true });
+            await openChat(chat.id, { updateHistory: false, force: true, latest: Boolean(current.preview?.count) });
         } catch (error) {
             current.working = false;
+            if (current.fromFriends && !sameInvitation(current)) return;
             if (invitation === current) renderInvitation();
             showToast?.(userMessage(error, "Couldn't update invitation. Try again."));
         }
@@ -3979,8 +3996,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         renderInvitation();
         try {
             await api.declineChatInvitation(userId(), current.chat.membership_id);
-            if (!sameInvitation(current)) return;
+            if (!sameInvitationSession(current)) return;
             if (current.fromFriends) friendsInstance?.store.noteRequestAnswer(current.chat, false);
+            if (!sameInvitation(current)) return;
             clearInvitation();
             store.replaceChats(store.state.chats.filter((item) => item.id !== current.chat.id));
             renderInvitation();
@@ -3988,6 +4006,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             await loadChats({ quiet: true });
         } catch (error) {
             current.working = false;
+            if (current.fromFriends && !sameInvitation(current)) return;
             if (invitation === current) renderInvitation();
             showToast?.(userMessage(error, "Couldn't update invitation. Try again."));
         }
@@ -6019,14 +6038,17 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         else if (!event.type?.startsWith('call_')) scheduleListRefresh();
     }
 
-    function pushRoomHistory(chatId) {
+    function setRoomHistory(chatId, { replaceReview = false } = {}) {
         const url = new URL(location.href);
         url.searchParams.set("tab", "chats");
         url.searchParams.set("chat", chatId);
         url.searchParams.delete("message");
         url.searchParams.delete("call");
         url.searchParams.delete("answer");
-        history.pushState({ validApp: true, panel: "chats", chatId }, "", `${url.pathname}${url.search}`);
+        const state = { validApp: true, panel: "chats", chatId };
+        const path = url.pathname + url.search;
+        if (replaceReview && history.state?.friendReview) history.replaceState({ ...state, fromFriends: true }, "", path);
+        else history.pushState(state, "", path);
     }
 
     function focusDeepLinkedMessage(chatId) {

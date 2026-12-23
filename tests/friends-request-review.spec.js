@@ -311,11 +311,68 @@ for (const accept of [true,false]) test("direct review settles once on " + (acce
         await expect(page.locator(".chat-room-screen")).toBeVisible({timeout:2500});
         await expect(page).toHaveURL(/chat=chat-wave/);
         await page.goBack();
-        await expect(page.locator(".chat-list-screen")).toBeVisible();
-        await page.goBack();
     }
     await expect(requests(page)).toBeVisible({timeout:2500});
     await expect(sender(page)).toHaveCount(0,{timeout:1500});
     expect(await page.evaluate(() => window.responses.filter(key => key.endsWith("Invitation"))))
         .toEqual([accept ? "acceptChatInvitation" : "declineChatInvitation"]);
+});
+
+for (const held of [true,false]) test("accepted room's Back button returns directly to Friends, held=" + held, async ({page}) => {
+    await openFriends(page,{direct:true,held});
+    await sender(page).click();
+    await review(page).locator("[data-invite-accept]").click();
+    if (held) await page.getByRole("button",{name:"Yes, accept"}).click({timeout:1500});
+    await expect(page).toHaveURL(/chat=chat-wave/);
+    const back = page.locator(".chat-room-screen [data-chat-list]");
+    await expect(back).toHaveAccessibleName("Back to Friends",{timeout:1500});
+    await back.click();
+    await expect(requests(page)).toBeVisible({timeout:1500});
+    await expect(sender(page)).toHaveCount(0);
+});
+
+for (const action of ["Follow back","Remove","new session"]) test("direct answer after Back: " + action, async ({page}) => {
+    const accept = action !== "Remove";
+    const key = accept ? "acceptChatInvitation" : "declineChatInvitation";
+    await openFriends(page,{direct:true});
+    await sender(page).click();
+    await expect(review(page).locator(".chat-request-bubble")).toHaveText("Hi there");
+    await page.evaluate(async ({path,key}) => {
+        const {DemoAPI} = await import(path);
+        const answer = DemoAPI.prototype[key];
+        DemoAPI.prototype[key] = async function (...args) {
+            window.account = this;
+            await new Promise(resolve => { window.releaseAnswer = resolve; });
+            return answer.apply(this,args);
+        };
+    }, {path:modulePath("demo-api.js"),key});
+    await review(page).locator(accept ? "[data-invite-accept]" : "[data-invite-decline]").click();
+    await page.waitForFunction(() => window.releaseAnswer);
+    if (accept) await page.goBack();
+    else await review(page).getByRole("button",{name:"Back to Friends"}).click();
+    await expect(sender(page)).toBeVisible();
+    await page.evaluate(async action => {
+        if (action === "new session") window.account.sessionRevision = 42;
+        window.releaseAnswer();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, action);
+    expect(await page.evaluate(() => window.responses)).toEqual([key]);
+    await expect(sender(page)).toHaveCount(action === "new session" ? 1 : 0,{timeout:1200});
+    await expect(requests(page)).toBeVisible();
+    await expect(page.locator(".chat-room-screen")).toBeHidden();
+});
+
+test("direct review does not race an answer with another inbox read", async ({page}) => {
+    await openFriends(page,{direct:true});
+    // prepareFriendReview revalidates the card. Starting another full Friends
+    // refresh on Chats activation can put the old card back after Remove.
+    await page.waitForFunction(() => window.__validFriendsDemo.requests.some(r => r.path.includes("/friends/suggestions")));
+    const reads = () => page.evaluate(() => window.__validFriendsDemo.requests.filter(r => r.path.endsWith("/people/requests")).length);
+    const before = await reads();
+    await sender(page).click();
+    await expect(review(page).locator(".chat-request-bubble")).toHaveText("Hi there");
+    await review(page).locator("[data-invite-decline]").click();
+    await expect(requests(page)).toBeVisible();
+    await expect(sender(page)).toHaveCount(0);
+    expect(await reads()).toBe(before);
 });
