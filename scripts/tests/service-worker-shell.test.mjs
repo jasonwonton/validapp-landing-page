@@ -53,6 +53,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["for-you/index.js", "For You plays network media from the server's feed; it loads only while /config turns it on"],
     ["for-you/post.js", "Post to For You in Send To posts to the server; the row loads only while /config turns For You on"],
     ["avatar-crop.js", "the crop step precedes an upload"],
+    ["settings/school-email.js", "School email sends and checks a code on the server; its rows wait for the server's switch or badge, and offline neither shows"],
     ["settings/god-mode-benefits.js", "Memify's God Mode line waits for the server's /ai-photo-edits/policy yes; offline the card shows the other four"],
     ["notification-soft-prompt.js", "the notification ask ends in a Web Push subscription, which needs the network"],
     ["media-delivery.js", "delivers queued media; runs only online"],

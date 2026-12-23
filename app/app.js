@@ -928,6 +928,7 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     graduation = null;
     profileSchoolDetails?.forgetSchoolDetails();
     profileSchoolDetailsFor = null;
+    schoolEmail?.reset();
     state.classmates = [];
     state.classmateDirectory = null;
     state.classmatesStatus = null;
@@ -2124,6 +2125,18 @@ function loadProfileSchoolDetails() {
     return profileSchoolDetails;
 }
 
+// School email verification (settings/school-email.js): its row on the own profile and in Settings.
+let schoolEmail = null;
+let schoolEmailPromise = null;
+function renderSchoolEmail() {
+    if (schoolEmail) return schoolEmail.render();
+    if (!state.profile || (state.config?.school_email_verification_enabled !== true && state.profile.school_email_verified !== true)) return;
+    schoolEmailPromise ||= import("./settings/school-email.js").then(({ loadSchoolEmail }) => loadSchoolEmail({
+        getAPI: () => api, demoMode, getConfig: () => state.config, getProfile: () => state.profile, accountScope, refreshProfile,
+    })).then((module) => { schoolEmail = module; module.render(); }).catch(() => { schoolEmailPromise = null; });
+}
+window.addEventListener("valid:config-refreshed", renderSchoolEmail);
+
 // The iPhone defaults to the new layout. Older web servers may omit the switch.
 function profileRedesign() { return state.config?.profile_redesign_enabled ?? forYouMayShow(); }
 function ensureProfileStyles() {
@@ -2251,6 +2264,7 @@ function renderProfilePanel() {
         syncForYou();
         void forYouPromise?.then((fy) => fy.mountProfileSwitch(card.querySelector(".profile-type"))).catch(() => null);
     }
+    renderSchoolEmail();
     renderProfileHighlights(redesigned);
     if (friendsMayShow() || addLinksPromise) void addLinks().then((links) => links.mountShare($("#profileCard .full-profile-card"), profile)).catch(() => null);
     renderSchoolCard();

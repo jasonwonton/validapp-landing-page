@@ -125,6 +125,7 @@ export class DemoAPI {
             next_information_change_at: demoParams.get("profilelocked") === "1" ? new Date(Date.now() + 5 * 86_400_000).toISOString() : null,
             active_global_boost: null,
             active_targeted_boosts: [],
+            school_email_verified: demoParams.get("schoolemail") === "verified",
         };
         this.topQuestions = {
             weekly: [
@@ -1079,6 +1080,8 @@ export class DemoAPI {
         const query = new URLSearchParams(location.search);
         return this.config = {
             ...(query.get("identities") === "1" ? { posting_identities_enabled: true } : {}),
+            // ?schoolemail=: the states are in settings/school-email-demo.js.
+            ...(query.has("schoolemail") && { school_email_verification_enabled: true, school_email_badge_enabled: true }),
             chat_photo_max_dimension: 2560, chat_photo_jpeg_quality: 0.92, chat_photo_target_bytes: 800_000,
             chat_photo_preview_max_dimension: 640, chat_photo_preview_jpeg_quality: 0.7,
             enable_web_media_ingest: ["1", "fail"].includes(query.get("ingest")),
