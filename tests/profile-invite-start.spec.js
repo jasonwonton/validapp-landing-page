@@ -27,6 +27,13 @@ async function open(page, mode, slowProfile = false) {
             if (inviteMode === "fail") throw new Error("Offline");
             const status = await read.apply(this, args);
             if (inviteMode === "ordinary") return { limit: 3, remaining: 1 };
+            if (inviteMode === "aura-only" || inviteMode === "inactive") return {
+                limit: 3, remaining: 1, aura_reward_goal: 3, aura_reward_progress: 1,
+                aura_reward_amount: 50, aura_reward_max_reached: false,
+                ...(inviteMode === "inactive" && {
+                    god_mode_invite_goal: 0, god_mode_invite_progress: 0, god_mode_invite_goal_reached: false,
+                }),
+            };
             if (inviteMode === "reached") return { ...status, god_mode_invite_goal_reached: true };
             return status;
         };
@@ -117,6 +124,23 @@ for (const mode of ["ordinary", "reached"]) test("a confirmed " + mode + " profi
     await expect.poll(() => links(page)).toEqual([{ share_channel: "imessage" }]);
     await expect.poll(() => page.evaluate(() => [shares, receipts])).toEqual([1, 1]);
 });
+
+for (const [mode, theme] of [["aura-only", "light"], ["inactive", "dark"]]) test(
+    `an ${mode} reward status keeps Aura in Contacts and ordinary invites neutral`, async ({ page }, info) => {
+        await page.emulateMedia({ colorScheme: theme });
+        await open(page, mode);
+        await page.locator("#findContactsButton").click();
+        await expect(page.locator("#inviteRewardCard")).toContainText("1 / 3 qualifying");
+        await page.locator("#skipContactsButton").click();
+        await expect(card(page)).toContainText("Bring your friends in to unlock more polls", { timeout: 1500 });
+        await expect(card(page).locator(".invite-counts, .profile-invite-progress")).toHaveCount(0);
+        await card(page).screenshot({ path: info.outputPath("ordinary-" + theme + ".png"), animations: "disabled", scale: "css" });
+        await share(page).click();
+        await expect.poll(() => links(page)).toEqual([{ share_channel: "imessage" }]);
+        await expect.poll(() => page.evaluate(() => [shares, receipts])).toEqual([1, 1]);
+        await page.locator("#godModeCard button").click();
+        await expect(page.locator("#godModeInviteProgress")).toBeEmpty();
+    });
 
 test("an expired gesture requests another tap before creating any link", async ({ page }) => {
     await open(page, "delay");

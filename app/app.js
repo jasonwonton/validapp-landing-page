@@ -3071,8 +3071,9 @@ function godModeInviteProgress() {
     const status = state.inviteStatus;
     if (!status) return null;
     const progress = Number(status.god_mode_invite_progress ?? status.aura_reward_progress);
-    const goal = Number(status.god_mode_invite_goal ?? status.aura_reward_goal);
-    if (!Number.isFinite(progress) || !Number.isFinite(goal)) return null;
+    // An Aura goal alone doesn't qualify an ordinary profile invite for God Mode.
+    const goal = Number(status.god_mode_invite_goal);
+    if (!Number.isFinite(progress) || !Number.isFinite(goal) || goal <= 0) return null;
     const safeGoal = Math.max(1, goal);
     const reached = (status.god_mode_invite_goal_reached ?? status.aura_reward_max_reached) === true || progress >= safeGoal;
     return { progress: Math.max(0, Math.min(progress, safeGoal)), goal: safeGoal, reached };
