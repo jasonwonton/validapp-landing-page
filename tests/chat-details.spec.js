@@ -25,6 +25,42 @@ async function openDetails(page, name = /Weekend Crew/) {
     return dialog;
 }
 
+test("Chat details is a full screen: photo, count, people with one menu each, and a person's profile comes back to it", async ({ page }) => {
+    const dialog = await openDetails(page);
+    expect(await dialog.evaluate(node => [node.offsetWidth, node.offsetHeight])).toEqual(await page.evaluate(() => [document.documentElement.clientWidth, innerHeight]));
+    await expect(dialog.getByRole("heading", { level: 2 })).toHaveText("Weekend Crew");
+    await expect(dialog.locator(".chat-details-profile")).toContainText("4 people");
+    await expect(dialog.locator(".chat-details-profile")).toContainText("Change photo");
+    await expect(dialog.locator("h3")).toHaveText(["Group name", "People", "Chat history", "Appearance", "Notifications", "This group"]);
+    await dialog.getByRole("button", { name: "Actions for Maya Chen" }).click();
+    const sheet = page.getByRole("dialog", { name: "Maya Chen", exact: true });
+    await expect(sheet.getByRole("button", { name: "Block" })).toBeVisible();
+    const words = await sheet.locator(".safety-action-label").allTextContents();
+    expect(words.filter(word => word !== "Remove friend")).toEqual(["View profile", "Remove from group", "Report", "Block"]);
+    await sheet.getByRole("button", { name: "Cancel" }).click();
+    await dialog.locator(".chat-details-person").filter({ hasText: "Maya Chen" }).click();
+    await expect(page.locator("#classmateProfileDialog")).toBeVisible();
+    await expect(dialog).toBeHidden();
+    await page.goBack();
+    await expect(page.locator("#classmateProfileDialog")).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(page.locator(".chat-composer textarea")).toBeVisible();
+});
+
+test("a refused removal puts the person back and says so", async ({ page }) => {
+    const dialog = await openDetails(page);
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        DemoAPI.prototype.removeChatMember = async () => { throw Object.assign(new Error("x"), { status: 503 }); };
+    });
+    await dialog.getByRole("button", { name: "Actions for Maya Chen" }).click();
+    await page.getByRole("button", { name: "Remove from group" }).click();
+    await page.getByRole("dialog", { name: "Remove Maya Chen?" }).getByRole("button", { name: "Remove" }).click();
+    await expect(page.getByRole("dialog", { name: "Couldn't update chat" })).toContainText("Maya Chen couldn't be removed.");
+    await expect(dialog.getByRole("button", { name: "Actions for Maya Chen" })).toHaveCount(1);
+});
+
 test("notifications are three choices with iOS's descriptions; picking one saves it", async ({ page }) => {
     const dialog = await openDetails(page);
     const choices = dialog.locator("[data-notification-level]");
