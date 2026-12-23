@@ -134,6 +134,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     let chatMediaSendRequestId = null;
     let voiceRecorder = null;
     let voiceMode = false;
+    let voicePermissionPending = false;
     let photoStickerMode = false;
     let voiceRecordingStartedAt = 0;
     let voiceRecordingTimer = null;
@@ -768,7 +769,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     function loadRoomTools() {
         roomTools ||= import('./room-tools.js').then((tools) => {
             cancelTimelineGestures = tools.bindTimelineGestures($('.chat-timeline'), { width: TIME_REVEAL_WIDTH, actionsFor: messageGestures });
-            return { ...tools, voice: tools.bindVoicePlayers(root, { composerAudio: voiceAudio, showToast, onChange: () => softHaptic?.() }) };
+            roomVoice = tools.bindVoicePlayers(root, { composerAudio: voiceAudio, onChange: () => softHaptic?.(), renew: renewVoiceMessage });
+            return { ...tools, voice: roomVoice };
         }).catch(() => { roomTools = null; return null; });
         return roomTools;
     }
@@ -800,7 +802,21 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (voiceMode && !voiceRecorder) $('.chat-voice-status').textContent = $('.chat-media-status').textContent || (ready ? `${Math.max(1, Math.round(selectedChatMedia.durationMs / 1000))}s` : 'Voice message');
     }
     new MutationObserver(syncVoiceComposer).observe($('.chat-media-status'), { childList: true });
-    document.addEventListener('visibilitychange', () => { if (document.hidden && voiceMode) resetChatMediaComposer(); });
+    // Leaving the app ends a recording as its preview, and a finished one stays
+    // (ChatRoomView+Lifecycle). Only a wait for the microphone is given up.
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden || !voiceMode) return;
+        if (voicePermissionPending) return resetChatMediaComposer();
+        voiceAudio.pause();
+        if (voiceRecorder) { voiceGesture.reset(); stopVoiceRecorder(); }
+    });
+    // Notes stop for a recording, a call, and on the way out of the room.
+    let roomVoice = null;
+    function pauseRoomAudio() {
+        roomVoice?.pauseAll();
+        $$('audio').forEach(audio => audio.pause());
+    }
+    window.addEventListener('valid:call-joining', pauseRoomAudio);
     const panel = root.closest('.panel');
     if (panel) new MutationObserver(() => { if (panel.classList.contains('hidden') && voiceMode) resetChatMediaComposer(); }).observe(panel, { attributes: true, attributeFilter: ['class'] });
     function showChatMediaReview() {
@@ -2777,10 +2793,17 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         refresh.timer = delay === null ? null : setTimeout(() => void refreshVideoMessage(key, refresh), delay);
     }
 
-    async function refreshMessageMedia(message, current = () => true) {
+    // A note's link lasts about 15 minutes, however long the room stays open. A tap
+    // on one that will not play asks for a fresh link, once for that tap.
+    async function renewVoiceMessage(id, current) {
+        const message = store.messages().find(item => String(item.id) === String(id));
+        return message ? refreshMessageMedia(message, current, { again: true }) : false;
+    }
+
+    async function refreshMessageMedia(message, current = () => true, { again = false } = {}) {
         const chatId = store.state.activeChatId;
         const key = `${chatId}:${message.id}`;
-        if (!chatId || refreshedMediaMessages.has(key) || String(message.id).startsWith("pending:") || message.view_once) return false;
+        if (!chatId || (!again && refreshedMediaMessages.has(key)) || String(message.id).startsWith("pending:") || message.view_once) return false;
         refreshedMediaMessages.add(key);
         if (refreshedMediaMessages.size > 200) refreshedMediaMessages.delete(refreshedMediaMessages.values().next().value);
         const latest = await fetchVideoMessage(chatId, message);
@@ -5289,6 +5312,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
         const format = voiceRecordingFormat(ingestEnabled(getConfig()));
         if (!format) return syncVoiceComposer(); // no recording path: the mic hides
+        pauseRoomAudio();
         resetChatMediaComposer({ keepGesture: true }); voiceMode = true; syncVoiceComposer();
         const { mimeType } = format;
         // M4A uses the direct 4 MB path; Opus goes through the ingest (10 MB).
@@ -5298,8 +5322,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const recordingGeneration = chatMediaPreparationGeneration;
         const recordingChat = store.state.activeChatId;
         $(".chat-media-status").textContent = "Requesting microphone access…";
+        let stream = null;
+        voicePermissionPending = true;
         try {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            if (recordingGeneration === chatMediaPreparationGeneration) voicePermissionPending = false;
             if (!voiceMode || requestBlocksMedia() || document.hidden || recordingGeneration !== chatMediaPreparationGeneration || recordingChat !== store.state.activeChatId) {
                 stream.getTracks().forEach((track) => track.stop());
                 return;
@@ -5357,6 +5384,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             }, 250);
             $(".chat-media-status").textContent = '';
         } catch (error) {
+            stream?.getTracks().forEach((track) => track.stop());
+            // Another attempt, or another room, has the composer now.
+            if (recordingGeneration !== chatMediaPreparationGeneration) return;
+            voicePermissionPending = false;
             clearVoiceRecordingState();
             $(".chat-media-status").textContent = error?.name === "NotAllowedError"
                 ? "Microphone access was not allowed. Allow it in your browser settings, then try again."
@@ -5596,6 +5627,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     function resetChatMediaComposer({ keepGesture = false } = {}) {
+        voicePermissionPending = false;
         if (!keepGesture) voiceGesture.reset();
         voiceWaveform.reset();
         voiceMode = false;
@@ -6846,6 +6878,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     // Every way out of a room (back button, browser Back, tab switch, account
     // change) runs this, so typing, receipts and timers always stop.
     function leaveRoom() {
+        pauseRoomAudio();
         cancelTimelineGestures?.();
         reactions.reset();
         schoolOffer?.abort();
