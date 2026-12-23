@@ -173,6 +173,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
     let messagesRevision = 0;
     let realtimeRefreshing = false;
     let pendingRealtimeEvent = null;
+    const lateReactions = new Set(), reactionReads = new Map();
     let readWatermark = { chatId: null, sequence: 0 };
     let inviteMode = false;
     let outboxRetrying = false;
@@ -2190,14 +2191,14 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         if (!chatId || refreshedMediaMessages.has(key) || String(message.id).startsWith("pending:") || message.view_once) return false;
         refreshedMediaMessages.add(key);
         if (refreshedMediaMessages.size > 200) refreshedMediaMessages.delete(refreshedMediaMessages.values().next().value);
-        const latest = await fetchVideoMessage(chatId, message);
+        const latest = await readChatMessage(chatId, message);
         if (!latest || chatId !== store.state.activeChatId) return false;
         store.updateMessage(chatId, { ...message, ...latest });
         renderMessages(false, { preservePosition: true });
         return true;
     }
 
-    async function fetchVideoMessage(chatId, message) {
+    async function readChatMessage(chatId, message) {
         try {
             const response = await api.getChatMessages(userId(), chatId, {
                 limit: 1,
@@ -2231,7 +2232,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
             videoRefreshes.delete(key);
             return;
         }
-        const latest = await fetchVideoMessage(refresh.chatId, current);
+        const latest = await readChatMessage(refresh.chatId, current);
         if (videoRefreshes.get(key) !== refresh) return;
         if (store.state.activeChatId !== refresh.chatId) {
             videoRefreshes.delete(key);
@@ -2244,7 +2245,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
 
     async function openProcessingVideo(message) {
         const chatId = store.state.activeChatId;
-        const updated = applyVideoMessage(chatId, message, await fetchVideoMessage(chatId, message));
+        const updated = applyVideoMessage(chatId, message, await readChatMessage(chatId, message));
         if (updated && videoPlaybackState(updated) === "ready") return openPersistentChatMedia(updated.id);
         if (updated) return void showToast?.(VIDEO_UNAVAILABLE_MESSAGE);
         showToast?.(VIDEO_PROCESSING_MESSAGE);
@@ -5603,7 +5604,12 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
             noteTyping(chatId, String(event.actor_user_id), event.type === "typing_started");
             return;
         }
-        if (chatId && chatId === store.state.activeChatId && (callHistoryChanged || ["message_created", "message_updated", "message_reaction_changed", "message_deleted", "memento_created", "chat_history_changed", "resync", "ready"].includes(event.type))) {
+        if (chatId && chatId === store.state.activeChatId && event.type === "message_reaction_changed") {
+            // A repair under way may have read the room just before it.
+            if (realtimeRefreshing) lateReactions.add(String(event.message_id));
+            else void refreshReactions(chatId, String(event.message_id));
+        }
+        if (chatId && chatId === store.state.activeChatId && (callHistoryChanged || ["message_created", "message_updated", "message_deleted", "memento_created", "chat_history_changed", "resync", "ready"].includes(event.type))) {
             // One active repair and one coalesced hint, never a growing SSE queue.
             if (realtimeRefreshing) {
                 pendingRealtimeEvent = { ...event, type: 'resync' };
@@ -5616,7 +5622,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
             const position = timelineScroll.capture();
             const away = historyHasNewer || messageWindow.range(chatId, store.messages()).hiddenAfter > 0 || !position.bottom;
             const anchor = away ? position.anchors.map(item => store.messages().find(message => message.id === item.key)).find(Boolean) : null;
-            const needsFullResync = !!anchor || callHistoryChanged || ["resync", "ready", "message_updated", "message_reaction_changed", "message_deleted", "chat_history_changed"].includes(event.type);
+            const needsFullResync = !!anchor || callHistoryChanged || ["resync", "ready", "message_updated", "message_deleted", "chat_history_changed"].includes(event.type);
             try {
                 const response = await api.getChatMessages(userId(), chatId, { limit: 100, afterSequence: anchor ? Math.max(0, Math.floor(anchor.room_sequence) - 1) : needsFullResync ? null : latest });
                 if (generation !== roomGeneration || chatId !== store.state.activeChatId) return;
@@ -5661,11 +5667,37 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
                 realtimeRefreshing = false;
                 const pending = pendingRealtimeEvent;
                 pendingRealtimeEvent = null;
+                const late = [...lateReactions];
+                lateReactions.clear();
                 if (pending?.chat_id === store.state.activeChatId) void handleRealtimeEvent(pending);
+                else for (const id of late) void refreshReactions(store.state.activeChatId, id);
             }
         }
         if (chatId) scheduleChatRowRefresh(chatId);
         else if (!event.type?.startsWith('call_')) scheduleListRefresh();
+    }
+
+    // Someone reacted: that message alone is read again, and only if it is
+    // loaded, so the rest of the room and the reading place stay as they are.
+    async function refreshReactions(chatId, messageId) {
+        const viewer = userId(), generation = roomGeneration, revision = api.sessionRevision;
+        const running = reactionReads.get(messageId);
+        if (running?.generation === generation) { running.again = true; return; }
+        const row = () => viewer === userId() && revision === api.sessionRevision && generation === roomGeneration
+            ? store.messages(chatId).find(item => item.id === messageId) : null;
+        const read = { generation, again: true };
+        reactionReads.set(messageId, read);
+        try {
+            while (read.again && row()) {
+                read.again = false;
+                const latest = await readChatMessage(chatId, row());
+                if (!row() || latest?.status !== "active") return;
+                const { reaction_count, reaction_summary, current_user_reaction } = latest;
+                store.updateMessage(chatId, { ...row(), reaction_count, reaction_summary, current_user_reaction });
+                renderMessages(false);
+            }
+        } catch (_) { /* The next reaction or repair shows it. */ }
+        finally { if (reactionReads.get(messageId) === read) reactionReads.delete(messageId); }
     }
 
     function pushRoomHistory(chatId) {
