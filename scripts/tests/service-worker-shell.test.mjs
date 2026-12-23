@@ -79,6 +79,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["play-extras/end-card.js", "the end of a round shows the school's own For You posts, which play from the network"],
     ["play-extras/midround-invite.js", "the mid-round invite reads the account's invite progress from the server"],
     ["feedback/index.js", "the feedback card sends to the server"],
+    ["feedback/notice.js", "the team's replies come from the server; offline the next return asks again"],
     ["chat/plan-recap.js", "Hangout photos require fresh server authorization for the current member"],
     ["chat/room-tools.js", "reporting and voice playback in an open chat need the network"],
     ["chat/people-search.js", "People results require current eligibility and block status"],

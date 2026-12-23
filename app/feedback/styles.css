@@ -60,3 +60,26 @@
 .feedback-checkin-actions button:nth-child(2) { border: 0; background: var(--white); box-shadow: none; color: var(--ink); }
 .feedback-checkin-actions button:last-child { min-height: 44px; margin-block: -8px; border: 0; background: none; box-shadow: none; color: var(--muted); font-size: 16px; }
 @media (prefers-reduced-motion: reduce) { .feedback-sheet[open] { animation: none; } }
+
+/* FeedbackResponseNoticeView: the team's reply, on a dimmed screen. */
+.ui-sheet.feedback-notice { width: min(390px, calc(100% - 44px)); max-height: min(68dvh, 560px); padding: 0; overflow: hidden; border: 2px solid var(--outline); border-radius: 26px; background: var(--white); color: var(--ink); }
+.ui-sheet.feedback-notice[open] { display: flex; flex-direction: column; }
+.feedback-notice::backdrop { background: rgba(0,0,0,.58); }
+.feedback-notice p, .feedback-notice h2 { margin: 0; }
+.feedback-notice > header { display: flex; align-items: center; gap: 13px; padding: 18px 20px; background: color-mix(in srgb, var(--aqua) 72%, transparent); }
+.feedback-notice > header i { flex: 0 0 48px; height: 48px; display: grid; place-items: center; border-radius: 50%; background: #003f42; color: #fff; }
+.feedback-notice > header .ui-icon { width: 23px; height: 23px; }
+.feedback-notice h2 { font-size: 22px; font-weight: 400; }
+.feedback-notice-scroll { min-height: 0; display: grid; gap: 16px; padding: 18px 20px 0; overflow-y: auto; overscroll-behavior: contain; }
+.feedback-notice p { overflow-wrap: anywhere; white-space: pre-line; }
+.feedback-notice-original { display: grid; gap: 6px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--aqua) 45%, var(--white)); }
+.feedback-notice-original small { color: var(--muted); font-size: 12px; }
+.feedback-notice-original p { color: var(--muted); font-size: 15px; line-height: 1.3; }
+.feedback-notice-reply { display: grid; gap: 9px; padding: 16px; border-radius: 16px; background: var(--mint); }
+.feedback-notice-reply header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.feedback-notice-reply strong { display: inline-flex; align-items: center; gap: 7px; color: var(--dark-teal); font-size: 13px; }
+.feedback-notice-reply strong .ui-icon { width: 16px; height: 16px; }
+.feedback-notice-reply time { color: var(--muted); font-size: 11px; }
+.feedback-notice-reply p { font-size: 18px; line-height: 1.3; }
+.feedback-notice > footer { padding: 20px; }
+.feedback-notice > footer button { width: 100%; }

@@ -1606,13 +1606,14 @@ export class ValidAPI {
         });
     }
 
-    createDailyHighlightUpload(userId, sizeBytes, clientRequestId = crypto.randomUUID(), secondarySizeBytes = null, signal) {
+    createDailyHighlightUpload(userId, sizeBytes, clientRequestId = crypto.randomUUID(), secondarySizeBytes = null, signal, frontIsPrimary = null) {
         const body = {
             content_type: "image/jpeg",
             size_bytes: sizeBytes,
             client_request_id: clientRequestId,
         };
         if (secondarySizeBytes !== null && secondarySizeBytes !== undefined) body.secondary_size_bytes = secondarySizeBytes;
+        if (frontIsPrimary !== null) body.front_is_primary = frontIsPrimary;
         // Direct to storage; each part also gets a same-origin relay URL
         // (proxy_*) that putDirectUpload falls back to when R2 is unreachable.
         return this.request(`/users/${userId}/daily-highlight-uploads`, {

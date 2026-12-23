@@ -19,6 +19,8 @@ const screenTitle = text => `<p class="pl-title" aria-hidden="true">${esc(text)}
 const pinIcon = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.4"/></svg>';
 const calendarIcon = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
 const linkIcon = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3.1-3.1a4 4 0 0 0-5.7-5.7l-1.5 1.5M14 10a4 4 0 0 0-5.7 0l-3.1 3.1a4 4 0 0 0 5.7 5.7l1.5-1.5"/></svg>';
+const cancelIcon = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="m8.5 8.5 7 7M15.5 8.5l-7 7"/></svg>';
+const leaveIcon = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9.5" cy="4" r="1.8" fill="currentColor" stroke="none"/><path d="M9.5 8.5v5.5l3 2.5 1 5M9.5 14l-1.5 4-3 3.5M5 13l1-3.5 3.5-1 3 3 2.5.5M16 7h5.5m-2.3-2.3L21.5 7l-2.3 2.3"/></svg>';
 const schoolIcon = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 9 12 4l8.5 5ZM5.5 9.5v7.5M9.8 9.5v7.5M14.2 9.5v7.5M18.5 9.5v7.5M3.5 19.5h17"/></svg>';
 
 // PlanInviteCopy.names: "Maya", "Maya and Alex", "Maya, Jaden and Alex".
@@ -64,15 +66,22 @@ export function planSubtitle(p,viewer) {
     const others = (p.participants || []).filter(person=>person.user_id !== viewer).map(shortName);
     return (others.length ? others.slice(0,2).join(", ")+(others.length > 2 ? " +"+(others.length-2) : "") : "Just you")+" · "+time;
 }
-export function home({plans}, viewer) {
-    const rows = plans.filter(p => actions(p).answer || actions(p).manage);
-    return screenTitle("Plans") + action("compose","Make a plan","pl-primary","",false,"plus")
-        + heading("Your plans") + (rows.length ? "" : tip("No plans right now."))
-        + rows.map(p => {
-            const room = p.chat_id && actions(p).manage;
-            return `<button type="button" class="pl-row" data-plan="plan" ${idAttr(p.id)}${room ? ' data-room' : ""} aria-description="${room ? "Opens the plan's chat" : "Opens the plan"}">
+// PlansListModel.rowActions: swipe a row to Cancel your own plan, or to say
+// you can't make one you said yes to.
+export const rowAction = p => actions(p).cancel ? "cancel" : actions(p).leave ? "leave" : null;
+function planRow(p,viewer) {
+    const room = p.chat_id && actions(p).manage, swipe = rowAction(p);
+    const row = `<button type="button" class="pl-row" data-plan="plan" ${idAttr(p.id)}${room ? ' data-room' : ""} aria-description="${room ? "Opens the plan's chat" : "Opens the plan"}">
             <span class="pl-face">${emoji(p)}</span><span class="pl-summary">${esc(p.whos_down && p.status === "pending" && actions(p).cancel ? "Who's down?" : activity(p))}<small>${esc(planSubtitle(p,viewer))}</small></span>${uiIcon("next")}</button>`;
-        }).join("") + '<section class="pl-history" hidden></section>';
+    return swipe ? `<div class="pl-swipe">${row}<button type="button" class="pl-swipe-action" data-plan="row-${swipe}" ${idAttr(p.id)}>${swipe === "cancel" ? cancelIcon : leaveIcon}${swipe === "cancel" ? "Cancel" : "Can't make it"}</button></div>` : row;
+}
+export function planRows(plans,viewer) {
+    const rows = plans.filter(p => actions(p).answer || actions(p).manage);
+    return heading("Your plans") + (rows.length ? "" : tip("No plans right now.")) + rows.map(p => planRow(p,viewer)).join("");
+}
+export function home({plans}, viewer) {
+    return screenTitle("Plans") + action("compose","Make a plan","pl-primary","",false,"plus")
+        + `<section class="pl-plans">${planRows(plans,viewer)}</section><section class="pl-history" hidden></section>`;
 }
 // HangoutsHistorySection: under the plans, hidden while there are none.
 export function historyView(data, api) {

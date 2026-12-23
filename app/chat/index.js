@@ -122,7 +122,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     let selectedMementoSourceFile = null;
     let selectedMementoSecondarySourceFile = null;
     let selectedMementoPreview = null;
-    let mementoFrontIsPrimary = false;
+    let mementoFrontIsPrimary = false; // the two views were swapped: the second photo is big
+    let mementoFirstSide = null;
     let mementoPreparationGeneration = 0;
     let mementoRequestId = null;
     let selectedChatMedia = null;
@@ -478,7 +479,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             maxDimension: 1600,
             haptic: cameraHaptic,
             memento: true,
-            onCapture: async ([first, second]) => {
+            onCapture: async ([first, second], [side]) => {
+                mementoFirstSide = side;
                 $('[data-memento-dialog]').classList.remove('is-capturing');
                 mementoFromTab?.day1?.phase?.("review", $('[data-memento-dialog]'));
                 selectedMementoSourceFile = first;
@@ -4213,7 +4215,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     // ---- Chat invite (ChatInvitationReviewView) ----------------------------
-    let invitation = null;
+    let invitation = null, blockRetry = 0;
     function clearInvitation() {
         invitation = null;
         $(".chat-invite-body").replaceChildren();
@@ -4244,6 +4246,12 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             invitation.preview = { count: 0 };
             invitation.cardLoaded = false;
             renderInvitation();
+            // A failed read looks like a block and keeps Follow back off: ask
+            // again until one answers (this event follows each failure).
+            clearTimeout(blockRetry);
+            blockRetry = setTimeout(() => {
+                if (sameInvitation(invitation) && senderUnavailable(invitation)) void ensureBlocks?.({ feed: true });
+            }, 5_000);
         } else if (!invitation.cardLoaded && !invitation.cardLoading) {
             void loadInvitationRequestCard();
         }
@@ -4738,6 +4746,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             kind: "memento",
             file: selectedMementoFile,
             secondary: selectedMementoSecondaryFile,
+            // Whether the selfie is big, for share cards. Unknown stays unsaid:
+            // a wrong answer would check the wrong photo for faces.
+            front_is_primary: selectedMementoSecondaryFile && mementoFirstSide ? (mementoFirstSide === "user") !== mementoFrontIsPrimary : null,
             chat_id: chatId,
             chat_ids: chatIds,
             caption: null,

@@ -1055,6 +1055,8 @@ function closeVisibleDetailScreens({ fromHistory = false } = {}) {
 }
 
 function handleAppPopState(event) {
+    // Plans has steps of its own: Back takes one, or asks before a plan is dropped (plans/index.js browserBack).
+    if ($("#plansScreen")?.dispatchEvent(new CustomEvent("app-back", { cancelable: true, detail: { popstate: event } })) === false) return;
     state.historyTraversalPending = false;
     const deferredSheets = [...(state.deferredSheets || [])];
     state.deferredSheets = null;
@@ -1667,6 +1669,7 @@ async function showSignedIn() {
             if (!api.user?.deletion_requested_at && new URL(location.href).searchParams.get("notification") !== "comment_moderation_notice") void showCommentModerationNotice();
             maybePromptForPasskeyEnrollment();
             offerAskMePrompt();
+            checkFeedbackReplies();
         });
         // Friends' request count (the Chats header), read now and on each return to the app.
         if (chatsEnabled && friendsMayShow()) void friends().then(people => {
@@ -10458,6 +10461,13 @@ function feedbackCheckIn(current = accountScope()) {
     void loadFeedback().then(({ checkIn }) => checkIn({ getAPI: () => api, current })).catch(() => null);
 }
 
+// FeedbackPromptManager.refreshTeamResponses: "We got back to you", at launch and on each return.
+function checkFeedbackReplies() {
+    if (!api?.user?.id || api.user.deletion_requested_at) return;
+    const current = accountScope();
+    void import("./feedback/notice.js").then(({ checkReplies }) => checkReplies({ api, current, busy: votesAreInWouldCover })).catch(() => null);
+}
+
 // Profile photos go through the iOS circle crop and upload format (≤1024 px JPEG
 // 0.82), so large camera photos no longer hit a 5 MB wall. The new photo shows
 // at once with an uploading state, and a failed upload stays retryable.
@@ -13661,7 +13671,7 @@ function startApp() {
         if (document.visibilityState !== "visible") return;
         scheduleStaleViewportCheck();
         // iOS AskMePromptHost offers again each time the app becomes active.
-        if (document.body.classList.contains("authenticated")) offerAskMePrompt();
+        if (document.body.classList.contains("authenticated")) { offerAskMePrompt(); checkFeedbackReplies(); }
     });
     bindEvents();
     installNativeSheetGestures();

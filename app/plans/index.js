@@ -10,7 +10,7 @@ import { uiIcon } from "../ui-icons.js";
 import { userMessage } from "../user-message.js";
 import { escapeChatHTML as esc } from "../chat/models.js";
 import { acceptedRoom, safetyPeople, activities, actions, appendUnique, canShowHangout, createPayload, mergePage, reviewTitle, schoolChoice, selectionLimit, sentNotice, whenPayload } from "./model.js";
-import { action, album, shortName, canAdd, changeView, detail, editor, frame, friendView, historyView, home, homeAlbum, inviteButton, isMember, linkMessage, media, peopleView, photoView, sentView, whatStep, whenStep } from "./view.js";
+import { action, album, shortName, canAdd, changeView, detail, editor, frame, friendView, historyView, home, homeAlbum, inviteButton, isMember, linkMessage, media, peopleView, photoView, planRows, rowAction, sentView, whatStep, whenStep } from "./view.js";
 
 const encode = encodeURIComponent;
 const cursor = value => value ? "?cursor=" + encode(value) : "";
@@ -67,6 +67,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
 
     function paint(s,title,body,back,footer,keepScroll = false,safety = false,step = 0) {
         if (!valid(s)) return;
+        noteEntry(s);
         releaseViewer();
         const scroll = screen.scrollTop;
         s.back = back;
@@ -95,6 +96,8 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             if (!valid(s) || s.busy !== taskState) return;
             if (s.cardReview && taskState.reviewingPlan &&
                 ([403,404,410].includes(error?.status) || error?.detail?.code === "plan_unavailable")) return s.cardReview.unavailable();
+            // A refused send keeps everything the person made, as the iPhone's composer does.
+            if (taskState.sending && (s.attachment || (s.draft && !s.draft.planId))) return await keepUnsent(s,error);
             const message = userMessage(error,"Couldn't load. Try again.");
             if (s.loading || [403,404,409,410].includes(error?.status)) {
                 if (s.fromStrip || s.down) {
@@ -136,13 +139,19 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             const button = event.target.closest("[data-plan]");
             if (!button || button.disabled || !valid(s)) return;
             const {plan,id} = button.dataset;
-            if (plan === "exit" || (plan === "back" && !s.back)) return void exit(s);
-            if (plan === "back" && s.busy?.page) {
-                s.busy.page.abort();
-                s.busy = null;
-            }
+            // A tap on a swiped row puts it back, like the iPhone's list.
+            const swiped = button.closest(".pl-swipe");
+            if (plan === "plan" && swiped?.scrollLeft > 4) return void (swiped.scrollLeft = 0);
+            if (plan === "exit") return void exit(s);
+            if (plan === "back") return goBack(s);
             void run(s,() => click(s,plan,id));
         });
+        // One row is open at a time: touching or focusing elsewhere closes it.
+        const closeRows = event => {
+            for (const row of screen.querySelectorAll(".pl-swipe")) if (!row.contains(event.target)) row.scrollLeft = 0;
+        };
+        screen.addEventListener("pointerdown",closeRows);
+        screen.addEventListener("focusin",closeRows);
         const pager = () => screen.querySelector(".pl-friend, [data-album-item]");
         function pageBy(surface,delta) {
             if (!valid(s) || !surface || surface !== pager()) return;
@@ -185,6 +194,9 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         });
         document.body.append(screen);
         openScreen(screen);
+        noteEntry(s);
+        // app.js asks first: a Back answered here must not close the whole screen.
+        screen.addEventListener("app-back",event => browserBack(s,event));
         const observer = new MutationObserver(() => {
             if (s === session && screen.classList.contains("hidden")) reset();
         });
@@ -200,6 +212,46 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             : list(s);
         s.loading = first;
         await run(s,first);
+    }
+    function goBack(s) {
+        if (!s.back) return void exit(s);
+        if (s.busy?.page) {
+            s.busy.page.abort();
+            s.busy = null;
+        }
+        void run(s,() => s.back());
+    }
+    const noteEntry = s => { s.entry ||= window.history.state?.detail === screen.id; };
+    // Browser and Android Back do what the screen's own Back does: one step, or
+    // "Discard this plan?". They have already left this screen's history entry,
+    // so go forward to it again. (A new entry would let Chrome skip the one
+    // below, and a second Back could then leave the app with the plan.)
+    function browserBack(s,event) {
+        if (!valid(s)) return;
+        const {popstate} = event.detail, here = popstate.state?.detail === screen.id;
+        const answered = () => { event.preventDefault(); popstate.stopImmediatePropagation(); };
+        if (s.returning) {
+            answered();
+            if (!here) return window.history.forward();
+            const act = s.returning;
+            s.returning = null;
+            return act();
+        }
+        if (here) { s.entry = true; return; }
+        const sheet = [...document.querySelectorAll("dialog[open]")].at(-1);
+        // The camera's own way out is its Close.
+        const leaves = !s.back || screen.classList.contains("pl-capturing");
+        const unsaved = !!(s.writing || s.preview || hasContent(s.draft));
+        // Nothing to lose: the app closes the screen, also under a slow read.
+        if (!s.entry || (!sheet && !unsaved && (leaves || (s.busy && !s.busy.page)))) return;
+        answered();
+        s.returning = () => {
+            if (sheet) {
+                if (sheet.open && sheet.dispatchEvent(new Event("cancel",{cancelable:true}))) sheet.close();
+            } else if (leaves) void exit(s);
+            else goBack(s);
+        };
+        window.history.forward();
     }
     async function exit(s) {
         if (s.busy && s.writing) return;
@@ -520,7 +572,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         if (!valid(s) || !canAdd(s.album,getConfig())) return;
         const record = s.attachment;
         notice(s,"Sending…");
-        s.writing = true;
+        s.writing = s.busy.sending = true;
         try {
             await sendAttachment(s.api,s.user,record,s.abort.signal,message => notice(s,message));
             if (!valid(s)) return;
@@ -841,6 +893,34 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             return s.loading();
         }
     }
+    // PlanComposerModel.perform: nothing was sent, so only the reason shows.
+    // Someone who can't be asked is read again and unpicked; the rest stays.
+    async function keepUnsent(s,error) {
+        const d = s.draft, unavailable = !s.attachment && error?.detail?.code === "plan_recipient_unavailable";
+        if (unavailable) {
+            try { await readPicks(s,d); } catch { /* Send asks the server again. */ }
+            if (!valid(s) || s.draft !== d) return;
+            if (d.open) edit(s,true);
+            else step(s,d.picked.length ? "when" : "who");
+        }
+        // Each composer's own words (PlansCopy, WhosDownReviewModel.failureMessage).
+        notice(s,unavailable && !d.open ? "You can't invite them right now. Nothing was sent."
+            : userMessage(error,s.attachment ? "That didn't go through. Try again." : d.open ? "It didn't send. Try again." : "Your plan wasn't sent. Try again."));
+    }
+    async function readPicks(s,d) {
+        const ids = d.people.map(p => p.user_id), found = [];
+        for (let i = 0; i < ids.length; i += 50) {
+            const data = await request(s,"plans/eligibility","POST",{user_ids:ids.slice(i,i+50)});
+            if (!valid(s) || s.draft !== d) return;
+            found.push(...data.people);
+            const {people,spots_left,...limits} = data;
+            Object.assign(d,limits);
+        }
+        // Someone the server no longer names can't stay picked either.
+        const now = new Map(found.map(p => [p.user_id,p]));
+        d.people = d.people.map(p => now.get(p.user_id) || {...p,eligible:false});
+        await fit(s,d,d.picked.filter(id => now.get(id)?.eligible));
+    }
     async function send(s) {
         const d = s.draft;
         if (d.planId) return invite(s,d);
@@ -850,7 +930,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         if (d.open && !getConfig().plans_whos_down_enabled) return;
         const form = screen.querySelector(".pl-main");
         const buttons = screen.querySelectorAll(".pl-top button,.pl-dock button");
-        s.writing = true;
+        s.writing = s.busy.sending = true;
         form.inert = true;
         for (const button of buttons) button.disabled = true;
         notice(s,"Sending…");
@@ -905,15 +985,32 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         reset();
         return openChat(room);
     }
+    // PlanEndCopy: the same question from the plan's page and from a swiped row.
+    const confirmEnd = (p,key) => confirmSheet({
+        title:key === "leave" ? "Can't make it?" : "Cancel this plan?",
+        message:key === "leave" ? "You stay in the chat."
+            : p.status === "pending" ? "It just ends. Nobody's told why." : "Everyone in the chat sees it was cancelled. The chat stays.",
+        confirmLabel:key === "leave" ? "I can't make it" : "Cancel plan",cancelLabel:"Keep it",destructive:true});
+    // PlansListModel.perform: a swiped row leaves the list once the server
+    // agrees. A plan that was already over has nothing left to end.
+    async function endRow(s,key,id) {
+        const p = s.plans?.find(row=>row.id === id);
+        if (!p || rowAction(p) !== key || !await confirmEnd(p,key) || !valid(s)) return;
+        s.planId = id;
+        try { await write(s,planPath(id,"/"+key)); }
+        catch (error) {
+            if (!valid(s)) return;
+            if (!["plan_unavailable","plan_not_found"].includes(error?.detail?.code)) return notice(s,userMessage(error,"That didn't go through. Try again."));
+        }
+        notice(s,"");
+        s.plans = s.plans.filter(row=>row.id !== id);
+        const section = screen.querySelector(".pl-plans");
+        if (section) section.innerHTML = planRows(s.plans,s.user);
+    }
     async function end(s,key) {
         const p = s.plan;
-        const pass = key === "pass";
-        const title = pass ? "Not now?" : key === "leave" ? "Can't make it?" : "Cancel this plan?";
-        const message = pass ? (p.invited_by || p.organizer).first_name + " won't be told." : key === "leave" ? "You stay in the chat."
-            : p.status === "pending" ? "It just ends. Nobody's told why." : "Everyone in the chat sees it was cancelled. The chat stays.";
         // Not now is one private tap; ending or leaving a plan asks first.
-        const label = pass ? "Not now" : key === "leave" ? "I can't make it" : "Cancel plan";
-        if (!pass && !await confirmSheet({title,message,confirmLabel:label,cancelLabel:"Keep it",destructive:true})) return;
+        if (key !== "pass" && !await confirmEnd(p,key)) return;
         if (s.fromStrip) {
             if (!valid(s)) return;
             const index = friendCards(s.strip.plans,p.organizer.user_id).indexOf(p);
@@ -1009,8 +1106,8 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
     }
     async function click(s,key,id) {
         switch (key) {
-        case "back": return s.back();
         case "retry": s.loading = s.retry; return s.retry();
+        case "row-cancel": case "row-leave": return endRow(s,key.slice(4),id);
         case "more-history": return history(s,true);
         case "plan": {
             // A row of the list goes to the plan's chat once it has one.
