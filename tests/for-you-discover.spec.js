@@ -333,3 +333,83 @@ test("Discover ignores a late section response after a query change", async ({pa
     await expect(screen.locator("[data-fy-open-tag]")).toHaveCount(1);
     await expect(page.locator("dialog.fy-support-sheet[open]")).toHaveCount(0);
 });
+
+async function profileRows(page, text = "leo", mode = "1") {
+    await openForYou(page, "foryou=" + mode + "&foryoudiscover=on" + (mode === "1" ? "&fysetup=two" : ""));
+    await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        const base = api.search;
+        api.search = async (...args) => {
+            const answer = await base(...args);
+            for (const item of answer.top.accounts) Object.assign(item, {
+                is_following: false, follows_you: item.username === "leo_on_keys", followers: 312, posts: 4,
+            });
+            return answer;
+        };
+        void window.__validForYou.openDiscover();
+    }, modulePath("for-you/profile-gate.js"));
+    const screen = discover(page);
+    await screen.getByRole("searchbox").fill(text);
+    await expect(screen.getByRole("button", {name:"See all accounts"})).toBeVisible();
+    return screen;
+}
+
+const followWrites = async page => (await debug(page)).requests.filter(r => r.path.endsWith("/public/follow"));
+
+for (const theme of ["light","dark"]) test("Discover follows back as the selected profile and keeps the result across tabs in " + theme, async ({page}, info) => {
+    await page.emulateMedia({colorScheme: theme});
+    await page.setViewportSize({width: 320, height: 568});
+    const screen = await profileRows(page);
+    const actor = (await debug(page)).selection.identity_id;
+    const button = screen.getByRole("button", {name:"Follow back @leo_on_keys"});
+    await expect(button).toBeVisible();
+    await expect(screen.getByText(/312 followers · 4 posts/)).toBeVisible();
+    const {width, height} = await button.boundingBox();
+    expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
+    await page.screenshot({path: info.outputPath("discover-follow-" + theme + ".png"), scale:"css"});
+    await button.click();
+    await expect(screen.getByText("Following",{exact:true})).toBeVisible();
+    await screen.getByRole("tab", {name:"Accounts"}).click();
+    await expect(screen.getByText("Following",{exact:true})).toBeVisible();
+    expect(await followWrites(page)).toMatchObject([{ method:"PUT", body:{follower_identity_id:actor} }]);
+    expect((await debug(page)).requests.some(r => r.path.endsWith("/search/tap"))).toBe(false);
+});
+
+test("Discover private follow shows Requested and a block removes both lists", async ({page}) => {
+    const screen = await profileRows(page, "priya");
+    const id = await screen.locator("[data-fy-open-account]").getAttribute("data-fy-open-account");
+    await screen.getByRole("button", {name:"Follow @private.priya"}).click({timeout:3000});
+    await expect(screen.getByText("Requested", {exact:true})).toBeVisible();
+    await screen.getByRole("tab", {name:"Accounts"}).click();
+    await expect(screen.getByText("Requested",{exact:true})).toBeVisible();
+    await page.evaluate(async ({path, id}) => (await import(path)).forYouScreens().blockOwner(id), { path:modulePath("for-you/profile-gate.js"),id });
+    await expect(screen.locator("[data-fy-open-account]")).toHaveCount(0);
+    await screen.getByRole("tab", {name:"Top"}).click();
+    await expect(screen.locator("[data-fy-open-account]")).toHaveCount(0);
+    expect(await followWrites(page)).toHaveLength(1);
+});
+
+test("Discover refuses to follow as a different profile after a restore", async ({page}) => {
+    const screen = await profileRows(page);
+    const button = screen.getByRole("button", {name:"Follow back @leo_on_keys"});
+    await expect(button).toBeVisible();
+    const changed = await page.evaluate(async path => {
+        const setup = await (await import(path)).forYouSetupAPI();
+        const picked = await setup.select((await setup.profiles())[1].id);
+        window.dispatchEvent(new PageTransitionEvent("pageshow", {persisted:true}));
+        document.querySelector("[data-fy-search-follow]").click();
+        return picked.identity_id;
+    },modulePath("for-you/profile-gate.js"));
+    await expect.poll(async ()=>(await debug(page)).selection.identity_id).toBe(changed);
+    await expect(button).toHaveCount(0);
+    expect(await followWrites(page)).toHaveLength(0);
+});
+
+test("Discover offers no Follow without a selected profile or a known relationship", async ({page}) => {
+    const screen = await profileRows(page, "leo", "noprofile");
+    await expect(screen.locator("[data-fy-search-follow]")).toHaveCount(0);
+    await expect(screen.locator("[data-fy-open-account]")).toHaveCount(1);
+    await openSections(page);
+    await expect(screen.locator("[data-fy-search-follow]")).toHaveCount(0);
+    expect(await followWrites(page)).toHaveLength(0);
+});
