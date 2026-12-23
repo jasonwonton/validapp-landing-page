@@ -411,7 +411,8 @@ export async function createForYou(context) {
         if (!document.hidden) void ensureSelection();
     }
 
-    function actorCheck() {
+    function actorCheck(fresh = false) {
+        if (fresh) selectionDirty = true;
         if (!selectionDirty) return;
         const before = selection;
         return ensureSelection().then(next => Boolean(next && next === before && !selectionDirty));
