@@ -62,7 +62,11 @@ for (const theme of ["light","dark"]) test("Recent groups friends and opens the 
     await expect(page.locator(".chat-recent")).not.toContainText("PRIVATE");
     await expect(page.locator(".chat-recent [data-open-chat]").first()).toBeVisible();
     expect(await reads(page)).toBe(1);
-    await page.locator(".chat-recent").evaluate(node=>node.scrollIntoView({block:"center"}));
+    await page.locator(".chat-recent").evaluate(async node => {
+        node.scrollIntoView({block:"center"});
+        // Let WebKit paint newly visible content-visibility:auto rows.
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
     await page.screenshot({path:info.outputPath("chats-"+theme+".png"),scale:"css"});
     await circles.last().click();
     await expect(screen(page)).toContainText("Ava wants a snack");

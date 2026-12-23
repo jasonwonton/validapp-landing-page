@@ -42,7 +42,10 @@ test('the view-once switch sits on the tool column, starts on View once and says
 test('keyboard resize and Safari viewport pan keep composer against the keyboard and header visible', async ({ page }) => {
     await page.addInitScript(() => {
         // The mic shows only where voice can be recorded in the app (Firefox records Opus, which needs the ingest).
-        if (!MediaRecorder.isTypeSupported('audio/mp4')) Object.defineProperty(window, 'MediaRecorder', { configurable: true, value: class { static isTypeSupported(type) { return type.startsWith('audio/mp4'); } } });
+        if (!navigator.mediaDevices?.getUserMedia) Object.defineProperty(navigator, 'mediaDevices', {
+            configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [] }) },
+        });
+        if (!window.MediaRecorder?.isTypeSupported?.('audio/mp4')) Object.defineProperty(window, 'MediaRecorder', { configurable: true, value: class { static isTypeSupported(type) { return type.startsWith('audio/mp4'); } } });
         const realViewport = window.visualViewport;
         window.testViewport = Object.assign(new EventTarget(), { offsetTop: 0, offsetLeft: 0, scale: 1 });
         let testHeight;
@@ -106,6 +109,9 @@ test('photo review has native control hierarchy and saved stickers are sent in o
     await expect(dialog).toBeHidden();
     await expect(page.locator('.chat-photo-sticker')).toHaveCount(0);
     await expect(page.locator('.chat-message.mine .chat-view-once-card')).toHaveCount(initialViews + 1);
+    // The pending card is drawn before the photo upload starts. Wait for the
+    // delivered card before checking the single message that it represents.
+    await expect(page.locator('.chat-message.mine.sending .chat-view-once-card')).toHaveCount(0);
     const sends = await page.evaluate(() => photoSends);
     expect(sends).toHaveLength(1);
     expect(sends[0].sticker_id).toBeUndefined();
