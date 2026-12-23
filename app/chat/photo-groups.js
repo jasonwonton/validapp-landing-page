@@ -1,3 +1,4 @@
+import { mergedStickers } from "./sticker-reactions.js";
 import { escapeChatHTML, safeMediaURL } from "./models.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { thumbHashDataURL } from "./thumbhash.js";
@@ -107,6 +108,7 @@ export function displayRow(row, display) {
         ...row, group_photos: photos, reaction_summary,
         reaction_count: photos.reduce((sum, photo) => sum + reactionTotal(photo), 0),
         current_user_reaction: reactionTarget(photos).current_user_reaction ?? null,
+        reaction_stickers: mergedStickers(photos, reactionTarget(photos)),
     };
 }
 

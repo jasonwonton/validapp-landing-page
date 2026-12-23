@@ -178,6 +178,8 @@ export function openSendTo({
     const state = {
         loading: true, error: "", query: "", working: false, limit: PEOPLE_BATCH, peopleFailed: false,
         chats: kept ? [kept] : [], people: [], classmates: [], blocked: new Set(),
+        // GET contacts and the school as they were last read, for when one can't be read again.
+        lastRead: { contacts: [], classmates: [] },
         story: !memento && allowsStory && startsWithStory, tags: [],
         chosenChats: new Set(kept ? [kept.id] : []), chosenPeople: new Set(),
         // Pick order, for "Send to Maya" (the last name chosen).
@@ -509,26 +511,26 @@ export function openSendTo({
     }
 
     function applyPeople({ classmates, contacts, blocked }, retry = false) {
-        // Unlike accepted chats, raw contacts and day-one picks have no server block marker.
-        state.picked = [];
-        state.pickReasons.clear();
-        state.people = [];
-        state.classmates = [];
+        // Unlike accepted chats, raw contacts and day-one picks have no server block marker,
+        // so nobody new is offered without the block list. What was here stays, chosen people too.
         const blockedId = person => person?.user_id || person?.id || person?.blocked_user_id;
         if (!Array.isArray(blocked.value) || blocked.value.some(person => !blockedId(person))) {
-            state.chosenPeople.clear();
             state.peopleFailed = true;
             return;
         }
+        state.picked = [];
+        state.pickReasons.clear();
+        state.people = [];
         state.blocked = new Set(blocked.value.map(person => String(blockedId(person))));
         const chatRows = state.chats;
         state.peopleFailed = classmates.status === "rejected";
-        const classmateRows = (classmates.value || []).filter(person => person?.user_id || person?.id);
+        if (classmates.status === "fulfilled") state.lastRead.classmates = (classmates.value || []).filter(person => person?.user_id || person?.id);
+        if (contacts.status === "fulfilled") state.lastRead.contacts = Array.isArray(contacts.value) ? contacts.value : [];
+        const { classmates: classmateRows, contacts: contactRows } = state.lastRead;
         state.classmates = classmateRows.filter(person => !state.blocked.has(String(person.user_id || person.id)));
         if (allowsChats) {
             const partners = new Set(chatRows.filter((chat) => !isGroupChatSummary(chat))
                 .map((chat) => String((chat.member_previews || []).find((member) => String(member.user_id) !== String(userId))?.user_id || "")).filter(Boolean));
-            const contactRows = contacts.status === "fulfilled" && Array.isArray(contacts.value) ? contacts.value : [];
             // People with no one-to-one chat yet: contacts first, then classmates, then mutuals.
             state.people = mergeChatPeople(classmateRows, contactRows, userId)
                 .filter((person) => !partners.has(person.id) && !state.blocked.has(person.id))
@@ -572,9 +574,7 @@ export function openSendTo({
         if (!numbers?.size || !api.getMementoInviteContacts) return;
         try {
             state.invites = rankInviteContacts(await api.getMementoInviteContacts(userId), numbers);
-        } catch (_) {
-            state.invites = [];
-        }
+        } catch (_) { /* The list read before stays. */ }
     }
 
     // DailyHighlightComposerView.startChatsThenSend: the chosen contacts get a

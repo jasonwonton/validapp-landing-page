@@ -48,6 +48,10 @@ export const SHARE_COPY = Object.freeze({
     saving: "Saving…",
     saved: "Saved",
     keepOpen: "Keep this screen open while the video is saved.",
+    // The web's own words: a browser may need a second tap (the Vault's save, vault/index.js),
+    // and never says what became of a download (share-cards.js). The iPhone has neither.
+    videoReady: "Your video is ready",
+    downloadStarted: "Download started.",
     saveFailedTitle: "Couldn't save video",
     downloadFailed: "The video couldn't be downloaded. Please try again.",
     ok: "OK",
@@ -180,7 +184,7 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                 ${canNotInterested ? action("not_interested", ICONS.heartSlash, COPY.notInterested) : ""}
                 ${post.owner?.is_mine ? "" : action("report", ICONS.flag, COPY.report, true)}
             </div>
-            <p class="fy-share-line fy-share-keep-open" data-fy-keep-open hidden>${SHARE_COPY.keepOpen}</p></section>` : ""}
+            <p class="fy-share-line fy-share-keep-open" data-fy-save-note role="status" hidden></p></section>` : ""}
             <div class="fy-share-send" data-fy-send-bar hidden>
                 <p class="fy-share-send-error" data-fy-send-error role="alert" hidden></p>
                 <button class="primary-button fy-share-send-button" type="button" data-haptic="manual" data-fy-send></button>
@@ -204,8 +208,9 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
             let closing = false;
             // ForYouShareSends: picked, sending, sent, failed, and one request id per chat across retries.
             const sends = { selected: new Set(), sending: new Set(), sent: new Set(), failed: new Set(), requestIds: new Map() };
-            const save = { stage: null, done: false, file: null, cancel: new AbortController() };
-            dialog.addEventListener("close", () => save.cancel.abort(), { once: true });
+            const save = { stage: null, done: false, note: "", file: null, handOver: null, cancel: new AbortController() };
+            // Close, sign-out and a profile change all end here: the save stops and its file goes.
+            dialog.addEventListener("close", () => { save.cancel.abort(); save.file = null; }, { once: true });
             const statusOf = (id) => (sends.sending.has(id) ? "sending" : sends.sent.has(id) ? "sent" : sends.failed.has(id) ? "failed" : sends.selected.has(id) ? "selected" : "idle");
 
             function report(destination, extra = {}) {
@@ -282,7 +287,8 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                 bar.hidden = !(picked || closing || !$("[data-fy-send-error]").hidden);
                 const retry = picked > 0 && [...sends.selected].every((id) => sends.failed.has(id));
                 button.innerHTML = closing ? `${ICONS.check}<span>${SHARE_COPY.sent}</span>` : esc(sending ? SHARE_COPY.sending : retry ? SHARE_COPY.retry : sendLabel(picked));
-                button.disabled = sending || closing;
+                // Sending closes the sheet, which would cancel a save without a word.
+                button.disabled = sending || closing || Boolean(save.stage);
                 button.setAttribute("aria-busy", String(sending));
                 button.hidden = !(picked || closing);
                 for (const action of dialog.querySelectorAll("[data-fy-choice], [data-fy-app], [data-fy-copy], [data-fy-save]")) {
@@ -299,26 +305,36 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                 button.setAttribute("aria-busy", String(Boolean(stage)));
                 button.querySelector(".fy-share-circle").innerHTML = stage ? '<i class="fy-spinner fy-spinner-dark" aria-hidden="true"></i>' : save.done ? ICONS.check : uiIcon("save-down");
                 button.querySelector("[data-fy-save-label]").textContent = stage || (save.done ? SHARE_COPY.saved : SHARE_COPY.saveVideo);
-                $("[data-fy-keep-open]").hidden = !stage;
+                const note = $("[data-fy-save-note]");
+                note.textContent = stage ? SHARE_COPY.keepOpen : save.note;
+                note.hidden = !note.textContent;
                 renderSendBar();
             }
             async function saveVideo() {
                 if (save.stage || save.done) return;
                 const { signal } = save.cancel;
-                renderSave(SHARE_COPY.downloading);
+                // A file kept from an earlier tap goes over inside this one, with
+                // nothing awaited first: a browser opens its sheet only for a fresh tap.
+                const fresh = Boolean(save.file);
+                let outcome = null;
                 let problem = null;
                 try {
-                    const { fetchSavedVideo, handOver } = await import("./save-video.js");
-                    // A closed share sheet keeps the file, so the next tap opens at once.
-                    save.file ||= await fetchSavedVideo({ api, postId: post.id, signal });
-                    if (!current()) return done(null);
+                    if (!fresh) {
+                        renderSave(SHARE_COPY.downloading);
+                        const { fetchSavedVideo, handOver } = await import("./save-video.js");
+                        const file = await fetchSavedVideo({ api, postId: post.id, signal });
+                        if (!current()) return done(null);
+                        Object.assign(save, { file, handOver });
+                    }
                     renderSave(SHARE_COPY.saving);
-                    save.done = await handOver(save.file);
+                    outcome = await save.handOver(save.file, { fresh });
                 } catch (error) {
                     if (signal.aborted) return;
                     problem = error?.saveProblem || SHARE_COPY.downloadFailed;
                 }
                 if (!current()) return done(null);
+                save.done = outcome === "shared";
+                save.note = { refused: SHARE_COPY.videoReady, downloaded: SHARE_COPY.downloadStarted }[outcome] || "";
                 renderSave(null);
                 if (save.done) {
                     save.file = null;

@@ -1,4 +1,5 @@
 import { CHAT_REACTIONS } from "../chat/models.js";
+import { ensureReactionStyles, reactionMark } from "../chat/reaction-marks.js";
 import { uiIcon } from "../ui-icons.js";
 import { avatarMarkup, esc, onAvatarError } from "../for-you/view.js";
 import { confirmSheet } from "../ui-dialogs.js";
@@ -40,6 +41,7 @@ function requestPanel(room, actor, reason) {
 }
 
 export function openRoom({ actor, host, valid, screen, read, write, block, drafts, back, push }, options, preview) {
+    ensureReactionStyles();
     const pane = screen.querySelector(".dm-pane");
     pane.innerHTML = `<div class="dm-timeline"><div class="dm-scroll" tabindex="0" aria-label="Messages">
         <div data-messages></div></div>
@@ -183,7 +185,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
         const reacts = [msg.my_reaction, msg.their_reaction].filter(Boolean);
         const state = seen === msg ? "Seen" : sent === msg ? "Sent" : "";
         return `<div class="dm-line${mine(msg) ? " mine" : ""}" data-id="${esc(msg.id)}">${time}
-            <div class="dm-bubble">${quoteMarkup(msg.reply_to)}${action("message", `<span dir="auto">${esc(msg.body)}</span>${reacts.length ? `<em>${esc(reacts.join(" "))}</em>` : ""}`)}</div>
+            <div class="dm-bubble">${quoteMarkup(msg.reply_to)}${action("message", `<span dir="auto">${esc(msg.body)}</span>${reacts.length ? `<em>${reacts.map(emoji => reactionMark(emoji, 22) || esc(emoji)).join(" ")}</em>` : ""}`)}</div>
             ${revealed.has(msg.id) ? action("hide", "Hide") : ""}
             ${state ? `<small class="dm-state">${state}</small>` : ""}</div>`;
     }
@@ -475,7 +477,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
             action("remove", "Delete for me"),
         ] : [action("mute", room.muted ? "Unmute" : "Mute"), ...(received() ? [] : [action("unread", "Mark as unread")]),
             action("report", "Report"), action("block", "Block"), action("delete", "Delete chat")];
-        const emojis = msg && canReact() ? reactions.map(emoji => action("react", emoji, `aria-pressed="${msg.my_reaction === emoji}"`)).join("") : "";
+        const emojis = msg && canReact() ? reactions.map(emoji => action("react", reactionMark(emoji, 36), `data-emoji="${emoji}" aria-pressed="${msg.my_reaction === emoji}"`)).join("") : "";
         menu.innerHTML = `${emojis ? `<div>${emojis}</div>` : ""}${choices.join("")}${action("cancel", "Cancel")}`;
         menu.hidden = false;
         menu.querySelector("button").focus();
@@ -505,7 +507,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
             if (!valid()) return;
             withdraw(msg.id);
         } else if (name === "react") {
-            const emoji = button?.textContent ?? "❤️";
+            const emoji = button?.dataset.emoji ?? reactions[0];
             const remove = emoji === msg.my_reaction;
             const next = await write(item + "/reaction", remove ? {} : { emoji }, remove ? "DELETE" : "PUT");
             if (!valid() || !messages.has(msg.id)) return;

@@ -318,9 +318,9 @@ export function createPhotoGroups({ api, store, userId, getUser, getConfig, comp
 
     /** The outbox's own retry (back online, the next attempt is due). */
     async function resume(record) {
-        const account = session();
-        if (record.user_id !== account.owner || settled.has(record.photo_group_id)) return false;
-        const send = sends.get(record.photo_group_id) || track(record, unpackPhotos(record), account);
+        // Listed for the last account, reached after this one signed in.
+        if (String(record.user_id) !== String(userId()) || settled.has(record.photo_group_id)) return;
+        const send = sends.get(record.photo_group_id) || track(record, unpackPhotos(record), session());
         return deliver(send);
     }
 

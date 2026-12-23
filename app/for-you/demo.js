@@ -175,7 +175,11 @@ export function createDemoBackend({ getUserId }) {
         if (p.endsWith("/for-you-profiles/search") || p.includes("/for-you-chats") || p.includes("/for-you-messaging-pause")) {
             // As the server: any of this account's own profiles may act, not only the selected one.
             const asked = body?.identity_id ?? url.searchParams.get("identity_id");
-            return chatDemo(url, method, body, selection.identity_id && asked?.startsWith("d4000000-") ? asked : selection.identity_id);
+            const other = Boolean(selection.identity_id) && asked?.startsWith("d4000000-") && asked !== selection.identity_id;
+            const answer = chatDemo(url, method, body, other ? asked : selection.identity_id);
+            // Nothing new waits for the profiles not on screen, or each would light the account dot.
+            if (other && answer?.requests) answer.requests.unread = 0;
+            return answer;
         }
         if (p === "/for-you/chats/opener-rules") return null;
         let match;

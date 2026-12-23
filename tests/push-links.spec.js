@@ -48,7 +48,8 @@ const LINKS = {
     hangouts: ["tab=chats&open=hangouts", (page) => plans(page).getByText("Get boba")],
     votes_are_in: ["notification=feed&tab=feed&open=votes_are_in", (page) => page.locator("#votesAreInScreen:not(.hidden)")],
     ask_me_prompt: ["notification=inbox&open=ask_me_prompt", (page) => page.locator("#askMePromptScreen:not(.hidden)")],
-    inbox: ["tab=feed&open=inbox", (page) => page.locator('[data-inbox-filter="all"][aria-pressed="true"]')],
+    inbox: ["notification=inbox&open=inbox", (page) => page.locator('[data-inbox-filter="all"][aria-pressed="true"]')],
+    "inbox (an older server's)": ["tab=feed&open=inbox", (page) => page.locator('[data-inbox-filter="all"][aria-pressed="true"]')],
     submit_question: ["tab=profile&open=submit_question", (page) => page.locator("#questionDialog:not(.hidden)")],
     friend_requests: ["tab=chats&open=friend_requests", (page) => page.locator(".detail-screen:not(.hidden)").filter({ hasText: "Friends" })],
 };
@@ -71,7 +72,7 @@ test("another account's tap leaves the running app exactly where it is", async (
     await openApp(page);
     const before = { url: page.url(), entries: await page.evaluate(() => history.length) };
     for (const [query] of Object.values(LINKS)) await tap(page, `${query}&r=${OTHER}`);
-    await tap(page, `tab=chats&chat=chat-noah&r=${OTHER}`);
+    for (const query of ["tab=chats&chat=chat-noah", "tab=feed&story=someone-elses"]) await tap(page, `${query}&r=${OTHER}`);
     await page.waitForTimeout(1200);
     await expect(covered(page)).toHaveCount(0);
     await expect(tab(page, "Profile")).toHaveAttribute("aria-current", "page");
@@ -214,6 +215,22 @@ test("no banner for the For You room on screen; another room's banner opens it",
     await expect(banner).toBeVisible();
     await banner.click();
     await expect.poll(() => page.locator(".fy-dm:not(.hidden)").getAttribute("data-for-you-chat")).toBe("room-3");
+});
+
+test("a push for another account never shows its words here", async ({ page }) => {
+    await openApp(page);
+    const push = (hint, title) => page.evaluate(([url, title]) => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", {
+        data: { type: "VALID_PUSH_FOREGROUND", payload: { title, body: "New message", url } },
+    })), [`/app/?signin=1&tab=chats${hint}`, title]);
+    const banner = page.locator("#inAppPushBanner.visible");
+    await push("&r=000000000000", "Someone else's");
+    await page.waitForTimeout(500);
+    await expect(page.locator("#inAppPushBanner")).toHaveCount(0);
+    await push(`&r=${MINE}`, "Mine");
+    await expect(banner).toContainText("Mine");
+    // Today's server sends some links without the hint.
+    await push("", "Older link");
+    await expect(banner).toContainText("Older link");
 });
 
 test("a Hangout opened over a chat goes Back to that chat", async ({ page }) => {

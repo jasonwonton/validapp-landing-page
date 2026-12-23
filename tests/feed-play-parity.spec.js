@@ -88,14 +88,17 @@ test('play vote selects instantly, holds 0.6 s even with a fast API, and never d
     await expect(page.getByText('Who would survive longest on a deserted island?')).toBeVisible();
     const first = page.locator('#playCard .play-card:not(.play-card-leaving) [data-choice]').first();
     const started = await page.evaluate(() => performance.now());
-    // Read in the tap's own task: the hold is shorter than a round trip on a busy machine.
+    // The tap locks the card in its own task; the pick shows once the vote is on the device
+    // (play-votes/). Read in the page: the hold is shorter than a round trip on a busy machine.
     // The API resolves at once; a second tap during the hold is ignored.
-    expect(await first.evaluate((button) => {
+    expect(await first.evaluate(async (button) => {
         button.click();
         const [, second] = document.querySelectorAll('#playCard .play-card:not(.play-card-leaving) [data-choice]');
-        const shown = [button.classList.contains('selected'), second.disabled, getComputedStyle(document.querySelector('#playCard [data-skip]')).visibility];
+        const locked = second.disabled;
         second.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        return shown;
+        const tapped = performance.now();
+        while (!button.classList.contains('selected') && performance.now() - tapped < 400) await new Promise((resolve) => setTimeout(resolve, 5));
+        return [button.classList.contains('selected'), locked, getComputedStyle(document.querySelector('#playCard [data-skip]')).visibility];
     })).toEqual([true, true, 'hidden']);
     await expect(page.getByText('Who should plan the senior trip?')).toBeVisible();
     const elapsed = await page.evaluate((start) => performance.now() - start, started);
@@ -104,7 +107,7 @@ test('play vote selects instantly, holds 0.6 s even with a fast API, and never d
     await expect(page.locator('#auraCount')).toHaveText('1,285');
 });
 
-test('play keeps moving when a vote fails and takes back only its aura', async ({ page }) => {
+test('play keeps moving when a vote fails, and keeps its aura while it waits', async ({ page }) => {
     await patchDemo(page, async () => {
         const { DemoAPI } = await import('/app/demo-api.js');
         DemoAPI.prototype.answerQuestion = async function () {
@@ -120,7 +123,7 @@ test('play keeps moving when a vote fails and takes back only its aura', async (
     await expect(banner).toContainText("Your vote didn't go through");
     await expect(banner.getByRole('button', { name: 'Try again' })).toBeVisible();
     await expect(page.getByText('Who should plan the senior trip?')).toBeVisible();
-    await expect(page.locator('#auraCount')).toHaveText('1,280');
+    await expect(page.locator('#auraCount')).toHaveText('1,287');
     await expect(page.locator('#playCard .play-card:not(.play-card-leaving) [data-choice]').first()).toBeEnabled();
 });
 
