@@ -99,7 +99,9 @@ function inboxMessagePreview(chat, regularUnreadCount) {
     const sender = mine ? "You" : ((separated ? chat.last_regular_message_sender_first_name : chat.last_message_sender_first_name) || "Someone");
     const kind = separated ? chat.last_regular_message_kind : chat.last_message_kind;
     const body = separated ? chat.last_regular_message_body : chat.last_message_body;
-    const nouns = { photo: "a photo", video: "a video", audio: "a voice message", memento: "a Memento", story: "a Story", sticker: "a sticker" };
+    // Photos sent together: "sent 4 photos" (ChatPhotoGroupCopy.sent).
+    const photos = Number(separated ? chat.last_regular_message_photo_count : chat.last_message_photo_count);
+    const nouns = { photo: photos > 1 ? `${photos} photos` : "a photo", video: "a video", audio: "a voice message", memento: "a Memento", story: "a Story", sticker: "a sticker" };
     let detail;
     if (nouns[kind]) detail = `${sender} sent ${nouns[kind]}`;
     else if (body) detail = kind === "text" ? `${sender}: ${body}` : body;
@@ -245,7 +247,7 @@ export function mementoIsHidden(message, { today, revealsToday }) {
 export function chatPreview(chat) {
     if (chat.membership_status === "invited") return `${chat.invited_by_first_name || "Someone"} invited you`;
     if (chat.last_message_kind === "memento") return `${chat.last_message_sender_first_name || "Someone"} sent a Memento`;
-    if (["photo", "video"].includes(chat.last_message_kind)) return `${chat.last_message_sender_first_name || "Someone"} sent ${chat.last_message_kind === "photo" ? "a photo" : "a video"}`;
+    if (["photo", "video"].includes(chat.last_message_kind)) return `${chat.last_message_sender_first_name || "Someone"} sent ${chat.last_message_kind === "video" ? "a video" : Number(chat.last_message_photo_count) > 1 ? `${Number(chat.last_message_photo_count)} photos` : "a photo"}`;
     if (chat.last_message_kind === "sticker") return `${chat.last_message_sender_first_name || "Someone"} sent a sticker`;
     if (chat.last_message_kind === "audio") return `${chat.last_message_sender_first_name || "Someone"} sent a voice message`;
     if (chat.last_message_kind === "story") return `${chat.last_message_sender_first_name || "Someone"} sent a Story`;
