@@ -4,7 +4,7 @@ import { modulePath } from "./fixtures/app-modules.js";
 const writes = page => page.evaluate(() => window.__validForYou.debug().requests
     .filter(r => /\/save(\?|$)/.test(r.path)).map(r => [r.method, r.path]));
 
-for (const undo of ["offline", "rate-limited"]) test(`Retry removes a public repost after a lost reply and ${undo} Undo`, async ({ page }, info) => {
+for (const undo of ["offline", "rate-limited", "read-only"]) test(`Retry removes a public repost after a lost reply and ${undo} Undo`, async ({ page }, info) => {
     await page.setViewportSize({ width: 360, height: 740 });
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1");
     await page.evaluate(async path => {
@@ -35,6 +35,7 @@ for (const undo of ["offline", "rate-limited"]) test(`Retry removes a public rep
             }
             if (attempts.length === 2) {
                 if (undo === "rate-limited") throw { status: 429, detail: { code: "posts_rate_limited" } };
+                if (undo === "read-only") throw { status: 403, accountReadOnly: true, detail: "private details @hidden" };
                 throw { status: 0 };
             }
             await send(...args);
@@ -54,6 +55,7 @@ for (const undo of ["offline", "rate-limited"]) test(`Retry removes a public rep
     if (undo === "rate-limited") {
         await expect(page.locator("#toast.visible")).toHaveText("Too many tries. Wait a moment and try again.");
     }
+    if (undo === "read-only") await expect(page.locator("#toast.visible")).toHaveText("Your account is read-only");
     await expect(retry).toBeVisible();
     await expect(retry).toHaveText("Couldn’t remove repost Retry");
     await expect(action).toHaveText("0");

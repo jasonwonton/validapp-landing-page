@@ -281,3 +281,29 @@ test("a refused repost still shows only the rate-limit notice", async () => {
     assert.equal(states.at(-1).notice, "Too many tries. Wait a moment and try again.");
     assert.equal(reposts.retryFor(post), undefined);
 });
+
+test("a read-only Undo preserves only the uncertain removal until an explicit retry", async () => {
+    const undoError = { status: 403, accountReadOnly: true };
+    const { reposts, post, states, calls, server } = await lostRepost({ undoError });
+    assert.equal(server.saved, true);
+    assert.equal(states.at(-1).notice, "Your account is read-only");
+    const retry = reposts.retryFor(post);
+    assert.deepEqual(retry, { saved: false, profile: null });
+    assert.equal(calls.length, 2);
+    await reposts.toggle(post, retry);
+    assert.deepEqual(calls.slice(2), [["post", false, false]]);
+    assert.equal(server.saved, false);
+    assert.equal(reposts.retryFor(post), undefined);
+});
+
+test("a definite read-only rejection does not offer a retry on a new repost or removal", async () => {
+    for (const initial of [false, true]) {
+        const { api, post, states, reposts } = setup();
+        post.saved_by_me = initial;
+        api.setRepost = async () => { throw { status: 403, accountReadOnly: true }; };
+        await reposts.toggle(post);
+        assert.equal(states.at(-1).notice, "Your account is read-only");
+        assert.equal(post.saved_by_me, initial);
+        assert.equal(reposts.retryFor(post), undefined);
+    }
+});

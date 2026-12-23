@@ -5,7 +5,9 @@ import { errorCode, hasForYouProfile } from "./setup-model.js";
 // Saves are account actions. Visibility and rate limits are shared with
 // hearts, but only a heart can require the acting profile to follow.
 const RATE_LIMIT = "Too many tries. Wait a moment and try again.";
+const readOnly = error => error?.status === 403 && error.accountReadOnly === true;
 export function reactionNotice(error) {
+    if (readOnly(error)) return "Your account is read-only";
     const code = errorCode(error);
     if (error?.status === 429 && code === "posts_rate_limited") return RATE_LIMIT;
     // Profile likes return a plain detail, saves return a structured code.
@@ -85,7 +87,7 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
         };
         entry.tail = entry.tail.then(async () => {
             if (!current()) return;
-            let failed = false, writing = false, notice, retryAt;
+            let failed = false, writing = false, notice, retryAt, retryRemoval = false;
             try {
                 if (profile === undefined) {
                     await ensureSelection();
@@ -108,9 +110,10 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
                 if (current() && isWebOff(error)) turnOff();
                 failed = true;
                 notice = reactionNotice(error);
-                // A refused Undo after a lost PUT can leave a public repost
-                // behind. Keep removal available after the rate limit expires.
-                if (!saved && entry.uncertain && status === 429) {
+                // A temporary write restriction says nothing about the lost
+                // PUT. Preserve the explicit Undo even when showing a notice.
+                retryRemoval = !saved && entry.uncertain && (status === 429 || readOnly(error));
+                if (retryRemoval && status === 429) {
                     notice = RATE_LIMIT;
                     retryAt = Date.now() + (error.retryAfterSeconds || 0) * 1000;
                 }
@@ -128,7 +131,7 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
             const state = { saved: entry.saved, count: entry.count, failed: failed && (saved !== entry.saved || entry.uncertain === true) };
             if (state.failed && wrongProfile(profile)) {
                 if (enabled()) state.notice = retryNotice(profile);
-            } else if (state.failed && notice && retryAt == null) state.notice = notice;
+            } else if (state.failed && notice && !retryRemoval) state.notice = notice;
             else if (state.failed && enabled()) {
                 const old = failure;
                 state.retry = { saved, profile };
