@@ -9,7 +9,7 @@ import { isPlanToken } from "../routes/plan-link.js";
 import { userMessage } from "../user-message.js";
 import { escapeChatHTML as esc } from "../chat/models.js";
 import { activities, actions, appendUnique, canShowHangout, createPayload, mergePage, reviewTitle, schoolChoice, selectionLimit, sentNotice, whenPayload } from "./model.js";
-import { action, album, canAdd, changeView, detail, editor, frame, friendView, historyView, home, isMember, linkMessage, media, peopleView, photoView } from "./view.js";
+import { action, album, canAdd, changeView, detail, editor, frame, friendView, historyView, home, inviteButton, isMember, linkMessage, media, peopleView, photoView } from "./view.js";
 
 const encode = encodeURIComponent;
 const cursor = value => value ? "?cursor=" + encode(value) : "";
@@ -517,7 +517,8 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             next = friends.next_cursor;
         }
         const data = await request(s,"plans/eligibility","POST",{user_ids,chat_id:direct ? d.chatId : undefined,plan_id:d.planId});
-        Object.assign(d,{...data,people:appendUnique(d.people,data.people,"user_id"),cursor:next});
+        const spots = data.spots_left ?? d.spots_left ?? (d.planId ? s.plan.spots_left : null);
+        Object.assign(d,{...data,spots_left:spots,people:appendUnique(d.people,data.people,"user_id"),cursor:next});
         if (!more && d.people.length === 1 && d.people[0].eligible && !d.people[0].needs_known_check && direct && selectionLimit(d)) {
             d.picked = [d.people[0].user_id];
         }
@@ -541,9 +542,9 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
     }
     function drawPeople(s,keep = false) {
         const d = s.draft;
-        const button = d.open ? "Done" : d.planId ? "Invite" : "Next";
-        const label = button + (d.picked.length ? " · "+d.picked.length : "");
-        paint(s,d.open ? "Who's down?" : d.planId ? "Invite friends" : "Make a plan",peopleView(d,s.api),
+        const button = d.open ? "Done" : "Next";
+        const label = d.planId ? inviteButton(d) : button + (d.picked.length ? " · "+d.picked.length : "");
+        paint(s,d.open ? "Who's down?" : d.planId ? "Invite friends" : "Make a plan",peopleView(d,s.api,s.plan,s.user),
             async () => {
                 if (d.open) return edit(s);
                 if (d.picked.length && !await confirmSheet({title:"Discard this plan?",confirmLabel:"Discard",destructive:true})) return;
@@ -586,6 +587,8 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         if (field.name === "custom" && d.open) screen.querySelector(".pl-review-title").textContent = reviewTitle(d);
         if (field.name === "search") {
             for (const row of screen.querySelectorAll(".pl-people button")) row.hidden = !row.textContent.toLowerCase().includes(field.value.trim().toLowerCase());
+            const empty = screen.querySelector("[data-no-match]");
+            if (empty) empty.hidden = Boolean(screen.querySelector(".pl-people button:not([hidden])"));
         }
     }
     function select(s,key,id) {
@@ -644,9 +647,42 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             return result;
         } finally { s.writing = false; }
     }
+    async function invite(s,d) {
+        if (d.planId !== s.planId || !d.picked.length || d.picked.length > selectionLimit(d)) return;
+        try {
+            return await update(s,"invites","POST",{recipient_user_ids:d.picked});
+        } catch (error) {
+            if (!valid(s) || s.draft !== d) return;
+            const code = error?.detail?.code;
+            const daily = code === "plan_daily_limit" && error.status === 429;
+            const full = code === "plan_full" && error.status === 409;
+            const unavailable = code === "plan_recipient_unavailable" && error.status === 403;
+            if (!daily && !full && !unavailable) throw error;
+            // The server checks the whole group. A smaller pick might still
+            // fit either limit. Recheck only reads, never resend a subset.
+            const id = d.planId;
+            s.draft = null;
+            s.loading = async () => {
+                paint(s,"Invite friends","Loading…",null);
+                const plan = await request(s,planPath(id));
+                if (!valid(s)) return;
+                if (!actions(plan).invite) return showPlanResult(s,plan);
+                s.plan = plan;
+                await compose(s,{planId:id});
+                if (!valid(s) || s.draft?.planId !== id) return;
+                const limit = selectionLimit(s.draft);
+                if (!limit) return;
+                if (unavailable) notice(s,"Someone you picked can't be invited. Pick again.");
+                else if (daily && limit === s.draft.daily_invites_left) {
+                    notice(s,`Your daily limit allows ${limit} more ${limit === 1 ? "invite" : "invites"}. Pick again.`);
+                } else notice(s,`You can invite ${limit} more ${limit === 1 ? "friend" : "friends"} right now. Pick again.`);
+            };
+            return s.loading();
+        }
+    }
     async function send(s) {
         const d = s.draft;
-        if (d.planId) return update(s,"invites","POST",{recipient_user_ids:d.picked});
+        if (d.planId) return invite(s,d);
         const body = createPayload(d);
         if (!body.when) return notice(s,"Pick a time in the next two months.");
         if (d.activity === "other" && !body.activity_text) return notice(s,"Say what you want to do.");

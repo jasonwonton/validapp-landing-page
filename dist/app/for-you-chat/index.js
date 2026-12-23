@@ -7,7 +7,7 @@ import { inboxRowMarkup } from "./inbox-row.js";
 import { chatActions } from "./actions.js";
 import { newMessage } from "./new-message.js";
 import { openRoom } from "./room.js";
-import { invalidateUnread } from "./unread.js";
+import { invalidateUnread, watchOtherAccounts } from "./unread.js";
 import { listen } from "./signals.js";
 import { updateOpeners } from "./safety.js";
 
@@ -48,11 +48,12 @@ export async function openForYouChat({ stillOpen, ...options } = {}) {
         const setup = await forYouSetupAPI();
         if (!current()) return false;
         const [people] = await Promise.all([setup.profiles(), ensureStyles()]);
-        const profile = (Array.isArray(people) ? people : people.identities).find(p => p.id === actor);
+        const profiles = Array.isArray(people) ? people : people.identities;
+        const profile = profiles.find(p => p.id === actor);
         if (!current()) return false;
         if (!profile?.username) throw new Error("Missing profile");
         active?.close();
-        active = start(host, owner, profile, options);
+        active = start(host, owner, profile, options, profiles.map(p => p.id));
         return true;
     } catch (_) {
         if (current()) showToast("Couldn't open this chat.");
@@ -61,7 +62,7 @@ export async function openForYouChat({ stillOpen, ...options } = {}) {
 }
 
 const enc = encodeURIComponent;
-function start(host, owner, profile, options) {
+function start(host, owner, profile, options, ids) {
     const actor = profile.id;
     const account = host.getAPI(), revision = account.sessionRevision, epoch = profileGeneration;
     const sameProfile = () => epoch === profileGeneration && host === forYouScreens() && owner === forYouUserId()
@@ -152,10 +153,20 @@ function start(host, owner, profile, options) {
             <button type="button" class="fy-icon-button" aria-label="Chat options" data-options hidden>${ICONS.more}</button>
         </header><div class="dm-pane"></div>`;
         screen.querySelector("[data-dm-back]").onclick = back;
+        if (!chat && !searching && options.chooseAccount) {
+            const title = screen.querySelector("strong");
+            title.innerHTML = `<button type="button" data-dm-accounts data-haptic="selection" aria-haspopup="dialog" aria-description="Switches accounts"><span>For You</span><b>@${esc(profile.username)}</b></button>`;
+            title.firstChild.onclick = () => void options.chooseAccount(actor, back, valid);
+        }
         const context = { actor, screen, host, valid, read, write, block, back, show, request, base };
         if (searching) dispose = newMessage(context, search, profile.username);
         else if (chat) dispose = openRoom(context, chat, preview);
-        else dispose = inbox(context, folder, next => { folder = next; render(stack.at(-1)); }, find);
+        else {
+            const stop = inbox(context, folder, next => { folder = next; render(stack.at(-1)); }, find);
+            const header = screen.querySelector("[data-dm-accounts]");
+            const watcher = watchOtherAccounts(header, actor, ids, options.mainUnread, valid);
+            dispose = () => { watcher?.stop(); stop(); };
+        }
     }
     push({ chat: direct ? options : null });
     void host.api.request("/for-you/chats/opener-rules").then(updateOpeners).catch(() => {});

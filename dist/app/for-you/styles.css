@@ -457,7 +457,6 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 
 /* Settings: For You feed and Refresh your For You (settings.js), in the app's Settings card style. */
 .fy-more-spinner { justify-self: center; margin: 12px; }
-#forYouSettings[hidden] { display: none; }
 .fy-settings-feed { display: flex; gap: 6px; align-items: center; }
 .fy-settings-switch { flex: 1; width: 100%; border: 0; background: none; font: inherit; cursor: pointer; }
 .fy-settings-switch:disabled { cursor: not-allowed; opacity: .7; }
