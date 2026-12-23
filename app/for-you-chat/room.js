@@ -1,4 +1,5 @@
 import { CHAT_REACTIONS } from "../chat/models.js";
+import { uiIcon } from "../ui-icons.js";
 import { esc } from "../for-you/view.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { chatActions } from "./actions.js";
@@ -19,8 +20,9 @@ const action = (name, label, extra = "") => `<button type="button" data-do="${na
 
 export function openRoom({ actor, host, valid, screen, read, write, block, back }, options, preview) {
     const pane = screen.querySelector(".dm-pane");
-    pane.innerHTML = `<div class="dm-scroll" tabindex="0" aria-label="Messages">
+    pane.innerHTML = `<div class="dm-timeline"><div class="dm-scroll" tabindex="0" aria-label="Messages">
         <div data-messages></div></div>
+        <button type="button" data-latest hidden><span></span>${uiIcon("down")}</button></div>
         <div data-typing hidden>Typing…</div><div data-error role="status">Loading…</div>
         <div data-controls aria-live="polite"></div><div data-menu hidden></div><form hidden></form>`;
     const $ = selector => pane.querySelector(selector);
@@ -44,7 +46,10 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
     const writable = () => !refusalLine && room.can_send === true && !received() && !(room.state === "request_sent" && room.requests_left === 0);
     const hidden = msg => Boolean(msg.notice || msg.notice_kind) && !revealed.has(msg.id);
     const draft = composer({
-        form, valid, room: () => room, send: payload => write(path + "/messages", payload),
+        form, valid, room: () => room, send: payload => {
+            if (!jump.hidden) latest();
+            return write(path + "/messages", payload);
+        },
         sentCount: () => [...messages.values()].filter(mine).length,
         onMessage(msg) {
             version++;
@@ -76,7 +81,40 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         return true;
     }
 
-    const atBottom = () => scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 30;
+    // Like ForYouChatJumpToLatest, latch once when leaving the newest rows.
+    // Count from the actual timeline so pagination, replay and unsends are safe.
+    const jump = $("[data-latest]");
+    let newest, anchor;
+    const gap = () => scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop;
+    const atBottom = () => gap() < 30;
+    function updateJump(changed = false) {
+        const away = room && scroll.clientHeight > 0 && gap() > 240;
+        if (!away) {
+            anchor = null;
+            jump.hidden = true;
+            return;
+        }
+        if (jump.hidden) anchor = newest;
+        else if (!changed) return;
+        const edge = messages.get(anchor);
+        let count = 0;
+        if (edge) for (const msg of messages.values()) {
+            if (msg.sequence > edge.sequence && !mine(msg)) count++;
+        }
+        jump.querySelector("span").textContent = count === 1 ? "1 new message" : count ? `${Math.min(99, count)} new messages` : "";
+        jump.setAttribute("aria-label", count ? `${count} new, jump to the latest message` : "Jump to the latest message");
+        jump.hidden = false;
+    }
+    function latest() {
+        if (!valid() || !room) return;
+        scroll.scrollTop = scroll.scrollHeight;
+        updateJump();
+        void markRead();
+    }
+    jump.onclick = () => {
+        scroll.focus({ preventScroll: true });
+        latest();
+    };
     async function markRead() {
         if (!room || received() || !valid() || inFlight || document.hidden || !atBottom() || screen !== [...document.querySelectorAll(".detail-screen:not(.hidden)")].at(-1)) return;
         const through = Math.max(0, ...Array.from(messages.values(), m => m.sequence));
@@ -126,7 +164,8 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         }
         if (received()) {
             const reason = refusalLine || (room.can_send !== true && readOnly);
-            controls.innerHTML = `<p>${esc(reason || "Accept this message request?")}</p>${action("decline", "Decline")}${reason ? "" : action("accept", "Accept")}`;
+            controls.innerHTML = `<p>${esc(reason || "@" + room.peer_username + " wants to message you.")}</p>
+                <small>They won’t know you’ve seen it unless you accept.</small><div>${action("decline", "Decline")}${reason ? "" : action("accept", "Accept")}</div>`;
         } else if (refusalLine) controls.textContent = refusalLine;
         else if (room.state === "request_sent" && room.requests_left === 0) controls.textContent = requestLimit;
         else if (room.can_send !== true) controls.textContent = readOnly;
@@ -139,12 +178,14 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         more.hidden = false;
         screen.querySelector("[data-title]").textContent = "@" + room.peer_username;
         const sorted = [...messages.values()].sort((a, b) => a.sequence - b.sequence);
+        newest = sorted.at(-1)?.id;
         const seen = sorted.findLast(m => mine(m) && m.sequence <= room.peer_read_sequence);
         const html = (before ? action("older", "Earlier messages") : "") + sorted.map(m => bubble(m, seen)).join("");
         if (list.innerHTML !== html) list.innerHTML = html || "<p>Say hi</p>";
         renderControls();
         if (prepend) scroll.scrollTop = oldTop + scroll.scrollHeight - oldHeight;
         else if (pin) scroll.scrollTop = scroll.scrollHeight;
+        updateJump(true);
         void markRead();
     }
 
@@ -198,6 +239,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
                 messages.clear();
                 reconcileSelection();
                 room = null;
+                updateJump();
             } else if (priorRefusal !== refusalLine) return;
             error.innerHTML = `${esc(err.detail?.message || "Couldn't load messages.")} ${action("retry", "Try again")}`;
         } finally {
@@ -312,7 +354,9 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         }
         finally { busy = false; button.disabled = false; }
     };
-    scroll.onscroll = markRead;
+    scroll.onscroll = () => { updateJump(); void markRead(); };
+    const resize = new ResizeObserver(() => updateJump());
+    resize.observe(scroll);
     document.addEventListener("visibilitychange", onVisibility);
     void load();
     return () => {
@@ -321,7 +365,8 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         clearTimeout(timer);
         clearTimeout(typingTimer);
         clearTimeout(refreshTimer);
-        pane.onclick = more.onclick = null;
+        resize.disconnect();
+        scroll.onscroll = jump.onclick = pane.onclick = more.onclick = null;
         document.removeEventListener("visibilitychange", onVisibility);
     };
 }

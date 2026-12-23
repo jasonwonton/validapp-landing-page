@@ -185,7 +185,7 @@ function inbox(context, folder, select, find) {
         <button type="button" aria-pressed="${!received}" data-folder="inbox">Chats</button>
         <button type="button" aria-pressed="${received}" data-folder="requests">Requests<span></span></button>
     </nav><div class="dm-scroll">
-        ${received ? "" : `<button type="button" data-new-message class="dm-find" aria-label="New message" data-haptic="selection">${ICONS.search}Search For You profiles</button>`}
+        ${received ? "<p><small>Messages from profiles that aren’t your mutuals. They won’t know you’ve read them until you accept.</small></p>" : `<button type="button" data-new-message class="dm-find" aria-label="New message" data-haptic="selection">${ICONS.search}Search For You profiles</button>`}
         <div data-pause></div><div data-list></div>
         <p role="status"></p><button class="fy-follow-button" data-more hidden></button>
         ${received ? "" : `<button type="button" data-dm-blocks aria-description="See and unblock For You profiles">${ICONS.hand}Blocked profiles${ICONS.back}</button>`}
