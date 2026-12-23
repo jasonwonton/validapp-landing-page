@@ -111,9 +111,6 @@
 .pl-shot img { width:100%; height:100%; position:absolute; inset:0; object-fit:contain; }
 .pl-shot span { font-size:4rem; padding-bottom:22px; }
 .pl-shot .pl-bordered { position:absolute; right:10px; bottom:10px; font-size:1rem; min-height:44px; }
-.pl-capturing .live-camera-shutter-wrap { grid-column:2; }
-.pl-capturing .live-camera-next small { color:#fff; font:inherit; }
-.pl-capturing .live-camera.is-memento .live-camera-next { background:rgba(0,0,0,.65); }
 .pl-capturing .pl-dock .pl-button,.pl-shot .pl-button { width:auto; }
 .pl-shot .pl-button { right:8px; bottom:8px; min-height:44px; padding:6px 16px; }
 .pl-main .pl-review-title { font-size:1.6rem; line-height:1.12; text-wrap:balance; }
