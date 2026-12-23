@@ -519,10 +519,12 @@ export function mount(root, {request, member = false, photo, close, profile, des
                     ${note && `<small>${note}</small>`}</span>
                     <strong>${r.rating}</strong></${tag}>${i === five && i < data.entries.length-1 ? '<div class="sq-five">Top 5 count</div>' : ''}`;
             }).join('');
-            const title = data.locked ? 'Classmates' : local || weekly ? 'Take the first spot' :
+            // Someone who hides their school cannot take a spot for it.
+            const out = weekly && data.hidden;
+            const title = data.locked ? 'Classmates' : out && local ? 'No games yet this week' : local || weekly && !out ? 'Take the first spot' :
                 scope === 'state' ? 'No schools ranked in your state yet' : 'No schools ranked nearby yet';
             const unlock = 'Unlock Classmates to see your school’s players.';
-            const description = data.locked ? unlock : weekly ? 'Live games count for your school.' :
+            const description = data.locked ? unlock : weekly ? out ? '' : 'Live games count for your school.' :
                 local ? 'Play a ranked match to get on your school’s board.' :
                 minimum ? `Schools rank by average Elo once ${minimum === 1 ? '1 student plays' : minimum+' students play'}.` : '';
             const empty = `<div class="sq-board-empty"><img src="/quiz/trophy.svg" width="78" height="78" alt="">

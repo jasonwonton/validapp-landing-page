@@ -1260,6 +1260,13 @@ test('a member who hides their school is never told that a game counts for it',a
     quiz=await openMember(page,{standing:weeklyStanding({rank:null,score:0,seats:5,next:null,you})});
     await expect.poll(async()=>(await calls(page)).length).toBe(1);
     await expect(quiz).not.toContainText('Take the first spot');
+    for(const [tab,words] of [['school','No games yet this week'],['nearby','No schools ranked nearby yet'],['state','No schools ranked in your state yet']]){
+        const board={weekly:true,school:lincoln,level:'high',rating:1216,ends_in:3600,hidden:true,entries:[]};
+        quiz=await openMember(page,{standing:404,rating:{rating:1216},school:board,nearby:board,state:board});
+        await quiz.getByRole('button',{name:'Rankings'}).click();
+        await quiz.locator(`[data-action=${tab}]`).click();
+        await expect(quiz.locator('.sq-board-empty')).toHaveText(words);
+    }
     quiz=await openMember(page,{rating:{target:480,seen:true,hidden:true},
         join:liveResult({mode:'friend',weekly:undefined,rival:null,score:512,rival_score:480})},{challenge:code});
     await expect(quiz.locator('h1')).toHaveText('Beat this 480');
