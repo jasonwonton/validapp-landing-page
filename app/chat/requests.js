@@ -5,6 +5,7 @@
 // request shows once, with Remove / Follow back (Decline / Join for a group),
 // the warning when the viewer has no connection with the sender, and "…"
 // (Report, Block). Loaded when Requests opens; it needs the network.
+import { reconcileKeyedElements } from "../keyed-list.js";
 import { createFlows } from "../friends/flows.js";
 import { requestRowMarkup, faceMarkup, escapeHTML } from "../friends/view.js";
 import { COPY as FRIENDS_COPY } from "../friends/model.js";
@@ -105,13 +106,21 @@ export function createChatRequests({
         const body = screen.querySelector(".chat-requests-body");
         if (!body) return;
         entriesCache = entries();
-        const rows = entriesCache.map((entry) => entry.card
-            // The one request row, as on the Friends page; its keys say which entry.
-            ? requestRowMarkup(entry.card, { face: faceURL(entry.card.profile_picture_url || entry.chat?.pair_profile_picture_url), busy: busy.has(entry.key) })
-                .replace('<article class="friends-card friends-request"', `<article class="friends-card friends-request" data-request-key="${escapeHTML(entry.key)}"`)
-            : chatRowMarkup(entry));
-        body.innerHTML = `<p class="chat-requests-explainer">${escapeHTML(REQUESTS_EXPLAINER)}</p>${rows.length ? rows.join("")
-            : `<div class="friends-card chat-requests-empty"><span class="chat-requests-empty-icon">${TRAY}</span><strong>${escapeHTML(REQUESTS_EMPTY)}</strong></div>`}`;
+        // An earlier response can arrive between pointerdown and click.
+        // Keep unaffected request buttons attached through that refresh.
+        const rows = [{ key: "intro", html: `<p class="chat-requests-explainer">${escapeHTML(REQUESTS_EXPLAINER)}</p>` }];
+        for (const entry of entriesCache) {
+            const html = entry.card
+                ? requestRowMarkup(entry.card, { face: faceURL(entry.card.profile_picture_url || entry.chat?.pair_profile_picture_url), busy: busy.has(entry.key) })
+                    .replace('<article class="friends-card friends-request"', `<article class="friends-card friends-request" data-request-key="${escapeHTML(entry.key)}"`)
+                : chatRowMarkup(entry);
+            rows.push({ key: entry.key, html });
+        }
+        if (!entriesCache.length) rows.push({
+            key: "empty",
+            html: `<div class="friends-card chat-requests-empty"><span class="chat-requests-empty-icon">${TRAY}</span><strong>${escapeHTML(REQUESTS_EMPTY)}</strong></div>`,
+        });
+        reconcileKeyedElements(body, rows);
     }
 
     // ChatRequestsView's alert ("Couldn't update", the server's reason): a
@@ -215,6 +224,11 @@ export function createChatRequests({
         entries,
         /** Pull the requests list again (the screen opening, a push). */
         refresh: () => friends?.store?.loadRequests?.({ force: true }),
-        reset() { handled.clear(); busy.clear(); entriesCache = []; },
+        reset() {
+            handled.clear();
+            busy.clear();
+            entriesCache = [];
+            screen.querySelector(".chat-requests-body")?.replaceChildren();
+        },
     };
 }
