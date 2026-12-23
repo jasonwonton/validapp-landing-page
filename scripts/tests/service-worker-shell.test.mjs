@@ -67,6 +67,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["add-link/index.js", "Add me links resolve the person a link names, and read the account's own link, on the server; nothing shows offline"],
     ["play-friends/index.js", "Friends in Play reads GET /play/friends; offline, Play goes on without friends"],
     ["pokes/index.js", "Poke on a profile and the Pokes list read the server's pokes before they show anything"],
+    ["signup/post-auth.js", "only explicit online sign-in and signup launch Friends and Classmates with a live roster"],
     ["signup/index.js", "the grade step asks the server for the school's kind and the majors list before it shows anything"],
     ["signup/parent-approval/index.js", "under-13 parent approval (off: localhost demo only) talks to the approval routes at every step"],
 ]);
