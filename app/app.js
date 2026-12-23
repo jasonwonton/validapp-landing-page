@@ -1856,8 +1856,9 @@ async function handleNotificationRoute() {
         switchPanel("feed");
     } else if (notification === "inbox") {
         // anonymous_question_received / _answered: the Ask Me inbox, or the
-        // question or answer itself when the link names one.
-        await openAskInboxFromPush(params);
+        // question or answer itself when the link names one. With open=inbox
+        // (a broadcast) it is the Inbox on All: handleOpenLink opens it next.
+        if (params.get("open") !== "inbox") await openAskInboxFromPush(params);
         // An ask_me_prompt push (six7 web_push.py adds open=): the one-time
         // prompt over the Inbox (iOS AppDestination.askMePrompt).
         if (params.get("open") === "ask_me_prompt") await askMePrompt().then((prompt) => prompt.openPushed()).catch(() => null);
@@ -1915,8 +1916,8 @@ async function handleNotificationRoute() {
     }
     const open = params.get("open");
     for (const name of PUSH_LINK_PARAMS) params.delete(name);
-    // Votes are in shows over the Feed: handleOpenLink opens it next.
-    if (notification === "feed" && open) params.set("open", open);
+    // Votes are in shows over the Feed, the Inbox on All: handleOpenLink opens it next.
+    if (open && (notification === "feed" || open === "inbox")) params.set("open", open);
     history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
 }
 

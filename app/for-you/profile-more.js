@@ -94,15 +94,14 @@ export async function setBell(api, profile, followerIdentityId) {
  * alerts), and the line says how to allow them here instead of promising one.
  *
  * Until the server sends the bell to browsers there is nothing to ask for or
- * promise. It has no switch of its own in /config, so a field that only
- * servers with it send (on or off) stands in: `for_you_web_save_video_enabled`.
- * `web_push_post_bell_enabled` wins once the server sends it.
+ * promise: `/config` `web_push_post_bell_enabled` says whether it does, for
+ * this account (six7 app/config/web_push.py post_bell_reaches_browsers).
  * @param {object} config the signed-in /config
  * @param {object|null} bridge app.js chatNotificationBridge
  * @returns {Promise<"on"|"blocked"|"off"|null>} null: say nothing
  */
 export async function bellAlerts(config, bridge) {
-    if (!bridge || !(config?.web_push_post_bell_enabled ?? config?.for_you_web_save_video_enabled !== undefined)) return null;
+    if (!bridge || config?.web_push_post_bell_enabled !== true) return null;
     let permission = bridge.permission();
     // iPhone Safari outside the Home Screen app: notifications start with Add to Home Screen.
     if (permission === "install") { void bridge.install?.(); return null; }

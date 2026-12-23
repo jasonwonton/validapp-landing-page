@@ -357,6 +357,9 @@ test("a broadcast's screen the link doesn't name is named here; one it names, or
     assert.equal(await link("inbox", "/app/?signin=1&notification=inbox"), "signin=1&tab=feed&open=inbox");
     assert.equal(await link("ask_me", "/app/?signin=1&notification=inbox"), "signin=1&notification=inbox");
     assert.equal(await link("votes_are_in", "/app/?signin=1&notification=feed&tab=feed&open=votes_are_in"), "signin=1&notification=feed&tab=feed&open=votes_are_in");
-    assert.equal(await link("camera", "/app/?signin=1&open=camera"), "signin=1&open=camera");
+    // What the server's links name now.
+    for (const [destination, url] of Object.entries({
+        camera: "signin=1&tab=feed&open=camera", submit_question: "signin=1&tab=profile&open=submit_question", inbox: "signin=1&notification=inbox&open=inbox",
+    })) assert.equal(await link(destination, `/app/?${url}`), url);
     for (const unknown of ["aura_card", "constructor", undefined]) assert.equal(await link(unknown, "/app/?signin=1&tab=play"), "signin=1&tab=play");
 });
