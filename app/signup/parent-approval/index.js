@@ -47,10 +47,11 @@ function formatPhone(value) {
  * @param {() => object} options.getAPI
  * @param {boolean} options.demoMode
  * @param {() => string} options.getInstallId the same device installation id sign-up sends
+ * @param {(slot: Element) => Promise<string|null>} [options.botCheck] app.js parentCodeCheck
  * @param {(approval: { token: string, age: number, parentDigits: string|null }) => void} options.onApproved
  * @param {() => void} options.onBackToAge
  */
-export function createParentApproval({ getAPI, demoMode, getInstallId, onApproved, onBackToAge }) {
+export function createParentApproval({ getAPI, demoMode, getInstallId, botCheck = null, onApproved, onBackToAge }) {
     const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
     const camera = createApprovalCamera();
     let dialog = null;
@@ -126,19 +127,24 @@ export function createParentApproval({ getAPI, demoMode, getInstallId, onApprove
     /** One request at a time; a failure shows iOS's words under the step. */
     async function run(action, fallback) {
         if (state.busy) return;
+        const asked = state;
         state.busy = true;
         state.error = null;
         render();
         try {
             await action();
         } catch (error) {
+            // Started over during the bot check (up to 30 s): not this request's screen any more.
+            if (state !== asked) return;
             state.error = errorMessage(error, fallback);
             if (isExpiredRefusal(error)) {
                 try { applyStatus(await fetchApprovalStatus(request, state.token)); } catch (_) { /* Keep the error. */ }
             }
         } finally {
-            state.busy = false;
-            render();
+            if (state === asked) {
+                state.busy = false;
+                render();
+            }
         }
     }
 
@@ -155,6 +161,14 @@ export function createParentApproval({ getAPI, demoMode, getInstallId, onApprove
         if (state.hasRequest) return;
         await startApproval(request, state.token, { age: state.age, deviceInstallationId: getInstallId(), noticeVersion: state.policy.version });
         state.hasRequest = true;
+    }
+
+    async function sendParentCode() {
+        const { token, phone } = state;
+        const check = await botCheck?.(dialog.querySelector("[data-pa-check]"));
+        // Left during the check: no code is texted.
+        if (!dialog.open || state.token !== token) throw new Error("Left");
+        return requestParentCode(request, token, phone, check);
     }
 
     function startResendCountdown(availableAt) {
@@ -241,14 +255,14 @@ export function createParentApproval({ getAPI, demoMode, getInstallId, onApprove
                 return render();
             }
             return run(async () => {
-                state.codeSession = await requestParentCode(request, state.token, state.phone);
+                state.codeSession = await sendParentCode();
                 state.code = "";
                 state.step = "code";
                 startResendCountdown(state.codeSession?.resend_available_at);
             });
         case "resend":
             return run(async () => {
-                state.codeSession = await requestParentCode(request, state.token, state.phone);
+                state.codeSession = await sendParentCode();
                 state.code = "";
                 startResendCountdown(state.codeSession?.resend_available_at);
             });

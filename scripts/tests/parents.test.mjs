@@ -277,6 +277,13 @@ test("before a session: the number and code go in the body, with no parent token
     assert.equal(requests.length, 2);
 });
 
+test("the code request carries the bot check's token when there is one", async () => {
+    const { client, requests } = clientWith(async () => json(200, {}));
+    await client.requestCode("4155550142", "one-use-token");
+    await client.requestCode("4155550142", null);
+    assert.deepEqual(requests.map((request) => JSON.parse(request.body)), [{ phone_number: "4155550142", turnstile_token: "one-use-token" }, { phone_number: "4155550142" }]);
+});
+
 test("401, or the server's 'session expired' 403, ends the session; other refusals don't", async () => {
     for (const [status, detail, ends] of [[401, "Parent login required", 1], [403, "Parent session expired. Please log in again.", 1], [403, "This child is not linked to your parent account", 0], [503, "", 0]]) {
         const { client, session, over } = clientWith(async () => json(status, { detail }));

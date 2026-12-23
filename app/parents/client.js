@@ -81,7 +81,7 @@ export function createParentClient({ api, session, onSessionOver = () => null })
         // Before a session.
         policy: () => send("/parent-approvals/policy"),
         config: () => (demo ? api.getConfig() : send("/config")),
-        requestCode: (phone) => send("/parent-access/request", { method: "POST", body: { phone_number: phone } }),
+        requestCode: (phone, turnstileToken = null) => send("/parent-access/request", { method: "POST", body: { phone_number: phone, ...(turnstileToken ? { turnstile_token: turnstileToken } : {}) } }),
         confirmCode: (phone, code) => send("/parent-access/confirm", { method: "POST", body: { phone_number: phone, code } }),
         /** Ends a token on the server, whatever this tab does next. */
         revoke: (token) => send("/parent-access/logout", { method: "POST", token }).catch(() => null),

@@ -79,7 +79,7 @@ async function safetyFlows() {
 // sheet, "resume" at a start. It borrows these startup functions from here:
 // importing them itself would split them out of the first load, which is at
 // its budget (scripts/check-performance-budgets.mjs).
-const parents = (step) => import("./parents/index.js").then((module) => module[step](api, [endWebSession, feedVoterLine, withSignOutLock]), () => 0);
+const parents = (step) => import("./parents/index.js").then((module) => module[step](api, [endWebSession, feedVoterLine, withSignOutLock, parentCodeCheck]), () => 0);
 let votesAreInPromise = null;
 function votesAreIn() {
     votesAreInPromise ||= import("./votes-are-in/index.js").then(({ createVotesAreIn }) => createVotesAreIn({
@@ -5018,6 +5018,7 @@ function openParentApproval() {
         getAPI: () => api,
         demoMode,
         getInstallId: deviceInstallationId,
+        botCheck: parentCodeCheck,
         onApproved: (approval) => {
             parentApproval = approval;
             renderSignupPhoneWords();
@@ -5332,6 +5333,15 @@ async function getSignupTurnstileToken(container = "#signupTurnstile") {
     const immediateToken = turnstile.getResponse(state.turnstileWidgetId);
     if (immediateToken) settleTurnstileWaiter("resolve", immediateToken);
     return tokenPromise;
+}
+
+// The same check before a parent's code is texted (six7 parent_code_guard.py).
+// `slot` is an empty element on that screen. A check that can't finish sends
+// none: a server that needs one refuses in its own words, others go on.
+async function parentCodeCheck(slot) {
+    if (demoMode || !await turnstileSiteKey().catch(() => "")) return null;
+    try { return await getSignupTurnstileToken(slot); } catch { return null; }
+    finally { resetSignupTurnstile({ remove: true }); }
 }
 
 function resetSignupSchoolPicker() {
@@ -13360,7 +13370,7 @@ function bindEvents() {
         try {
             const { openPrivacy } = await safety();
             await openPrivacy({
-                api, userId,
+                api, userId, parentCodeCheck,
                 showsActivityStatus: state.config?.enable_chats === true && state.config?.enable_web_chats === true,
                 presence: chatPresence,
                 openBlocked: async () => {

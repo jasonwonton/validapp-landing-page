@@ -20,9 +20,10 @@ const readStatus = (api) => api.request("/parent-approvals/my-status");
  * @param {object} options
  * @param {() => boolean} options.current the same account is signed in and Privacy is open
  * @param {() => void} options.draw
+ * @param {(slot: Element) => Promise<string|null>} [options.botCheck] app.js parentCodeCheck
  * @param {() => void} options.linked a parent was linked: the server set Add me and Message me
  */
-export function parentAccessRow({ api, userId, current, draw, linked }) {
+export function parentAccessRow({ api, userId, current, draw, linked, botCheck = null }) {
     let status = null;
     let open = false;
 
@@ -37,7 +38,7 @@ export function parentAccessRow({ api, userId, current, draw, linked }) {
     async function openAccess(returnFocus) {
         if (open || !showsParentAccess(status)) return;
         open = true;
-        const context = { api, userId, status, current, changed(next) { status = this.status = next; draw(); } };
+        const context = { api, userId, status, current, botCheck, changed(next) { status = this.status = next; draw(); } };
         try {
             await ensureStyles();
             if (!current()) return;
@@ -72,11 +73,13 @@ function screen({ title = "", label = "", leading, body }) {
 
 /** Resolves true once a parent was linked. */
 async function openLinking(context) {
-    const { api, current } = context;
+    const { api, current, botCheck } = context;
     const scope = scopeOf(context.status.parent_scope);
     const state = { step: "explain", phone: "", session: null, sentAt: 0, busy: false, error: "", done: false };
     let timer = null;
     const body = h("div", { class: "parents-link-flow" });
+    // Empty, and not shown, unless the bot check needs a tap.
+    const check = h("div", { class: "signup-turnstile", "aria-label": "Security verification" });
     const close = button({ class: "parents-text-button", text: COPY.close, on: { click: () => dialog.close() } });
     const dialog = screen({ label: COPY.phoneTitle, leading: close, body });
 
@@ -113,7 +116,7 @@ async function openLinking(context) {
         state.step = step;
         setError("");
         body.dataset.step = step;
-        body.replaceChildren(...steps[step]());
+        body.replaceChildren(...steps[step](), check);
         body.closest(".privacy-screen-body")?.scrollTo(0, 0);
         refresh();
         if (step === "code") countDown();
@@ -165,7 +168,12 @@ async function openLinking(context) {
     async function send({ again = false } = {}) {
         const digits = again ? state.phone : phoneDigits(phone.value);
         if (digits.length !== 10) return;
-        const session = await run(() => post("/parent-links/phone/request", { phone_number: digits }), COPY.sendFailed);
+        const session = await run(async () => {
+            const token = await botCheck?.(check);
+            // Closed, or another account signed in, during the check: no code is texted.
+            if (!current() || !dialog.isConnected) return null;
+            return post("/parent-links/phone/request", { phone_number: digits, ...(token ? { turnstile_token: token } : {}) });
+        }, COPY.sendFailed);
         if (!session || !dialog.isConnected) return;
         Object.assign(state, { phone: digits, session, sentAt: Date.now() });
         code.value = "";

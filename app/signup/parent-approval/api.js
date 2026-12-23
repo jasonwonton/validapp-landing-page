@@ -1,6 +1,6 @@
 // The open parent-approval routes (six7 app/api/parent_approval.py), by path
-// through app/feature-request.js. No account, cookie or Turnstile is
-// involved: the request is named by the capability header
+// through app/feature-request.js. No account or cookie is involved: the
+// request is named by the capability header
 // X-Parent-Approval-Token ("pa_" + 64 hex made on this device). ValidAPI.request
 // passes custom headers and a Blob body through unchanged, so no separate
 // fetch is needed.
@@ -22,11 +22,11 @@ export function startApproval(request, token, { age, deviceInstallationId, notic
     });
 }
 
-/** POST /api/v1/parent-approvals/phone/request {phone_number} → a verification session (resend time, attempts). */
-export function requestParentCode(request, token, phoneNumber) {
+/** POST /api/v1/parent-approvals/phone/request {phone_number, turnstile_token?} → a verification session (resend time, attempts). */
+export function requestParentCode(request, token, phoneNumber, turnstileToken = null) {
     return request("/parent-approvals/phone/request", {
         method: "POST", auth: false, headers: withToken(token),
-        body: JSON.stringify({ phone_number: phoneNumber }),
+        body: JSON.stringify({ phone_number: phoneNumber, ...(turnstileToken ? { turnstile_token: turnstileToken } : {}) }),
     });
 }
 

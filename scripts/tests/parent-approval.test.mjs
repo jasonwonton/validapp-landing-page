@@ -110,3 +110,11 @@ test("api.js sends the capability header and the bodies the server reads", async
     assert.equal(calls[4].options.headers["Content-Type"], "image/jpeg");
     for (const call of calls) assert.equal(call.options.auth, false);
 });
+
+test("the parent's code request carries the bot check's token when there is one", async () => {
+    const bodies = [];
+    const request = async (path, options) => { bodies.push(JSON.parse(options.body)); return {}; };
+    await requestParentCode(request, "pa_x", "4155550123", "one-use-token");
+    await requestParentCode(request, "pa_x", "4155550123", null);
+    assert.deepEqual(bodies, [{ phone_number: "4155550123", turnstile_token: "one-use-token" }, { phone_number: "4155550123" }]);
+});
