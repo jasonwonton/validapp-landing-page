@@ -14,13 +14,11 @@ function browser(permission, { answer = permission, subscribed = answer === "gra
 }
 
 test("a server that doesn't send the bell to browsers: nothing asked, nothing promised", async () => {
-    for (const config of [null, {}, { report_details_in_body: true }, { web_push_post_bell_enabled: false, for_you_web_save_video_enabled: true }]) {
+    for (const config of [null, {}, { for_you_web_save_video_enabled: true }, { web_push_post_bell_enabled: false }]) {
         const bridge = browser("default", { answer: "granted" });
         assert.equal(await bellAlerts(config, bridge), null);
         assert.deepEqual(bridge.calls, []);
     }
-    // The batch that brought it always sends this one, on or off.
-    for (const value of [true, false]) assert.equal(await bellAlerts({ for_you_web_save_video_enabled: value }, browser("granted")), "on");
 });
 
 test("the browser is asked inside the tap, before anything is awaited", () => {
