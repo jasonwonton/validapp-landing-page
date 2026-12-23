@@ -87,6 +87,9 @@ function summary(owner, host) {
     // six simultaneous network requests on a low-end device.
     function drain() {
         if (!valid()) return stop();
+        // A debounced hint can outlive the foreground. Keep it queued until
+        // visibilityChanged can recheck interest; reconnect has no replay.
+        if (document.hidden) return;
         for (const id of queued) {
             if (pending.size >= 2) break;
             queued.delete(id);
