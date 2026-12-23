@@ -77,3 +77,53 @@ test("a delayed page cannot restore a creator post liked by the newly selected p
     await release(page);
     expect((await debug(page)).posts).not.toContain(result.id);
 });
+
+for (const cover of ["Discover", "background"]) test("a profile change during the first page resumes after " + cover, async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=fail&fysetup=two&foryoudiscover=on");
+    await page.getByRole("button", { name: /^sign in$/i }).first().click();
+    const retry = page.locator(".fy-layer [data-fy-state] button");
+    await expect(retry).toBeVisible();
+    const gate = modulePath("for-you/profile-gate.js");
+    await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        const read = api.page;
+        window.openers = 0;
+        api.page = async options => {
+            const first = ++window.openers === 1;
+            const answer = await read(options);
+            if (first) await new Promise(resolve => { window.releasePage = resolve; });
+            return { ...answer, next_cursor: null, posts: [{ ...answer.posts[0], id: first ? "old" : "fresh" }] };
+        };
+    }, gate);
+    await retry.click();
+    await page.waitForFunction(() => !!window.releasePage);
+    const hidden = value => page.evaluate(value => {
+        Object.defineProperty(document, "hidden", { configurable: true, value });
+        document.dispatchEvent(new Event("visibilitychange"));
+    }, value);
+    const discover = page.locator(".fy-discover-screen:not(.hidden)");
+    if (cover === "Discover") {
+        await page.locator(".fy-layer [data-fy-discover]").click();
+        await expect(discover).toBeVisible();
+        await expect(page.locator("body")).toHaveClass(/detail-screen-open/);
+    } else await hidden(true);
+    const before = (await debug(page)).selection.identity_id;
+    const after = await page.evaluate(async path => {
+        const { forYouSetupAPI, profilesChanged } = await import(path);
+        const setup = await forYouSetupAPI();
+        const [, b] = await setup.profiles();
+        profilesChanged({ selection: await setup.select(b.id) });
+        return b.id;
+    }, gate);
+    expect(after).not.toBe(before);
+    expect((await debug(page)).selection.identity_id).toBe(after);
+    expect(await page.evaluate(() => window.openers)).toBe(1);
+    if (cover === "Discover") {
+        await discover.locator("[data-fy-close]").click();
+        await expect(discover).toHaveCount(0);
+    } else await hidden(false);
+    await release(page);
+    await expect(page.locator(pager + ' [data-fy-page="fresh"]')).toBeInViewport({ timeout: 2200 });
+    expect((await debug(page)).posts).toEqual(["fresh"]);
+    expect(await page.evaluate(() => window.openers)).toBe(2);
+});
