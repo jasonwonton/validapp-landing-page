@@ -143,7 +143,7 @@ export async function openFollowRequests({ identityId, setupAPI, model = null, m
 
     function render() {
         const rows = requests.requests.map((request) => `<li class="fy-setup-card fy-requests-item">
-            <button class="fy-follows-open" type="button" data-requests-open="${esc(request.id)}" aria-label="${esc(`@${request.username}`)}" aria-description="${esc(REQUESTS_COPY.opensProfile)}">
+            <button class="fy-follows-open" type="button" data-haptic="selection" data-requests-open="${esc(request.id)}" aria-label="${esc(`@${request.username}`)}" aria-description="${esc(REQUESTS_COPY.opensProfile)}">
                 ${photo(request)}
                 <span class="fy-follows-handle"><span>@${esc(request.username)}</span>${request.creator_badge ? `<span class="fy-creator-star" aria-hidden="true">${ICONS.seal}</span>` : ""}</span>
                 <span class="fy-requests-chevron" aria-hidden="true">${ICONS.back}</span>
