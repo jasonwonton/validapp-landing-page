@@ -100,6 +100,9 @@ export function createHearts({ api, selection, actorCheck, enabled, onChange }) 
             // too, before any refusal can prompt for a different profile.
             for (const copy of entry.copies) apply(copy, entry);
             onChange(post.id, entry, entry.changed);
+            // Rollback is only a display fallback after an ambiguous write.
+            // Reconcile retained copies on return without repeating the write.
+            if (entry.uncertain) for (const copy of entry.copies) stale.add(copy);
             if (failure) await refused(failure);
         });
         return entry.tail;

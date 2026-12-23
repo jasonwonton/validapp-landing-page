@@ -118,3 +118,61 @@ for (const scenario of ["same profile", "new session", "failed confirmation"]) {
         expect(await page.evaluate(() => window.profileChecks.length)).toBe(2);
     });
 }
+
+for (const recovery of ["online", "foreground", "still offline", "new profile"]) {
+    test("a committed heart with an offline profile check recovers read-only on " + recovery, async ({ page }, info) => {
+        await page.emulateMedia({ colorScheme: recovery === "online" ? "light" : "dark" });
+        await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1&fysetup=two");
+        await page.getByRole("button", { name: /^sign in$/i }).first().click();
+        const heart = page.locator(".fy-layer [data-fy-action=like]").first();
+        await expect(heart).toHaveAttribute("aria-pressed", "false");
+        const original = await actor(page);
+        await page.evaluate(async path => {
+            const { api } = (await import(path)).forYouScreens();
+            const put = api.like, profile = api.profileSelection, cards = api.refreshPosts;
+            window.checks = window.receipts = 0;
+            api.like = async post => {
+                await put(post);
+                throw { status: 408 };
+            };
+            api.profileSelection = async () => {
+                window.checks++;
+                if (!window.connected) throw { status: 0 };
+                return profile();
+            };
+            api.refreshPosts = async (...args) => {
+                window.receipts++;
+                return cards(...args);
+            };
+        }, modulePath("for-you/profile-gate.js"));
+        await tap(heart);
+        await page.waitForFunction(() => window.checks === 1);
+        await expect(heart).toHaveAttribute("aria-pressed", "false");
+        await page.evaluate(async ({ path, recovery }) => {
+            if (recovery === "new profile") {
+                const setup = await (await import(path)).forYouSetupAPI();
+                await setup.select((await setup.profiles())[1].id);
+            }
+            window.connected = recovery !== "still offline";
+            if (recovery === "foreground") {
+                for (const hidden of [true, false]) {
+                    Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+                    document.dispatchEvent(new Event("visibilitychange"));
+                }
+            } else {
+                for (let i = 0; i < 3; i++) dispatchEvent(new Event("online"));
+            }
+        }, { path: modulePath("for-you/profile-gate.js"), recovery });
+        const saved = recovery === "online" || recovery === "foreground";
+        await expect.poll(() => page.evaluate(() => window.checks), {timeout: 1600}).toBe(2);
+        if (recovery === "new profile") await expect.poll(() => actor(page)).not.toBe(original);
+        await expect(heart).toHaveAttribute("aria-pressed", String(saved), { timeout: 1800 });
+        if (saved) {
+            await expect(heart).toHaveText("42");
+            await expect.poll(() => page.evaluate(() => window.receipts)).toBe(2);
+            await page.screenshot({ path: info.outputPath("heart-recovery-" + recovery + ".png"), scale: "css", animations: "disabled" });
+        }
+        if (recovery === "still offline") expect(await page.evaluate(() => window.receipts)).toBe(1);
+        expect(await writes(page)).toEqual(["PUT"]);
+    });
+}

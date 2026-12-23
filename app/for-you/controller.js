@@ -492,7 +492,12 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const pending = readingHearts;
         const viewer = api.userId();
         const valid = () => pending === readingHearts && viewer === api.userId();
-        const read = readCards(items).then(cards => {
+        // A foreground or reconnect read may still be checking which
+        // profile owns this heart. Never paint another profile's receipt.
+        const read = (async () => {
+            const check = hooks.actorCheck();
+            if ((check && !await check) || !valid()) return;
+            const cards = await readCards(items);
             if (!valid()) return;
             // A successful batch omits unavailable profile posts. Retire the
             // neighbours first so advancing cannot play another denied card.
@@ -508,12 +513,16 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 staleHearts.delete(item);
                 paintLike(item);
             }
-        }).catch(error => {
+        })().catch(error => {
             if (valid() && isWebOff(error)) hooks.turnOff();
         }).finally(() => items.forEach(item => pending.delete(item)));
         for (const item of items) pending.set(item, read);
         return read;
     }
+
+    window.addEventListener("online", () => {
+        if (shown && current && !document.hidden) void refreshHearts(current.post);
+    }, { signal });
 
     /** Optimistic, serialised; a failure goes back to the last state the server agreed. */
     function toggleLike(post, like = !post.liked_by_me) {
