@@ -15,7 +15,7 @@ async function inbox(page, theme = "light") {
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=chats&fychat=1");
     await page.getByRole("button", { name: /^sign in$/i }).first().click();
     await openForYouInbox(page);
-    await expect(dm(page).locator(".dm-row")).toHaveCount(2);
+    await expect(dm(page).locator(".dm-row")).toHaveCount(3);
 }
 
 async function enter(page) {
@@ -180,7 +180,6 @@ test("private peer visibility stays tied to the selected alternate identity", as
     await page.getByRole("button", { name: /^sign in$/i }).first().click();
     await page.locator(".chat-page-header [data-chat-accounts]").click();
     await page.locator("dialog[open] [data-switcher-use]").filter({ hasText: "@jules.plays" }).click();
-    await dm(page).getByRole("button", { name: "Show more" }).click();
     await dm(page).locator(".dm-row").filter({ hasText: "@private.priya" }).click();
     await expect(title(page)).toHaveAccessibleDescription(/As @jules.plays/);
     await title(page).click();

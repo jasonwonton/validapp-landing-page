@@ -62,7 +62,6 @@ async function send(room, body) {
 
 test("loading history regroups times only after a gap over thirty minutes", async ({ page }) => {
     const room = await roomAt(page);
-    await button(room, "Earlier messages").click();
     await expect(room.locator(".dm-line")).toHaveCount(3);
     await expect(room.locator('.dm-line[data-id="1"] time')).toHaveText(/^Yesterday .+\d/);
     await expect(room.locator('.dm-line[data-id="2"] time')).toHaveCount(0);
