@@ -61,6 +61,11 @@ async function setup(page, mode = "", theme = "light") {
             f.pages.push(Object.fromEntries(searchParams));
             if (f.mode === "delay") await new Promise(resolve => { f.release = resolve; });
             if (f.mode === "error") throw { status: 503 };
+            if (f.mode === "long") {
+                const from = Number(searchParams.get("cursor") || 0);
+                if (from && f.failPage) { f.failPage = false; throw { status: 503 }; }
+                return { enabled: true, items: Array.from({ length: 30 }, (_, i) => item(100 + from + i, group)), next_cursor: from < 60 ? String(from + 30) : null };
+            }
             if (f.mode === "empty") return { enabled: true, items: [] };
             if (searchParams.has("cursor")) return { enabled: true, items: [item(1, group), item(6, group)] };
             return { enabled: true, items: [item(1, group), item(2, group, "another"),
@@ -89,13 +94,12 @@ for (const theme of ["light", "dark"]) test("profile activity uses scoped pages 
     await page.screenshot({ path: info.outputPath("groups-" + theme + ".png"), animations: "disabled", scale: "css" });
     await dm.locator('[data-group="likes"]').click();
     const rows = dm.locator("[data-activity-row]");
-    await expect(rows).toHaveCount(2);
-    await expect.poll(() => page.evaluate(() => fixture.writes)).toEqual([{ ids: [1] }]);
-    await expect(dm.locator(".activity-unread-dot")).toHaveCount(1);
+    // Two rows leave room on the screen, so the next page follows by itself.
+    await expect(rows).toHaveCount(3);
+    await expect(dm.locator(".activity-unread-dot")).toHaveCount(2);
     await expect(dm.locator(".activity-profile-line")).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("list-" + theme + ".png"), animations: "disabled", scale: "css" });
-    await dm.getByRole("button", { name: "Show more" }).click();
-    await expect(rows).toHaveCount(3);
+    await expect(dm.getByRole("button", { name: /Show more|Try again/ })).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => fixture.writes)).toEqual([{ ids: [1] }, { ids: [6] }]);
     const { summary, pages } = await page.evaluate(() => fixture);
     expect(summary).toHaveLength(1);
@@ -109,6 +113,25 @@ for (const theme of ["light", "dark"]) test("profile activity uses scoped pages 
     await expect(dm.locator("[data-group]")).toHaveCount(4);
     await expect(dm.locator('[data-group="likes"] .fy-unread-count')).toHaveCount(0);
     expect(await page.evaluate(() => fixture.summary)).toEqual([summary[0], summary[0]]);
+});
+
+for (const theme of ["light", "dark"]) test("a long list loads as you scroll, and a failed page can be tried again, " + theme, async ({ page }) => {
+    const dm = await setup(page, "long", theme);
+    await page.setViewportSize({ width: 412, height: 915 });
+    await dm.locator('[data-group="likes"]').click();
+    const rows = dm.locator("[data-activity-row]");
+    await expect(rows).toHaveCount(30);
+    await page.evaluate(() => { fixture.failPage = true; });
+    await rows.last().scrollIntoViewIfNeeded();
+    await expect(dm).toContainText("Couldn’t load this. Try again.");
+    await dm.getByRole("button", { name: "Try again" }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `artifacts/leftovers/3-activity-failed-page-${theme}.png` });
+    await dm.getByRole("button", { name: "Try again" }).click();
+    await expect(rows).toHaveCount(60);
+    await expect(dm.getByRole("button", { name: "Try again" })).toBeHidden();
+    await rows.last().scrollIntoViewIfNeeded();
+    await expect(rows).toHaveCount(90);
+    await page.screenshot({ path: `artifacts/leftovers/3-activity-scrolled-${theme}.png` });
 });
 
 for (const mode of ["disabled", "old", "flag-off"]) test("no profile activity on " + mode, async ({ page }) => {
@@ -161,8 +184,8 @@ test("a covered list waits until the dialog closes to read its matching rows", a
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     expect(await page.evaluate(() => fixture.writes)).toEqual([]);
     await page.evaluate(() => overlay.close());
-    await expect(dm.locator("[data-activity-row]")).toHaveCount(2);
-    await expect.poll(() => page.evaluate(() => fixture.writes)).toEqual([{ ids: [1] }]);
+    await expect(dm.locator("[data-activity-row]")).toHaveCount(3);
+    await expect.poll(() => page.evaluate(() => fixture.writes)).toEqual([{ ids: [1] }, { ids: [6] }]);
 });
 
 test("a group reply opens the actual comment thread over Activity", async ({ page }) => {
@@ -171,7 +194,7 @@ test("a group reply opens the actual comment thread over Activity", async ({ pag
     await dm.locator("[data-activity-row]").first().click();
     await expect(page.locator("dialog.fy-comments-sheet .fy-c-focus-notice"))
         .toContainText("Comment no longer available");
-    expect(await page.evaluate(() => fixture.writes)).toEqual([{ ids: [1] }]);
+    expect((await page.evaluate(() => fixture.writes))[0]).toEqual({ ids: [1] });
 });
 
 test("switching profiles closes the pending approval sheet before another tap", async ({ page }) => {

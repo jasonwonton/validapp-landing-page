@@ -120,10 +120,14 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
     screen.querySelector("header small").textContent = "@" + username;
     const pane = screen.querySelector(".dm-pane");
     pane.innerHTML = `<div class="dm-scroll"><ul class="activity-rows activity-content"></ul>
-        <p role="status"></p><button type="button" class="fy-follow-button" hidden></button></div>`;
+        <span class="fy-spinner fy-spinner-dark dm-loading" role="img" aria-label="Loading" hidden></span>
+        <p role="status"></p><button type="button" class="fy-follow-button" hidden>Try again</button></div>`;
+    const scroll = pane.querySelector(".dm-scroll");
+    const paging = pane.querySelector(".dm-loading");
     const rows = pane.querySelector("ul");
     const status = pane.querySelector("p");
-    const more = pane.querySelector("button");
+    // Only a failed page needs a tap; the next one loads near the list's end.
+    const retry = pane.querySelector("button");
     const items = new Map();
     const blockedHere = new Set();
     const canOpen = id => current() && !blockedHere.has(id) && !host.blocked(id);
@@ -132,14 +136,15 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
     const media = createActivityMedia(context);
     const people = createPeople({ ...context, openScreen: host.openScreen, closeScreen: host.closeScreen,
         openDestination: (target, valid) => host.openDestination(target, valid, visit.signal) });
-    let cursor, loading, opening, resume;
+    let cursor, loading, opening, resume, empty = 0;
     async function load() {
         if (loading || !current()) return;
         if (!visible()) { resume = true; return; }
         loading = true;
         resume = false;
-        more.hidden = true;
-        status.textContent = "Loading…";
+        retry.hidden = true;
+        paging.hidden = !items.size;
+        status.textContent = items.size ? "" : "Loading…";
         const params = new URLSearchParams({ identity_id: actor, group: key, limit: "30" });
         if (cursor) params.set("cursor", cursor);
         try {
@@ -148,7 +153,7 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
             if (!visible()) { resume = true; return; }
             if (page.enabled === false) return back();
             if (page.enabled !== true || !Array.isArray(page.items)) throw new Error("Invalid activity page");
-            const ids = [];
+            const ids = [], before = items.size;
             const now = new Date();
             for (const item of page.items) {
                 if (!matches(item, actor, group) || denied(item) || !Number.isSafeInteger(item.id) || items.has(item.id)) continue;
@@ -161,9 +166,10 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
                 if (entry.isUnread) ids.push(item.id);
             }
             cursor = page.next_cursor !== cursor ? page.next_cursor : null;
+            // An older server's pages can hold nothing for this list: stop asking after a few.
+            empty = items.size > before ? 0 : empty + 1;
+            if (empty === 3) cursor = null;
             status.textContent = items.size || cursor ? "" : group.empty;
-            more.textContent = "Show more";
-            more.hidden = !cursor;
             // The bell's through timestamp would clear unrelated profiles and
             // groups. Keep this visit's dots and let the next summary reconcile.
             if (ids.length && visible()) {
@@ -173,9 +179,17 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
         } catch {
             if (!current()) return;
             status.textContent = "Couldn’t load this. Try again.";
-            more.textContent = "Try again";
-            more.hidden = false;
-        } finally { loading = false; }
+            retry.hidden = false;
+        } finally {
+            loading = false;
+            paging.hidden = true;
+            loadNear();
+        }
+    }
+    // ForYouActivityListModel.rowAppeared: the last row coming near brings the next page.
+    function loadNear() {
+        if (!cursor || loading || resume || !retry.hidden || !visible()) return;
+        if (scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 200) void load();
     }
     rows.onclick = async event => {
         const row = event.target.closest("[data-activity-row]");
@@ -213,10 +227,12 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
                 } else media.mount(row, item);
             }
             if (!items.size && !cursor && !loading) status.textContent = group.empty;
+            loadNear();
         });
     }
     window.addEventListener("valid:for-you-owner-blocked", blocked);
-    more.onclick = load;
+    retry.onclick = load;
+    scroll.addEventListener("scroll", loadNear, { passive: true });
     document.addEventListener("close", refresh, true);
     window.addEventListener("valid:config-refreshed", refresh);
     document.addEventListener("visibilitychange", refresh);
