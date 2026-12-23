@@ -8,6 +8,7 @@ import { planTokenFromURL } from "../routes/plan-link.js";
 import { bindMessageActions, messageActionsMarkup } from './actions.js';
 import { HISTORY_MODES, canSaveMessage, historyVisible, createHistoryReceipts } from './history.js';
 import { viewOncePresentation } from './view-once.js';
+import { bindOpenedTimes, openedStatusMarkup, readStatusMarkup, withViewOnceReceipts } from "./message-status.js";
 import { presenceLabel } from "./presence.js";
 import { reconcileKeyedElements } from "../keyed-list.js";
 import { ingestEnabled, ingestSegmentCount, photoPipeline, prepareChatMedia, prepareMementoImages } from "./media.js";
@@ -1185,6 +1186,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     const messageActions = bindMessageActions(root, { onOpen: () => softHaptic?.() });
     // Looked up once: these are read on every scroll frame of a room.
     const timelineElement = $('.chat-timeline');
+    bindOpenedTimes(timelineElement);
     const jumpLatest = $('[data-jump-latest]');
     const jumpLatestText = $('[data-jump-latest] span');
     const timelineScroll = createTimelineScroll(timelineElement, {
@@ -2604,8 +2606,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         // Computed once per render: the receipt row belongs to the latest sent message.
         const mineMessage = item => item.viewer_is_sender || String(item.sender_user_id) === String(userId());
         const latestOutgoing = items.findLast(item => mineMessage(item) && item.kind !== 'system' && item.delivery_state === 'sent');
-        const acceptedOthers = (store.state.detail?.members || []).filter((member) => member.status === "accepted" && String(member.user_id) !== String(userId()));
-        const context = { latestOutgoingId: latestOutgoing?.id || null, groupReceipts: acceptedOthers.length > 1, revealsToday: mementosRevealedToday(), today: localLedgerDate() };
+        const context = { latestOutgoingId: latestOutgoing?.id || null, revealsToday: mementosRevealedToday(), today: localLedgerDate() };
         context.planCards = roomPlanCards(items, visible.items);
         const dividerId = unreadDividerId(items, mineMessage);
         visible.items.forEach((message, visibleIndex) => {
@@ -2952,10 +2953,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const reactions = reactionCount > 0 ? `<span class="chat-reaction-cluster" aria-hidden="true">${reactionTypes.map(([type]) => `<span>${CHAT_REACTIONS.find(([key]) => key === type)[1]}</span>`).join('')}</span> <span class="chat-reaction-count">${reactionCount}</span>` : '';
         const latestOutgoingId = context.latestOutgoingId ?? null;
         const readers = mine && message.delivery_state === "sent" ? readReceiptMembers(message) : [];
-        const receipt = readers.length && message.id === latestOutgoingId ? `<button type="button" class="chat-read-receipt" data-view-readers="${escapeChatHTML(message.id)}">${context.groupReceipts ? `Read by ${readers.length}` : "Read"}</button>` : "";
-        const viewReceipt = mine && message.view_once ? `<button type="button" class="chat-read-receipt" data-view-once-receipts="${escapeChatHTML(message.id)}">View receipts</button>` : "";
+        const status = !mine || message.delivery_state !== "sent" ? ""
+            : (message.view_once && openedStatusMarkup(message, person => person.user_id && !person.is_blocked_by_viewer && !isBlocked(userId(), person.user_id), api))
+            || (message.id === latestOutgoingId ? readStatusMarkup(message, readers, api) : "");
         const mediaOnly = persistentMedia && !body && !replyMarkup && !message.saved_in_chat && ["photo", "video", "sticker"].includes(message.kind) && message.delivery_state === "sent";
-        return `<article class="chat-message ${mine ? "mine" : "theirs"} ${mediaOnly ? "media-only" : ""} ${startsSequence ? "starts-sequence" : ""} ${endsSequence ? "ends-sequence" : ""} ${message.delivery_state || ""} ${message.view_once ? "ephemeral" : ""}" ${position} data-list-key="${escapeChatHTML(message.id)}" data-message-id="${escapeChatHTML(message.id)}"><div class="chat-message-meta">${!mine && startsSequence ? `<strong>${escapeChatHTML(message.sender_first_name || "Student")}</strong>` : ""}</div><div class="chat-bubble" data-message-bubble="${escapeChatHTML(message.id)}">${replyMarkup}${media}${message.saved_in_chat ? `<small class="chat-saved-label">Saved by ${escapeChatHTML(message.saved_by?.first_name || "a member")}</small>` : ""}${message.kind === "memento" ? `<small class="memento-label">Memento</small>` : message.kind === "story" ? `<small class="memento-label">${message.story_share_context === "reply" ? "Story reply" : "Shared Story"}</small>` : ""}${body}${phoneNumberNoticeMarkup(message, mine)}${message.delivery_state === "failed" && ["text", "memento"].includes(message.kind) && message.client_request_id ? "" : `<time>${escapeChatHTML(message.delivery_state === "sending" ? "Sending…" : message.delivery_state === "failed" ? "Not sent" : messageTime(message.created_at))}</time>`}<button class="chat-message-menu-button" type="button" data-message-menu="${escapeChatHTML(message.id)}" aria-label="Message actions" aria-expanded="false">${uiIcon("more")}</button></div>${message.delivery_state === 'sent' ? `<time class="chat-reveal-time" datetime="${escapeChatHTML(message.created_at || '')}">${escapeChatHTML(messageTime(message.created_at))}</time>` : ''}${message.delivery_state === "failed" ? (message.refused_reason && message.client_request_id ? `<div class="chat-send-failure refused"><span class="chat-retry" role="status">${escapeChatHTML(`Can't send · ${message.refused_reason}`)}</span></div>` : ["text", "memento"].includes(message.kind) && message.client_request_id ? `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-message="${escapeChatHTML(message.client_request_id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button></div>` : `<div class="chat-send-failure"><span class="chat-retry" role="status">${escapeChatHTML(message.error_message || "Not sent")}</span><button class="chat-discard" type="button" data-discard-pending="${escapeChatHTML(message.id)}" aria-label="Remove unsent media">Delete</button></div>`) : ""}${messageActionsMarkup(message, { mine, hasLink: body.includes("<a "), olderReaders: readers.length && message.id !== latestOutgoingId && !message.view_once })}${reactions ? `<button type="button" class="chat-reaction-summary ${message.current_user_reaction ? 'has-own-reaction' : ''}" data-view-reactions="${escapeChatHTML(message.id)}" aria-label="View reactions">${reactions}</button>` : ""}${viewReceipt || receipt}</article>`;
+        return `<article class="chat-message ${mine ? "mine" : "theirs"} ${mediaOnly ? "media-only" : ""} ${startsSequence ? "starts-sequence" : ""} ${endsSequence ? "ends-sequence" : ""} ${message.delivery_state || ""} ${message.view_once ? "ephemeral" : ""}" ${position} data-list-key="${escapeChatHTML(message.id)}" data-message-id="${escapeChatHTML(message.id)}"><div class="chat-message-meta">${!mine && startsSequence ? `<strong>${escapeChatHTML(message.sender_first_name || "Student")}</strong>` : ""}</div><div class="chat-bubble" data-message-bubble="${escapeChatHTML(message.id)}">${replyMarkup}${media}${message.saved_in_chat ? `<small class="chat-saved-label">Saved by ${escapeChatHTML(message.saved_by?.first_name || "a member")}</small>` : ""}${message.kind === "memento" ? `<small class="memento-label">Memento</small>` : message.kind === "story" ? `<small class="memento-label">${message.story_share_context === "reply" ? "Story reply" : "Shared Story"}</small>` : ""}${body}${phoneNumberNoticeMarkup(message, mine)}${message.delivery_state === "failed" && ["text", "memento"].includes(message.kind) && message.client_request_id ? "" : `<time>${escapeChatHTML(message.delivery_state === "sending" ? "Sending…" : message.delivery_state === "failed" ? "Not sent" : messageTime(message.created_at))}</time>`}<button class="chat-message-menu-button" type="button" data-message-menu="${escapeChatHTML(message.id)}" aria-label="Message actions" aria-expanded="false">${uiIcon("more")}</button></div>${message.delivery_state === 'sent' ? `<time class="chat-reveal-time" datetime="${escapeChatHTML(message.created_at || '')}">${escapeChatHTML(messageTime(message.created_at))}</time>` : ''}${message.delivery_state === "failed" ? (message.refused_reason && message.client_request_id ? `<div class="chat-send-failure refused"><span class="chat-retry" role="status">${escapeChatHTML(`Can't send · ${message.refused_reason}`)}</span></div>` : ["text", "memento"].includes(message.kind) && message.client_request_id ? `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-message="${escapeChatHTML(message.client_request_id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button></div>` : `<div class="chat-send-failure"><span class="chat-retry" role="status">${escapeChatHTML(message.error_message || "Not sent")}</span><button class="chat-discard" type="button" data-discard-pending="${escapeChatHTML(message.id)}" aria-label="Remove unsent media">Delete</button></div>`) : ""}${messageActionsMarkup(message, { mine, hasLink: body.includes("<a "), olderReaders: readers.length && message.id !== latestOutgoingId && !message.view_once })}${reactions ? `<button type="button" class="chat-reaction-summary ${message.current_user_reaction ? 'has-own-reaction' : ''}" data-view-reactions="${escapeChatHTML(message.id)}" aria-label="View reactions">${reactions}</button>` : ""}${status}</article>`;
     }
 
     function readReceiptMembers(message) {
@@ -6416,7 +6418,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         messageReactors.show({ kind: "reactions", viewer, chatId, messageId, current });
     }
 
-    function showMessageReaders(messageId, kind = "readers") {
+    function showMessageReaders(messageId) {
         const viewer = userId(), chatId = store.state.activeChatId, generation = roomGeneration, revision = api.sessionRevision;
         const message = () => store.messages().find(row => row.id === messageId);
         const current = () => {
@@ -6425,12 +6427,12 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 && chatId === store.state.activeChatId && activation?.isCurrent() && chatsEnabled()
                 && verifiedTitleVisit === generation && chat?.id === chatId && chat.status === "active" && chat.membership_status === "accepted"
                 && row?.chat_id === chatId && row.status === "active" && row.delivery_state === "sent" && historyVisible(row)
-                && (row.viewer_is_sender || row.sender_user_id === viewer) && (kind !== "views" || row.view_once);
+                && (row.viewer_is_sender || row.sender_user_id === viewer);
         };
         const eligible = id => id !== viewer && store.state.detail?.members?.some(member => member.user_id === id
             && member.status === "accepted" && !member.is_blocked_by_viewer
-            && (kind === "views" || Number(member.last_read_sequence || 0) >= Number(message()?.room_sequence)));
-        messageReaders.show({ kind, viewer, chatId, messageId, current, eligible, readers: () => readReceiptMembers(message()) });
+            && Number(member.last_read_sequence || 0) >= Number(message()?.room_sequence));
+        messageReaders.show({ kind: "readers", viewer, chatId, messageId, current, eligible, readers: () => readReceiptMembers(message()) });
     }
 
     async function unsendMessage(messageId) {
@@ -6679,6 +6681,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             noteTyping(chatId, String(event.actor_user_id), event.type === "typing_started");
             return;
         }
+        if (chatId && chatId === store.state.activeChatId && ["read_advanced", "message_media_viewed"].includes(event.type)
+            && String(event.actor_user_id) !== String(userId())) void refreshMessageStatus(event, chatId);
         if (chatId && chatId === store.state.activeChatId && (callHistoryChanged || ["message_created", "message_updated", "message_deleted", "memento_created", "chat_history_changed", "resync", "ready"].includes(event.type))) {
             // One active repair and one coalesced hint, never a growing SSE queue.
             if (realtimeRefreshing) {
@@ -6743,6 +6747,25 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
         if (chatId) scheduleChatRowRefresh(chatId);
         else if (!event.type?.startsWith('call_')) scheduleListRefresh();
+    }
+
+    // Someone read the room or opened view-once media: only the status line changes.
+    async function refreshMessageStatus(event, chatId) {
+        if (event.type === "read_advanced") {
+            const member = store.state.detail?.members?.find(item => String(item.user_id) === String(event.actor_user_id));
+            const through = Number(event.read_through_sequence || 0);
+            if (!member || through <= Number(member.last_read_sequence || 0)) return;
+            member.last_read_sequence = through;
+            return renderMessages(false);
+        }
+        const viewer = userId(), generation = roomGeneration, revision = api.sessionRevision;
+        const message = () => store.messages(chatId).find(item => item.id === String(event.message_id));
+        if (!message()?.view_once || !message().viewer_is_sender) return;
+        const receipts = await api.getChatViewOnceReceipts(viewer, chatId, event.message_id).catch(() => null);
+        if (viewer !== userId() || revision !== api.sessionRevision || generation !== roomGeneration || !message()) return;
+        store.updateMessage(chatId, receipts?.message_id === message().id && Array.isArray(receipts.members)
+            ? withViewOnceReceipts(message(), receipts) : { ...message(), view_once_consumed: true });
+        renderMessages(false);
     }
 
     function setRoomHistory(chatId, { replaceReview = false } = {}) {
@@ -7014,7 +7037,6 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
         if (target.dataset.saveMessage) return toggleSavedMessage(target.dataset.saveMessage);
         if (target.matches('[data-pause-ephemeral]')) return setEphemeralPaused(!ephemeralPaused);
-        if (target.dataset.viewOnceReceipts) return showMessageReaders(target.dataset.viewOnceReceipts, "views");
         if (target.matches("[data-share-viewed-memento]")) return shareViewedMemento();
         if (target.matches("[data-swap-viewed-memento]")) return viewedMementoSide?.swap();
         if (target.matches("[data-retry-viewed-memento]")) return viewedMementoSide?.retry();
