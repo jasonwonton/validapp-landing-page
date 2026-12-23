@@ -25,11 +25,20 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         if (s.preview) URL.revokeObjectURL(s.preview);
         s.preview = s.attachment = null;
     }
+    function releaseViewer() {
+        for (const video of screen.querySelectorAll("[data-album-item] video")) {
+            video.pause();
+            video.removeAttribute("src");
+            video.load();
+        }
+    }
     function reset(leaving = true) {
         ++opening;
         if (!session) return;
         const changed = session.changed;
         session.abort.abort();
+        session.busy?.page?.abort();
+        releaseViewer();
         session.stopCamera?.();
         clearShot(session.draft);
         releasePreview(session);
@@ -43,13 +52,14 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
     const request = (s,path,method = "GET",body) => {
         if (!valid(s)) throw new DOMException("Closed","AbortError");
         return s.api.request("/users/"+encode(s.user)+"/"+path,{
-            method, signal:s.abort.signal, ...(body ? {body:JSON.stringify(body)} : {}),
+            method, signal:s.busy?.page?.signal ?? s.abort.signal, ...(body ? {body:JSON.stringify(body)} : {}),
         });
     };
     const planPath = (id,sub = "") => "plans/"+encode(id)+sub;
 
     function paint(s,title,body,back,footer,keepScroll = false) {
         if (!valid(s)) return;
+        releaseViewer();
         const scroll = screen.scrollTop;
         s.back = back;
         screen.setAttribute("aria-label",title);
@@ -65,13 +75,15 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
     }
     async function run(s,task) {
         if (!valid(s) || s.busy) return;
-        s.busy = true;
+        // Back can cancel a cursor read. Its late response must not clear
+        // the new view's busy state or replace it with an error.
+        const taskState = s.busy = {};
         screen.setAttribute("aria-busy","true");
         try {
             notice(s,"");
             await task();
         } catch (error) {
-            if (!valid(s)) return;
+            if (!valid(s) || s.busy !== taskState) return;
             const message = userMessage(error,"Couldn't load. Try again.");
             if (s.loading || [403,404,409,410].includes(error?.status)) {
                 if (s.fromStrip || s.down) {
@@ -86,8 +98,8 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             }
             notice(s,message);
         } finally {
-            if (valid(s)) {
-                s.busy = false;
+            if (valid(s) && s.busy === taskState) {
+                s.busy = null;
                 s.loading = null;
                 screen.removeAttribute("aria-busy");
             }
@@ -114,33 +126,42 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             if (!button || button.disabled || !valid(s)) return;
             const {plan,id} = button.dataset;
             if (plan === "exit" || (plan === "back" && !s.back)) return void exit(s);
+            if (plan === "back" && s.busy?.page) {
+                s.busy.page.abort();
+                s.busy = null;
+            }
             void run(s,() => click(s,plan,id));
         });
-        function pageBy(delta) {
-            if (!valid(s) || !screen.querySelector(".pl-friend")) return;
-            void run(s,()=>pageFriend(s,delta));
+        const pager = () => screen.querySelector(".pl-friend, [data-album-item]");
+        function pageBy(surface,delta) {
+            if (!valid(s) || !surface || surface !== pager()) return;
+            void run(s,()=>surface.hasAttribute("data-album-item") ? pagePic(s,delta) : pageFriend(s,delta));
         }
         screen.addEventListener("keydown",event=>{
-            if (event.altKey || event.ctrlKey || event.metaKey || !screen.querySelector(".pl-friend")) return;
+            if (event.altKey || event.ctrlKey || event.metaKey || event.target.closest("video") || !pager()) return;
             if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
                 event.preventDefault();
-                pageBy(event.key === "ArrowLeft" ? -1 : 1);
+                pageBy(pager(),event.key === "ArrowLeft" ? -1 : 1);
             }
         });
         let start;
         screen.addEventListener("touchstart",event=>{
-            // Reserve the left edge for the app's swipe-back gesture.
-            start = event.touches.length === 1 && event.touches[0].clientX > 24 && event.target.closest(".pl-friend") ? event.touches[0] : null;
+            // Reserve the left edge for swipe-back and video gestures for the native player.
+            const surface = event.target.closest(".pl-friend, [data-album-item]");
+            const point = event.touches[0];
+            start = surface && !event.target.closest("video") && event.touches.length === 1 && point.clientX > 24
+                ? {surface,point} : null;
         },{passive:true});
         screen.addEventListener("touchcancel",()=>{ start = null; });
         screen.addEventListener("touchend",event=>{
             const end = event.changedTouches[0];
-            if (!start || !end) return;
-            const x = end.clientX-start.clientX, y = end.clientY-start.clientY;
+            const from = start;
             start = null;
+            if (!from || !end || from.surface !== pager()) return;
+            const x = end.clientX-from.point.clientX, y = end.clientY-from.point.clientY;
             if (Math.abs(x)>50 && Math.abs(x)>Math.abs(y)*1.6) {
                 if (event.cancelable) event.preventDefault();
-                pageBy(x<0 ? 1 : -1);
+                pageBy(from.surface,x<0 ? 1 : -1);
             }
         },{passive:false});
         screen.addEventListener("input", event => input(s,event.target));
@@ -289,11 +310,21 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
     function returnToPlan(s) {
         return showPlan(s,s.planId,s.fromStrip ? s.plan : null);
     }
+    async function readAlbum(s,id,previous) {
+        const task = s.busy;
+        const page = await request(s,planPath(id,"/hangout")+cursor(previous?.next_cursor));
+        if (!valid(s) || s.busy !== task) return false;
+        if (page?.plan_id !== id || !["member","school"].includes(page.view)) {
+            throw Object.assign(new Error(),{status:404});
+        }
+        s.room = isMember(page) ? page.chat_id : null;
+        s.album = mergePage(previous,page);
+        return true;
+    }
     async function showAlbum(s,id,more = false) {
-        const page = await request(s,planPath(id,"/hangout")+cursor(more && s.album.next_cursor));
-        s.room = page.view === "member" ? page.chat_id : null;
-        s.album = mergePage(more ? s.album : null,page);
-        drawAlbum(s,more);
+        const previous = more ? s.album : null;
+        if (more && !previous?.next_cursor) return;
+        if (await readAlbum(s,id,previous)) drawAlbum(s,previous?.view === s.album.view);
     }
     function drawAlbum(s,keep = false) {
         releasePreview(s);
@@ -301,9 +332,61 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             : s.down || s.all ? parent(s) : () => history(s),"",keep);
     }
     function viewPic(s,index) {
-        if (!media(s.album)[index]) return;
+        const pic = media(s.album)[index];
+        if (!pic) return;
+        const focus = document.activeElement?.dataset.plan;
         s.index = index;
-        paint(s,"Hangout",photoView(s.album,index,s.api),() => drawAlbum(s));
+        paint(s,"Hangout",photoView(s.album,index,s.api),()=>{
+            drawAlbum(s);
+            const tile = [...screen.querySelectorAll("[data-plan=photo]")].find(node=>node.dataset.id === pic.item_id);
+            tile?.focus();
+        });
+        if (focus === "next" || focus === "prev") {
+            const same = screen.querySelector("[data-plan="+focus+"]:enabled");
+            (same || screen.querySelector(".pl-album-pager button:enabled"))?.focus({preventScroll:true});
+        }
+    }
+    async function pagePic(s,delta) {
+        const previous = s.album;
+        const items = media(previous);
+        const selected = items[s.index];
+        if (!selected) return;
+        if (items[s.index+delta]) return viewPic(s,s.index+delta);
+        if (delta < 0 || !previous.next_cursor) return;
+        const task = s.busy;
+        task.page = new AbortController();
+        const next = screen.querySelector("[data-plan=next]");
+        let label = next.textContent;
+        next.setAttribute("aria-busy","true");
+        next.textContent = "Loading…";
+        try {
+            // The server can filter videos after paging. Skip one empty
+            // page per gesture, then let the viewer request more explicitly.
+            for (let read = 0; read < 2; read++) {
+                if (!await readAlbum(s,previous.plan_id,s.album) || !valid(s) || s.busy !== task) return;
+                if (s.album.view !== previous.view) return drawAlbum(s);
+                // mergePage handles A → A. Stop a second page returning B → A too.
+                if (s.album.next_cursor === previous.next_cursor) s.album.next_cursor = null;
+                const updated = media(s.album);
+                const at = updated.findIndex(pic=>pic.item_id === selected.item_id);
+                if (at < 0) return drawAlbum(s);
+                if (updated[at+1]) return viewPic(s,at+1);
+                if (!s.album.next_cursor) {
+                    label = "Next";
+                    break;
+                }
+                label = "Load more";
+            }
+            // Preserve the currently playing video and keyboard focus.
+            const focused = document.activeElement === next;
+            next.disabled = !s.album.next_cursor;
+            if (next.disabled && focused) {
+                (screen.querySelector("[data-plan=prev]:enabled") || screen.querySelector("[data-plan=back]")).focus();
+            }
+        } finally {
+            next.textContent = label;
+            next.removeAttribute("aria-busy");
+        }
     }
     async function review(s,file,source) {
         const a = s.album;
@@ -690,7 +773,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         case "hangout": return showAlbum(s,id);
         case "more-album": return showAlbum(s,s.album.plan_id,true);
         case "photo": return viewPic(s,media(s.album).findIndex(pic => pic.item_id === id));
-        case "prev": case "next": return viewPic(s,s.index+(key === "prev" ? -1 : 1));
+        case "prev": case "next": return pagePic(s,key === "prev" ? -1 : 1);
         case "plan-later":
             stopCamera(s);
             chooseShot(s.draft,null);

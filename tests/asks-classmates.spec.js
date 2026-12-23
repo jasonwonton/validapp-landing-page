@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { moduleRoute } from "./fixtures/app-modules.js";
 
 // Ask a classmate: the directory, the School row and the in-app composer
 // (app/asks/classmates.js), against app/asks/classmates-demo.js.
@@ -181,6 +182,39 @@ test("a profile's Ask anonymously opens the in-app composer, not the public page
     const composer = page.getByRole("dialog", { name: "Valid" });
     await expect(composer.getByRole("heading", { name: "Message Maya" })).toBeVisible();
     expect(new URL(page.url()).pathname).toBe("/app/");
+});
+
+test.describe("School before the Ask Me module arrives", () => {
+    test.use({ serviceWorkers: "block" });
+
+    test("the row appears without switching feeds again or mixing in personal questions", async ({ page }) => {
+        let release;
+        const delayed = new Promise(resolve => { release = resolve; });
+        let waiting = false;
+        await page.route(moduleRoute("asks/index.js"), async route => {
+            waiting = true;
+            await delayed;
+            await route.continue();
+        });
+        const school = page.locator('[data-feed-detail="9010"]');
+        const row = page.getByRole("region", { name: "Ask your classmates" });
+        try {
+            await signIn(page, "&nominations=1&asks=mixed");
+            await expect.poll(() => waiting).toBe(true);
+            await page.locator('.segment[data-feed="school"]').click();
+            await expect(school).toContainText("Ava Patel got nominated");
+            await expect(row).toBeHidden();
+        } finally {
+            release();
+        }
+        await expect(row.getByRole("button", { name: "Ask Ava anonymously" })).toBeVisible();
+        await expect(school).toBeVisible();
+        await expect(page.locator("#feedList [data-anonymous-question]")).toHaveCount(0);
+        expect(await page.evaluate(() => (window.__asksDemoRequests || []).filter(path => path.includes("/anonymous-inbox")))).toEqual([]);
+        await page.locator('.segment[data-feed="personal"]').click();
+        await expect(row).toBeHidden();
+        await expect(page.locator("#feedList [data-anonymous-question]").first()).toBeVisible();
+    });
 });
 
 test("the School row: four classmates with Ask Me on, See all, and a tap opens the composer", async ({ page }) => {

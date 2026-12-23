@@ -139,3 +139,49 @@ test("only an untouched offer expires after twelve seconds", async ({ page }) =>
     await expect(card).toHaveCount(0);
     expect(await page.evaluate(() => window.writes.chats)).toHaveLength(0);
 });
+
+test("Refreshing the hidden sender block list dismisses a Play offer without a tap", async ({page}) => {
+    const card = await play(page);
+    await expect(card).toContainText("You've picked Maya");
+    await page.evaluate(async path => {
+        const {DemoAPI} = await import(path);
+        DemoAPI.prototype.getBlockedUsers = async () => [{user_id:"classmate-1"}];
+        window.dispatchEvent(new CustomEvent("valid:block-change", {
+            detail: { viewerId:"demo-user", personId:null, blocked:true },
+        }));
+    }, modulePath("demo-api.js"));
+    await expect(card).toHaveCount(0, {timeout:2200});
+    expect(await page.evaluate(()=>window.writes)).toEqual({chats:[],messages:[],votes:1});
+});
+
+test("a late Play roster cannot undo a newer block or offer a wave", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&recap=off&social=1");
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const methods = DemoAPI.prototype;
+        const { getClassmates, answerQuestion } = methods;
+        methods.getBlockedUsers = async () => [];
+        methods.getClassmates = async function (...args) {
+            if (args.length === 1) await new Promise(resolve => { window.finishRoster = resolve; });
+            return getClassmates.apply(this, args);
+        };
+        methods.answerQuestion = async function (...args) {
+            const result = await answerQuestion.apply(this, args);
+            window.voteSaved = true;
+            return { ...result, repeat_pick: { target_user_id: "off-page", first_name: "Alex", pick_count: 3 } };
+        };
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: /^sign in$/i }).first().click();
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await page.waitForFunction(() => window.finishRoster !== undefined);
+    await page.evaluate(() => {
+        window.dispatchEvent(new CustomEvent("valid:block-change", {
+            detail: { viewerId: "demo-user", personId: "off-page", blocked: true },
+        }));
+        window.finishRoster();
+    });
+    await page.locator(choices).first().click();
+    await page.waitForFunction(() => window.voteSaved);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("valid:pwa:v1:demo-user:blocked-people")).data)).toContain("off-page");
+    await expect(page.locator(banner)).toHaveCount(0);
+});

@@ -96,6 +96,7 @@ async function fixture(page) {
         };
         state.model = createRepeatPicks({
             root, getConfig: () => state.config, userId: () => state.uid,
+            ensureBlocks: () => true, isBlocked: () => false,
             softHaptic: () => state.haptics++, knownChat: () => state.chat,
             openChat: id => state.opens.push(id),
             api: {
