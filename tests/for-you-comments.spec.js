@@ -504,7 +504,7 @@ test("@ suggestions: after a pause, five at most; a tap puts @handle and a space
     const suggestion = sheet.getByRole("button", { name: "Mention @maya.makes" });
     await expect(suggestion).toBeVisible();
     await expect(suggestion).toContainText("Sketchbook, skate and too much matcha.");
-    const searches = (await commentRequests(page)).filter((request) => request.path.includes("/for-you-profiles/search"));
+    const searches = (await debug(page)).requests.filter((request) => request.path.includes("/for-you-profiles/search"));
     expect(searches.at(-1).path).toContain("q=ma");
     expect(searches.at(-1).path).toContain("limit=5");
     // Escape puts the suggestions away first; the sheet stays.
@@ -528,7 +528,7 @@ test("@ suggestions only as a For You profile", async ({ page }) => {
     await sheetOf(page).locator("[data-c-draft]").pressSequentially("hey @ma");
     await page.waitForTimeout(600);
     await expect(sheetOf(page).locator("[data-c-mentions]")).toBeHidden();
-    expect((await commentRequests(page)).some((request) => request.path.includes("/for-you-profiles/search"))).toBe(false);
+    expect((await debug(page)).requests.some((request) => request.path.includes("/for-you-profiles/search"))).toBe(false);
 });
 
 test("a resolved @handle in a comment opens its profile over the comments; #tags link to Discover", async ({ page }) => {
