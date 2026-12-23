@@ -112,20 +112,31 @@ export async function importTikTok({ api, identity, current }) {
             const note = dialog.querySelector("[role=status]");
             let timer, status, requestId, previewId, previousText;
             let busy = false;
-            let failedPolls = 0;
+            let failedPolls = 0, pollAt = 0;
             function schedulePoll() {
                 const delay = Math.max(1500, Number(status.poll_after_ms) || 2000);
-                timer = setTimeout(() => void run("poll"), delay * 2 ** failedPolls);
+                pollAt = Date.now() + delay * 2 ** failedPolls;
+                syncPoll();
+            }
+            // Preserve the server's delay and the transient backoff across a
+            // background trip. Only a pending read can resume on return.
+            function syncPoll() {
+                clearTimeout(timer);
+                if (document.hidden) return;
+                if (!active()) return close();
+                if (pollAt) timer = setTimeout(() => void run("poll"), Math.max(0, pollAt - Date.now()));
             }
             const active = () => dialog.open && owner === api.userId() && current();
             const path = () => base + "/" + encodeURIComponent(status.import_id);
             const selected = () => [...host.querySelectorAll("[data-video]:checked")].map((input) => input.value);
             const close = () => done(null);
             const checkAccess = () => { if (!active()) close(); };
+            document.addEventListener("visibilitychange", syncPoll);
             window.addEventListener("valid:config-refreshed", checkAccess);
             window.addEventListener(PROFILES_CHANGED, close);
             dialog.addEventListener("close", () => {
                 clearTimeout(timer);
+                document.removeEventListener("visibilitychange", syncPoll);
                 window.removeEventListener("valid:config-refreshed", checkAccess);
                 window.removeEventListener(PROFILES_CHANGED, close);
             }, { once: true });
@@ -250,8 +261,10 @@ export async function importTikTok({ api, identity, current }) {
             }
 
             async function run(action) {
-                if (busy || !active()) return;
+                if (!active()) return close();
+                if (busy || (action === "poll" && document.hidden)) return;
                 clearTimeout(timer);
+                pollAt = 0;
                 note.textContent = "";
                 if (action === "done") return close();
                 if (action === "another") {
@@ -331,7 +344,7 @@ export async function importTikTok({ api, identity, current }) {
                         answer = await api.request(path() + "/" + action, { method: "POST" });
                         if (action === "report-holder") answer = { ...status, reported_holder: true, can_report_holder: false };
                     } else return;
-                    if (!active()) return;
+                    if (!active()) return close();
                     if (action === "current") {
                         previewId = lastPreview?.id;
                         if (answer?.state === "cancelled") answer = null;
@@ -340,9 +353,12 @@ export async function importTikTok({ api, identity, current }) {
                     status = answer;
                     render();
                 } catch (error) {
-                    if (!active()) return;
-                    // Retry only transient reads. A lost write is never replayed by the poller.
-                    if (action === "poll" && failedPolls < 2 && (error?.status === 0 || error?.status === 408 || error?.status >= 500)) {
+                    if (!active()) return close();
+                    const transient = error?.status === 0 || error?.status === 408 || error?.status >= 500;
+                    // A lost Stop reply leaves the job's state unknown. Resume
+                    // status reads, never the DELETE or its confirmation.
+                    if (action === "cancel" && transient) render();
+                    if (action === "poll" && failedPolls < 2 && transient) {
                         failedPolls++;
                         schedulePoll();
                         return;
