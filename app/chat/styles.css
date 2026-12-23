@@ -535,13 +535,14 @@
 .chat-camera-sheet:has(.chat-media-preview > img) .chat-media-form,
 .chat-camera-sheet:has(.chat-media-preview > video) .chat-media-form { grid-template-rows: minmax(0, 1fr); }
 .chat-photo-tools { position: absolute; z-index: 4; inset: 12px 10px auto; display: flex; align-items: center; gap: 6px; }
-.chat-call-history { display: flex; align-items: center; gap: 10px; align-self: flex-start; max-width: 88%; padding: 12px; margin: 4px 0; border-radius: 18px; background: var(--white); color: var(--ink); }
-.chat-call-history.mine { align-self: flex-end; }
-.chat-call-history-icon { display: grid; place-items: center; flex: 0 0 40px; height: 40px; border-radius: 50%; background: color-mix(in srgb, var(--peach) 22%, transparent); color: var(--peach); }
-.chat-call-history.attention .chat-call-history-icon { color: #ef5275; background: #ef527522; }
-.chat-call-history strong { display: block; font-size: 15px; }
+.chat-call-history { box-sizing: border-box; display: flex; align-items: center; gap: 12px; align-self: center; width: min(330px, 100%); padding: 11px 14px; margin: 4px 0; border: 1px solid rgba(0,0,0,.1); border-radius: 18px; background: color-mix(in srgb, var(--white) 82%, transparent); color: var(--ink); }
+:root[data-theme="dark"] .chat-call-history { border-color: rgba(245,251,251,.16); }
+.chat-call-history-icon { display: grid; place-items: center; flex: 0 0 40px; height: 40px; border-radius: 50%; background: color-mix(in srgb, currentColor 12%, transparent); color: var(--chat-appearance-color); }
+:root[data-theme="dark"] .chat-call-history-icon { color: #8fe3e6; }
+.chat-call-history.attention .chat-call-history-icon, .chat-call-history.attention strong { color: var(--danger-text); }
+.chat-call-history strong { display: block; font-size: 14px; }
 .chat-call-history small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); }
-.chat-call-history time { align-self: flex-end; margin-left: auto; white-space: nowrap; font-size: 10px; color: var(--muted); }
+.chat-call-history time { margin-left: auto; white-space: nowrap; font-size: 10px; color: var(--muted); }
 .chat-photo-tools > span { flex: 1; }
 .chat-photo-tools button { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 44px; height: 44px; border: 0; border-radius: 99px; background: #0009; color: #fff; font-size: 14px; padding: 8px 10px; }
 .chat-photo-tools [data-photo-stickers] { color: #ffb15e; }
