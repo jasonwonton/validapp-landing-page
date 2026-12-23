@@ -1185,6 +1185,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         store.replaceChats([]);
         store.state.messagesByChat.clear();
         store.state.messagePageByChat.clear();
+        for (const pendingId of mediaPreviews.keys()) releasePreview(pendingId);
         store.state.lastEventId = null;
         clearTimeout(outboxRetryTimer); outboxRetryTimer = null;
         clearTimeout(mediaOutboxRetryTimer); mediaOutboxRetryTimer = null;
@@ -2391,7 +2392,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         const receipt = readers.length && message.id === latestOutgoingId ? `<button type="button" class="chat-read-receipt" data-view-readers="${escapeChatHTML(message.id)}">${context.groupReceipts ? `Read by ${readers.length}` : "Read"}</button>` : "";
         const viewReceipt = mine && message.view_once ? `<button type="button" class="chat-read-receipt" data-view-once-receipts="${escapeChatHTML(message.id)}">View receipts</button>` : "";
         const mediaOnly = persistentMedia && !body && !replyMarkup && !message.saved_in_chat && ["photo", "video", "sticker"].includes(message.kind) && message.delivery_state === "sent";
-        return `<article class="chat-message ${mine ? "mine" : "theirs"} ${mediaOnly ? "media-only" : ""} ${startsSequence ? "starts-sequence" : ""} ${endsSequence ? "ends-sequence" : ""} ${message.delivery_state || ""} ${message.view_once ? "ephemeral" : ""}" ${position} data-list-key="${escapeChatHTML(message.id)}" data-message-id="${escapeChatHTML(message.id)}"><div class="chat-message-meta">${!mine && startsSequence ? `<strong>${escapeChatHTML(message.sender_first_name || "Student")}</strong>` : ""}</div><div class="chat-bubble" data-message-bubble="${escapeChatHTML(message.id)}">${replyMarkup}${media}${message.saved_in_chat ? `<small class="chat-saved-label">Saved by ${escapeChatHTML(message.saved_by?.first_name || "a member")}</small>` : ""}${message.kind === "memento" ? `<small class="memento-label">Memento</small>` : message.kind === "story" ? `<small class="memento-label">${message.story_share_context === "reply" ? "Story reply" : "Shared Story"}</small>` : ""}${body}${phoneNumberNoticeMarkup(message, mine)}${message.delivery_state === "failed" && ["text", "memento"].includes(message.kind) && message.client_request_id ? "" : `<time>${escapeChatHTML(message.delivery_state === "sending" ? "Sending…" : message.delivery_state === "failed" ? "Not sent" : messageTime(message.created_at))}</time>`}<button class="chat-message-menu-button" type="button" data-message-menu="${escapeChatHTML(message.id)}" aria-label="Message actions" aria-expanded="false">${uiIcon("more")}</button></div>${message.delivery_state === 'sent' ? `<time class="chat-reveal-time" datetime="${escapeChatHTML(message.created_at || '')}">${escapeChatHTML(messageTime(message.created_at))}</time>` : ''}${message.delivery_state === "failed" ? (message.refused_reason && message.client_request_id ? `<div class="chat-send-failure refused"><span class="chat-retry" role="status">${escapeChatHTML(`Can't send · ${message.refused_reason}`)}</span></div>` : ["text", "memento"].includes(message.kind) && message.client_request_id ? `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-message="${escapeChatHTML(message.client_request_id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button></div>` : `<div class="chat-send-failure"><span class="chat-retry" role="status">${escapeChatHTML(message.error_message || "Not sent")}</span><button class="chat-discard" type="button" data-discard-pending="${escapeChatHTML(message.id)}" aria-label="Remove unsent media">Delete</button></div>`) : ""}${messageActionsMarkup(message, { mine, hasLink: body.includes("<a "), olderReaders: readers.length && message.id !== latestOutgoingId && !message.view_once })}${reactions ? `<button type="button" class="chat-reaction-summary ${message.current_user_reaction ? 'has-own-reaction' : ''}" data-view-reactions="${escapeChatHTML(message.id)}" aria-label="View reactions">${reactions}</button>` : ""}${viewReceipt || receipt}</article>`;
+        return `<article class="chat-message ${mine ? "mine" : "theirs"} ${mediaOnly ? "media-only" : ""} ${startsSequence ? "starts-sequence" : ""} ${endsSequence ? "ends-sequence" : ""} ${message.delivery_state || ""} ${message.view_once ? "ephemeral" : ""}" ${position} data-list-key="${escapeChatHTML(message.id)}" data-message-id="${escapeChatHTML(message.id)}"><div class="chat-message-meta">${!mine && startsSequence ? `<strong>${escapeChatHTML(message.sender_first_name || "Student")}</strong>` : ""}</div><div class="chat-bubble" data-message-bubble="${escapeChatHTML(message.id)}">${replyMarkup}${media}${message.saved_in_chat ? `<small class="chat-saved-label">Saved by ${escapeChatHTML(message.saved_by?.first_name || "a member")}</small>` : ""}${message.kind === "memento" ? `<small class="memento-label">Memento</small>` : message.kind === "story" ? `<small class="memento-label">${message.story_share_context === "reply" ? "Story reply" : "Shared Story"}</small>` : ""}${body}${phoneNumberNoticeMarkup(message, mine)}${message.delivery_state === "failed" && (message.retry_media || (["text", "memento"].includes(message.kind) && message.client_request_id)) ? "" : `<time>${escapeChatHTML(message.delivery_state === "sending" ? "Sending…" : message.delivery_state === "failed" ? "Not sent" : messageTime(message.created_at))}</time>`}<button class="chat-message-menu-button" type="button" data-message-menu="${escapeChatHTML(message.id)}" aria-label="Message actions" aria-expanded="false">${uiIcon("more")}</button></div>${message.delivery_state === 'sent' ? `<time class="chat-reveal-time" datetime="${escapeChatHTML(message.created_at || '')}">${escapeChatHTML(messageTime(message.created_at))}</time>` : ''}${message.delivery_state === "failed" ? (message.refused_reason && message.client_request_id ? `<div class="chat-send-failure refused"><span class="chat-retry" role="status">${escapeChatHTML(`Can't send · ${message.refused_reason}`)}</span></div>` : ["text", "memento"].includes(message.kind) && message.client_request_id ? `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-message="${escapeChatHTML(message.client_request_id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button></div>` : `<div class="chat-send-failure">${message.retry_media ? `<button class="chat-retry" type="button" data-retry-media="${escapeChatHTML(message.id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button>` : `<span class="chat-retry" role="status">${escapeChatHTML(message.error_message || "Not sent")}</span>`}<button class="chat-discard" type="button" data-discard-pending="${escapeChatHTML(message.id)}" aria-label="Remove unsent media">Delete</button></div>`) : ""}${messageActionsMarkup(message, { mine, hasLink: body.includes("<a "), olderReaders: readers.length && message.id !== latestOutgoingId && !message.view_once })}${reactions ? `<button type="button" class="chat-reaction-summary ${message.current_user_reaction ? 'has-own-reaction' : ''}" data-view-reactions="${escapeChatHTML(message.id)}" aria-label="View reactions">${reactions}</button>` : ""}${viewReceipt || receipt}</article>`;
     }
 
     function readReceiptMembers(message) {
@@ -2400,8 +2401,16 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
             && Number(member.last_read_sequence || 0) >= Number(message.room_sequence || 0));
     }
 
+    // Delivery can outlive the room, but never the login that started it.
+    function textSession() {
+        const owner = userId(), revision = api.sessionRevision;
+        return { owner, current: () => owner && owner === userId() && revision === api.sessionRevision };
+    }
+
     async function restorePendingMessages(chatId) {
-        const records = await listChatTextOutbox(userId()).catch(() => []);
+        const { owner, current } = textSession();
+        const [records, media] = await Promise.all([listChatTextOutbox(owner).catch(() => []), listChatMediaOutbox(owner).catch(() => [])]);
+        if (!current()) return;
         for (const record of records.filter((item) => item.chat_id === String(chatId))) {
             if (store.messages(chatId).some((message) => message.client_request_id === record.client_request_id)) continue;
             store.mergeMessages(chatId, [normalizeMessage({
@@ -2421,6 +2430,13 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
                 delivery_state: "failed",
             })]);
         }
+        // Send To retries its own, and a Memento for several chats has no bubble.
+        const unsent = media.filter((record) => record.chat_id === String(chatId) && record.source !== "send_to" && !settledMedia.has(pendingMediaId(record))
+            && (record.kind === "chat_media" || (record.kind === "memento" && record.chat_ids?.length === 1 && record.ledger_date === localLedgerDate())));
+        if (!unsent.length) return;
+        for (const record of unsent) if (record.kind === "memento") mementoSentToday.set(String(chatId), record.ledger_date);
+        const bubbles = unsent.map((record) => ({ ...mediaBubble(record), retry_media: true, delivery_state: deliveringRecordIds.has(record.id) ? "sending" : "failed" }));
+        store.replaceMessages(chatId, withUnsent(store.messages(chatId), bubbles, owner), store.state.messagePageByChat.get(String(chatId)) || {});
     }
 
     function scheduleOutboxRetry(records) {
@@ -2467,13 +2483,13 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         );
     }
 
-    // Delete takes an unsent photo, voice note or Memento back for good: its
-    // running upload stops, and a retry holding a copy never starts.
+    // Delete stops a running upload. Once one is deleted or sent, a retry still
+    // holding a copy never starts it (settledMedia, by its bubble's id).
     const mediaDeliveries = new Map();
-    const discardedMedia = new Set();
+    const settledMedia = new Set();
     async function deliverMediaRecord(record, options) {
         const id = pendingMediaId(record), stop = new AbortController();
-        if (discardedMedia.has(id)) stop.abort();
+        if (settledMedia.has(id)) stop.abort();
         mediaDeliveries.set(id, stop);
         try {
             stop.signal.throwIfAborted();
@@ -2505,12 +2521,13 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
                 && Number(record.attempts || 0) < MAX_MEDIA_AUTOMATIC_ATTEMPTS
                 && Number(record.next_attempt_at || 0) <= Date.now()).slice(0, 2);
             for (const record of due) {
+                // Tapped or deleted while the one before it uploaded.
+                if (deliveringRecordIds.has(record.id) || settledMedia.has(pendingMediaId(record))) continue;
                 if (record.kind === "memento" && record.ledger_date !== localLedgerDate()) {
-                    await removeChatMediaOutbox(record.id);
-                    dropPendingMessage(record.chat_id, pendingMediaId(record));
-                    showToast?.("An unsent Memento expired at the end of its day.");
+                    await expireMemento(record);
                     continue;
                 }
+                deliveringRecordIds.add(record.id);
                 try {
                     await deliverMediaRecord(record);
                     await removeChatMediaOutbox(record.id);
@@ -2519,11 +2536,18 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
                     refreshActiveChat ||= record.chat_id === store.state.activeChatId
                         || record.chat_ids?.includes(store.state.activeChatId);
                 } catch (error) {
-                    if (chatTextSendIsRetryable(error)) await markChatMediaOutboxAttempt(record.id);
-                    else {
+                    if (chatTextSendIsRetryable(error)) {
+                        await markChatMediaOutboxAttempt(record.id);
+                        updatePendingMedia(record, { delivery_state: "failed" });
+                    } else {
+                        const text = userMessage(error, "A saved media upload could not be sent.");
                         await removeChatMediaOutbox(record.id);
-                        showToast?.(userMessage(error, "A saved media upload could not be sent."));
+                        if (record.kind === "memento") for (const chatId of record.chat_ids || []) mementoSentToday.delete(chatId);
+                        updatePendingMedia(record, { delivery_state: "failed", retry_media: false, error_message: text });
+                        showToast?.(text);
                     }
+                } finally {
+                    deliveringRecordIds.delete(record.id);
                 }
             }
             const remaining = await listChatMediaOutbox(userId()).catch(() => []);
@@ -3820,17 +3844,16 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
             $(".memento-status").textContent = "This Memento could not be saved for a safe retry. Free some device storage and try again.";
             return;
         }
-        const previewURL = URL.createObjectURL(selectedMementoFile);
-        const pendingId = pendingMediaId(record);
-        store.updateMessage(chatId, normalizeMessage({
-            id: pendingId, chat_id: chatId, room_sequence: unsentPlace(store.messages(chatId)), sender_user_id: userId(), sender_first_name: getUser()?.first_name,
-            kind: "memento", body: null, memento_image_url: previewURL, memento_ledger_date: localLedgerDate(),
-            status: "active", viewer_is_sender: true, created_at: new Date().toISOString(), delivery_state: "sending",
-        }));
-        mementoSentToday.set(chatId, localLedgerDate());
         mementoRequestId = null;
         mementoPublishing = false;
         $("[data-memento-dialog]").close();
+        return showQueuedMemento(record);
+    }
+
+    async function showQueuedMemento(record) {
+        const chatId = record.chat_id, pendingId = pendingMediaId(record);
+        store.updateMessage(chatId, mediaBubble(record));
+        mementoSentToday.set(chatId, localLedgerDate());
         successHaptic?.();
         bumpSending(chatId, 1);
         if (store.state.activeChatId === chatId) { renderDailyRow(); renderMessages(true); }
@@ -3846,12 +3869,11 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
                 await removeChatMediaOutbox(record.id).catch(() => null);
                 mementoSentToday.delete(chatId);
             }
-            markPendingFailed(chatId, pendingId, chatTextSendIsRetryable(error) ? "Memento didn't send. It will retry while Valid is open." : userMessage(error, "Memento didn't send"));
+            markPendingFailed(chatId, pendingId, chatTextSendIsRetryable(error) ? "Memento didn't send. It will retry while Valid is open." : userMessage(error, "Memento didn't send"), chatTextSendIsRetryable(error));
             if (store.state.activeChatId === chatId) renderDailyRow();
         } finally {
             deliveringRecordIds.delete(record.id);
             bumpSending(chatId, -1);
-            setTimeout(() => URL.revokeObjectURL(previewURL), 60_000);
         }
     }
 
@@ -3983,6 +4005,8 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
 
     // A pending bubble the server's own message replaces.
     function dropPendingMessage(chatId, pendingId) {
+        settledMedia.add(pendingId);
+        releasePreview(pendingId);
         const kept = store.messages(chatId).filter(message => message.id !== pendingId);
         if (kept.length === store.messages(chatId).length) return;
         store.replaceMessages(chatId, kept, store.state.messagePageByChat.get(String(chatId)) || {});
@@ -3992,19 +4016,45 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
 
     async function discardPendingMedia(chatId, pendingId) {
         const owner = userId();
-        discardedMedia.add(pendingId);
         mediaDeliveries.get(pendingId)?.abort();
+        dropPendingMessage(chatId, pendingId);
         // Nothing was posted, so today's Memento can be taken again.
         if (pendingId.startsWith("pending:memento:")) { mementoSentToday.delete(chatId); renderDailyRow(); }
-        dropPendingMessage(chatId, pendingId);
         for (const record of await listChatMediaOutbox(owner).catch(() => [])) {
             if (pendingMediaId(record) === pendingId) await removeChatMediaOutbox(record.id).catch(() => null);
         }
     }
 
-    function markPendingFailed(chatId, pendingId, text) {
+    // The outbox's own retry has no other way to say how its bubble is doing.
+    function updatePendingMedia(record, change) {
+        const message = store.messages(record.chat_id).find((item) => item.id === pendingMediaId(record));
+        if (!message) return;
+        store.updateMessage(record.chat_id, { ...message, ...change });
+        if (store.state.activeChatId === record.chat_id) renderMessages(false);
+    }
+
+    async function expireMemento(record) {
+        await removeChatMediaOutbox(record.id);
+        dropPendingMessage(record.chat_id, pendingMediaId(record));
+        showToast?.("An unsent Memento expired at the end of its day.");
+    }
+
+    async function retryPendingMedia(pendingId) {
+        const chatId = store.state.activeChatId, { owner, current } = textSession();
+        if (chatAccessUnavailable()) return;
+        const records = await listChatMediaOutbox(owner).catch(() => null);
+        if (!records || !current() || store.messages(chatId).find((message) => message.id === pendingId)?.delivery_state !== "failed") return;
+        const record = records.find((item) => pendingMediaId(item) === pendingId);
+        // Saved uploads are kept for a day; after that only Delete is left.
+        if (!record) return markPendingFailed(chatId, pendingId, "Couldn't send");
+        if (deliveringRecordIds.has(record.id)) return updatePendingMedia(record, { delivery_state: "sending" });
+        if (record.kind !== "memento") return showQueuedChatMedia(record);
+        return record.ledger_date === localLedgerDate() ? showQueuedMemento(record) : expireMemento(record);
+    }
+
+    function markPendingFailed(chatId, pendingId, text, retry = false) {
         const message = store.messages(chatId).find(item => item.id === pendingId);
-        if (message) store.updateMessage(chatId, { ...message, delivery_state: "failed", error_message: text });
+        if (message) store.updateMessage(chatId, { ...message, delivery_state: "failed", error_message: text, retry_media: retry });
         if (store.state.activeChatId === chatId) renderMessages(false);
         showToast?.(text);
     }
@@ -4625,24 +4675,48 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
                 : "This media could not be saved for a safe retry. Free some device storage and try again.";
             return;
         }
-        // Queued: show it in the chat and close the camera.
-        const previewURL = URL.createObjectURL(record.thumbnail || record.file);
-        const pendingId = pendingMediaId(record);
-        store.updateMessage(chatId, normalizeMessage({
-            id: pendingId, client_request_id: sendRequestId, chat_id: chatId, room_sequence: unsentPlace(store.messages(chatId)),
-            sender_user_id: senderId, sender_first_name: getUser()?.first_name, kind: media.kind, body: null,
-            photo_image_url: media.kind === 'photo' && !viewOnce ? previewURL : null,
-            video_thumbnail_url: media.kind === 'video' && !viewOnce && record.thumbnail ? previewURL : null,
-            audio_url: media.kind === 'audio' ? previewURL : null, audio_duration_ms: media.durationMs,
-            view_once: viewOnce, view_once_opened_count: 0, view_once_recipient_count: 0, media_text_overlay: textOverlay,
-            reply_to_message_id: replyId, status: "active", viewer_is_sender: true, created_at: new Date().toISOString(), delivery_state: "sending",
-        }));
-        store.state.replyToMessageId = null;
+        // Queued: close the camera and show it in the chat.
         chatMediaUploadRequestId = chatMediaSendRequestId = null;
         chatMediaPublishing = false;
         chatMediaEncoded = null;
         $("[data-chat-media-dialog]").close();
         resetChatMediaComposer();
+        return showQueuedChatMedia(record);
+    }
+
+    // An unsent photo, video, voice note or Memento, drawn from this device's own copy.
+    const mediaPreviews = new Map();
+    function mediaBubble(record) {
+        const id = pendingMediaId(record), { chat_id: chatId, view_once: viewOnce } = record;
+        const kind = record.kind === "memento" ? "memento" : /^(audio|video)\//.exec(record.content_type)?.[1] || "photo";
+        if (!mediaPreviews.has(id)) mediaPreviews.set(id, URL.createObjectURL(record.thumbnail || record.file));
+        const previewURL = mediaPreviews.get(id);
+        return normalizeMessage({
+            id, client_request_id: record.send_request_id, chat_id: chatId, room_sequence: unsentPlace(store.messages(chatId)),
+            sender_user_id: record.user_id, sender_first_name: getUser()?.first_name, kind, body: null,
+            ...(kind === "memento" ? { memento_image_url: previewURL, memento_ledger_date: record.ledger_date } : {
+                photo_image_url: kind === 'photo' && !viewOnce ? previewURL : null,
+                video_thumbnail_url: kind === 'video' && !viewOnce && record.thumbnail ? previewURL : null,
+                audio_url: kind === 'audio' ? previewURL : null, audio_duration_ms: record.duration_ms,
+                view_once: viewOnce, view_once_opened_count: 0, view_once_recipient_count: 0, media_text_overlay: record.overlay,
+                reply_to_message_id: record.reply_to_message_id,
+            }),
+            status: "active", viewer_is_sender: true, created_at: new Date(record.created_at || Date.now()).toISOString(), delivery_state: "sending",
+        });
+    }
+
+    function releasePreview(pendingId) {
+        const url = mediaPreviews.get(pendingId);
+        mediaPreviews.delete(pendingId);
+        if (url) setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    }
+
+    async function showQueuedChatMedia(record) {
+        const { chat_id: chatId, reply_to_message_id: replyId } = record;
+        const pendingId = pendingMediaId(record);
+        const retried = store.messages(chatId).some((message) => message.id === pendingId);
+        store.updateMessage(chatId, mediaBubble(record));
+        if (!retried && store.state.replyToMessageId === replyId) store.state.replyToMessageId = null;
         renderReplyDraft();
         renderMessages(true);
         successHaptic?.();
@@ -4660,7 +4734,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
             if (chatTextSendIsRetryable(error)) {
                 await markChatMediaOutboxAttempt(record.id).catch(() => null);
                 scheduleMediaOutboxRetry(await listChatMediaOutbox(userId()).catch(() => []));
-                markPendingFailed(chatId, pendingId, "Couldn't send. It will retry while Valid is open.");
+                markPendingFailed(chatId, pendingId, "Couldn't send. It will retry while Valid is open.", true);
             } else {
                 await removeChatMediaOutbox(record.id).catch(() => null);
                 markPendingFailed(chatId, pendingId, userMessage(error, "Couldn't send"));
@@ -4668,7 +4742,6 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         } finally {
             deliveringRecordIds.delete(record.id);
             bumpSending(chatId, -1);
-            setTimeout(() => URL.revokeObjectURL(previewURL), 60_000);
         }
     }
 
@@ -5934,6 +6007,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         if (target.dataset.unsendMessage) return unsendMessage(target.dataset.unsendMessage);
         if (target.dataset.retryMessage) return sendMessage(null, target.dataset.retryMessage);
         if (target.dataset.discardMessage) return discardFailedMessage(target.dataset.discardMessage);
+        if (target.dataset.retryMedia) return retryPendingMedia(target.dataset.retryMedia);
         if (target.dataset.discardPending) return discardPendingMedia(store.state.activeChatId, target.dataset.discardPending);
         if (target.dataset.scrollMessage) return revealMessageWithinTimeline(target.dataset.scrollMessage, "smooth");
         if (target.matches("[data-report-current-chat]")) return reportCurrentChat();
