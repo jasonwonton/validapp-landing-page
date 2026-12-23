@@ -29,7 +29,7 @@ export const ICONS = {
     grid: svg('<path d="M3 3h5v5H3zM9.5 3h5v5h-5zM16 3h5v5h-5zM3 9.5h5v5H3zM9.5 9.5h5v5h-5zM16 9.5h5v5h-5zM3 16h5v5H3zM9.5 16h5v5h-5zM16 16h5v5h-5z" fill="currentColor"/>'),
     stack: svg('<rect x="7" y="7" width="13" height="13" rx="2.5" fill="currentColor"/><path d="M4 16V6.5A2.5 2.5 0 0 1 6.5 4H16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>'),
     // SF Symbol music.note (ForYouCarouselParts.swift).
-    music: svg('<path d="M15 3v11.3a3.3 3.3 0 1 1-2-3V6.8L9 7.9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
+    music: svg('<path d="M11 17.2a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM11 17.2V3.5c.5 3.4 6 3.9 6 8.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
     // CreatorBadge.swift: SF Symbol checkmark.seal.fill.
     seal: svg('<path d="M12 2.2l2.3 1.7 2.8-.3 1.1 2.6 2.6 1.1-.3 2.8 1.7 2.3-1.7 2.3.3 2.8-2.6 1.1-1.1 2.6-2.8-.3L12 21.8l-2.3-1.7-2.8.3-1.1-2.6-2.6-1.1.3-2.8L1.8 12l1.7-2.3-.3-2.8 2.6-1.1 1.1-2.6 2.8.3L12 2.2Z" fill="currentColor"/><path d="m8 12.2 2.7 2.7L16.2 9.4" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
     // SF Symbols bell / bell.fill (ForYouPostBellButton).
