@@ -125,3 +125,35 @@ test("offline Not now waits for an explicit check and never resubmits", async ({
     await expect(card(page)).toBeEmpty();
     expect(await actions(page)).toEqual(["read", "no", "read"]);
 });
+
+for (const state of ["open", "waiting", "matched"]) test("invitation expires during Check again · " + state, async ({ page }) => {
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.clock.install();
+    await setup(page, "offline");
+    await tap(page, "Connect");
+    const check = card(page).getByRole("button", { name: "Check again" });
+    await expect(check).toBeEnabled();
+    await page.evaluate(() => { window.outcome = "hold"; });
+    await check.click();
+    await page.waitForFunction(() => !!window.resumeRead);
+    await expect(check).toBeDisabled();
+
+    // The original offer's clock runs out while the answer read is in flight.
+    await page.clock.fastForward(91_000);
+    await expect(card(page)).toBeEmpty();
+    await page.evaluate(async state => {
+        window.outcome = state;
+        resumeRead();
+        await new Promise(requestAnimationFrame);
+    }, state);
+    if (state === "matched") {
+        await expect(card(page)).toContainText("You and Noah");
+        await expect(card(page).getByRole("button", { name: /Say hi/ })).toBeVisible();
+    } else {
+        await expect(card(page)).toBeEmpty();
+        await expect(card(page)).toBeHidden();
+    }
+    expect(await actions(page)).toEqual(["read", "yes", "read", "read"]);
+    expect(errors).toEqual([]);
+});
