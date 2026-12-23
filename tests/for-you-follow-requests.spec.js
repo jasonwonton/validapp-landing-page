@@ -40,3 +40,24 @@ for (const theme of ["light", "dark"]) test("a short follow request list can rec
     expect(await page.evaluate(() => reads)).toEqual(["p2","first"]);
     await page.screenshot({path:info.outputPath("requests-refreshed-" + theme + ".png"),scale:"css"});
 });
+
+test("a denied decision hides requester profiles until a new read authorizes them", async ({page}) => {
+    const screen = await openRequests(page);
+    await page.evaluate(async path => {
+        const setup = await (await import(path)).forYouSetupAPI();
+        window.reads = 0;
+        window.writes = 0;
+        setup.approveRequest = async () => { writes++; throw {status:404}; };
+        setup.followRequests = async () => {
+            if (++reads === 1) throw {status:404};
+            return {requests:[{id:"new",username:"new"}]};
+        };
+    },modulePath("for-you/profile-gate.js"));
+    await screen.locator("[data-requests-approve]").first().click();
+    await expect(screen.getByText("Couldn’t load follow requests.")).toBeVisible();
+    await expect(screen.locator(".fy-requests-item")).toHaveCount(0);
+    await screen.getByRole("button",{name:"Try again"}).click();
+    await expect(screen.getByRole("button",{name:"Approve @new"})).toBeVisible();
+    await expect(screen.locator(".fy-requests-item")).toHaveCount(1);
+    expect(await page.evaluate(() => [reads,writes])).toEqual([2,1]);
+});

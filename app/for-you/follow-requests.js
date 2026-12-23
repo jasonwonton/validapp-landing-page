@@ -3,7 +3,7 @@
 // ForYouFollowRequestsScreen, ForYouFollowRequestsSheet; ViewModels/Profile/
 // ForYouFollowRequestsModel.swift): each requester's photo and handle open
 // their profile, with Approve and Remove under them. Approve and Remove leave
-// the list at once and come back if the server says no. Opened from your
+// the list at once. Access denials require a fresh read. Opened from your
 // Followers ("Follow requests", with the count) or from a push (Done).
 
 import { forYouUserId } from "./profile-gate.js";
@@ -35,11 +35,26 @@ export function createRequestsModel(setupAPI, identityId) {
     const owner = forYouUserId();
     const pending = new Set();
     let rows = [];
+    let generation = 0;
+    let denied = null;
+    function clearAccess() {
+        rows = [];
+        model.error = null;
+        model.loaded = false;
+        model.cursor = null;
+        model.moreFailed = false;
+    }
+
+    function failure(request, approve) {
+        return approve ? `Couldn’t approve @${request.username}. Try again.` : `Couldn’t remove @${request.username}’s request. Try again.`;
+    }
+
     async function load(cursor, retry = false) {
         if (!model.current || model.loading) return;
         if (!cursor && pending.size) return;
         if (cursor && model.moreFailed && !retry) return;
         // A decision can finish before an overlapping page arrives.
+        const read = ++generation;
         const known = new Set(cursor ? rows.map(row => row.id) : []);
         model.loading = true;
         model.refreshing = !cursor;
@@ -48,7 +63,7 @@ export function createRequestsModel(setupAPI, identityId) {
         model.changed(cursor && !retry ? "paging" : undefined);
         try {
             const page = await setupAPI.followRequests(identityId, { cursor });
-            if (!model.current) return;
+            if (!model.current || read !== generation) return;
             if (!cursor) rows = [];
             for (const row of page?.requests || []) {
                 if (!known.has(row.id)) rows.push(row);
@@ -58,20 +73,17 @@ export function createRequestsModel(setupAPI, identityId) {
             model.cursor = page?.next_cursor || null;
             model.loaded = true;
         } catch (error) {
-            if (!model.current) return;
-            if ([401, 403, 404].includes(error?.status)) {
-                rows = [];
-                model.loaded = false;
-                model.cursor = null;
-                model.moreFailed = false;
-            }
+            if (!model.current || read !== generation) return;
+            if ([401, 403, 404].includes(error?.status)) clearAccess();
             // A short list can't scroll to retry. Require an explicit tap
             // so layout changes never cause an unbounded request loop.
             if (cursor && model.loaded) model.moreFailed = true;
             else if (!model.moreFailed) model.error = REQUESTS_COPY.loadFailed;
         } finally {
-            model.refreshing = false;
-            model.loading = false;
+            if (read === generation) {
+                model.refreshing = false;
+                model.loading = false;
+            }
         }
         model.changed();
     }
@@ -99,18 +111,45 @@ export function createRequestsModel(setupAPI, identityId) {
                 else await setupAPI.removeRequest(identityId, request.id);
                 accepted = true;
             } catch (error) {
-                // Gone already (withdrawn, or answered elsewhere): done.
-                if (error?.status !== 404 && model.current && rows.includes(request)) {
-                    pending.delete(request.id);
-                    model.error = approve ? `Couldn’t approve @${request.username}. Try again.` : `Couldn’t remove @${request.username}’s request. Try again.`;
-                    model.changed();
-                    return false;
+                if (model.current && rows.includes(request)) {
+                    if ([401, 403, 404].includes(error?.status)) {
+                        // The API answers a withdrawn request idempotently. A
+                        // 404 can mean the profile is no longer the owner's.
+                        // Invalidate any older page before rechecking access.
+                        generation += 1;
+                        model.loading = false;
+                        clearAccess();
+                        denied = { id: request.id, approve, approvals: 0 };
+                        model.refreshing = true;
+                    } else {
+                        model.error = failure(request, approve);
+                    }
                 }
             }
             pending.delete(request.id);
-            if (!model.current || !rows.includes(request)) return false;
+            if (!model.current) return false;
+            if (denied) {
+                // Recheck once, after every pending answer settles. Only a
+                // fresh, authorized page can repopulate either private list.
+                if (accepted && approve) denied.approvals += 1;
+                model.changed();
+                if (pending.size) return accepted;
+                const decision = denied;
+                denied = null;
+                await model.refresh();
+                if (!model.current || !model.loaded) return false;
+                const remaining = model.requests.find(row => row.id === decision.id);
+                if (remaining) model.error = failure(remaining, decision.approve);
+                model.approvals += decision.approvals;
+                if (remaining || decision.approvals) model.changed();
+                return accepted;
+            }
+            if (!accepted || !rows.includes(request)) {
+                model.changed();
+                return false;
+            }
             rows = rows.filter(row => row.id !== request.id);
-            if (accepted && approve) model.approvals += 1;
+            if (approve) model.approvals += 1;
             model.changed("settled");
             return accepted;
         },
