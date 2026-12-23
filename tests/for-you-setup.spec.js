@@ -230,13 +230,17 @@ test("follow list Message opens one room as the selected profile and keeps Unfol
         await page.emulateMedia({ colorScheme });
         await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
         expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-        expect(await message.evaluate(button => {
+        const targets = await message.evaluate(button => {
             const bounds = button.getBoundingClientRect();
             const more = button.nextElementSibling.getBoundingClientRect();
             const center = bounds.x + bounds.width / 2;
-            return bounds.right <= more.left && button.scrollWidth <= button.clientWidth &&
-                [-21, 21].every(dy => document.elementFromPoint(center, bounds.y + bounds.height / 2 + dy)?.closest("button") === button);
-        })).toBe(true);
+            return {
+                separate: bounds.right <= more.left,
+                overflows: button.scrollWidth - button.clientWidth,
+                edges: [-21,21].map(dy => document.elementFromPoint(center,bounds.y+bounds.height/2+dy)?.closest("button") === button),
+            };
+        });
+        expect(targets).toEqual({separate:true, overflows:0, edges:[true,true]});
         await page.screenshot({ path: info.outputPath(`follow-list-message-320-${colorScheme}.png`), animations: "disabled", scale: "css" });
     }
     expect(await chatOpens(page)).toEqual([]);
