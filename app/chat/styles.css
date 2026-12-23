@@ -639,9 +639,9 @@
 .chat-voice-inline [data-record-again] { background: var(--white); color: var(--ink); border: 2px solid var(--outline); }
 
 /* ChatListView's recent-conversation shortcuts. Presence is a separate API. */
-.chat-recent { min-width: 0; margin: 8px 0 16px; }
+.chat-recent { min-width: 0; margin: 16px 0 4px; }
 .chat-recent h2 { margin: 0 4px 10px; font-size: 14px; line-height: 1.2; color: var(--muted); }
-.chat-recent-rail { display: flex; gap: 8px; overflow-x: auto; padding: 3px 1px; scrollbar-width: none; }
+.chat-recent-rail { display: flex; gap: 8px; overflow-x: auto; margin-inline: -16px; padding: 0 16px; scrollbar-width: none; }
 .chat-recent-rail::-webkit-scrollbar { display: none; }
 .chat-recent-link { flex: 0 0 78px; min-width: 0; display: grid; justify-items: center; align-content: start; gap: 7px; color: var(--ink); text-decoration: none; }
 .chat-recent-avatar { position: relative; display: grid; place-items: center; width: 70px; height: 70px; padding: 5px; }
@@ -1516,17 +1516,14 @@
 .chat-row-more:focus-visible { top: 50%; right: 10px; width: auto; height: auto; min-height: 44px; max-width: calc(100% - 20px); clip: auto; clip-path: none; padding: 8px 16px; transform: translateY(-50%); border: 2px solid var(--outline); border-radius: 999px; background: var(--white); color: var(--ink); font: 700 15px/1.2 var(--app-font); white-space: normal; z-index: 2; box-shadow: 0 2px 8px rgba(0,0,0,.18); }
 
 .chat-list-screen:has(.chat-search-form:not(.hidden)) .chat-recent { display: none; }
-.chat-recent-link[data-plans], .chat-plans-link {
+.chat-recent-link:is([data-plans], [data-down]) {
     border: 0; padding: 0; background: none; font: inherit; cursor: pointer;
 }
-.chat-recent-link[data-plans] .chat-recent-avatar > span {
+.chat-recent-link:is([data-plans], [data-down]) .chat-recent-avatar > span {
     align-content: center; background: var(--peach); color: var(--on-peach); font-size: 14px; line-height: 1;
 }
 .chat-recent-link[data-plans] .ui-icon { width: 22px; height: 22px; stroke-width: 4; }
-.chat-recent-link[data-plans]:active { transform: scale(.96); }
-.chat-recent-title { display: flex; align-items: center; justify-content: space-between; }
-.chat-recent-title:has(.chat-plans-link:not([hidden])) h2 { margin-bottom: 0; }
-.chat-plans-link { min-height: 44px; padding: 0 5px; color: var(--dark-teal); font-size: 14px; }
+.chat-recent-link:is([data-plans], [data-down]):active { transform: scale(.96); }
 .chat-plan-card {
     display: grid; gap: 6px; padding: 12px 20px; max-width: 100%; overflow-wrap: anywhere;
     border: 2px solid var(--outline); border-radius: 18px; background: var(--white);

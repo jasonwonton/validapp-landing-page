@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openPlans } from "./fixtures/plans.js";
 import { modulePath } from "./fixtures/app-modules.js";
 
 async function plan(page, scenario = "") {
@@ -26,6 +27,8 @@ async function plan(page, scenario = "") {
                 }
             }
             const result = await request.call(this,url,options);
+            // A plan with a chat opens the chat from the list; this is about its page.
+            if (url.endsWith("/plans") && result.plans) return {plans:result.plans.map(({chat_id,...plan})=>plan)};
             if (url.endsWith("/plans/movie")) {
                 if (failRead && stale) {
                     failRead = false;
@@ -55,7 +58,7 @@ async function plan(page, scenario = "") {
     }, [modulePath("demo-api.js"),scenario]);
     await page.getByRole("button",{name:/^sign in$/i}).first().click();
     await page.getByRole("button",{name:"Chats",exact:true}).click();
-    await page.locator("[data-plans]").click();
+    await openPlans(page);
     const screen = page.locator("#plansScreen");
     const id = scenario === "member" ? "school" : "movie";
     await screen.locator(`[data-plan=plan][data-id=${id}]`).click();
@@ -91,7 +94,7 @@ for (const width of [320,390]) for (const theme of ["light","dark"]) {
         await expect(send(screen)).toHaveText("Invite 2 friends");
         await expect(screen.locator("[data-plan=pick][aria-pressed=false]").first()).toBeDisabled();
         await tap(screen,"send-invite");
-        await expect(screen).toContainText("Invited · Maya");
+        await expect(screen.locator("[data-plan=chat]")).toBeVisible();
         expect(await sent(page)).toEqual([["classmate-1","classmate-3"]]);
     });
 }

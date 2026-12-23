@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { START, openPlans } from "./fixtures/plans.js";
 import { modulePath, moduleRoute } from "./fixtures/app-modules.js";
 import { openForYouInbox } from "./fixtures/chat-accounts.js";
 for (const on of [true, false]) test(`Chats honors social gates (enabled=${on})`, async ({page}) => {
@@ -7,8 +8,8 @@ for (const on of [true, false]) test(`Chats honors social gates (enabled=${on})`
     await page.getByRole('button',{name:/^sign in$/i}).first().click();
     await page.getByRole('button',{name:'Chats',exact:true}).click();
     await expect(page.locator('.chat-list-screen')).toBeVisible();
-    for (const id of ['plans','chat-accounts']) {
-        const button = page.locator(`[data-${id}]`).first();
+    for (const selector of [START,'[data-chat-accounts]']) {
+        const button = page.locator(selector).first();
         if (on) await expect(button).toBeVisible();
         else await expect(button).toBeHidden();
     }
@@ -28,12 +29,11 @@ test("session expiration removes another account's open Hangout immediately", as
     await page.goto('/app/?demo=1&signin=1&recap=off&hangouts=1');
     await page.getByRole("button", { name:/^sign in$/i }).first().click();
     await page.getByRole("button", { name:"Chats", exact:true }).click();
-    await page.locator("[data-plans]").click();
-    await page.locator("#plansScreen [data-plan=hangouts]").click();
+    await openPlans(page);
     await expect(page.locator("#plansScreen")).toBeVisible();
     await page.evaluate(()=> window.dispatchEvent(new Event("valid:session-expired")));
     await expect(page.locator("#plansScreen")).toHaveCount(0, { timeout:2000 });
-    await expect(page.locator("[data-plans]")).toHaveCount(0);
+    await expect(page.locator(START)).toHaveCount(0);
 });
 
 for (const [width, theme, empty] of [[390,"light",false],[320,"dark",true]]) {
@@ -66,8 +66,7 @@ for (const [width, theme, empty] of [[390,"light",false],[320,"dark",true]]) {
         await page.locator("[data-cancel-chat-search]").click();
         await first.click();
         await expect(page.locator("#plansScreen [data-plan=compose]")).toBeVisible();
-        await page.locator("#plansScreen [data-plan=hangouts]").click();
-        await expect(page.locator("#plansScreen h2")).toHaveText("Hangouts");
+        await expect(page.locator("#plansScreen .pl-history h3")).toHaveText("Hangouts");
     });
 }
 
@@ -82,10 +81,8 @@ test("Chats swaps the leading circle on live plan gate changes without duplicate
     const first = rail.locator(":scope > :first-child");
     await expect(first).toHaveAccessibleName("Who's down?");
     await expect(rail.locator("[data-plans]")).toHaveCount(0);
-    await expect(page.locator(".chat-plans-link")).toBeVisible();
     await update({plans_whos_down_enabled:false});
     await expect(first).toHaveAccessibleName("Make a plan");
-    await expect(page.locator(".chat-plans-link")).toBeHidden();
     await update({plans_enabled:false});
     await expect(rail.locator("[data-open-chat]").first()).toBeVisible();
     await expect(page.locator("[data-down],[data-plans]")).toHaveCount(0);
