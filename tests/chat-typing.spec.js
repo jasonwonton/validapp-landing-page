@@ -15,13 +15,14 @@ async function openChats(page) {
         }
         window.EventSource = FakeEventSource;
     });
+    // Before the page: a clock installed under a running app reads 1970 for a moment.
+    await page.clock.install({ time: new Date() });
     await page.goto("/app/?demo=1&signin=1");
     await page.evaluate(async () => {
         const { DemoAPI } = await import("/app/demo-api.js");
         DemoAPI.prototype.chatEventsURL = () => "/demo-chat-events";
     });
     await page.getByRole("button", { name: /^sign in$/i }).click();
-    await page.clock.install({ time: new Date() });
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await expect(page.locator(".chat-list .chat-row").first()).toBeVisible();
     await expect.poll(() => page.evaluate(() => Boolean(window.__chatEvents))).toBe(true);
