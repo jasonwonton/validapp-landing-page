@@ -1,3 +1,4 @@
+import { openForYouInbox } from "./fixtures/chat-accounts.js";
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
@@ -6,7 +7,7 @@ async function timeline(page, theme, width) {
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=chats&fychat=1");
     await page.getByRole("button", { name: /^sign in$/i }).first().click();
-    await page.locator("[data-fy-inbox]").click();
+    await openForYouInbox(page);
     const dm = page.locator(".fy-dm");
     await page.evaluate(async path => {
         const { api } = (await import(path)).forYouScreens();
