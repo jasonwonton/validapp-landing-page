@@ -7634,6 +7634,7 @@ function setBlockedPeople(ids) {
     state.playBlockedUserIds = ids;
     state.blockedPeopleAccount = api?.user?.id || null;
     writeAppCache("blocked-people", ids);
+    window.dispatchEvent(new Event("valid:blocked-people-updated"));
 }
 
 function resetBlockedPeople() {
@@ -11267,6 +11268,7 @@ function chatsRouteContext() {
         demoMode, openChatFromElsewhere, openDetailScreen, closeDetailScreen,
         getForYou: () => forYouPromise,
         onChatsLoaded: (chats) => mementoDay.setChats(chats),
+        isBlocked: (viewer, person) => state.blockedPeopleAccount === viewer && state.playBlockedUserIds.includes(person),
         // Chats → Requests: the Friends store's add requests beside the invitations.
         getFriends: () => (friendsMayShow() ? friends() : null),
         openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,

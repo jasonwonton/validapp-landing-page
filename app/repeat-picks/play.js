@@ -42,6 +42,7 @@ export function offer(api, prompt, enabled, openChat) {
         if (active?.close !== close) return;
         clearTimeout(timer);
         removeEventListener(BLOCK_CHANGE_EVENT, sync);
+        removeEventListener("valid:blocked-people-updated", sync);
         removeEventListener("valid:config-refreshed", sync);
         removeEventListener("valid:signed-out", close);
         document.removeEventListener("visibilitychange", sync);
@@ -53,6 +54,7 @@ export function offer(api, prompt, enabled, openChat) {
     }
     active = { close, keep: () => current() && (sending || Boolean(chat)) };
     addEventListener(BLOCK_CHANGE_EVENT, sync);
+    addEventListener("valid:blocked-people-updated", sync);
     addEventListener("valid:config-refreshed", sync);
     addEventListener("valid:signed-out", close);
     document.addEventListener("visibilitychange", sync);

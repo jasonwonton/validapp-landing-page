@@ -96,7 +96,7 @@ function localLedgerDate(date = new Date()) {
     return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 }
 
-export function createChatsView({ demoMode, openChatFromElsewhere, openDetailScreen, closeDetailScreen, getForYou, root, api, getUser, getConfig, presence, softHaptic, successHaptic, haptic, showToast, installSwipeBack, onUnreadChange, onPlay, notifications, onChatsLoaded, getFriends = null, openProfile = null, safety = null }) {
+export function createChatsView({ demoMode, isBlocked, openChatFromElsewhere, openDetailScreen, closeDetailScreen, getForYou, root, api, getUser, getConfig, presence, softHaptic, successHaptic, haptic, showToast, installSwipeBack, onUnreadChange, onPlay, notifications, onChatsLoaded, getFriends = null, openProfile = null, safety = null }) {
     const feedback = (kind) => (haptic || globalThis.ValidPreferences?.haptic)?.(kind);
     const attentionPriority = chat => chatAttentionPriority(chat, {
         dailyLedgerEnabled: dailyLedgerEnabled(),
@@ -1145,7 +1145,7 @@ export function createChatsView({ demoMode, openChatFromElsewhere, openDetailScr
         try {
             const { createChatSocial } = await import("./social.js");
             if (epoch !== socialEpoch) return;
-            social ||= createChatSocial({ $, api, userId, getConfig, getForYou, softHaptic, openChat, demoMode,
+            social ||= createChatSocial({ $, api, userId, isBlocked, getConfig, getForYou, softHaptic, openChat, demoMode,
                 openChatFromElsewhere, openDetailScreen, closeDetailScreen, store, showToast,
                 refreshRecent: renderRecentConversations, renderChatList,
                 listVisible: () => activation?.isCurrent?.() && !store.state.activeChatId &&

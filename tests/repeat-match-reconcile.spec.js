@@ -132,3 +132,45 @@ test("A block immediately removes the matching partner from a displayed card",as
     await expect(card).toBeEmpty();
     await expect(card).toBeHidden();
 });
+
+for (const mode of ["cached","refreshed"]) test("A "+mode+" account block hides an off-page match without a room read",async ({page})=>{
+    await page.goto("/app/?demo=1&signin=1&recap=off&social=1");
+    await page.evaluate(async ({path,mode})=>{
+        const {DemoAPI} = await import(path);
+        const proto = DemoAPI.prototype;
+        const {request,getChat} = proto;
+        const key = "valid:pwa:v1:demo-user:blocked-people";
+        if (mode==="cached") localStorage.setItem(key,JSON.stringify({savedAt:Date.now(),data:["off-page"]}));
+        window.reads = {matches:0,details:0};
+        window.freshBlocks = [];
+        proto.getBlockedUsers = async function() {
+            if (mode==="cached") throw new Error("Offline");
+            return window.freshBlocks;
+        };
+        proto.getChat = async function(viewer,id) {
+            if (id==="off-page-room") window.reads.details++;
+            return getChat.call(this,viewer,id);
+        };
+        proto.request = async function(route,options) {
+            if (!route.includes("/repeat-picks/match")) return request.call(this,route,options);
+            window.reads.matches++;
+            return {prompt:{state:"matched",match_id:"mutual",chat_id:"off-page-room",expires_at:new Date().toISOString(),
+                partner:{user_id:"off-page",first_name:"Alex"}}};
+        };
+    },{path:modulePath("demo-api.js"),mode});
+    await page.getByRole("button",{name:/^sign in$/i}).first().click();
+    await page.getByRole("button",{name:"Chats",exact:true}).click();
+    await page.waitForFunction(()=>window.reads.matches>0);
+    const card = section(page);
+    if (mode==="refreshed") {
+        await expect(card).toContainText("You and Alex");
+        await page.evaluate(()=>{
+            window.freshBlocks = [{user_id:"off-page"}];
+            // A hidden sender was reported. The app learns who only from the refreshed block list.
+            window.dispatchEvent(new CustomEvent("valid:block-change",{detail:{viewerId:"demo-user",personId:null,blocked:true}}));
+        });
+    }
+    await expect(card).toBeEmpty();
+    await expect(card).toBeHidden();
+    expect(await page.evaluate(()=>window.reads)).toEqual({matches:1,details:0});
+});

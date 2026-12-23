@@ -139,3 +139,17 @@ test("only an untouched offer expires after twelve seconds", async ({ page }) =>
     await expect(card).toHaveCount(0);
     expect(await page.evaluate(() => window.writes.chats)).toHaveLength(0);
 });
+
+test("Refreshing the hidden sender block list dismisses a Play offer without a tap", async ({page}) => {
+    const card = await play(page);
+    await expect(card).toContainText("You've picked Maya");
+    await page.evaluate(async path => {
+        const {DemoAPI} = await import(path);
+        DemoAPI.prototype.getBlockedUsers = async () => [{user_id:"classmate-1"}];
+        window.dispatchEvent(new CustomEvent("valid:block-change", {
+            detail: { viewerId:"demo-user", personId:null, blocked:true },
+        }));
+    }, modulePath("demo-api.js"));
+    await expect(card).toHaveCount(0, {timeout:2200});
+    expect(await page.evaluate(()=>window.writes)).toEqual({chats:[],messages:[],votes:1});
+});
