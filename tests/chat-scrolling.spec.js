@@ -500,3 +500,77 @@ test('a quote stops saying Loading… when the room is read again under its sear
     await page.evaluate(() => void scrollFixture.view.refresh());
     await expect(quote).toContainText('Tap to view');
 });
+
+const react = (page, sequence) => page.evaluate(sequence => {
+    Object.assign(scrollFixture.messages[sequence - 1], { reaction_count: 1, reaction_summary: { love: 1 } });
+    scrollFixture.emit({ type: 'message_reaction_changed', message_id: `m-${sequence}`, room_sequence: sequence, actor_user_id: 'peer' });
+}, sequence);
+const marks = (page, sequence) => page.locator(`[data-message-id="m-${sequence}"] .chat-reaction-summary`);
+
+test('a reaction reads its own message only, and nothing loaded is lost', async ({ page }) => {
+    await mount(page);
+    for (let i = 0; i < 3; i++) {
+        const first = await page.locator('[data-message-id]').first().getAttribute('data-message-id');
+        await top(page);
+        await expect(page.locator('[data-message-id]').first()).not.toHaveAttribute('data-message-id', first);
+    }
+    const before = await page.evaluate(() => {
+        const list = document.querySelector('.chat-timeline'), edge = list.getBoundingClientRect().top;
+        const row = [...list.querySelectorAll('[data-message-id]')].find(item => item.getBoundingClientRect().top >= edge);
+        scrollFixture.requests.length = scrollFixture.reads.length = 0;
+        return { loaded: scrollFixture.view.store.messages().length, id: row.dataset.messageId, top: row.getBoundingClientRect().top };
+    });
+    const seen = Number(before.id.slice(2));
+    // Three in view, one loaded but off screen, one never loaded.
+    for (const sequence of [seen + 1, seen + 2, seen + 3, 745, 2]) await react(page, sequence);
+    for (const sequence of [seen + 1, seen + 2, seen + 3]) await expect(marks(page, sequence)).toBeVisible();
+    await expect.poll(() => page.evaluate(() => scrollFixture.view.store.messages().find(item => item.id === 'm-745').reaction_count)).toBe(1);
+    const after = await page.evaluate(id => ({
+        loaded: scrollFixture.view.store.messages().length, top: document.querySelector(`[data-message-id="${id}"]`).getBoundingClientRect().top,
+        limits: scrollFixture.requests.map(request => request.limit), reads: scrollFixture.reads.length,
+    }), before.id);
+    expect(after.loaded).toBe(before.loaded);
+    expect(after.limits).toEqual([1, 1, 1, 1]);
+    expect(after.reads).toBe(0);
+    expect(Math.abs(after.top - before.top)).toBeLessThan(2);
+});
+
+test('reactions during a slow read or a repair end on the newest one', async ({ page }) => {
+    await mount(page, 60);
+    const hold = () => page.evaluate(() => { scrollFixture.requests.length = 0; scrollFixture.hold = new Promise(resolve => { scrollFixture.release = resolve; }); });
+    const release = () => page.evaluate(() => { scrollFixture.hold = null; scrollFixture.release(); });
+    await hold();
+    for (let i = 0; i < 10; i++) await react(page, 59);
+    expect(await page.evaluate(() => scrollFixture.requests.length)).toBe(1);
+    await release();
+    await expect(marks(page, 59)).toBeVisible();
+    await expect.poll(() => page.evaluate(() => scrollFixture.requests.map(request => request.limit))).toEqual([1, 1]);
+
+    // A repair may have read the room just before the reaction: ask again after it.
+    await hold();
+    await page.evaluate(() => scrollFixture.emit({ type: 'message_updated', message_id: 'm-1' }));
+    for (let i = 0; i < 10; i++) await react(page, 60);
+    expect(await page.evaluate(() => scrollFixture.requests.length)).toBe(1);
+    await release();
+    await expect(marks(page, 60)).toBeVisible();
+    await expect.poll(() => page.evaluate(() => scrollFixture.requests.map(request => request.limit))).toEqual([100, 1]);
+    // At the bottom the room stays there, though the pill makes the last row taller.
+    await expect.poll(() => page.locator('.chat-timeline').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
+});
+
+test('a reaction leaves a running load of older messages alone', async ({ page }) => {
+    await mount(page);
+    await page.evaluate(() => {
+        scrollFixture.holdHistoryOnly = true;
+        scrollFixture.hold = new Promise(resolve => { scrollFixture.release = resolve; });
+    });
+    await top(page);
+    const older = () => page.evaluate(() => scrollFixture.requests.filter(request => request.beforeSequence).length);
+    await expect.poll(older).toBe(1);
+    await react(page, 702);
+    await expect(marks(page, 702)).toBeVisible();
+    await page.evaluate(() => { scrollFixture.hold = null; scrollFixture.release(); });
+    await expect.poll(() => page.evaluate(() => scrollFixture.view.store.messages().length)).toBe(100);
+    await expect(marks(page, 702)).toHaveCount(1);
+    expect(await older()).toBe(1);
+});
