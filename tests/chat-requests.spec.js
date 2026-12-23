@@ -193,3 +193,20 @@ test("an invitation reply cannot update another session's requests", async ({ pa
     }, modulePath("chat/requests.js"));
     expect(outcomes).toEqual([]);
 });
+
+test("Join and Follow back use the Friends action colors in both themes", async ({ page }, info) => {
+    await openChats(page);
+    await requestsRow(page).click();
+    const actions = screen(page).locator(".friends-decision-accept");
+    await expect(actions.first()).toBeVisible();
+    for (const colorScheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+        const colors = await actions.evaluateAll(buttons => buttons.map(button => {
+            const style = getComputedStyle(button);
+            return [style.backgroundColor, style.color];
+        }));
+        for (const pair of colors) expect(pair).toEqual(["rgb(52, 199, 89)", "rgb(0, 0, 0)"]);
+        await page.screenshot({ path: info.outputPath("requests-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
+    }
+});
