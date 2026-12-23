@@ -619,6 +619,7 @@ async function pagedAlbum(page,mode = "") {
         const { DemoAPI } = await import(path);
         const original = DemoAPI.prototype.request;
         window.albumReads = 0;
+        window.albumCursors = [];
         DemoAPI.prototype.request = async function(route,options) {
             const url = new URL(route,location.origin);
             if (!url.pathname.endsWith("/hangout")) return original.call(this,route,options);
@@ -628,9 +629,17 @@ async function pagedAlbum(page,mode = "") {
             window.albumReads++;
             window.albumCursor = url.searchParams.get("cursor");
             window.albumSignal = options.signal;
-            if (mode === "slow") await new Promise(resolve=>window.releaseAlbum=resolve);
+            window.albumCursors.push(window.albumCursor);
+            if (mode.startsWith("empty") && albumReads === 1) {
+                window.firstSignal = options.signal;
+                return {...data,pics:[],videos:[],next_cursor:"second"};
+            }
+            if (mode === "empty-pair" && albumReads === 2) return {...data,pics:[],videos:[],next_cursor:"third"};
+            if (mode === "empty-cycle") return {...data,pics:[],videos:[],next_cursor:"older / +"};
+            if (mode === "empty-error" && albumReads === 2) throw new TypeError("Failed to fetch");
+            if (mode === "slow" || mode === "empty-slow") await new Promise(resolve=>window.releaseAlbum=resolve);
             if (mode === "retry" && albumReads === 1) throw new TypeError("Failed to fetch");
-            if (mode === "school") return {...data,view:"school",role:null,pics:[other]};
+            if (mode === "school" || mode === "empty-school") return {...data,view:"school",role:null,pics:[other]};
             if (mode === "duplicate") return {...data,pics:[mine],next_cursor:"older / +"};
             if (mode === "video") return {...data,videos:[{...other,item_id:"vid",kind:"video",video_url:"/tests/fixtures/for-you/clip1-480.mp4"}]};
             return data;
@@ -743,4 +752,73 @@ test("Hangout viewer swipes through photos without taking over native video gest
     await tap(screen,"prev");
     await expect(photo).toHaveAttribute("alt","Noah");
     expect(await page.evaluate(()=>window.albumReads)).toBe(1);
+});
+
+test("Hangout viewer skips one filtered page without an extra gesture",async ({page})=>{
+    const screen = await pagedAlbum(page,"empty");
+    await tap(screen,"next");
+    await expect(screen.locator(".pl-viewer img")).toHaveAttribute("alt","Noah");
+    expect(await page.evaluate(()=>window.albumCursors)).toEqual(["older / +","second"]);
+    expect(await page.evaluate(()=>window.albumSignal===window.firstSignal)).toBe(true);
+});
+
+test("Two filtered pages leave a focused Load more action and no automatic third read",async ({page},info)=>{
+    await page.setViewportSize({width:320,height:568});
+    const screen = await pagedAlbum(page,"empty-pair");
+    const next = screen.locator("[data-plan=next]");
+    await next.focus();
+    await page.keyboard.press("Enter");
+    await expect(next).toHaveText("Load more");
+    await expect(next).toBeFocused();
+    await expect(next).toBeEnabled();
+    await expect(screen.locator(".pl-position")).toContainText("1 / 1");
+    for (const colorScheme of ["light","dark"]) {
+        await page.emulateMedia({colorScheme});
+        await expect(page.locator("html")).toHaveAttribute("data-theme",colorScheme);
+        expect(await screen.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+        await page.screenshot({path:info.outputPath("hangout-load-more-"+colorScheme+".png"),scale:"css"});
+    }
+    expect(await page.evaluate(()=>window.albumCursors)).toEqual(["older / +","second"]);
+    await next.click();
+    await expect(screen.locator(".pl-viewer img")).toHaveAttribute("alt","Noah");
+    await expect(screen.locator("[data-plan=next]")).toBeDisabled();
+    expect(await page.evaluate(()=>window.albumCursors)).toEqual(["older / +","second","third"]);
+});
+
+test("Hangout viewer retries only the failed continuation after a filtered page",async ({page})=>{
+    const screen = await pagedAlbum(page,"empty-error");
+    await tap(screen,"next");
+    await expect(screen.locator(".pl-dock [role=status]")).toBeVisible();
+    await expect(screen.locator("[data-plan=next]")).toHaveText("Load more");
+    await tap(screen,"next");
+    await expect(screen.locator(".pl-viewer img")).toHaveAttribute("alt","Noah");
+    expect(await page.evaluate(()=>window.albumCursors)).toEqual(["older / +","second","second"]);
+});
+
+test("Hangout viewer stops when the second filtered page points back to the first",async ({page})=>{
+    const screen = await pagedAlbum(page,"empty-cycle");
+    await tap(screen,"next");
+    await expect(screen.locator("[data-plan=next]")).toBeDisabled();
+    expect(await page.evaluate(()=>window.albumCursors)).toEqual(["older / +","second"]);
+});
+
+test("Back aborts the second Hangout page and a late result cannot redraw the viewer",async ({page})=>{
+    const screen = await pagedAlbum(page,"empty-slow");
+    await tap(screen,"next");
+    await page.waitForFunction(()=>!!window.releaseAlbum);
+    await tap(screen,"back");
+    await expect(screen.locator("[data-plan=photo]")).toHaveCount(1);
+    expect(await page.evaluate(()=>window.albumSignal.aborted)).toBe(true);
+    await page.evaluate(async ()=>{ window.releaseAlbum(); await new Promise(requestAnimationFrame); });
+    await expect(screen.locator("[data-plan=photo]")).toHaveCount(1);
+    await expect(screen.locator(".pl-viewer")).toHaveCount(0);
+});
+
+test("School-only access on the second Hangout page drops all earlier member media",async ({page})=>{
+    const screen = await pagedAlbum(page,"empty-school");
+    await tap(screen,"next");
+    await expect(screen.locator("[data-plan=photo]")).toHaveCount(1);
+    await expect(screen.locator("[data-plan=photo]")).toContainText("Noah");
+    await expect(screen.locator(".pl-viewer, [data-plan=take], [data-plan=school], [data-plan=chat], [data-plan=remove]")).toHaveCount(0);
+    expect(await page.evaluate(()=>window.albumCursors)).toEqual(["older / +","second"]);
 });

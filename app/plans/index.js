@@ -353,22 +353,31 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         if (!selected) return;
         if (items[s.index+delta]) return viewPic(s,s.index+delta);
         if (delta < 0 || !previous.next_cursor) return;
-        s.busy.page = new AbortController();
+        const task = s.busy;
+        task.page = new AbortController();
         const next = screen.querySelector("[data-plan=next]");
-        const label = next.textContent;
+        let label = next.textContent;
         next.setAttribute("aria-busy","true");
         next.textContent = "Loading…";
         try {
-            if (!await readAlbum(s,previous.plan_id,previous)) return;
-            // A School response replaces every signed member URL. Never
-            // advance by the old numeric index into a different audience.
-            if (s.album.view !== previous.view) return drawAlbum(s);
-            const updated = media(s.album);
-            const at = updated.findIndex(pic=>pic.item_id === selected.item_id);
-            if (at < 0) return drawAlbum(s);
-            if (updated[at+1]) return viewPic(s,at+1);
-            // A filtered/duplicate page may have no further media. Avoid
-            // restarting the current video while updating its end state.
+            // The server can filter videos after paging. Skip one empty
+            // page per gesture, then let the viewer request more explicitly.
+            for (let read = 0; read < 2; read++) {
+                if (!await readAlbum(s,previous.plan_id,s.album) || !valid(s) || s.busy !== task) return;
+                if (s.album.view !== previous.view) return drawAlbum(s);
+                // mergePage handles A → A. Stop a second page returning B → A too.
+                if (s.album.next_cursor === previous.next_cursor) s.album.next_cursor = null;
+                const updated = media(s.album);
+                const at = updated.findIndex(pic=>pic.item_id === selected.item_id);
+                if (at < 0) return drawAlbum(s);
+                if (updated[at+1]) return viewPic(s,at+1);
+                if (!s.album.next_cursor) {
+                    label = "Next";
+                    break;
+                }
+                label = "Load more";
+            }
+            // Preserve the currently playing video and keyboard focus.
             const focused = document.activeElement === next;
             next.disabled = !s.album.next_cursor;
             if (next.disabled && focused) {
