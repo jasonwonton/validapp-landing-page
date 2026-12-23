@@ -155,7 +155,9 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         sound(soundId, { audioOnly = false, signal } = {}) {
             return call(`/users/${u()}/sounds/${enc(soundId)}${audioOnly ? "?fields=audio" : ""}`, { signal });
         },
-        soundPosts(soundId, { cursor = null } = {}) { return call(`/users/${u()}/sounds/${enc(soundId)}/posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
+        soundPosts(soundId, { cursor = null, signal } = {}) {
+            return call(`/users/${u()}/sounds/${enc(soundId)}/posts${cursor ? `?cursor=${enc(cursor)}` : ""}`, { signal });
+        },
         saveSound(soundId, saved) { return call(`/users/${u()}/saved-sounds/${enc(soundId)}`, { method: saved ? "PUT" : "DELETE" }); },
         /** Watch history (watch-history.js): the server's copy, newest first, and Clear. */
         watchedPosts(cursor = null) { return call(`/users/${u()}/watched-posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },

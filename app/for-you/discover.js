@@ -17,8 +17,9 @@ import { COPY, formatShort } from "./model.js";
 import { createSearchAccounts } from "./discover-accounts.js";
 import { ICONS, esc, onAvatarError } from "./view.js";
 import { createPostPlayer } from "./controller.js";
-import { isWebOff } from "./contract.js";
+import { isWebOff, linkExpiry } from "./contract.js";
 import { screenElement, whenHidden } from "./profile.js";
+import { createSoundHero, soundDuration, soundVideo } from "./sound-hero.js";
 import { supportPrompt } from "./support.js";
 
 export const DISCOVER_COPY = Object.freeze({
@@ -121,20 +122,25 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
     const players = new Set();
     const grids = new Map();
     const searches = new Set();
+    const heroes = new Map();
     // A preview belongs to the screen that asked for it. A second page
     // for the same sound must not start or stop the first one's audio.
     let preview;
     function paintPlay(button) {
         const on = preview && button.dataset.fySoundPlay === preview.id && preview.screen.contains(button);
-        button.innerHTML = on ? ICON_PAUSE : ICONS.play;
+        const glyph = button.querySelector(".fy-sound-glyph") || button;
+        glyph.innerHTML = on ? ICON_PAUSE : ICONS.play;
+        button.classList.toggle("is-playing", Boolean(on));
         button.setAttribute("aria-label", `${on ? "Pause" : "Play"} ${button.dataset.fySoundTitle}`);
     }
 
     function stopPreview(owner) {
         if (!preview || (owner && preview.screen !== owner)) return;
-        const { screen, audio, controller } = preview;
+        const { screen, audio, controller, expiry } = preview;
+        clearTimeout(expiry);
         preview = null;
         controller.abort();
+        heroes.get(screen)?.pause();
         if (audio) {
             audio.pause();
             audio.removeAttribute("src");
@@ -153,19 +159,32 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         const current = () => preview === request && sameSession() && !document.hidden
             && screen.isConnected && !screen.classList.contains("hidden");
         const finish = () => { if (preview === request) stopPreview(); };
+        const hero = heroes.get(screen);
         screen.querySelectorAll("[data-fy-sound-play]").forEach(paintPlay);
         try {
-            const detail = await api.sound(id, { signal });
-            if (!current() || detail?.id !== id || detail.status !== "live" || !detail.audio_url) return finish();
+            const detail = await api.sound(id, { signal, audioOnly: true });
+            if (!current()) return finish();
+            if (detail?.id !== id || detail.status !== "live" || !detail.audio_url) {
+                hero?.revoke();
+                return finish();
+            }
             if (!mediaKeys.handHeaders(detail.audio_url, detail.audio_request_headers)) return finish();
             await mediaKeys.ready();
             if (!current()) return finish();
+            const expires = linkExpiry(detail.audio_url);
+            if (expires && expires <= Date.now()) return finish();
+            if (expires) request.expiry = setTimeout(finish, Math.min(2147483647, expires - Date.now()));
             const audio = request.audio = new Audio();
-            audio.addEventListener("ended", finish, { signal });
+            if (!hero) audio.addEventListener("ended", finish, { signal });
             audio.addEventListener("error", finish, { signal });
             audio.src = detail.audio_url;
-            await audio.play();
-        } catch (_) { finish(); }
+            if (hero) await hero.play(audio);
+            else await audio.play();
+        } catch (error) {
+            if (current() && isWebOff(error)) { closeScreen(screen); hooks.turnOff(); }
+            else if (current() && [401, 403, 404, 410].includes(error.status)) hero?.revoke();
+            finish();
+        }
     }
 
     function soundRow(item, { trending = false } = {}) {
@@ -257,7 +276,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             } finally {
                 if (mine === generation) { state.loading = false; render(); }
             }
-            return state.posts;
+            return state.failed ? null : state.posts;
         }
         function render() {
             if (!host.isConnected) return;
@@ -274,7 +293,11 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         host.addEventListener("click", (event) => {
             if (event.target.closest("[data-fy-grid-retry]") || event.target.closest("[data-fy-grid-more]")) return void more();
             const tile = event.target.closest("[data-fy-list-tile]");
-            if (tile) void openPlayer(title, state.posts, Number(tile.dataset.fyListTile), more);
+            if (!tile) return;
+            const open = () => openPlayer(title, state.posts, Number(tile.dataset.fyListTile), more);
+            const hero = heroes.get(host.closest(".fy-sound-screen"));
+            if (hero) void hero.cover(open);
+            else void open();
         });
         function prune() {
             if (!state.posts.some(denies)) return;
@@ -337,51 +360,78 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
     }
 
     // ---- a sound's page --------------------------------------------------------------
-    async function openSound(soundId) {
+    async function openSound(soundId, from = null) {
         stopPreview();
         const screen = screenElement("fy-screen fy-sound-screen", DISCOVER_COPY.sound);
         screen.innerHTML = `<header class="fy-screen-bar"><button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button><strong>${DISCOVER_COPY.sound}</strong><span></span></header>
             <div class="fy-discover-body"><div data-fy-sound-header><span class="fy-spinner fy-spinner-dark fy-more-spinner" role="status"></span></div><div data-fy-sound-grid></div></div>`;
         let detail = null;
-        const grid = gridController(screen.querySelector("[data-fy-sound-grid]"), DISCOVER_COPY.sound, (cursor) => api.soundPosts(soundId, { cursor }), () => DISCOVER_COPY.noSoundPosts);
+        const grid = gridController(screen.querySelector("[data-fy-sound-grid]"), DISCOVER_COPY.sound, async cursor => {
+            const page = await api.soundPosts(soundId, { cursor, signal: request.signal });
+            if (!current()) return null;
+            if (page?.for_you_off) { closeScreen(screen); hooks.turnOff(); return null; }
+            return page;
+        }, () => DISCOVER_COPY.noSoundPosts);
         function renderHeader() {
             const host = screen.querySelector("[data-fy-sound-header]");
             const title = soundTitle(detail);
+            const length = soundDuration(detail.duration_ms);
+            const stats = detail.status === "processing" ? DISCOVER_COPY.processing : countLine(detail.posts_count || 0, "post", "posts");
+            const art = detail.artwork_url || detail.avatar_url;
             host.innerHTML = `<div class="fy-sound-header">
-                <span class="fy-sound-art fy-sound-art-large">${detail.artwork_url || detail.avatar_url ? `<img src="${esc(detail.artwork_url || detail.avatar_url)}" alt="" decoding="async">` : ICONS.music}</span>
-                <h2>${esc(title)}</h2>
-                ${detail.owner_username ? `<button class="fy-bio-mention" type="button" data-fy-sound-owner>@${esc(detail.owner_username)}</button>` : ""}
-                <p class="fy-tag-count">${detail.status === "processing" ? DISCOVER_COPY.processing : esc(countLine(detail.posts_count || 0, "post", "posts"))}</p>
-                <div class="fy-sound-actions">
-                    <button class="fy-icon-button fy-sound-play" type="button" data-fy-sound-play="${esc(detail.id)}" data-fy-sound-title="${esc(title)}" aria-label="Play ${esc(title)}">${ICONS.play}</button>
-                    <button class="fy-sound-save" type="button" data-fy-save-sound aria-pressed="${detail.saved === true}">${detail.saved ? DISCOVER_COPY.saved : DISCOVER_COPY.saveSound}</button>
+                <button class="fy-sound-hero" type="button" disabled data-haptic="light" data-fy-sound-play="${esc(detail.id)}" data-fy-sound-title="${esc(title)}">
+                    <span class="fy-sound-artwork"><span class="fy-sound-disc-art">${art ? `<img src="${esc(art)}" alt="" decoding="async">` : ICONS.music}</span></span>
+                    <span class="fy-sound-original" hidden>Original</span>
+                    <span class="fy-sound-glyph"></span>
+                </button>
+                <div class="fy-sound-summary">
+                    <h2>${esc(title)}</h2>
+                    ${detail.owner_username ? `<button class="fy-bio-mention" type="button" data-fy-sound-owner>@${esc(detail.owner_username)}</button>` : ""}
+                    <p class="fy-tag-count">${esc(stats)}${length ? ` · ${length}` : ""}</p>
                 </div>
+                <button class="fy-sound-save" type="button" data-fy-save-sound aria-pressed="${detail.saved === true}">${detail.saved ? DISCOVER_COPY.saved : DISCOVER_COPY.saveSound}</button>
             </div>`;
-            paintPlay(host.querySelector("[data-fy-sound-play]"));
+            const button = host.querySelector("[data-fy-sound-play]");
+            paintPlay(button);
+            const hero = createSoundHero({ button, detail, signal: request.signal, current, denies, stopPreview: () => stopPreview(screen) });
+            heroes.set(screen, hero);
+            return hero;
         }
         screen.addEventListener("click", async (event) => {
-            if (event.target.closest("[data-fy-close]")) return closeScreen(screen);
+            if (!current() || event.target.closest("[data-fy-close]")) return closeScreen(screen);
             const play = event.target.closest("[data-fy-sound-play]");
             if (play) return void togglePreview(screen, play.dataset.fySoundPlay);
             if (event.target.closest("[data-fy-sound-owner]") && detail?.owner_identity_id) {
-                stopPreview(screen);
-                return void hooks.openProfileById?.({ identityId: detail.owner_identity_id });
+                return void heroes.get(screen)?.cover(() => hooks.openProfileById?.({ identityId: detail.owner_identity_id }));
             }
             if (event.target.closest("[data-fy-save-sound]") && detail) {
                 const next = !detail.saved;
-                try { await api.saveSound(soundId, next); detail.saved = next; renderHeader(); } catch (_) { /* stays as it was */ }
+                const save = event.target.closest("[data-fy-save-sound]");
+                save.disabled = true;
+                try {
+                    await api.saveSound(soundId, next);
+                    if (!current()) return;
+                    detail.saved = next;
+                    save.textContent = next ? DISCOVER_COPY.saved : DISCOVER_COPY.saveSound;
+                    save.setAttribute("aria-pressed", String(next));
+                } catch (_) { /* stays as it was */ }
+                finally { save.disabled = false; }
             }
         });
         openScreen(screen);
         // Closing the page must return control immediately, even on a slow header.
         const request = new AbortController();
         const sameSession = api.shareSession(api.account());
-        const current = () => !request.signal.aborted && sameSession() && !screen.classList.contains("hidden");
-        void api.sound(soundId, { signal: request.signal }).then(answer => {
+        const current = () => !request.signal.aborted && sameSession() && screen.isConnected && !screen.classList.contains("hidden");
+        void api.sound(soundId, { signal: request.signal }).then(async answer => {
             if (!current()) return;
+            if (answer?.id !== soundId) return closeScreen(screen);
             detail = answer;
-            renderHeader();
-            void grid.more();
+            const hero = renderHeader();
+            const posts = await grid.more();
+            if (!current()) return;
+            const video = posts && await soundVideo({ posts, detail, from, api, signal: request.signal, playable, denies, current });
+            if (current()) hero.load(video);
         }).catch(error => {
             if (!current()) return;
             if (isWebOff(error)) { hooks.turnOff(); closeScreen(screen); }
@@ -389,6 +439,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         });
         await whenHidden(screen);
         request.abort();
+        heroes.delete(screen);
         grid.dispose();
         stopPreview(screen);
         screen.remove();
@@ -750,7 +801,10 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             for (const posts of grids.values()) posts().forEach(hooks.hearts.invalidate);
             for (const search of searches) search.reset();
         },
-        applyRemovals: () => { for (const prune of grids.keys()) prune(); },
+        applyRemovals() {
+            for (const prune of grids.keys()) prune();
+            for (const hero of heroes.values()) hero.recheck();
+        },
         /** Search in the For You header (FeedModeSwitch: the right-hand pair's last). */
         searchButtonMarkup: () => `<button class="fy-header-button" type="button" data-fy-discover aria-label="${DISCOVER_COPY.search}">${ICONS.search}</button>`,
         stopPreview,

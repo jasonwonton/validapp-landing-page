@@ -592,13 +592,28 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-search-tabs button[aria-selected="true"], .fy-segments button[aria-pressed="true"] { border-width: 2.5px; background: var(--peach); color: var(--on-peach); }
 .fy-segments { display: flex; gap: 8px; }
 .fy-segments button { flex: 1; min-height: 44px; }
-.fy-tag-header, .fy-sound-header { display: grid; justify-items: center; gap: 6px; text-align: center; }
+.fy-tag-header { display: grid; justify-items: center; gap: 6px; text-align: center; }
 .fy-tag-header h2, .fy-sound-header h2 { margin: 0; font-size: 26px; font-weight: 400; overflow-wrap: anywhere; }
 .fy-tag-count, .fy-tag-challenge { margin: 0; color: var(--muted); }
-.fy-sound-art-large { width: 96px; height: 96px; border-radius: 20px; }
-.fy-sound-art-large .fy-icon { width: 40px; height: 40px; }
-.fy-sound-actions { display: flex; gap: 8px; align-items: center; justify-content: center; width: 100%; }
-.fy-sound-save { width: auto; flex: 1; max-width: 280px; min-height: 46px; border: 2px solid var(--outline); border-radius: var(--button-radius-capsule); background: var(--white); color: var(--ink); font-size: 18px; cursor: pointer; }
+.fy-sound-header { display: grid; grid-template-columns: min(42%, 148px) minmax(0,1fr); align-items: start; gap: 16px 14px; }
+.fy-sound-hero {
+    position: relative; width: 100%; aspect-ratio: 9/16; padding: 0; border: 1px solid #000; border-radius: 18px;
+    overflow: hidden; background: #000; color: #fff; cursor: pointer; isolation: isolate;
+}
+.fy-sound-hero video, .fy-sound-artwork { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.fy-sound-artwork { display: grid; place-items: center; background: radial-gradient(circle at center, #8a5341, #1b0c0a 80%); }
+.fy-sound-artwork .fy-sound-disc-art { width: 76%; height: auto; aspect-ratio: 1; background: repeating-radial-gradient(circle, #070707 0 6px, #303030 7px 8px); }
+.fy-sound-artwork :is(img, .fy-icon) { width: 48%; height: 48%; }
+.fy-sound-original { position: absolute; left: 8px; top: 8px; padding: 4px 8px; border-radius: 12px; background: #000b; font-size: 13px; }
+.fy-sound-glyph { position: absolute; display: grid; place-items: center; inset: 50% auto auto 50%; transform: translate(-50%,-50%); background: #0009; border-radius: 50%; width: 44px; height: 44px; }
+.fy-sound-hero:disabled .fy-sound-glyph { display: none; }
+.fy-sound-hero.is-playing .fy-sound-glyph { opacity: 0; }
+.fy-sound-hero.is-playing:focus-visible .fy-sound-glyph { opacity: 1; }
+.fy-sound-glyph .fy-icon { width: 24px; height: 24px; }
+.fy-sound-summary { display: grid; min-width: 0; padding-top: 4px; gap: 8px; overflow-wrap: anywhere; }
+.fy-sound-summary h2 { font-size: clamp(20px, 6vw, 24px); line-height: 1.16; }
+.fy-sound-summary .fy-bio-mention { justify-self: start; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
+.fy-sound-save { grid-column: 1 / -1; min-height: 48px; border: 2px solid var(--outline); border-radius: var(--button-radius-capsule); background: var(--white); color: var(--ink); font-size: 18px; cursor: pointer; }
 .fy-sound-save[aria-pressed="true"] { background: var(--aqua); }
 .fy-grid-more { justify-self: center; margin-top: 12px; }
 
@@ -638,8 +653,8 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-sound-disc-art { display: grid; place-items: center; width: 44px; height: 44px; overflow: hidden; border: 1.5px solid rgba(255,255,255,.85); border-radius: 50%; background: radial-gradient(circle, #000 12px, #2e2e2e 12px 17px, #000 17px); color: #000; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
 .fy-sound-disc-art img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; }
 .fy-sound-disc-art .fy-icon { width: 18px; height: 18px; padding: 2px; border-radius: 50%; background: var(--peach); }
-.fy-page.is-playing .fy-sound-disc-art { animation: fy-spin 5s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .fy-page.is-playing .fy-sound-disc-art { animation: none; } }
+:is(.fy-page, .fy-sound-hero).is-playing .fy-sound-disc-art { animation: fy-spin 5s linear infinite; }
+@media (prefers-reduced-motion: reduce) { :is(.fy-page, .fy-sound-hero).is-playing .fy-sound-disc-art { animation: none; } }
 
 .fy-import-button { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .fy-import-button img { width: 22px; height: 22px; border-radius: 6px; }

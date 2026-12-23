@@ -715,7 +715,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const active = () => shown && !document.hidden && !signal.aborted && sameSession() && current?.post === post;
         const playing = pager.activeVideo()?.paused === false;
         if (playing) pager.pause();
-        try { await withCover(() => hooks.openSound?.(post.sound.id, active), active); }
+        try { await withCover(() => hooks.openSound?.(post, active), active); }
         finally { if (playing && active()) pager.resume(); }
     }
 

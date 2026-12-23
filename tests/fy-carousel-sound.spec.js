@@ -295,3 +295,114 @@ test("closing the friends list never replays a playing or manually paused soundt
         expect(await page.evaluate(() => attempts)).toBe(before);
     }
 });
+
+async function sourcePage(page, kind = "from") {
+    await page.setViewportSize({ width: 320, height: 690 });
+    await page.emulateMedia({ colorScheme: kind === "from" ? "light" : "dark" });
+    const first = await open(page, "owners");
+    await page.evaluate(async ([path, kind]) => {
+        const { api } = (await import(path)).forYouScreens();
+        const { posts: [from, , , origin] } = await api.page({});
+        from.sound.start_ms = 1200;
+        const sound = api.sound;
+        api.sound = async (...args) => ({
+            ...await sound(...args), origin_post_id: kind === "protected" ? null : origin.id,
+            title: "Late night keys", owner_username: "maya.makes", posts_count: kind === "missing" ? 0 : 2,
+        });
+        if (kind === "protected") {
+            from.requires_online_access = true;
+            origin.reply_to_comment = { id: "answer" };
+        }
+        if (kind === "origin") from.reply_to = { id: "original" };
+        if (kind === "expired") {
+            const expired = location.origin + from.media[0].url + "?e=1";
+            from.media[0].variants = [];
+            from.media[0].url = expired;
+            origin.reply_access_expires_at = 1;
+        }
+        if (kind === "missing") {
+            api.refreshPosts = async () => ({ posts: [] });
+            api.post = async () => { throw Object.assign(new Error(), { status: 404 }); };
+        }
+        if (kind === "blocking") from.owner = { ...from.owner, identity_kind: "main", user_id: "main-test-owner" };
+        if (kind === "expires") {
+            from.media[0].variants = [];
+            from.media[0].url = location.origin + from.media[0].url + "?e=" + Math.ceil(Date.now() / 1000 + 1);
+        }
+        if (kind === "revoked") {
+            api.sound = async (id, options) => {
+                if (options?.audioOnly) throw Object.assign(new Error(), { status: 404 });
+                return { ...await sound(id, options), title: "Late night keys" };
+            };
+        }
+        api.soundPosts = async () => ({ posts: kind === "missing" ? [] : [origin, from] });
+    }, [modulePath("for-you/profile-gate.js"), kind]);
+    await openDisc(first);
+    const screen = soundPage(page);
+    await expect(screen.getByRole("heading", { name: "Late night keys" })).toBeVisible();
+    return screen;
+}
+
+test("sound source leads with the tapped post, starts at its cut, pauses in sync and releases on Back", async ({ page }, info) => {
+    const screen = await sourcePage(page);
+    const video = screen.locator("video");
+    await expect(screen).toContainText("0:04", { timeout: 1200 });
+    await expect(video).toHaveAttribute("src", /clip2-/);
+    await expect(video).toHaveJSProperty("muted", true);
+    await expect.poll(() => video.evaluate(v => !v.paused && v.currentTime > 0)).toBe(true);
+    expect(await activeSounds(page)).toBe(0);
+    await page.screenshot({ path: info.outputPath("source-light.png"), scale: "css" });
+    const play = screen.locator("[data-fy-sound-play]");
+    await play.tap();
+    await playing(page);
+    await expect.poll(() => video.evaluate(v => Math.abs(track.currentTime - v.currentTime - 1.2))).toBeLessThan(.28);
+    await play.tap();
+    await expect(video).toHaveJSProperty("paused", true);
+    expect(await activeSounds(page)).toBe(0);
+    await play.tap();
+    await playing(page);
+    await video.evaluate(v => { window.heroClip = v; v.currentTime = v.duration - .12; });
+    await expect.poll(() => video.evaluate(v => v.currentTime)).toBeLessThan(1);
+    await expect.poll(() => video.evaluate(v => Math.abs(track.currentTime - v.currentTime - 1.2))).toBeLessThan(.28);
+    await back(screen);
+    await expect.poll(() => page.evaluate(() => heroClip.paused && !heroClip.hasAttribute("src") && track.paused)).toBe(true);
+});
+
+test("sound source shows the eligible original and keeps it silent during Save", async ({ page }, info) => {
+    const screen = await sourcePage(page, "origin");
+    await expect(screen.getByText("Original", { exact: true })).toBeVisible({ timeout: 1200 });
+    const video = screen.locator("video");
+    await expect(video).toHaveAttribute("src", /clip5-/);
+    await expect(video).toHaveJSProperty("muted", true);
+    await video.evaluate(v => { window.heroClip = v; });
+    await screen.getByRole("button", { name: "Save sound" }).tap();
+    await expect(screen.getByRole("button", { name: "Saved" })).toBeVisible();
+    expect(await video.evaluate(v => v === window.heroClip)).toBe(true);
+    expect(await activeSounds(page)).toBe(0);
+    await page.screenshot({ path: info.outputPath("source-dark.png"), scale: "css" });
+});
+
+for (const kind of ["protected", "expired", "missing"]) {
+    test("sound source uses artwork for the " + kind + " post", async ({ page }, info) => {
+        const screen = await sourcePage(page, kind);
+        await expect(screen.locator(".fy-sound-artwork")).toBeVisible({ timeout: 1200 });
+        await expect(screen.locator("video")).toHaveCount(0);
+        await screen.locator("[data-fy-sound-play]").tap();
+        await playing(page);
+        expect(await page.evaluate(() => track.loop)).toBe(true);
+        if (kind === "protected") await page.screenshot({ path: info.outputPath("source-artwork.png"), scale: "css" });
+    });
+}
+
+for (const reason of ["blocking", "expires", "sign-out", "revoked"]) {
+    test("sound source releases the old picture and track on " + reason, async ({ page }) => {
+        const screen = await sourcePage(page, reason);
+        await screen.locator("video").evaluate(v => { window.heroClip = v; });
+        await screen.locator("[data-fy-sound-play]").tap();
+        if (reason !== "revoked") await playing(page);
+        if (reason === "blocking") await page.evaluate(() => window.__validForYou.accountBlocked("main-test-owner"));
+        if (reason === "sign-out") await page.evaluate(() => dispatchEvent(new Event("valid:session-expired")));
+        await expect.poll(() => page.evaluate(() => heroClip.paused && !heroClip.hasAttribute("src")), { timeout: 3000 }).toBe(true);
+        expect(await activeSounds(page)).toBe(0);
+    });
+}

@@ -193,10 +193,10 @@ export async function createForYou(context) {
         // While Discover is off, tags and sounds draw as plain text and these resolve at once.
         discoverOn: discoverOn(),
         openTag: (tag) => openTag(tag),
-        openSound: async (id, active) => {
+        openSound: async (post, active) => {
             if (!discoverOn()) return;
             const pages = await ensureDiscover();
-            if (active()) return pages.openSound(id);
+            if (active()) return pages.openSound(post.sound.id, post);
         },
         // A comment's author (comments.js): their profile, reached through the comment.
         openCommenter: (owner, commentId) => ensureProfiles().then((screens) => screens.open({ owner, sourceCommentId: commentId })),
