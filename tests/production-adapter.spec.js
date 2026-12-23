@@ -763,7 +763,8 @@ async function interceptProductionAPI(page, { signup = false, phoneProof = null,
         if (path === `/api/v1/users/${USER_ID}/questions/unanswered`) {
             return fulfill({ questions: [{ id: 201, question_text: "Who gives the best advice?", image_url: null }] });
         }
-        if (path === `/api/v1/users/${USER_ID}/classmates?limit=500`) {
+        // Play asks for 500; the Classmates screen asks for everyone, with no limit.
+        if ([`/api/v1/users/${USER_ID}/classmates?limit=500`, `/api/v1/users/${USER_ID}/classmates`].includes(path)) {
             return fulfill([
                 { user_id: "31111111-1111-1111-1111-111111111111", first_name: "Noah", last_name: "Williams", weekly_vote_count: 3, profile_picture_url: "https://cdn.example/noah.jpg" },
                 { user_id: "41111111-1111-1111-1111-111111111111", first_name: "Ava", last_name: "Patel", weekly_vote_count: 100, profile_picture_url: "https://cdn.example/default.png" },
