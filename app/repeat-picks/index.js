@@ -72,6 +72,7 @@ export function createRepeatPicks({ root, api, getConfig, userId, isBlocked, ens
     // inbox page. Check this viewer's list as well as live block events.
     const blocked = new Set();
     let uid, revision, prompt, pending, timer, nextLoad = 0, seen = [];
+    let interruptedRead = false;
     const partnerBlocked = id => blocked.has(id) || isBlocked?.(uid, id) !== false;
 
     function enabled() {
@@ -159,12 +160,19 @@ export function createRepeatPicks({ root, api, getConfig, userId, isBlocked, ens
         blocked.clear();
         pending?.abort();
         pending = uid = prompt = null;
+        interruptedRead = false;
         nextLoad = 0;
         seen = [];
         render();
     }
 
     const path = () => `/users/${encodeURIComponent(uid)}/repeat-picks/match`;
+
+    // One early read for a broken connection. A second failure keeps the
+    // normal backoff, even if the browser sends a burst of online events.
+    function resume() {
+        if (interruptedRead && enabled() && !pending) return refresh(true);
+    }
 
     async function refresh(force = false) {
         if (uid !== userId() || revision !== api.sessionRevision) {
@@ -189,6 +197,7 @@ export function createRepeatPicks({ root, api, getConfig, userId, isBlocked, ens
             button.setAttribute('aria-busy', 'true');
         }
         const request = pending = new AbortController();
+        interruptedRead = false;
         nextLoad = Date.now() + RELOAD_MS;
         try {
             const response = await api.request(path(), { signal: request.signal, cache: 'no-store' });
@@ -198,6 +207,9 @@ export function createRepeatPicks({ root, api, getConfig, userId, isBlocked, ens
             if (pending === request) prompt = next;
         } catch (error) {
             if (pending !== request) return;
+            // An ambiguous answer waits for Check again. Never repeat a vote
+            // or bypass a denial, rate limit or successful empty response.
+            interruptedRead = !force && !checking && uncertain(error);
             if (!checking || unavailable(error)) prompt = null;
             nextLoad = Date.now() + 60_000;
         } finally {
@@ -269,5 +281,5 @@ export function createRepeatPicks({ root, api, getConfig, userId, isBlocked, ens
         }
     }
 
-    return { refresh, visible, reset };
+    return { refresh, resume, visible, reset };
 }

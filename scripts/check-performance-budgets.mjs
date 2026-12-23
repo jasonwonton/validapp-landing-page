@@ -111,7 +111,9 @@ try {
     // A dynamic import may re-export a shared startup chunk. Check the
     // implementation, not just the import target in the manifest.
     for (const url of manifest.startup) {
-        assert.ok(!(await readFile(builtFile(url), "utf8")).includes("valid:notification-soft-prompt:declined-at"),
+        const source = await readFile(builtFile(url), "utf8");
+        assert.ok(!source.includes("Poll photo shared"), "Defer poll image handoff until the share artwork is requested");
+        assert.ok(!source.includes("valid:notification-soft-prompt:declined-at"),
             "Defer the notification prompt until an eligible surface needs it");
     }
     const classicScripts = [...builtIndex.matchAll(/<script src="([^"]+)"/g)].map(([, src]) => src);
