@@ -7244,7 +7244,9 @@ function renderAnonymousInbox() {
 async function loadAnonymousInbox() {
     const generation = ++state.anonymousInboxGeneration;
     try {
-        const inbox = await (await asks()).load();
+        const view = await asks();
+        if (generation !== state.anonymousInboxGeneration || state.feedType !== "personal") return;
+        const inbox = await view.load();
         if (generation !== state.anonymousInboxGeneration || state.feedType !== "personal") return;
         state.anonymousInbox = inbox;
         renderAnonymousInbox();
@@ -7474,6 +7476,14 @@ async function loadFeed(reset = false) {
         else {
             state.anonymousInboxGeneration += 1;
             renderAnonymousInbox();
+            // School can finish rendering before the Inbox's lazy Ask Me
+            // module arrives. Its row must not depend on another feed redraw.
+            if (!asksView && schoolContent === "all" && !myVotesOnly && !rawSearch &&
+                state.profile?.school_id && state.config?.enable_ngl_link !== false) {
+                void asks().then(view => {
+                    if (generation === state.feedGeneration && state.feedType === "school" && !isFeedVoteLocked()) view.renderChrome();
+                }).catch(() => null);
+            }
         }
     }
     const status = $("#feedStatus");
