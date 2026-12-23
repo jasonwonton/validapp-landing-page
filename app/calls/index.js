@@ -1068,6 +1068,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         if (operationInFlight || ending) return false;
         const token = ++generation;
         operationInFlight = true;
+        quietRoom();
         const joinable = row => row?.id === id && remaining(row, chatId) > 0;
         const attempt = pendingJoin = {
             id, sameViewer, ended: false, ownsLeave: false,
@@ -1143,6 +1144,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             return showToast?.("This chat isn’t available for calls.");
         }
         operationInFlight = true;
+        quietRoom();
         outgoing = true; ringbackFinished = false; mediaReady = false; reconnecting = false; ringback.prepare();
         audioUnlock.prime();
         const token = ++generation, callerId = userId();
@@ -1269,10 +1271,14 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         } finally { if (isCurrent(token)) { operationInFlight = false; updateControls(); } }
     }
 
+    // A voice note playing in the chat stops before the call has the sound.
+    function quietRoom() { window.dispatchEvent(new Event('valid:call-joining')); }
+
     async function accept() {
         if (!currentCall || operationInFlight) return;
         stopIncomingAlert();
         operationInFlight = true;
+        quietRoom();
         const token = generation, call = currentCall;
         updateControls();
         // The server answers /accept for an invitation already accepted (on

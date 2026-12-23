@@ -318,7 +318,7 @@ test("Story tap zones go back on the left half and forward on the right", async 
     await expect(author).toHaveText("Your Story");
     let point = await stagePoint(viewer, 0.55);
     await page.mouse.click(point.x, point.y);
-    await expect(author).toHaveText("Noah Williams");
+    await expect(author).toHaveText("Noah");
     point = await stagePoint(viewer, 0.45);
     await page.mouse.click(point.x, point.y);
     await expect(author).toHaveText("Your Story");

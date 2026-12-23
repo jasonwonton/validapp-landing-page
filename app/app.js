@@ -774,7 +774,7 @@ HTMLDialogElement.prototype.showModal = function showMountedModal() {
 
 // Android Back (and browser Back) closes the top sheet instead of leaving the
 // screen: each app sheet gets a history entry while it is open.
-const BACK_CLOSES_SHEET = "dialog.modal, dialog.ui-sheet, dialog.feedback-sheet, dialog.profile-photo-viewer, [data-chat-settings-dialog]";
+const BACK_CLOSES_SHEET = "dialog.modal, dialog.ui-sheet, dialog.feedback-sheet, dialog.profile-photo-viewer, dialog.story-viewer, dialog.story-sheet, [data-chat-settings-dialog]";
 const SHEET_REQUIRES_ACTION = "#askSafetyNoticeDialog, #pendingDeletionDialog";
 let sheetSerial = 0;
 
@@ -1058,8 +1058,9 @@ function handleAppPopState(event) {
     if (!document.body.classList.contains("authenticated")) return;
     // An entry for a sheet that is no longer open (e.g. Classmates, closed when a profile opened over it,
     // then that profile left for a chat) is stale: step past it, so Back and the tabs see the screen as it is.
+    // The same when two sheets close together: only the top one's entry was popped by its own close.
     const sheetId = event.state?.sheet;
-    if (sheetId && !state.ignoreSheetPopState && !document.getElementById(sheetId)?.open
+    if (sheetId && !document.getElementById(sheetId)?.open
         && !deferredSheets.some((dialog) => dialog.id === sheetId)) {
         state.deferredSheets = deferredSheets.length ? new Set(deferredSheets) : null;
         historyBack();

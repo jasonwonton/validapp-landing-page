@@ -49,7 +49,11 @@ export function bindVoiceGesture(button, { canStart, begin, recording, stop, dis
         }
         press = null;
     });
-    button.addEventListener('pointercancel', () => { const held = press?.held; clear(); if (held) discard(); });
+    // The system took the touch (a swipe home, a call): what was said is kept as the preview.
+    button.addEventListener('pointercancel', () => {
+        const active = press; clear();
+        if (active?.held) { if (active.pending || active.cancelling) discard(); else stop(); }
+    });
     button.addEventListener('click', event => {
         if (Date.now() < suppressUntil && event.detail !== 0) { event.preventDefault(); event.stopImmediatePropagation(); }
     }, true);

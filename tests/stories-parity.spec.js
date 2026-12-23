@@ -377,3 +377,59 @@ test("a 9:16 Story and its caption sit in the camera's window; a wide photo is w
     await expect(viewer.locator(".story-backdrop")).toBeVisible({ timeout: 3000 });
     expect((await viewer.locator(".story-window").boundingBox()).height).toBe(915);
 });
+
+test("Back closes a Story and the sheets over it, one at a time, and ?story= goes with it", async ({ page }) => {
+    await signIn(page);
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    const viewers = page.getByRole("dialog", { name: "Story viewers" });
+    const share = page.getByRole("dialog", { name: "Share Story" });
+    const noStory = () => expect.poll(() => page.evaluate(() => [new URLSearchParams(location.search).has("story"), Boolean(history.state?.sheet)])).toEqual([false, false]);
+    await page.getByRole("button", { name: "Open Your Story", exact: true }).click();
+    await expect(page).toHaveURL(/story=story-jules/);
+    await viewer.locator("[data-story-viewers]").click();
+    await expect(viewers).toBeVisible();
+    await page.goBack();
+    await expect(viewers).toBeHidden();
+    await expect(viewer).toBeVisible();
+    await viewer.locator(".story-owner-bar [data-share-story]").click();
+    await expect(share).toBeVisible();
+    await page.goBack();
+    await expect(share).toBeHidden();
+    await expect(viewer).toBeVisible();
+    await page.goBack();
+    await expect(viewer).toBeHidden();
+    await noStory();
+    // The close button takes its own entry along.
+    await page.getByRole("button", { name: "Open Your Story", exact: true }).click();
+    await viewer.getByRole("button", { name: "Close Story" }).click();
+    await expect(viewer).toBeHidden();
+    await noStory();
+    // A link's own ?story= goes too.
+    await page.evaluate(() => history.replaceState(history.state, "", `${location.pathname}?demo=1&stories=1&story=story-noah`));
+    await page.getByRole("button", { name: "Open Your Story", exact: true }).click();
+    await page.goBack();
+    await expect(viewer).toBeHidden();
+    await noStory();
+});
+
+test("a profile over a Story, then a chat from its viewers, leave no Story entry behind", async ({ page }) => {
+    await signIn(page);
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
+    await viewer.locator("[data-story-author-profile]").click();
+    await expect(page.locator("#classmateProfileDialog")).toBeVisible();
+    await expect(viewer).toBeHidden();
+    await page.goBack();
+    await expect(viewer).toBeVisible();
+    await page.goBack();
+    await expect(viewer).toBeHidden();
+    await expect(page.locator("#classmateProfileDialog")).toBeHidden();
+    await expect(page).not.toHaveURL(/story=/);
+    await page.getByRole("button", { name: "Open Your Story", exact: true }).click();
+    await viewer.locator("[data-story-viewers]").click();
+    await page.getByRole("button", { name: "Chat with Noah Williams" }).click();
+    await expect(page.locator(".chat-room-screen")).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(page.locator(".chat-room-screen")).toBeVisible();
+    expect(await page.evaluate(() => [location.search.includes("story="), Boolean(history.state?.sheet)])).toEqual([false, false]);
+});

@@ -2338,3 +2338,10 @@ test("a phone whose clock is days ahead keeps its call: only the server ends it"
     await page.clock.runFor(3000);
     await expect(page.locator(".call-overlay")).toBeHidden();
 });
+
+test('answering or starting a call quiets the chat first', async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(() => { window.quiet = 0; addEventListener('valid:call-joining', () => { window.quiet++; }); return __calls.open('incoming-1', { answer: true }); });
+    await expect(page.locator('[data-call-active-actions]')).toBeVisible();
+    expect(await page.evaluate(() => window.quiet)).toBe(1);
+});
