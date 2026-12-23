@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { displayRow } from "../../app/chat/photo-groups.js";
-import { currentChoice, plainHearts, reactionMarks, rowStickers, withChoice, withServerReactions } from "../../app/chat/sticker-reactions.js";
+import { currentChoice, plainHearts, reactionMarks, rowLayout, rowStickers, withChoice, withServerReactions } from "../../app/chat/sticker-reactions.js";
 
 const sticker = (id) => ({ sticker_id: id, image_url: `https://media.test/${id}.webp` });
 const message = (extra) => ({ id: "m", reaction_count: 0, reaction_summary: {}, current_user_reaction: null, ...extra });
@@ -58,10 +58,20 @@ test("a block of photos shows its stickers as one", () => {
     assert.equal(currentChoice(row).sticker_id, "mine");
 });
 
-test("the row leads with their latest three and never loses the one on the message", () => {
-    const own = ["a", "b", "c", "d"].map(sticker);
-    assert.deepEqual(ids(rowStickers(own, null)), ["a", "b", "c"]);
-    assert.deepEqual(ids(rowStickers(own, sticker("b"))), ["a", "b", "c"]);
-    assert.deepEqual(ids(rowStickers(own, sticker("d"))), ["d", "a", "b"]);
+test("the row leads with their newest eight, after the one on the message", () => {
+    const own = [..."abcdefghij"].map(sticker);
+    assert.deepEqual(ids(rowStickers(own, null)), [..."abcdefgh"]);
+    assert.deepEqual(ids(rowStickers(own, sticker("b"))), [..."bacdefgh"]);
+    assert.deepEqual(ids(rowStickers(own, sticker("j"))), [..."jabcdefgh"]);
     assert.deepEqual(rowStickers([], null), []);
+});
+
+test("tiles sit side by side while they fit, then slide with half of the next in sight", () => {
+    // The six on the narrowest phone.
+    assert.deepEqual(rowLayout(234, 6), { tile: (234 - 20) / 6, slides: false });
+    const { tile, slides } = rowLayout(256, 14);
+    assert.equal(slides, true);
+    assert.ok(tile >= 44);
+    const whole = Math.floor(256 / (tile + 4));
+    assert.ok(Math.abs(256 - whole * (tile + 4) - tile / 2) < .01);
 });

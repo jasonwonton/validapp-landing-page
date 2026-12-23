@@ -703,7 +703,7 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-reaction-cluster > span { flex: none; padding: 3px 4px; font: 400 13px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
 .chat-reaction-cluster > span + span { margin-left: -4px; }
 .chat-reaction-count { font-size: 11px; line-height: 1; }
-.chat-reaction-summary.has-own-reaction { border-width: 1.5px; border-color: color-mix(in srgb, var(--chat-appearance-color) 35%, var(--dark-teal)); color: var(--dark-teal); }
+.chat-reaction-summary.has-own-reaction { border-width: 1.5px; border-color: color-mix(in srgb, var(--chat-appearance-color) 35%, var(--dark-teal)); color: var(--ink); }
 .chat-read-receipt { padding-top: 0; padding-bottom: 0; }
 .chat-list { gap: 12px; }
 /* Include the existing 3px border in iOS's 16×12 card content inset. */

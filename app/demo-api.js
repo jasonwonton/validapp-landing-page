@@ -102,7 +102,7 @@ export class DemoAPI {
             pixel_height: 256,
             created_at: new Date().toISOString(),
         }];
-        if (demoParams.has("ownreactions")) this.stickers = ["rocket", "crown", "aura", "magnifying_glass", "scroll", "lock"].slice(0, Number(demoParams.get("ownreactions")) || 0)
+        if (demoParams.has("ownreactions")) this.stickers = ["rocket", "crown", "aura", "magnifying_glass", "scroll", "lock", "setting-gear", "memento-camera", "invite-letter", "message"].slice(0, Number(demoParams.get("ownreactions")) || 0)
             .map((name) => ({ id: `sticker-${name}`, image_url: `../assets/app/${name}.webp`, pixel_width: 256, pixel_height: 256, created_at: new Date().toISOString() }));
         this.passkeyCount = demoParams.get("passkeys") === "0" ? 0 : 1;
         this.feedVotesCast = demoParams.get("locked") === "1" ? 1 : 3;
