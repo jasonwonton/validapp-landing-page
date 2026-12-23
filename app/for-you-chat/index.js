@@ -3,6 +3,7 @@ import { isWebOff } from "../for-you/contract.js";
 import { screenElement, whenHidden } from "../for-you/profile.js";
 import { avatarMarkup, esc, ICONS } from "../for-you/view.js";
 import { showToast } from "../toast.js";
+import { chatActions } from "./actions.js";
 import { newMessage } from "./new-message.js";
 import { openRoom } from "./room.js";
 import { invalidateUnread } from "./unread.js";
@@ -164,17 +165,108 @@ function inbox(context, folder, select, find) {
     const more = pane.querySelector("[data-more]");
     const status = pane.querySelector('[role="status"]');
     const seen = new Set();
-    let cursor, refreshTimer, loading;
+    const actions = chatActions(context);
+    const count = pane.querySelector("nav span");
+    let cursor, refreshTimer, loading, acting, dirty, hold;
+
+    // Block and decline may also hide other profiles owned by the
+    // same person. Clear stale previews even if the next read fails.
+    function invalidateList() {
+        dirty = true;
+        list.replaceChildren();
+        seen.clear();
+        count.textContent = "";
+        cursor = null;
+    }
+
+    function addRow(room) {
+        const entry = document.createElement("div");
+        entry.className = "dm-entry";
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "dm-row";
+        const menu = document.createElement("button");
+        menu.type = "button";
+        menu.setAttribute("data-row-menu", "");
+        menu.dataset.haptic = "selection";
+        menu.setAttribute("aria-label", "More actions");
+        menu.setAttribute("aria-haspopup", "dialog");
+        menu.setAttribute("aria-describedby", screen.id + "-peer-" + seen.size);
+        menu.innerHTML = ICONS.more;
+        function paint() {
+            const preview = room.last_message || (received ? "Message request" : "Say hi");
+            row.innerHTML = `${avatarMarkup({ avatar_url: room.peer_avatar_url })}
+                <span><b id="${menu.getAttribute("aria-describedby")}">@${esc(room.peer_username)}</b>
+                <small>${room.last_message_from_me ? "You · " : ""}${esc(preview)}</small></span>
+                ${room.muted ? ICONS.muted : ""}${room.unread_count ? `<em>${esc(room.unread_count)}</em>` : ""}`;
+        }
+        async function manage() {
+            if (!valid() || !entry.isConnected || acting || document.hidden) return;
+            acting = true;
+            menu.setAttribute("aria-busy", "true");
+            try {
+                const result = await actions.menu(room);
+                if (!result || !valid()) return;
+                if (result.updated) {
+                    dirty ||= loading;
+                    // The detail response may omit the inbox preview.
+                    if (result.name === "mute") room.muted = result.updated.muted;
+                    else room.unread_count = result.updated.unread_count;
+                    paint();
+                    if (result.name === "mute") showToast(room.muted ? "Muted" : "Unmuted");
+                } else {
+                    invalidateList();
+                    if (result.name === "block") context.host.blockOwner(room.peer_identity_id);
+                }
+            } catch (error) {
+                if (!valid()) return;
+                if (error.status === 404) invalidateList();
+                showToast(error.detail?.message || "Couldn't do that. Try again.");
+            } finally {
+                acting = false;
+                menu.removeAttribute("aria-busy");
+                if (dirty && valid()) refresh();
+            }
+        }
+        menu.onclick = manage;
+        // A hold (400 ms as in Chats) must never also open the thread.
+        let held = false;
+        function longPress() {
+            if (held || !valid() || !entry.isConnected) return;
+            held = true;
+            window.ValidPreferences?.haptic?.("medium");
+            void manage();
+        }
+        row.onpointerdown = event => {
+            clearTimeout(hold);
+            held = false;
+            if (!event.isPrimary || event.button !== 0 || event.pointerType === "mouse") return;
+            const x = event.clientX, y = event.clientY;
+            hold = setTimeout(longPress, 400);
+            row.onpointermove = e => { if (Math.hypot(e.clientX - x, e.clientY - y) > 10) clearTimeout(hold); };
+        };
+        row.onpointerup = row.onpointerleave = row.onpointercancel = () => clearTimeout(hold);
+        row.oncontextmenu = event => { event.preventDefault(); longPress(); };
+        row.onclick = event => {
+            if (acting || (held && event.detail)) return;
+            show({ chatId:room.id, peerHandle:room.peer_username });
+        };
+        paint();
+        entry.append(row, menu);
+        list.append(entry);
+    }
 
     async function load(refresh = false) {
-        if (!valid() || loading || document.hidden) return;
+        if (!valid() || loading || acting || document.hidden) return;
+        dirty = false;
         loading = true;
         more.hidden = true;
         if (!refresh) status.textContent = "Loading…";
         try {
             const page = await read("", { folder, ...(!refresh && cursor && { cursor }) });
             if (!valid()) return;
-            pane.querySelector("nav span").textContent = page.requests?.count ? ` (${page.requests.count})` : "";
+            if (acting || dirty) { dirty = true; return; }
+            count.textContent = page.requests?.count ? ` (${page.requests.count})` : "";
             if (refresh) {
                 seen.clear();
                 list.replaceChildren();
@@ -182,15 +274,7 @@ function inbox(context, folder, select, find) {
             for (const room of page.chats) {
                 if (room.identity_id !== actor || seen.has(room.id)) continue;
                 seen.add(room.id);
-                const row = document.createElement("button");
-                row.type = "button";
-                row.className = "dm-row";
-                const preview = room.last_message || (received ? "Message request" : "Say hi");
-                row.innerHTML = `${avatarMarkup({ avatar_url: room.peer_avatar_url })}
-                    <span><b>@${esc(room.peer_username)}</b><small>${room.last_message_from_me ? "You · " : ""}${esc(preview)}</small></span>
-                    ${room.unread_count ? `<em>${esc(room.unread_count)}</em>` : room.muted ? ICONS.muted : ""}`;
-                row.onclick = () => show({ chatId: room.id, peerHandle: room.peer_username });
-                list.append(row);
+                addRow(room);
             }
             status.textContent = seen.size ? "" : received ? "No message requests" : "No messages yet";
             cursor = page.next_cursor;
@@ -201,15 +285,20 @@ function inbox(context, folder, select, find) {
             status.textContent = "Couldn't load messages.";
             more.textContent = "Try again";
             more.hidden = false;
-        } finally { loading = false; }
+        } finally {
+            loading = false;
+            if (dirty && valid()) refresh();
+        }
     }
     pane.querySelectorAll("[data-folder]").forEach(tab => tab.onclick = () => select(tab.dataset.folder));
     more.onclick = () => load();
     function refresh() {
         clearTimeout(refreshTimer);
         if (document.hidden || !valid()) return;
+        if (acting) { dirty = true; return; }
+        if (dirty && !loading) return void load(true);
         refreshTimer = setTimeout(() => {
-            if (loading) return refresh();
+            if (loading || acting) return refresh();
             // Don't jump to the top while someone is paging through history.
             if (seen.size <= 30 && pane.querySelector(".dm-scroll").scrollTop < 20) void load(true);
         }, 500);
@@ -237,6 +326,8 @@ function inbox(context, folder, select, find) {
     void request(path).then(renderPause).catch(() => {});
     return () => {
         stop();
+        actions.close();
+        clearTimeout(hold);
         clearTimeout(refreshTimer);
         document.removeEventListener("visibilitychange", refresh);
     };

@@ -1,7 +1,7 @@
 import { CHAT_REACTIONS } from "../chat/models.js";
 import { esc } from "../for-you/view.js";
 import { confirmSheet } from "../ui-dialogs.js";
-import { reportChat } from "../safety/index.js";
+import { chatActions } from "./actions.js";
 import { showToast } from "../toast.js";
 import { listen } from "./signals.js";
 import { composer } from "./composer.js";
@@ -31,6 +31,7 @@ export function openRoom({ actor, host, valid, screen, read, write, back }, opti
     const more = screen.querySelector("[data-options]");
     const messages = new Map();
     const revealed = new Set();
+    const actions = chatActions({ actor, valid, write });
     const mine = msg => msg.sender_identity_id === actor;
     let room, path, before, selected, busy, loading, timer, readThrough = -1, inFlight = false;
     let version = 0, typingTimer, lastTyped = 0, refreshTimer;
@@ -56,7 +57,7 @@ export function openRoom({ actor, host, valid, screen, read, write, back }, opti
 
     const atBottom = () => scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 30;
     async function markRead() {
-        if (!room || !valid() || inFlight || document.hidden || !atBottom() || screen !== [...document.querySelectorAll(".detail-screen:not(.hidden)")].at(-1)) return;
+        if (!room || received() || !valid() || inFlight || document.hidden || !atBottom() || screen !== [...document.querySelectorAll(".detail-screen:not(.hidden)")].at(-1)) return;
         const through = Math.max(0, ...Array.from(messages.values(), m => m.sequence));
         if (through <= readThrough || !through) return;
         inFlight = true;
@@ -199,7 +200,7 @@ export function openRoom({ actor, host, valid, screen, read, write, back }, opti
             ...(writable() ? [action("reply", "Reply")] : []),
             ...(mine(msg) ? [action("unsend", "Unsend")] : [action("report", "Report")]),
             action("remove", "Delete for me"),
-        ] : [action("mute", room.muted ? "Unmute" : "Mute"), action("unread", "Mark as unread"),
+        ] : [action("mute", room.muted ? "Unmute" : "Mute"), ...(received() ? [] : [action("unread", "Mark as unread")]),
             action("report", "Report"), action("block", "Block"), action("delete", "Delete chat")];
         const emojis = msg && writable() ? reactions.map(emoji => action("react", emoji, `aria-pressed="${msg.my_reaction === emoji}"`)).join("") : "";
         menu.innerHTML = `${emojis ? `<div>${emojis}</div>` : ""}${choices.join("")}${action("cancel", "Cancel")}`;
@@ -210,41 +211,16 @@ export function openRoom({ actor, host, valid, screen, read, write, back }, opti
         const item = path + "/messages/" + enc(msg?.id);
         if (name === "reply") return draft.replyTo(msg);
         if (name === "show") { revealed.add(msg.id); render(); return; }
-        if (name === "report") {
-            const ok = await reportChat({ chatName: "@" + room.peer_username, submit: (reason, { category }) =>
-                write(path + "/report", { reason, category, ...(msg && { message_id: msg.id }) }) });
-            if (ok && valid()) showToast("Report sent");
-            return;
-        }
-        const prompts = {
-            block: [`Block @${room.peer_username}?`, "This hides all their profiles and ends your follows.", "Block"],
-            decline: ["Decline this request?", "", "Decline"],
-            unsend: ["Unsend this message?", "This removes it for both of you.", "Unsend"],
-            remove: ["Delete for me?", "They’ll still see this message.", "Delete"],
-            delete: ["Delete this chat?", "They’ll still see the messages.", "Delete"],
-        };
-        if (prompts[name]) {
-            const [title, message, confirmLabel] = prompts[name];
-            if (!await confirmSheet({ title, message, confirmLabel, destructive: true }) || !valid()) return;
-        }
-        if (name === "block") {
-            await write(path + "/block", {}, "PUT");
-            if (valid()) { back(); host.blockOwner(room.peer_identity_id); }
-        } else if (name === "decline" || name === "unread" || name === "delete") {
-            if (name === "delete") await write(path + "/for-me", {}, "DELETE");
-            else await write(path + "/" + name, {}, name === "unread" ? "PUT" : "POST");
-            if (valid()) back();
-        } else if (name === "accept") {
-            await write(path + "/accept");
-            if (valid()) {
-                readThrough = -1;
-                busy = false;
-                if (loading) refreshSoon();
-                else await load();
-            }
-        } else if (name === "mute") {
-            room = await write(path + "/notifications", { muted: !room.muted }, "PUT");
-            if (valid()) showToast(room.muted ? "Muted" : "Unmuted");
+        if (name === "unsend" || name === "remove") {
+            const unsend = name === "unsend";
+            const title = unsend ? "Unsend this message?" : "Delete for me?";
+            const message = unsend ? "This removes it for both of you." : "They’ll still see this message.";
+            if (!await confirmSheet({ title, message, confirmLabel:unsend ? "Unsend" : "Delete", destructive:true, className:"fy-dm-action-sheet" }) || !valid()) return;
+            await write(item + (unsend ? "" : "/for-me"), {}, "DELETE");
+            if (!valid()) return;
+            messages.delete(msg.id);
+            draft.remove(msg.id);
+            render();
         } else if (name === "react") {
             const emoji = button.textContent;
             const remove = emoji === msg.my_reaction;
@@ -252,12 +228,21 @@ export function openRoom({ actor, host, valid, screen, read, write, back }, opti
             if (!valid()) return;
             messages.set(msg.id, remove ? { ...msg, my_reaction: null } : next);
             render();
-        } else if (name === "unsend" || name === "remove") {
-            await write(item + (name === "remove" ? "/for-me" : ""), {}, "DELETE");
-            if (!valid()) return;
-            messages.delete(msg.id);
-            draft.remove(msg.id);
-            render();
+        } else {
+            const result = await actions.run(room, name, { messageId:msg?.id });
+            if (!valid() || !result) return;
+            if (result.name === "accept") {
+                readThrough = -1;
+                busy = false;
+                if (loading) refreshSoon();
+                else await load();
+            } else if (result.name === "mute") {
+                room = result.updated;
+                showToast(room.muted ? "Muted" : "Unmuted");
+            } else {
+                back();
+                if (result.name === "block") host.blockOwner(room.peer_identity_id);
+            }
         }
     }
     more.onclick = () => { if (!busy && room) showMenu(null); };
@@ -282,6 +267,7 @@ export function openRoom({ actor, host, valid, screen, read, write, back }, opti
     document.addEventListener("visibilitychange", onVisibility);
     void load();
     return () => {
+        actions.close();
         stop();
         clearTimeout(timer);
         clearTimeout(typingTimer);
