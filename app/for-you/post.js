@@ -120,6 +120,7 @@ export async function openPostFlow(context, { entry = null } = {}) {
     let closing = false;
     let posted = false;
     let finished;
+    const closers = [];
     const closed = new Promise((resolve) => { finished = resolve; });
 
     const current = {
@@ -127,6 +128,8 @@ export async function openPostFlow(context, { entry = null } = {}) {
         userId: owner,
         api: postAPI,
         entry: replyEntry(entry),
+        /** The sound picker (post-sound.js); null: no sounds, and nothing offers one. */
+        sounds: null,
         config: () => app.getConfig?.() || {},
         /** The shutter shows only while the server converts browser recordings. */
         recordingAvailable: () => conversionAvailable(app),
@@ -141,6 +144,10 @@ export async function openPostFlow(context, { entry = null } = {}) {
             screen.replaceChildren();
             await next.enter(screen);
         },
+        /** Shows `next` and waits for its `result`. */
+        async showResult(next) { await current.show(next); return next.result; },
+        /** `run` once when the flow closes, however it does. */
+        onClose(run) { closers.push(run); },
         /** Hands a post to the queue; the flow closes. */
         async post(job) {
             if (!(await enqueuePost({ ...job, userId: owner }))) {
@@ -163,6 +170,7 @@ export async function openPostFlow(context, { entry = null } = {}) {
         observer.disconnect();
         void stage?.leave?.();
         stage = null;
+        for (const run of closers.splice(0)) run();
         if (flow === current) flow = null;
         setTimeout(() => screen.remove(), 250);
         finished({ posted });
@@ -172,7 +180,7 @@ export async function openPostFlow(context, { entry = null } = {}) {
     observer.observe(screen, { attributes: true, attributeFilter: ["class"] });
     if (entry?.kind === "draft") {
         const { editDraft, openDraft, DRAFT_COPY } = await import("./post-drafts.js");
-        const model = await openDraft(owner, entry.id);
+        const model = await openDraft(owner, entry.id, current.config());
         if (flow !== current || app.getUserId() !== owner) return closed;
         if (model && (!model.reply || (replyEntry(model.reply) && conversionAvailable(app)))) {
             await editDraft(current, model, current.close);

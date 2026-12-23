@@ -3,9 +3,13 @@
 // ViewModels/Camera/ForYouCarouselModel.swift): the photo being edited
 // fills a 9:16 frame (swipe between photos); under it the photos in order
 // (tap to pick, hold and drag to reorder, "+" to add, up to 15, the first
-// is the cover) and the selected photo's tools: Crop (Fit or Fill, on this
+// is the cover) and the selected photo's tools: Text (post-text.js: typed,
+// then dragged, pinched and turned on the photo), Crop (Fit or Fill, on this
 // photo or all, Reset, Zoom, and drag or pinch the photo), Rotate, Filter,
-// Cover and Delete. × asks before discarding; Next goes to the post step.
+// Cover and Delete. The sound is the chip at the top: it plays on a loop over
+// the photos, as on the posted post; photos without one start with a random
+// sound, which × takes off for good. × asks before discarding; Next goes to
+// the post step.
 
 import { GENERIC_ERROR_MESSAGE } from "../user-message.js";
 import { confirmSheet } from "../ui-dialogs.js";
@@ -14,6 +18,10 @@ import { PHOTO_LIMIT, POST_COPY, allPhotosLine, failedPhotosLine, fitsByDefault,
 import { POST_ICONS } from "./post-icons.js";
 import { actionSheet } from "./post-sheets.js";
 import { esc } from "./view.js";
+import { PHOTO_TEXT_LIMIT, POST_TEXT_MAX, TEXT_MAX, newText, saveText } from "./post-editor-model.js";
+import { editorStyles } from "./post-editor-style.js";
+import { SOUND_COPY, createSoundLoop } from "./post-sound.js";
+import { createTextLayer, openTextEntry } from "./post-text.js";
 
 const LONG_PRESS_MS = 300;
 
@@ -23,8 +31,10 @@ function centerIn(row, item) {
     row.scrollLeft = item.offsetLeft - (row.clientWidth - item.offsetWidth) / 2;
 }
 
-export function createCarousel(flow, { files = [], notice = null, onClose, model: kept = null }) {
-    const model = kept || { photos: [], selectedId: null, caption: "", audience: null, commentsByProfile: {} };
+export function createCarousel(flow, { files = [], notice = null, sound = null, onClose, model: kept = null }) {
+    const model = kept || { photos: [], selectedId: null, caption: "", audience: null, commentsByProfile: {}, sound: null, keepsSilent: false };
+    // A sound from a video on this phone has no place on photos yet: said now, not at Post.
+    if (sound && !kept) { if (sound.fromDevice) notice = SOUND_COPY.deviceOnPhotos; else model.sound = { ...sound }; }
     let root = null;
     let tool = null;
     let importing = false;
@@ -32,6 +42,12 @@ export function createCarousel(flow, { files = [], notice = null, onClose, model
     let pendingNotice = notice;
     let pageObserver = null;
     let gesture = null;
+    // The texts over each page, and the one being typed.
+    const layers = new Map();
+    let entry = null;
+    let editingId = null;
+    let sheetOpen = false;
+    const loop = createSoundLoop({ onChange: (on) => root?.querySelector("[data-fy-car-sound]")?.classList.toggle("is-playing", on) });
 
     const selectedIndex = () => Math.max(0, model.photos.findIndex((photo) => photo.id === model.selectedId));
     const selected = () => model.photos.find((photo) => photo.id === model.selectedId) || null;
@@ -42,7 +58,7 @@ export function createCarousel(flow, { files = [], notice = null, onClose, model
         return `<div class="fy-car" data-fy-car>
             <div class="fy-car-top">
                 <button type="button" class="fy-round" data-fy-car-close aria-label="${POST_COPY.close}">${POST_ICONS.close}</button>
-                <span class="fy-car-top-gap"></span>
+                <div class="fy-car-sound" data-fy-car-sound><button type="button" data-fy-car-sound-open></button><button type="button" data-fy-car-sound-off aria-label="Remove sound" hidden>${POST_ICONS.close}</button></div>
                 <button type="button" class="fy-car-next" data-fy-car-next>${POST_COPY.next}</button>
             </div>
             <div class="fy-car-frame" data-fy-car-frame>
@@ -65,6 +81,7 @@ export function createCarousel(flow, { files = [], notice = null, onClose, model
                 </div>
                 <div class="fy-car-panel" data-fy-car-panel></div>
                 <div class="fy-car-tools" data-fy-car-tools role="toolbar">
+                    ${toolButton("text", POST_ICONS.text, POST_COPY.text)}
                     ${toolButton("crop", POST_ICONS.crop, POST_COPY.crop)}
                     ${toolButton("rotate", POST_ICONS.rotate, POST_COPY.rotate)}
                     ${toolButton("filter", POST_ICONS.filter, POST_COPY.filter)}
@@ -106,7 +123,16 @@ export function createCarousel(flow, { files = [], notice = null, onClose, model
         const ids = model.photos.map((photo) => photo.id);
         const existing = [...pager.children];
         if (existing.map((page) => page.dataset.fyCarPage).join() !== ids.join()) {
-            pager.innerHTML = model.photos.map((photo, index) => `<div class="fy-car-page" data-fy-car-page="${photo.id}" role="img" aria-label="Photo ${index + 1} of ${model.photos.length}"><canvas></canvas></div>`).join("");
+            for (const layer of layers.values()) layer.close();
+            layers.clear();
+            pager.innerHTML = model.photos.map((photo, index) => `<div class="fy-car-page" data-fy-car-page="${photo.id}" ><canvas role="img" aria-label="Photo ${index + 1} of ${model.photos.length}"></canvas></div>`).join("");
+            for (const photo of model.photos) {
+                layers.set(photo.id, createTextLayer(pager.querySelector(`[data-fy-car-page="${photo.id}"]`), {
+                    onSave: (text) => { keepText(photo, text); drawTexts(photo); },
+                    onRemove: (id) => { photo.edit.texts = photo.edit.texts.filter((text) => text.id !== id); drawTexts(photo); renderPanel(); },
+                    onEdit: (text) => { select(photo.id); typeText(text); },
+                }));
+            }
             pageObserver?.disconnect();
             pageObserver = new IntersectionObserver((entries) => {
                 if (gesture) return;
@@ -116,7 +142,85 @@ export function createCarousel(flow, { files = [], notice = null, onClose, model
             }, { root: pager, threshold: [0.6] });
             for (const page of pager.children) pageObserver.observe(page);
         }
-        for (const photo of model.photos) drawPage(photo);
+        for (const photo of model.photos) { drawPage(photo); drawTexts(photo); }
+    }
+
+    // ---- texts ----------------------------------------------------------------------
+    const textCount = () => model.photos.reduce((sum, photo) => sum + (photo.edit.texts?.length || 0), 0);
+    const canAddText = () => Boolean(selected()) && (selected().edit.texts?.length || 0) < TEXT_MAX && textCount() < POST_TEXT_MAX;
+    const keepText = (photo, text) => saveText(photo.edit.texts ||= [], text, { limit: PHOTO_TEXT_LIMIT, room: POST_TEXT_MAX - textCount() });
+    function drawTexts(photo) { layers.get(photo.id)?.render({ texts: photo.edit.texts || [], hiddenId: editingId }); }
+    /** The typing screen on `text`, over the dimmed photo with everything else put away. */
+    function typeText(text) {
+        const photo = selected();
+        if (!photo || busy()) return;
+        tool = null;
+        setMessage(null);
+        renderPanel();
+        editingId = text.id;
+        root.classList.add("is-typing");
+        drawTexts(photo);
+        entry = openTextEntry(root, text, {
+            photo: true,
+            onDone: (draft) => {
+                entry = null;
+                editingId = null;
+                root.classList.remove("is-typing");
+                keepText(photo, draft);
+                drawTexts(photo);
+                renderPanel();
+            },
+        });
+    }
+
+    // ---- the sound -------------------------------------------------------------------
+    function renderSound() {
+        const chip = root?.querySelector("[data-fy-car-sound]");
+        if (!chip) return;
+        const open = chip.querySelector("[data-fy-car-sound-open]");
+        const title = model.sound?.title;
+        chip.hidden = !flow.sounds;
+        open.innerHTML = `${title ? `<i class="fy-sound-disc-art" aria-hidden="true">${POST_ICONS.music}</i>` : POST_ICONS.music}<span>${esc(title || SOUND_COPY.add)}</span>`;
+        open.setAttribute("aria-label", title ? `Sound: ${title}` : SOUND_COPY.add);
+        chip.querySelector("[data-fy-car-sound-off]").hidden = !title;
+        for (const button of chip.querySelectorAll("button")) button.disabled = busy();
+    }
+    /** It loops while the photos show: not over the empty state or the sound's sheet. */
+    async function playSound() {
+        const { sound: chosen } = model;
+        if (!root || !chosen || !model.photos.length || sheetOpen) return loop.stop();
+        if (!chosen.playURL) {
+            const again = await flow.sounds?.refresh(chosen);
+            if (!root || model.sound !== chosen) return;
+            if (!again) { setMessage(SOUND_COPY.download); return; }
+            model.sound = again;
+        }
+        void loop.play(model.sound);
+    }
+    async function openSound() {
+        if (busy() || !flow.sounds) return;
+        sheetOpen = true;
+        loop.stop();
+        const before = model.sound;
+        const next = await flow.sounds.editPhotos(before);
+        sheetOpen = false;
+        model.sound = next;
+        if (before && !next) model.keepsSilent = true;
+        if (next) model.keepsSilent = false;
+        if (!root) return;
+        renderSound();
+        void playSound();
+        void addRandomSound();
+    }
+    /** Photos without a sound get a random one, unless theirs was taken off. */
+    async function addRandomSound() {
+        const wanted = () => !model.sound && !model.keepsSilent;
+        if (!wanted() || !flow.sounds) return;
+        const found = await flow.sounds.autoForPhotos();
+        if (!found || !root || sheetOpen || !wanted()) return;
+        model.sound = { ...found };
+        renderSound();
+        void playSound();
     }
 
     function scrollToSelected(behavior = "smooth") {
@@ -160,7 +264,7 @@ export function createCarousel(flow, { files = [], notice = null, onClose, model
             button.classList.toggle("is-on", tool === id);
             button.setAttribute("aria-pressed", String(tool === id));
             if (id !== "crop" && id !== "filter") button.removeAttribute("aria-pressed");
-            button.disabled = busy() || !photo || (id === "cover" && selectedIndex() === 0);
+            button.disabled = busy() || !photo || (id === "cover" && selectedIndex() === 0) || (id === "text" && !canAddText());
         }
         root.querySelector("[data-fy-car-frame]").classList.toggle("is-cropping", tool === "crop");
         if (tool === "crop" && edit) {
@@ -201,6 +305,7 @@ export function createCarousel(flow, { files = [], notice = null, onClose, model
         renderStrip();
         renderDots();
         renderPanel();
+        renderSound();
     }
 
     // ---- the model -------------------------------------------------------------------
@@ -260,6 +365,7 @@ export function createCarousel(flow, { files = [], notice = null, onClose, model
         else if (pendingNotice) setMessage(pendingNotice);
         pendingNotice = null;
         render();
+        void playSound();
         requestAnimationFrame(() => scrollToSelected("instant"));
     }
 
@@ -272,6 +378,7 @@ export function createCarousel(flow, { files = [], notice = null, onClose, model
         if (!ok || index < 0) return;
         tool = null;
         const [photo] = model.photos.splice(index, 1);
+        if (!model.photos.length) loop.stop();
         releasePhoto(photo);
         model.selectedId = model.photos.length ? model.photos[Math.min(index, model.photos.length - 1)].id : null;
         render();
@@ -281,6 +388,7 @@ export function createCarousel(flow, { files = [], notice = null, onClose, model
     function onTool(id) {
         const photo = selected();
         if (!photo) return;
+        if (id === "text") return typeText(newText());
         if (id === "crop" || id === "filter") { tool = tool === id ? null : id; return renderPanel(); }
         if (id === "rotate") {
             edit((value) => { value.quarterTurns = (value.quarterTurns + 1) % 4; });
@@ -442,6 +550,8 @@ export function createCarousel(flow, { files = [], notice = null, onClose, model
         const target = event.target;
         if (target.closest("[data-fy-car-close]")) return void close();
         if (target.closest("[data-fy-car-next]")) return void next();
+        if (target.closest("[data-fy-car-sound-open]")) return void openSound();
+        if (target.closest("[data-fy-car-sound-off]")) { model.sound = null; model.keepsSilent = true; loop.stop(); return renderSound(); }
         if (target.closest("[data-fy-car-add]")) return root.querySelector("[data-fy-car-file]").click();
         if (target.closest("[data-fy-car-message]")) return setMessage(null);
         const tile = target.closest("[data-fy-car-tile]");
@@ -471,6 +581,7 @@ export function createCarousel(flow, { files = [], notice = null, onClose, model
 
     return {
         async enter(screen) {
+            await editorStyles();
             screen.innerHTML = markup();
             root = screen.querySelector("[data-fy-car]");
             root.addEventListener("click", onClick);
@@ -505,9 +616,14 @@ export function createCarousel(flow, { files = [], notice = null, onClose, model
             render();
             requestAnimationFrame(() => { onResize(); scrollToSelected("instant"); });
             root.querySelector("[data-fy-car-close]").focus({ preventScroll: true });
-            if (files.length) await importFiles(files);
+            void addRandomSound();
+            if (files.length) await importFiles(files); else void playSound();
         },
         leave() {
+            loop.close();
+            entry?.close();
+            for (const layer of layers.values()) layer.close();
+            layers.clear();
             window.removeEventListener("resize", onResize);
             pageObserver?.disconnect();
             root = null;
