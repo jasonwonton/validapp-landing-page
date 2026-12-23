@@ -279,7 +279,7 @@ export async function clearChatTextOutbox(userId) {
     if (ids.length) await withStore("readwrite", (store) => Promise.all(ids.map((id) => requestResult(store.delete(id)))));
 }
 
-export async function putChatMediaOutbox(record) {
+export async function putChatMediaOutbox(record, { authorize } = {}) {
     if (!record?.id || !record?.user_id || !record?.file || !record?.kind) return null;
     const previous = await withNamedStore(MEDIA_STORE_NAME, "readonly", (store) => requestResult(store.get(record.id))).catch(() => null);
     const now = Date.now();
@@ -311,6 +311,25 @@ export async function putChatMediaOutbox(record) {
         attempts: Number(record.attempts ?? previous?.attempts ?? 0),
         next_attempt_at: Number(record.next_attempt_at ?? previous?.next_attempt_at ?? 0),
     };
+    // A paste still belongs to its room while storage is pending. Even
+    // another tab recovering the outbox must ignore it until revalidated.
+    if (authorize) {
+        if (!authorize()) return null;
+        await withNamedStore(MEDIA_STORE_NAME, "readwrite", (store) =>
+            requestResult(store.put({ ...saved, kind: "pending_paste" })));
+        // A housekeeping failure does not undo a successful storage commit.
+        await pruneMedia().catch(() => null);
+        return withNamedStore(MEDIA_STORE_NAME, "readwrite", async (store) => {
+            if (!await requestResult(store.getKey(saved.id)) || !authorize()) return null;
+            // Let the foreground send go first. A crashed tab still recovers.
+            saved.next_attempt_at = Date.now() + 60_000;
+            const queued = hydrateMediaRecord(saved);
+            await requestResult(store.put(saved));
+            if (authorize()) return queued;
+            await requestResult(store.delete(saved.id));
+            return null;
+        });
+    }
     const hydratedSaved = hydrateMediaRecord(saved);
     await withNamedStore(MEDIA_STORE_NAME, "readwrite", (store) => requestResult(store.put(saved)));
     await pruneMedia();

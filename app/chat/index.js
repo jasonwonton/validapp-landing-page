@@ -8,6 +8,7 @@ import { viewOncePresentation } from './view-once.js';
 import { presenceLabel } from "./presence.js";
 import { reconcileKeyedElements } from "../keyed-list.js";
 import { ingestEnabled, ingestSegmentCount, photoPipeline, prepareChatMedia, prepareMementoImages } from "./media.js";
+import { bindPhotoPaste } from './photo-paste.js';
 import { createPhotoStickers } from './photo-stickers.js';
 import { bindVoiceGesture, createVoiceWaveform, VOICE_LOCKED_HINT } from './voice-interaction.js';
 import {
@@ -648,6 +649,25 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
     }
 
+    function pasteScope() {
+        const owner = userId(), revision = api.sessionRevision, visit = activation, chatId = store.state.activeChatId;
+        return () => {
+            if (!owner || !chatId || userId() !== owner || api.sessionRevision !== revision || activation !== visit ||
+                !visit?.isCurrent() || store.state.activeChatId !== chatId || roomScreen.classList.contains("hidden") ||
+                voiceMode || sharedMementoDraft || shootFirst || selectedChatMedia || chatMediaPublishing) return false;
+            const chat = store.state.detail?.chat;
+            if (chat?.id !== chatId || chat.membership_status !== "accepted" || chat.read_only) return false;
+            const mode = friendshipMode(chat);
+            return mode.kind === "normal" && mode.messagesLeft == null && !chat.people_request_messages_held;
+        };
+    }
+
+    const photoPaste = bindPhotoPaste({
+        composer: $(".chat-composer"), scope: pasteScope, getConfig, showToast,
+        preview: url => showMediaViewer(url, { label: "Preview selected photo" }),
+        publish: sendPastedPhoto, sendText: () => !store.state.replyToMessageId && sendMessage(),
+    });
+
     // Interaction-only code loads with the first room, outside the app shell.
     let roomTools = null;
     function loadRoomTools() {
@@ -890,6 +910,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (alt.innerHTML !== altMarkup) alt.innerHTML = altMarkup;
         alt.classList.toggle("hidden", !altMarkup);
         $(".chat-composer").classList.toggle("hidden", Boolean(altMarkup));
+        photoPaste.revalidate();
     }
 
     let followingBack = false;
@@ -1220,6 +1241,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         } catch { /* A failed optional module must leave ordinary chats usable. */ }
     }
     window.addEventListener("valid:signed-out", () => {
+        photoPaste.clear();
         closeCreation();
         requestsView?.reset();
         resetSearch();
@@ -1274,6 +1296,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         social?.cancelRecent();
         ensureHistoryReceipts();
         activation = context;
+        photoPaste.revalidate();
         if (chatDestinations && !linkHandler) {
             void import("./valid-link.js").then(({ createLinkHandler, renderLinkCard }) => {
                 linkCard = renderLinkCard;
@@ -1328,6 +1351,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     function showScreen(name) {
+        if (name !== "room") photoPaste.clear();
         if (name !== 'create') closeCreation();
         if (name !== 'room' && voiceMode) resetChatMediaComposer();
         // Leaving a friend request (Back) takes its open "…" sheet with it, unanswered.
@@ -1878,6 +1902,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const savedAnchor = savedPosition && !savedPosition.bottom
             ? savedPosition.anchors.map(anchor => store.messages().find(item => item.id === anchor.key)).find(Boolean) : null;
         if (store.state.activeChatId !== String(chatId)) {
+            photoPaste.clear();
             schoolOffer?.abort();
             store.state.typingUserIds.clear();
             // Someone already typing there (seen from the list) shows at once.
@@ -2650,8 +2675,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             return deliverMementoRecord(api, userId(), record, { onProgress });
         }
         if (record.kind !== "chat_media") throw new Error("This saved upload is not supported.");
+        const owner = userId(), revision = api.sessionRevision;
         const { deliverChatMedia } = await import("../media-delivery.js");
-        return deliverChatMedia(api, userId(), record, { onProgress, onStatus, signal });
+        if (record.user_id !== owner || userId() !== owner || api.sessionRevision !== revision) throw new Error("Media selection changed. Try again.");
+        return deliverChatMedia(api, owner, record, { onProgress, onStatus, signal });
     }
 
     async function retryPendingMediaUploads() {
@@ -2724,6 +2751,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             else showToast?.('The weekly game is unavailable. Please reopen Valid.');
             return;
         }
+        if (!retryRequestId && !automatic && !sendAnyway && photoPaste.active()) return photoPaste.submit();
         let body, dailyEntryId, replyToMessageId, draftImageURL = null, chatId, phoneNumberConfirmed = null;
         if (sendAnyway) {
             // Send anyway (ChatSendController.sendPhoneNumberAnyway): the same
@@ -4317,6 +4345,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
 
     function openChatMediaComposer() {
         if (!store.state.activeChatId || chatAccessUnavailable() || chatMediaPublishing) return;
+        photoPaste.clear();
         shootFirst = null;
         $("[data-chat-media-dialog]").classList.remove("is-shoot-first");
         renderCameraModeBars(null);
@@ -4814,25 +4843,53 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 : "This media could not be saved for a safe retry. Free some device storage and try again.";
             return;
         }
-        // Queued: show it in the chat and close the camera.
-        const previewURL = URL.createObjectURL(record.thumbnail || record.file);
-        const pendingId = `pending:${sendRequestId}`;
-        const latest = Math.max(0, ...store.messages(chatId).map((message) => message.room_sequence));
-        store.updateMessage(chatId, normalizeMessage({
-            id: pendingId, client_request_id: sendRequestId, chat_id: chatId, room_sequence: latest + 0.5,
-            sender_user_id: senderId, sender_first_name: getUser()?.first_name, kind: media.kind, body: null,
-            photo_image_url: media.kind === 'photo' && !viewOnce ? previewURL : null,
-            video_thumbnail_url: media.kind === 'video' && !viewOnce && record.thumbnail ? previewURL : null,
-            audio_url: media.kind === 'audio' ? previewURL : null, audio_duration_ms: media.durationMs,
-            view_once: viewOnce, view_once_opened_count: 0, view_once_recipient_count: 0, media_text_overlay: textOverlay,
-            reply_to_message_id: replyId, status: "active", viewer_is_sender: true, created_at: new Date().toISOString(), delivery_state: "sending",
-        }));
-        store.state.replyToMessageId = null;
         chatMediaUploadRequestId = chatMediaSendRequestId = null;
         chatMediaPublishing = false;
         chatMediaEncoded = null;
         $("[data-chat-media-dialog]").close();
         resetChatMediaComposer();
+        return showQueuedChatMedia(record, media.kind);
+    }
+
+    async function sendPastedPhoto(item) {
+        const chatId = store.state.activeChatId, senderId = userId();
+        const uploadId = item.uploadId ||= crypto.randomUUID();
+        const sendId = item.sendId ||= crypto.randomUUID();
+        const current = () => item.current() && item.isDraft();
+        const { file, thumbnail, previewHash } = item.photo;
+        const record = {
+            id: `${senderId}:chat-media:${uploadId}`, user_id: senderId, kind: "chat_media", chat_id: chatId,
+            file, thumbnail, preview_hash: previewHash, content_type: file.type, view_once: false,
+            reply_to_message_id: store.state.replyToMessageId || null, upload_request_id: uploadId, send_request_id: sendId,
+        };
+        const saved = await putChatMediaOutbox(record, { authorize: current }).catch(() => null);
+        if (!saved || !current()) {
+            await removeChatMediaOutbox(record.id).catch(() => null);
+            if (current()) showToast?.("This media could not be saved for a safe retry. Free some device storage and try again.");
+            return false;
+        }
+        item.queued = true;
+        return showQueuedChatMedia(record, "photo");
+    }
+
+    async function showQueuedChatMedia(record, kind) {
+        const { chat_id: chatId, user_id: senderId, send_request_id: sendRequestId, view_once: viewOnce,
+            duration_ms: duration, overlay: textOverlay, reply_to_message_id: replyId } = record;
+        const revision = api.sessionRevision;
+        const sameAccount = () => userId() === senderId && api.sessionRevision === revision;
+        const previewURL = URL.createObjectURL(record.thumbnail || record.file);
+        const pendingId = `pending:${sendRequestId}`;
+        const latest = Math.max(0, ...store.messages(chatId).map((message) => message.room_sequence));
+        store.updateMessage(chatId, normalizeMessage({
+            id: pendingId, client_request_id: sendRequestId, chat_id: chatId, room_sequence: latest + 0.5,
+            sender_user_id: senderId, sender_first_name: getUser()?.first_name, kind, body: null,
+            photo_image_url: kind === 'photo' && !viewOnce ? previewURL : null,
+            video_thumbnail_url: kind === 'video' && !viewOnce && record.thumbnail ? previewURL : null,
+            audio_url: kind === 'audio' ? previewURL : null, audio_duration_ms: duration,
+            view_once: viewOnce, view_once_opened_count: 0, view_once_recipient_count: 0, media_text_overlay: textOverlay,
+            reply_to_message_id: replyId, status: "active", viewer_is_sender: true, created_at: new Date().toISOString(), delivery_state: "sending",
+        }));
+        if (store.state.replyToMessageId === replyId) store.state.replyToMessageId = null;
         renderReplyDraft();
         renderMessages(true);
         successHaptic?.();
@@ -4841,12 +4898,15 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         try {
             const result = await deliverMediaRecord(record);
             await removeChatMediaOutbox(record.id);
+            if (!sameAccount()) return false;
             const sent = [].concat(result || []);
             dropPendingMessage(chatId, pendingId);
             for (const message of sent) store.updateMessage(chatId, { ...message, delivery_state: "sent" });
             if (store.state.activeChatId === chatId) { renderMessages(true); notificationNudge.sendConfirmed(); }
             scheduleChatRowRefresh(chatId);
+            return true;
         } catch (error) {
+            if (!sameAccount()) return false;
             if (chatTextSendIsRetryable(error)) {
                 await markChatMediaOutboxAttempt(record.id).catch(() => null);
                 scheduleMediaOutboxRetry(await listChatMediaOutbox(userId()).catch(() => []));
@@ -5825,6 +5885,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         stopTyping();
         clearSharedMementoDraft();
         if (voiceMode) resetChatMediaComposer();
+        photoPaste.clear();
         roomGeneration += 1;
         historyLoading = null;
         pendingRealtimeEvent = null;

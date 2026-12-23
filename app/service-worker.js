@@ -72,6 +72,7 @@ const APP_SHELL = [
     "./chat/notification-nudge.js",
     "./chat/store.js",
     "./chat/media.js",
+    "./chat/photo-paste.js",
     "./live-camera.js",
     "./camera/stream-request.js",
     "./camera/zoom-stops.js",

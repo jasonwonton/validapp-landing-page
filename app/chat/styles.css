@@ -1479,3 +1479,12 @@
 .group-friends-sheet button { font-size: 16px; color: var(--dark-teal); }
 .group-friend-result .chat-avatar { width: 40px; height: 40px; font-size: 16px; }
 .group-friend-result > span:last-child, .group-friends-sheet p { color: var(--muted); font-size: 14px; }
+
+.chat-photo-paste { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 10px 10px 0; }
+.chat-photo-paste span { flex: 1; min-width: 0; display: grid; gap: 3px; font-size: 16px; }
+.chat-photo-paste small { color: var(--muted); font-size: 12px; }
+.chat-photo-paste button { width: 44px; height: 44px; padding: 0; border: 0; color: inherit; background: transparent; }
+.chat-photo-paste .chat-paste-preview { width: 74px; height: 74px; border: 2px solid var(--outline); border-radius: 14px; overflow: hidden; }
+.chat-paste-preview img { width: 100%; height: 100%; object-fit: cover; }
+.chat-composer:has(.chat-photo-paste:not(.hidden)) .chat-send-button { display: grid; }
+.chat-composer:has(.chat-photo-paste:not(.hidden)) .chat-mic-button { display: none; }
