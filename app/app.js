@@ -2140,7 +2140,7 @@ function renderProfilePolls(container, questions, emptyMessage) {
         const pollKey = `${question.question_id || question.id || index}`;
         return `<button class="profile-poll-row" type="button" data-top-poll="${escapeHTML(pollKey)}" aria-label="Open poll: ${escapeHTML(question.question_text)}">
             <div class="profile-poll-art">${tiles ? `<b class="known-rank" aria-hidden="true">#${index + 1}</b>` : ""}${publicImageMarkup(question.image_url) || `<span>${tiles ? escapeHTML(Array.from(question.question_text?.trim() || "?")[0].toUpperCase()) : index + 1}</span>`}</div>
-            <div class="profile-poll-copy"><strong>${escapeHTML(question.question_text)}</strong><span>${uiIcon("heart")} ${Number(question.vote_count || 0).toLocaleString()} votes</span></div>
+            <div class="profile-poll-copy"><strong>${escapeHTML(question.question_text)}</strong><span>${uiIcon("heart")} ${Number(question.vote_count || 0).toLocaleString()}${tiles ? "" : " votes"}</span></div>
             <span class="profile-poll-chevron" aria-hidden="true">›</span>
         </button>`;
     }).join("");
@@ -2261,6 +2261,12 @@ function academicLine(profile) {
         profile.past_school_name && profile.past_school_name+" alum"].filter(Boolean).join(" · ");
 }
 
+// OwnProfileRedesignHeader / the visitor card: the school, then the grade with
+// the streak (own profile) and the past school (visitor) on their own lines.
+function schoolLinesMarkup(school, grade, streak = "") {
+    return school || grade || streak ? `<div class="profile-school-meta">${school ? `<span class="profile-school-meta-item"><span aria-hidden="true">\u{1F3EB}</span><span>${escapeHTML(school)}</span></span>` : ""}${grade || streak ? `<span class="profile-school-meta-item">${grade ? `<span aria-hidden="true">\u{1F393}</span><span>${escapeHTML(grade)}</span>` : ""}${streak}</span>` : ""}</div>` : "";
+}
+
 function renderProfilePanel() {
     const profile = state.profile;
     if (!profile) return;
@@ -2271,6 +2277,7 @@ function renderProfilePanel() {
     const grade = showsSchool ? academicLine(profile).replace(/^Grade\s+/i, "") : "";
     const canChangeInformation = profile.can_change_information !== false;
     const streak = Math.max(0, Number(profile.current_streak || 0));
+    const streakMarkup = streak ? `<span class="profile-streak ${profile.streak_needs_activity ? "needs-activity" : ""}" aria-label="${streak} day streak">${uiIcon("fire")} ${streak}</span>` : "";
     const pendingPhoto = state.pendingProfilePhoto;
     const hasProfilePhoto = Boolean(pendingPhoto || (imageURL && !String(profile.profile_picture_url || "").includes("default.png")));
     const redesigned = profileRedesign();
@@ -2287,7 +2294,7 @@ function renderProfilePanel() {
     // Late privacy reads replace the stat. Restore focus only if the user
     // is still there, without restarting the scroll or pulling them back.
     const refocusAura = document.activeElement?.matches("[data-profile-stat='aura'].profile-notification-target");
-    $("#profileCard").innerHTML = `<article class="full-profile-card">
+    $("#profileCard").innerHTML = `<article class="full-profile-card ${hasProfilePhoto ? "has-photo" : ""}">
         <button class="profile-photo-button ${pendingPhoto ? `photo-${pendingPhoto.status}` : ""}" type="button" data-edit-photo aria-label="${pendingPhoto?.status === "failed" ? "Photo upload failed. Try again" : pendingPhoto ? "Uploading profile picture" : "Change profile picture"}" ${pendingPhoto?.status === "uploading" ? 'aria-busy="true"' : ""}>
             <span class="full-profile-avatar">${pendingPhoto ? `<img decoding="async" src="${escapeHTML(pendingPhoto.url)}" alt="">` : imageURL ? profileImageMarkup(profile, [profile.profile_picture_url_medium, profile.profile_picture_url]) : `<span>${escapeHTML(initials(profile))}</span>`}</span>
             ${pendingPhoto?.status === "uploading" ? '<span class="photo-upload-spinner" aria-hidden="true"></span>' : ""}
@@ -2296,9 +2303,9 @@ function renderProfilePanel() {
         ${pendingPhoto?.status === "failed" ? '<p class="profile-photo-warning" role="status">Upload failed. Tap your photo to try again.</p>' : ""}
         ${hasProfilePhoto || redesigned ? "" : '<p class="profile-photo-warning">\u26a0\ufe0f Users without profile pictures receive less votes.</p>'}
         <h3>${escapeHTML(displayName(profile))}</h3>
-        <div class="profile-identity-line"><span class="profile-handle">@${escapeHTML(profile.username || "valid")}</span>${streak ? `<span class="profile-streak ${profile.streak_needs_activity ? "needs-activity" : ""}" aria-label="${streak} day streak">${uiIcon("fire")} ${streak}</span>` : ""}</div>
+        <div class="profile-identity-line"><span class="profile-handle">@${escapeHTML(profile.username || "valid")}</span>${redesigned ? "" : streakMarkup}</div>
         <button class="profile-bio-button ${profile.bio ? "" : "empty"}" type="button" data-edit-bio>${profile.bio ? escapeHTML(profile.bio) : '<span>Add bio</span><span class="profile-add-bio-icon" aria-hidden="true">+</span>'}</button>
-        ${(schoolName || grade) ? `<div class="profile-school-meta">${schoolName ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolName)}</span></span>` : ""}${grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(grade)}</span></span>` : ""}</div>` : ""}
+        ${redesigned ? schoolLinesMarkup(schoolName, grade, streakMarkup) : (schoolName || grade) ? `<div class="profile-school-meta">${schoolName ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolName)}</span></span>` : ""}${grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(grade)}</span></span>` : ""}</div>` : ""}
         ${redesigned ? `<button type="button" data-edit-profile aria-label="Profile information">${uiIcon("edit")}</button>
         <button type="button" data-profile-settings aria-label="Settings">${uiIcon("gear")}</button>
         <div class="profile-type" hidden><span>Main</span><button type="button" data-profile-fy>For You</button></div>` : `<button class="profile-information-inline" type="button" data-edit-profile>
@@ -2321,10 +2328,14 @@ function renderProfilePanel() {
     }
     if (redesigned && forYouMayShow() && state.activePanel === "profile") {
         syncForYou();
-        void forYouPromise?.then((fy) => fy.mountProfileSwitch(card.querySelector(".profile-type"))).catch(() => null);
-    }
+        const slot = card.querySelector(".profile-type");
+        void Promise.resolve(forYouPromise).then((fy) => fy?.mountProfileSwitch(slot)).catch(() => null)
+            .then(() => slot.isConnected && profilePage((page) => page.forYouSettled(slot)));
+    } else if (redesigned) profilePage((page) => page.forYouSettled(null));
     renderSchoolEmail();
-    renderProfileHighlights(redesigned);
+    if (redesigned) profilePage((page) => page.render());
+    else if (openProfilePage) openProfilePage.render();
+    else $("#profileNew").hidden = $("#profileKnownFor").hidden = true;
     if (friendsMayShow() || addLinksPromise) void addLinks().then((links) => links.mountShare($("#profileCard .full-profile-card"), profile)).catch(() => null);
     renderSchoolCard();
     renderGodModeCard();
@@ -2351,35 +2362,51 @@ function renderMemoriesEntry() {
     vaultPromise.then((vault) => vault.renderEntry(entry)).catch(() => { vaultPromise = null; });
 }
 
-function renderProfileHighlights(enabled) {
-    const fresh = $("#profileNew");
-    const known = $("#profileKnownFor");
-    fresh.hidden = known.hidden = true;
-    fresh.replaceChildren();
-    known.replaceChildren();
-    if (!enabled || state.activePanel !== "profile") return;
-    const locked = isFeedVoteLocked();
-    const unread = personalInboxUnreadCounts().polls;
-    if (locked || unread) {
-        const goal = Number(state.classmatesStatus?.required_votes);
-        const cast = Math.max(0, Number(state.classmatesStatus?.votes_cast || 0));
-        const left = goal - cast;
-        fresh.hidden = false;
-        fresh.innerHTML = `<h3>New</h3>` + (locked
-            ? `<p>Vote on ${left} more ${left === 1 ? "poll" : "polls"} to unlock your Inbox.</p>
-                <progress value="${cast}" max="${goal}" aria-label="${cast} of ${goal} votes"></progress>
-                <button type="button" class="primary-button" data-school-unlock="vote">Vote now</button>`
-            : `<button type="button" class="profile-unread" data-profile-inbox>${uiIcon("lock-filled")} ${unread} new ${unread === 1 ? "pick" : "picks"}<span aria-hidden="true">›</span></button>`);
-    }
-    const questions = state.topQuestionsAllTime;
-    if (!questions?.length) return;
-    known.hidden = false;
-    known.innerHTML = '<h3>Known for</h3><div class="known-tiles"></div>';
-    renderProfilePolls(known.querySelector(".known-tiles"), questions.slice(0, 3));
-    if (questions.length > 3) {
-        known.insertAdjacentHTML("beforeend", '<details><summary>See all</summary><div></div></details>');
-        renderProfilePolls(known.querySelector("details div"), questions.slice(3));
-    }
+// The redesigned profile's New, checklist, Known for and More (app/profile/page.js).
+let openProfilePage = null;
+let profilePagePromise = null;
+function profilePage(use) {
+    if (openProfilePage) return void use(openProfilePage);
+    profilePagePromise ||= import("./profile/page.js").then(({ createProfilePage }) => {
+        openProfilePage = createProfilePage({
+            state, $, getAPI: () => api, escapeHTML, avatarMarkup, promptForKey, renderPolls: renderProfilePolls, accountScope,
+            enabled: profileRedesign, relativeTime: shortRelativeTime, locked: isFeedVoteLocked, hidesRow: hidesBlockedFeedRow,
+            unreadCounts: personalInboxUnreadCounts, hasGodMode: hasActiveGodMode, godModePrice: godModeCardPrice, invites: godModeInviteProgress,
+            tbhEnabled: tbhRequestsEnabled, tbhCost: tbhAuraCost, openScreen: openDetailScreen, closeScreen: closeDetailScreen,
+            loadInbox: loadProfileInbox, openInbox: openProfileInbox, openPoll: openTopPoll, openGodMode: openGodModePitch, openBio: openBioDialog,
+            play: () => switchPanel("play"), requestTbh: openTbhRequestPurchase, invite: (row) => shareProfileInvite(row, "imessage"),
+            openQuestions: () => openQuestionDialog({ section: "history" }),
+            openTbhRequest: (id) => { openProfileInbox(); openTbhComposer(id); },
+            openPick: (id) => {
+                const pick = state.personalFeedItems.find((item) => String(item.question_answer_id) === id);
+                openProfileInbox();
+                if (!pick || isFeedVoteLocked()) return;
+                if (!state.feedItems.some((item) => String(item.question_answer_id) === id)) state.feedItems.unshift(pick);
+                void openFeedDetail(pick.question_answer_id);
+            },
+        });
+        return openProfilePage;
+    });
+    profilePagePromise.then(use, () => { profilePagePromise = null; });
+}
+
+// The New card follows the Inbox's counts, the price and the invite progress.
+function renderProfileNew() {
+    if (state.activePanel === "profile" && profileRedesign()) openProfilePage?.renderNew();
+}
+
+function openProfileInbox() {
+    void forYouPromise?.then((fy) => fy.showFeed());
+    openFeedInboxFilter("all");
+}
+
+// ProfileNewSummary.refresh: the Inbox's own reads, first page only, so an
+// Inbox scrolled further keeps its rows.
+async function loadProfileInbox() {
+    if (state.personalFeedItems.length <= PERSONAL_FEED_PAGE_SIZE) void refreshLockedUnreadVoteCount();
+    if (state.feedType === "personal") void loadAnonymousInbox();
+    if (tbhRequestsEnabled() && state.tbhInboxItems.length > PERSONAL_FEED_PAGE_SIZE) return { status: "fulfilled" };
+    return tbhRequestsEnabled() ? loadTbhContent() : { status: "fulfilled" };
 }
 
 function renderSchoolCard() {
@@ -2434,21 +2461,23 @@ function renderSchoolCard() {
         }).join("")}</div>${lockOverlay}</div>` : locked
             ? `<div class="school-leaderboard-wrap locked"><div class="school-placeholder-strip" aria-hidden="true">${"<span><i></i><b></b><em></em></span>".repeat(3)}</div>${lockOverlay}</div>`
             : `<p>No classmates on Valid yet. Invite a friend to unlock this feed!</p>`}
-        ${compact && state.profile?.school_id ? `<button class="primary-button" type="button" data-profile-ask>${uiIcon("paperplane")}Ask a classmate</button>` : ""}
+        ${compact && state.profile?.school_id && state.config?.enable_ngl_link !== false ? `<button class="primary-button" type="button" data-profile-ask>${uiIcon("paperplane")}Ask a classmate</button>` : ""}
         <div class="school-card-actions"><button id="findContactsButton" class="secondary-button" type="button">${compact ? uiIcon("person-2-fill") : ""}Contacts</button><button id="viewClassmatesButton" class="secondary-button" type="button">${compact ? '<img alt="" decoding="async" width="18" height="18" src="../assets/app/profile-graduation-cap.svg">' : ""}Classmates</button></div>
     </article>`;
 }
 
+// ProfileInviteTrackerView: counted friends, those still waiting, then open slots.
 function profileInviteTracker({ goal, progress, reached }) {
     const left = Math.max(0, goal - progress);
-    // For a large server goal show the current group of six, keeping the full total above it.
-    const offset = Math.floor(Math.min(progress, goal - 1) / 6) * 6;
-    const slots = Array.from({ length: Math.min(6, goal - offset) }, (_, index) => offset + index < progress
-        ? `<span class="invite-counted">${uiIcon("check")}Joined</span>`
-        : '<button type="button" data-profile-invite="imessage"><span aria-hidden="true">+</span>Invite</button>');
+    const pending = Number(state.inviteStatus?.god_mode_invite_pending) || 0;
+    const slots = Array.from({ length: Math.min(6, goal) }, (_, index) => index < progress
+        ? `<span class="invite-counted"><i>${uiIcon("person-2-fill")}<b>${uiIcon("check")}</b></i>\u2713</span>`
+        : index < progress + pending ? `<span class="invite-waiting"><i>${uiIcon("person-2-fill")}<b>${uiIcon("clock")}</b></i></span>`
+            : '<button type="button" data-profile-invite="imessage"><span aria-hidden="true">+</span>Invite</button>');
     return `<div class="invite-counts"><strong>${progress} of ${goal} friends</strong>
-        <small>${reached ? "God Mode invite goal reached" : `${left} more to earn God Mode`}</small></div>
-        <div class="invite-slots">${slots.join("")}</div>`;
+        ${reached ? "" : `<small>${left} more for a week of God Mode</small>`}</div>
+        <div class="invite-slots" role="group" aria-label="${progress} counted, ${Math.min(pending, left)} waiting, ${Math.max(0, slots.length - progress - pending)} empty">${slots.join("")}</div>
+        <small class="invite-rule">A friend counts after 3 days on Valid</small>`;
 }
 
 function godModeInviteGoal() {
@@ -2470,12 +2499,13 @@ function profileCardKey(...fields) {
 
 // SettingsView+InviteAndPurchases.inviteFriendsSection.
 function renderProfileInviteCard() {
+    renderProfileNew();
     const container = $("#profileInviteCard");
     const invites = godModeInviteProgress();
     const creator = state.config?.enable_god_mode_ugc_program === true;
     const compact = profileRedesign() && !hasActiveGodMode();
     const shareLabel = isAndroidDevice() ? "Share invite link" : "Invite via iMessage";
-    const signature = profileCardKey(invites, profileEarns(invites), creator, compact, shareLabel);
+    const signature = profileCardKey(invites, state.inviteStatus?.god_mode_invite_pending, profileEarns(invites), creator, compact, shareLabel);
     if (container.firstElementChild?.inviteSignature === signature) return;
     const reward = compact && invites ? profileInviteTracker(invites) : invites
         ? `<p class="profile-invite-reward">${invites.reached ? "God Mode invite goal reached " : `Get ${invites.goal} verified friends to join for `}<strong>\u{1F451} GOD MODE</strong></p>
@@ -2738,6 +2768,7 @@ function renderTabBadges() {
     const picture = state.profile?.profile_picture_url;
     const needsPicture = Boolean(state.profile) && (!picture || String(picture).includes("default.png"));
     $("#profileTabBadge").classList.toggle("hidden", !needsPicture);
+    renderProfileNew();
 }
 
 // The bell (activity/, six7 docs/activity-inbox.md): the Chats header's bell,
@@ -3082,19 +3113,26 @@ function refreshGodModeMemify(userId) {
     }).catch(() => {});
 }
 
+function godModeCardPrice() {
+    const plans = godModeWebPlans();
+    return plans ? `${formatCents(plans.yearly.price_cents)}/year`
+        : state.godModeBilling?.userId !== api.user?.id || checkoutBlock() ? "" : weeklyPrice();
+}
+
 function renderGodModeCard() {
     const active = api.user?.subscribed_user === true;
     const userId = api.user?.id;
     const valueProps = godModeCardLines(userId);
-    const compact = profileRedesign() && !active;
-    const plans = godModeWebPlans();
-    const loading = state.godModeBilling?.userId !== userId;
+    const redesigned = profileRedesign();
+    const compact = redesigned && !active;
     const blocked = checkoutBlock();
-    const price = plans ? `${formatCents(plans.yearly.price_cents)}/year` : loading || blocked ? "" : weeklyPrice();
+    const price = godModeCardPrice();
+    const reveals = Number.isInteger(state.profile?.remaining_reveals) ? Math.max(0, state.profile.remaining_reveals) : null;
     // SettingsView.task: Memify's line waits for the server's yes.
     refreshGodModeMemify(userId);
+    renderProfileNew();
     const container = $("#godModeCard");
-    const signature = profileCardKey(active, compact, blocked, compact ? godModeRevealsPerWeek() : valueProps);
+    const signature = profileCardKey(active, redesigned, blocked, compact ? godModeRevealsPerWeek() : redesigned ? reveals : valueProps);
     if (container.firstElementChild?.offerSignature === signature) {
         // Price can arrive after the Start button is already under a finger.
         const label = container.querySelector(".god-mode-title small");
@@ -3105,7 +3143,7 @@ function renderGodModeCard() {
         <div class="god-mode-title"><span>${GOD_MODE_CROWN_ICON}</span><div><strong>${active ? "God Mode Active" : "God Mode"}</strong><small>${active ? "Your benefits are active" : escapeHTML(price)}</small></div>${active ? `<span class="god-mode-active">\u2728 Active</span>` : ""}</div>
         ${compact ? `<div class="profile-benefits"><strong>See who picked you in polls.</strong>
             <span>${godModeRevealsPerWeek()} reveals a week · first-letter hints</span>
-            <span>2x aura · boosted in polls</span></div>` : `<p class="god-mode-benefits-heading">${active ? "You\u2019re enjoying:" : "Go legendary with:"}</p>
+            <span>2x aura · boosted in polls</span></div>` : redesigned ? (reveals === null ? "" : `<p>${reveals} ${reveals === 1 ? "reveal" : "reveals"} left this week</p>`) : `<p class="god-mode-benefits-heading">${active ? "You\u2019re enjoying:" : "Go legendary with:"}</p>
         <ul>${valueProps.map((prop) => `<li>${escapeHTML(prop)}</li>`).join("")}</ul>`}
         ${active ? "" : `<button class="god-mode-start-button" type="button" data-open-god-mode><span><strong>${blocked ? "Earn God Mode" : "Start God Mode"}</strong></span></button>`}
     </article>`;
@@ -3602,7 +3640,8 @@ function renderAuraPurchases() {
         return `<button class="aura-price-button ${insufficient ? "insufficient" : ""}" type="button" data-buy-aura="${kind}" aria-label="${escapeHTML(ariaLabel)}" ${active || insufficient ? "disabled" : ""}>${active ? "Active" : `<span>${cost.toLocaleString()}</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="aura">`}</button>`;
     };
     // SettingsView+InviteAndPurchases.perksSection's titles and subtitles.
-    container.innerHTML = `<article class="purchase-row"><span><strong>Get boosted</strong><small>Guaranteed to find out what your classmates think of you \u{1F4AC}</small></span>${purchaseButton("global", globalCost, globalBoost ? "Global boost active" : `Get boosted for ${globalCost.toLocaleString()} aura`, Boolean(globalBoost))}</article>
+    const boostedShort = profileRedesign() && !globalBoost && aura < globalCost;
+    container.innerHTML = `<article class="purchase-row ${boostedShort ? "boost-shortfall" : ""}"><span><strong>Get boosted</strong>${boostedShort ? `<small>You need ${(globalCost - aura).toLocaleString()} more aura</small>` : ""}<small>Guaranteed to find out what your classmates think of you \u{1F4AC}</small></span>${boostedShort ? '<button type="button" class="play-to-earn" data-school-unlock="vote">Play to earn it</button>' : purchaseButton("global", globalCost, globalBoost ? "Global boost active" : `Get boosted for ${globalCost.toLocaleString()} aura`, Boolean(globalBoost))}</article>
         <article class="purchase-row"><span><strong>Target a classmate</strong><small>They won't know who targeted them \u{1F92B}</small></span>${purchaseButton("targeted", targetedCost, `Target a classmate for ${targetedCost.toLocaleString()} aura`)}</article>
         ${tbhRequestsEnabled() ? `<article class="purchase-row"><span><strong>Request a TBH</strong><small>Ask a classmate for their honest take on you.</small></span>${purchaseButton("tbh", tbhCost, `Request a TBH for ${tbhCost.toLocaleString()} aura`)}</article>` : ""}
         <article class="purchase-row"><span><strong>Submit a school question</strong><small>Anonymously create a poll that your school will answer.</small></span>${purchaseButton("question", questionCost, `Submit a school question for ${questionCost.toLocaleString()} aura`)}</article>`;
@@ -4243,39 +4282,49 @@ function renderClassmateProfile() {
     const redesigned = profileRedesign();
     if (redesigned) ensureProfileStyles();
     $("#classmateProfileDialog").classList.toggle("visitor-v4", redesigned);
-    $("#classmateProfileDialog .classmate-profile-header > strong").textContent = redesigned ? "Main profile" : "Profile";
+    $("#classmateProfileDialog .classmate-profile-header > strong").textContent = "Profile";
     $("#classmateAllTimePollsHeading").textContent = redesigned ? "Known for" : "Top Polls All Time";
-    $("#classmateAllTimePolls").classList.toggle("known-tiles", redesigned && !!state.selectedClassmateTopQuestionsAllTime?.length);
+    const allTime = state.selectedClassmateTopQuestionsAllTime;
+    // Their all-time top three, or this week's while they have none.
+    const known = redesigned ? (allTime?.length ? allTime : allTime && state.selectedClassmateTopQuestionsWeekly)?.slice(0, 3) : allTime;
+    $("#classmateAllTimePolls").classList.toggle("known-tiles", redesigned && !!known?.length);
+    // VisitorProfileLines.offersTbhRequest: the server's own rule, the same school.
     const offerTbh = redesigned && tbhRequestsEnabled() && !profile.rowPreview && profile.user_id && profile.user_id !== api.user.id
-        && state.classmatesStatus?.is_unlocked === true && (state.directorySelection === profile.user_id
-            || state.classmateDirectory?.some(person => person.user_id === profile.user_id));
+        && state.profile?.school_id != null && String(profile.school_id) === String(state.profile.school_id);
     // Only the school the server sent, as on the iPhone: one withheld (School and grade set to No one) shows none.
     const schoolLine = profile.school_name || null;
     // A feed row's name and photo until the profile answers: no stand-in handle or counts.
     const loading = profile.rowPreview === true;
-    const stat = (value) => loading ? "" : Number(value || 0).toLocaleString();
+    const stat = (value) => redesigned ? (!loading && Number.isFinite(value) ? value.toLocaleString() : "–") : loading ? "" : Number(value || 0).toLocaleString();
+    const streak = redesigned && Math.max(0, Number(profile.current_streak || 0));
     const token = state.selectedClassmateAskTarget?.public_token;
     const askURL = token && "../a/" + encodeURIComponent(token);
     const firstName = escapeHTML(profile.first_name || displayName(profile));
+    const avatar = profileImageMarkup(profile, [profile.profile_picture_url_medium, profile.profile_picture_url]);
     $("#classmateProfileCard").innerHTML = `<article class="full-profile-card classmate-profile-card">
-        <span class="full-profile-avatar">${profileImageMarkup(profile, [profile.profile_picture_url_medium, profile.profile_picture_url])}</span>
+        ${redesigned ? `<span class="visitor-tag">Main profile</span><button type="button" class="full-profile-avatar" data-enlarge-photo aria-label="${escapeHTML(`${displayName(profile)}'s profile photo`)}">${avatar}</button>`
+        : `<span class="full-profile-avatar">${avatar}</span>`}
         <h3>${escapeHTML(displayName(profile))}</h3>
-        <div class="profile-handle">${profile.username ? `@${escapeHTML(profile.username)}` : loading ? "" : "Valid classmate"}</div>
+        <div class="profile-handle">${profile.username ? `@${escapeHTML(profile.username)}` : loading ? "" : "Valid classmate"}${streak ? `<span class="profile-streak" aria-label="${streak} day streak">${uiIcon("fire")} ${streak}</span>` : ""}</div>
+        ${redesigned ? `<div class="visitor-relation" data-friend-relation hidden></div>
+        ${schoolLinesMarkup(schoolLine, profile.grade && (schoolLine ? academicLine({ ...profile, past_school_name: null }) : formatGrade(profile.grade)))}
+        ${profile.past_school_name && schoolLine ? `<div class="visitor-alum">${escapeHTML(profile.past_school_name)} alum</div>` : ""}
+        <div class="school-email-slot" data-school-email-badge hidden></div>` : ""}
         ${profile.bio ? `<p class="profile-bio">${escapeHTML(profile.bio)}</p>` : ""}
-        ${(schoolLine || profile.grade) ? `<div class="profile-school-meta">${schoolLine ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolLine)}</span></span>` : ""}${profile.grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(schoolLine ? academicLine(profile) : formatGrade(profile.grade))}</span></span>` : ""}</div>` : ""}
+        ${!redesigned && (schoolLine || profile.grade) ? `<div class="profile-school-meta">${schoolLine ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolLine)}</span></span>` : ""}${profile.grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(schoolLine ? academicLine(profile) : formatGrade(profile.grade))}</span></span>` : ""}</div>` : ""}
         ${redesigned ? "" : `<div class="friend-profile-slot" data-friend-profile-slot hidden></div>
             ${token ? `<a class="primary-button classmate-ask-button" href="${askURL}">${appSymbolMarkup("ask", "ask-me-symbol")}<span>Ask anonymously</span></a>` : ""}
             <div class="poke-profile-slot" data-poke-profile-slot hidden></div>`}
         <div class="profile-stats-grid ${tbhRequestsEnabled() ? "" : "single"}">
             <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart")}</span>${stat(profile.vote_count)}</strong><span>${redesigned ? "Picks" : "Votes Received"}</span></div>
-            ${redesigned && !loading && Number.isFinite(profile.aura_points) ? `<div class="profile-stat-card"><strong><img decoding="async" class="profile-aura-icon" src="../assets/app/aura.webp" alt="">${stat(profile.aura_points)}</strong><span>Aura</span></div>` : tbhRequestsEnabled() ? `<div class="profile-stat-card"><strong>${appSymbolMarkup("tbh", "profile-stat-symbol tbh-stat-symbol")}${stat(profile.tbh_unique_requester_count)}</strong><span>TBH Requests</span></div>` : ""}
+            ${redesigned ? `<div class="profile-stat-card"><strong><img decoding="async" class="profile-aura-icon" src="../assets/app/aura.webp" alt="">${stat(profile.aura_points)}</strong><span>Aura</span></div>` : tbhRequestsEnabled() ? `<div class="profile-stat-card"><strong>${appSymbolMarkup("tbh", "profile-stat-symbol tbh-stat-symbol")}${stat(profile.tbh_unique_requester_count)}</strong><span>TBH Requests</span></div>` : ""}
         </div>
         </article>${redesigned ? `<div class="visitor-actions">
             <div class="friend-profile-slot" data-friend-profile-slot hidden></div>
             <div class="poke-profile-slot" data-poke-profile-slot hidden></div>
             <div class="visitor-cards">
                 ${token ? `<a class="classmate-ask-button" href="${askURL}"><span class="ask-question" aria-hidden="true">?</span>
-                    <strong>Ask anonymously</strong><small>A question for ${firstName}</small><span>0 aura</span><small>Grade and gender shown</small></a>` : ""}
+                    <strong>Ask anonymously</strong><small>A question for ${firstName}</small><span>0 aura</span><small>${firstName} won’t see your name.</small></a>` : ""}
                 ${offerTbh ? `<button type="button" data-classmate-tbh><img alt="" decoding="async" src="../assets/app/aura.webp">
                     <strong>Request a TBH</strong><small>An honest note about you</small><span>${tbhAuraCost().toLocaleString()} aura</span><small>${firstName} sees your name</small></button>` : ""}
             </div>
@@ -4285,10 +4334,15 @@ function renderClassmateProfile() {
     } else {
         renderProfilePolls($("#classmateWeeklyPolls"), state.selectedClassmateTopQuestionsWeekly, "No polls this week yet");
     }
-    if (state.selectedClassmateTopQuestionsAllTime === null) {
+    if (allTime === null) {
         $("#classmateAllTimePolls").innerHTML = '<div class="profile-poll-empty">Loading...</div>';
     } else {
-        renderProfilePolls($("#classmateAllTimePolls"), state.selectedClassmateTopQuestionsAllTime, "No polls yet");
+        renderProfilePolls($("#classmateAllTimePolls"), known, "No polls yet");
+    }
+    $("#classmateKnownAll").hidden = !redesigned || allTime === null;
+    if (redesigned && profile.school_email_verified === true && state.config?.school_email_badge_enabled === true) {
+        const slot = $("#classmateProfileCard [data-school-email-badge]");
+        void import("./settings/school-email-badge.js").then((badge) => badge.mountBadge(slot)).catch(() => null);
     }
     if (friendsMayShow()) void friends().then((people) => people.renderProfileAction($("#classmateProfileDialog"), profile)).catch(() => null);
     if (pokesMayShow()) void pokes().then((module) => module.renderProfile($("#classmateProfileDialog"), profile)).catch(() => null);
@@ -4351,7 +4405,7 @@ async function openClassmateProfile(userId, fallbackPreview = null, { unavailabl
         getProfileRetryingBusy(userId, () => generation === state.classmateProfileGeneration
             && !$("#classmateProfileDialog").classList.contains("hidden")),
         api.getTopQuestions(userId, "weekly", 10),
-        api.getTopQuestions(userId, "all_time", 3),
+        api.getTopQuestions(userId, "all_time", profileRedesign() ? 10 : 3),
         api.getProfileAskTarget(userId),
     ]);
     if (generation !== state.classmateProfileGeneration) return;
@@ -4454,7 +4508,7 @@ async function refreshProfilePanelData() {
         { key: "profile", promise: api.getProfile(api.user.id) },
         { key: "currentUser", promise: api.getUser(api.user.id) },
     ];
-    if (profileRedesign()) requests.push({ key: "known", promise: api.getTopQuestions(api.user.id, "all_time", 10).catch(() => []) });
+    if (profileRedesign()) profilePage((page) => void page.refresh());
     if (!state.askLink) requests.push({ key: "askLink", promise: api.getAskLink(api.user.id) });
     if (!state.askAccess) requests.push({ key: "askAccess", promise: api.getAnonymousAskAccess(api.user.id) });
     if (!state.passkeyStatus) requests.push({ key: "passkeyStatus", promise: api.getPasskeyStatus() });
@@ -4472,7 +4526,6 @@ async function refreshProfilePanelData() {
                 state.profile = result.value;
                 writeAppCache("profile", result.value);
             }
-            if (request.key === "known") state.topQuestionsAllTime = Array.isArray(result.value) ? result.value : [];
             if (request.key === "currentUser") api.user = { ...api.user, ...result.value };
             if (request.key === "askLink") state.askLink = result.value;
             if (request.key === "askAccess") state.askAccess = result.value;
@@ -7390,7 +7443,7 @@ async function loadTbhContent() {
     if (sent.status === "fulfilled") state.tbhSentItems = (sent.value.items || []).map(mergePublicReaction);
     tbhPages.start({ pending: pending.value, inbox: inbox.value, sent: sent.value }, mergePublicReaction, current);
     renderFeed();
-    return true;
+    return inbox;
 }
 
 function selectedAnonymousQuestion() {
@@ -13166,10 +13219,6 @@ function bindEvents() {
         if (event.target.closest("[data-profile-settings]")) openDetailScreen($("#profileSettingsScreen"));
         if (event.target.closest("[data-close-settings]")) closeDetailScreen($("#profileSettingsScreen"));
         if (event.target.closest("[data-profile-friends]")) void friends().then((people) => people.open());
-        if (event.target.closest("[data-profile-inbox]")) {
-            void forYouPromise?.then((fy) => fy.showFeed());
-            openFeedInboxFilter("polls");
-        }
         if (event.target.closest("[data-open-god-mode]")) openGodModePitch();
         if (event.target.closest("[data-edit-photo]")) {
             if (state.pendingProfilePhoto?.status === "uploading") return;
@@ -13191,8 +13240,6 @@ function bindEvents() {
         if (schoolUnlock?.dataset.schoolUnlock === "invite") shareProfileInvite(schoolUnlock, "imessage");
         const rankedClassmate = event.target.closest("[data-school-classmate]");
         if (rankedClassmate) openClassmateProfile(rankedClassmate.dataset.schoolClassmate);
-        const poll = event.target.closest("[data-top-poll]");
-        if (poll) openTopPoll(poll.dataset.topPoll, state.topQuestionsAllTime);
         const purchase = event.target.closest("[data-buy-aura]");
         if (purchase?.dataset.buyAura === "global") openAuraSpend("global");
         if (purchase?.dataset.buyAura === "targeted") openTargetedBoostPicker();
@@ -13320,8 +13367,11 @@ function bindEvents() {
         if (event.target.closest("[data-report-classmate]")) { closeDetailActionMenus(); moderateSelectedClassmate("report"); }
         if (event.target.closest("[data-block-classmate]")) { closeDetailActionMenus(); moderateSelectedClassmate("block"); }
         const poll = event.target.closest("[data-top-poll]");
-        if (poll) openTopPoll(poll.dataset.topPoll, poll.closest("#classmateWeeklyPolls")
-            ? state.selectedClassmateTopQuestionsWeekly : state.selectedClassmateTopQuestionsAllTime);
+        const allTime = state.selectedClassmateTopQuestionsAllTime, weekly = state.selectedClassmateTopQuestionsWeekly;
+        if (poll) openTopPoll(poll.dataset.topPoll, poll.closest("#classmateWeeklyPolls") || !allTime?.length ? weekly : allTime);
+        if (event.target.closest("#classmateKnownAll")) profilePage((page) => page.openAll({ weekly, allTime }));
+        const photo = event.target.closest("[data-enlarge-photo]");
+        if (photo) void import("./profile/photo.js").then(({ enlargePhoto }) => enlargePhoto(photo)).catch(() => null);
         if (event.target.closest("[data-classmate-tbh]")) void openTbhRequestPurchase(state.selectedClassmateProfile);
     });
     $("#backToClassmatesButton").addEventListener("click", backToClassmates);

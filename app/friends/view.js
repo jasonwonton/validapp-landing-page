@@ -114,7 +114,8 @@ function warningBox(lines) {
 }
 
 /** One incoming request (ChatRequestRow): face, name, details, preview, warning, Remove / Add back, … */
-export function requestRowMarkup(card, { face, busy = false, now = new Date() }) {
+/** `badge`: the school email mark after the name, already markup. */
+export function requestRowMarkup(card, { face, busy = false, now = new Date(), badge = "" }) {
     const id = attr(card.user_id);
     const name = cardName(card);
     const preview = requestPreview(card);
@@ -123,7 +124,7 @@ export function requestRowMarkup(card, { face, busy = false, now = new Date() })
         <button class="friends-request-person" type="button" data-friends-person="${id}">
             ${faceMarkup(card, { url: face, size: "large", name })}
             <span class="friends-person-text">
-                <strong class="friends-name">${escapeHTML(name)}</strong>
+                <strong class="friends-name">${escapeHTML(name)}${badge}</strong>
                 ${requestDetails(card).map((line) => `<small>${escapeHTML(line)}</small>`).join("")}
                 ${preview ? `<span class="friends-preview"><span class="friends-preview-text">${escapeHTML(preview)}</span>${time ? `<span class="friends-preview-time"> · ${escapeHTML(time)}</span>` : ""}</span>` : ""}
             </span>
@@ -321,13 +322,19 @@ export function profileActionMarkup({ action, request, name, isPublic = false, b
     case "friends":
         return `<div class="friend-profile-actions is-friends">
             <span class="friend-profile-badge">${uiIcon("check")}<span>${escapeHTML(COPY.friendsBadge)}</span></span>
-            ${chatAvailable ? `<button class="secondary-button friend-profile-button is-quiet" type="button" data-friend-profile-act="chat" aria-label="${attr(COPY.chatWith(name))}" ${opening ? 'disabled aria-busy="true"' : ""}>${opening ? spinner : `${uiIcon("chat")}<span>${escapeHTML(COPY.chat)}</span>`}</button>` : ""}
+            ${chatAvailable ? `<button class="secondary-button friend-profile-button is-quiet" type="button" data-friend-profile-act="chat" aria-label="${attr(COPY.chatWith(name))}" ${opening ? 'disabled aria-busy="true"' : ""}>${opening ? spinner : `${uiIcon("message-fill")}<span>${escapeHTML(COPY.chat)}</span>`}</button>` : ""}
         </div>${errorLine}`;
     case "unavailable":
         return `<div class="friend-profile-actions"><span class="friend-profile-button is-unavailable" aria-disabled="true">${escapeHTML(title)}</span></div>`;
     default:
         return "";
     }
+}
+
+/** VisitorProfileLines: "✓ Friends · 3 mutual friends · Same school". */
+export function relationLineMarkup({ isFriend, connection }) {
+    const lines = [mutualFriends(connection?.mutual_count), connection?.same_school === true ? "Same school" : null].filter(Boolean);
+    return [isFriend && `<b>✓ ${escapeHTML(COPY.friendsBadge)}</b>`, ...lines.map(escapeHTML)].filter(Boolean).join(" · ");
 }
 
 // MARK: - Followers | Following | Friends (MyFollowsScreen)

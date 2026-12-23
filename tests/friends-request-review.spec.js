@@ -159,7 +159,7 @@ for (const theme of ["light","dark"]) test("incoming profile shows the warning b
     const confirm = page.getByRole("dialog",{name:"Do you know Chris?"});
     await expect(confirm).toContainText("They go to college.");
     await confirm.getByRole("button",{name:"Add back"}).click();
-    await expect(profile(page).locator(".friend-profile-badge")).toBeVisible();
+    await expect(profile(page).locator("[data-friend-relation]")).toContainText("✓ Friends");
     await expect(warning).toHaveCount(0);
 });
 

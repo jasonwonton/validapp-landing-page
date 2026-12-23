@@ -10,6 +10,7 @@ import { createFlows } from "../friends/flows.js";
 import { requestRowMarkup, faceMarkup, escapeHTML } from "../friends/view.js";
 import { COPY as FRIENDS_COPY } from "../friends/model.js";
 import { userMessage } from "../user-message.js";
+import { ensureBadgeStyles, markMarkup } from "../settings/school-email-badge.js";
 import { isGroupChatSummary, requestEntries } from "./models.js";
 
 export const REQUESTS_EXPLAINER = "Accept to add each other and start chatting.";
@@ -74,6 +75,13 @@ export function createChatRequests({
         return () => { keys.forEach((key) => handled.delete(key)); render(); };
     }
 
+    // Opening the request or profile explains the mark.
+    function verifiedMark(verified) {
+        if (!verified || getConfig()?.school_email_badge_enabled !== true) return "";
+        void ensureBadgeStyles();
+        return markMarkup();
+    }
+
     // ChatRequestRow for a chat invitation that is no add request: a group
     // (Decline / Join), or a plain 1:1 invite (Remove / Add back, "…").
     function chatRowMarkup(entry) {
@@ -92,7 +100,7 @@ export function createChatRequests({
             <button class="friends-request-person" type="button" data-request-open="${escapeHTML(entry.key)}" aria-description="Opens the request">
                 ${faceMarkup({ display_name: title }, { url: face, size: "large", name: title })}
                 <span class="friends-person-text">
-                    <strong class="friends-name">${escapeHTML(title)}</strong>
+                    <strong class="friends-name">${escapeHTML(title)}${verifiedMark(!group && chat.invited_by_school_email_verified === true)}</strong>
                     ${details.map((line) => `<small>${escapeHTML(line)}</small>`).join("")}
                     ${preview ? `<span class="friends-preview"><span class="friends-preview-text">${escapeHTML(preview)}</span></span>` : ""}
                 </span>
@@ -116,7 +124,8 @@ export function createChatRequests({
         const rows = [{ key: "intro", html: `<p class="chat-requests-explainer">${escapeHTML(REQUESTS_EXPLAINER)}</p>` }];
         for (const entry of entriesCache) {
             const html = entry.card
-                ? requestRowMarkup(entry.card, { face: faceURL(entry.card.profile_picture_url || entry.chat?.pair_profile_picture_url), busy: busy.has(entry.key) })
+                ? requestRowMarkup(entry.card, { face: faceURL(entry.card.profile_picture_url || entry.chat?.pair_profile_picture_url), busy: busy.has(entry.key),
+                    badge: verifiedMark(entry.card.school_email_verified === true || entry.chat?.pair_school_email_verified === true) })
                     .replace('<article class="friends-card friends-request"', `<article class="friends-card friends-request" data-request-key="${escapeHTML(entry.key)}"`)
                 : chatRowMarkup(entry);
             rows.push({ key: entry.key, html });

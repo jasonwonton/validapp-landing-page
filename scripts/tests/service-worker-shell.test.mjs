@@ -12,6 +12,9 @@ import { fileURLToPath } from "node:url";
 // (route modules, comments, chat outbox...) or is listed below as deliberately
 // network-only. The worker never runtime-caches unlisted responses.
 const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
+    ["profile/page.js", "Profile's New, Known for and checklist cards need live Inbox, poll and TBH reads"],
+    ["profile/photo.js", "a classmate's enlarged photo comes with their live profile"],
+    ["settings/school-email-badge.js", "the badge draws only what a live profile or chat answer says"],
     ["memento/school-feed.js", "School Memento cards need a fresh audience-filtered feed response"],
     ["memento/school-offer.js", "Sharing a daily Memento to School requires a live eligibility check"],
     ["chat/request-preview.js", "Request conversation previews require a live pending request and must never be cached"],
@@ -69,6 +72,10 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["notification-soft-prompt.js", "the notification ask ends in a Web Push subscription, which needs the network"],
     ["media-delivery.js", "delivers queued media; runs only online"],
     ["settings/notification-controls.js", "the fine notification controls load with the server's /notification-preferences answer and save through it; offline the sheet keeps the switches it last drew"],
+    ["chat/details.js", "Chat details reads the members and saves every change on the server"],
+    ["play-extras/end-card.js", "the end of a round shows the school's own For You posts, which play from the network"],
+    ["play-extras/midround-invite.js", "the mid-round invite reads the account's invite progress from the server"],
+    ["feedback/index.js", "the feedback card sends to the server"],
     ["chat/plan-recap.js", "Hangout photos require fresh server authorization for the current member"],
     ["chat/room-tools.js", "reporting and voice playback in an open chat need the network"],
     ["chat/people-search.js", "People results require current eligibility and block status"],

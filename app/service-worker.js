@@ -10,6 +10,8 @@ const APP_SHELL = [
     "./feed-play-polish.css",
     "./preferences.js",
     "./settings/appearance.js",
+    "./settings/screen.css",
+    "./settings/screen.js",
     "./app.js",
     "./reaction-state.js",
     "./reaction-ledger.js",

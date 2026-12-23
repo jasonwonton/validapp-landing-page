@@ -2393,12 +2393,17 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
     window.addEventListener("valid:config-refreshed", () => void showRoomCall());
 
+    const schoolEmailBadges = () => getConfig()?.school_email_badge_enabled === true;
+
     function renderRoomHeader(chat) {
         recap?.sync();
         syncGroupFriends();
         renderFriendshipState();
         renderRoomTyping();
-        $(".chat-room-title strong").textContent = chat?.display_name || "Chat";
+        const title = $(".chat-room-title strong");
+        title.textContent = chat?.display_name || "Chat";
+        const verified = schoolEmailBadges() && chat?.pair_school_email_verified === true && !isGroupChat(chat);
+        if (verified || title.dataset.schoolEmailVerified) void import("../settings/school-email-badge.js").then((badge) => badge.syncMark(title, verified)).catch(() => null);
         updateTitleHint(chat);
         const acceptedCount = Number(chat?.accepted_count || 0);
         renderRoomPresence(chat);

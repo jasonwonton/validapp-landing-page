@@ -15,7 +15,7 @@ import {
     COPY, displayName, firstName, headerLabel, hideQuickAdd, listFailureMessage, profileAction, quickAddCards, quickAddHidden,
     quickAddPlacement, rowPill, sameId, badgeText,
 } from "./model.js";
-import { headerButtonMarkup, profileActionMarkup, quickAddMarkup } from "./view.js";
+import { headerButtonMarkup, profileActionMarkup, quickAddMarkup, relationLineMarkup } from "./view.js";
 import { scheduleIntro } from "./intro.js";
 import { createWave, sentRequest } from "./wave.js";
 
@@ -376,10 +376,13 @@ export function createFriends({
         await Promise.all([store.loadRequests(), store.state.friends ? null : store.loadFriends()]);
         if (generation !== profile.generation) return;
         const id = profileRecord.user_id;
-        if (store.relation(id)) return renderProfile();
+        const known = store.relation(id);
+        if (known) renderProfile();
+        // The redesigned card also says how you know a friend (their card's connection).
+        if (known && (store.card(id) || !profile.dialog?.querySelector("[data-friend-relation]"))) return;
         if (store.canAddPeople() && profileRecord.username) {
             try { await store.lookup(profileRecord.username, { personId: id }); } catch (_) { /* The card says what failed. */ }
-        } else {
+        } else if (!known) {
             await store.loadAllFriends();
         }
         if (generation === profile.generation) {
@@ -421,6 +424,11 @@ export function createFriends({
             slot.hidden = !slot.innerHTML.trim();
         }
         syncProfileMenu(dialog, action === "friends");
+        const relation = dialog.querySelector("[data-friend-relation]");
+        if (relation) {
+            relation.innerHTML = enabled() ? relationLineMarkup({ isFriend: action === "friends", connection: action === "none" ? null : store.card(profile.person.user_id)?.connection }) : "";
+            relation.hidden = !relation.innerHTML;
+        }
     }
 
     const chatsOn = () => getConfig?.()?.enable_chats === true && getConfig?.()?.enable_web_chats === true || demoMode;
