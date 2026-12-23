@@ -36,7 +36,7 @@ async function mount(page, total = 750) {
         const root = document.createElement('div'); root.id = 'scroll-fixture'; document.body.replaceChildren(root);
         const view = createChatsView({ root, api, getUser: () => ({ id: 'scroll-user' }), getConfig: () => ({ enable_chats: true, enable_web_chats: true, enable_chat_daily_ledger: false }) });
         Object.assign(window.scrollFixture, { view, root });
-        await view.activate({}); await view.openChat(chat.id, { updateHistory: false });
+        await view.activate({ isCurrent: () => true }); await view.openChat(chat.id, { updateHistory: false });
     }, total);
     await expect.poll(() => page.locator('.chat-timeline').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
 }

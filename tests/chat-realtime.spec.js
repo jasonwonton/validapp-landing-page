@@ -38,7 +38,7 @@ test("named chat SSE events trigger bounded authoritative reconnect repair", asy
                 root, api, getUser: () => ({ id: "realtime-user", first_name: "Jules" }),
                 getConfig: () => ({ enable_chats: true, enable_web_chats: true, enable_chat_daily_ledger: false, enable_web_mementos: false }),
             });
-            await view.activate({});
+            await view.activate({ isCurrent: () => true });
             await view.openChat(chat.id, { updateHistory: false });
             calls.length = 0;
             FakeEventSource.instance.emit("chat", { type: "ready", chat_id: chat.id }, "cursor-ready");

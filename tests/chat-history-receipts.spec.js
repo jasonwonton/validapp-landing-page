@@ -52,7 +52,7 @@ async function mount(page, answer) {
         const root = document.createElement('div'); document.body.replaceChildren(root);
         const view = createChatsView({ root, api, getUser: () => ({ id: 'receipt-user' }), getConfig: () => ({ enable_chats: true, enable_web_chats: true, enable_chat_daily_ledger: true, enable_web_mementos: true }) });
         fixture.view = view;
-        await view.activate({}); await view.openChat(chat.id, { updateHistory: false });
+        await view.activate({ isCurrent: () => true }); await view.openChat(chat.id, { updateHistory: false });
     }, answer);
     await expect(page.locator('.chat-timeline [data-message-id]').last()).toBeVisible();
     if (answer !== 'not-accepted') await expect.poll(() => page.evaluate(() => receipts.calls.length)).toBeGreaterThan(0);

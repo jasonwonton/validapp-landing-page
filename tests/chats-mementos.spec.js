@@ -635,14 +635,13 @@ test("view-once media starts each server session only after reveal and stops aft
     await expect(message.getByRole("button", { name: /Photo · Opened/ })).toBeDisabled();
 });
 
-test("view-once senders can inspect authoritative recipient receipts", async ({ page }) => {
+test("view-once senders see who opened it and when", async ({ page }) => {
     await signInToDemo(page);
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await page.getByRole("button", { name: /Noah Williams/ }).click();
-    await page.locator('[data-message-id="msg-n5"]').getByRole("button", { name: "View receipts" }).click();
-    const receipts = page.getByRole("dialog", { name: "Read receipts" });
-    await expect(receipts).toContainText("Noah Williams");
-    await expect(receipts).toContainText("1×");
+    const status = page.locator('[data-message-id="msg-n5"]').getByRole("group", { name: "Opened by Noah Williams" });
+    await expect(status).toContainText("Opened 5 min. ago");
+    await expect(page.getByRole("button", { name: "View receipts" })).toHaveCount(0);
 });
 
 test("saved stickers send through the authoritative chat message contract", async ({ page }) => {
