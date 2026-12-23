@@ -3770,12 +3770,14 @@ async function submitTbhResponse(event) {
     if (!sameSession()) return;
     retireTbhRequest(request);
     if (!state.tbhSentItems.some(item => item.id === response.id)) {
-        state.tbhSentItems.unshift({ ...response,
+        const sent = { ...response,
             subject_user_id: request.requester_user_id,
             subject_first_name: request.requester_first_name,
             subject_last_name: request.requester_last_name,
             subject_profile_picture_url: request.requester_profile_picture_url,
-        });
+        };
+        state.tbhSentItems.unshift(sent);
+        if (!sent.activity_id) void loadSentTbhActivity(sent);
     }
     if (sameComposer() && !dialog.classList.contains("hidden")) {
         closeDetailScreen(dialog);
@@ -3815,6 +3817,34 @@ async function removeTbhRequests(id, suppress = false) {
     if (reconcile || !tbhPages.removed(removed, suppress)) void loadTbhContent();
 }
 
+// The create response predates the activity join. Read just this sender's
+// row, never the anonymous School projection or another visit's copy.
+async function loadSentTbhActivity(item) {
+    if (!item.id || !item.request_id || !item.subject_user_id) return;
+    const current = accountScope();
+    const result = await api.getSharedTbhDetail(api.user.id, item.id).catch(() => null);
+    const sent = result?.sent;
+    if (!current() || !tbhRequestsEnabled() || !state.tbhSentItems.includes(item) || item.activity_id
+        || result?.viewer_context !== "sent" || !sent?.activity_id || sent.id !== item.id
+        || sent.request_id !== item.request_id || sent.subject_user_id !== item.subject_user_id) return;
+    Object.assign(item, {
+        activity_id: sent.activity_id, can_react: sent.can_react === true,
+        reaction_count: sent.reaction_count, reaction_summary: sent.reaction_summary,
+        current_user_reaction: sent.current_user_reaction, comment_count: sent.comment_count,
+    });
+    const selected = state.selectedTbhItem;
+    if (selected?.kind === "sent" && selected.id === item.id && !$("#tbhDetailDialog").classList.contains("hidden")) {
+        $("#tbhDetailBody .detail-engagement-row").innerHTML = tbhEngagementMarkup(item);
+    }
+    renderFeed();
+}
+
+function tbhEngagementMarkup(item) {
+    return feedView.reactionControlMarkup(item, "activity", item.activity_id)
+        + commentDetailButtonMarkup(item, "activity", item.activity_id, "tbh-detail-comment-button")
+        + detailSendButton("activity", item.activity_id);
+}
+
 async function openTbhDetail(value) {
     const current = accountScope();
     const [kind, id] = String(value).split(":");
@@ -3828,7 +3858,7 @@ async function openTbhDetail(value) {
     const name = displayName(profile);
     const title = received ? `${name} sent you a TBH` : kind === 'sent' ? `You sent ${name} a TBH` : `${name} got a TBH`;
     const footer = kind === 'school' ? tbhAuthorLine(item) : kind === 'sent' ? `${profile.first_name} sees your name. School sees your TBH without your name.` : '';
-    $("#tbhDetailBody").innerHTML = `<article class="tbh-detail-card"><div class="tbh-detail-hero">${avatarMarkup(profile, "row-avatar tbh-detail-avatar")}<div><div class="tbh-detail-title-row"><h2 id="tbhDetailTitle">${escapeHTML(title)}</h2><time>${escapeHTML(shortRelativeTime(item.created_at))}</time></div><p>${escapeHTML(promptForKey(item.prompt_key).title)}</p></div></div><blockquote>${escapeHTML(item.body)}</blockquote>${footer ? `<small>${escapeHTML(footer)}</small>` : ''}</article><div class="detail-engagement-row">${feedView.reactionControlMarkup(item, "activity", item.activity_id)}${commentDetailButtonMarkup(item, "activity", item.activity_id, "tbh-detail-comment-button")}${detailSendButton("activity", item.activity_id)}</div><div class="share-platform-row detail-share-row tbh-share-row">${['snapchat','instagram','tiktok'].map(platform => `<button class="share-platform-button ${platform} ${platform === 'snapchat' ? 'expanded' : ''}" type="button" data-share-tbh="${platform}" aria-label="Share TBH to ${platform === 'tiktok' ? 'TikTok' : platform[0].toUpperCase()+platform.slice(1)}">${shareIconMarkup(platform)}${platform === 'snapchat' ? '<span>Share on Snapchat</span>' : ''}</button>`).join('')}</div><p id="tbhShareStatus" class="status-message" role="status"></p>`;
+    $("#tbhDetailBody").innerHTML = `<article class="tbh-detail-card"><div class="tbh-detail-hero">${avatarMarkup(profile, "row-avatar tbh-detail-avatar")}<div><div class="tbh-detail-title-row"><h2 id="tbhDetailTitle">${escapeHTML(title)}</h2><time>${escapeHTML(shortRelativeTime(item.created_at))}</time></div><p>${escapeHTML(promptForKey(item.prompt_key).title)}</p></div></div><blockquote>${escapeHTML(item.body)}</blockquote>${footer ? `<small>${escapeHTML(footer)}</small>` : ''}</article><div class="detail-engagement-row">${tbhEngagementMarkup(item)}</div><div class="share-platform-row detail-share-row tbh-share-row">${['snapchat','instagram','tiktok'].map(platform => `<button class="share-platform-button ${platform} ${platform === 'snapchat' ? 'expanded' : ''}" type="button" data-share-tbh="${platform}" aria-label="Share TBH to ${platform === 'tiktok' ? 'TikTok' : platform[0].toUpperCase()+platform.slice(1)}">${shareIconMarkup(platform)}${platform === 'snapchat' ? '<span>Share on Snapchat</span>' : ''}</button>`).join('')}</div><p id="tbhShareStatus" class="status-message" role="status"></p>`;
     openDetailScreen($("#tbhDetailDialog"));
     if (kind === "received" && !item.opened_at) {
         try {

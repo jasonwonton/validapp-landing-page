@@ -380,3 +380,76 @@ for (const changedSort of [false, true]) test("TBH school refresh after a late r
     await expect(page.locator('[data-tbh-detail="school:recent-new"]')).toHaveCount(changedSort ? 0 : 1);
     if (changedSort) await expect(page.locator('[data-tbh-detail="school:hottest-new"]')).toBeVisible();
 });
+
+// The create endpoint returns the inbox model before the activity join. Only
+// shared detail can give the sender the matching sent model without paging.
+async function sendWithoutActivity(page, theme = "dark") {
+    await inbox(page, theme, 25);
+    await page.evaluate(() => {
+        const api = window.fixture, submit = api.respondToTbhRequest;
+        window.detailReads = [];
+        api.respondToTbhRequest = async (...args) => {
+            const request = api.tbhPending.find(item => item.id === args[1]);
+            const row = await submit.apply(api, args);
+            window.sentDetail = {
+                id: row.id, request_id: args[1], body: row.body, prompt_key: row.prompt_key, created_at: row.created_at,
+                subject_user_id: request.requester_user_id, subject_first_name: request.requester_first_name,
+                subject_last_name: request.requester_last_name, activity_id: "sent-activity", can_react: true,
+                reaction_count: 2, comment_count: 3,
+            };
+            return { ...row, request_id: args[1], activity_id: null, can_react: false, comment_count: 0 };
+        };
+        api.getSharedTbhDetail = async (uid, id) => {
+            window.detailReads.push([uid, id]);
+            return new Promise(resolve => { window.releaseSent = patch => resolve({ viewer_context: "sent", sent: sentDetail, ...patch }); });
+        };
+    });
+    await sendFirst(page);
+    await finish(page, true);
+    await expect(composer(page)).toBeHidden();
+    const id = await page.evaluate(() => window.sentDetail.id);
+    const row = page.locator('[data-tbh-detail="sent:' + id + '"]');
+    await expect(row).toContainText(response);
+    await expect.poll(() => page.evaluate(() => window.detailReads), { timeout: 850 }).toEqual([["demo-user", id]]);
+    return row;
+}
+
+for (const theme of ["light", "dark"]) test("sent TBH hydration restores the activity in its open detail and retained row in " + theme, async ({ page }, info) => {
+    const row = await sendWithoutActivity(page, theme);
+    await row.click({ timeout: 2000 });
+    const detail = page.locator("#tbhDetailDialog");
+    await expect(detail).toBeVisible();
+    await expect(detail.getByRole("button", { name: "Send TBH" })).toBeDisabled();
+    await page.evaluate(() => window.releaseSent());
+    const reaction = '[data-reaction-picker="activity:sent-activity"]';
+    await expect(detail.locator(reaction)).toBeEnabled();
+    await expect(row.locator(reaction)).toBeEnabled();
+    await expect(detail.locator('[data-comments-target="activity:sent-activity"]')).toHaveAccessibleName("Open 3 comments");
+    await expect(detail.locator('[data-send-content="activity:sent-activity"]')).toBeEnabled();
+    await expect(page.locator("#toast.visible")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("tbh-sent-detail-" + theme + ".png"), animations: "disabled", scale: "css" });
+});
+
+test("sent TBH hydration leaves the next composer and its draft intact", async ({ page }) => {
+    const row = await sendWithoutActivity(page);
+    await request(page, 2).click();
+    await text(page).fill("Practice is better when you're here.");
+    await page.evaluate(() => window.releaseSent());
+    await expect(row.locator('[data-reaction-picker="activity:sent-activity"]')).toBeEnabled();
+    await expect(text(page)).toHaveValue("Practice is better when you're here.");
+    await expect(send(page)).toBeEnabled();
+    await expect(page.locator("#tbhDetailDialog")).toBeHidden();
+});
+
+for (const mismatch of ["viewer", "subject", "response", "request", "session"]) test("sent TBH hydration rejects mismatched " + mismatch, async ({ page }) => {
+    await sendWithoutActivity(page);
+    await page.evaluate(async mismatch => {
+        if (mismatch === "session") window.dispatchEvent(new CustomEvent("valid:session-expired"));
+        if (mismatch === "subject") window.sentDetail.subject_user_id = "someone-else";
+        if (mismatch === "response") window.sentDetail.id = "wrong-id";
+        if (mismatch === "request") window.sentDetail.request_id = "wrong-request";
+        window.releaseSent(mismatch === "viewer" ? { viewer_context: "school" } : {});
+        await new Promise(requestAnimationFrame);
+    }, mismatch);
+    await expect(page.locator('[data-reaction-control="activity:sent-activity"]')).toHaveCount(0);
+});
