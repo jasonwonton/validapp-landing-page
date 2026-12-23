@@ -574,6 +574,8 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-sound-actions { display: flex; gap: 8px; align-items: center; justify-content: center; width: 100%; }
 .fy-sound-save { width: auto; flex: 1; max-width: 280px; min-height: 46px; border: 2px solid var(--outline); border-radius: var(--button-radius-capsule); background: var(--white); color: var(--ink); font-size: 18px; cursor: pointer; }
 .fy-sound-save[aria-pressed="true"] { background: var(--aqua); }
+.fy-sound-use { flex: 1.4; max-width: 320px; min-height: 46px; padding: 0 14px; border: 2px solid var(--outline); border-radius: var(--button-radius-capsule); background: var(--peach); color: var(--on-peach); font: inherit; font-size: 18px; cursor: pointer; }
+.fy-sound-use:disabled { opacity: var(--button-disabled-opacity); }
 .fy-grid-more { justify-self: center; margin-top: 12px; }
 
 /* The header row (FeedModeHeader): a 44 px slot each side of the centred

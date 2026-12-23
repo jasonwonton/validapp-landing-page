@@ -7,7 +7,7 @@
 //   card for a self-harm search, and each tap reported (search/tap);
 // - a tag's page (Top / Recent, At <school> / Everywhere) and a sound's
 //   page (Save sound), each a grid that opens the feed's own player.
-// Not here: Try it and Use this sound (they start a post: posting).
+// Use this sound opens the recorder with it (post.js useThisSound). Not here: Try it.
 //
 // The tag, sound, Discover and search posts are read under the feed's web
 // contract (browser-playable media, 404 for_you_web_off): see the server's
@@ -20,6 +20,8 @@ import { createPostPlayer } from "./controller.js";
 import { isWebOff } from "./contract.js";
 import { screenElement, whenHidden } from "./profile.js";
 import { supportPrompt } from "./support.js";
+import { alertSheet } from "../ui-dialogs.js";
+import { userMessage } from "../user-message.js";
 
 export const DISCOVER_COPY = Object.freeze({
     search: "Search",
@@ -58,6 +60,9 @@ export const DISCOVER_COPY = Object.freeze({
     soundGone: "This sound isn't available",
     noSoundPosts: "No posts with this sound yet",
     processing: "Processing…",
+    // SoundPageScreen.swift.
+    useSound: "Use this sound",
+    useSoundFailed: "Couldn't use this sound",
     saveSound: "Save sound",
     saved: "Saved",
     originalSound: "original sound",
@@ -315,6 +320,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         screen.innerHTML = `<header class="fy-screen-bar"><button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button><strong>${DISCOVER_COPY.sound}</strong><span></span></header>
             <div class="fy-discover-body"><div data-fy-sound-header><span class="fy-spinner fy-spinner-dark fy-more-spinner" role="status"></span></div><div data-fy-sound-grid></div></div>`;
         let detail = null;
+        let preparing = false;
         const grid = gridController(screen.querySelector("[data-fy-sound-grid]"), DISCOVER_COPY.sound, (cursor) => api.soundPosts(soundId, { cursor }), () => DISCOVER_COPY.noSoundPosts);
         function renderHeader() {
             const host = screen.querySelector("[data-fy-sound-header]");
@@ -326,6 +332,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                 <p class="fy-tag-count">${detail.status === "processing" ? DISCOVER_COPY.processing : esc(countLine(detail.posts_count || 0, "post", "posts"))}</p>
                 <div class="fy-sound-actions">
                     <button class="fy-icon-button fy-sound-play" type="button" data-fy-sound-play="${esc(detail.id)}" data-fy-sound-title="${esc(title)}" aria-label="Play ${esc(title)}">${ICONS.play}</button>
+                    ${selection()?.for_you_mode === "watch_only" || detail.reusable === false ? "" : `<button class="fy-sound-use" type="button" data-fy-use-sound ${detail.status !== "live" || preparing ? "disabled" : ""}>${preparing ? `<span class="fy-spinner fy-spinner-dark" aria-hidden="true"></span>` : detail.status === "processing" ? DISCOVER_COPY.processing : DISCOVER_COPY.useSound}</button>`}
                     <button class="fy-sound-save" type="button" data-fy-save-sound aria-pressed="${detail.saved === true}">${detail.saved ? DISCOVER_COPY.saved : DISCOVER_COPY.saveSound}</button>
                 </div>
             </div>`;
@@ -335,9 +342,20 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             const play = event.target.closest("[data-fy-sound-play]");
             if (play) return void togglePreview(play.dataset.fySoundPlay, play.dataset.fySoundTitle);
             if (event.target.closest("[data-fy-sound-owner]") && detail?.owner_identity_id) return void hooks.openProfileById?.({ identityId: detail.owner_identity_id });
+            if (event.target.closest("[data-fy-use-sound]") && detail && !preparing) {
+                if (playingSound) { audio.pause(); playingSound = null; }
+                preparing = true;
+                renderHeader();
+                const { useThisSound } = await import("./post.js");
+                const problem = await useThisSound(soundId);
+                preparing = false;
+                if (screen.isConnected && detail) renderHeader();
+                if (problem) await alertSheet({ title: DISCOVER_COPY.useSoundFailed, message: problem });
+                return;
+            }
             if (event.target.closest("[data-fy-save-sound]") && detail) {
                 const next = !detail.saved;
-                try { await api.saveSound(soundId, next); detail.saved = next; renderHeader(); } catch (_) { /* stays as it was */ }
+                try { await api.saveSound(soundId, next); detail.saved = next; renderHeader(); } catch (error) { await alertSheet({ title: DISCOVER_COPY.sound, message: userMessage(error) }); }
             }
         });
         openScreen(screen);

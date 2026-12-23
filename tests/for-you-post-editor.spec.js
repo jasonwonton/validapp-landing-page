@@ -184,3 +184,121 @@ test("a video that can't be made keeps every take: the camera says so, and Next 
     expect(ingest.body.duration_ms).toBeGreaterThan(1000);
     expect(ingest.body.duration_ms).toBeLessThan(1700);
 });
+
+test("Use this sound from its page: the take ends with it, the made video carries it, and the post names it", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "fake camera and microphone are Chromium's");
+    await openForYou(page);
+    await page.locator('.fy-page [data-fy-action="sound"]').first().evaluate((button) => button.click());
+    const sound = page.locator(".fy-sound-screen:not(.hidden)");
+    await sound.getByRole("button", { name: "Save sound" }).click();
+    await expect(sound.getByRole("button", { name: "Saved" })).toHaveAttribute("aria-pressed", "true");
+    await sound.getByRole("button", { name: "Use this sound" }).click();
+    await expect(page.locator("[data-fy-rec-sound]")).toHaveText("Valid theme", { timeout: 10_000 });
+    await expect(page.locator("[data-fy-rec-message]")).toBeHidden();
+    // Shorter than the length chosen: said. A speed would drift from it.
+    await page.getByRole("radio", { name: "60s" }).click();
+    await expect(page.locator("[data-fy-rec-message]")).toHaveText("This sound is 20 s, so your video can be up to 20 s.");
+    await page.getByRole("button", { name: "Speed, 1×" }).click();
+    await expect(page.locator("[data-fy-rec-message]")).toHaveText("Speed stays 1× with a sound, so your video stays in time with it.");
+    // The part that plays.
+    await page.locator("[data-fy-rec-sound]").click();
+    const sheet = page.getByRole("dialog", { name: "Record to this sound" });
+    await sheet.getByRole("slider", { name: "Sound start" }).focus();
+    await expect(sheet.locator("[data-fy-snd-times]")).toHaveText("0:00 – 0:20");
+    await sheet.getByRole("button", { name: "Change sound" }).click();
+    const picker = page.getByRole("dialog", { name: "Choose a sound" });
+    await picker.getByRole("searchbox").fill("#hype");
+    await expect(picker.getByRole("heading", { name: "Results" })).toBeVisible();
+    await picker.getByRole("button", { name: "Play Hallway Hype", exact: true }).click();
+    await expect(picker.getByRole("button", { name: "Pause Hallway Hype" })).toBeVisible();
+    await picker.getByRole("button", { name: "Use Hallway Hype", exact: true }).click();
+    await expect(page.locator("[data-fy-rec-sound]")).toHaveText("Hallway Hype");
+    await expect.poll(() => page.locator("[data-fy-rec-preview]").evaluate((video) => video.readyState >= 2)).toBe(true);
+    await take(page, 1500);
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.locator("[data-fy-step-sound]")).toHaveText("Hallway Hype", { timeout: 20_000 });
+    // The made video has the sound's track, not silence.
+    const heard = await page.locator("[data-fy-step] video").evaluate(async (video) => {
+        const context = new AudioContext();
+        const audio = await context.decodeAudioData(await new Promise((resolve, reject) => {
+            const request = new XMLHttpRequest();
+            request.open("GET", video.src);
+            request.responseType = "arraybuffer";
+            request.onload = () => resolve(request.response);
+            request.onerror = reject;
+            request.send();
+        }).catch(() => new ArrayBuffer(0))).catch(() => null);
+        return audio ? Math.max(...audio.getChannelData(0).slice(0, 48_000)) : video.webkitAudioDecodedByteCount;
+    });
+    expect(heard).toBeGreaterThan(0);
+    await post(page);
+    expect(await created(page)).toMatchObject({ kind: "video", sound_id: "e2000000-0000-4000-8000-000000000001", sound_start_ms: 0, sound_pick: { source: "picker", section: "search" } });
+});
+
+test("photos: a text on one, a random sound that × takes off, and a chosen one named on the post", async ({ page }) => {
+    await openRecorder(page);
+    await page.locator("[data-fy-rec-file]").setInputFiles([clip("photo1.jpg"), clip("photo2.jpg")]);
+    await expect(page.locator("[data-fy-car-tile]")).toHaveCount(2, { timeout: 15_000 });
+    // Never the trending one ("late night keys").
+    await expect(page.locator("[data-fy-car-sound-open]")).toHaveAccessibleName(/^Sound: (Hallway Hype|Late bus)/);
+    await page.getByRole("button", { name: "Remove sound" }).click();
+    await expect(page.locator("[data-fy-car-sound-open]")).toHaveText("Add sound");
+    await page.getByRole("button", { name: "Text", exact: true }).click();
+    await page.getByRole("textbox", { name: "Text on photo" }).fill("one\ntwo");
+    await expect(page.getByRole("button", { name: "Set when text appears" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    // On the photo in view, in its middle (the second: the last one added).
+    const [text, photo] = [page.getByRole("button", { name: "Text: one two" }), page.getByRole("img", { name: "Photo 2 of 2" })];
+    await expect(text).toBeInViewport({ ratio: 1 });
+    const middle = async (item) => { const box = await item.boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
+    const [[x, y], [photoX, photoY]] = [await middle(text), await middle(photo)];
+    expect(Math.abs(x - photoX)).toBeLessThan(3);
+    expect(Math.abs(y - photoY)).toBeLessThan(12);
+    await page.locator("[data-fy-car-sound-open]").click();
+    const picker = page.getByRole("dialog", { name: "Choose a sound" });
+    await expect(picker.getByRole("heading", { name: "Trending sounds" })).toBeVisible();
+    await picker.getByRole("button", { name: "Use late night keys", exact: true }).click();
+    await expect(page.locator("[data-fy-car-sound-open]")).toHaveText("late night keys · @leo_on_keys");
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.locator("[data-fy-step-sound]")).toHaveText("late night keys · @leo_on_keys");
+    await post(page);
+    const body = await created(page);
+    expect(body).toMatchObject({ kind: "carousel", sound_id: "e1000000-0000-4000-8000-000000000001", sound_start_ms: 0, sound_pick: { source: "picker", section: "trending" } });
+    expect(body.text_overlays).toEqual([expect.objectContaining({ position: 1, text: "one\ntwo" })]);
+});
+
+test("a video whose sound was refused goes to Drafts with its words, to be given another", async ({ page }) => {
+    await openRecorder(page, ",soundgone");
+    await page.locator("[data-fy-rec-file]").setInputFiles(clip("post/portrait.mp4"));
+    await page.getByRole("button", { name: "Text", exact: true }).click({ timeout: 15_000 });
+    await page.getByRole("textbox", { name: "Text on video" }).fill("kept");
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    // A silent video gets a random sound.
+    await expect(page.locator('[data-fy-ed-track="sound"]')).toBeVisible({ timeout: 10_000 });
+    await page.locator("[data-fy-ed-next]").click();
+    await expect(page.locator("[data-fy-step]")).toBeVisible({ timeout: 30_000 });
+    await page.locator("[data-fy-step-post]").click();
+    await page.getByRole("button", { name: "Post anyway" }).click();
+    await expect(page.locator(".fy-post-status")).toContainText("That sound isn't available anymore. Pick another sound to post this video.", { timeout: 20_000 });
+    expect((await demo(page)).posts).toEqual([]);
+    await page.getByRole("button", { name: "Post to For You" }).click();
+    await page.getByRole("button", { name: "Drafts: 1" }).click();
+    await page.getByRole("button", { name: /^Video draft, 0:03, / }).click();
+    await expect(page.locator("[data-fy-ed-message]")).toHaveText("That sound isn't available anymore. Pick another sound to post this video.", { timeout: 15_000 });
+    await expect(page.locator("[data-fy-ed-clip]")).toHaveCount(1);
+});
+
+test("a sound this site can't read into a video is said so, and the video still posts without one", async ({ page }) => {
+    await openRecorder(page, ",soundfail");
+    await page.locator("[data-fy-rec-file]").setInputFiles(clip("post/portrait.mp4"));
+    await expect(page.locator("[data-fy-ed-clip]")).toHaveCount(1, { timeout: 15_000 });
+    await page.getByRole("button", { name: "Add sound" }).click();
+    const picker = page.getByRole("dialog", { name: "Choose a sound" });
+    await picker.getByRole("button", { name: "Use Hallway Hype", exact: true }).click();
+    await expect(picker.getByText("Couldn't get this sound. Try again.")).toBeVisible();
+    await picker.getByRole("button", { name: "Done" }).click();
+    await page.locator("[data-fy-ed-next]").click();
+    await post(page);
+    expect(await created(page)).not.toHaveProperty("sound_id");
+});

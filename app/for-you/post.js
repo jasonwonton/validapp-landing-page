@@ -14,6 +14,7 @@ import { createPostAPI } from "./post-api.js";
 import { connectPostQueue, enqueuePost, postQueueDebug, resetPostQueue } from "./post-queue.js";
 import { POST_COPY } from "./post-model.js";
 import { POST_ICONS } from "./post-icons.js";
+import { GENERIC_ERROR_MESSAGE } from "../user-message.js";
 
 // ForYouPostQueue+Job.swift:121: the post couldn't be kept on the device.
 const SAVE_FAILED = "Your post couldn't be saved on this phone. Free up some space and try again.";
@@ -128,7 +129,8 @@ export async function openPostFlow(context, { entry = null } = {}) {
         userId: owner,
         api: postAPI,
         entry: replyEntry(entry),
-        /** The sound picker (post-sound.js); null: no sounds, and nothing offers one. */
+        /** Use this sound: ready before the camera opens. */
+        sound: entry?.kind === "sound" ? entry.sound : null,
         sounds: null,
         config: () => app.getConfig?.() || {},
         /** The shutter shows only while the server converts browser recordings. */
@@ -178,6 +180,10 @@ export async function openPostFlow(context, { entry = null } = {}) {
 
     app.openScreen(screen);
     observer.observe(screen, { attributes: true, attributeFilter: ["class"] });
+    const { createSounds } = await import("./post-sound.js");
+    if (flow !== current) return closed;
+    current.sounds = createSounds({ api: postAPI, userId: owner });
+    current.onClose(current.sounds.close);
     if (entry?.kind === "draft") {
         const { editDraft, openDraft, DRAFT_COPY } = await import("./post-drafts.js");
         const model = await openDraft(owner, entry.id, current.config());
@@ -195,6 +201,29 @@ export async function openPostFlow(context, { entry = null } = {}) {
     if (flow === current && app.getUserId() === owner) await current.show(createRecorder(current, { entry: current.entry }));
     else current.close();
     return closed;
+}
+
+/**
+ * Use this sound (SoundPageScreen.swift use): the sound got ready, then the
+ * camera with it. `sound` is its page's answer. Resolves the line to show
+ * when it can't be used, else null.
+ */
+export async function useThisSound(sound, { startSeconds = 0 } = {}) {
+    const app = appContext;
+    const owner = app?.getUserId();
+    if (!owner || flow) return null;
+    postAPI ||= createPostAPI(app);
+    const { createSounds } = await import("./post-sound.js");
+    const sounds = createSounds({ api: postAPI, userId: owner });
+    try {
+        const ready = await sounds.prepare(sound, { pick: { source: "sound_page" }, startSeconds });
+        await openPostFlow(app, { entry: { kind: "sound", sound: ready } });
+        return null;
+    } catch (error) {
+        return error?.userMessage || GENERIC_ERROR_MESSAGE;
+    } finally {
+        sounds.close();
+    }
 }
 
 /** The server converts browser videos for posts: announced, and not refused this session. */
