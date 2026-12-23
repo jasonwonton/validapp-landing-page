@@ -280,18 +280,32 @@ export function openMyProfile(identity) {
     });
 }
 
+// A dismissed picker may still have a selection in flight. Only the
+// latest explicit choice can supply the answer for this session.
+let choiceVersion = 0;
+globalThis.addEventListener?.(PROFILES_CHANGED, () => choiceVersion++);
+
 /** The switcher sheet (ForYouProfileSwitcherSheet). */
-export async function openSwitcher({ onImport = null, isCurrent = null } = {}) {
+export async function openSwitcher({ onImport = null, isCurrent = null, chats = null } = {}) {
     const userId = forYouUserId();
+    const host = forYouScreens();
+    const account = host?.getAPI();
+    const session = account?.sessionRevision;
+    const sameSession = () => userId && userId === forYouUserId() && host === forYouScreens()
+        && account === host?.getAPI() && session === account?.sessionRevision;
+    const allowed = () => sameSession() && (!chats || host?.chatEnabled());
+    if (!allowed()) return false;
     const { avatarImage, ensureSetupStyles, noticeMarkup } = await import("./setup.js");
     await Promise.all([ensureStyles(), ensureSetupStyles(), store.load()]);
-    if (isCurrent?.() === false || userId !== forYouUserId() || !store.selection || isWatchOnly(store.selection)
+    if (!allowed() || isCurrent?.() === false || !store.selection || isWatchOnly(store.selection)
         || document.querySelector("dialog[data-for-you-switcher][open]")) return false;
+    if (chats && !store.active()) throw new Error(SETUP_COPY.loadFailed);
     const state = { activating: null, editing: false, error: null };
     const dialog = document.createElement("dialog");
     dialog.className = "ui-sheet fy-sheet fy-switcher";
     dialog.setAttribute("aria-labelledby", "fySwitcherTitle");
     dialog.dataset.forYouSwitcher = "";
+    if (chats) dialog.dataset.chatPicker = "";
     const body = document.createElement("div");
     body.className = "fy-sheet-body fy-switcher-body";
     dialog.append(body);
@@ -301,32 +315,38 @@ export async function openSwitcher({ onImport = null, isCurrent = null } = {}) {
         const turn = ++revision;
         unread?.stop();
         if (!dialog.open || !store.active() || !forYouScreens()?.chatEnabled?.()) return;
-        void import("../for-you-chat/unread.js").then(({ watchProfiles }) => {
-            if (turn !== revision || !dialog.open || userId !== forYouUserId() || !store.active()) return;
+        void import("../for-you-chat/unread.js").then(({ watchProfiles, badge }) => {
+            if (turn !== revision || !dialog.open || !allowed() || !store.active()) return;
+            if (chats) badge(body.querySelector("[data-switcher-main]"), chats.unread);
             const targets = new Map([...body.querySelectorAll("[data-switcher-use]")].map(el => [el.dataset.switcherUse, el]));
             unread = watchProfiles(targets, () => dialog.open && !body.inert);
         }).catch(() => {});
     }
     function render() {
         const active = store.active();
+        const main = chats ? `<li class="fy-switcher-row">
+                <button class="fy-switcher-use" type="button" data-switcher-main data-haptic="selection" aria-pressed="${!chats.currentId}"${state.activating ? " disabled" : ""}>
+                    ${avatarImage(chats.photo, 44)}<span class="fy-switcher-handle">${esc(chats.main)}<small>Your chats</small></span>
+                    ${chats.currentId ? "" : `<span class="fy-switcher-check">${ICONS.check}</span>`}
+                </button></li><li><h3>${esc(SWITCHER_COPY.title)}</h3></li>` : "";
         const rows = store.profiles.map((identity) => {
-            const isActive = active?.id === identity.id;
+            const isActive = (chats ? chats.currentId : active?.id) === identity.id;
             return `<li class="fy-switcher-row">
                 <button class="fy-switcher-use" type="button" data-switcher-use="${esc(identity.id)}" data-haptic="${isActive ? "manual" : "selection"}" aria-pressed="${isActive}"${state.activating ? " disabled" : ""}>
                     ${avatarImage(null, 44)}
-                    <span class="fy-switcher-handle">@${esc(identity.username)}</span>
+                    <span class="fy-switcher-handle">@${esc(identity.username)}${chats ? '<span class="fy-title-tag">For You</span>' : ""}</span>
                     ${state.activating === identity.id ? '<span class="fy-setup-spinner" aria-hidden="true"></span>' : isActive ? `<span class="fy-switcher-check">${ICONS.check}</span>` : ""}
                 </button>
-                <button class="fy-switcher-edit" type="button" data-switcher-edit="${esc(identity.id)}" aria-label="${esc(SWITCHER_COPY.edit(identity.username))}">${SWITCHER_ICONS.pencil}</button>
+                ${chats ? "" : `<button class="fy-switcher-edit" type="button" data-switcher-edit="${esc(identity.id)}" aria-label="${esc(SWITCHER_COPY.edit(identity.username))}">${SWITCHER_ICONS.pencil}</button>`}
             </li>`;
         }).join("");
         body.innerHTML = `<span class="fy-grabber" aria-hidden="true"></span>
             <div class="fy-switcher-bar"><button class="fy-setup-text-button" type="button" data-switcher="done">${esc(SWITCHER_COPY.done)}</button></div>
-            <h2 id="fySwitcherTitle" class="fy-switcher-title">${esc(SWITCHER_COPY.title)}</h2>
-            <ul class="fy-switcher-list">${rows}</ul>
+            <h2 id="fySwitcherTitle" class="fy-switcher-title">${chats ? "Chats" : esc(SWITCHER_COPY.title)}</h2>
+            <ul class="fy-switcher-list">${main}${rows}</ul>
             ${noticeMarkup(state.error)}
-            ${store.profiles.length < MAX_PROFILES ? `<button class="fy-switcher-action" type="button" data-switcher="create"><span class="fy-switcher-action-icon">${SWITCHER_ICONS.plus}</span><span>${esc(SWITCHER_COPY.create)}</span></button>` : ""}
-            <button class="fy-switcher-action" type="button" data-switcher="manage"><span class="fy-switcher-action-icon">${SWITCHER_ICONS.sliders}</span><span>${esc(SWITCHER_COPY.manage)}</span></button>`;
+            ${!chats && store.profiles.length < MAX_PROFILES ? `<button class="fy-switcher-action" type="button" data-switcher="create"><span class="fy-switcher-action-icon">${SWITCHER_ICONS.plus}</span><span>${esc(SWITCHER_COPY.create)}</span></button>` : ""}
+            ${chats ? "" : `<button class="fy-switcher-action" type="button" data-switcher="manage"><span class="fy-switcher-action-icon">${SWITCHER_ICONS.sliders}</span><span>${esc(SWITCHER_COPY.manage)}</span></button>`}`;
         updateBadges();
         // A late avatar must not replace the button under a finger, reset the
         // scroll position, or take keyboard focus away from another row.
@@ -374,33 +394,45 @@ export async function openSwitcher({ onImport = null, isCurrent = null } = {}) {
     let picked = false;
     async function activate(identity) {
         if (state.activating) return;
-        if (store.active()?.id === identity.id) { picked = true; return dialog.close(); }
+        const previous = store.active()?.id;
+        if (!chats && previous === identity.id) {
+            picked = true;
+            return dialog.close();
+        }
+        const turn = ++choiceVersion;
         state.activating = identity.id;
         state.error = null;
         render();
         try {
             const setupAPI = await forYouSetupAPI();
-            if (!dialog.open || userId !== forYouUserId()) return;
+            if (!dialog.open || !allowed() || isCurrent?.() === false || turn !== choiceVersion) return dialog.close();
             let answer;
             try {
                 answer = await setupAPI.select(identity.id);
             } catch (error) {
                 // A lost response can still mean the server is acting as the new profile.
-                if (userId !== forYouUserId()) return;
+                if (!sameSession() || turn !== choiceVersion) return dialog.close();
                 answer = await setupAPI.selection().catch(() => null);
-                if (userId !== forYouUserId()) return;
-                if (answer?.identity_id !== identity.id) {
-                    profilesChanged({ selection: answer ?? undefined });
+                if (!sameSession() || turn !== choiceVersion) return dialog.close();
+                if (!hasForYouProfile(answer) || answer.identity_id !== identity.id) {
+                    // Publishing an unchanged choice would dismiss the still-valid inbox.
+                    if (!hasForYouProfile(answer) || answer.identity_id !== previous) {
+                        profilesChanged({ selection: answer ?? undefined });
+                    }
                     throw error;
                 }
             }
-            if (userId !== forYouUserId()) return;
-            if (answer?.identity_id !== identity.id) throw new Error();
-            profilesChanged({ selection: answer });
-            state.activating = null;
-            picked = true;
-            return dialog.close();
+            if (!sameSession() || turn !== choiceVersion) return dialog.close();
+            if (!hasForYouProfile(answer) || answer.identity_id !== identity.id) throw new Error();
+            // Back or backgrounding cancels navigation, not a committed server change.
+            if (dialog.open && allowed() && isCurrent?.() !== false) picked = chats ? identity.id : true;
+            dialog.close();
+            // Re-selecting this inbox may supersede an in-flight change.
+            // Its server write matters, but its mounted room is still valid.
+            if (!chats || previous !== identity.id) profilesChanged({ selection: answer });
+            return;
         } catch (error) {
+            if (!dialog.open || !allowed() || isCurrent?.() === false) return dialog.close();
             state.error = refusalMessage(error) || SWITCHER_COPY.switchFailed;
         }
         state.activating = null;
@@ -408,10 +440,18 @@ export async function openSwitcher({ onImport = null, isCurrent = null } = {}) {
         return undefined;
     }
 
+    const dismiss = () => dialog.close();
+    const checkAccess = () => { if (!allowed() || isCurrent?.() === false) dismiss(); };
+    if (chats) {
+        window.addEventListener(PROFILES_CHANGED, dismiss);
+        window.addEventListener("valid:config-refreshed", checkAccess);
+    }
     let next = null;
     dialog.addEventListener("click", (event) => {
+        if (!allowed() || (chats && isCurrent?.() === false)) return dialog.close();
         if (state.editing || state.activating) return;
         if (event.target === dialog) return dialog.close();
+        if (chats && event.target.closest("[data-switcher-main]")) { picked = null; return dialog.close(); }
         const use = event.target.closest("[data-switcher-use]");
         if (use) {
             const identity = store.profiles.find((item) => item.id === use.dataset.switcherUse);
@@ -434,6 +474,8 @@ export async function openSwitcher({ onImport = null, isCurrent = null } = {}) {
     updateBadges();
     dialog.querySelector("[data-switcher=done]").focus({ preventScroll: true });
     await closed;
+    window.removeEventListener(PROFILES_CHANGED, dismiss);
+    window.removeEventListener("valid:config-refreshed", checkAccess);
     unread?.stop();
     if (next?.manage && userId === forYouUserId()) {
         const { openManageProfiles } = await import("./profiles-manage.js");

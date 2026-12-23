@@ -14,9 +14,27 @@ async function setup(page, { permission = "prompt", audio = "ok" } = {}) {
                     if (micLog.audio === "denied") { micLog.permission = "denied"; throw new DOMException("Denied", "NotAllowedError"); }
                     if (micLog.audio === "busy") throw new DOMException("Busy", "NotReadableError");
                     micLog.permission = "granted";
+                    // Simulate a lost source. Calling stop() directly on
+                    // the recorded track suppresses its own ended event.
+                    if (audio === "interrupt" && typeof MediaStreamTrackGenerator === "function") {
+                        const track = new MediaStreamTrackGenerator({ kind: "audio" });
+                        micLog.disconnect = () => track.writable.close();
+                        return new MediaStream([track]);
+                    }
                     const context = new AudioContext();
-                    micLog.stream = context.createMediaStreamDestination().stream;
-                    return micLog.stream;
+                    const stream = context.createMediaStreamDestination().stream;
+                    if (audio === "interrupt" && HTMLMediaElement.prototype.mozCaptureStream) {
+                        // Firefox ignores synthetic ended events on a live
+                        // track. Capture an upstream source it can actually lose.
+                        const source = new Audio();
+                        source.muted = true;
+                        source.srcObject = stream;
+                        await source.play();
+                        micLog.disconnect = () => source.srcObject.getAudioTracks()[0].stop();
+                        return source.mozCaptureStream();
+                    }
+                    micLog.disconnect = () => stream.getAudioTracks()[0].dispatchEvent(new Event("ended"));
+                    return stream;
                 }
                 const canvas = document.createElement("canvas"); canvas.width = 640; canvas.height = 480;
                 const ctx = canvas.getContext("2d"); ctx.fillStyle = "#6666ff"; ctx.fillRect(0, 0, 640, 480);
@@ -126,7 +144,7 @@ test("a tap for a photo always works with the microphone off", async ({ page }) 
 
 for (const accessStillOn of [true, false]) {
     test(`a microphone lost mid-clip stops it unsaved; access ${accessStillOn ? "still on offers Retry" : "turned off offers only Record without sound"}`, async ({ page }) => {
-        await setup(page, { permission: "granted" });
+        await setup(page, { permission: "granted", audio: "interrupt" });
         const dialog = await openCamera(page);
         const box = await dialog.getByRole("button", { name: "Take photo", exact: true }).boundingBox();
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -134,10 +152,11 @@ for (const accessStillOn of [true, false]) {
         await expect.poll(() => page.evaluate(() => recorderLog.length)).toBe(1);
         await page.evaluate((on) => {
             if (!on) micLog.permission = "denied";
-            micLog.stream.getAudioTracks()[0].dispatchEvent(new Event("ended"));
+            return micLog.disconnect();
         }, accessStillOn);
-        await page.mouse.up();
         const sheet = page.getByRole("dialog", { name: "Your microphone turned off" });
+        await expect(sheet).toBeVisible();
+        await page.mouse.up();
         await expect(sheet).toContainText("Recording stopped so the video wouldn't be missing sound. It wasn't saved.");
         await expect(sheet.getByRole("button", { name: "Retry microphone" })).toHaveCount(accessStillOn ? 1 : 0);
         await expect(sheet.getByRole("button", { name: "Record without sound" })).toBeVisible();

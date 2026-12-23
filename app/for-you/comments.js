@@ -712,7 +712,7 @@ export async function openForYouComments({
         menuOpen = true;
         try {
             const flows = await safetyFlows(notify);
-            if (!flows) return;
+            if (!flows || !dialog.open) return;
             const icons = { reply: "reply", videoReply: "video", copy: "copy", report: "flag", delete: "trash", block: "block" };
             const body = String(comment.body || "");
             const choice = await flows.actionSheet({
@@ -910,29 +910,38 @@ export async function openForYouComments({
 
     // A deliberate hold on a comment's words opens its menu (and a right-click).
     let press = null;
-    scroller.addEventListener("pointerdown", (event) => {
-        const text = event.target.closest("[data-c-press]");
-        if (!text || event.button > 0) return;
-        const start = { x: event.clientX, y: event.clientY };
-        text.classList.add("is-held");
-        press = { text, start, timer: setTimeout(() => {
-            press = null;
-            text.classList.remove("is-held");
-            swallowNextClick();
-            window.ValidPreferences?.haptic?.("medium");
-            void openMenu(text.dataset.cText);
-        }, LONG_PRESS_MS) };
-    });
-    const endPress = () => {
+    function endPress() {
         if (!press) return;
         clearTimeout(press.timer);
         press.text.classList.remove("is-held");
         press = null;
-    };
+    }
+    // The browser can recognize a hold before our timer does. Only one
+    // recognizer may open the menu, and only while its row is still here.
+    function recognizeHold() {
+        if (!press) return;
+        const { text, trusted } = press;
+        endPress();
+        if (!dialog.open || document.hidden || !scroller.contains(text) || menuOpen) return;
+        // Safari's feedback uses a switch click. Suppress only the
+        // trailing tap from the hold, after the switch has activated.
+        if (trusted) window.ValidPreferences?.haptic?.("medium");
+        swallowNextClick();
+        void openMenu(text.dataset.cText);
+    }
+    scroller.addEventListener("pointerdown", (event) => {
+        endPress();
+        const text = event.target.closest("[data-c-press]");
+        if (!text || !event.isPrimary || event.button > 0) return;
+        const start = { x: event.clientX, y: event.clientY };
+        text.classList.add("is-held");
+        press = { text, start, trusted: event.isTrusted, timer: setTimeout(recognizeHold, LONG_PRESS_MS) };
+    });
     scroller.addEventListener("pointermove", (event) => {
         if (press && Math.hypot(event.clientX - press.start.x, event.clientY - press.start.y) > 10) endPress();
     });
     scroller.addEventListener("pointerup", endPress);
+    scroller.addEventListener("pointerleave", (event) => { if (event.pointerType !== "touch") endPress(); });
     // A phone's own long-press cancels the pointer while the finger stays down:
     // the hold goes on until the finger lifts (touchend) or the list scrolls.
     scroller.addEventListener("pointercancel", (event) => { if (event.pointerType !== "touch") endPress(); });
@@ -943,6 +952,8 @@ export async function openForYouComments({
         const text = event.target.closest("[data-c-press]");
         if (!text) return;
         event.preventDefault();
+        if (press?.text === text) return recognizeHold();
+        if (event.pointerType === "touch") return;
         endPress();
         void openMenu(text.dataset.cText);
     });
@@ -1303,6 +1314,7 @@ export async function openForYouComments({
     // Sign-out: index.js's reset closes every open For You sheet, this one too;
     // its draft and lists go with it (nothing here outlives the sheet).
     dialog.addEventListener("close", () => {
+        endPress();
         if (suspended) return;
         if (closing) return;
         removeEventListener(BLOCK_CHANGE_EVENT, onBlockChange);

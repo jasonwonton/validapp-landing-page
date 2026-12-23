@@ -50,8 +50,9 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             render(true);
             refreshSoon();
         },
-        onRefusal(code) {
-            if (["request_limit", "chat_unavailable", "for_you_messaging_paused"].includes(code)) refreshSoon();
+        onRefusal(code, quoteId) {
+            if (code === "reply_unavailable" && quoteId) withdraw(quoteId);
+            if (["request_limit", "chat_unavailable", "for_you_messaging_paused", "reply_unavailable"].includes(code)) refreshSoon();
         },
     });
 
@@ -80,7 +81,22 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             ${action("message", `${preview}<span dir="auto">${esc(msg.body)}</span>${reacts.length ? `<em>${esc(reacts.join(" "))}</em>` : ""}`)}
             ${seen === msg ? "<small>Seen</small>" : ""}</div>`;
     }
+    function withdraw(id) {
+        // A page already in flight can still contain the withdrawn text.
+        version++;
+        revealed.delete(id);
+        if (messages.delete(id)) render();
+    }
+    function reconcileSelection() {
+        const visible = id => messages.has(id) && !hidden(messages.get(id));
+        draft.reconcileReply(visible);
+        if (selected && !visible(selected.id)) {
+            selected = null;
+            menu.hidden = true;
+        }
+    }
     function render(pin = atBottom(), prepend = false) {
+        reconcileSelection();
         const oldHeight = scroll.scrollHeight;
         const oldTop = scroll.scrollTop;
         more.hidden = false;
@@ -143,6 +159,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
                 more.hidden = true;
                 list.replaceChildren();
                 messages.clear();
+                reconcileSelection();
                 room = null;
             }
             error.innerHTML = `${esc(err.detail?.message || "Couldn't load messages.")} ${action("retry", "Try again")}`;
@@ -176,11 +193,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             return;
         }
         if (event.type === "for_you_chat_read" && event.actor_identity_id === actor) return;
-        if (event.type === "for_you_chat_message_deleted" && messages.delete(event.message_id)) {
-            draft.remove(event.message_id);
-            menu.hidden = true;
-            render();
-        }
+        if (event.type === "for_you_chat_message_deleted") withdraw(event.message_id);
         typing.hidden = true;
         refreshSoon();
     });
@@ -218,14 +231,12 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             if (!await confirmSheet({ title, message, confirmLabel:unsend ? "Unsend" : "Delete", destructive:true, className:"fy-dm-action-sheet" }) || !valid()) return;
             await write(item + (unsend ? "" : "/for-me"), {}, "DELETE");
             if (!valid()) return;
-            messages.delete(msg.id);
-            draft.remove(msg.id);
-            render();
+            withdraw(msg.id);
         } else if (name === "react") {
             const emoji = button.textContent;
             const remove = emoji === msg.my_reaction;
             const next = await write(item + "/reaction", remove ? {} : { emoji }, remove ? "DELETE" : "PUT");
-            if (!valid()) return;
+            if (!valid() || !messages.has(msg.id)) return;
             messages.set(msg.id, remove ? { ...msg, my_reaction: null } : next);
             render();
         } else {

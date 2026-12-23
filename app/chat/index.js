@@ -96,7 +96,7 @@ function localLedgerDate(date = new Date()) {
     return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 }
 
-export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFromElsewhere, openDetailScreen, closeDetailScreen, getForYou, root, api, getUser, getConfig, presence, softHaptic, successHaptic, haptic, showToast, installSwipeBack, onUnreadChange, onPlay, notifications, onChatsLoaded, getFriends = null, openProfile = null, safety = null }) {
+export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFromElsewhere, openDetailScreen, closeDetailScreen, getForYou, root, api, getUser, getProfile = getUser, getConfig, presence, softHaptic, successHaptic, haptic, showToast, installSwipeBack, onUnreadChange, onPlay, notifications, onChatsLoaded, getFriends = null, openProfile = null, safety = null }) {
     const feedback = (kind) => (haptic || globalThis.ValidPreferences?.haptic)?.(kind);
     const attentionPriority = chat => chatAttentionPriority(chat, {
         dailyLedgerEnabled: dailyLedgerEnabled(),
@@ -1127,6 +1127,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
     const closeRowMenus = () => document.querySelectorAll("dialog.chat-row-menu, dialog.chat-block-sheet, dialog.report-flow").forEach((dialog) => dialog.open ? dialog.close() : dialog.remove());
 
     let listGeneration = 0;
+    const mainUnread = () => store.state.chats.reduce((total, chat) => total + Number(chat.unread_count || 0), 0);
     let social;
     let socialEpoch = 0;
     function resetSocial() {
@@ -1145,7 +1146,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         try {
             const { createChatSocial } = await import("./social.js");
             if (epoch !== socialEpoch) return;
-            social ||= createChatSocial({ $, api, userId, isBlocked, ensureBlocks, getConfig, getForYou, softHaptic, openChat, demoMode,
+            social ||= createChatSocial({ $, api, userId, getProfile, mainUnread, isBlocked, ensureBlocks, getConfig, getForYou, softHaptic, openChat, demoMode,
                 openChatFromElsewhere, openDetailScreen, closeDetailScreen, store, showToast,
                 refreshRecent: renderRecentConversations, renderChatList,
                 listVisible: () => activation?.isCurrent?.() && !store.state.activeChatId &&
@@ -1399,8 +1400,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         } else {
             drawChatRows();
         }
-        const unread = store.state.chats.reduce((total, chat) => total + Number(chat.unread_count || 0), 0);
-        onUnreadChange?.(unread);
+        onUnreadChange?.(mainUnread());
         observePresence();
         scheduleStreakTicker();
     }

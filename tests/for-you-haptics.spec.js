@@ -252,3 +252,89 @@ for (const mode of ["disabled", "unsupported"]) test(`Delete stays silent with h
     await expect(sheet).toHaveCount(0);
     expect(await pulses(page)).toEqual([]);
 });
+
+async function holdComment(page, options) {
+    const first = await openFeed(page, options);
+    await first.locator("[data-fy-action=comments]").click();
+    const sheet = page.locator("dialog.fy-comments-sheet[open]");
+    const words = sheet.locator("[data-c-press]").first();
+    await expect(words).toBeVisible();
+    await sheet.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+    await clearTicks(page);
+    // Opening the menu also suppresses a trailing click. It must not
+    // suppress the iPhone switch click that actually supplies feedback.
+    await page.evaluate(() => { window.beforeHold = document.querySelector("input[switch]")?.checked; });
+    await words.hover();
+    await page.mouse.down();
+    return words;
+}
+
+test("A native context menu during a comment hold gives one medium pulse", async ({ page, browserName }) => {
+    const words = await holdComment(page);
+    // On Android the browser can announce a hold before the JS timer.
+    await words.dispatchEvent("contextmenu");
+    await page.mouse.up();
+    await expect(page.locator("dialog.safety-action-sheet[open]")).toHaveCount(1);
+    await page.waitForTimeout(550);
+    expect(await pulses(page)).toEqual([browserName === "webkit" ? "tick" : "medium"]);
+});
+
+for (const theme of ["light", "dark"]) test("A deliberate comment hold gives one pattern and keeps the next tap in " + theme, async ({ page, browserName }, info) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await holdComment(page, { enabled: theme === "light" });
+    const menu = page.locator("dialog.safety-action-sheet[open]");
+    await expect(menu).toBeVisible();
+    await page.mouse.up();
+    expect(await pulses(page)).toEqual(theme === "dark" ? [] : [browserName === "webkit" ? "tick" : "medium"]);
+    if (browserName === "webkit" && theme === "light") {
+        expect(await page.evaluate(() => document.querySelector("input[switch]")?.checked !== window.beforeHold)).toBe(true);
+    }
+    await page.screenshot({ path: info.outputPath("comment-hold-" + theme + ".png"), scale: "css", animations: "disabled" });
+    await menu.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(menu).toHaveCount(0, { timeout: 1500 });
+});
+
+for (const reason of ["close", "scroll", "drag outside", "second finger"]) test("A comment hold cancelled by " + reason + " stays silent", async ({ page }) => {
+    const words = await holdComment(page);
+    if (reason === "close") await page.keyboard.press("Escape");
+    if (reason === "scroll") await page.locator("dialog.fy-comments-sheet[open] [data-c-scroll]").dispatchEvent("scroll");
+    if (reason === "drag outside") await page.mouse.move(10, 10);
+    if (reason === "second finger") await words.dispatchEvent("pointerdown", { pointerType: "touch", isPrimary: false });
+    await page.waitForTimeout(650);
+    await page.mouse.up();
+    expect(await pulses(page)).toEqual([]);
+    await expect(page.locator("dialog.safety-action-sheet[open]")).toHaveCount(0);
+});
+
+for (const result of ["success", "limited", "disabled", "sign-out"]) test("For You refresh gives one result pattern on " + result, async ({ page, browserName }, info) => {
+    const theme = result === "limited" ? "dark" : "light";
+    await page.emulateMedia({ colorScheme: theme });
+    await openFeed(page, { enabled: result !== "disabled" });
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("[data-profile-settings]").click();
+    const row = page.locator("#forYouSettings [data-fy-refresh]");
+    await expect(row).toBeVisible();
+    await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        api.refresh = () => new Promise((resolve, reject) => {
+            window.finishRefresh = limited => limited ? reject({ status: 429, detail: { code: "for_you_refresh_limited" } }) : resolve();
+        });
+    }, modulePath("for-you/profile-gate.js"));
+    if (result === "disabled") await row.click();
+    else await tick(page, row);
+    await clearTicks(page);
+    await page.getByRole("button", { name: "Start fresh", exact: true }).last().click();
+    await page.waitForFunction(() => Boolean(window.finishRefresh));
+    expect.soft(await pulses(page)).toEqual([]);
+    if (result === "sign-out") {
+        await page.evaluate(() => dispatchEvent(new Event("valid:session-expired")));
+        await expect(row).toHaveCount(0);
+    }
+    await page.evaluate(limited => window.finishRefresh(limited), result === "limited");
+    await page.waitForTimeout(150);
+    if (result === "limited" || result === "success") {
+        await page.screenshot({ path: info.outputPath("refresh-" + theme + ".png"), scale: "css", animations: "disabled" });
+    }
+    const success = browserName === "webkit" ? ["tick", "tick"] : [[16, 40, 24]];
+    expect(await pulses(page)).toEqual(result === "limited" ? ["tick"] : result === "success" ? success : []);
+});

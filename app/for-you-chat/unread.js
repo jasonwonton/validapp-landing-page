@@ -1,4 +1,4 @@
-import { currentForYouSelection, forYouScreens, forYouUserId, PROFILES_CHANGED } from "../for-you/profile-gate.js";
+import { currentForYouSelection, forYouConfig, forYouScreens, forYouUserId, PROFILES_CHANGED } from "../for-you/profile-gate.js";
 import { MAX_PROFILES } from "../for-you/setup-model.js";
 import { chatRealtime } from "../chat/realtime.js";
 
@@ -11,9 +11,13 @@ function clear() {
 }
 
 for (const name of [PROFILES_CHANGED, "valid:signed-out", "valid:session-expired"]) window.addEventListener(name, clear);
-window.addEventListener("valid:config-refreshed", () => { if (!forYouScreens()?.chatEnabled?.()) clear(); });
+const chatsEnabled = () => forYouConfig().enable_chats && forYouConfig().enable_web_chats;
+window.addEventListener("valid:config-refreshed", () => {
+    if (!forYouScreens()?.chatEnabled?.()) clear();
+    else if (!chatsEnabled()) current?.stopHeaders();
+});
 
-function badge(button, count) {
+export function badge(button, count) {
     if (!button) return;
     let mark = button.querySelector(".fy-unread-count");
     if (!count) return mark?.remove();
@@ -27,6 +31,18 @@ function badge(button, count) {
     mark.setAttribute("aria-label", `${count} unread`);
 }
 
+function markAccount(button, hasNew) {
+    if (!button) return;
+    const dot = button.querySelector(".chat-account-dot");
+    if (!hasNew) return dot?.remove();
+    if (dot) return;
+    const mark = document.createElement("i");
+    mark.className = "chat-account-dot";
+    mark.setAttribute("role", "img");
+    mark.setAttribute("aria-label", "Another account has something new");
+    button.append(mark);
+}
+
 function positive(value) {
     return Number.isSafeInteger(value) && value > 0 ? value : 0;
 }
@@ -37,11 +53,25 @@ function summary(owner, host) {
     const counts = new Map();
     const pending = new Map();
     const queued = new Set();
-    let timer, unsubscribe;
-    const valid = () => owner === forYouUserId() && host === forYouScreens() && host.chatEnabled();
+    const changed = new Set();
+    let timer, unsubscribe, owned = new Set();
+    const api = host.getAPI(), revision = api.sessionRevision;
+    const valid = () => owner === forYouUserId() && host === forYouScreens() && host.chatEnabled()
+        && api === host.getAPI() && revision === api.sessionRevision;
     const visible = listener => valid() && !document.hidden && listener.visible();
 
+    // Only the picker and the inbox's existing profiles response supply
+    // owned IDs. A realtime event must never introduce a new profile.
+    const interested = (listener, id) => id === "activity" ? listener.activity : listener.buttons.has(id)
+        || (listener.header && id !== listener.actor && owned.has(id));
+    const fresh = id => Date.now() - (counts.get(id)?.at || 0) < freshFor ? counts.get(id)?.value : undefined;
+
     function render(listener) {
+        if (listener.header) {
+            const activity = fresh("activity");
+            const other = id => id !== listener.actor && (fresh(id) > 0 || activity?.get(id) > 0);
+            markAccount(listener.header, listener.mainUnread?.() > 0 || [...owned].some(other));
+        }
         for (const [id, target] of listener.buttons) {
             const activity = listener.activity && counts.get("activity")?.value.get(id);
             badge(target, (counts.get(id)?.value || 0) + (activity || 0));
@@ -54,7 +84,7 @@ function summary(owner, host) {
         for (const id of queued) {
             if (pending.size >= 2) break;
             queued.delete(id);
-            if ([...watchers].some(w => visible(w) && (id === "activity" ? w.activity : w.buttons.has(id)))) void load(id);
+            if ([...watchers].some(w => visible(w) && interested(w, id))) void load(id);
         }
     }
 
@@ -84,6 +114,8 @@ function summary(owner, host) {
     }
 
     function refresh() {
+        for (const id of changed) queued.add(id);
+        changed.clear();
         for (const listener of watchers) {
             if (!visible(listener)) continue;
             render(listener);
@@ -97,21 +129,26 @@ function summary(owner, host) {
         pending.delete(id);
         counts.delete(id);
         clearTimeout(timer);
-        if ([...watchers].some(visible)) timer = setTimeout(refresh, 500);
+        if ([...watchers].some(visible)) {
+            if (owned.has(id)) changed.add(id);
+            timer = setTimeout(refresh, 500);
+        }
     }
     function event(e) {
         if (!valid()) return;
         if (["ready", "resync"].includes(e.type)) return refresh();
         if (!e.for_you_chat_id || !e.type?.startsWith("for_you_chat_") ||
             ["for_you_chat_typing", "for_you_chat_reaction"].includes(e.type)) return;
-        if ([...watchers].some(w => w.buttons.has(e.identity_id))) invalidate(e.identity_id);
+        if (e.identity_id !== "activity" && [...watchers].some(w => interested(w, e.identity_id))) invalidate(e.identity_id);
     }
 
     function detach(listener) {
-        watchers.delete(listener);
+        if (!watchers.delete(listener)) return;
+        listener.observer?.disconnect();
+        markAccount(listener.header, false);
         for (const target of listener.buttons.values()) badge(target, 0);
         for (const [id, controller] of pending) {
-            if ([...watchers].some(w => id === "activity" ? w.activity : w.buttons.has(id))) continue;
+            if ([...watchers].some(w => interested(w, id))) continue;
             controller.abort();
             pending.delete(id);
         }
@@ -121,12 +158,22 @@ function summary(owner, host) {
         document.removeEventListener("visibilitychange", refresh);
         clearTimeout(timer);
         queued.clear();
+        changed.clear();
     }
 
     return {
-        owner, host, invalidate,
+        owner, valid, invalidate,
         watch(listener) {
+            if (listener.activity) owned = new Set(listener.buttons.keys());
+            else if (listener.ids) owned = new Set(listener.ids);
+            else if (!owned.size) owned = new Set(listener.buttons.keys());
             watchers.add(listener);
+            // Main Chats already publishes changes to its tab badge.
+            const tab = listener.mainUnread && document.getElementById("chatsTabBadge");
+            if (tab) {
+                listener.observer = new MutationObserver(() => { if (visible(listener)) render(listener); });
+                listener.observer.observe(tab, { childList: true });
+            }
             if (!unsubscribe) {
                 unsubscribe = chatRealtime({ api: host.getAPI(), getUser: () => host.getAPI()?.user }).subscribe(event);
                 document.addEventListener("visibilitychange", refresh);
@@ -134,6 +181,7 @@ function summary(owner, host) {
             refresh();
             return { stop: () => detach(listener), refresh };
         },
+        stopHeaders() { for (const listener of watchers) if (listener.header) detach(listener); },
         stop() { for (const listener of watchers) detach(listener); },
     };
 }
@@ -142,26 +190,33 @@ export function invalidateUnread(actor) {
     if (current?.owner === forYouUserId()) current.invalidate(actor);
 }
 
-function watch(buttons, visible, activity) {
+function watch(buttons, visible, activity, account) {
     const owner = forYouUserId(), host = forYouScreens();
-    if (!owner || !host?.chatEnabled() || !buttons.size || buttons.size > MAX_PROFILES) return;
-    if (owner !== current?.owner || host !== current?.host) {
+    if (!owner || !host?.chatEnabled() || (!buttons.size && !account?.actor) || buttons.size > MAX_PROFILES) return;
+    if (!current?.valid()) {
         clear();
         current = summary(owner, host);
     }
-    return current.watch({ buttons, visible, activity });
+    return current.watch({ buttons, visible, activity, ...account });
 }
 
 export function watchProfiles(buttons, visible) {
     return watch(buttons, visible, true);
 }
 
-export async function watchInbox(button, active) {
+// No inbox fan-out for a header. Reuse the switcher's cached counts and
+// refresh individual known identities on the shared account stream.
+export function watchOtherAccounts(header, actor, ids, mainUnread, visible) {
+    if (!header || !chatsEnabled() || !ids.includes(actor) || ids.length > MAX_PROFILES) return;
+    return watch(new Map(), visible, false, { header, actor, ids, mainUnread });
+}
+
+export async function watchInbox(button, active, header) {
     const owner = forYouUserId(), host = forYouScreens();
     const selection = await currentForYouSelection();
     if (!owner || !active() || owner !== forYouUserId() || host !== forYouScreens() || !host?.chatEnabled() ||
         selection?.for_you_mode !== "profile" || !selection.identity_id) return;
     const buttons = new Map([[selection.identity_id, button]]);
     const visible = () => active() && button.getClientRects().length && !document.querySelector(".detail-screen:not(.hidden)");
-    return watch(buttons, visible, false);
+    return watch(buttons, visible, false, { header });
 }

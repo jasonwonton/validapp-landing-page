@@ -30,10 +30,7 @@ export function createHearts({ api, selection, actorCheck, enabled, onChange }) 
             const card = isAltOwner(post)
                 ? (await api.refreshPosts([post.id], options)).posts.find(item => item.id === post.id)
                 : await api.post(post.id, options);
-            if (!current() || card?.id !== post.id || card.liked_by_me !== like) return;
-            // Another device can change the acting profile without a local event.
-            const after = actorCheck(true);
-            if ((!after || await after) && current()) return card;
+            if (card?.id === post.id && card.liked_by_me === like) return card;
         } finally {
             entry.read = null;
         }
@@ -86,7 +83,11 @@ export function createHearts({ api, selection, actorCheck, enabled, onChange }) 
                     const saved = await savedHeart(post, like, entry, current).catch(readError => {
                         if (isWebOff(readError)) failure = readError;
                     });
-                    if (saved && current()) {
+                    // Another device can switch profiles even if the readback
+                    // disagrees, fails or was skipped for a queued Undo. Verify
+                    // before releasing that Undo or allowing a retry.
+                    const check = valid() && enabled() && !isWebOff(failure) && actorCheck(true);
+                    if ((!check || await check) && saved && current()) {
                         const likes = saved.counts?.likes;
                         entry.likes = Number.isSafeInteger(likes) && likes >= 0 ? likes : count();
                         entry.liked = like;

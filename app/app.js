@@ -937,6 +937,8 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     for (const key of ACCOUNT_STATE_GENERATIONS) state[key] = Number(state[key] || 0) + 1;
     state.playLoading = null;
     state.profilePanelLoading = null;
+    profileInviteRead = null;
+    $("#profileInviteCard").inert = false;
     feedView?.resetStories?.();
     lockedUnreadRefreshedAt = 0;
     $("#profileStatus").textContent = "";
@@ -2373,26 +2375,29 @@ function profileInviteTracker({ goal, progress, reached }) {
         <div class="invite-slots">${slots.join("")}</div>`;
 }
 
+function profileEarns(invites) {
+    return invites && !invites.reached && state.inviteStatus?.god_mode_invite_goal > 0;
+}
+
 // SettingsView+InviteAndPurchases.inviteFriendsSection.
 function renderProfileInviteCard() {
     const container = $("#profileInviteCard");
     const invites = godModeInviteProgress();
     const creator = state.config?.enable_god_mode_ugc_program === true;
     const compact = profileRedesign() && invites && Number.isInteger(invites.goal) && !hasActiveGodMode();
-    const earning = invites && !invites.reached && state.inviteStatus?.god_mode_invite_goal > 0;
     const shareLabel = isAndroidDevice() ? "Share invite link" : "Invite via iMessage";
     const reward = compact ? profileInviteTracker(invites) : invites
         ? `<p class="profile-invite-reward">${invites.reached ? "God Mode invite goal reached " : `Get ${invites.goal} verified friends to join for `}<strong>\u{1F451} GOD MODE</strong></p>
         <div class="profile-invite-progress"><progress max="${invites.goal}" value="${invites.progress}" aria-label="${invites.progress} of ${invites.goal} qualifying invites"></progress><small>Qualifying invites: ${invites.progress} / ${invites.goal}</small></div>`
         : `<p class="profile-invite-reward">Bring your friends in to unlock more polls and see more classmates</p>`;
-    container.innerHTML = `<article class="profile-invite-card"${earning ? " data-earn-invites" : ""}>
+    container.innerHTML = `<article class="profile-invite-card">
         ${reward}
         ${compact ? `<div class="invite-share">
             <button type="button" class="messages" data-profile-invite="imessage">${uiIcon("message-fill")}${shareLabel}</button>
             <button type="button" class="snapchat" aria-label="Invite via Snapchat" data-profile-invite="snapchat">${shareIconMarkup("snapchat")}Snapchat</button>
             <button type="button" data-profile-invite="web">${appSymbolMarkup("link")}Copy link</button>
         </div>` : `<div class="profile-invite-actions"><button class="profile-share-button snapchat" type="button" data-profile-invite="snapchat"><img loading="lazy" decoding="async" src="../assets/app/snapchat-logo.webp" alt=""><span>Invite via Snapchat</span></button><button class="profile-share-button messages" type="button" data-profile-invite="imessage"><svg class="profile-imessage-icon" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#fff"/><path d="M13.25 23.1c0-6.15 4.72-10.35 10.75-10.35s10.75 4.2 10.75 10.35S30.03 33.45 24 33.45c-1.45 0-2.82-.24-4.06-.7-1.95 1.18-4.32 1.8-7.1 1.84 1.23-1.25 2.14-2.68 2.73-4.27-1.47-1.82-2.32-4.3-2.32-7.22Z" fill="#00e02d"/></svg><span>${shareLabel}</span></button></div>`}
-        ${!compact && earning ? `<button type="button" class="secondary-button" data-profile-invite="web">Copy link</button>` : ""}
+        ${!compact && profileEarns(invites) ? `<button type="button" class="secondary-button" data-profile-invite="web">Copy link</button>` : ""}
         ${creator ? `<button class="profile-creator-link" type="button" data-open-creator-program><span>Or earn God Mode through our Creator program</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>` : ""}
         <p id="profileInviteStatus" class="status-message" role="status"></p>
     </article>`;
@@ -2449,15 +2454,20 @@ async function shareRewardLink(channel, surface, current, visible) {
 
 // A friend can join long after the share. Refresh on Profile's normal cadence,
 // keeping the current count usable and yielding to newer Earn or Play updates.
-let profileInviteRead = 0;
-async function refreshProfileInvites() {
+let profileInviteRead;
+function refreshProfileInvites() {
     const current = accountScope();
     const prior = state.inviteStatus;
-    const read = ++profileInviteRead;
-    const latest = await api.getInviteStatus(api.user.id).catch(() => null);
-    if (!latest || !current() || read !== profileInviteRead || state.inviteStatus !== prior) return;
-    state.inviteStatus = latest;
-    renderProfileInviteCard();
+    const revision = graduation?.revision || 0;
+    const read = api.getInviteStatus(api.user.id).catch(() => null).then(latest => {
+        if (profileInviteRead !== read) return;
+        profileInviteRead = null;
+        if (!latest || !current() || state.inviteStatus !== prior || revision !== (graduation?.revision || 0)) return;
+        state.inviteStatus = latest;
+        renderProfileInviteCard();
+    });
+    profileInviteRead = read;
+    return read;
 }
 
 let profileInviteVisit = 0;
@@ -2472,7 +2482,16 @@ async function shareProfileInvite(button, channel) {
     const status = $("#profileInviteStatus");
     status.textContent = "";
     try {
-        if (button.closest("[data-earn-invites]")) {
+        // The first render can precede progress. Never issue an ordinary
+        // link just because the reward status was slow or unavailable.
+        if (card && !state.inviteStatus) {
+            status.textContent = "Loading…";
+            await (profileInviteRead || refreshProfileInvites());
+            if (!current() || !visible()) return;
+            if (!state.inviteStatus) return showToast("Couldn’t load invite progress. Try again.");
+            if (navigator.userActivation?.isActive === false) return showToast("Tap again to share your invite.");
+        }
+        if (card && profileEarns(godModeInviteProgress())) {
             const receipt = await shareRewardLink(channel, "profile_invite", current, visible);
             if (receipt && visible()) showToast(receipt);
             return;
@@ -2494,9 +2513,12 @@ async function shareProfileInvite(button, channel) {
     } catch (error) {
         if (current() && error.name !== "AbortError") showToast(friendlyErrorMessage(error, "Could not create an invite."));
     } finally {
-        if (card) card.inert = false;
-        else setButtonLoading(button, false);
-        if (current()) void refreshProfileInvites();
+        if (current()) {
+            status.textContent = "";
+            if (card) card.inert = false;
+            else setButtonLoading(button, false);
+            if (state.inviteStatus) void refreshProfileInvites();
+        }
     }
 }
 
@@ -4252,8 +4274,8 @@ async function refreshProfilePanelData() {
     if (!state.askLink) requests.push({ key: "askLink", promise: api.getAskLink(api.user.id) });
     if (!state.askAccess) requests.push({ key: "askAccess", promise: api.getAnonymousAskAccess(api.user.id) });
     if (!state.passkeyStatus) requests.push({ key: "passkeyStatus", promise: api.getPasskeyStatus() });
-    if (state.inviteStatus) void refreshProfileInvites();
-    else requests.push({ key: "inviteStatus", promise: api.getInviteStatus(api.user.id) });
+    // Share needs this result without waiting for unrelated Profile requests.
+    void refreshProfileInvites();
     if (!state.classmateDirectory || state.activeClassmatesThisWeek === null) requests.push({ key: "classmates", promise: api.getClassmatesWithMetadata(api.user.id, "", 500) });
     const results = await Promise.allSettled(requests.map((request) => request.promise));
     // Another account (or none) since: nothing of these answers is kept or drawn.
@@ -4271,7 +4293,6 @@ async function refreshProfilePanelData() {
             if (request.key === "askLink") state.askLink = result.value;
             if (request.key === "askAccess") state.askAccess = result.value;
             if (request.key === "passkeyStatus") state.passkeyStatus = result.value;
-            if (request.key === "inviteStatus" && !state.inviteStatus) state.inviteStatus = result.value;
             if (request.key === "classmates") {
                 state.classmateDirectory = result.value.classmates;
                 state.classmates = result.value.classmates;
@@ -11235,7 +11256,7 @@ function restorePanelScroll(panel, targetScroll) {
 // What the Chats view is built with, whether Chats or the Camera tab opens it first.
 function chatsRouteContext() {
     return {
-        root: $("#chatsRoot"), api, presence: chatPresence,
+        root: $("#chatsRoot"), api, presence: chatPresence, getProfile: () => state.profile,
         getUser: () => api.user,
         getConfig: () => state.config,
         softHaptic, successHaptic, haptic, showToast,

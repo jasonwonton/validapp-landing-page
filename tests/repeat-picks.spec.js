@@ -198,6 +198,7 @@ test('model retries a failed decline, suppresses stale and mismatched answers an
         await act('no');
         const error = root.innerText;
         f.fail = 0;
+        await act('check');
         f.answer = null;
         await act('no');
         const decline = [root.innerText, f.requests.at(-1)[1], f.haptics];
@@ -225,11 +226,38 @@ test('model retries a failed decline, suppresses stale and mismatched answers an
         await f.model.refresh();
         return { error, decline, ignored, late, seen, opens: f.opens, otherViewer: f.model.visible() };
     });
-    expect(results.error).toContain("Didn't send. Try again");
+    expect(results.error).toContain("Couldn’t confirm your answer.");
+    expect(results.error).not.toContain('Connect');
     expect(results.decline).toEqual(['', { answer: 'no' }, 0]);
     expect(results.ignored).toBe('');
     expect(results.late).toBe('');
     expect(results.seen).toBe(false);
     expect(results.opens).toEqual(['private-room']);
     expect(results.otherViewer).toBe(true);
+});
+
+test('a disabled experiment discards a delayed answer check', async ({ page }) => {
+    await fixture(page);
+    await page.evaluate(async () => {
+        await fixture.model.refresh();
+        fixture.fail = 503;
+        document.querySelector('[data-match=yes]').click();
+    });
+    const section = page.locator(card);
+    const check = section.locator('[data-match=check]');
+    await expect(check).toBeEnabled();
+    await page.evaluate(() => {
+        fixture.fail = 0;
+        fixture.pause = true;
+        document.querySelector('[data-match=check]').click();
+    });
+    await expect(check).toBeDisabled();
+    await page.evaluate(() => {
+        fixture.config.repeat_pick_connect_enabled = false;
+        fixture.respond({ ...fixture.prompt, state: 'matched' });
+    });
+    await expect(section).toBeEmpty();
+    expect(await page.evaluate(() => fixture.images)).toEqual([]);
+    expect(await page.evaluate(() => fixture.requests.map(([, body]) => body?.answer || 'read')))
+        .toEqual(['read', 'yes', 'read', 'read']);
 });
