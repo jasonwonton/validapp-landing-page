@@ -235,3 +235,62 @@ test("Join and Add back use the Friends action colors in both themes", async ({ 
         await page.screenshot({ path: info.outputPath("requests-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
     }
 });
+
+// PeopleFansRow and PeopleFansView: strangers who followed a public account.
+async function openFans(page, query = "") {
+    await openChats(page, `&recap=off&follows=public${query}`);
+    await requestsRow(page).click();
+    const line = screen(page).locator("[data-open-fans]");
+    await expect(line).toContainText("3 new followers");
+    await expect(line).toContainText("Follow back anyone you want to chat with");
+    return line;
+}
+
+test("new followers are one line that opens the list: Follow back, Remove, Remove all", async ({ page }) => {
+    const line = await openFans(page);
+    await expect(screen(page).locator("[data-friends-request=person-tess]")).toHaveCount(0);
+    await line.click();
+    const list = page.getByRole("dialog", { name: "3 new followers", exact: true });
+    await expect(list).toContainText("They follow your public posts. They can't message you unless you follow them back.");
+    await expect(list.locator("article")).toHaveCount(3);
+    await list.locator("article").first().getByRole("button", { name: /^Follow back/ }).click();
+    const check = page.locator(".ui-sheet[open]");
+    if (await check.isVisible().catch(() => false)) await check.getByRole("button", { name: "Follow back", exact: true }).click();
+    const fans = page.locator("#requestFansScreen");
+    await expect(fans.locator("article")).toHaveCount(2);
+    await expect(fans.locator("header strong")).toHaveText("2 new followers");
+    await fans.getByRole("button", { name: "Remove all", exact: true }).click();
+    const confirm = page.getByRole("dialog", { name: "Remove all 2?" });
+    await expect(confirm).toContainText("They won’t be told, and they stop following you.");
+    await confirm.getByRole("button", { name: "Remove all" }).click();
+    await expect(fans).toContainText("No one new");
+    await page.goBack();
+    await expect(fans).toBeHidden();
+    await expect(screen(page)).toBeVisible();
+    await expect(line).toHaveCount(0);
+});
+
+test("a failed Remove all says so and keeps who is left", async ({ page }) => {
+    await (await openFans(page)).click();
+    const fans = page.locator("#requestFansScreen");
+    await expect(fans.locator("article")).toHaveCount(3);
+    await page.evaluate(() => { window.__validFriendsDemo.failuresLeft = 1; });
+    await fans.getByRole("button", { name: "Remove all", exact: true }).click();
+    await page.getByRole("dialog", { name: "Remove all 3?" }).getByRole("button", { name: "Remove all" }).click();
+    await expect(page.getByText("Couldn’t remove everyone. Try again.")).toBeVisible();
+    await expect(fans.locator("article")).toHaveCount(3);
+});
+
+for (const [width, colorScheme] of [[412, "light"], [412, "dark"], [320, "light"]]) test(`new followers pictures ${width} ${colorScheme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 320 ? 640 : 915 });
+    await page.emulateMedia({ colorScheme });
+    const line = await openFans(page);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `artifacts/requests-${width}-${colorScheme}.png`, scale: "css" });
+    await line.click();
+    const fans = page.locator("#requestFansScreen");
+    await expect(fans.locator("article")).toHaveCount(3);
+    await page.waitForTimeout(400);
+    expect(await fans.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({ path: `artifacts/new-followers-${width}-${colorScheme}.png`, scale: "css" });
+});

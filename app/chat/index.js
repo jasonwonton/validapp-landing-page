@@ -18,7 +18,7 @@ import { bindVoiceGesture, createVoiceWaveform, VOICE_LOCKED_HINT } from './voic
 import {
     CHAT_REACTIONS, chatAttentionPriority, chatInboxStatus, chatSeparatorBefore, displayMember, escapeChatHTML,
     friendInvitationOpener, invitedByDisplayName, isGroupChatSummary, KNOWN_MESSAGE_KINDS, linkifyChatText, mementoIsHidden,
-    messageTime, normalizeMessage, recentConversations, requestEntries, requestsRowSubtitle, closePhoneNumberWarning, isPhoneNumberHeld, isPhoneNumberWarning, PHONE_HELD_REASON, phoneNumberNoticeMarkup, safeMediaURL, SAY_HI_WAVE, streakAtRisk, streakBroken,
+    messageTime, normalizeMessage, recentConversations, requestEntries, requestsRowSubtitle, newFollowersLine, closePhoneNumberWarning, isPhoneNumberHeld, isPhoneNumberWarning, PHONE_HELD_REASON, phoneNumberNoticeMarkup, safeMediaURL, SAY_HI_WAVE, streakAtRisk, streakBroken,
     streakCountdown, streakAccessibilityLabel, streakIsFinalHour, streakTimeLeft,
     VIDEO_PROCESSING_MESSAGE, VIDEO_UNAVAILABLE_MESSAGE, videoPlaybackState, videoRefreshDelay,
 } from "./models.js";
@@ -4059,13 +4059,15 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const slot = $(".chat-requests-slot");
         if (!slot) return;
         const entries = currentRequestEntries();
-        if (!entries.length) { if (slot.innerHTML) slot.innerHTML = ""; return; }
-        const first = entries[0];
+        // A public account's new followers: named when nothing else waits, never in the badge.
+        const fans = friendsInstance?.store?.state?.requests;
+        if (!entries.length && !fans?.fan_count) { if (slot.innerHTML) slot.innerHTML = ""; return; }
+        const first = entries[0] || {};
         const photo = safeMediaURL(first.card?.profile_picture_url
             || (first.chat && (isGroupChatSummary(first.chat) ? first.chat.chat_photo_url : first.chat.pair_profile_picture_url)), api);
-        const subtitle = requestsRowSubtitle(entries.length, friendsEnabled());
+        const subtitle = entries.length ? requestsRowSubtitle(entries.length, friendsEnabled()) : newFollowersLine(fans.fan_count, fans.fans_while_public);
         const count = entries.length > 99 ? "99+" : String(entries.length);
-        const inner = `<span class="chat-requests-avatar">${photo ? mediaImageMarkup(photo, { initials: "R" }) : uiIcon("person-badge-plus")}</span><span class="chat-requests-text"><strong>Requests</strong><small>${escapeChatHTML(subtitle)}</small></span><b class="chat-requests-count" aria-hidden="true">${count}</b><span class="chat-requests-chevron" aria-hidden="true">${uiIcon("next")}</span>`;
+        const inner = `<span class="chat-requests-avatar">${photo ? mediaImageMarkup(photo, { initials: "R" }) : uiIcon("person-badge-plus")}</span><span class="chat-requests-text"><strong>Requests</strong><small>${escapeChatHTML(subtitle)}</small></span>${entries.length ? `<b class="chat-requests-count" aria-hidden="true">${count}</b>` : ""}<span class="chat-requests-chevron" aria-hidden="true">${uiIcon("next")}</span>`;
         // One element for the row's life: a count change updates it in place.
         let button = slot.querySelector("[data-open-requests]");
         if (!button) {
@@ -4100,6 +4102,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                     removeChatRows(item => !isGroupChatSummary(item) && String(item.owner_user_id) === String(personId) && item.membership_status === "invited");
                 },
                 showToast, feedback, safety: safety || (() => import("../safety/index.js")),
+                openScreen: openDetailScreen, closeScreen: closeDetailScreen,
             });
             return requestsView;
         }).catch((error) => { requestsViewPromise = null; throw error; });

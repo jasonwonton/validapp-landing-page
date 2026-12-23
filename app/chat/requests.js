@@ -9,6 +9,7 @@ import { reconcileKeyedElements } from "../keyed-list.js";
 import { createFlows } from "../friends/flows.js";
 import { requestRowMarkup, faceMarkup, escapeHTML } from "../friends/view.js";
 import { COPY as FRIENDS_COPY } from "../friends/model.js";
+import { createRequestFans, fansRowMarkup } from "./request-fans.js";
 import { userMessage } from "../user-message.js";
 import { ensureBadgeStyles, markMarkup } from "../settings/school-email-badge.js";
 import { isGroupChatSummary, requestEntries } from "./models.js";
@@ -27,11 +28,15 @@ const TRAY = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><pat
  */
 export function createChatRequests({
     screen, api, getUserId, getConfig, friends, chatStore, faceURL, inviterName,
-    openInvitation, openProfile, onAnswered, onBlocked, showToast, feedback, safety,
+    openInvitation, openProfile, onAnswered, onBlocked, showToast, feedback, safety, openScreen, closeScreen,
 }) {
     const flows = friends ? createFlows({
         store: friends.store, getAPI: () => api, getUserId, safety, getConfig, userMessage,
         onBlocked: (personId) => onBlocked?.(personId),
+    }) : null;
+    // Strangers who followed a public account: one line, then their own list.
+    const fans = friends ? createRequestFans({
+        store: friends.store, flows, currentSession, faceURL, openProfile, onAnswered, openScreen, closeScreen, userMessage, feedback,
     }) : null;
     // Answered here, hidden until both lists catch up (ChatRequestsModel.handledKeys).
     const handled = new Set();
@@ -122,6 +127,8 @@ export function createChatRequests({
         // An earlier response can arrive between pointerdown and click.
         // Keep unaffected request buttons attached through that refresh.
         const rows = [{ key: "intro", html: `<p class="chat-requests-explainer">${escapeHTML(REQUESTS_EXPLAINER)}</p>` }];
+        const waiting = friends?.store?.state?.requests;
+        if (waiting?.fan_count > 0) rows.push({ key: "fans", html: fansRowMarkup(waiting) });
         for (const entry of entriesCache) {
             const html = entry.card
                 ? requestRowMarkup(entry.card, { face: faceURL(entry.card.profile_picture_url || entry.chat?.pair_profile_picture_url), busy: busy.has(entry.key),
@@ -130,7 +137,7 @@ export function createChatRequests({
                 : chatRowMarkup(entry);
             rows.push({ key: entry.key, html });
         }
-        if (!entriesCache.length) rows.push({
+        if (rows.length === 1) rows.push({
             key: "empty",
             html: `<div class="friends-card chat-requests-empty"><span class="chat-requests-empty-icon">${TRAY}</span><strong>${escapeHTML(REQUESTS_EMPTY)}</strong></div>`,
         });
@@ -225,6 +232,7 @@ export function createChatRequests({
     screen.addEventListener("click", (event) => {
         const target = event.target.closest("button");
         if (!target || !screen.contains(target)) return;
+        if (target.hasAttribute("data-open-fans")) return void fans.open();
         const key = target.dataset.requestOpen || target.dataset.requestAccept || target.dataset.requestIgnore || target.dataset.requestMore;
         if (target.dataset.requestOpen) return void open(entryFor(key));
         if (target.dataset.requestAccept) return void accept(entryFor(key));
@@ -248,6 +256,7 @@ export function createChatRequests({
         refresh: () => friends?.store?.loadRequests?.({ force: true }),
         reset() {
             generation++;
+            fans?.reset();
             handled.clear();
             busy.clear();
             entriesCache = [];

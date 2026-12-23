@@ -6,11 +6,11 @@
 
 import { confirmSheet, alertSheet } from "../ui-dialogs.js";
 import {
-    LOCKED_BY_PARENT, POLL_PARTICIPATION_COPY, PRIVACY_COPY, TEXT_SETTINGS_COPY, WHO_CAN, audienceDetail, loadPollParticipation,
+    LOCKED_BY_PARENT, POLL_PARTICIPATION_COPY, PRIVACY_COPY, PROFILE_PRIVACY_COPY, TEXT_SETTINGS_COPY, WHO_CAN, audienceDetail, loadPollParticipation,
     rowSubtitle, saveWhoCan, savePollParticipation, whoCanFooters,
 } from "./privacy-model.js";
 import { ensureSafetyStylesheet } from "./report.js";
-import { audienceSheetMarkup, privacyScreenMarkup } from "./privacy-view.js";
+import { audienceSheetMarkup, infoSheetMarkup, privacyScreenMarkup } from "./privacy-view.js";
 import {
     SCHOOL_DETAILS_COPY, SCHOOL_DETAILS_ROW_ICON, loadSchoolDetails, onSchoolDetailsChange, openSchoolDetailsSheet,
     schoolDetailsState, schoolDetailsSubtitle,
@@ -41,6 +41,7 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
         texts: { settings: null, saving: false, error: "" },
         activity: showsActivityStatus ? { settings: null, saving: false, error: "", failed: false } : null,
     };
+    const profilesOn = () => api.config?.posting_identities_enabled === true;
     // The card waits for Add me, posts and comments (iOS FriendRequestsCardLayout), so it never grows a row at a time.
     const cardReady = () => ["add", "posts", "comments"].every((kind) => state.whoCan[kind].answered);
     const reach = () => state.whoCan.posts.settings || {};
@@ -67,6 +68,7 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
         dialog.innerHTML = privacyScreenMarkup({
             copy: PRIVACY_COPY, pollsCopy: POLL_PARTICIPATION_COPY, lockedText: LOCKED_BY_PARENT,
             username: discovery.row(), discoveryError: discovery.error,
+            profiles: profilesOn() ? PROFILE_PRIVACY_COPY : null,
             rows: rows(), polls: state.polls, activity: state.activity, forYouBlocks: typeof openForYouBlocks === "function",
             texts: state.texts, textsCopy: TEXT_SETTINGS_COPY, parentAccess: parentAccess.row(),
             // SchoolDetailsRow: only once the server has the setting.
@@ -186,7 +188,7 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
             selected: spec.audience(entry.settings),
             locked: spec.isLocked(entry.settings), lockedByParent: spec.lockedByParent(entry.settings) || (kind !== "add" && spec.isLocked(entry.settings)),
             lockedText: LOCKED_BY_PARENT, saving: entry.saving, error: entry.error,
-            footers: whoCanFooters(kind, entry.settings), doneLabel: PRIVACY_COPY.done,
+            footers: [...whoCanFooters(kind, entry.settings), ...(profilesOn() && kind !== "add" ? [PROFILE_PRIVACY_COPY.audienceNote] : [])], doneLabel: PRIVACY_COPY.done,
         });
         const pick = async (audience) => {
             if (audience === spec.audience(entry.settings) || spec.isLocked(entry.settings) || entry.saving) return;
@@ -208,6 +210,22 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
             if (current()) draw();
         };
         const sheet = showSheet(`[data-who-can="${kind}"]`, render, pick);
+    }
+
+    // SettingsInfoSheet: short paragraphs under a title, then Done, as this app's other Privacy sheets.
+    function openProfilesInfo() {
+        const sheet = document.createElement("dialog");
+        sheet.className = "ui-sheet privacy-audience-sheet";
+        sheet.setAttribute("aria-labelledby", "privacyInfoTitle");
+        sheet.innerHTML = infoSheetMarkup({ ...PROFILE_PRIVACY_COPY, doneLabel: PRIVACY_COPY.done });
+        sheet.addEventListener("click", (event) => { if (event.target === sheet || event.target.closest("[data-sheet-done]")) sheet.close(); });
+        sheet.addEventListener("close", () => {
+            sheet.remove();
+            dialog.querySelector("[data-privacy-profiles]")?.focus({ preventScroll: true });
+        }, { once: true });
+        document.body.append(sheet);
+        sheet.showModal();
+        sheet.querySelector("#privacyInfoTitle").focus({ preventScroll: true });
     }
 
     function showSheet(returnSelector, render, pick) {
@@ -251,6 +269,7 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
     dialog.addEventListener("click", (event) => {
         const target = event.target;
         if (target.closest("[data-privacy-back]")) return void dialog.close();
+        if (target.closest("[data-privacy-profiles]")) return void openProfilesInfo();
         const row = target.closest("[data-who-can]");
         if (row) return void openSheet(row.dataset.whoCan);
         const info = target.closest("[data-privacy-info]");
