@@ -208,7 +208,6 @@ export function mountProfileAsk(host, { active, theme, onTheme, shareIconMarkup,
         <div class="profile-ask-story">
             <div data-ask-preview role="img" aria-live="polite"></div>
             <div class="profile-ask-actions">
-                <span class="profile-ask-headline" aria-hidden="true"></span>
                 <button type="button" data-profile-prompt>${DICE}Switch prompt</button>
                 ${story("instagram", "Instagram")}${story("snapchat", "Snapchat")}
             </div>
@@ -218,7 +217,6 @@ export function mountProfileAsk(host, { active, theme, onTheme, shareIconMarkup,
     const draw = async () => {
         const text = THEMES[theme].headline;
         picture.setAttribute("aria-label", text);
-        host.querySelector(".profile-ask-headline").textContent = text;
         if (!picture.firstChild) picture.textContent = text;
         try {
             const canvas = await preview(text);
