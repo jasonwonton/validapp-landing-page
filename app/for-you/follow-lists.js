@@ -12,7 +12,7 @@
 
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { currentForYouSelection, forYouScreens, forYouUserId, PROFILES_CHANGED } from "./profile-gate.js";
-import { COPY } from "./model.js";
+import { COPY, canFollow } from "./model.js";
 import { ICONS, esc } from "./view.js";
 import { ensureSetupStyles, noticeMarkup } from "./setup.js";
 import {
@@ -66,7 +66,8 @@ export async function openFollowLists({
     document.body.append(screen);
     const content = screen.querySelector("[data-follows-content]");
     const refresh = screen.querySelector("[data-follows=refresh]");
-    const active = () => screen.isConnected && owner === forYouUserId() && host === forYouScreens();
+    const sameSession = () => owner && owner === forYouUserId() && host === forYouScreens();
+    const active = () => screen.isConnected && !screen.classList.contains("hidden") && sameSession();
 
     const makeList = (name) => ({
         name, rows: [], cursor: null, loadedOnce: false, loading: false, refreshing: false, failed: null, closed: null, reload: false,
@@ -98,13 +99,18 @@ export async function openFollowLists({
 
     // Manage profiles can show an inactive profile's lists. Only the selected
     // profile can open a room, and a switch must never repurpose old rows.
-    const chatOn = () => owner && owner === forYouUserId() && host === forYouScreens() && host?.chatEnabled?.();
+    const chatOn = () => sameSession() && host?.chatEnabled?.();
+    const matchesActor = selection => selection && canFollow(selection) && (selection.identity_id ?? null) === actor;
     const requestIds = new WeakMap();
     let selectedActor = false, chatRead = 0, opening = null;
-    async function syncChat() {
+    async function syncActor(event) {
         const turn = ++chatRead;
-        const selection = actor && chatOn() ? await currentForYouSelection() : null;
-        if (turn !== chatRead || !screen.isConnected) return;
+        if (event?.detail?.reset) return;
+        const selection = !own || (actor && chatOn()) ? await currentForYouSelection() : null;
+        if (turn !== chatRead || !active()) return;
+        // Public pages use the server's selection. Never mix their refreshed
+        // rows with writes addressed to the profile that opened the list.
+        if (!own && !matchesActor(selection)) return closeScreen(screen);
         const matches = selection?.for_you_mode === "profile" && selection.identity_id === actor;
         if (matches === selectedActor) return;
         selectedActor = matches;
@@ -321,6 +327,7 @@ export async function openFollowLists({
     /** Someone else's list: Follow, or (after its confirm) unfollow / cancel. Shown at once, put back on failure. */
     async function toggleFollow(model, row) {
         if (!actingIdentityId || !showsFollow(row) || !canAct(model, row)) return;
+        if (!matchesActor(await currentForYouSelection()) || !canAct(model, row)) return;
         const follow = !(row.is_following || row.is_requested);
         const before = { is_following: row.is_following, is_requested: row.is_requested };
         model.working.add(row.id);
@@ -329,6 +336,7 @@ export async function openFollowLists({
         render();
         try {
             const state = follow ? await setupAPI.follow(row.id, actingIdentityId) : await setupAPI.unfollow(row.id, actingIdentityId);
+            if (!sameSession() || !matchesActor(await currentForYouSelection())) return;
             update(model, row.id, { is_following: Boolean(state?.following), is_requested: Boolean(state?.requested) });
             onFollowChanged?.(row.id, { following: Boolean(state?.following), requested: Boolean(state?.requested) });
         } catch (_) {
@@ -381,14 +389,22 @@ export async function openFollowLists({
         if (!ok || !canAct(model, row)) return;
         model.working.add(row.id);
         render();
+        // The account-wide block must reach Feed and Discover even after
+        // Back, but a session reset retires it even if the same user returns.
+        let reset = false;
+        const onChange = event => { if (event.detail?.reset) reset = true; };
+        window.addEventListener(PROFILES_CHANGED, onChange);
         try {
             await setupAPI.block(row.id);
-            if (!active()) return;
-            for (const each of Object.values(lists)) each.rows = each.rows.filter((item) => item.id !== row.id);
+            if (reset || !sameSession()) return;
+            if (active()) {
+                for (const each of Object.values(lists)) each.rows = each.rows.filter((item) => item.id !== row.id);
+            }
         } catch (_) {
             model.error = `Couldn’t block @${row.username}. Try again.`;
             return;
         } finally {
+            window.removeEventListener(PROFILES_CHANGED, onChange);
             finishWrite(model, row);
         }
         onBlocked?.(row.id);
@@ -524,8 +540,8 @@ export async function openFollowLists({
 
     openScreen(screen);
     show(list);
-    window.addEventListener(PROFILES_CHANGED, syncChat);
-    void syncChat();
+    window.addEventListener(PROFILES_CHANGED, syncActor);
+    void syncActor();
     void requests?.refresh();
     await new Promise((resolve) => {
         const watcher = new MutationObserver(() => {
@@ -537,7 +553,7 @@ export async function openFollowLists({
     });
     observer?.disconnect();
     clearTimeout(searchTimer);
-    window.removeEventListener(PROFILES_CHANGED, syncChat);
+    window.removeEventListener(PROFILES_CHANGED, syncActor);
     screen.remove();
 }
 

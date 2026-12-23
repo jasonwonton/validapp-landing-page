@@ -218,3 +218,31 @@ test("concurrent successful approvals refresh followers once after access is con
     assert.deepEqual(model.requests,[a]);
     assert.match(model.error,/@a/);
 });
+
+test("a failed access recheck defers concurrent approvals until the next authorized page", async () => {
+    const approval = Promise.withResolvers();
+    let reads = 0, writes = 0;
+    const model = createRequestsModel({
+        followRequests: async () => {
+            if (++reads === 2) throw {status:503};
+            return {requests: reads === 1 ? [a,b,c] : [c]};
+        },
+        approveRequest: () => { writes++; return approval.promise; },
+        removeRequest: async () => { writes++; throw {status:403}; },
+    },"mine");
+    await model.refresh();
+    const pending = model.answer(b,true);
+    await model.answer(a,false);
+    approval.resolve();
+    await pending;
+    assert.equal(model.approvals,0);
+    assert.deepEqual(model.requests,[]);
+    assert.ok(model.error);
+    await model.refresh();
+    assert.deepEqual(model.requests,[c]);
+    assert.equal(model.approvals,1);
+    assert.equal(model.error,null);
+    await model.refresh();
+    assert.equal(model.approvals,1);
+    assert.equal(writes,2);
+});

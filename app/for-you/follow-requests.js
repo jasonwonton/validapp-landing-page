@@ -72,6 +72,14 @@ export function createRequestsModel(setupAPI, identityId) {
             model.moreFailed = Boolean(cursor && page?.next_cursor === cursor);
             model.cursor = page?.next_cursor || null;
             model.loaded = true;
+            // An automatic recheck can fail too. Publish concurrent approvals
+            // once the first authorized page arrives, even on a later retry.
+            if (!cursor && denied) {
+                const remaining = rows.find(row => row.id === denied.id);
+                if (remaining) model.error = failure(remaining, denied.approve);
+                model.approvals += denied.approvals;
+                denied = null;
+            }
         } catch (error) {
             if (!model.current || read !== generation) return;
             if ([401, 403, 404].includes(error?.status)) clearAccess();
@@ -134,15 +142,8 @@ export function createRequestsModel(setupAPI, identityId) {
                 if (accepted && approve) denied.approvals += 1;
                 model.changed();
                 if (pending.size) return accepted;
-                const decision = denied;
-                denied = null;
                 await model.refresh();
-                if (!model.current || !model.loaded) return false;
-                const remaining = model.requests.find(row => row.id === decision.id);
-                if (remaining) model.error = failure(remaining, decision.approve);
-                model.approvals += decision.approvals;
-                if (remaining || decision.approvals) model.changed();
-                return accepted;
+                return model.current && model.loaded && accepted;
             }
             if (!accepted || !rows.includes(request)) {
                 model.changed();
