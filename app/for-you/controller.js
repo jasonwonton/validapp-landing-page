@@ -46,6 +46,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     const refreshing = new Set();
     const staleHearts = hooks.hearts.stale;
     let readingHearts = new WeakMap();
+    let heartNotice;
     const retried = new Set();
     let sheetsOpen = 0;
     let friendProfileOpen = false;
@@ -486,25 +487,25 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
 
     // A heart belongs to the acting profile. On a switch, recheck only
     // cards as they become visible, batching the next few profile cards.
-    function refreshHearts(post) {
+    function refreshHearts(post, reconnect = false) {
         if (!staleHearts.has(post)) return;
         if (readingHearts.has(post)) return readingHearts.get(post);
         const items = isAltOwner(post) ? posts.slice(posts.indexOf(post), posts.indexOf(post) + 6)
             .filter(item => isAltOwner(item) && staleHearts.has(item) && !readingHearts.has(item)) : [post];
         const pending = readingHearts;
-        const viewer = api.userId();
-        const valid = () => pending === readingHearts && viewer === api.userId();
+        const sameSession = api.shareSession(api.account());
+        const valid = () => pending === readingHearts && sameSession();
         // A foreground or reconnect read may still be checking which
         // profile owns this heart. Never paint another profile's receipt.
         const read = (async () => {
-            const check = hooks.actorCheck();
+            const check = hooks.actorCheck(reconnect);
             if ((check && !await check) || !valid()) return;
             const cards = await readCards(items);
             if (!valid()) return;
             // A successful batch omits unavailable profile posts. Retire the
             // neighbours first so advancing cannot play another denied card.
             for (const item of items.reverse()) {
-                if (!posts.includes(item) || !staleHearts.has(item)) continue;
+                if (pending.get(item) !== read || !posts.includes(item) || !staleHearts.has(item)) continue;
                 const card = cards.get(item.id);
                 if (!card) {
                     if (isAltOwner(item)) hooks.removePost(item.id);
@@ -517,13 +518,15 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             }
         })().catch(error => {
             if (valid() && isWebOff(error)) hooks.turnOff();
-        }).finally(() => items.forEach(item => pending.delete(item)));
+        }).finally(() => {
+            for (const item of items) if (pending.get(item) === read) pending.delete(item);
+        });
         for (const item of items) pending.set(item, read);
         return read;
     }
 
     window.addEventListener("online", () => {
-        if (shown && current && !document.hidden) void refreshHearts(current.post);
+        if (shown && current && !document.hidden) void refreshHearts(current.post, true);
     }, { signal });
 
     /** Optimistic, serialised; a failure goes back to the last state the server agreed. */
@@ -552,7 +555,13 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (restriction === "for_you_profile_age" || restriction === "for_you_profile_parent_off") {
                 showToast(restriction === "for_you_profile_age" ? COPY.watchOnlyAge : COPY.watchOnlyParent);
                 hooks.refreshActor();
-            } else if (!followersOnly) showToast(reactionNotice(error) || "Couldn't update your like. Try again.");
+            } else if (!followersOnly) {
+                const message = reactionNotice(error) || "Couldn't update your like. Try again.";
+                if (staleHearts.has(post)) {
+                    heartNotice = { id: post.id, like, controller: new AbortController() };
+                    showToast(message, { signal: heartNotice.controller.signal });
+                } else showToast(message);
+            }
             // Undo the optimistic heart before clearing the stale selection.
             // A new profile needs a new tap, never replay another profile's like.
             if (missingProfile) await profileRequired("like").catch(() => false);
@@ -590,6 +599,13 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }
 
     function paintLike(post) {
+        // A write from another player supersedes any older read, even if
+        // that write later loses its reply and needs a new read of its own.
+        readingHearts.delete(post);
+        if (heartNotice?.id === post.id && heartNotice.like === post.liked_by_me) {
+            heartNotice.controller.abort();
+            heartNotice = null;
+        }
         const button = pager.page(post.id)?.querySelector("[data-fy-action=like]");
         if (!button) return;
         // A reply can arrive between pointerdown and pointerup on Undo.
@@ -928,6 +944,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         openComments,
         paintLike,
         selectionChanged(previous) {
+            heartNotice?.controller.abort();
+            heartNotice = null;
             switchedDuringPress = true;
             playback.cancel({ resume: true });
             current?.followersSheet?.close();
@@ -983,6 +1001,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         reset() {
             this.hide();
             this.wasShown = false;
+            heartNotice?.controller.abort();
+            heartNotice = null;
             reads.abort();
             reads = new AbortController();
             refreshing.clear();

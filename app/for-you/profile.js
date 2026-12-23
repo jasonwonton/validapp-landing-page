@@ -455,9 +455,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         // A GET can snapshot the grid before a write and arrive after its queue
         // has settled. Keep only changes overlapping this page, never the queue.
         const request = { likes: new Map(), reposts: new Map() };
-        const viewer = api.userId(), session = forYouScreens()?.getAPI(), revision = session?.sessionRevision;
-        const current = () => visit.loadingPosts === request && api.userId() === viewer
-            && session === forYouScreens()?.getAPI() && revision === session?.sessionRevision;
+        const sameSession = api.shareSession(api.account());
+        const current = () => visit.loadingPosts === request && sameSession();
         visit.loadingPosts = request;
         const host = visit.screen.querySelector("[data-fy-grid-host]");
         try {

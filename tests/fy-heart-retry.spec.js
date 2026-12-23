@@ -119,10 +119,17 @@ for (const scenario of ["same profile", "new session", "failed confirmation"]) {
     });
 }
 
-for (const recovery of ["online", "foreground", "still offline", "new profile"]) {
+for (const recovery of ["online", "foreground", "newer notice", "still offline", "new profile", "replaced session"]) {
     test("a committed heart with an offline profile check recovers read-only on " + recovery, async ({ page }, info) => {
         await page.emulateMedia({ colorScheme: recovery === "online" ? "light" : "dark" });
         await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1&fysetup=two");
+        if (recovery === "newer notice") await page.evaluate(async path => {
+            const { DemoAPI } = await import(path);
+            const config = DemoAPI.prototype.getConfig;
+            DemoAPI.prototype.getConfig = async function (...args) {
+                return { ...await config.apply(this, args), for_you_saves_enabled: true, for_you_reposts_public: false };
+            };
+        }, modulePath("demo-api.js"));
         await page.getByRole("button", { name: /^sign in$/i }).first().click();
         const heart = page.locator(".fy-layer [data-fy-action=like]").first();
         await expect(heart).toHaveAttribute("aria-pressed", "false");
@@ -148,10 +155,29 @@ for (const recovery of ["online", "foreground", "still offline", "new profile"])
         await tap(heart);
         await page.waitForFunction(() => window.checks === 1);
         await expect(heart).toHaveAttribute("aria-pressed", "false");
+        await expect(page.locator("#toast.visible")).toHaveText("Couldn't update your like. Try again.");
+        if (recovery === "newer notice") {
+            await page.evaluate(async path => {
+                const { api } = (await import(path)).forYouScreens();
+                api.setRepost = async () => { throw { status: 429, detail: { code: "posts_rate_limited" } }; };
+            }, modulePath("for-you/profile-gate.js"));
+            await tap(page.locator(".fy-layer [data-fy-action=repost]").first());
+            await expect(page.locator("#toast.visible")).toHaveText("Too many tries. Wait a moment and try again.");
+        }
         await page.evaluate(async ({ path, recovery }) => {
             if (recovery === "new profile") {
                 const setup = await (await import(path)).forYouSetupAPI();
                 await setup.select((await setup.profiles())[1].id);
+            }
+            if (recovery === "replaced session") {
+                const { api, getAPI } = (await import(path)).forYouScreens();
+                const read = api.refreshPosts;
+                api.refreshPosts = async (...args) => {
+                    const data = await read(...args);
+                    getAPI().sessionRevision = 2;
+                    window.replaced = true;
+                    return data;
+                };
             }
             window.connected = recovery !== "still offline";
             if (recovery === "foreground") {
@@ -163,16 +189,55 @@ for (const recovery of ["online", "foreground", "still offline", "new profile"])
                 for (let i = 0; i < 3; i++) dispatchEvent(new Event("online"));
             }
         }, { path: modulePath("for-you/profile-gate.js"), recovery });
-        const saved = recovery === "online" || recovery === "foreground";
+        const saved = ["online", "foreground", "newer notice"].includes(recovery);
         await expect.poll(() => page.evaluate(() => window.checks), {timeout: 1600}).toBe(2);
         if (recovery === "new profile") await expect.poll(() => actor(page)).not.toBe(original);
+        if (recovery === "replaced session") await page.waitForFunction(() => window.replaced);
         await expect(heart).toHaveAttribute("aria-pressed", String(saved), { timeout: 1800 });
         if (saved) {
             await expect(heart).toHaveText("42");
             await expect.poll(() => page.evaluate(() => window.receipts)).toBe(2);
-            await page.screenshot({ path: info.outputPath("heart-recovery-" + recovery + ".png"), scale: "css", animations: "disabled" });
+            if (recovery === "newer notice") await expect(page.locator("#toast.visible")).toHaveText("Too many tries. Wait a moment and try again.");
+            else {
+                await expect(page.locator("#toast")).toBeHidden({ timeout: 850 });
+                await page.screenshot({ path: info.outputPath("heart-recovery-" + recovery + ".png"), scale: "css", animations: "disabled" });
+            }
         }
         if (recovery === "still offline") expect(await page.evaluate(() => window.receipts)).toBe(1);
         expect(await writes(page)).toEqual(["PUT"]);
     });
 }
+
+test("reconnecting after an unreadable heart receipt checks for a silent profile switch", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1&fysetup=two");
+    await page.getByRole("button", { name: /^sign in$/i }).first().click();
+    const heart = page.locator(".fy-layer [data-fy-action=like]").first();
+    await expect(heart).toHaveAttribute("aria-pressed", "false");
+    const path = modulePath("for-you/profile-gate.js");
+    await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        const put = api.like, cards = api.refreshPosts;
+        api.like = async post => {
+            api.like = put;
+            await put(post);
+            throw { status: 408 };
+        };
+        api.refreshPosts = async () => {
+            api.refreshPosts = cards;
+            throw { status: 503 };
+        };
+    }, path);
+    await tap(heart);
+    await expect(page.locator("#toast.visible")).toHaveText("Couldn't update your like. Try again.");
+    const other = await page.evaluate(async path => {
+        const setup = await (await import(path)).forYouSetupAPI();
+        const profile = await setup.select((await setup.profiles())[1].id);
+        dispatchEvent(new Event("online"));
+        return profile.identity_id;
+    }, path);
+    await expect.poll(() => actor(page), {timeout: 1700}).toBe(other);
+    await expect(heart).toHaveAttribute("aria-pressed", "false");
+    expect(await writes(page)).toEqual(["PUT"]);
+    await tap(heart);
+    await expect.poll(() => writes(page)).toEqual(["PUT", "PUT"]);
+});

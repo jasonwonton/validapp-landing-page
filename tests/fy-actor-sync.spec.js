@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
+import { scrollToFeedPost } from "./fixtures/for-you-pager.js";
 
 const activate = locator => test.info().project.use.hasTouch ? locator.tap() : locator.click();
 const state = page => page.evaluate(() => window.__validForYou.debug());
@@ -489,12 +490,9 @@ test("a failed repost retry survives a return swipe to a recycled card for the s
     await open(page, "&fysave=fail");
     await activate(repostButton(page));
     await expect(retryButton(page)).toBeVisible();
-    const scroll = at => page.locator(".fy-layer [data-fy-pager]").evaluate((root, index) => {
-        root.scrollTo({ top: root.clientHeight * index, behavior: "instant" });
-    }, at);
-    await scroll(3);
+    await scrollToFeedPost(page, 3);
     await expect(repostButton(page)).toHaveCount(0);
-    await scroll(0);
+    await scrollToFeedPost(page, 0);
     await expect(retryButton(page)).toBeVisible({ timeout: 1500 });
     await activate(retryButton(page));
     await expect.poll(async () => (await writes(page)).length).toBe(2);
@@ -652,3 +650,34 @@ for (const surface of ["tag", "sound", "watch"]) for (const timing of ["retained
         await pressed(gridHeart(page), true);
     });
 }
+
+test("a pre-like feed read cannot consume recovery for a lost creator like", async ({ page }) => {
+    await open(page);
+    await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        const refresh = api.refreshPosts, put = api.like;
+        api.refreshPosts = async (...args) => {
+            const page = await refresh(...args);
+            api.refreshPosts = refresh;
+            await new Promise(resolve => { window.releaseOldFeed = resolve; });
+            return page;
+        };
+        api.like = async post => {
+            await put(post);
+            api.refreshPosts = async () => { api.refreshPosts = refresh; throw { status: 503 }; };
+            throw { status: 408 };
+        };
+    }, modulePath("for-you/profile-gate.js"));
+    await switchOnServer(page, true);
+    await page.waitForFunction(() => !!window.releaseOldFeed);
+    await page.locator(".fy-layer .fy-avatar-button").first().click();
+    await reopen(page);
+    await pressed(gridHeart(page), false);
+    await activate(gridHeart(page));
+    await expect(page.locator("#toast.visible")).toHaveText("Couldn't update your like. Try again.");
+    await page.evaluate(() => window.releaseOldFeed());
+    await backToGrid(page);
+    await page.locator(".fy-profile-screen [data-fy-close]").click();
+    await pressed(feedHeart(page), true);
+    expect((await writes(page)).map(r => r.method)).toEqual(["PUT"]);
+});
