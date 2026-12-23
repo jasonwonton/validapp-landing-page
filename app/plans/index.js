@@ -1,4 +1,5 @@
 import { chooseShot, clearShot, startShot, uploadShot } from "./shot.js";
+import { albumViews, mountAlbumSwap } from "./album-swap.js";
 import { allPlans, cardsForViewer, ensureStyles, friendCards, live } from "./strip.js";
 import { getFriends } from "../friends/api.js";
 import { timeZone } from "../friends/model.js";
@@ -26,6 +27,8 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         s.preview = s.attachment = null;
     }
     function releaseViewer() {
+        session.swap?.dispose();
+        session.swap = null;
         for (const video of screen.querySelectorAll("[data-album-item] video")) {
             video.pause();
             video.removeAttribute("src");
@@ -341,6 +344,18 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             const tile = [...screen.querySelectorAll("[data-plan=photo]")].find(node=>node.dataset.id === pic.item_id);
             tile?.focus();
         });
+        const button = screen.querySelector("[data-album-swap]");
+        if (button) {
+            const views = albumViews(pic,s.api);
+            const current = () => {
+                if (!valid(s) || s.busy || !button.isConnected) return false;
+                const selected = media(s.album)[s.index];
+                if (selected?.item_id !== pic.item_id) return false;
+                const now = albumViews(selected,s.api);
+                return now[0] === views[0] && now[1] === views[1];
+            };
+            s.swap = mountAlbumSwap({button,image:screen.querySelector("[data-album-item] img"),views,current,notice:text=>notice(s,text)});
+        }
         if (focus === "next" || focus === "prev") {
             const same = screen.querySelector("[data-plan="+focus+"]:enabled");
             (same || screen.querySelector(".pl-album-pager button:enabled"))?.focus({preventScroll:true});
@@ -354,6 +369,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         if (items[s.index+delta]) return viewPic(s,s.index+delta);
         if (delta < 0 || !previous.next_cursor) return;
         const task = s.busy;
+        s.swap?.cancel();
         task.page = new AbortController();
         const next = screen.querySelector("[data-plan=next]");
         let label = next.textContent;

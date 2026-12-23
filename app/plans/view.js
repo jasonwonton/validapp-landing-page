@@ -1,4 +1,5 @@
 import { stripItems, title } from "./strip.js";
+import { albumViews } from "./album-swap.js";
 import { uiIcon } from "../ui-icons.js";
 import { escapeChatHTML as esc, safeMediaURL } from "../chat/models.js";
 import { actions, activities, albumMedia, reviewTitle, selectionLimit, times, whenText } from "./model.js";
@@ -250,15 +251,18 @@ export function album(page,api,config) {
 export function photoView(page,index,api) {
     const items = media(page);
     const pic = items[index];
+    const views = albumViews(pic,api);
     const videos = pic.video_segments?.length ? pic.video_segments.map(s => s.url) : [pic.video_url];
     const content = pic.kind === "video" ? videos.filter(url => src(url,api)).map(url =>
         `<video controls playsinline preload="metadata" src="${src(url,api)}"></video>`).join("")
-        : [pic.image_url,pic.second_image_url].filter(url => src(url,api)).map(url => `<img src="${src(url,api)}" alt="${esc(pic.first_name)}">`).join("");
+        : views.length ? `<img src="${esc(views[0])}" alt="${esc(pic.first_name)}">` : "";
     return `<div class="pl-album-pager">
             ${action("prev","Previous","pl-bordered","",!index)}
             <span class="pl-position" aria-live="polite"><span class="visually-hidden">Album position </span>${index+1} / ${items.length}</span>
             ${action("next","Next","pl-bordered","",index === items.length - 1 && !page.next_cursor)}
         </div>
-        <section class="pl-viewer" data-album-item="${esc(pic.item_id)}">${content || tip("No pics here anymore.")}</section>${tip(pic.first_name)}${tip(pic.caption)}
+        <section class="pl-viewer" data-album-item="${esc(pic.item_id)}">${content || tip("No pics here anymore.")}</section>
+        ${views.length > 1 ? '<button type="button" class="pl-button pl-bordered" data-album-swap aria-label="Show alternate Memento view">⇄ Alternate view</button>' : ""}
+        ${tip(pic.first_name)}${tip(pic.caption)}
         ${!pic.mine && pic.user_id ? action("photo-safety","Report or block") : ""}`;
 }
