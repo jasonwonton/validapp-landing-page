@@ -202,8 +202,8 @@ export async function openFriendsClassmatesSheet({
                 signal, attribute: "data-onboarding-add", current: () => current() && dialog.open,
                 find: (id) => friends.find((friend) => friend.id === id), refresh: drawAdds,
             }).catch(() => null);
-            drawAdds();
         }
+        drawAdds();
     }
 
     /** The iPhone's Add on each friend; only the pill changes, so nothing being tapped moves. */
