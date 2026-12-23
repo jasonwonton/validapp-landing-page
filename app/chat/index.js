@@ -32,6 +32,7 @@ import { createChatStore, createHiddenChats } from "./store.js";
 import {
     MAX_AUTOMATIC_ATTEMPTS,
     MAX_MEDIA_AUTOMATIC_ATTEMPTS,
+    chatTextSendIsRefused,
     chatTextSendIsRetryable,
     deliveringMediaRecords,
     listChatMediaOutbox,
@@ -3401,7 +3402,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 await removeChatTextOutbox(owner, clientRequestId).catch(() => null);
             }
             if (!current()) return;
-            store.updateMessage(chatId, { ...optimistic, delivery_state: "failed", error_message: userMessage(error, "Not delivered.") });
+            const reason = userMessage(error, "Not delivered.");
+            store.updateMessage(chatId, { ...optimistic, delivery_state: "failed", error_message: reason, refused_reason: !keep && chatTextSendIsRefused(error) ? reason : null });
             if (store.state.activeChatId === chatId) renderMessages(false);
             if (!automatic && chatTextSendIsRetryable(error)) scheduleOutboxRetry(await listChatTextOutbox(owner).catch(() => []), session);
         }

@@ -140,3 +140,21 @@ for (const inFlight of [false, true]) test("Delete takes an unsent photo back fo
     expect(await savedUploads(page)).toBe(0);
     expect(await page.evaluate(() => sent)).toEqual([]);
 });
+
+test("a refused text says why instead of offering a retry; one that can still go offers it", async ({ page }) => {
+    await room(page);
+    await page.evaluate(async (path) => {
+        const { APIError } = await import(path);
+        viewer.sendChatMessage = async (owner, chatId, { body }) => { throw new APIError("You can't message this person.", body === "refused" ? 403 : 503); };
+    }, modulePath("api.js"));
+    for (const text of ["refused", "try later"]) {
+        await composer(page).fill(text);
+        await page.getByRole("button", { name: "Send message", exact: true }).click();
+    }
+    await expect(bubble(page, "refused").locator(".chat-send-failure")).toHaveText("Can't send · You can't message this person.");
+    await expect(bubble(page, "refused").getByRole("button", { name: /Tap to retry/ })).toHaveCount(0);
+    await expect(bubble(page, "try later").getByRole("button", { name: "Not sent. Tap to retry" })).toBeVisible();
+    await bubble(page, "refused").locator("[data-message-menu]").click();
+    await page.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(bubble(page, "refused")).toHaveCount(0);
+});
