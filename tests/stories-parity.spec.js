@@ -211,6 +211,35 @@ test("a recording posted in segments plays as one Story and is viewed and report
     expect(await page.evaluate(() => window.storyCalls.filter((call) => call[0] === "report").map((call) => call[1]))).toEqual(["seg-1", "seg-2"]);
 });
 
+test("a Story and a sheet over it closing at the same moment go back once each, never out of the app", async ({ page }) => {
+    await signIn(page);
+    const open = page.getByRole("button", { name: /^Noah Williams's Story/ });
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    await open.click();
+    await viewer.getByRole("button", { name: "Story options" }).click();
+    await expect(page.locator("dialog.story-options-sheet")).toBeVisible();
+    // The Story closes just as the sheet's step back lands, so its close event comes after.
+    await page.evaluate(() => {
+        window.stayed = true;
+        window.steps = 0;
+        const back = history.back.bind(history);
+        history.back = () => { window.steps += 1; back(); };
+        const story = document.querySelector("dialog.story-viewer");
+        addEventListener("popstate", () => story.close(), { capture: true, once: true });
+        document.querySelector("dialog.story-options-sheet").close();
+    });
+    await expect(viewer).toBeHidden();
+    await page.waitForTimeout(600);
+    // One step for the sheet, one for the Story. A third could leave the app.
+    expect(await page.evaluate(() => ({ stayed: window.stayed, steps: window.steps, sheet: history.state?.sheet ?? null }))).toEqual({ stayed: true, steps: 2, sheet: null });
+    // And the next Story still owns its own step back.
+    await open.click();
+    await expect(viewer).toBeVisible();
+    await page.goBack();
+    await expect(viewer).toBeHidden();
+    expect(await page.evaluate(() => ({ stayed: window.stayed, sheet: history.state?.sheet ?? null }))).toEqual({ stayed: true, sheet: null });
+});
+
 const MESSAGE = (extra = {}) => ({
     id: "msg-story", kind: "story", story_id: "story-noah", story_owner_user_id: "classmate-2", story_owner_first_name: "Noah",
     story_owner_username: "noah", story_is_available: true, story_media_type: "photo", story_media_url: "../assets/app/lock.webp",

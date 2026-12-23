@@ -795,6 +795,7 @@ function trackSheetHistory(dialog) {
         return;
     }
     if (history.state?.sheet !== dialog.id) history.pushState({ ...history.state, validApp: true, sheet: dialog.id }, "", location.href);
+    state.unwoundSheets?.delete(dialog.id);
     dialog.addEventListener("close", () => {
         // A detail screen that closed together with this sheet already unwound
         // both history entries (closeDetailScreen).
@@ -1063,6 +1064,8 @@ function handleAppPopState(event) {
     if (sheetId && !document.getElementById(sheetId)?.open
         && !deferredSheets.some((dialog) => dialog.id === sheetId)) {
         state.deferredSheets = deferredSheets.length ? new Set(deferredSheets) : null;
+        // Its close event may still be queued: that must not step back again, out of the app.
+        (state.unwoundSheets ||= new Set()).add(sheetId);
         historyBack();
         return;
     }
