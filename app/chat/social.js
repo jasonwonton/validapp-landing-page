@@ -73,7 +73,7 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
         const fy = await getForYou();
         const stillOpen = () => session === api.sessionRevision && canChoose() && listVisible() && !document.hidden;
         if (!stillOpen()) return;
-        await fy?.openChat({ ...(identityId ? { identityId } : {}), stillOpen, chooseAccount });
+        await fy?.openChat({ ...(identityId ? { identityId } : {}), stillOpen, chooseAccount, mainUnread });
     }
     async function chooseAccount(currentId, back, valid = () => true) {
         const revision = api.sessionRevision;
@@ -127,7 +127,7 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
                 if (unread) return unread.refresh();
                 void import("../for-you-chat/unread.js").then(async ({ watchInbox }) => {
                     if (turn !== revision || !active()) return;
-                    const watcher = await watchInbox(inbox, () => active() && !inbox.hidden);
+                    const watcher = await watchInbox(inbox, () => active() && !inbox.hidden, title?.querySelector("[data-chat-accounts]"));
                     if (turn !== revision || !active()) watcher?.stop();
                     else unread = watcher;
                 }).catch(() => {});

@@ -1415,3 +1415,6 @@
     content: ""; flex: none; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0;
     transform: translateY(-2px) rotate(45deg);
 }
+
+/* Follows the chevron on either account header. */
+.chat-account-dot { order: 1; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #ff3b30; }
