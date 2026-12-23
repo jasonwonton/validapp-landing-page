@@ -88,16 +88,16 @@ test('play vote selects instantly, holds 0.6 s even with a fast API, and never d
     await expect(page.getByText('Who would survive longest on a deserted island?')).toBeVisible();
     const first = page.locator('#playCard .play-card:not(.play-card-leaving) [data-choice]').first();
     const started = await page.evaluate(() => performance.now());
-    // The tap locks the card in its own task; the pick shows once the vote is on the device
-    // (play-votes/). Read in the page: the hold is shorter than a round trip on a busy machine.
+    // The tap locks the card and shows the pick in its own task; the actions leave once the
+    // vote is on the device (play-votes/). Read in the page: the hold is shorter than a round trip on a busy machine.
     // The API resolves at once; a second tap during the hold is ignored.
     expect(await first.evaluate(async (button) => {
         button.click();
         const [, second] = document.querySelectorAll('#playCard .play-card:not(.play-card-leaving) [data-choice]');
-        const locked = second.disabled;
+        const locked = second.disabled && button.classList.contains('selected');
         second.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         const tapped = performance.now();
-        while (!button.classList.contains('selected') && performance.now() - tapped < 400) await new Promise((resolve) => setTimeout(resolve, 5));
+        while (!document.querySelector('#playCard .play-actions.answered') && performance.now() - tapped < 400) await new Promise((resolve) => setTimeout(resolve, 5));
         return [button.classList.contains('selected'), locked, getComputedStyle(document.querySelector('#playCard [data-skip]')).visibility];
     })).toEqual([true, true, 'hidden']);
     await expect(page.getByText('Who should plan the senior trip?')).toBeVisible();

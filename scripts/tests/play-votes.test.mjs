@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { VOTE_LIFETIME_MS, canRetryLater, refusalFor, retryDelay } from "../../app/play-votes/rules.js";
 import { createVoteSender } from "../../app/play-votes/sender.js";
+import { createVoteStore } from "../../app/play-votes/store.js";
 
 // The rules of six7 ios VoteSubmitRetryPolicy, PendingVoteStore and PendingVoteSender.
 
@@ -26,7 +27,7 @@ function device() {
     return {
         records,
         advance(ms) { time += ms; },
-        tab({ userId = "a", post, storageWaitMs = 50, broken = false }) {
+        tab({ userId = "a", post, storageWaitMs = 50, broken = false, hang = null }) {
             const session = { userId, revision: 0 };
             const outcomes = [];
             const sender = createVoteSender({
@@ -36,6 +37,7 @@ function device() {
                     async list(user) { return [...records.values()].filter((record) => record.userId === user && live(record)); },
                     async has(id) { return records.has(id) && live(records.get(id)); },
                     async put({ id, userId: owner, questionId, body, createdAt }) {
+                        if (hang) { hang.puts += 1; await new Promise(() => {}); }
                         if (broken) throw new Error("full");
                         records.set(id, { id, userId: owner, questionId, body, createdAt });
                     },
@@ -177,4 +179,35 @@ test("a vote that can't be saved is still sent once, and never waits", async () 
     assert.equal(sent, 1);
     await tab.sender.resend(vote);
     assert.equal(sent, 2);
+});
+
+test("storage that hangs costs one wait, then votes skip it", async () => {
+    const hang = { puts: 0 };
+    let sent = 0;
+    const tab = device().tab({ hang, post: async () => { sent += 1; return {}; } });
+    for (const id of ["v1", "v2"]) await tab.sender.send(await tab.vote(id));
+    assert.equal(hang.puts, 1);
+    assert.equal(sent, 2);
+});
+
+test("a dropped database connection is opened again", async () => {
+    let opens = 0;
+    const databases = { open() {
+        const request = {};
+        const dropped = ++opens === 1;
+        queueMicrotask(() => {
+            request.result = { close() {}, transaction() {
+                if (dropped) throw new Error("InvalidStateError");
+                const transaction = { objectStore: () => ({ put: () => ({}) }) };
+                setImmediate(() => transaction.oncomplete());
+                return transaction;
+            } };
+            request.onsuccess();
+        });
+        return request;
+    } };
+    const marks = [];
+    await createVoteStore({ databases, mark: (user) => marks.push(user) }).put({ id: "v1", userId: "a", questionId: 1, body: {}, createdAt: 1 });
+    assert.equal(opens, 2);
+    assert.deepEqual(marks, ["a"]);
 });

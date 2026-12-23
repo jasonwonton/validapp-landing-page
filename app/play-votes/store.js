@@ -4,8 +4,9 @@
 // resend must be the same request, and the server requires the names in it.
 // Nothing else is kept, and nothing here is logged.
 //
-// app.js deletes the database when the account leaves (forgetPlayVotes), so
-// its name and WAITING_KEY are in both places.
+// app.js deletes the database when the person signs out (forgetPlayVotes), so
+// its name and WAITING_KEY are in both places. After an expired session it
+// stays, for that account's next sign-in.
 
 import { VOTE_LIFETIME_MS } from "./rules.js";
 
@@ -33,27 +34,37 @@ export function createVoteStore({ databases = globalThis.indexedDB, now = Date.n
     }
 
     function open() {
-        opening ||= new Promise((resolve, reject) => {
+        if (opening) return opening;
+        const mine = new Promise((resolve, reject) => {
             const request = databases.open(DATABASE, 1);
             request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: "id" });
             request.onsuccess = () => {
                 // Another tab signed out and is deleting it: let it go at once.
                 request.result.onversionchange = close;
-                request.result.onclose = close;
+                request.result.onclose = () => { if (opening === mine) opening = null; };
                 resolve(request.result);
             };
             request.onerror = () => reject(request.error);
-        }).catch((error) => { opening = null; throw error; });
-        return opening;
+        }).catch((error) => { if (opening === mine) opening = null; throw error; });
+        opening = mine;
+        return mine;
     }
 
     async function run(mode, work) {
         const mine = epoch;
-        const database = await open();
-        if (mine !== epoch) throw new Error("The account left.");
-        return new Promise((resolve, reject) => {
+        const begin = async () => {
+            const database = await open();
+            if (mine !== epoch) throw new Error("The account left.");
             const transaction = database.transaction(STORE, mode);
-            const request = work(transaction.objectStore(STORE));
+            return { transaction, request: work(transaction.objectStore(STORE)) };
+        };
+        // A connection the browser dropped throws here: open a new one, once.
+        const { transaction, request } = await begin().catch((error) => {
+            if (mine !== epoch) throw error;
+            opening = null;
+            return begin();
+        });
+        return new Promise((resolve, reject) => {
             transaction.oncomplete = () => resolve(request?.result);
             transaction.onabort = transaction.onerror = () => reject(transaction.error);
         });
@@ -65,8 +76,10 @@ export function createVoteStore({ databases = globalThis.indexedDB, now = Date.n
         const all = await run("readonly", (store) => store.getAll());
         const expired = all.filter((record) => !live(record));
         if (expired.length) await run("readwrite", (store) => { for (const { id } of expired) store.delete(id); });
-        const mine = all.filter((record) => record.userId === userId && live(record)).sort((first, second) => first.createdAt - second.createdAt);
-        mark(mine.length ? userId : null);
+        const waiting = all.filter(live).sort((first, second) => first.createdAt - second.createdAt);
+        const mine = waiting.filter((record) => record.userId === userId);
+        // Another account's are left alone, and still marked.
+        mark(mine.length ? userId : waiting[0]?.userId);
         return mine;
     }
 
