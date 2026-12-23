@@ -221,6 +221,28 @@ test.describe("Camera tab and Send to", () => {
         await expect(row).toHaveCount(0);
     });
 
+    test("rows, search and the send button fit the sheet at 320, 360 and 412", async ({ page }) => {
+        await signIn(page);
+        await page.evaluate(async ({ url, styles }) => {
+            const { openSendTo } = await import(url);
+            await (await import(styles)).ensureCameraStyles();
+            const chat = (id, name) => ({ id, display_name: name, status: "active", membership_status: "accepted", accepted_count: 2 });
+            const api = { sessionRevision: 1, user: { id: "me" }, getChats: async () => [chat("a", "Weekend Crew"), chat("b", "The whole Westview marching band")], getAllContacts: async () => [], getBlockedUsers: async () => [] };
+            void openSendTo({ api, userId: "me", config: {}, mode: "memento" });
+        }, { url: modulePath("camera/send-to.js"), styles: modulePath("live-camera.js") });
+        const sheet = page.getByRole("dialog", { name: "Send to" });
+        const title = sheet.locator(".send-to-send-title");
+        await expect(title).toHaveText("Choose where to send");
+        for (const [width, height] of [[320, 568], [360, 740], [412, 915]]) {
+            await page.setViewportSize({ width, height });
+            for (const part of [".send-to-search", ".send-to-row", ".send-to-send"]) {
+                const box = await sheet.locator(part).first().boundingBox();
+                expect([part, box.x, box.x + box.width]).toEqual([part, 16, width - 16]);
+            }
+            expect(await title.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+        }
+    });
+
     test("the Memento cap comes from /config and the mode bar switches to the everyday camera", async ({ page }) => {
         await signIn(page, "&mementocap=1");
         await page.getByRole("button", { name: "Camera", exact: true }).click();
