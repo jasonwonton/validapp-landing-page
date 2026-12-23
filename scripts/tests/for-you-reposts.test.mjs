@@ -307,3 +307,78 @@ test("a definite read-only rejection does not offer a retry on a new repost or r
         assert.equal(reposts.retryFor(post), undefined);
     }
 });
+
+for (const alt of [true, false]) test("one read confirms a saved post after the reply is lost, alt=" + alt, async () => {
+    const { api, post, calls, states, changes, reposts } = setup();
+    post.owner = { identity_kind: alt ? "alt" : "main" };
+    api.setRepost = async (...args) => { calls.push(args); throw { status: 408 }; };
+    const reads = [];
+    const card = { id: post.id, saved_by_me: true, counts: { saves: 13 } };
+    if (alt) api.refreshPosts = async ids => { reads.push(ids); return { posts: [{ id: "other" }, card] }; };
+    else api.post = async id => { reads.push([id]); return card; };
+    await reposts.toggle(post);
+    assert.deepEqual(calls, [[post.id, true, true]]);
+    assert.deepEqual(reads, [[post.id]]);
+    assert.equal(post.saved_by_me, true);
+    assert.equal(post.counts.saves, 13);
+    assert.equal(changes.length, 1);
+    assert.equal(states.at(-1).failed, false);
+    assert.equal(reposts.retryFor(post), undefined);
+});
+
+test("queued Undo aborts recovery and sends a single removal", async () => {
+    const { api, post, calls, reposts } = setup();
+    let started;
+    const reading = new Promise(resolve => { started = resolve; });
+    api.setRepost = async (...args) => { calls.push(args); if (args[1]) throw { status: 0 }; };
+    api.post = async (id, { signal }) => new Promise((_, reject) => {
+        started(signal);
+        signal.addEventListener("abort", () => reject({ status: 0 }), { once: true });
+    });
+    reposts.toggle(post);
+    const signal = await reading;
+    const done = reposts.toggle(post);
+    assert.equal(signal.aborted, true);
+    await done;
+    assert.deepEqual(calls, [[post.id, true, true], [post.id, false, false]]);
+    assert.equal(post.saved_by_me, false);
+    assert.equal(post.counts.saves, 7);
+    assert.equal(reposts.retryFor(post), undefined);
+});
+
+for (const mode of ["wrong id", "not saved", "missing", "offline", "actor", "disabled", "reset", "owner"]) {
+    test("a lost write never confirms an untrusted or stale result: " + mode, async () => {
+        const { api, post, calls, changes, reposts, config, selection } = setup();
+        api.setRepost = async (...args) => { calls.push(args); throw { status: 503 }; };
+        let reads = 0;
+        api.post = async (id, { signal }) => {
+            reads++;
+            if (mode === "offline") throw { status: 408 };
+            if (mode === "missing") return { id };
+            if (mode === "actor") selection.identity_id = "another";
+            if (mode === "disabled") config.for_you_saves_enabled = false;
+            if (mode === "owner") api.userId = () => "another";
+            if (mode === "reset") { reposts.reset(); assert.equal(signal.aborted, true); }
+            return { id: mode === "wrong id" ? "wrong" : id, saved_by_me: mode !== "not saved" };
+        };
+        await reposts.toggle(post);
+        assert.equal(reads, 1);
+        assert.equal(calls.length, 1);
+        assert.equal(post.saved_by_me, false);
+        assert.equal(changes.length, 0);
+        assert.equal(reposts.preview(post.id), undefined);
+        assert.equal(Boolean(reposts.retryFor(post)), ["wrong id", "not saved", "offline", "missing"].includes(mode));
+    });
+}
+
+test("explicit refusals and a normal success never trigger recovery reads", async () => {
+    for (const status of [403, 404, 429, 204]) {
+        const { api, post, reposts } = setup();
+        let reads = 0;
+        api.post = async () => { reads++; };
+        api.setRepost = async () => { if (status !== 204) throw { status }; };
+        await reposts.toggle(post);
+        assert.equal(reads, 0);
+        assert.equal(post.saved_by_me, status === 204);
+    }
+});
