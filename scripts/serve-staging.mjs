@@ -14,7 +14,7 @@ const MAX_BODY = 12_582_912;
 const MAX_ACTIVE = 64;
 const TTL = 86_400;
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
-const FORWARDED = new Set(["accept", "content-type", "authorization", "origin", "user-agent", "last-event-id", "x-client-version", "x-client-platform", "x-client-instance-id", "x-easter-egg-camera-modes"]);
+const FORWARDED = new Set(["accept", "content-type", "authorization", "origin", "user-agent", "last-event-id", "x-client-version", "x-client-platform", "x-client-instance-id", "x-easter-egg-camera-modes", "x-vault-unlock"]);
 
 function equal(a, b) {
     const x = Buffer.from(a || ""), y = Buffer.from(b || "");
@@ -125,7 +125,7 @@ export async function createStagingOrigin({
                 });
             }
             const output = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
-            for (const name of ["content-type", "retry-after", "x-request-id", "www-authenticate", "x-active-classmates-this-week"]) if (incoming.headers[name]) output[name] = incoming.headers[name];
+            for (const name of ["content-type", "retry-after", "x-request-id", "www-authenticate", "x-active-classmates-this-week", "x-valid-account-suspension", "x-server-now", "date"]) if (incoming.headers[name]) output[name] = incoming.headers[name];
             // Preserve only host-bound application session cookies. Never relay CDN cookies.
             const cookies = (incoming.headers["set-cookie"] || []).filter((v) => v.startsWith(`${SESSION_COOKIE}=`) && !/;\s*domain=/i.test(v));
             if (cookies.length) output["set-cookie"] = cookies;
@@ -139,11 +139,10 @@ export async function createStagingOrigin({
                         const config = JSON.parse(Buffer.concat(chunks).toString());
                         // Presentation-only private cohort gates. Native capability and all
                         // permissions/membership/idempotency checks remain owned by the API.
+                        // Stories and comments keep whatever production has live.
                         config.enable_web_chats = config.enable_chats === true;
                         config.enable_web_mementos = config.enable_chat_daily_ledger === true;
-                        config.enable_web_stories = false;
                         config.enable_web_calls = enableCalls && config.enable_calls === true;
-                        config.enable_web_comments = false;
                         response.writeHead(200, output); response.end(JSON.stringify(config));
                     } catch { reply(response, 502, "Invalid configuration response"); }
                 });
