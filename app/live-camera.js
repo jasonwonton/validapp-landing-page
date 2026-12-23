@@ -96,27 +96,32 @@ function stillRegion(width, height, videoWidth, videoHeight, aspect) {
 }
 
 // `memento: true` is the Memento camera (MementoSequentialCameraView): the
-// back camera first, then the front one on a second shutter tap, with no
-// lenses, flip or library.
+// back camera first, then the front one on a second shutter tap (or the other
+// way round: its flip picks which goes first), with no lenses or library. It
+// shows the Memento as it will be: a 3:4 frame with the small photo's place in
+// its corner (MementoFrameGeometry), the second camera live in that corner.
 export function createLiveCamera({ container, onCapture, onFallback, singlePhoto = false, initialFacing = 'environment', maxDimension = 2560, aspect = 3 / 4, haptic = null, recording = null, memento = false, mementoHint = "Back camera first, then you", signal }) {
-    container.innerHTML = `<div class="live-camera-stage"><video autoplay muted playsinline aria-label="Live camera preview"></video><canvas class="live-camera-overlay" aria-hidden="true" hidden></canvas><img class="live-camera-inset" alt="Memento preview" hidden><span class="live-camera-focus" aria-hidden="true" hidden></span><button type="button" class="live-camera-flash" data-camera-flash hidden></button><button type="button" class="live-camera-flip" data-camera-flip aria-label="Switch front and rear camera" disabled>${uiIcon('flip')}</button><button type="button" class="live-camera-zoom" data-camera-zoom hidden>1×</button><div class="live-camera-zoom-stops" role="group" aria-description="Pinch the preview to zoom between them" hidden></div><button type="button" class="live-camera-wide" data-camera-wide aria-label="Wide selfie" aria-description="Shows more of the scene around you" hidden></button><span class="live-camera-timer" role="timer" aria-live="off" hidden></span><div class="live-camera-message" role="status"></div></div><div class="live-camera-controls"><button type="button" data-camera-library aria-label="Choose a photo instead">${uiIcon('photo')}</button><div class="live-camera-shutter-wrap"><span class="live-camera-lock" aria-hidden="true" hidden>${uiIcon('lock')}</span><span class="live-camera-mic-off" aria-hidden="true" hidden>${icons.micOff}</span><button type="button" class="camera-shutter" data-camera-shutter aria-label="Take photo" disabled><span></span></button></div><span aria-hidden="true"></span></div><p class="live-camera-hint">Tap to capture</p><div class="live-camera-alternatives"><button type="button" data-camera-retry hidden>Try camera again</button><button type="button" data-camera-single hidden>Use one photo</button></div><div class="live-camera-screen-flash" hidden></div>${memento ? `<span class="live-camera-step" aria-live="polite"></span><span class="live-camera-next" aria-label="Your photo goes here next">${uiIcon('person')}<small>You're next</small></span><button type="button" class="live-camera-retake-back" data-camera-retake-back aria-label="Retake the back photo" hidden>${uiIcon('retake')}<span>Retake back</span></button>` : ''}`;
-    if (memento) container.classList.add('is-memento');
+    container.innerHTML = `<div class="live-camera-stage"><video autoplay muted playsinline aria-label="Live camera preview"></video><canvas class="live-camera-overlay" aria-hidden="true" hidden></canvas><img class="live-camera-inset" alt="Memento preview" hidden><span class="live-camera-focus" aria-hidden="true" hidden></span><button type="button" class="live-camera-flash" data-camera-flash hidden></button><button type="button" class="live-camera-flip" data-camera-flip aria-label="Switch front and rear camera" disabled>${uiIcon('flip')}</button><button type="button" class="live-camera-zoom" data-camera-zoom hidden>1×</button><div class="live-camera-zoom-stops" role="group" aria-description="Pinch the preview to zoom between them" hidden></div><button type="button" class="live-camera-wide" data-camera-wide aria-label="Wide selfie" aria-description="Shows more of the scene around you" hidden></button><span class="live-camera-timer" role="timer" aria-live="off" hidden></span><div class="live-camera-message" role="status"></div></div><div class="live-camera-controls"><button type="button" data-camera-library aria-label="Choose a photo instead">${uiIcon('photo')}</button><div class="live-camera-shutter-wrap"><span class="live-camera-lock" aria-hidden="true" hidden>${uiIcon('lock')}</span><span class="live-camera-mic-off" aria-hidden="true" hidden>${icons.micOff}</span><button type="button" class="camera-shutter" data-camera-shutter aria-label="Take photo" disabled><span></span></button></div><span aria-hidden="true"></span></div><p class="live-camera-hint">Tap to capture</p><div class="live-camera-alternatives"><button type="button" data-camera-retry hidden>Try camera again</button><button type="button" data-camera-single hidden>Use one photo</button></div><div class="live-camera-screen-flash" hidden></div>${memento ? `<strong class="live-camera-title">Memento</strong><span class="live-camera-next" role="img">${uiIcon('person')}${uiIcon('camera')}<small></small></span><span class="live-camera-step" aria-live="polite"></span><button type="button" class="live-camera-retake-back" data-camera-retake-back aria-label="Retake the back photo" hidden>${uiIcon('retake')}<span>Retake back</span></button>` : ''}`;
     const $ = selector => container.querySelector(selector);
     const video = $('video'), message = $('.live-camera-message'), stage = $('.live-camera-stage');
-    // Only the picture is inset on tall phones. Keep the controls and lens
-    // carousel on the full-screen stage. Mementos retain their 3:4 capture.
-    const frame = aspect === 'fill' ? document.createElement('div') : stage;
-    if (frame !== stage) {
-        frame.className = 'live-camera-frame';
-        stage.prepend(frame);
-        frame.append(video, $('.live-camera-overlay'), $('.live-camera-focus'));
+    // Only the picture is in the frame: 9:16, or a Memento's 3:4. The controls
+    // and the lens carousel are on the full-screen stage.
+    const frame = document.createElement('div');
+    frame.className = 'live-camera-frame';
+    stage.prepend(frame);
+    frame.append(video, $('.live-camera-overlay'), $('.live-camera-focus'));
+    if (memento) {
+        container.classList.add('is-memento');
+        frame.append($('.live-camera-inset'), $('.live-camera-next'), $('.live-camera-step'), $('.live-camera-zoom-stops'), $('[data-camera-retake-back]'));
+        $('[data-camera-flip]').setAttribute('aria-label', 'Switch which camera goes first');
+        $('.live-camera-controls').lastElementChild.replaceWith($('[data-camera-flip]'));
     }
     const shutter = $('[data-camera-shutter]'), flashButton = $('[data-camera-flash]'), zoomButton = $('[data-camera-zoom]');
     if (singlePhoto) $('[data-camera-library]').setAttribute('aria-label', 'Photo library');
     let stream = null, previewStart = null, generation = 0, pending = null, busy = false, opened = false;
-    let facing = initialFacing, photos = [], insetURL = null, permissionTimer = null;
+    let facing = initialFacing, firstFacing = initialFacing, photos = [], insetURL = null, permissionTimer = null;
     let mirrored = false, capabilities = {}, zoom = 1, frameHook = null, overlayFrame = 0;
-    let flashMode = 'auto', lowLight = false, lightTimer = null, screenFlashTimer = null;
+    let flashMode = memento ? 'off' : 'auto', lowLight = false, lightTimer = null, screenFlashTimer = null;
     let lastTap = null, pinch = null;
     // Zoom stops: the cameras the browser names (labelledOptics), the one open
     // when it isn't the facing's default, and the selfie's wide framing.
@@ -126,9 +131,8 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     const feedback = (kind) => { try { haptic?.(kind); } catch (_) { /* optional */ } };
 
     function track() { return stream?.getVideoTracks()[0] || null; }
-    // The preview fills the picture window (object-fit: cover). aspect 'fill' captures
-    // exactly that; a number captures a centred crop of that shape (iOS
-    // Mementos preview full screen and keep a 3:4 photo).
+    // The preview fills the picture window (object-fit: cover), and a capture is
+    // exactly that: the window's shape, or the fixed one it has (a Memento's 3:4).
     function pictureAspect() { return frame.clientWidth && frame.clientHeight ? frame.clientWidth / frame.clientHeight : 3 / 4; }
     function captureAspect() { return aspect === 'fill' ? pictureAspect() : aspect; }
     function previewCrop() { return centerCrop(video.videoWidth, video.videoHeight, pictureAspect()); }
@@ -198,7 +202,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     function detachLenses() { lensesLoad = null; lenses?.destroy(); lenses = null; }
     // Photos and recordings are drawn mirrored like the preview for the front
     // camera (see grabPhoto/startRecording), so the lens follows the same flag.
-    const compositeLenses = (context, width, height) => lenses?.composite(context, width, height, { mirrored });
+    const compositeLenses = (context, width, height, live = false) => lenses?.composite(context, width, height, { mirrored, live });
     // ---- end face lenses ----------------------------------------------------
     function clearPhotos() {
         photos.forEach(photo => photo.close?.());
@@ -216,17 +220,28 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     }
     function renderMementoStep() {
         if (!memento) return;
-        const second = photos.length === 1;
-        $('.live-camera-step').textContent = second ? '2 of 2 · Now you' : '1 of 2 · Back camera';
-        $('.live-camera-next').hidden = second;
-        $('[data-camera-retake-back]').hidden = !second;
-        shutter.setAttribute('aria-label', second ? 'Take the front photo' : 'Take the back photo');
+        const second = photos.length === 1, backFirst = firstFacing === 'environment';
+        container.classList.toggle('is-second', second);
+        $('.live-camera-step').textContent = second ? (backFirst ? '2 of 2 · Now you' : '2 of 2 · Now the back') : backFirst ? '1 of 2 · Back camera' : '1 of 2 · You';
+        // MementoInsetSlot: the corner the second photo goes in.
+        const slot = $('.live-camera-next');
+        slot.classList.toggle('is-back', !backFirst);
+        slot.setAttribute('aria-label', backFirst ? 'Your selfie goes here next' : 'The back photo goes here next');
+        slot.querySelector('small').textContent = backFirst ? 'Selfie next' : 'Back camera next';
+        const retake = $('[data-camera-retake-back]');
+        retake.hidden = !second;
+        retake.setAttribute('aria-label', backFirst ? 'Retake the back photo' : 'Retake the selfie');
+        retake.querySelector('span').textContent = backFirst ? 'Retake back' : 'Retake selfie';
+        $('[data-camera-flip]').hidden = second;
+        shutter.setAttribute('aria-label', facing === 'user' ? 'Take the front photo' : 'Take the back photo');
         refreshHint();
     }
     function recordingAllowed() { return Boolean(recording && supportedVideoRecordingType() && recording.limitFor?.(supportedVideoRecordingType()) > 0); }
     function refreshHint() {
         if (memento) {
-            $('.live-camera-hint').textContent = photos.length === 1 ? 'Now you, in the top corner' : mementoHint;
+            $('.live-camera-hint').textContent = photos.length === 1
+                ? (firstFacing === 'environment' ? 'Now you, in the top corner' : 'Now the back, in the top corner')
+                : firstFacing === 'environment' ? mementoHint : 'You first, then the back camera';
             shutter.removeAttribute('aria-description');
             return;
         }
@@ -268,8 +283,9 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         return range.min < 0.95 ? zoom : zoom / range.min;
     }
     function renderZoom() {
-        // The Memento camera has no zoom control (MementoSequentialCameraView).
-        control = stream && !memento ? zoomControl({ facing: mirrored ? 'user' : facing, capabilities, optics, onUltraWide: onUltraWide(), frontWide }) : { kind: 'none' };
+        control = stream ? zoomControl({ facing: mirrored ? 'user' : facing, capabilities, optics, onUltraWide: onUltraWide(), frontWide }) : { kind: 'none' };
+        // A Memento's zoom is the back camera's .5 and 1x, while it is the big picture (MementoLensChip).
+        if (memento && (control.kind !== 'stops' || photos.length)) control = { kind: 'none' };
         const live = zoomLabel(displayZoom());
         // One chip that toggles 1× and 2× (CameraZoomControl's last case).
         zoomButton.hidden = control.kind !== 'toggle';
@@ -388,7 +404,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         if (pending) return failure('Respond to the camera permission prompt first, then try again.');
         stop();
         const requestGeneration = generation;
-        message.textContent = photos.length ? 'Capturing…' : 'Starting camera…';
+        message.textContent = 'Starting camera…';
         $('[data-camera-retry]').hidden = true;
         $('[data-camera-library]').hidden = !singlePhoto || memento;
         refreshHint();
@@ -423,8 +439,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
             previewStart = null;
             message.textContent = '';
             shutter.disabled = false;
-            $('[data-camera-flip]').disabled = memento;
-            $('[data-camera-flip]').hidden = memento;
+            $('[data-camera-flip]').disabled = false;
             readCapabilities();
             lowLight = false;
             sampleLight();
@@ -471,7 +486,9 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     }
 
     async function grabPhoto() {
-        const still = await stillSource();
+        // With a lens or smooth skin on it, the photo is the frame on screen, as on the
+        // iPhone: a still taken a moment later would have the face somewhere else.
+        const still = lenses?.active ? null : await stillSource();
         try {
             const source = still || video;
             const region = still ? stillRegion(still.width, still.height, video.videoWidth, video.videoHeight, captureAspect()) : captureCrop();
@@ -487,9 +504,10 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         }
     }
 
+    // The first photo, still in the frame while the second camera is live.
     async function insetPreview(bitmap) {
         const canvas = document.createElement('canvas');
-        const scale = Math.min(1, 360 / Math.max(bitmap.width, bitmap.height));
+        const scale = Math.min(1, 1080 / Math.max(bitmap.width, bitmap.height));
         canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
         canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
         const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.8));
@@ -531,8 +549,10 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
             // tap, as on iPhones without MultiCam. The back photo alone stays
             // available if the front camera fails.
             busy = false;
+            lensDeviceId = null;
+            const starting = start();
             renderMementoStep();
-            await start();
+            await starting;
         } catch {
             if (captureGeneration === generation && opened) failure('That photo could not be captured. Please try again.');
         } finally { busy = false; if (stream && opened && !rec) shutter.disabled = false; }
@@ -548,7 +568,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         container.classList.toggle('is-recording', Boolean(rec));
         container.classList.toggle('is-record-locked', Boolean(rec?.locked));
         shutter.setAttribute('aria-label', rec ? 'Stop recording' : 'Take photo');
-        $('.live-camera-lock').hidden = !rec || rec.locked;
+        $('.live-camera-lock').hidden = !rec;
         $('.live-camera-timer').hidden = !rec;
         $('[data-camera-library]').classList.toggle('recording-hidden', Boolean(rec));
         $('[data-camera-flip]').classList.toggle('recording-hidden', Boolean(rec));
@@ -556,7 +576,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         renderFlash();
     }
     function updateLock(progress) {
-        setRuntimeStyles($('.live-camera-lock'), { opacity: String(0.55 + progress * 0.45), transform: `translateX(${-progress * 8}px) scale(${1 + progress * 0.18})` });
+        setRuntimeStyles($('.live-camera-lock'), { '--lock-fill': String(0.55 + progress * 0.3), transform: `scale(${1 + progress * 0.2})` });
     }
     // ---- Microphone (CameraMicrophoneModel): asked at the first hold, never when the camera opens.
     let micGranted = null;
@@ -655,7 +675,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
                 context.drawImage(video, current.x, current.y, current.width, current.height, 0, 0, canvas.width, canvas.height);
                 context.restore();
                 runHook(context, canvas.width, canvas.height, 'recording');
-                compositeLenses(context, canvas.width, canvas.height);
+                compositeLenses(context, canvas.width, canvas.height, true);
                 if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(draw);
                 else requestAnimationFrame(draw);
             };
@@ -744,6 +764,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         const progress = Math.min(1, Math.max(0, -(event.clientX - press.x) / RECORD_LOCK_TRAVEL));
         if (progress >= 1) {
             rec.locked = true;
+            updateLock(0);
             feedback('medium');
             renderRecording();
         } else updateLock(progress);
@@ -776,15 +797,16 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     // Preview gestures: tap to focus, double-tap to flip, pinch to zoom.
     function showFocus(x, y) {
         const indicator = $('.live-camera-focus');
-        const bounds = frame.getBoundingClientRect();
+        // A Memento's second camera is live in the frame's corner.
+        const bounds = video.getBoundingClientRect(), box = frame.getBoundingClientRect();
         if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return;
-        setRuntimeStyles(indicator, { left: `${x - bounds.left}px`, top: `${y - bounds.top}px` });
+        setRuntimeStyles(indicator, { left: `${x - box.left}px`, top: `${y - box.top}px` });
         indicator.hidden = false;
         indicator.classList.remove('active');
         void indicator.offsetWidth;
         indicator.classList.add('active');
         clearTimeout(indicator.timer);
-        indicator.timer = setTimeout(() => { indicator.hidden = true; indicator.classList.remove('active'); }, 900);
+        indicator.timer = setTimeout(() => { indicator.hidden = true; indicator.classList.remove('active'); }, 500);
         feedback('light');
         const current = track();
         if (!current || !video.videoWidth) return;
@@ -803,12 +825,15 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         if (Object.keys(constraint).length) current.applyConstraints({ advanced: [constraint] }).catch(() => {});
     }
     function flip() {
-        if (busy || pending || rec || memento) return;
+        if (busy || pending || rec || photos.length) return;
         feedback('light');
         facing = facing === 'environment' ? 'user' : 'environment';
         lensDeviceId = null;
         frontWide = false;
-        void start();
+        firstFacing = facing;
+        const starting = start();
+        renderMementoStep();
+        void starting;
     }
     stage.addEventListener('pointerdown', event => {
         if (event.target.closest('button') || !stream) return;
@@ -868,7 +893,8 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     });
     $('[data-camera-wide]').addEventListener('click', toggleFrontWide);
     flashButton.addEventListener('click', () => {
-        flashMode = flashMode === 'auto' ? 'on' : flashMode === 'on' ? 'off' : 'auto';
+        // A Memento's flash is only on or off (MementoFlashButton).
+        flashMode = flashMode === 'auto' ? 'on' : flashMode === 'on' ? 'off' : memento ? 'on' : 'auto';
         feedback('light');
         renderFlash();
     });
@@ -892,7 +918,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         if (busy || pending) return;
         feedback('light');
         clearPhotos();
-        facing = 'environment';
+        facing = firstFacing;
         renderMementoStep();
         void start();
     });
@@ -904,7 +930,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     window.addEventListener('pagehide', () => { if (opened) { stop(); failure('Camera paused. Tap Try camera again to resume.'); } }, { signal });
     signal?.addEventListener('abort', close, { once: true });
     return {
-        open({ stream = null } = {}) { close(); facing = initialFacing; lensDeviceId = null; frontWide = false; opened = true; container.hidden = false; refreshHint(); renderMementoStep(); void renderMicrophone(); void start(stream); if (!memento) attachLenses(); },
+        open({ stream = null } = {}) { close(); facing = firstFacing = initialFacing; lensDeviceId = null; frontWide = false; opened = true; container.hidden = false; refreshHint(); renderMementoStep(); void renderMicrophone(); void start(stream); if (!memento) attachLenses(); },
         close,
         setFrameHook(hook) { frameHook = typeof hook === 'function' ? hook : null; if (frameHook) startOverlay(); else stopOverlay(); },
         get mirrored() { return mirrored; },

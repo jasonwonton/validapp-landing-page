@@ -37,7 +37,7 @@ test('carousel follows iOS: Original first, ring on the selection, tap and swipe
     const camera = await openChatCamera(page);
     const carousel = camera.getByRole('group', { name: 'Lenses' });
     await expect(carousel).toBeVisible();
-    await expect(carousel.getByRole('button')).toHaveText(['Original', 'Dog', 'Cat', 'Bear', 'Crown', 'Heart Shades', 'Halo', 'Crying']);
+    await expect(carousel.getByRole('button')).toHaveText(['Original', 'Dog', 'Cat', 'Bear', 'Crown', 'Heart Shades', 'Halo', 'Crying', 'Bug Eyes', 'Tung Tung Tung Sahur', 'John Pork', 'GigaChad']);
     await expect(carousel.getByRole('button', { name: 'Original' })).toHaveAttribute('aria-pressed', 'true');
     const circle = await carousel.locator('.lens-gradient').first().boundingBox();
     expect(Math.round(circle.width)).toBe(56);
@@ -63,11 +63,11 @@ test('carousel follows iOS: Original first, ring on the selection, tap and swipe
     for (let step = 0; step < 5; step++) await swipe(0.2, 0.8);
     await expect(carousel.getByRole('button', { name: 'Original' })).toHaveAttribute('aria-pressed', 'true');
     await swipe(0.2, 0.8);
-    await expect(carousel.getByRole('button', { name: 'Crying' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(carousel.getByRole('button', { name: 'GigaChad' })).toHaveAttribute('aria-pressed', 'true');
     // A mostly vertical drag is not a lens swipe.
     await page.mouse.move(stage.x + stage.width * 0.5, stage.y + stage.height * 0.2);
     await page.mouse.down(); await page.mouse.move(stage.x + stage.width * 0.3, stage.y + stage.height * 0.7, { steps: 5 }); await page.mouse.up();
-    await expect(carousel.getByRole('button', { name: 'Crying' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(carousel.getByRole('button', { name: 'GigaChad' })).toHaveAttribute('aria-pressed', 'true');
     // Closing the camera removes the overlay, carousel and worker.
     await page.getByRole('button', { name: 'Close camera' }).click();
     await expect(page.locator('.lens-overlay, .lens-carousel')).toHaveCount(0);
@@ -113,6 +113,91 @@ test('every lens draws on recorded fixture landmarks, one to four faces, tongue 
     for (const lens of ['dog', 'bear']) expect(result[`solo:${lens}:0.7`].belowMouth).toBeGreaterThan(result[`solo:${lens}:0`].belowMouth + 50);
     // Two people get two sets of art.
     expect(result['group:crown:0'].painted).toBeGreaterThan(result['solo:crown:0'].painted * 0.3);
+});
+
+test('Bug Eyes changes the face alone, GigaChad the whole picture, and without WebGL neither is offered', async ({ page }) => {
+    await syntheticFaceWorker(page);
+    await page.goto('/app/?signin=1');
+    const result = await page.evaluate(async fixture => {
+        const { createLensEngine } = await import('/app/lenses/index.js');
+        const image = new Image(); image.src = '/tests/fixtures/lenses/solo.jpg'; await image.decode();
+        const video = { videoWidth: 720, videoHeight: 960 };
+        // Mean change in a 40 px square, and its mean colour spread, after the lens.
+        const run = async id => {
+            const engine = createLensEngine({ video });
+            await engine.ready;
+            const chosen = await engine.setLens(id);
+            engine.observe({ width: fixture.width, height: fixture.height, faces: fixture.faces }, 1000);
+            const canvas = document.createElement('canvas'); canvas.width = 720; canvas.height = 960;
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            ctx.drawImage(image, 0, 0, 720, 960);
+            const read = (x, y) => ctx.getImageData(x, y, 40, 40).data;
+            const eye = read(400, 435), corner = read(20, 40);
+            engine.render(ctx, 720, 960, { timestamp: 1050, analyze: false });
+            const change = (before, after) => before.reduce((sum, value, i) => sum + Math.abs(value - after[i]), 0) / before.length;
+            const after = read(400, 435), skin = read(360, 660);
+            const out = { chosen, lenses: engine.lenses.map(lens => lens.id), eye: change(eye, after), corner: change(corner, read(20, 40)), colour: Math.abs(skin[0] - skin[2]) };
+            engine.destroy();
+            return out;
+        };
+        const bug = await run('bug-eyes'), chad = await run('gigachad');
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type, ...rest) { return type === 'webgl' ? null : getContext.call(this, type, ...rest); };
+        return { bug, chad, without: await run('bug-eyes') };
+    }, landmarks.solo);
+    expect(result.bug.eye).toBeGreaterThan(8);
+    expect(result.bug.corner).toBeLessThan(1);
+    expect(result.chad.corner).toBeGreaterThan(3);
+    expect(result.chad.colour).toBeLessThan(20);
+    expect(result.without).toMatchObject({ chosen: false, eye: 0 });
+    expect(result.without.lenses).not.toContain('gigachad');
+    expect(result.without.lenses).toContain('john-pork');
+});
+
+test('smooth skin runs on selfies, evens the skin and not the eyes, and stops under 24 frames a second', async ({ page }) => {
+    await syntheticFaceWorker(page);
+    await page.goto('/app/?signin=1');
+    const result = await page.evaluate(async fixture => {
+        const { createLensEngine } = await import('/app/lenses/index.js');
+        const image = new Image(); image.src = '/tests/fixtures/lenses/solo.jpg'; await image.decode();
+        // The fixture face, mirrored as a selfie, with noise standing in for skin texture.
+        const source = document.createElement('canvas'); source.width = 720; source.height = 960;
+        const paint = source.getContext('2d', { willReadFrequently: true });
+        paint.drawImage(image, 0, 0, 720, 960);
+        const noisy = paint.getImageData(0, 0, 720, 960);
+        for (let i = 0; i < noisy.data.length; i += 4) { const n = ((i / 4 * 7919) % 17) - 8; for (let c = 0; c < 3; c++) noisy.data[i + c] += n; }
+        paint.putImageData(noisy, 0, 0);
+        Object.assign(source, { videoWidth: 720, videoHeight: 960, readyState: 2, paused: true });
+        const engine = createLensEngine({ video: source });
+        await engine.ready;
+        const started = await engine.startSmoothing();
+        if (!started) return { started };
+        const canvas = document.createElement('canvas'); canvas.width = 720; canvas.height = 960;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        engine.render(ctx, 720, 960, { mirrored: true, timestamp: 900 });
+        engine.observe({ width: fixture.width, height: fixture.height, faces: fixture.faces }, 1000);
+        for (const at of [1010, 1200, 1390]) engine.render(ctx, 720, 960, { mirrored: true, timestamp: at });
+        const rough = (context, x, y) => {
+            const { data } = context.getImageData(x, y, 30, 30);
+            let sum = 0;
+            for (let i = 0; i < data.length - 4; i += 4) sum += Math.abs(data[i] - data[i + 4]);
+            return sum / (data.length / 4);
+        };
+        const out = { started, covers: engine.covers,
+            skin: rough(ctx, 720 - 285 - 30, 525) / rough(paint, 285, 525), eye: rough(ctx, 720 - 290 - 30, 440) / rough(paint, 290, 440) };
+        for (let i = 0; i < 60; i++) engine.noteFrame(2000 + i * 33);
+        out.at30 = engine.smoothing;
+        for (let i = 0; i < 60; i++) engine.noteFrame(5000 + i * 50);
+        out.at20 = engine.smoothing;
+        out.again = await engine.startSmoothing();
+        engine.destroy();
+        return out;
+    }, landmarks.solo);
+    test.skip(!result.started, 'No graphics chip here: smoothing stays off.');
+    expect(result.covers).toBe(true);
+    expect(result.skin).toBeLessThan(0.75);
+    expect(result.eye).toBeGreaterThan(0.95);
+    expect(result).toMatchObject({ at30: true, at20: false, again: false });
 });
 
 test('unsupported browsers and a failed model fall back to the plain camera', async ({ page, browserName }) => {

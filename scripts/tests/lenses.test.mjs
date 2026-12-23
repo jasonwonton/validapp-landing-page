@@ -1,3 +1,4 @@
+import { bugEyesUniforms } from '../../app/lenses/gl-effects.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -217,8 +218,20 @@ test('cover mapping matches object-fit: cover and mirrors the preview', () => {
     close(box.x + box.width / 2, 300 - plain.point({ x: 0.2, y: 0 }).x, 1e-9, 'mirrored box centre');
 });
 
+test('the Bug Eyes warp never folds, with the mouth lifted and the chin pulled down', () => {
+    const face = { rect: { x: 100, y: 100, width: 200, height: 200 }, leftEye: { x: 160, y: 170 }, rightEye: { x: 240, y: 170 }, mouth: { x: 200, y: 250 }, jawOpen: 0 };
+    const { knots, values, tangents, axes, mouth } = bugEyesUniforms(face);
+    assert.deepEqual(axes, [200, 170, 1, 0]);
+    assert.ok(Math.abs(values[1] + 1) < 1e-9 && Math.abs(mouth[1] + 0.72) < 1e-9);
+    assert.ok(values[2] > knots[2]);
+    for (const tangent of tangents) assert.ok(tangent > 0);
+    // Upside down: the frame turns with the mouth.
+    assert.equal(bugEyesUniforms({ ...face, mouth: { x: 200, y: 90 } }).axes[2], -1);
+    assert.equal(bugEyesUniforms({ ...face, leftEye: null }), null);
+});
+
 test('catalog follows the iOS carousel order and names', () => {
-    assert.deepEqual(LENSES.map(lens => lens.name), ['Original', 'Dog', 'Cat', 'Bear', 'Crown', 'Heart Shades', 'Halo', 'Crying']);
+    assert.deepEqual(LENSES.map(lens => lens.name), ['Original', 'Dog', 'Cat', 'Bear', 'Crown', 'Heart Shades', 'Halo', 'Crying', 'Bug Eyes', 'Tung Tung Tung Sahur', 'John Pork', 'GigaChad']);
     for (const lens of FACE_LENSES) {
         assert.ok(lens.icon, `${lens.name} icon`);
         for (const url of [lens.icon, ...Object.values(lens.art)]) {

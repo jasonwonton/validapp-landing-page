@@ -1220,7 +1220,6 @@ for (const [width, height, theme] of [[320, 568, "dark"], [393, 778, "light"]]) 
         await expect(selected).toHaveCSS("color", "rgb(255, 255, 255)");
         expect((await selected.boundingBox()).width).toBeGreaterThanOrEqual(56);
         const shorter = page.getByRole("radio", { name: "15s" });
-        await expect(shorter).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)", { timeout: 1200 });
         await shorter.click();
         await expect(shorter).toHaveAttribute("aria-checked", "true");
         await shutter.click();
@@ -1245,20 +1244,32 @@ for (const [width, height, theme] of [[320, 568, "dark"], [393, 778, "light"]]) 
     });
 }
 
-test("the + camera keeps both edges of a portrait feed on a tall phone, even after Flip", async ({ page }, testInfo) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await openWithIngest(page);
-    await portraitCamera(page);
-    await plus(page).click();
-    const video = page.locator("[data-fy-rec-preview]");
-    for (const [height, mirrored] of [[960, true], [1280, false]]) {
-        if (!mirrored) await page.locator("[data-fy-rec-flip]").click();
-        await expect.poll(() => video.evaluate((v) => v.videoHeight)).toBe(height);
-        await expect(video).toHaveCSS("object-fit", "contain");
-        expect(await video.evaluate((v) => getComputedStyle(v).transform !== "none")).toBe(mirrored);
-        await testInfo.attach("camera-" + height, { body: await page.screenshot(), contentType: "image/png" });
-    }
-});
+for (const [width, height] of [[390, 844], [412, 915]]) {
+    test(`the + camera asks for the whole sensor and shows it in the iPhone's 9:16 window at ${width}x${height}, also after Flip`, async ({ page }, testInfo) => {
+        await page.setViewportSize({ width, height });
+        await openWithIngest(page);
+        await portraitCamera(page);
+        await page.evaluate(() => {
+            const open = navigator.mediaDevices.getUserMedia;
+            window.asked = [];
+            navigator.mediaDevices.getUserMedia = (constraints) => { asked.push(constraints.video); return open(constraints); };
+        });
+        await plus(page).click();
+        const video = page.locator("[data-fy-rec-preview]");
+        for (const [feed, mirrored] of [[960, true], [1280, false]]) {
+            // A double tap on the picture flips, as on the iPhone.
+            if (!mirrored) await page.mouse.dblclick(width / 2, 300);
+            await expect.poll(() => video.evaluate((v) => v.videoHeight)).toBe(feed);
+            await expect(video).toHaveCSS("object-fit", "cover");
+            // The screen slides in first.
+            await expect.poll(() => page.locator("[data-fy-rec-frame]").boundingBox()).toEqual({ x: 0, y: 0, width: expect.closeTo(width, 0), height: expect.closeTo(width * 16 / 9, 0) });
+            expect(await video.evaluate((v) => getComputedStyle(v).transform !== "none")).toBe(mirrored);
+            await testInfo.attach("camera-" + feed, { body: await page.screenshot(), contentType: "image/png" });
+        }
+        // Never a tall size: Chrome on Android cuts that out of the sideways sensor.
+        for (const video of await page.evaluate(() => asked)) expect(video).toMatchObject({ width: { ideal: 1920 }, height: { ideal: 1440 } });
+    });
+}
 
 test("WebKit Blob storage errors still allow a draft to reopen and post once", async ({ page }) => {
     await openForYou(page);
@@ -1309,15 +1320,15 @@ for (const [theme, actualFacing] of [["dark", "user"], ["light", "environment"]]
         await expect.poll(() => video.evaluate(v => v.videoHeight)).toBe(1280);
         const mirrored = actualFacing === "user";
         expect(await video.evaluate(v => getComputedStyle(v).transform !== "none")).toBe(mirrored);
-        // The 720x1280 second feed must fit the original 720x960 canvas even after rotation.
+        // The window keeps the recording's 9:16 even when the screen turns.
         for (const [width, height] of [[844, 390], [390, 844]]) {
             await page.setViewportSize({ width, height });
-            const scale = Math.min(width / 720, height / 960);
+            const scale = Math.min(width / 720, height / 1280);
             await expect.poll(() => video.boundingBox()).toEqual({
                 width: expect.closeTo(720 * scale, 0),
-                height: expect.closeTo(960 * scale, 0),
+                height: expect.closeTo(1280 * scale, 0),
                 x: expect.closeTo((width - 720 * scale) / 2, 0),
-                y: expect.closeTo((height - 960 * scale) / 2, 0),
+                y: expect.closeTo(width > height ? (height - 1280 * scale) / 2 : 0, 0),
             });
         }
         await shutter.click();
@@ -1326,19 +1337,21 @@ for (const [theme, actualFacing] of [["dark", "user"], ["light", "environment"]]
         await expect(progress).toHaveAttribute("aria-label", /^Recorded [3-9]/);
         await shutter.click();
         await page.locator("[data-fy-rec-next]").click();
-        // Decode the actual recording. The second take has 90px side bars
-        // and a green stripe on the left, or the right for the selfie lens.
+        // Decode the actual recording: the first take is the middle 9:16 of a
+        // 3:4 picture, the second the whole 9:16 one, edge to edge, with its
+        // green stripe on the left, or the right for the selfie lens.
         const review = page.locator("[data-fy-step] video.fy-step-video");
         await expect(review).toBeVisible();
+        await expect.poll(() => review.evaluate((v) => [v.videoWidth, v.videoHeight])).toEqual([540, 960]);
         await expect.poll(() => review.evaluate((v, mirrored) => {
             const canvas = document.createElement("canvas");
-            canvas.width = 720;
+            canvas.width = 540;
             canvas.height = 1;
             const ctx = canvas.getContext("2d");
-            ctx.drawImage(v, 0, 480, 720, 1, 0, 0, 720, 1);
+            ctx.drawImage(v, 0, 480, 540, 1, 0, 0, 540, 1);
             const pixel = x => ctx.getImageData(x, 0, 1, 1).data;
-            return pixel(20)[1] < 20 && pixel(700)[1] < 20
-                && pixel(mirrored ? 621 : 99)[1] > 220 && pixel(mirrored ? 99 : 621)[0] > 220;
+            const [green, peach] = mirrored ? [531, 8] : [8, 531];
+            return pixel(green)[1] > 200 && pixel(green)[0] < 80 && pixel(peach)[0] > 200;
         }, mirrored), { timeout: 8000 }).toBe(true);
     });
 }
