@@ -92,7 +92,7 @@ test("Smartest School opens on both paths and serves its assets from the release
         assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'none'/);
         assert.match(await page.text(), /src="\/quiz\/open.js"/);
     }
-    for (const name of ["open.js", "guest.js", "game.js", "style.css", "brain.svg", "trophy.svg", "bolt.svg"]) {
+    for (const name of ["open.js", "guest.js", "game.js", "practice.js", "rank-story.js", "style.css", "brain.svg", "trophy.svg", "bolt.svg"]) {
         const asset = await fetch(origin + "/quiz/" + name);
         assert.equal(asset.status, 200, name);
     }

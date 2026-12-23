@@ -14,69 +14,147 @@ const mark = (school, fallback) => {
         <text x="50" y="60" font-size="39" fill="${trim}" text-anchor="middle">${esc(letters)}</text></svg>
         ${src && /^(https:\/\/|\/[^/])/.test(src) ? `<img src="${esc(src)}" alt="">` : ''}</span>`;
 };
-const appLink = '<a class="sq-main" href="/app/?signup=1&quiz=rankings">Open Valid</a>';
+const appLink = '<a class="sq-main" href="/app/?signup=1&quiz=rankings">Join Valid</a>';
 const logo = '<img width="88" height="88" alt="" src="/quiz/brain.svg">';
+const icon = (size, path, width = 2.4) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+const replayIcon = icon(19,'M20 10a8 8 0 1 0-.8 6M20 4v6h-6',2.6);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const UUID = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const tabs = (items, selected) => `<div class="sq-tabs segmented-control">${Object.entries(items).map(([id,label]) =>
     `<button class="segment${selected===id?' active':''}" data-action="${id}" aria-pressed="${selected===id}">${label}</button>`).join('')}</div>`;
 
-export function mount(root, {request, member = false, photo, close, profile, destination = 'home', challenge: memberChallenge}) {
+// Fire and forget. No identity goes along, and nothing on screen waits for it.
+export function count(event, link = false) {
+    try {
+        fetch('/api/v1/school-quiz/count', {method:'POST', keepalive:true, credentials:'omit',
+            headers:{'Content-Type':'application/json'}, body:JSON.stringify({event,surface:'web',link})}).catch(()=>{});
+    } catch { /* Counting never gets in the way of a game. */ }
+}
+function buzz(right) {
+    // The app's own haptics setting wins where it exists.
+    if (window.ValidPreferences) return window.ValidPreferences.haptic(right ? 'success' : 'error');
+    try { navigator.vibrate?.(right ? 25 : [30,50,30]); } catch {}
+}
+// The words on a school's weekly card, most useful line first.
+function standingWords({school, rank, seats, next, you, move, scope, level}) {
+    const gain = move && `You added ${move.gain}.`;
+    return {
+        group: ({high:'High schools',middle:'Middle schools'}[level] || 'Schools') + (scope === 'state' ? ' in your state' : ' within 50 mi'),
+        mine: gain ? (move.from > rank ? `Up from #${move.from}. ` : '') + gain :
+            Number.isInteger(you?.best) ? `Your best this week is ${you.best}.` : '',
+        chase: !rank && !you?.hidden ? 'Take the first spot' : seats ? `${plural(seats,'spot')} open. Bring a friend.` :
+            next ? `${plural(next.points,'point')} behind ${next.name}` : 'Top of the board',
+        place: rank ? `${school.name} is #${rank}.` : school.name
+    };
+}
+
+export function mount(root, {request, member = false, photo, close, profile, destination = 'home', challenge: memberChallenge, returning = () => true}) {
     let timer, clock, rivalTimer, generation = 0, last, active, schools = [], scope = 'school', board;
+    // friend: who sent this challenge. practice: the browser's own round, when live is full.
+    // told: this screen said that the challenge's maker will see the score.
+    let friend, deal, practice, owned, seen, told, drawn, buzzed;
     const code = member ? memberChallenge : new URL(location.href).searchParams.get('c');
-    const challenge = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(code) ? code : null;
+    const challenge = destination !== 'results' && UUID.test(code) ? code : null;
+    if (!challenge && UUID.test(code)) owned = code;
+    const tally = event => count(event, !!challenge);
     const endpoint = '/school-quiz/' + (member ? 'play' : 'guest');
     const post = body => request(endpoint, {
         method:'POST',body:JSON.stringify(body),
-        headers:body.op==='join'?{'X-Easter-Egg-Features':'school-quiz-cpu-elo-v1'}:{}
+        // Without the second word, the maker's list shows this player as Someone.
+        headers:body.op==='join'?{'X-Easter-Egg-Features':'school-quiz-cpu-elo-v1'+(body.challenge&&told?', school-quiz-results-v1':'')}:{}
     });
     const cancelRequests = () => { clearTimeout(timer); clearTimeout(rivalTimer); generation++; };
     const stopClock = () => { clearInterval(clock?.ticker); clock = null; };
-    let storyURL, previewingClassmates=false;
+    let storyURL;
     const stop = () => {
         cancelRequests();
         stopClock();
         if(storyURL)URL.revokeObjectURL(storyURL);
         storyURL=null;
-        previewingClassmates=false;
     };
     const later = (fn, ms) => { timer = setTimeout(fn, ms); };
-    const head = title => `<header>${esc(title)}${member || title !== 'Smartest School' ?
+    const head = (title, note) => `<header>${esc(title)}${note ? `<small>${note}</small>` : ''}${member || title !== 'Smartest School' ?
         '<button type="button" data-action="close" aria-label="Close">×</button>' : ''}</header>`;
+    const focusTitle = () => {
+        const title = root.querySelector('h1,h2');
+        // The first screen belongs to the page or dialog that opened it.
+        if (drawn && title) {
+            title.tabIndex = -1;
+            title.focus({preventScroll:true});
+        }
+        drawn = true;
+    };
     const screen = (title, body) => {
         stopClock();
         root.innerHTML = head(title) + `<section class="sq-panel">${body}</section>`;
         root.scrollTop = 0;
+        focusTitle();
     };
+    const shareRow = (label, type = '') => `<div class="sq-share">${btn('share',label,type)}
+        <button type="button" data-action="copy" aria-label="Copy link" title="Copy link">${icon(22,
+        'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19',2.3)}</button></div>`;
     const home = () => {
         stop();
+        practice = null;
+        told = false;
+        const mine = member && !challenge;
         screen('Smartest School', `<div class="sq-center sq-hero"><div class="sq-emblem">${logo}</div>
-            <h1>${challenge ? 'Beat my score' : 'Which school is the smartest?'}</h1>
-            ${challenge ? '' : `<p class="sq-pitch">Represent your school in Trivia!</p>`}</div>
-            ${challenge && !member ? '' : '<div class="sq-current"></div>'}
+            <h1>${challenge ? '' : 'Which school is the smartest?'}</h1>
+            ${challenge ? '' : `<p class="sq-pitch">Represent your school in Trivia!</p>`}
+            ${mine || !challenge && returning() ? '<div class="sq-current"></div>' : ''}
+            ${mine ? '<div class="sq-dares"></div>' : ''}</div>
+            ${challenge && member ? '<small class="sq-seen"></small>' : ''}
             <small>5 questions · 10 seconds each</small>
-            ${btn('join',member && challenge ? 'Play challenge' : 'Play 1v1','sq-main')}
-            ${member && !challenge ? btn('board','Rankings') : ''}`);
-        if (challenge && !member) return;
-        const token = generation;
-        const current = root.querySelector('.sq-current');
-        const preview = challenge ? post({op:'rating',challenge}).catch(err=>{
-            // Older member servers accept a challenge only on join. Keep the player's own rating.
-            if (token !== generation || err.status !== 422) throw err;
-            return post({op:'rating'}).then(({rating})=>({rating}));
-        }) : post({op:'rating'});
-        preview.then(data=>{
-            if (generation !== token) return;
-            const creator = member && challenge && data.challenger;
-            const name = creator?.name?.trim();
-            if (name) {
-                const hero = root.querySelector('.sq-hero');
-                hero.querySelector('h1').textContent = 'Beat ' + name + '’s score';
-                if (creator.profile_picture_url) hero.querySelector('.sq-emblem').outerHTML = avatar(creator);
-            }
-            if (!Number.isInteger(data.rating)) return;
-            current.textContent = (member ? 'Your Elo ' : 'Guest Elo ') + data.rating;
-            if (name && Number.isInteger(creator.rating)) current.textContent += ' · ' + name + '’s Elo ' + creator.rating;
-        }).catch(()=>{ /* Play remains available if the optional rating read fails. */ });
+            ${btn('join',challenge ? 'Play' : 'Play 1v1','sq-main')}
+            ${mine ? btn('board','Rankings') : ''}`);
+        if (!seen) tally(challenge ? 'link_open' : 'open');
+        seen = true;
+        if (challenge) return dare();
+        const current = root.querySelector('.sq-current'), token = generation;
+        if (!current) return;
+        const say = html => { if (token === generation) current.innerHTML = html; };
+        const rating = async () => {
+            const data = await post({op:'rating'});
+            if (Number.isInteger(data.rating)) say((member ? 'Your Elo ' : 'Rating ') + data.rating);
+        };
+        // Play never waits for these. An older server only knows the rating.
+        (mine ? request('/school-quiz/standing').then(({school, rank, you, challenge:sent})=>{
+            const name = `<b>${esc(school.name)}</b>`;
+            if (rank || !you?.hidden) say(rank ? `${name}<span> is #${esc(rank)} this week</span>` : `<span>Take the first spot for </span>${name}`);
+            if (token !== generation || !sent?.plays || !UUID.test(sent.id)) return;
+            owned = sent.id;
+            root.querySelector('.sq-dares').innerHTML = btn('results',
+                (sent.plays === 1 ? 'Someone' : sent.plays) + ' played your challenge');
+        }).catch(err=>err.status === 403 ? say('Join a school to play') : rating()) : rating())
+            .catch(()=>{ /* Play remains available if the optional read fails. */ });
     };
+    async function dare() {
+        const token = generation;
+        const show = () => {
+            if (token !== generation) return;
+            const {name, target} = friend || {};
+            const known = Number.isInteger(target);
+            root.querySelector('h1').textContent = known ? `Beat ${name ? name + '’s' : 'this'} ${target}` :
+                name ? `Beat ${name}’s score` : 'Beat my score';
+            const emblem = root.querySelector('.sq-emblem');
+            if (friend?.profile_picture_url && emblem) emblem.outerHTML = avatar(friend);
+            // Not for your own link, or one you already played: only a first score is kept.
+            if (!member || !known || friend.seen === false) return;
+            root.querySelector('.sq-seen').textContent = (name ? name + ' will' : 'They’ll') + ' see your score.';
+            told = true;
+        };
+        if (!friend) {
+            const slow = setTimeout(show,1200);
+            try {
+                const {challenger, target, seen, hidden} = await post({op:'rating',challenge});
+                const name = member && challenger?.name?.trim();
+                friend = {...(name && challenger),name,target,seen,hidden};
+            } catch { /* The challenge can still be played without its score. */ }
+            clearTimeout(slow);
+        }
+        show();
+    }
     function error(err, retry) {
         if (err.status === 409) {
             screen('Smartest School','<div class="sq-center"><h2>Match in progress</h2></div>'+btn('again','Resume match','sq-main'));
@@ -87,7 +165,8 @@ export function mount(root, {request, member = false, photo, close, profile, des
         const newMatch = member ? btn('again','New match','sq-main') : '<a class="sq-main" href="/quiz/">New match</a>';
         screen('Smartest School',`<div class="sq-center"><h2>${missing ? 'Quiz unavailable' :
             err.status === 403 ? 'Join a school to play' : 'Couldn’t connect'}</h2></div>` +
-            (missing && challenge ? newMatch : btn(retry,'Try again','sq-main')));
+            (missing && (challenge || retry === 'results') ? newMatch :
+            err.status === 403 ? btn('close','Close','sq-main') : btn(retry,'Try again','sq-main')));
     }
     function avatar(person) {
         const url = person?.profile_picture_url;
@@ -114,7 +193,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
         const mine = elo(data.starting_rating);
         const theirs = elo(simulated ? data.bot_level : data.rival_rating);
         const opponent = member && data.mode === 'human' ? data.opponent : null;
-        const label = data.mode === 'friend' ? 'Friend' : 'Rival';
+        const label = {friend:'Friend',practice:'Computer'}[data.mode] || 'Rival';
         const classmates = member && data.mode === 'human' && data.school?.id != null &&
             data.school.id === data.rival?.id && data.player && opponent;
         const award = n => data.phase === 'reveal' && Number.isInteger(n)
@@ -122,6 +201,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
         const left = classmates ? classmate(data.player,'You',mine,award(data.points))
             : contestant(member ? data.player : null,data.school,'You',mine,award(data.points));
         const right = classmates ? classmate(opponent,label,theirs,award(data.rival_points))
+            : data.mode === 'friend' && friend?.name ? classmate(friend,label,theirs,award(data.rival_points))
             : contestant(opponent,data.rival,label,theirs,award(data.rival_points));
         return `<div class="sq-scores${intro ? ' sq-matchup' : ''}">${left}
             <div class="sq-total"><strong>${intro ? 'VS' : `${data.score} – ${data.rival_score}`}</strong></div>
@@ -161,6 +241,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
             const label = '0:' + String(Math.ceil(left/1000)).padStart(2,'0');
             if (time.textContent !== label) time.textContent = label;
             progress.value = left;
+            progress.classList.toggle('low',left > 0 && left <= 3000);
             if (!left) clearInterval(clock.ticker);
         };
         clock.ticker = setInterval(tick,50);
@@ -180,12 +261,13 @@ export function mount(root, {request, member = false, photo, close, profile, des
                 const label = q.flags[i+1] ? flag(q.flags[i+1],'Flag ' + (i+1)) : esc(q.options[i]);
                 return `<button data-pick="${i}">${accessory}${label}</button>`;
             }).join('');
-            root.innerHTML = head(caption) + cards + `<section class="sq-panel">
+            root.innerHTML = head(caption,practice && 'Practice round') + cards + `<section class="sq-panel">
                 <div class="sq-clock"><span class="sq-time"></span><progress max="10000"></progress></div>
                 <div class="sq-prompt"><h2>${esc(q.prompt)}</h2>${q.flags[0] ? flag(q.flags[0],q.category==='Flags'?'Mystery flag':'') : ''}</div>
                 <div class="sq-grid">${options}</div><div role="status"></div></section>`;
             startClock(data);
             clock.cards = cards;
+            focusTitle();
         } else {
             // A late acknowledgement cannot give back time. Scoring uses the server's recorded pick.
             clock.deadline = Math.min(clock.deadline,performance.now()+data.remaining);
@@ -198,6 +280,9 @@ export function mount(root, {request, member = false, photo, close, profile, des
             stopClock();
             root.querySelector('.sq-time').textContent = '0:00';
             root.querySelector('progress').value = 0;
+            root.querySelector('progress').classList.remove('low');
+            if (buzzed !== data.match + data.index) buzz(data.points > 0);
+            buzzed = data.match + data.index;
             root.querySelector('.sq-locked')?.remove();
         } else if (!locked && 'rival_locked' in data) watchRival(data,clock.deadline);
         const status = root.querySelector('[role=status]');
@@ -214,93 +299,150 @@ export function mount(root, {request, member = false, photo, close, profile, des
         });
         later(() => send('sync'), Math.max(30, Math.min(data.remaining+20, !reveal && locked ? (data.sync_in != null ? data.sync_in+20 : 650) : Infinity)));
     }
+    const eloCard = (data, movement = '') => {
+        const sign = Math.sign(data.change), tag = member ? 'button' : 'div';
+        return `<div class="sq-summary"><${tag} class="sq-change ${sign > 0 ? 'gain' : sign < 0 ? 'loss' : ''}" data-action="board">
+            <span>${member ? 'Your Elo' : 'Guest Elo'}<small>${data.starting_rating} → ${data.rating}</small></span>
+            <strong>${signed(data.change)} Elo</strong>${member ? ' ›' : ''}</${tag}>${movement}</div>`;
+    };
+    const signed = n => n > 0 ? '+' + n : n < 0 ? '−' + -n : '0';
+    const rankCard = s => {
+        const {group, mine, chase, place} = standingWords(s);
+        const from = s.move?.from > s.rank ? s.move.from : s.rank;
+        return `<div class="sq-rank"><button class="sq-rank-open" data-action="${s.scope === 'state' ? 'state' : 'nearby'}"
+                aria-label="${esc(`Rankings. ${place} ${group}. ${mine} ${chase}`)}">
+            ${s.rank ? `<strong class="sq-place${from > 99 ? ' long' : ''}" data-widest="#${esc(from)}">#${esc(s.rank)}</strong>` : mark(s.school,'V')}
+            <span class="sq-rank-name"><b>${esc(s.school.name)}</b><small>${group}</small></span>
+            <span class="sq-rank-lines">${mine ? `<span>${esc(mine)}</span>` : ''}<span>${esc(chase)}</span></span></button>
+            ${s.rank ? `<button class="sq-rank-share" data-action="card-share" aria-label="Share school rank">${icon(20,
+                'M12 15V3M7.5 7 12 2.8 16.5 7M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7')}</button>` : ''}</div>`;
+    };
+    function climb(from, to) {
+        const el = root.querySelector('.sq-place');
+        if (!(from > to) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const began = performance.now();
+        const step = now => {
+            if (!el.isConnected) return;
+            const part = Math.min(1,Math.max(0,now-began)/700);
+            el.textContent = '#' + Math.round(from + (to-from)*(1-(1-part)**3));
+            if (part < 1) requestAnimationFrame(step);
+        };
+        step(began);
+    }
     function result(data) {
         last = data;
+        const duel = data.mode === 'friend', drill = data.mode === 'practice';
+        if (duel && friend) friend.seen = false;
+        const weekly = data.weekly === true && !duel;
         const verdict = data.result || (data.score > data.rival_score ? 'win' : data.score === data.rival_score ? 'draw' : 'loss');
-        const title = {win:'You won! 🎉',loss:'You lost',draw:'Draw'}[verdict];
+        const name = friend?.name;
+        const title = (duel ? {win:`You beat ${name || 'it'}!`,loss:name ? name + ' still has it' : 'Still standing',draw:'Dead even'} :
+            {win:'You won! 🎉',loss:data.rival_score - data.score <= 60 ? 'So close' : 'You lost',draw:'Draw'})[verdict];
         const margin = data.tiebreak_ms ? `<p>${verdict === 'win' ? 'Faster' : 'Slower'} by ${Number(data.tiebreak_ms)} ms on correct answers</p>` : '';
         const rated = ['human','bot'].includes(data.mode) && Number.isInteger(data.starting_rating) &&
             Number.isInteger(data.rating) && Number.isInteger(data.change);
-        const rating = data.mode === 'human' ? `${member ? '' : 'Guest '}Elo ${data.rating} (${data.change>0 ? '+' : ''}${data.change})` : 'Unranked';
-        const direction = data.change > 0 ? 'gain' : data.change < 0 ? 'loss' : '';
-        const delta = data.change > 0 ? '+' + data.change : data.change < 0 ? '−' + Math.abs(data.change) : '0';
+        const unrated = data.mode === 'human' ? `${member ? '' : 'Guest '}Elo ${data.rating} (${data.change>0 ? '+' : ''}${data.change})` : 'Unranked';
         const rank = member && rated && data.school_counted && data.school_rank;
         const from = rank && rank.before && rank.before !== rank.after ? '#' + rank.before + ' → ' : '';
-        const movement = rank && Number.isInteger(rank.after) ? `<button class="sq-move" data-action="nearby">
+        const elo = rated ? eloCard(data,rank && Number.isInteger(rank.after) ? `<button class="sq-move" data-action="nearby">
             ${mark(data.school,'V')}<span>${esc(data.school.name)}<small>Within 50 mi</small></span>
-            <strong>${esc(from)}#${rank.after}</strong> ›</button>` : '';
-        screen('Smartest School',`<div class="sq-center sq-outcome"><h1>${title}</h1>
-            <p>${data.correct} of 5 correct${rated ? '' : ' · ' + rating}</p>
-            ${scores(data)}${margin}
-            ${rated ? `<div class="sq-summary">
-                <div class="sq-change ${direction}"><span>${member ? 'Your Elo' : 'Guest Elo'}
-                <small>${data.starting_rating} → ${data.rating}</small></span><strong>${delta} Elo</strong></div>
-                ${movement}</div>` : ''}</div>
-            <div class="sq-result-actions">
-                ${member ? '' : btn('lookup','Rep my school','sq-main')}
-                <button data-action="again" class="${member?'sq-main':''}">
-                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M20 10a8 8 0 1 0-.8 6M20 4v6h-6"/>
-                    </svg>Play again</button>
-                ${member ? `<button data-action="board">
-                    <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                        <path d="M5 2h14v2h4v3a7 7 0 0 1-6.6 7 7 7 0 0 1-3 1.8V19H17v3H7v-3h3.6v-3.2a7 7 0 0 1-3-1.8A7 7 0 0 1 1 7V4h4V2Zm0 4H3v1c0 2 1.2 3.8 3.1 4.6A14 14 0 0 1 5 6Zm14 0c0 2-.4 4-1.1 5.6A5 5 0 0 0 21 7V6Z" fill-rule="evenodd"/>
-                    </svg>Rankings</button>` : ''}
-            </div>
-            <div class="sq-share">
-                ${btn('share','Challenge a friend')}
-                <button type="button" data-action="copy" aria-label="Copy link" title="Copy link">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
-                        <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/>
-                    </svg>
-                </button>
-            </div>
+            <strong>${esc(from)}#${rank.after}</strong> ›</button>` : '') : '';
+        const rating = rated ? `<small>Rating ${data.rating}${data.change ? ` (${signed(data.change)})` : ''}</small>` : '';
+        const live = member && weekly;
+        const detail = duel ? `<small>Challenges are for bragging.${friend?.hidden ? '' : '<br>Live games count for your school.'}</small>` :
+            drill ? '<p>Practice doesn’t count for your school.</p>' :
+            live ? `<div class="sq-slot">${data.standing ? rankCard(data.standing) : '<div class="sq-rank"></div>'}${rating}</div>
+                <p class="sq-aloud" aria-live="polite"></p>` : weekly ? rating : elo;
+        const again = type => `<button type="button" data-action="again" class="${type}">${replayIcon}Play again</button>`;
+        screen(drill ? 'Practice round' : 'Smartest School',`<div class="sq-center sq-outcome"><h1>${esc(title)}</h1>
+            <p>${data.correct} of 5 correct${rated || weekly || duel || drill ? '' : ' · ' + unrated}</p>
+            ${scores(data)}${margin}${detail}</div>
+            ${duel && !friend?.hidden ? btn('again','Play one for ' + (data.school?.name || 'your school'),'sq-main') :
+            duel || drill ? btn('again','Try a live game','sq-main') + (drill ? btn('practice','Practice again') : '') :
+            member ? again('sq-main') : `<div class="sq-result-actions">${btn('rep','Rep my school','sq-main')}${again('')}</div>`}
+            ${drill ? '' : shareRow(duel ? 'Send yours back' : 'Challenge a friend')}
             <div role="status"></div>`);
+        if (!live || data.standing) return;
+        const token = generation, slot = root.querySelector('.sq-slot');
+        request('/school-quiz/standing?match='+encodeURIComponent(data.match),{timeoutMs:8000}).then(standing=>{
+            const {mine, chase, place} = standingWords(standing);
+            data.standing = standing;
+            if (token !== generation) return;
+            slot.innerHTML = rankCard(standing) + rating;
+            root.querySelector('.sq-aloud').textContent = `${place} ${mine} ${chase}`;
+            climb(standing.move?.from,standing.rank);
+        }).catch(()=>{
+            // Weekly scores are off or out of reach. Keep the rating card in the same space.
+            data.weekly = false;
+            if (token === generation) slot.innerHTML = elo;
+        });
     }
+    const wait = (text, extra = '') => screen('Smartest School',`<div class="sq-center"><h2>${text}</h2></div>${extra}`);
     async function send(op, extra = {}, retries = 0) {
-        if(op==='join')stop();
-        else cancelRequests();
+        if (op === 'join') {
+            stop();
+            practice = null;
+        } else cancelRequests();
         const token = generation;
         const payload = op === 'join' ? {op,...extra} : {op,match:active.match,...extra};
         if (op === 'join' && !retries) {
             last = active = null;
-            screen('Smartest School','<div class="sq-center"><h2>Finding a rival…</h2></div>');
+            wait('Finding a rival…');
         }
         try {
-            const data = await post(payload);
+            const data = await (practice || post)(payload);
             if (token !== generation) return;
             active = data;
             if (data.phase === 'waiting') {
-                screen('Smartest School','<div class="sq-center"><h2>Finding a rival…</h2></div>'+btn('cancel','Cancel'));
+                if (!root.querySelector('[data-action=cancel]')) wait('Finding a rival…',btn('cancel','Cancel'));
                 later(() => send('sync'),Math.min(data.remaining+10,250));
             } else if (data.phase === 'matched') {
-                screen('Smartest School','<div class="sq-center">'+scores(data)+'</div>');
+                screen(practice ? 'Practice round' : 'Smartest School','<div class="sq-center">'+scores(data)+'</div>');
                 later(()=>send('sync'),data.remaining+10);
             } else if (data.phase === 'cancelled') home();
-            else if (data.phase === 'result') result(data);
-            else round(data);
+            else if (data.phase === 'result') {
+                if (practice) tally('practice_finish');
+                result(data);
+            } else round(data);
         } catch (err) {
             if (token !== generation) return;
-            if (op === 'join' && err.status === 429) {
-                // The member API parses Retry-After. Guest requests keep the raw header.
-                const wait = String(err.retryAfterSeconds ?? err.retryAfter);
-                const full = () => screen('Smartest School',
-                    '<div class="sq-center"><h2>' + (wait === '60' ?
-                        'Try again in a minute.' : 'All matches are full.') + '</h2></div>' +
-                    btn(extra.challenge ? 'join' : 'again','Try again','sq-main'));
-                // Only retry a refused start. Answers and ambiguous network failures
-                // must never be replayed, and school-wide minute limits need time.
-                if (wait !== '1' || retries >= 2) return full();
-                screen('Smartest School','<div class="sq-center"><h2 role="status">Lots of players. Retrying…</h2></div>' +
-                    btn('leave-queue','Cancel'));
-                later(() => {
-                    if (document.hidden) return full();
-                    send('join',extra,retries+1);
-                },(1000 + Math.random()*1200) * (retries+1));
-                return;
-            }
-            error(err,op === 'join' ? 'join' : 'sync');
+            if (op !== 'join') return error(err,'sync');
+            // The member API parses Retry-After. Guest requests keep the raw header.
+            const minute = String(err.retryAfterSeconds ?? err.retryAfter) === '60';
+            const full = err.status === 429 || err.status === 503;
+            const lost = !full && (!err.status || err.status === 408 || err.status > 501);
+            const give = () => full ? screen('Smartest School',`<div class="sq-center"><h2>${minute ? 'Try again in a minute.' :
+                'Live games are full.'}</h2></div>${btn(extra.challenge ? 'join' : 'again','Try again','sq-main')}`) :
+                error(err,extra.challenge ? 'join' : 'again');
+            // A challenge waits for its own five questions. A live game becomes a practice round.
+            const settle = () => extra.challenge ? give() : offer(full,give);
+            if (!full && !(lost && !extra.challenge)) return give();
+            // Only retry a refused or unanswered start. Answers must never be
+            // replayed, and school-wide minute limits need time.
+            if (minute || retries >= (extra.challenge ? 2 : 1)) return settle();
+            if (full) wait('Lots of players. Retrying…',btn('leave-queue','Cancel'));
+            later(() => document.hidden ? settle() : send('join',extra,retries+1),
+                (1000 + Math.random()*(extra.challenge ? 1200 : 300)) * (retries+1));
         }
+    }
+    async function offer(full, give) {
+        const token = generation;
+        try {
+            const next = await (await import('./practice.js')).load();
+            if (token !== generation) return;
+            deal = next;
+            screen('Practice round',`<div class="sq-center"><div class="sq-emblem">${logo}</div>
+                <h2>${full ? 'Live games are full.' : 'Couldn’t connect.'}</h2><p class="sq-pitch">Play a quick practice round.</p></div>
+                ${btn('practice','Play','sq-main')}`);
+        } catch { if (token === generation) give(); }
+    }
+    function startPractice() {
+        stop();
+        last = null;
+        active = {};
+        practice = deal();
+        tally('practice_start');
+        send('sync');
     }
     function lookup() {
         stop();
@@ -323,7 +465,27 @@ export function mount(root, {request, member = false, photo, close, profile, des
             },250);
         };
     }
-    const loadBoard=tab=>request('/school-quiz/rankings?scope='+tab+'&average=true&window=all');
+    function represent(school) {
+        stop();
+        const token = generation;
+        try { sessionStorage.setItem('valid:quiz-school',JSON.stringify({id:school.id,name:school.name})); } catch {}
+        screen('Your school',`<div class="sq-center sq-selected">${mark({...school,logo:school.logo_url},'V')}
+            <div class="sq-claim" aria-live="polite"><h2>${esc(school.name)}</h2><p></p></div></div>${appLink}${btn('lookup','Change school')}`);
+        const say = (title, text) => {
+            if (token !== generation) return;
+            root.querySelector('h2').textContent = title;
+            root.querySelector('.sq-claim p').textContent = text;
+        };
+        request('/school-quiz/guest-standing?school='+encodeURIComponent(school.id)).then(({you, rank, move})=>{
+            // Outside the school's five best, this score changes nothing yet. Never say it does.
+            const counts = you?.best && you.counts && rank;
+            say(counts ? move?.from === rank ? `Your ${you.best} helps ${school.name}` : `Your ${you.best} puts ${school.name} at #${rank}` :
+                rank ? `${school.name} is #${rank} this week` : `Take the first spot for ${school.name}`,
+                counts ? 'Join Valid to make it count.' : 'Join Valid to play for your school.');
+        }).catch(()=>say(school.name,(last?.can_transfer && Number.isInteger(last.rating) ?
+            `Keep your ${last.rating} Elo when you sign up. ` : '') + 'Future matches can raise your school’s rank.'));
+    }
+    const loadBoard=tab=>request('/school-quiz/rankings?scope='+tab+'&average=true&window=all&weekly=true');
     async function rankings() {
         stop();
         const token = generation;
@@ -334,6 +496,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
         if (list) {
             list.textContent = 'Loading rankings…';
             root.querySelector('[data-action="rank-share"]')?.remove();
+            root.querySelector('.sq-board-place')?.replaceChildren();
             for (const tab of root.querySelectorAll('.sq-tabs button')) {
                 tab.classList.toggle('active', tab.dataset.action === scope);
                 tab.setAttribute('aria-pressed', String(tab.dataset.action === scope));
@@ -343,56 +506,66 @@ export function mount(root, {request, member = false, photo, close, profile, des
             const data = await loadBoard(scope);
             if (token !== generation) return;
             board = data;
-            const minimum = !local && Number.isInteger(data.minimum_players) && data.minimum_players > 0
-                ? data.minimum_players : 0;
+            const weekly = data.weekly === true;
+            const minimum = weekly ? 0 : averageMinimum(data);
+            const mine = data.entries.find(r=>r.me);
+            const five = weekly && local ? data.entries.map(r=>!!r.counts).lastIndexOf(true) : -1;
             const rows = data.entries.map((r,i) => {
                 const tag = local && !r.me ? 'button' : 'div';
+                const note = local ? '' : weekly ? r.seats ? plural(r.seats,'spot') + ' open' : '' :
+                    minimum || r.games == null || r.accuracy == null ? '' : `${plural(r.games,'game')} · ${r.accuracy}% correct`;
                 return `<${tag} class="sq-row${r.me ? ' me' : ''}" data-action="row-${i}">
                     <span>#${r.rank}</span>${local ? avatar(r) : mark(r,'V')}<span>${esc(r.me && local ? 'You' : r.name)}
-                    ${local || minimum || r.games == null || r.accuracy == null ? '' : `<small>${r.games} ${r.games === 1 ? 'game' : 'games'} · ${r.accuracy}% correct</small>`}</span>
-                    <strong>${r.rating}</strong></${tag}>`;
+                    ${note && `<small>${note}</small>`}</span>
+                    <strong>${r.rating}</strong></${tag}>${i === five && i < data.entries.length-1 ? '<div class="sq-five">Top 5 count</div>' : ''}`;
             }).join('');
-            const title = data.locked ? 'Classmates' : local ? 'Take the first spot' :
+            const title = data.locked ? 'Classmates' : local || weekly ? 'Take the first spot' :
                 scope === 'state' ? 'No schools ranked in your state yet' : 'No schools ranked nearby yet';
-            const description = data.locked ? 'Unlock Classmates to see your school’s players.' :
+            const unlock = 'Unlock Classmates to see your school’s players.';
+            const description = data.locked ? unlock : weekly ? 'Live games count for your school.' :
                 local ? 'Play a ranked match to get on your school’s board.' :
                 minimum ? `Schools rank by average Elo once ${minimum === 1 ? '1 student plays' : minimum+' students play'}.` : '';
             const empty = `<div class="sq-board-empty"><img src="/quiz/trophy.svg" width="78" height="78" alt="">
                 <h2>${title}</h2><p>${description}</p></div>`;
+            const place = mine?.rank && (local ? `You’re #${mine.rank} this week` : `#${mine.rank} this week`);
+            const days = Math.floor(data.ends_in/86400);
+            const label = weekly ? `<div class="sq-week"><small>New week ${days ? 'in ' + plural(days,'day') : 'tonight'}</small>${rows && '<small>Points</small>'}</div>` :
+                rows && minimum ? '<small class="sq-average">Average Elo</small>' : '';
             screen('Rankings',`<div class="sq-board-home">${mark(data.school,'V')}<h2>${esc(data.school.name)}</h2>
-                    <span><small>You</small>${esc(data.rating)} Elo</span></div>
-                ${tabs({school:'My school',nearby:'Within 50 mi',state:'State'},scope)}
-                <div class="sq-list">${rows && minimum ? '<small class="sq-average">Average Elo</small>' : ''}${rows || empty}</div>
-                ${data.entries.some(r=>r.me) ? btn('rank-share',local?'Share my rank':'Share school rank') : ''}
+                    ${weekly ? `<small>Rating ${esc(data.rating)}</small>
+                        <p class="sq-board-place">${place ? `<b>${esc(place)}</b>` : ''}${data.last && !local ? `<span>Last week #${esc(data.last)}</span>` : ''}</p>` :
+                    `<span><small>You</small>${esc(data.rating)} Elo</span>`}</div>
+                ${tabs({school:'My school',nearby:'Within 50 mi',state:'State'},scope)}${weekly ? label : ''}
+                <div class="sq-list">${weekly ? '' : label}${rows || empty}${rows && data.locked ? `<p class="sq-note">${unlock}</p>` : ''}</div>
+                ${mine ? btn('rank-share',local?'Share my rank':'Share school rank') : ''}
                 ${btn('again','Play 1v1','sq-main')}<div role="status"></div>`);
+            // Switching tabs keeps the keyboard where it was.
+            if (list) root.querySelector(`.sq-tabs [data-action=${scope}]`).focus({preventScroll:true});
         } catch (err) { if (token === generation) error(err,'board'); }
     }
-    async function previewRank(button) {
-        if(!member || !board?.entries.some(r=>r.me))return;
-        previewingClassmates=scope==='school';
+    const averageMinimum = data => scope !== 'school' && Number.isInteger(data.minimum_players) && data.minimum_players > 0
+        ? data.minimum_players : 0;
+    // A rank picture names schools, never another student.
+    function boardPicture() {
+        const {entries, school, level} = board, weekly = board.weekly === true, personal = scope === 'school';
+        const average = !weekly && averageMinimum(board) > 0;
+        const index = entries.findIndex(r=>r.me), mine = entries[index];
+        const visible = !personal && board.share_standings === true && (weekly || average);
+        // Keep server ranks, including ties and gaps after the visible leaders.
+        const start = Math.max(0,Math.min(index-2,entries.length-5));
+        const lines = entries.slice(start,start+5).filter(r=>visible || r.me)
+            .map(r=>({rank:r.rank,rating:r.rating,me:r.me,name:personal ? 'Me' : r.name}));
+        return {school:school.name,logo:school.logo,rank:mine.rank,rating:mine.rating,scope,level,weekly,average,lines};
+    }
+    function cardPicture({school, rank, score, scope, level}) {
+        return {school:school.name,logo:school.logo,rank,rating:score,scope,level,weekly:true};
+    }
+    async function shareRank(button, picture, back) {
         const token=generation;
         button.disabled=true;
         try {
-            // Classmates access or blocks may have changed since the board opened.
-            const [{rankStory}, current]=await Promise.all([
-                import('./rank-story.js'),scope==='school'?loadBoard(scope):board
-            ]);
-            if(token!==generation)return;
-            const index=current.entries.findIndex(r=>r.me);
-            // Different schools can share a name. Older boards may omit both IDs.
-            if(current.locked || index<0 || current.school.id!==board.school.id ||
-                current.school.name!==board.school.name)return rankings();
-            const mine=current.entries[index];
-            const personal=scope==='school';
-            const average=!personal && Number.isInteger(current.minimum_players) && current.minimum_players>0;
-            const visible=current.share_standings===true && (personal?current.locked===false:average);
-            // Keep server ranks, including ties and gaps after the visible leaders.
-            const start=Math.max(0,Math.min(index-2,current.entries.length-5));
-            const lines=current.entries.slice(start,start+5).filter(r=>visible||r.me).map(r=>({
-                rank:r.rank,rating:r.rating,me:r.me,
-                name:personal?(r.me?'Me':r.name.trim().split(/\s+/)[0]):r.name
-            })).filter(r=>r.name);
-            const {file,alt}=await rankStory({school:current.school.name,rank:mine.rank,rating:mine.rating,scope,lines,average,logo:current.school.logo});
+            const {rankStory}=await import('./rank-story.js');
+            const {file,alt}=await rankStory(picture);
             if(token!==generation || !button.isConnected)return;
             const payload={files:[file]};
             const shareable=navigator.share && navigator.canShare?.(payload);
@@ -400,29 +573,47 @@ export function mount(root, {request, member = false, photo, close, profile, des
             screen('Share rank',`<div class="sq-story"><img src="${storyURL}" alt="${esc(alt)}"></div>
                 ${shareable?btn('send-image','Share image','sq-main'):''}
                 <a href="${storyURL}" download="smartest-school.png" class="${shareable?'':'sq-main'}">Save image</a>
-                <div class="sq-other">${btn('rank-copy','Copy link')}${btn('board','Back to rankings')}</div><div role="status"></div>`);
+                <div class="sq-other">${btn('rank-copy','Copy link')}${back}</div><div role="status"></div>`);
             if(shareable)root.querySelector('[data-action=send-image]').onclick=async()=>{
-                try { await navigator.share(payload); }
-                catch(err){
+                try {
+                    await navigator.share(payload);
+                    tally('card_share');
+                } catch(err){
                     if(token===generation && err.name!=='AbortError')root.querySelector('[role=status]').textContent='Save the image to share it.';
                 }
             };
         } catch {
             if(token===generation && button.isConnected) {
-                previewingClassmates=false;
                 button.disabled=false;
                 root.querySelector('[role=status]').textContent='Couldn’t create image. Try again.';
             }
         }
     }
+    async function results() {
+        stop();
+        const token = generation;
+        screen('Your challenge','<div class="sq-center"><span role="status">Loading…</span></div>');
+        try {
+            const data = await request('/school-quiz/results?challenge='+encodeURIComponent(owned));
+            if (token !== generation) return;
+            // Sharing from here sends the same link again.
+            last = {challenge:owned,link:data.link,score:data.score};
+            const rows = data.entries.map(r=>`<div class="sq-row">${avatar(r)}<span>${esc(r.name || 'Someone')}
+                <small>${{loss:'Beat you',win:'You won',draw:'Tied'}[r.result] || ''}</small></span><strong>${Number(r.score)}</strong></div>`).join('');
+            screen('Your challenge',`<h2 class="sq-tally">${data.plays ? `${Number(data.plays)} played<br>` : ''}<span>${data.wins ?
+                `${Number(data.wins)} couldn’t beat your` : 'Your score:'} ${Number(data.score)}</span></h2>
+                <div class="sq-list">${rows}</div>${shareRow('Challenge a friend','sq-main')}${btn('again','Play again')}<div role="status"></div>`);
+        } catch (err) { if (token === generation) error(err,'results'); }
+    }
     async function deliver(button, text, url, action, token) {
         const current = () => token === generation && button.isConnected && root.contains(button);
+        const sent = () => { if (action !== 'rank-copy') tally('link_share'); };
         const status = root.querySelector('[role=status]');
         status.replaceChildren();
         if (action === 'share' && navigator.share) {
             try {
                 await navigator.share({text,url});
-                return;
+                return sent();
             } catch (err) {
                 if (err.name === 'AbortError') return;
                 if (err.name !== 'NotAllowedError' && err.name !== 'NotSupportedError') throw err;
@@ -432,6 +623,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
         try {
             await navigator.clipboard.writeText(url);
             status.textContent = 'Link copied!';
+            sent();
         } catch {
             // Embedded browsers may deny both APIs. Keep the link selectable.
             if (!current()) return;
@@ -449,20 +641,22 @@ export function mount(root, {request, member = false, photo, close, profile, des
         const buttons = root.querySelectorAll('[data-action=share],[data-action=copy]');
         buttons.forEach(b=>b.disabled=true);
         try {
-            const url = new URL('/quiz/',location.origin);
             if (!last.challenge) {
                 const data = await post({op:'share',match:last.match});
                 if (generation !== token || !button.isConnected || !root.contains(button)) return;
                 last.challenge = data.challenge;
+                last.link = data.link;
             }
-            url.searchParams.set('c',last.challenge);
-            const text = `I got ${last.score} in Smartest School 🧠 Think you can beat me?`;
-            await deliver(button,text,url.href,action,token);
+            const url = last.link || `${location.origin}/quiz/?c=${last.challenge}`;
+            await deliver(button,`I got ${last.score} out of 600 in Smartest School 🧠 Beat me?`,url,action,token);
         } catch { status.textContent = 'Couldn’t share. Try again.'; }
         finally { buttons.forEach(b=>b.disabled=false); }
     }
     root.addEventListener('error',e=>{ if(e.target.closest?.('.sq-mark')) e.target.remove(); },true);
     root.onclick = e => {
+        const link = e.target.closest('a');
+        if (link?.download) tally('card_share');
+        else if (link?.matches('[href*="signup=1"]')) tally('join_tap');
         const b = e.target.closest('button');
         if (!b || b.disabled) return;
         if (b.dataset.pick !== undefined) {
@@ -478,20 +672,23 @@ export function mount(root, {request, member = false, photo, close, profile, des
             stop();
             if (active?.phase==='waiting') post({op:'cancel',match:active.match}).catch(()=>{});
             if (member) close();
-            else if (last) result(last);
+            else if (last && !root.querySelector('.sq-outcome')) result(last);
             else home();
         }
+        if (id === 'practice') return startPractice();
         if (id === 'lookup') return lookup();
-        if (id.startsWith('select-')) {
-            stop();
-            const school = schools[Number(id.slice(7))];
-            try { sessionStorage.setItem('valid:quiz-school',JSON.stringify({id:school.id,name:school.name})); } catch {}
-            screen('Your school',`<div class="sq-center sq-selected">${mark({...school,logo:school.logo_url},'V')}
-                <h2>${esc(school.name)}</h2><p>${last?.can_transfer && Number.isInteger(last.rating) ? `Keep your ${last.rating} Elo when you sign up. ` : ''}Future matches can raise your school’s rank.</p></div>${appLink}${btn('lookup','Change school')}`);
+        if (id === 'rep') {
+            let school;
+            try { school = JSON.parse(sessionStorage.getItem('valid:quiz-school')); } catch {}
+            return school?.id && school.name ? represent(school) : lookup();
         }
+        if (id.startsWith('select-')) return represent(schools[Number(id.slice(7))]);
         if (['share','copy'].includes(id)) return share(b,id);
         if (!member) return;
-        if (id === 'rank-share') return previewRank(b);
+        if (id === 'rank-share') return shareRank(b,boardPicture(),btn('board','Back to rankings'));
+        if (id === 'card-share') return shareRank(b,cardPicture(last.standing),btn('back','Back'));
+        if (id === 'back') return result(last);
+        if (id === 'results') return results();
         if (id === 'rank-copy') return deliver(b,'',new URL('/quiz/',location.origin).href,id,generation);
         if (id === 'board') return rankings();
         if (['nearby','school','state'].includes(id)) { scope=id; return rankings(); }
@@ -504,12 +701,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
         }
     };
     if (member && destination==='rankings') rankings();
+    else if (member && owned) results();
     else home();
-    // Do not keep an export of classmates alive across an account or privacy change.
-    const discardPreview=()=>{ if(document.hidden && previewingClassmates)home(); };
-    if(member)document.addEventListener('visibilitychange',discardPreview);
-    return ()=>{
-        document.removeEventListener('visibilitychange',discardPreview);
-        stop();
-    };
+    return stop;
 }
