@@ -128,6 +128,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     let mementoPreparationGeneration = 0;
     let mementoRequestId = null;
     let selectedChatMedia = null;
+    let phoneCameraSince = 0; // when the phone's own menu began standing in for our camera
     let selectedChatMediaSourceFile = null;
     let selectedChatMediaPreview = null;
     let chatMediaPreparationGeneration = 0;
@@ -824,6 +825,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         return photoGroupsLoading;
     }
 
+    /** Blocks that couldn't be sent come back, even if choosing several has been turned off since. */
+    async function restorePhotoGroups(chatId) {
+        const waiting = photoGroupsEnabled(getConfig()) || (await listChatMediaOutbox(userId()).catch(() => []))
+            .some((record) => record.kind === "chat_photo_group" && record.chat_id === String(chatId));
+        if (waiting) (await loadPhotoGroups())?.restore(chatId);
+    }
+
     // Interaction-only code loads with the first room, outside the app shell.
     let roomTools = null, cancelTimelineGestures;
     function loadRoomTools() {
@@ -901,7 +909,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                     maxDimension: 3840,
                     haptic: cameraHaptic,
                     onCapture: async ([bitmap]) => { showChatMediaReview(); await prepareSelectedChatMedia(bitmap); },
-                    onFallback: () => { showChatMediaReview(); $('.chat-media-file-input').click(); },
+                    onFallback: ({ failed }) => {
+                        phoneCameraSince = failed ? Date.now() : 0;
+                        showChatMediaReview();
+                        $('.chat-media-file-input').click();
+                    },
                     recording: {
                         // Without the ingest only a small MP4 (Safari) can go straight up.
                         limitFor: (mimeType) => ingestEnabled(getConfig())
@@ -914,11 +926,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         } catch (_) {
             releaseStreamRequest(streamRequest);
             if (token !== chatCameraToken) return;
+            phoneCameraSince = Date.now();
             showChatMediaReview();
             $(".chat-media-status").textContent = "The camera needs a connection to load. Choose a photo from your library instead.";
             return;
         }
         if (token !== chatCameraToken || !$('[data-chat-media-dialog]').open) return releaseStreamRequest(streamRequest);
+        phoneCameraSince = 0;
         chatCamera.open({ stream: streamRequest });
     }
     $('[data-retake-chat-photo]').addEventListener('click', startChatCamera);
@@ -2409,7 +2423,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!delivery.current()) return;
         scheduleChatRowRefresh(String(chatId), 0);
         if (!chatAccessUnavailable()) void retryPendingMessages(chatId);
-        if (photoGroupsEnabled(getConfig())) void loadPhotoGroups().then(groups => groups?.restore(chatId));
+        void restorePhotoGroups(chatId);
         const deepLink = new URLSearchParams(location.search);
         const requestedCallId = deepLink.get("call");
         if (requestedCallId) {
@@ -3209,6 +3223,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     async function retryPendingMediaUploads() {
         if (!userId() || mediaOutboxRetrying || navigator.onLine === false) return;
         mediaOutboxRetrying = true;
+        // An upload can take minutes: once someone else is signed in, the rest wait for their owner.
+        const owner = userId(), revision = api.sessionRevision;
+        const current = () => userId() === owner && api.sessionRevision === revision;
         let completed = 0;
         let refreshActiveChat = false;
         try {
@@ -3219,6 +3236,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 && Number(record.attempts || 0) < MAX_MEDIA_AUTOMATIC_ATTEMPTS
                 && Number(record.next_attempt_at || 0) <= Date.now()).slice(0, 2);
             for (const record of due) {
+                if (!current()) return;
                 if (record.kind === "memento" && record.ledger_date !== localLedgerDate()) {
                     await removeChatMediaOutbox(record.id);
                     showToast?.("An unsent Memento expired at the end of its day.");
@@ -3233,6 +3251,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                     refreshActiveChat ||= record.chat_id === store.state.activeChatId
                         || record.chat_ids?.includes(store.state.activeChatId);
                 } catch (error) {
+                    if (!current()) return;
                     if (chatTextSendIsRetryable(error)) await markChatMediaOutboxAttempt(record.id);
                     else {
                         await removeChatMediaOutbox(record.id);
@@ -3240,6 +3259,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                     }
                 }
             }
+            if (!current()) return;
             const remaining = await listChatMediaOutbox(userId()).catch(() => []);
             scheduleMediaOutboxRetry(remaining);
             if (completed) {
@@ -3249,6 +3269,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             }
         } finally {
             mediaOutboxRetrying = false;
+            // Whoever signed in meanwhile was turned away at the top.
+            if (userId() && !current()) void retryPendingMediaUploads();
         }
     }
 
@@ -5385,7 +5407,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             $(".chat-media-status").textContent = "Choose a photo or video.";
             return;
         }
-        await prepareSelectedChatMedia(file, { fromLibrary: true });
+        // Without our camera the phone's menu offers its own: a photo made
+        // since then was just taken, so it opens once like any other shot.
+        const justTaken = phoneCameraSince > 0 && Number(file?.lastModified) >= phoneCameraSince;
+        await prepareSelectedChatMedia(file, { fromLibrary: !justTaken });
     }
 
     function voiceRecordingElapsed() {

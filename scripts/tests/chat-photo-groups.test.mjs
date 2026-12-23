@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { displayRow, groupMarkup, groupOf, photoGroupsEnabled, reactionTarget, roomRows, rowFor, rowKey, rowSequence } from "../../app/chat/photo-groups.js";
-import { packPhotos, unpackPhotos } from "../../app/chat/photo-group-send.js";
+import { createPhotoGroups, packPhotos, unpackPhotos } from "../../app/chat/photo-group-send.js";
 import { chatInboxStatus, chatPreview } from "../../app/chat/models.js";
 import { createChatStore, MAX_MESSAGES_PER_CHAT } from "../../app/chat/store.js";
 import { deliverPhotoGroup } from "../../app/media-delivery.js";
@@ -148,4 +148,18 @@ test("only a bare 404 or an id conflict sends them one by one, with the same ids
         await assert.rejects(deliverPhotoGroup(fake, "me", record()), { status: refusal.status });
         assert.equal(fake.calls.singles.length, 0);
     }
+});
+
+test("a saved block never goes out for whoever signed in after its owner", async (t) => {
+    const element = () => new Proxy(function () {}, { get: (target, key) => target[key] ?? (key === Symbol.toPrimitive ? () => "" : element()), apply: () => element(), set: (target, key, value) => { target[key] = value; return true; } });
+    globalThis.document = { createElement: element };
+    t.after(() => { delete globalThis.document; });
+    const fake = server();
+    const groups = createPhotoGroups({
+        api: { ...fake, sessionRevision: 1 }, store: element(), userId: () => "b", getUser: () => ({ id: "b" }), getConfig: () => ({}),
+        composer: element(), room: element(), showToast() {},
+    });
+    const photos = record().photos;
+    await groups.resume({ ...record(), id: "a:block", kind: "chat_photo_group", user_id: "a", ...packPhotos(photos) });
+    assert.deepEqual([fake.calls.uploads, fake.calls.posts, fake.calls.singles], [[], [], []]);
 });

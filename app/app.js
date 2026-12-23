@@ -2039,8 +2039,20 @@ function handleServiceWorkerMessage(event) {
         // The open room already shows the message through realtime.
         dispatchEvent(new CustomEvent("valid:push-in-active-chat", { detail: message }));
     } else if (message.type === "VALID_PUSH_FOREGROUND") {
-        showInAppPushBanner(message.payload || {});
+        void showPushForThisAccount(message.payload || {});
     }
+}
+
+// A push meant for an account that has since signed out must not show its words
+// to the one here now. Links without `r` (an older server) show as before.
+async function showPushForThisAccount(payload) {
+    const params = new URL(payload.url || "./", location.href).searchParams;
+    if (params.has("r")) {
+        const userId = api?.user?.id;
+        const ours = await import("./push-recipient.js").then(({ linkIsForSignedInAccount }) => linkIsForSignedInAccount(params, userId)).catch(() => false);
+        if (!ours || api?.user?.id !== userId) return;
+    }
+    showInAppPushBanner(payload);
 }
 
 // iOS shows chat pushes as an in-app banner while the app is open; the worker

@@ -912,7 +912,9 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     }
     function fallback() {
         if ($('[data-camera-library]').hidden) return;
-        close(); onFallback();
+        // "Try camera again" showing means the camera isn't there to use.
+        const failed = !$('[data-camera-retry]').hidden;
+        close(); onFallback({ failed });
     }
     $('[data-camera-flip]').addEventListener('click', flip);
     $('[data-camera-retry]').addEventListener('click', () => void start());

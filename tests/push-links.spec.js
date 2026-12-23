@@ -216,6 +216,22 @@ test("no banner for the For You room on screen; another room's banner opens it",
     await expect.poll(() => page.locator(".fy-dm:not(.hidden)").getAttribute("data-for-you-chat")).toBe("room-3");
 });
 
+test("a push for another account never shows its words here", async ({ page }) => {
+    await openApp(page);
+    const push = (hint, title) => page.evaluate(([url, title]) => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", {
+        data: { type: "VALID_PUSH_FOREGROUND", payload: { title, body: "New message", url } },
+    })), [`/app/?signin=1&tab=chats${hint}`, title]);
+    const banner = page.locator("#inAppPushBanner.visible");
+    await push("&r=000000000000", "Someone else's");
+    await page.waitForTimeout(500);
+    await expect(page.locator("#inAppPushBanner")).toHaveCount(0);
+    await push(`&r=${MINE}`, "Mine");
+    await expect(banner).toContainText("Mine");
+    // Today's server sends some links without the hint.
+    await push("", "Older link");
+    await expect(banner).toContainText("Older link");
+});
+
 test("a Hangout opened over a chat goes Back to that chat", async ({ page }) => {
     await openApp(page, "Chats");
     await page.locator('[data-open-chat="chat-noah"]').first().click();
