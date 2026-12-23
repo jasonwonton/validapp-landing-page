@@ -15,6 +15,20 @@
     border-radius: 2px; background: currentColor; transform: translateX(-50%);
 }
 
+/* CountBadge: the tab bar's red count, 18 px past the label's corner and 8 above it. */
+.fy-mode-badge {
+    position: absolute; top: -4px; right: -18px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px;
+    border-radius: 999px; background: #ff3b30; color: #fff; font-size: 13px; line-height: 1; text-shadow: none; pointer-events: none;
+}
+.fy-mode-badge:empty { display: none; }
+
+/* The tab bar goes black with white icons while For You shows posts, and stays
+   aqua under its cards (FeedModeContainer's toolbarBackground). */
+body.fy-showing:not(:has(.fy-state-card)) .bottom-nav { background: #000; border-color: transparent; }
+body.fy-showing:not(:has(.fy-state-card)) .bottom-nav::before { background: #000; border-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+body.fy-showing:not(:has(.fy-state-card)) .bottom-nav .nav-item { --ink: #fff; --tab-icon-cutout: #000; }
+body.fy-showing:has(.fy-state-card) .bottom-nav.floating-tabs { background: var(--aqua); }
+
 .fy-layer {
     position: fixed; z-index: 51; inset: 0 0 var(--fy-nav, calc(64px + var(--safe-bottom)));
     background: #000; color: #fff; overscroll-behavior: contain;
@@ -125,6 +139,15 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-friends-liked .fy-sheet-row { padding: 4px 0; }
 .fy-friends-liked .fy-sheet-row > span:last-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .fy-friends-liked .fy-sheet-row > .fy-icon { color: var(--heart-pink); width: 16px; height: 16px; }
+/* ForYouPostInsightCard: only the post's creator ever sees it. */
+.fy-insight { display: flex; gap: 10px; align-items: center; padding: 8px 12px 8px 8px; border: 1px solid rgba(255,255,255,.14); border-radius: 16px; background: rgba(0,0,0,.38); text-shadow: none; }
+.fy-insight-symbol { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--peach); color: #000; }
+.fy-insight-symbol .fy-icon { width: 16px; height: 16px; }
+.fy-insight-text { display: grid; flex: 1; gap: 2px; min-width: 0; line-height: 1.25; }
+.fy-insight-text > * { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.fy-insight-text strong { font-size: 15px; font-weight: 400; }
+.fy-insight-text small { color: rgba(255,255,255,.8); font-size: 13px; }
+.fy-insight > .fy-icon { flex: none; width: 13px; height: 13px; opacity: .55; }
 .fy-owner-row { display: flex; gap: 8px; align-items: center; min-width: 0; margin-block: -5px; }
 .fy-owner {
     min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: #fff;
@@ -379,6 +402,16 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-avatar-profile .fy-icon { width: 46%; height: 46%; }
 .fy-profile-handle { display: flex; max-width: 100%; gap: 6px; align-items: center; margin: 0; font-size: 22px; line-height: 1.15; font-weight: 400; overflow-wrap: anywhere; }
 .fy-profile-handle > span:first-child { min-width: 0; }
+/* SchoolEmailBadgeMark: a mint book on app surfaces, white over media. */
+.fy-c-school-mark { display: inline-grid; flex: none; --fy-c-school-pages: #d9f7eb; }
+:root[data-theme="dark"] .fy-c-school-mark { --fy-c-school-pages: #1c4a45; }
+.fy-c-school-mark .fy-icon { width: 16.25px; height: 13px; }
+.fy-owner-row .fy-c-school-mark { --fy-c-school-pages: rgba(255,255,255,.22) !important; --dark-teal: #fff; }
+.fy-owner-row .fy-c-school-mark .fy-icon { filter: drop-shadow(0 1px 3px rgba(0,0,0,.4)); }
+.fy-school-pill { position: relative; display: inline-flex; gap: 6px; align-items: center; margin-top: -6px; padding: 5px 10px; border: 0; border-radius: 999px; background: #d9f7eb; color: var(--dark-teal); font-size: 15px; cursor: pointer; }
+:root[data-theme="dark"] .fy-school-pill { background: #173838; }
+.fy-school-pill::after { content: ""; position: absolute; inset: -8px 0; }
+.fy-school-pill .fy-c-school-mark .fy-icon { width: 17.5px; height: 14px; }
 .fy-creator-star { flex: none; display: inline-grid; color: #0095f6; }
 .fy-owner-row .fy-creator-star .fy-icon { width: 16px; height: 16px; filter: drop-shadow(0 1px 3px rgba(0,0,0,.45)); }
 .fy-creator-star .fy-icon { width: 20px; height: 20px; }
@@ -394,6 +427,10 @@ span.fy-owner { cursor: default; line-height: 44px; }
    outline and a solid offset shadow, peach to follow and white otherwise
    (AltPostProfileScreen.swift). */
 .fy-follow-button, .fy-share-profile-button { width: min(352px, calc(100% - 4px)); min-height: 46px; margin-bottom: 4px; border: 3px solid var(--outline); border-radius: var(--button-radius-capsule); background: var(--white); color: var(--ink); box-shadow: 3px 4px 0 var(--outline); font-size: 18px; cursor: pointer; }
+/* Message and Share profile side by side under Follow; Share alone fills the row. */
+.fy-profile-pair { display: flex; gap: 8px; align-items: start; width: min(352px, calc(100% - 4px)); }
+.fy-profile-pair > button { flex: 1 1 0; width: auto; min-width: 0; padding-inline: 6px; }
+.fy-profile-pair .fy-icon { width: 19px; height: 19px; margin-right: 6px; vertical-align: -3px; }
 .fy-follow-button.is-primary { background: var(--peach); color: var(--on-peach); }
 .fy-follow-button:active, .fy-share-profile-button:active { box-shadow: 1px 1px 0 var(--outline); transform: translate(2px, 3px); }
 .fy-follow-button:disabled { opacity: var(--button-disabled-opacity); }

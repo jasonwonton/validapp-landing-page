@@ -46,6 +46,8 @@ export const ICONS = {
 
 // CreatorBadgeMark is the same fixed blue on surfaces and over media.
 export const CREATOR_MARK = `<span class="fy-creator-star" role="img" aria-label="Verified">${ICONS.seal}</span>`;
+// SchoolEmailRowMark: the server sends the yes/no only while the badge is on for the viewer.
+export const SCHOOL_MARK = `<span class="fy-c-school-mark" role="img" aria-label="School email verified"><svg class="fy-icon" viewBox="0 0 25 20" aria-hidden="true" focusable="false"><path d="M12.5 4Q7.5 .4 1.5 2V16Q7.5 14.4 12.5 18ZM12.5 4Q17.5 .4 23.5 2V16Q17.5 14.4 12.5 18Z" fill="var(--fy-c-school-pages)" stroke="var(--dark-teal)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/><path d="M15 10 17.25 12 21.25 7.2" fill="none" stroke="var(--dark-teal)" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
 
 // Image errors do not bubble. Capture only avatar failures so a bad thumbnail
 // cannot interfere with video or poster recovery, or replace a later photo.
@@ -157,7 +159,7 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, d
             ${friendsLikedMarkup(likes)}
             <div class="fy-owner-row">
                 ${opensProfile ? `<button class="fy-owner" type="button" data-fy-action="profile">${esc(handle)}</button>` : `<span class="fy-owner">${esc(handle)}</span>`}
-                ${owner.identity_kind === "alt" && owner.creator_badge ? CREATOR_MARK : ""}
+                ${owner.identity_kind === "alt" && owner.creator_badge ? CREATOR_MARK : ""}${owner.identity_kind === "alt" && owner.school_email_verified ? SCHOOL_MARK : ""}
                 ${tag ? `<span class="fy-relation">${esc(tag)}</span>` : ""}
             </div>
             ${captionMarkup(post, { tags: discover })}
@@ -245,6 +247,6 @@ export function headerRowMarkup(mode, { slots = true } = {}) {
 }
 
 export function modeSwitchMarkup(mode) {
-    const item = (value, label) => `<button class="fy-mode${mode === value ? " is-selected" : ""}" type="button" data-haptic="selection" data-fy-mode="${value}" aria-pressed="${mode === value}">${label}</button>`;
+    const item = (value, label) => `<button class="fy-mode${mode === value ? " is-selected" : ""}" type="button" data-haptic="selection" data-fy-mode="${value}" aria-pressed="${mode === value}">${label}${value === "feed" ? '<span class="fy-mode-badge" data-fy-feed-badge></span>' : ""}</button>`;
     return `<div class="fy-mode-switch" role="group" aria-label="${COPY.forYou} or ${COPY.feed}">${item("for-you", COPY.forYou)}${item("feed", COPY.feed)}</div>`;
 }

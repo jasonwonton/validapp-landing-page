@@ -67,7 +67,7 @@ function makePosts() {
         const owner = main ? { ...MAIN_OWNER, follow: null, has_avatar: false, is_mine: false } : {
             user_id: creator.id, identity_kind: "alt", username: creator.username, has_avatar: true,
             avatar_url: `${FIXTURES}/photo${(n % 6) + 1}.jpg`, avatar_request_headers: {}, is_mine: false,
-            creator_badge: Boolean(creator.creator_badge), school_email_verified: false,
+            creator_badge: Boolean(creator.creator_badge), school_email_verified: creator.id === CREATORS[1].id,
             follow: { follower_identity_id: null, following: n % 5 === 0, requested: false, is_private: Boolean(creator.is_private), can_follow: true, follows_you: n % 7 === 0 },
         };
         posts.push({
@@ -155,6 +155,10 @@ export function createDemoBackend({ getUserId }) {
         if (p.endsWith("/for-you-profiles/search") || p.includes("/for-you-chats") || p.includes("/for-you-messaging-pause")) return chatDemo(url, method, body, selection.identity_id);
         if (p === "/for-you/chats/opener-rules") return null;
         let match;
+        if ((match = p.match(/\/posts\/([^/]+)\/insight$/))) {
+            const mine = posts.some((post) => post.id === match[1] && post.owner.is_mine);
+            return { insight: mine ? { kind: "stayed_to_end", headline: "40% more people stayed to the end than on similar posts", detail: "A strong opening helped", highlights: ["Shared 12 times"] } : null };
+        }
         if (switchedOff && (p.endsWith("/for-you") || p.endsWith("/for-you-profile-posts/refresh") || (method === "GET" && /\/posting-identities\/|\/posts\/[^/]+$|\/hashtags\/|\/sounds\/|\/discover/.test(p)))) {
             throw error(404, { code: "for_you_web_off", message: "Not found" });
         }
@@ -275,7 +279,7 @@ export function createDemoBackend({ getUserId }) {
         if (p.endsWith("/discover/search")) {
             const q = (url.searchParams.get("q") || "").toLowerCase();
             if (q.includes("hurt myself")) return { search_id: "s-1", query: q, mode: "serve", top: { accounts: [], tags: [], sounds: [] }, videos: [], support: { kind: "self_harm" } };
-            const accounts = CREATORS.filter((creator) => creator.username.includes(q)).map((creator, index) => ({ id: creator.id, username: creator.username, bio: creator.bio, has_avatar: true, avatar_url: `${FIXTURES}/photo${index + 1}.jpg`, avatar_request_headers: {} }));
+            const accounts = CREATORS.filter((creator) => creator.username.includes(q)).map((creator, index) => ({ id: creator.id, username: creator.username, bio: creator.bio, has_avatar: true, avatar_url: `${FIXTURES}/photo${index + 1}.jpg`, avatar_request_headers: {}, school_email_verified: creator.id === CREATORS[1].id }));
             const tags = ["skate", "sunset", "piano"].filter((tag) => tag.includes(q)).map((tag) => ({ tag, posts_count: 3 }));
             const found = sounds.filter((item) => `${item.title} ${item.owner_username}`.toLowerCase().includes(q));
             const videos = visible().filter((post) => String(post.caption).toLowerCase().includes(q)).map((post) => structuredClone(post));
@@ -365,6 +369,7 @@ export function createDemoBackend({ getUserId }) {
                 post_notifications: following ? (bells.get(creator.id) ?? false) : null,
                 bio_mentions: creator.bio_mentions || [], favorite_song: creator.favorite_song || null,
                 has_avatar: true, avatar_url: `${FIXTURES}/photo${(CREATORS.indexOf(creator) % 6) + 1}.jpg`, avatar_request_headers: {}, creator_badge: Boolean(creator.creator_badge),
+                school_email_verified: creator.id === CREATORS[1].id,
             };
         }
         if ((match = p.match(/\/posting-identities\/([^/]+)\/(?:public\/)?follow$/))) {

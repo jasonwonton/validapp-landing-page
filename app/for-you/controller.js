@@ -125,6 +125,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 pauses, covered: () => covered,
             });
         }
+        if (post.owner?.is_mine) void import("./post-insight.js").then(m => m.showInsight({ api, post, page: () => pager.page(post.id) })).catch(() => null);
         void refreshFollow(post);
         void refreshHearts(post);
         measures.get(post.id)?.discontinuity();
@@ -191,13 +192,20 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             const page = pager.page(post.id);
             const index = carouselIndex(page);
             const photo = page?.querySelector(`[data-fy-photo="${index}"]`);
+            if (photo?.complete && photo.naturalWidth > 0) hooks.postShown?.();
             if (!current.music?.paused && photo?.complete && photo.naturalWidth > 0) session.dwell(Math.min(1000, elapsed), index, at);
         }
         if (session.checkpointDue) record(session.event("playback", at));
     }
 
     function markFirstFrame(postId, video) {
-        const done = () => { if (current?.post.id === postId && video.dataset.postId === postId) current.session?.firstFrame(now()); };
+        const done = () => { 
+            if (current?.post.id !== postId || video.dataset.postId !== postId) return;
+            current.session?.firstFrame(now());
+            // Once a clip, as the iPhone's ready-for-display: a resume is not a new post.
+            if (video.__shownSrc !== video.currentSrc) hooks.postShown?.();
+            video.__shownSrc = video.currentSrc;
+        };
         if (typeof video.requestVideoFrameCallback !== "function") return done();
         if (video.__frame != null) video.cancelVideoFrameCallback?.(video.__frame);
         video.__frame = video.requestVideoFrameCallback(() => {
