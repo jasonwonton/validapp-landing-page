@@ -1482,19 +1482,19 @@ async function startTimedCall(page, { left = 305_000, ahead = 47_000, media = "a
     await page.clock.install({ time: now });
     await page.clock.pauseAt(new Date(+now + 10_000));
     await measureClock(page, ahead);
-    await page.evaluate(async ({ left, media }) => {
+    await page.evaluate(async ({ left, ahead, media }) => {
         const join = __callAPI.joinCall;
         __callAPI.joinCall = async (...args) => {
             const answer = await join(...args);
             answer.call.state = "active";
-            answer.call.max_ends_at = new Date(__serverNow() + left).toISOString();
+            answer.call.max_ends_at = new Date(Date.now() - ahead + left).toISOString();
             window.__timedCall = { ...answer.call };
             return answer;
         };
         await __calls.start(media, { id: "chat-1", display_name: "Maya", accepted_count: 2 });
         __fakeRoom.remoteParticipants.set("user-2", { name:"Maya", identity:"user-2", trackPublications:new Map() });
         __fakeRoom.handlers.get("participantConnected")();
-    }, { left, media });
+    }, { left, ahead, media });
 }
 
 for (const theme of ["light","dark"]) test("active deadline warns once on server time and ends through a stalled read, " + theme, async ({ page }, info) => {
@@ -1627,5 +1627,72 @@ test("active deadline survives a delayed ringing snapshot after a realtime answe
     });
     await expect(page.locator("[data-call-deadline]")).toBeVisible();
     await page.clock.fastForward(15_001);
+    expect(await page.evaluate(() => __calls.isActive())).toBe(false);
+});
+
+for (const source of ["realtime", "join"]) test("active deadline rejects pre-accept group state from " + source, async ({ page }) => {
+    await installCallHarness(page);
+    const now = new Date("2026-12-23T17:00:00Z");
+    await page.clock.install({ time: now });
+    await page.clock.pauseAt(new Date(+now + 10_000));
+    await measureClock(page, 0);
+    await page.evaluate(async source => {
+        // Another person has already answered, so both snapshots are active.
+        const invited = { id:"group", chat_id:"chat-1", initiated_by_user_id:"user-2", media_type:"audio",
+            state:"active", caller_name:"Maya", viewer_invitation_state:"invited", max_ends_at:new Date(Date.now() + 15_000).toISOString() };
+        const accepted = { ...invited, viewer_invitation_state:"accepted" };
+        __callAPI.getCall = async () => invited;
+        __callAPI.acceptCall = async () => accepted;
+        __callAPI.joinCall = async () => ({ call:source === "join" ? invited : accepted });
+        await __calls.open(invited.id);
+        let release;
+        __callAPI.getCall = () => new Promise(resolve => { release = () => resolve(invited); });
+        const refresh = source === "realtime" && __calls.handleRealtimeEvent({ type:"call_updated", call_id:invited.id });
+        await __calls.open(invited.id, {answer:true});
+        release?.();
+        await refresh;
+    }, source);
+    await page.clock.fastForward(15_000);
+    expect(await page.evaluate(() => __calls.isActive())).toBe(false);
+    expect(await page.evaluate(() => __callLog.filter(([op]) => ["microphone","disconnect","decline","leave","end"].includes(op))))
+        .toEqual([["microphone",true],["disconnect"]]);
+});
+
+for (const ahead of [3000, -4000]) test("active deadline honors a small measured offset of " + ahead, async ({ page }) => {
+    await startTimedCall(page, { left:10_000, ahead });
+    await page.clock.fastForward(9_999);
+    expect(await page.evaluate(() => __calls.isActive())).toBe(true);
+    await page.clock.runFor(1);
+    expect(await page.evaluate(() => __calls.isActive())).toBe(false);
+});
+
+for (const jump of [-60_000, 60_000]) test("active deadline keeps monotonic time through a wall clock jump of " + jump, async ({ page }) => {
+    await startTimedCall(page, { left:12_000 });
+    await page.clock.fastForward(2_000);
+    await page.evaluate(async jump => {
+        const wall = Date.now;
+        Date.now = () => wall() + jump;
+        // The response has no server timestamp and must keep the same cutoff.
+        __callAPI.getCall = async () => ({ ...__timedCall });
+        await __calls.handleRealtimeEvent({type:"call_updated",call_id:"call-1"});
+    }, jump);
+    await page.clock.fastForward(9_999);
+    expect(await page.evaluate(() => __calls.isActive())).toBe(true);
+    await page.clock.runFor(1);
+    expect(await page.evaluate(() => __calls.isActive())).toBe(false);
+});
+
+test("active deadline accepts a new server measurement after a clock jump", async ({ page }) => {
+    await startTimedCall(page, { left:10_000, ahead:0 });
+    await page.evaluate(() => {
+        const wall = Date.now;
+        Date.now = () => wall() - 60_000;
+    });
+    await page.clock.fastForward(2_000);
+    // The new sample says the actual server time is three seconds earlier.
+    await measureClock(page, -57_000);
+    await page.clock.fastForward(10_999);
+    expect(await page.evaluate(() => __calls.isActive())).toBe(true);
+    await page.clock.runFor(1);
     expect(await page.evaluate(() => __calls.isActive())).toBe(false);
 });

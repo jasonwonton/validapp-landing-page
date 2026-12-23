@@ -295,7 +295,29 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         return ringStarted.at + (Number.isFinite(window) ? Math.min(MAXIMUM_RING_MS, Math.max(15_000, window)) : DEFAULT_RING_MS);
     }
 
+    // A group may already be active while this viewer is still invited.
+    // An older read or join response must not undo their own acceptance.
+    function predatesAnswer(snapshot) {
+        if (currentCall?.state !== "active" || currentCall.id !== snapshot.id) return false;
+        return snapshot.state === "ringing" || (snapshot.state === "active" &&
+            currentCall.viewer_invitation_state === "accepted" && snapshot.viewer_invitation_state === "invited");
+    }
+
     const DURATION_WARNING_MS = 5 * 60_000;
+    let durationClock = null;
+
+    function durationLeft(call, deadline) {
+        // Unlike ringing, the hard cutoff needs even sub-five-second offsets.
+        // A wall clock adjustment invalidates the shared measurement. Keep
+        // advancing the last server instant until a fresh measurement arrives.
+        const offset = serverClock.offset();
+        const now = performance.now();
+        if (offset !== null || durationClock?.id !== call.id) {
+            durationClock = { id: call.id, server: Date.now() + (offset ?? 0), at: now };
+        }
+        return deadline - durationClock.server - (now - durationClock.at);
+    }
+
     function showRemaining(ms) {
         const warning = ms > 0 && ms <= DURATION_WARNING_MS;
         deadlineNotice.hidden = !warning;
@@ -313,7 +335,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     // clock, never to poll the API. A hanging read must not keep the mic live.
     function scheduleDurationLimit(call, deadline) {
         if (ending || currentCall !== call) return;
-        const left = deadline - serverClock.now();
+        const left = durationLeft(call, deadline);
         if (left <= 0) {
             const compact = minimized;
             void finish({ notifyBackend: false, outcome: compact ? null : "Call ended" });
@@ -378,7 +400,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             scheduleLifecycleCheck(currentCall, due ? { failures: failures + 1 } : {});
             try {
                 const refreshed = await api.getCall(userId(), call.id);
-                if (!isCurrent(token) || currentCall !== call) return;
+                if (!isCurrent(token) || currentCall !== call || predatesAnswer(refreshed)) return;
                 currentCall = refreshed;
                 if (TERMINAL_STATES.has(refreshed.state)) await finish({ notifyBackend: false, outcome: callOutcome(refreshed.state) });
                 else { scheduleLifecycleCheck(refreshed); renderParticipants(); }
@@ -841,8 +863,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         callStage = 'join_credentials';
         const credentials = await api.joinCall(userId(), call.id);
         if (!isCurrent(token)) return;
-        // An answer can arrive over realtime before older join credentials.
-        if (currentCall.state !== "active" || credentials.call.state !== "ringing") currentCall = credentials.call;
+        if (!predatesAnswer(credentials.call)) currentCall = credentials.call;
         scheduleLifecycleCheck(currentCall);
         if (!isCurrent(token)) return;
         cameraReservationId = credentials.camera_slot_reservation_id || null;
@@ -1229,6 +1250,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         currentCall = null;
         clearTimeout(lifecycleTimer);
         lifecycleTimer = null;
+        durationClock = null;
         showRemaining(null);
         clearAttachedMedia();
         try { await room?.disconnect(); } catch (_) { /* Provider cleanup is best effort. */ }
@@ -1291,7 +1313,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             if (ringingHere && ["accepted", "declined"].includes(call.viewer_invitation_state)) {
                 return finish({ notifyBackend: false, outcome: call.viewer_invitation_state === "accepted" ? "Answered on another device" : "Call declined" });
             }
-            if (currentCall.state === "active" && call.state === "ringing") return;
+            if (predatesAnswer(call)) return;
             currentCall = call;
             scheduleLifecycleCheck(call);
             if (!isCurrent(token)) return;
