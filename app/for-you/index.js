@@ -25,6 +25,7 @@ import { ICONS, headerRowMarkup, stateMarkup } from "./view.js";
 const MODE_KEY = "valid:forYou.mode";
 const LOCAL_HOST = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 const NEAR_END = 4;
+const EMPTY_PAGE_BUDGET = 3; // ForYouFeedModel.emptyPageBudget
 
 function ensureStylesheet() {
     const existing = document.querySelector("link[data-for-you-styles]");
@@ -87,6 +88,7 @@ export async function createForYou(context) {
     let loadFailed = false;
     let failures = 0;
     let retryAt = 0;
+    let pausedAtEmptyPages = false;
     let selection;
     let selectionRead;
     let selectionDirty = false;
@@ -122,7 +124,7 @@ export async function createForYou(context) {
     const pagerRoot = layer.querySelector("[data-fy-pager]");
     const stateHost = layer.querySelector("[data-fy-state]");
     stateHost.addEventListener("click", (event) => {
-        if (event.target.closest("[data-fy-action=reload]")) void loadFirst("feed");
+        if (event.target.closest("[data-fy-action=reload]")) retryFeed();
     });
     // Posting (post.js): the header's + "Post to For You", its queue and pill.
     const posting = import("./post.js").then((module) => module.connectPosting({ layer, context, ensureSelection: () => ensureSelection() }));
@@ -183,11 +185,8 @@ export async function createForYou(context) {
             const player = players().find((item) => item.posts.some((shown) => String(shown.id) === String(post?.id))) || feed;
             return player.openComments(post, { commentId, rootCommentId });
         },
-        nearEnd: (index, total) => { if (index >= total - NEAR_END) void loadMore(); },
-        retryEnd: (action) => {
-            if (action === "reload") return void loadFirst("feed");
-            void loadMore({ retry: true });
-        },
+        nearEnd: (index, total) => { if (index >= total - NEAR_END) void loadPages(); },
+        retryEnd: retryFeed,
     };
     const feed = createPostPlayer({
         root: pagerRoot, api, mediaKeys, outbox: () => outbox, selection: () => selection, visits, hooks, sound,
@@ -506,66 +505,65 @@ export async function createForYou(context) {
         context.onOff?.();
     }
 
-    async function loadFirst(entry) {
-        list = new FeedList();
-        feed.reset();
-        loadFailed = false;
-        stateHost.innerHTML = stateMarkup("loading");
-        pagerRoot.setAttribute("aria-busy", "true");
-        loading?.abort();
-        const generation = (loading = new AbortController());
-        const owner = getUserId();
-        const current = () => loading === generation && sameAccount(owner);
-        failures = 0;
-        retryAt = 0;
-        try {
-            await outbox?.settle(300);
-            if (!current()) return;
-            const [page] = await Promise.all([api.page({ entry, signal: generation.signal }), ensureSelection()]);
-            if (!current()) return;
-            if (page?.for_you_off) return turnOff();
-            const keep = await playable(page, generation.signal);
-            if (!current()) return;
-            list.append(page, { playable: keep });
-            loading = null;
-            render();
-            if (shown && !document.hidden && !document.body.classList.contains("detail-screen-open")) feed.show();
-            if (!list.posts.length && list.hasMore) void loadMore();
-            else if (list.posts.length && !list.posts.some((post) => !needsMediaKey(post)) && !mediaKeys.controlled()) turnOff();
-        } catch (error) {
-            if (!current()) return;
-            if (isOffAnswer(error)) return turnOff();
-            loadFailed = true;
-            stateHost.innerHTML = stateMarkup("failed");
-        } finally {
-            if (loading === generation) loading = null;
-            pagerRoot.setAttribute("aria-busy", "false");
-        }
+    function retryFeed() {
+        // An expired cursor is discarded. A filtered page still has a usable
+        // continuation, even when nothing has reached the screen yet.
+        if (list.hasMore) void loadPages({ retry: true });
+        else void loadFirst("feed");
     }
 
-    /**
-     * The next page. After a failure nothing is asked again until the viewer
-     * taps Try again (`retry`) or the back-off ends: the server's Retry-After,
-     * else 2 s doubling to 2 minutes. Reaching the end again does not retry.
-     */
-    async function loadMore({ retry = false } = {}) {
-        if (loading || !list.hasMore) return;
-        if (loadFailed && !retry && Date.now() < retryAt) return;
+    function loadFirst(entry) {
+        loading?.abort();
+        list = new FeedList();
+        feed.reset();
+        // A fast replacement can arrive before WebKit or Firefox lays out
+        // the empty pager, leaving the old end card's scroll position intact.
+        pagerRoot.scrollTop = 0;
+        failures = 0;
+        retryAt = 0;
+        return loadPages({ entry });
+    }
+
+    async function loadPages({ entry = null, retry = false } = {}) {
+        if (!entry && (loading || !list.hasMore)) return;
+        if (!entry && !retry && (pausedAtEmptyPages || (loadFailed && Date.now() < retryAt))) return;
         const generation = (loading = new AbortController());
         const owner = getUserId();
-        const current = () => loading === generation && sameAccount(owner);
+        const current = () => loading === generation && sameAccount(owner) && enabled();
+        const empty = !list.posts.length;
         loadFailed = false;
-        feed.renderEnd({ hasMore: true, loading: true });
+        pausedAtEmptyPages = false;
+        if (empty) {
+            stateHost.innerHTML = stateMarkup("loading");
+            pagerRoot.setAttribute("aria-busy", "true");
+        } else feed.renderEnd({ hasMore: true, loading: true });
         try {
             await outbox?.settle(300);
-            const page = await api.page({ cursor: list.cursor, signal: generation.signal });
             if (!current()) return;
-            if (page?.for_you_off) return turnOff();
-            const keep = await playable(page, generation.signal);
-            if (!current()) return;
-            list.append(page, { playable: keep });
-            failures = 0;
-            retryAt = 0;
+            // One request at a time. Count actual additions after deduplication,
+            // safety removals and browser playback checks, as the iOS feed does.
+            for (let n = 0; n < EMPTY_PAGE_BUDGET; n++) {
+                const cursor = list.cursor;
+                const [page] = await Promise.all([
+                    api.page({ cursor, entry: cursor ? null : entry, signal: generation.signal }),
+                    cursor ? null : ensureSelection(),
+                ]);
+                if (!current()) return;
+                if (page?.for_you_off) return turnOff();
+                const keep = await playable(page, generation.signal);
+                if (!current()) return;
+                const added = list.append(page, { playable: keep });
+                failures = 0;
+                retryAt = 0;
+                if (added.length || !list.hasMore) break;
+                // Settling the pager also asks for more. Do not let it restart
+                // an exhausted batch until the viewer taps Try again.
+                if (n + 1 === EMPTY_PAGE_BUDGET) {
+                    pausedAtEmptyPages = true;
+                    break;
+                }
+                if (!shown || document.hidden || document.body.classList.contains("detail-screen-open")) break;
+            }
         } catch (error) {
             if (!current()) return;
             if (isOffAnswer(error)) return turnOff();
@@ -575,9 +573,14 @@ export async function createForYou(context) {
             const waitMs = Number(error?.retryAfterSeconds) > 0 ? Math.min(3600, Number(error.retryAfterSeconds)) * 1000 : Math.min(120_000, 2000 * 2 ** (failures - 1));
             retryAt = Date.now() + waitMs;
         } finally {
-            if (loading === generation) loading = null;
+            if (loading === generation) {
+                loading = null;
+                pagerRoot.setAttribute("aria-busy", "false");
+            }
         }
         render();
+        if (empty && shown && !document.hidden && !document.body.classList.contains("detail-screen-open")) feed.show();
+        if (empty && list.posts.length && !mediaKeys.controlled() && list.posts.every(needsMediaKey)) turnOff();
     }
 
     function render() {
