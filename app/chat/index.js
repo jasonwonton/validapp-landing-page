@@ -326,6 +326,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 <section class="chat-say-hi hidden" aria-labelledby="chatSayHiTitle"></section>
                 <section class="chat-recent hidden" aria-label="Recent conversations"><div class="chat-recent-title"><h2>Recent</h2><button type="button" class="chat-plans-link" hidden>Plans</button></div><div class="chat-recent-rail"></div><div class="pl-inbox" hidden></div></section>
                 <div class="chat-list" aria-label="Conversations"></div>
+                <div class="chat-list-page" hidden><span role="status"></span><button type="button" data-more-chats>Show more chats</button></div>
             </section>
             <section class="chat-create-screen hidden" data-chat-screen="create">
                 <header class="chat-room-header chat-create-header"><button class="chat-create-back" type="button" data-create-back>Close</button><strong>New Chat</strong><span></span></header>
@@ -690,16 +691,22 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
     }
 
-    function removeChatRow(chatId) {
-        store.replaceChats(store.state.chats.filter((item) => item.id !== chatId));
+    function removeChatRows(remove) {
+        const kept = store.state.chats.filter(row => !remove(row));
+        const count = store.state.chats.length - kept.length;
+        if (pages.more) pages.offset = Math.max(0, pages.offset - count);
+        store.replaceChats(kept);
         renderChatList();
+    }
+    function removeChatRow(chatId) {
+        removeChatRows(row => row.id === chatId);
     }
 
     // The row goes now and comes back if the server refuses; once it went,
     // what this browser kept for the room goes too.
     async function leaveChatFromRow(chat, owner) {
         if (!stillOwner(owner)) return;
-        const before = store.state.chats.slice();
+        const revision = api.sessionRevision;
         removeChatRow(chat.id);
         try {
             presence?.invalidate();
@@ -712,7 +719,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             const records = await listChatTextOutbox(owner).catch(() => []);
             for (const record of records.filter((item) => item.chat_id === String(chat.id))) await removeChatTextOutbox(owner, record.client_request_id).catch(() => null);
         } catch (error) {
-            await rowMenuRefused(error, () => store.replaceChats(before), owner);
+            if (revision !== api.sessionRevision) return;
+            await rowMenuRefused(error, () => {
+                // A whole-inbox rollback would erase pages loaded in the meantime.
+                if (!store.state.chats.some(item => item.id === chat.id)) store.upsertChat(chat);
+            }, owner);
         }
     }
 
@@ -1327,6 +1338,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         } catch { /* A failed optional module must leave ordinary chats usable. */ }
     }
     window.addEventListener("valid:signed-out", () => {
+        resetChatPages();
         reviewedPlans.clear();
         photoPaste.clear();
         closeCreation();
@@ -1348,6 +1360,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         resetSocial();
         listGeneration += 1;
         store.state.loadingList = false;
+        resetChatPages();
         closeRowMenus();
         // A's answered requests never hide B's (ChatRequestsModel is per account).
         closeCreation();
@@ -1359,7 +1372,6 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         clearTyping();
         if (store.state.activeChatId) leaveRoom();
         viewUserId = userId() ? String(userId()) : null;
-        lastListLoad = 0;
         store.replaceChats([]);
         store.state.messagesByChat.clear();
         store.state.messagePageByChat.clear();
@@ -1483,28 +1495,172 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         for (const record of records) if (Number(record.attempts || 0) > 0) failedChatIds.add(String(record.chat_id));
     }
 
-    async function loadChats({ quiet = false } = {}) {
-        if (!userId() || store.state.loadingList) return;
+    // The server pages by raw offset. The lazy DOM below only draws a
+    // window of the loaded rows, excluding hidden chats and invitations.
+    const CHAT_PAGE_SIZE = 100;
+    const pageSlot = $(".chat-list-page");
+    const pageButton = $("[data-more-chats]");
+    const moreObserver = new IntersectionObserver(entries => {
+        if (entries.at(-1)?.isIntersecting && !pages.failed && !pages.manual) void loadMoreChats();
+    }, { rootMargin: "0px 0px 600px" });
+    let pages, reconcileAfterLoad, reconcileScheduled;
+    function resetChatPages() {
+        reconcileAfterLoad = reconcileScheduled = false;
+        lastListLoad = 0;
+        pages = { offset: 0, more: false, head: new Set() };
+        syncChatPage();
+    }
+    resetChatPages();
+
+    function syncChatPage() {
+        moreObserver.disconnect();
+        pageSlot.hidden = !pages.more;
+        if (!pages.more) return;
+        pageButton.disabled = !!pages.pending || store.state.loadingList;
+        pageButton.textContent = pages.failed ? "Try again" : pages.pending ? "Loading chats…" : "Show more chats";
+        pageSlot.querySelector("span").textContent = pages.failed ? "Could not load more chats." : "";
+        if (!pageButton.disabled && !pages.failed && !pages.manual) moreObserver.observe(pageButton);
+    }
+
+    function sameInbox() {
+        const generation = listGeneration, viewer = userId(), revision = api.sessionRevision;
+        return () => viewer && viewer === userId() && String(viewer) === viewUserId && generation === listGeneration &&
+            revision === api.sessionRevision && activation?.isCurrent() && chatsEnabled();
+    }
+
+    function loadHead(rows) {
+        const full = rows.length === CHAT_PAGE_SIZE;
+        const head = new Set(rows.map(row => String(row.id)));
+        const prior = store.state.chats;
+        if (!full || pages.offset < CHAT_PAGE_SIZE) {
+            pages = { offset: rows.length, more: full, head };
+            store.replaceChats(rows);
+            return;
+        }
+        // A full refresh is only the head. Keep displaced conversations
+        // and pages already read. If an old tail row moved into the head,
+        // overlap the next offset so a removal cannot skip a conversation.
+        const promoted = prior.filter(row => head.has(row.id) && !pages.head.has(row.id)).length;
+        const offset = Math.max(CHAT_PAGE_SIZE, pages.offset - promoted);
+        const changed = rows.some(row => !pages.head.has(String(row.id)));
+        // A new arrival can push the old end past the boundary. A gap
+        // inside the refreshed range, however, is no longer in the inbox.
+        const previous = [...pages.head];
+        // A previously low row promoted to the very top isn't the boundary.
+        const boundary = previous.indexOf(String(rows.at(-1).id));
+        const lastShared = boundary >= 0 ? boundary : previous.findLastIndex(id => head.has(id));
+        const dropped = new Set(previous.slice(0, lastShared + 1));
+        const tail = prior.filter(row => !head.has(row.id) && !dropped.has(row.id));
+        // Keep the in-flight offset read through an unchanged refresh;
+        // changing its identity would discard and refetch the same page.
+        if (changed) pages = { offset, head, more: true, failed: pages.failed };
+        else pages.head = head;
+        store.replaceChats([...rows, ...tail]);
+    }
+
+    async function loadMoreChats() {
+        if (!pages.more || pages.pending || store.state.loadingList || store.state.activeChatId ||
+            $(".chat-list-screen").classList.contains("hidden") || $(".chat-list").classList.contains("hidden")) return;
+        const current = sameInbox();
+        if (!current()) return;
+        const cursor = pages;
+        cursor.failed = cursor.manual = cursor.dirty = false;
+        cursor.pending = true;
+        syncChatPage();
+        const known = new Set(store.state.chats.map(chat => chat.id));
+        try {
+            const response = await api.getChats(userId(), CHAT_PAGE_SIZE, cursor.offset);
+            if (!current() || pages !== cursor || cursor.dirty) return;
+            const rows = response.items || response;
+            // Keep local changes and real-time summaries made during the
+            // request, including invitations just declined or accepted.
+            for (const chat of store.state.chats) known.add(chat.id);
+            const added = rows.filter(row => !known.has(String(row.id)));
+            cursor.offset += rows.length;
+            cursor.more = rows.length === CHAT_PAGE_SIZE;
+            cursor.manual = !added.length;
+            store.replaceChats([...store.state.chats, ...added]);
+            hiddenChats.reconcile(userId(), store.state.chats);
+            onChatsLoaded?.(store.state.chats);
+            renderChatList();
+        } catch {
+            if (current() && pages === cursor && !cursor.dirty) cursor.failed = true;
+        } finally {
+            cursor.pending = false;
+            if (pages === cursor) syncChatPage();
+        }
+    }
+
+    // An explicit refresh or reconnect can follow missed removals on any
+    // loaded page. Rebuild only that range, never walk the entire inbox.
+    async function reconcileChatPages(first, current) {
+        const known = new Set(store.state.chats.map(chat => chat.id));
+        const head = new Set(first.map(row => String(row.id)));
+        const displaced = first.filter(row => !known.has(String(row.id))).length;
+        const through = Math.max(pages.offset, known.size) + displaced;
+        const rows = first.slice();
+        let more = first.length === CHAT_PAGE_SIZE, failed = false;
+        while (more && rows.length < through) {
+            const limit = Math.min(CHAT_PAGE_SIZE, through - rows.length);
+            try {
+                const result = await api.getChats(userId(), limit, rows.length);
+                if (!current()) return;
+                const page = result.items || result;
+                rows.push(...page);
+                more = page.length === limit;
+            } catch {
+                if (!current()) return;
+                // Only publish the verified prefix. Retry at its boundary.
+                failed = true;
+                break;
+            }
+        }
+        const live = new Set(store.state.chats.map(chat => chat.id));
+        const kept = rows.filter(row => !known.has(String(row.id)) || live.has(String(row.id)));
+        pages = { head, offset: kept.length, more, failed };
+        store.replaceChats(kept);
+    }
+
+    async function loadChats({ quiet = false, reconcile = !quiet } = {}) {
+        if (!userId()) return;
+        if (store.state.loadingList) {
+            if (reconcile) reconcileAfterLoad = true;
+            return;
+        }
+        const current = sameInbox();
+        if (!current()) return;
         const generation = listGeneration;
         store.state.loadingList = true;
+        syncChatPage();
         if (!quiet) $(".chat-list-status").textContent = store.state.chats.length ? "Refreshing…" : "Loading chats…";
         try {
-            const response = await api.getChats(userId(), 100, 0);
-            if (generation !== listGeneration) return;
-            store.replaceChats(response.items || response || []);
+            const response = await api.getChats(userId(), CHAT_PAGE_SIZE, 0);
+            if (!current()) return;
+            const first = response.items || response || [];
+            if (reconcile && pages.offset > CHAT_PAGE_SIZE) await reconcileChatPages(first, current);
+            else loadHead(first);
+            if (!current()) return;
             hiddenChats.reconcile(userId(), store.state.chats);
             lastListLoad = Date.now();
             onChatsLoaded?.(store.state.chats);
             await refreshFailedChats();
+            if (!current()) return;
             renderChatList();
             void loadSayHi();
             void syncSocial(true);
             if (store.state.activeChatId) renderMementoToolbar();
         } catch (error) {
-            if (generation !== listGeneration) return;
+            if (!current()) return;
             $(".chat-list-status").textContent = userMessage(error, "Could not load chats.");
         } finally {
-            if (generation === listGeneration) store.state.loadingList = false;
+            if (generation === listGeneration) {
+                store.state.loadingList = false;
+                syncChatPage();
+                if (reconcileAfterLoad && current()) {
+                    reconcileAfterLoad = false;
+                    scheduleListRefresh(0, true);
+                }
+            }
         }
     }
 
@@ -1605,6 +1761,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const list = $(".chat-list");
         $(".chat-list-status").textContent = "";
         renderRequestsRow();
+        if (!$('[data-chat-screen="requests"]').classList.contains("hidden")) requestsView?.render();
         if (!visibleListChats().length) {
             resetChatRows();
             // Hidden while the Say hi card has someone to wave at (ChatListView).
@@ -3676,14 +3833,19 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 openInvitation: (chat) => { requestsFromRequests = true; openInvitation(chat); },
                 openProfile: (card) => openProfile?.(card),
                 onAnswered: (chatId, accepted, chat) => {
-                    if (accepted && chat) store.upsertChat(chat);
-                    else if (chatId && !accepted) store.replaceChats(store.state.chats.filter((item) => item.id !== String(chatId)));
-                    renderChatList();
-                    void loadChats({ quiet: true });
+                    if (chatId && !accepted) removeChatRow(String(chatId));
+                    else {
+                        if (accepted && chat) store.upsertChat(chat);
+                        renderChatList();
+                    }
+                    const current = sameInbox();
+                    void loadChats({ quiet: true }).then(() => {
+                        // Follow back can return only the room ID, outside page one.
+                        if (current() && accepted && !chat && chatId) void refreshChatRow(String(chatId));
+                    });
                 },
                 onBlocked: (personId) => {
-                    store.replaceChats(store.state.chats.filter((item) => isGroupChatSummary(item) || String(item.owner_user_id) !== String(personId) || item.membership_status !== "invited"));
-                    renderChatList();
+                    removeChatRows(item => !isGroupChatSummary(item) && String(item.owner_user_id) === String(personId) && item.membership_status === "invited");
                 },
                 showToast, feedback, safety: safety || (() => import("../safety/index.js")),
             });
@@ -4078,7 +4240,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!sameInvitation(current)) return;
         invitation = null;
         // The server withdraws a pending request on a block (and a user report blocks).
-        store.replaceChats(store.state.chats.filter((item) => item.id !== chat.id));
+        removeChatRow(chat.id);
         renderInvitation();
         leaveInvitationScreen(current);
         await loadChats({ quiet: true });
@@ -4133,7 +4295,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             if (current.fromFriends) friendsInstance?.store.noteRequestAnswer(current.chat, false);
             if (!sameInvitation(current)) return;
             clearInvitation();
-            store.replaceChats(store.state.chats.filter((item) => item.id !== current.chat.id));
+            removeChatRow(current.chat.id);
             renderInvitation();
             leaveInvitationScreen(current);
             await loadChats({ quiet: true });
@@ -6117,14 +6279,26 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
 
     // Hints about other chats update only that row (one GET), coalesced per
     // chat. Unknown chats, reconnects and bursts fall back to one list reload.
-    function scheduleListRefresh(delay = 400) {
+    function scheduleListRefresh(delay = 400, reconcile = false) {
+        reconcileScheduled ||= reconcile;
         clearTimeout(listRefreshTimer);
-        listRefreshTimer = setTimeout(() => { listRefreshTimer = null; void loadChats({ quiet: true }); }, delay);
+        listRefreshTimer = setTimeout(() => {
+            listRefreshTimer = null;
+            const repair = reconcileScheduled;
+            reconcileScheduled = false;
+            void loadChats({ quiet: true, reconcile: repair });
+        }, delay);
     }
 
     function scheduleChatRowRefresh(chatId, delay = 300) {
         if (!chatId) return;
-        if (!store.state.chats.some(chat => chat.id === chatId) || chatRefreshTimers.size >= 8) return scheduleListRefresh();
+        if (!store.state.chats.some(chat => chat.id === chatId)) {
+            // The unknown room can belong to the in-flight page. Its snapshot
+            // predates the hint, so retry that offset if it is still visible.
+            if (pages.pending) pages.dirty = true;
+            return scheduleListRefresh();
+        }
+        if (chatRefreshTimers.size >= 8) return scheduleListRefresh();
         clearTimeout(chatRefreshTimers.get(chatId));
         chatRefreshTimers.set(chatId, setTimeout(() => {
             chatRefreshTimers.delete(chatId);
@@ -6147,6 +6321,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             if (uid !== userId() || api.sessionRevision !== revision || detail?.chat?.id !== chatId) return;
             if (!['accepted', 'invited'].includes(detail.chat.membership_status || 'accepted')) {
                 revokeTitle();
+                removeChatRow(chatId);
                 return scheduleListRefresh(0);
             }
             store.upsertChat(detail.chat);
@@ -6163,7 +6338,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             renderChatList();
             if (store.state.activeChatId) renderMementoToolbar();
         } catch (error) {
+            if (uid !== userId() || api.sessionRevision !== revision) return;
             if ([401, 403, 404].includes(error?.status)) revokeTitle();
+            if ([403, 404].includes(error?.status)) removeChatRow(chatId);
             scheduleListRefresh();
         }
     }
@@ -6174,7 +6351,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         // A (re)connection or server resync without a room means events may have
         // been missed while the stream was closed: repair the open room and the list.
         if (!event.chat_id && ['ready', 'resync'].includes(event.type)) {
-            if (Date.now() - lastListLoad > 5_000) scheduleListRefresh(0);
+            if (pages.pending) pages.dirty = true;
+            if (event.type === "resync" || pages.pending || pages.offset > CHAT_PAGE_SIZE || Date.now() - lastListLoad > 5_000) {
+                scheduleListRefresh(0, true);
+            }
             if (store.state.activeChatId) void handleRealtimeEvent({ ...event, type: 'resync', chat_id: store.state.activeChatId });
             void retryPendingMessages(null);
             return;
@@ -6388,6 +6568,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const target = event.target.closest("button, a[data-open-chat], [data-view-memento]");
         if (!target) { if (!event.target.closest(".chat-message-actions")) closeMessageActions(); return; }
         if (!target.matches("[data-message-menu]")) closeMessageActions();
+        if (target.matches("[data-more-chats]")) return loadMoreChats();
         if (target.matches("[data-new-chat]")) return openCreateChat();
         if (target.matches("[data-create-back]")) return creationBack();
         if (target.matches("[data-chat-list]")) return backFromRoom();
@@ -6687,6 +6868,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     return { activate, refresh, openChat, openDirect, prepareFriendReview, store, openCaptureFlow, beforeSessionEnd: async () => {
+        resetChatPages();
         closeCreation();
         resetSearch();
         clearInvitation();

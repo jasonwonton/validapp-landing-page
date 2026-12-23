@@ -1255,7 +1255,7 @@ export class DemoAPI {
         return { enabled, locked_by_parent: false };
     }
 
-    async getChats() { return { items: structuredClone(this.chats) }; }
+    async getChats(_userId, limit = 50, offset = 0) { return { items: structuredClone(this.chats.slice(offset, offset + limit)) }; }
     async getChatUnreadCount() { return { unread_count: this.chats.reduce((sum, chat) => sum + Number(chat.unread_count || 0), 0) }; }
     async getChat(_userId, chatId) {
         const chat = this.chats.find((item) => item.id === chatId);
