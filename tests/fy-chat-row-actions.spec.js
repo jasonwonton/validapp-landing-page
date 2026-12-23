@@ -179,3 +179,72 @@ test("A late page after muting is discarded and refreshes the inbox without a pa
     expect(await page.evaluate(()=>window.pages)).toEqual(["2",null]);
     expect(errors).toEqual([]);
 });
+
+for (const leave of ["Back","Requests","switch profiles"]) test("Confirmed block finishes after "+leave+" only for its profile",async ({page})=>{
+    await inbox(page);
+    await page.evaluate(async path=>{
+        const host = (await import(path)).forYouScreens();
+        const request = host.api.request;
+        const remove = host.blockOwner;
+        window.blockedPeers = [];
+        host.blockOwner = id => { window.blockedPeers.push(id); remove(id); };
+        host.api.request = async (path,options) => {
+            const response = await request(path,options);
+            if (path.endsWith("/block")) await new Promise(resolve=>window.finishBlock=resolve);
+            return response;
+        };
+    },modulePath("for-you/profile-gate.js"));
+    await select(page,"block");
+    await confirm(page).click();
+    await page.waitForFunction(()=>typeof window.finishBlock==="function");
+    if (leave==="switch profiles") await page.evaluate(()=>window.dispatchEvent(new CustomEvent("valid:for-you-profiles")));
+    else await button(page,leave==="Back"?"Back":"Requests (1)").click();
+    if (leave==="Requests") await expect(entry(page)).toContainText("@maya.makes");
+    else await expect(dm(page)).toHaveCount(0);
+    const removed = await page.evaluate(async ()=>{
+        window.finishBlock();
+        await new Promise(requestAnimationFrame);
+        return window.blockedPeers;
+    });
+    expect(removed).toEqual(leave==="switch profiles" ? [] : ["a1000000-0000-4000-8000-000000000002"]);
+    if (leave==="Requests") await expect(entry(page)).toContainText("@maya.makes");
+    else await expect(dm(page)).toHaveCount(0);
+    expect((await writes(page)).map(r=>[r.method,r.body.identity_id])).toEqual([["PUT",actor]]);
+});
+
+test("A primary touch hold opens actions once and absorbs the release click after Cancel",async ({page})=>{
+    await inbox(page);
+    await page.clock.install();
+    const row = entry(page).locator(".dm-row");
+    const touch = {isPrimary:true,pointerType:"touch",pointerId:8,button:0,clientX:76,clientY:152};
+    await row.evaluate((node,touch)=>node.dispatchEvent(new PointerEvent("pointerdown",touch)),touch);
+    await page.clock.fastForward(410);
+    await expect(choice(page,"mute")).toBeVisible();
+    await row.evaluate((node,touch)=>node.dispatchEvent(new PointerEvent("pointerup",touch)),touch);
+    await page.locator("dialog[open] [data-sheet-cancel]").click();
+    await expect(menu(page)).not.toHaveAttribute("aria-busy","true");
+    await row.dispatchEvent("click",{detail:1});
+    await expect(row).toBeVisible();
+    expect(await calls(page)).toHaveLength(0);
+    await row.evaluate((node,touch)=>{
+        node.dispatchEvent(new PointerEvent("pointerdown",touch));
+        node.dispatchEvent(new PointerEvent("pointerup",touch));
+        node.dispatchEvent(new MouseEvent("click",{detail:1}));
+    },touch);
+    await expect(dm(page).locator("[data-messages]")).toBeVisible();
+});
+
+for (const interrupt of ["pointermove","pointercancel"]) test(interrupt+" cancels an inbox touch hold",async ({page})=>{
+    await inbox(page);
+    await page.clock.install();
+    const row = entry(page).locator(".dm-row");
+    await row.evaluate((node,interrupt)=>{
+        const touch = {isPrimary:true,pointerType:"touch",pointerId:3,button:0,clientX:55,clientY:129};
+        node.dispatchEvent(new PointerEvent("pointerdown",touch));
+        node.dispatchEvent(new PointerEvent(interrupt,{...touch,clientY:interrupt==="pointermove"?140:129}));
+    },interrupt);
+    await page.clock.fastForward(500);
+    await expect(menu(page)).not.toHaveAttribute("aria-busy","true");
+    await expect(page.locator("dialog.fy-dm-action-sheet")).toHaveCount(0);
+    expect(await calls(page)).toHaveLength(0);
+});

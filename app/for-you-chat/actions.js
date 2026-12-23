@@ -18,7 +18,7 @@ export function rowActions(room, fromInbox = true) {
         { value:"delete", label:"Delete chat", icon:"trash", destructive:true }];
 }
 
-export async function updateRoom({ actor, valid, write }, room, name, fromInbox) {
+export async function updateRoom({ actor, valid, write, block }, room, name, fromInbox) {
     if (!valid() || room.identity_id !== actor) return;
     if (!rowActions(room, fromInbox).some(item => item.value === name)) return;
     const path = "/" + encodeURIComponent(room.id);
@@ -42,7 +42,7 @@ export async function updateRoom({ actor, valid, write }, room, name, fromInbox)
         if (fromInbox && valid()) await read().catch(() => {});
         break;
     case "decline": await write(path + "/decline"); break;
-    case "block": await write(path + "/block", {}, "PUT"); break;
+    case "block": await block(room); break;
     case "delete": await write(path + "/for-me", {}, "DELETE"); break;
     default: return;
     }

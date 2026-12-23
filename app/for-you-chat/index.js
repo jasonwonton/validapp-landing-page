@@ -11,7 +11,7 @@ import { listen } from "./signals.js";
 import { updateOpeners } from "./safety.js";
 
 let active, styles;
-let generation = 0;
+let generation = 0, profileGeneration = 0;
 
 function ensureStyles() {
     return styles ||= new Promise((resolve, reject) => {
@@ -26,6 +26,7 @@ function ensureStyles() {
 
 export function resetForYouChat() {
     generation++;
+    profileGeneration++;
     active?.close();
 }
 window.addEventListener(PROFILES_CHANGED, resetForYouChat);
@@ -58,6 +59,9 @@ export async function openForYouChat(options = {}) {
 const enc = encodeURIComponent;
 function start(host, owner, profile, options) {
     const actor = profile.id;
+    const account = host.getAPI(), revision = account.sessionRevision, epoch = profileGeneration;
+    const sameProfile = () => epoch === profileGeneration && host === forYouScreens() && owner === forYouUserId()
+        && account === host.getAPI() && account.sessionRevision === revision && host.chatEnabled();
     const base = `/users/${enc(owner)}/for-you-chats`;
     const stack = [];
     const session = { close };
@@ -107,14 +111,18 @@ function start(host, owner, profile, options) {
     function render({ screen, chat, preview, searching }) {
         dispose?.();
         const run = ++visit;
-        const valid = () => run === visit && !screen.classList.contains("hidden") && host === forYouScreens()
-            && owner === forYouUserId() && host.chatEnabled();
-        const request = async (path, options) => {
+        const valid = () => run === visit && !screen.classList.contains("hidden") && sameProfile();
+        const request = async (path, options, onCommit) => {
             if (!valid()) throw new Error("Stale chat");
             try {
                 const result = await host.api.request(path, options);
+                // Leaving the screen cannot undo a committed write. Update
+                // the profile before dropping the departed visit's UI work.
+                if (options?.method && sameProfile()) {
+                    if (/\/(read|unread|accept|decline|block|for-me)([?]|$)/.test(path)) invalidateUnread(actor);
+                    onCommit?.();
+                }
                 if (!valid()) throw new Error("Stale chat");
-                if (options?.method && /\/(read|unread|accept|decline|block|for-me)([?]|$)/.test(path)) invalidateUnread(actor);
                 return result;
             } catch (error) {
                 if (valid() && isWebOff(error)) host.turnOff();
@@ -128,6 +136,8 @@ function start(host, owner, profile, options) {
         const write = (path, data = {}, method = "POST", signal) => method === "DELETE"
             ? request(base + path + "?identity_id=" + enc(actor), { method })
             : request(base + path, { method, signal, body: { ...data, identity_id: actor } });
+        const block = room => request(base + "/" + enc(room.id) + "/block",
+            { method:"PUT", body:{ identity_id:actor } }, () => host.blockOwner(room.peer_identity_id));
         const find = () => { if (valid()) push({ searching: true }); };
         const show = (room, initial) => { if (valid()) push({ chat: room, preview: initial }); };
         const back = () => host.closeScreen(screen);
@@ -138,7 +148,7 @@ function start(host, owner, profile, options) {
             <button type="button" class="fy-icon-button" aria-label="Chat options" data-options hidden>${ICONS.more}</button>
         </header><div class="dm-pane"></div>`;
         screen.querySelector("[data-dm-back]").onclick = back;
-        const context = { actor, screen, host, valid, read, write, back, show, request, base };
+        const context = { actor, screen, host, valid, read, write, block, back, show, request, base };
         if (searching) dispose = newMessage(context, search, profile.username);
         else if (chat) dispose = openRoom(context, chat, preview);
         else dispose = inbox(context, folder, next => { folder = next; render(stack.at(-1)); }, find);
@@ -216,7 +226,6 @@ function inbox(context, folder, select, find) {
                     if (result.name === "mute") showToast(room.muted ? "Muted" : "Unmuted");
                 } else {
                     invalidateList();
-                    if (result.name === "block") context.host.blockOwner(room.peer_identity_id);
                 }
             } catch (error) {
                 if (!valid()) return;

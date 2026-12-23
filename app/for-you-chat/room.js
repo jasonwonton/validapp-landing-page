@@ -15,7 +15,7 @@ const reactions = CHAT_REACTIONS.map(([, emoji]) => emoji);
 const enc = encodeURIComponent;
 const action = (name, label, extra = "") => `<button type="button" data-do="${name}" ${extra}>${label}</button>`;
 
-export function openRoom({ actor, host, valid, screen, read, write, back }, options, preview) {
+export function openRoom({ actor, host, valid, screen, read, write, block, back }, options, preview) {
     const pane = screen.querySelector(".dm-pane");
     pane.innerHTML = `<div class="dm-scroll" tabindex="0" aria-label="Messages">
         <div data-messages></div></div>
@@ -31,7 +31,7 @@ export function openRoom({ actor, host, valid, screen, read, write, back }, opti
     const more = screen.querySelector("[data-options]");
     const messages = new Map();
     const revealed = new Set();
-    const actions = chatActions({ actor, valid, write });
+    const actions = chatActions({ actor, valid, write, block });
     const mine = msg => msg.sender_identity_id === actor;
     let room, path, before, selected, busy, loading, timer, readThrough = -1, inFlight = false;
     let version = 0, typingTimer, lastTyped = 0, refreshTimer;
@@ -239,10 +239,7 @@ export function openRoom({ actor, host, valid, screen, read, write, back }, opti
             } else if (result.name === "mute") {
                 room = result.updated;
                 showToast(room.muted ? "Muted" : "Unmuted");
-            } else {
-                back();
-                if (result.name === "block") host.blockOwner(room.peer_identity_id);
-            }
+            } else back();
         }
     }
     more.onclick = () => { if (!busy && room) showMenu(null); };
