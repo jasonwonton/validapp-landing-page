@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
 const row = page => page.locator('[data-message-id="msg-n3"]');
+const tap = (node, options) => test.info().project.use.hasTouch ? node.tap(options) : node.click(options);
 const cluster = page => row(page).locator(".chat-reaction-cluster");
 async function pick(page, type) {
     await row(page).locator("[data-message-menu]").evaluate(button => button.click());
@@ -94,7 +95,7 @@ test("late save response never undoes a more recent heart", async ({ page }) => 
             return new Promise(resolve => { window.confirmSave = () => resolve(snapshot); });
         };
     }, modulePath("demo-api.js"));
-    await row(page).locator(".chat-bubble p").first().tap();
+    await tap(row(page).locator(".chat-bubble p").first());
     await page.waitForFunction(() => !!window.confirmSave);
     await pick(page, "love");
     await reply(page);
