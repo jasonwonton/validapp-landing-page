@@ -702,7 +702,11 @@ test("a conversion that fails drops the post with the iPhone's line", async ({ p
 test("a server without the conversion: Couldn't post, then no shutter and the old refusal", async ({ page }) => {
     await openWithIngest(page, "&fypost=ingestoff");
     await plus(page).click();
-    await expect(page.getByRole("dialog", { name: "Post to For You" }).getByRole("button", { name: "Record" })).toBeVisible();
+    const dialog = page.getByRole("dialog", { name: "Post to For You" });
+    await expect(dialog.getByRole("button", { name: "Upload photos or videos" })).toBeVisible();
+    const record = dialog.getByRole("button", { name: "Record" });
+    if (await page.evaluate(() => typeof MediaRecorder !== "undefined")) await expect(record).toBeVisible();
+    else await expect(record).toHaveCount(0);
     await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "clip.webm"));
     await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
     await writeCaption(page, "x");
@@ -1010,7 +1014,21 @@ test("the send sheet cannot change profiles while making one public", async ({ p
     await expect(host.getByRole("radio", { name: /^Everyone/ })).toHaveAttribute("aria-checked", "true");
 });
 
+test("without MediaRecorder the For You camera still opens the library", async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(window, "MediaRecorder", { value: undefined }));
+    await openWithIngest(page);
+    await plus(page).click();
+    const upload = page.getByRole("button", { name: "Upload photos or videos" });
+    await expect(upload).toBeVisible();
+    await expect(page.locator("[data-fy-rec-shutter], [data-fy-rec-preview]")).toHaveCount(0);
+    const chooser = page.waitForEvent("filechooser");
+    await upload.click();
+    await (await chooser).setFiles(path.join(POST_FIXTURES, "clip.webm"));
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+});
+
 async function portraitCamera(page, bright = false) {
+    test.skip(await page.evaluate(() => typeof MediaRecorder === "undefined"), "This browser only supports library uploads");
     await page.evaluate(bright => {
         // Retain the mock on Navigator even if WebKit collects a MediaDevices wrapper.
         Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
