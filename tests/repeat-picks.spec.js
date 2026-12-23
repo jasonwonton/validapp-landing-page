@@ -261,3 +261,45 @@ test('a disabled experiment discards a delayed answer check', async ({ page }) =
     expect(await page.evaluate(() => fixture.requests.map(([, body]) => body?.answer || 'read')))
         .toEqual(['read', 'yes', 'read', 'read']);
 });
+
+for (const changed of [false, true]) test("Connect across a refresh with " + (changed ? "another match" : "the same match"), async ({ page }) => {
+    await page.goto(demo);
+    await page.evaluate(async ({ path, changed }) => {
+        const { DemoAPI } = await import(path);
+        const original = DemoAPI.prototype.request;
+        window.matchReplies = [];
+        window.matchReads = 0;
+        DemoAPI.prototype.request = async function (url, options = {}) {
+            if (url.includes("/repeat-picks/match")) {
+                if (options.method === "POST") window.matchReplies.push(JSON.parse(options.body));
+                else if (++window.matchReads === 2) {
+                    await new Promise(resolve => { window.finishRefresh = resolve; });
+                    if (changed) return { prompt: { match_id: "another", state: "open", expires_at: new Date(Date.now() + 3600000).toISOString() } };
+                }
+            }
+            return original.call(this, url, options);
+        };
+    }, { path: modulePath("demo-api.js"), changed });
+    await page.getByRole("button", { name: /^sign in$/i }).first().click();
+    await page.getByRole("button", { name: "Chats", exact: true }).click();
+    const button = page.locator(card).getByRole("button", { name: "Connect" });
+    await expect(button).toBeVisible();
+    await page.evaluate(() => {
+        const now = Date.now;
+        Date.now = () => now() + 301000;
+        dispatchEvent(new Event("valid:config-refreshed"));
+    });
+    await page.waitForFunction(() => !!window.finishRefresh, null, { timeout: 5000 });
+    await button.scrollIntoViewIfNeeded();
+    const box = await button.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.evaluate(async () => {
+        window.finishRefresh();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    await page.mouse.up();
+    if (changed) await expect(button).toBeEnabled();
+    else await expect(page.locator(card)).toContainText("You and Noah picked each other");
+    await expect.poll(() => page.evaluate(() => window.matchReplies)).toEqual(changed ? [] : [{ answer: "yes" }]);
+});
