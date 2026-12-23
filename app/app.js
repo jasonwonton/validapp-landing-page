@@ -12051,7 +12051,18 @@ function registerAppServiceWorker() {
         watchForAppUpdates(registration);
     }).catch(() => null);
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (!state.appUpdateRequested) return;
+        if (!state.appUpdateRequested) {
+            // A different window can activate an update before this one
+            // observes installation. Never reload over work in this window.
+            const worker = navigator.serviceWorker.controller;
+            if (worker && !appUpdatePromptVisible()) {
+                pageIsBehindActiveWorker().then(behind => {
+                    if (behind && worker === navigator.serviceWorker.controller &&
+                        !state.appUpdateRequested && !appUpdatePromptVisible()) showAppUpdatePrompt(worker);
+                }).catch(() => null);
+            }
+            return;
+        }
         // The new version controls the page now. A fallback reload started
         // while it was taking over can be dropped by Chrome (the page then
         // stayed on the old version), so this reload always goes ahead.
