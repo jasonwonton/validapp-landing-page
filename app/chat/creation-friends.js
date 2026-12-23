@@ -1,5 +1,6 @@
 // New Chat and the profile share one relationship graph. Resolve it once for
 // the picker, and look up a username only on an explicit Add, never per row.
+import { BLOCK_CHANGE_EVENT } from "../api.js";
 import { COPY, rowPill, sameId } from "../friends/model.js";
 import { pillMarkup } from "../friends/view.js";
 
@@ -10,11 +11,11 @@ function personCard(person) {
     };
 }
 
-export async function connectFriends(creation, friends, { current, isBlocked, ensureBlocks, render, showToast, openProfile, feedback }) {
+export async function connectFriends(creation, friends, { current, isBlocked, ensureBlocks, render, renderSelection, showToast, openProfile, feedback }) {
     if (!friends?.enabled() || !current()) return;
     const { store, flows } = friends;
     const { signal } = creation.controller;
-    const requests = await store.loadRequests();
+    const [requests] = await Promise.all([store.loadRequests(), ensureBlocks({ feed: true })]);
     if (!current() || !requests?.can_add_people) return;
     await Promise.all([store.loadAddQuota(), store.loadAllFriends()]);
     if (!current()) return;
@@ -22,6 +23,29 @@ export async function connectFriends(creation, friends, { current, isBlocked, en
     const pending = new Set();
     const active = () => current() && !signal.aborted && creation.mode === "direct" && creation.step === "people";
     const refresh = () => { if (active()) render(); };
+
+    // The picker's original block list has an explicit unblock flow. New
+    // revocations, including a block from a held profile, must also remove
+    // any pending recipient without disturbing the other choices.
+    function removeRecipients(blocked) {
+        const people = creation.people.filter(person => !blocked(person.id));
+        if (people.length === creation.people.length) return refresh();
+        creation.people = people;
+        creation.selected = creation.selected.filter(id => !blocked(id));
+        renderSelection();
+    }
+
+    let read = 0;
+    async function syncBlocks() {
+        const generation = ++read;
+        // isBlocked fails closed while a shared read is pending. Never
+        // mistake a failed refresh for the entire school being blocked.
+        const ready = await ensureBlocks();
+        if (!current() || generation !== read) return;
+        if (!ready) return refresh();
+        removeRecipients(id => !creation.blocked.has(id) && isBlocked(creation.owner, id));
+    }
+
     function available(id) {
         const card = store.card(id);
         return active() && friends.enabled() && sameId(store.state.userId, creation.owner)
@@ -97,6 +121,17 @@ export async function connectFriends(creation, friends, { current, isBlocked, en
 
     creation.friendActions = { markup, act, profileRow, showProfile };
     window.addEventListener("valid:config-refreshed", refresh, { signal });
-    store.events.addEventListener("change", refresh, { signal });
-    refresh();
+    window.addEventListener("valid:blocked-people-updated", syncBlocks, { signal });
+    window.addEventListener(BLOCK_CHANGE_EVENT, ({ detail }) => {
+        if (current() && detail?.blocked !== false && detail?.personId && sameId(detail.viewerId, creation.owner)) {
+            removeRecipients(id => sameId(id, detail.personId));
+        }
+    }, { signal });
+    store.events.addEventListener("change", ({ detail }) => {
+        if (current() && detail?.personId && store.isForgotten(detail.personId)) {
+            return removeRecipients(id => sameId(id, detail.personId));
+        }
+        refresh();
+    }, { signal });
+    await syncBlocks();
 }

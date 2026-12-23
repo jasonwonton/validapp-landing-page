@@ -3412,7 +3412,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 const active = () => currentCreation(current) && activation?.isCurrent() && chatsEnabled();
                 void Promise.all([import("./creation-friends.js"), getFriends()])
                     .then(([{ connectFriends }, friends]) => connectFriends(current, friends, {
-                        current: active, isBlocked, ensureBlocks, render: renderCreationPeople, showToast, openProfile, feedback,
+                        current: active, isBlocked, ensureBlocks, render: renderCreationPeople, renderSelection: renderCreation,
+                        showToast, openProfile, feedback,
                     })).catch(() => { /* Keep the chat picker available without Friends. */ });
             }
         } catch {
@@ -3570,7 +3571,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 message: creation.mode === 'direct' && creationSendsSeparately() ? `You blocked ${names}. Unblock them before sending these invites?` : `You blocked ${names}. Unblock them before inviting them to chat?`,
                 confirmLabel: current.mode === "add" ? "Unblock & Invite" : "Unblock & Start",
             });
-            if (!ok || !currentCreation(current)) return false;
+            if (!ok || !currentCreation(current) || people.some(person => !current.selected.includes(person.id))) return false;
             current.working = true;
             try {
                 for (const person of blocked) {
@@ -3591,7 +3592,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!people.length || (creation.contactsKnown && !unknown.length)) return true;
         feedback('warning');
         const unavailable = !creation.contactsKnown;
-        return confirmSheet({
+        const confirmed = await confirmSheet({
             title: unavailable || unknown.length !== 1 ? "Do you know everyone here?" : `Do you know ${unknown[0]}?`,
             message: unavailable ? "Valid couldn't verify these people against your contacts. Only continue if you know everyone."
                 : unknown.length === 1 ? `${unknown[0]} isn't in your contacts. Only continue if you know them.`
@@ -3599,6 +3600,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             confirmLabel: creation.mode === 'group' ? "Create anyway" : current.mode === "add" || creationSendsSeparately() ? "Send anyway" : "Start anyway",
             cancelLabel: "Go back",
         });
+        return confirmed && currentCreation(current) && people.every(person => current.selected.includes(person.id));
     }
 
     async function startCreation() {
@@ -3624,7 +3626,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         // (NewChatOpener): their room, or a draft until the first send.
         if (creation.mode === 'direct' && creation.selected.length === 1 && !creation.groups.length && friendsDraftsOn()) {
             const person = selectedCreationPeople()[0];
-            if (person && await openDirect({ user_id: person.id, first_name: person.first, display_name: person.name, username: person.username, school_name: person.school, profile_picture_url: person.avatar }, { fromCreation: true })) return;
+            if (!person || await openDirect({ user_id: person.id, first_name: person.first, display_name: person.name, username: person.username, school_name: person.school, profile_picture_url: person.avatar }, { fromCreation: true })) return;
+            if (!current.selected.includes(person.id)) return;
         }
         if (!currentCreation(current) || !await reviewCreationPeople(current) || !currentCreation(current)) return;
         current.working = true;
@@ -3696,7 +3699,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 throw error;
             }
             const { route, view } = await loadDraftView();
-            if (fromCreation && !currentCreation(source)) return true;
+            if (fromCreation && (!currentCreation(source) || !source.selected.includes(person.user_id))) return true;
             const next = route(preview);
             if (next.kind === 'friendChat') return false;
             if (next.kind === 'room') {
@@ -3748,6 +3751,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const reached = new Set();
         for (const delivery of deliveries) {
             if (!currentCreation(current)) return;
+            if (delivery.personId && !current.selected.includes(delivery.personId)) continue;
             const textId = current.textIds.get(delivery.chatId) || crypto.randomUUID();
             current.textIds.set(delivery.chatId, textId);
             try {

@@ -140,6 +140,7 @@ test("a long press opens a profile and blocking there removes the selected recip
     await profile.locator("[data-block-classmate]").click();
     await page.locator("dialog.ui-sheet[open]").getByRole("button", { name: /^Block/ }).click();
     await expect(profile).toBeHidden();
+    await expect(picker(page)).toBeVisible();
     await expect(noah).toHaveCount(0);
     await expect(picker(page).locator("[data-create-start]")).toBeHidden();
 });
@@ -154,4 +155,61 @@ test("leaving during the Add back warning cancels the decision", async ({ page }
     await page.getByRole("button", { name: "New chat", exact: true }).click();
     await expect(add(page, "Add back Chris")).toBeEnabled();
     expect(await writes(page)).toEqual([]);
+});
+
+test("a separate block update removes only the new block from selected recipients", async ({ page }) => {
+    await openPicker(page);
+    await expect(add(page, "Add back Chris")).toBeVisible();
+    await person(page, "person-chris").click();
+    await person(page, "person-ben").click();
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:block-change", {
+        detail: { viewerId: "demo-user", personId: "person-chris", blocked: true },
+    })));
+    await expect(add(page, "Add back Chris")).toHaveCount(0);
+    await expect(person(page, "person-chris")).toHaveCount(0);
+    await expect(person(page, "person-ben")).toHaveAttribute("aria-pressed", "true");
+    await expect(picker(page).locator("[data-create-start]")).toHaveText("Chat with Ben");
+    expect(await writes(page)).toEqual([]);
+});
+
+test("a blocked recipient drops out during room creation, before separate messages send", async ({ page }) => {
+    await openPicker(page);
+    await expect(add(page, "Add back Chris")).toBeVisible();
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        window.messages = [];
+        DemoAPI.prototype.createChat = async (viewerId, [personId]) => {
+            if (personId === "person-chris") window.dispatchEvent(new CustomEvent("valid:block-change", {
+                detail: { viewerId, personId, blocked: true },
+            }));
+            return { id: "room-" + personId };
+        };
+        DemoAPI.prototype.sendChatMessage = async (_, room) => { window.messages.push(room); };
+    }, modulePath("demo-api.js"));
+    await person(page, "person-chris").click();
+    await person(page, "person-ben").click();
+    await picker(page).locator("[data-create-send]").click();
+    await page.getByRole("button", { name: "Send anyway" }).click();
+    await expect(picker(page)).toBeHidden();
+    expect(await page.evaluate(() => window.messages)).toEqual(["room-person-ben"]);
+});
+
+test("an unsuccessful shared block refresh hides actions, keeps selection, then recovers", async ({ page }) => {
+    await openPicker(page);
+    await expect(add(page, "Add back Chris")).toBeVisible();
+    await person(page, "person-ben").click();
+    const reload = fail => page.evaluate(async ({ path, fail }) => {
+        const { DemoAPI } = await import(path);
+        DemoAPI.prototype.getBlockedUsers = async () => {
+            if (fail) throw new Error("Offline");
+            return [{ user_id: "person-dana" }];
+        };
+        window.dispatchEvent(new CustomEvent("valid:block-change", { detail: { viewerId: "demo-user", personId: null } }));
+    }, { path: modulePath("demo-api.js"), fail });
+    await reload(true);
+    await expect(picker(page).locator(".friends-pill")).toHaveCount(0);
+    await expect(person(page, "person-ben")).toHaveAttribute("aria-pressed", "true");
+    await reload(false);
+    await expect(add(page, "Add back Chris")).toBeVisible();
+    await expect(person(page, "person-ben")).toHaveAttribute("aria-pressed", "true");
 });
