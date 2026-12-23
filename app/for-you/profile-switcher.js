@@ -9,6 +9,7 @@
 // Manage profiles.
 
 import { ICONS, esc, onAvatarError } from "./view.js";
+import { rememberedChatAccount, rememberChatAccount } from "../chat/active-account.js";
 import {
     PROFILES_CHANGED, forYouConfig, forYouUserId, currentForYouSelection, forYouScreens, forYouSetupAPI, profilesChanged, requireForYouProfile,
 } from "./profile-gate.js";
@@ -64,13 +65,21 @@ const store = {
     async load() {
         const generation = ++store.generation;
         const run = (async () => {
+            const owner = forYouUserId();
+            const remembered = rememberedChatAccount(owner);
             const selection = await currentForYouSelection();
-            let profiles = [];
+            let profiles = [], confirmed = false;
             if (selection && !isWatchOnly(selection)) {
                 const setupAPI = await forYouSetupAPI();
-                profiles = listOf(await setupAPI?.profiles().catch(() => null));
+                const result = await setupAPI?.profiles().catch(() => null);
+                confirmed = Array.isArray(result) || Array.isArray(result?.identities);
+                profiles = listOf(result);
             }
-            if (generation !== store.generation) return;
+            if (generation !== store.generation || owner !== forYouUserId()) return;
+            // A failed list is not a deletion. Another tab can also pick a
+            // newer profile while this request is outstanding.
+            if (remembered && (confirmed || isWatchOnly(selection)) && !profiles.some(p => p.id === remembered)
+                && rememberedChatAccount(owner) === remembered) rememberChatAccount(owner, null);
             store.selection = selection;
             store.profiles = profiles;
         })();
@@ -396,9 +405,11 @@ export async function openSwitcher({ onImport = null, isCurrent = null, chats = 
         if (state.activating) return;
         const previous = store.active()?.id;
         if (!chats && previous === identity.id) {
+            rememberChatAccount(userId, identity.id);
             picked = true;
             return dialog.close();
         }
+        const route = location.href;
         const turn = ++choiceVersion;
         state.activating = identity.id;
         state.error = null;
@@ -425,7 +436,10 @@ export async function openSwitcher({ onImport = null, isCurrent = null, chats = 
             if (!sameSession() || turn !== choiceVersion) return dialog.close();
             if (!hasForYouProfile(answer) || answer.identity_id !== identity.id) throw new Error();
             // Back or backgrounding cancels navigation, not a committed server change.
-            if (dialog.open && allowed() && isCurrent?.() !== false) picked = chats ? identity.id : true;
+            if (dialog.open && route === location.href && allowed() && isCurrent?.() !== false && !document.hidden) {
+                rememberChatAccount(userId, identity.id);
+                picked = chats ? identity.id : true;
+            }
             dialog.close();
             // Re-selecting this inbox may supersede an in-flight change.
             // Its server write matters, but its mounted room is still valid.
@@ -451,7 +465,11 @@ export async function openSwitcher({ onImport = null, isCurrent = null, chats = 
         if (!allowed() || (chats && isCurrent?.() === false)) return dialog.close();
         if (state.editing || state.activating) return;
         if (event.target === dialog) return dialog.close();
-        if (chats && event.target.closest("[data-switcher-main]")) { picked = null; return dialog.close(); }
+        if (chats && event.target.closest("[data-switcher-main]")) {
+            rememberChatAccount(userId, null);
+            picked = null;
+            return dialog.close();
+        }
         const use = event.target.closest("[data-switcher-use]");
         if (use) {
             const identity = store.profiles.find((item) => item.id === use.dataset.switcherUse);

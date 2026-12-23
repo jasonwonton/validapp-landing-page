@@ -1,4 +1,5 @@
 import { safeMediaURL } from "./models.js";
+import { rememberedChatAccount, rememberChatAccount } from "./active-account.js";
 
 // The room list outlives a login. Keep all social surfaces scoped to one viewer.
 export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlocked, ensureBlocks, getConfig, getForYou, softHaptic, openChat, demoMode,
@@ -68,10 +69,36 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
         }
         title.querySelector("span").textContent = handle();
     }
-    async function openInbox(identityId) {
+    // The For You inbox is a detail screen on web. Restoring from every
+    // activation would reopen it on Back, room links and notification routes.
+    async function restoreAccount(account) {
+        const actor = account(), route = location.href;
+        const eligible = () => route === location.href && canChoose() && listVisible() && !picking && !document.hidden &&
+            !location.hash && !history.state?.detail && !history.state?.sheet && account() === actor &&
+            !document.querySelector("dialog[open], .detail-screen:not(.hidden), .chat-search-form:not(.hidden)");
+        if (!actor || rememberedChatAccount(viewer) !== actor || !eligible()) return;
+        const query = new URLSearchParams(location.search);
+        if (query.get("tab") !== "chats") return;
+        // The install page leaves signup=1 in the signed-in tab URL.
+        if (query.get("signup") === "1") query.delete("signup");
+        const allowed = demoMode ? ["tab", "demo", "signin", "recap", "social", "foryou", "fysetup", "fychat"] : ["tab"];
+        if ([...query.keys()].some(key => !allowed.includes(key))) return;
+        try {
+            const fy = await getForYou();
+            if (!eligible() || !await fy?.canChat() || !eligible()) return;
+            const selection = await fy.refreshChatSelection();
+            if (!eligible() || !selection) return;
+            if (selection.for_you_mode !== "profile" || selection.identity_id !== actor) {
+                rememberChatAccount(viewer, null);
+                return;
+            }
+            await openInbox(actor, eligible);
+        } catch { /* A failed check leaves the main inbox available. */ }
+    }
+    async function openInbox(identityId, eligible = () => true) {
         const session = api.sessionRevision;
         const fy = await getForYou();
-        const stillOpen = () => session === api.sessionRevision && canChoose() && listVisible() && !document.hidden;
+        const stillOpen = () => session === api.sessionRevision && canChoose() && listVisible() && !document.hidden && eligible();
         if (!stillOpen()) return;
         await fy?.openChat({ ...(identityId ? { identityId } : {}), stillOpen, chooseAccount, mainUnread });
     }
@@ -106,7 +133,7 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
     }
     bar.addEventListener("click", click);
     return {
-        openPlans,
+        openPlans, restoreAccount,
         recentItems: () => discovery?.rows() || [],
         refreshDiscovery: force => discovery ? discovery.refresh(force) : void syncDiscovery().catch(()=>{}),
         async sync(refresh) {
