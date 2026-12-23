@@ -58,16 +58,56 @@ export function historyView(data, api) {
         + (data.next_cursor ? action("more-history","Load more") : "");
 }
 
-export function peopleView(d,api) {
+// PlanInviteFriendsModel.inPlan: use only the people this viewer may
+// already see, never an ineligibility reason or another incoming ask.
+function inviteSummary(d,plan,viewer,api) {
+    const people = new Map();
+    const asked = (plan.invitees || []).filter(p => p.state === "pending" || p.state === "accepted");
+    for (const person of [...(plan.participants || []),...asked,...d.people.filter(p => p.reason === "in_plan")]) {
+        if (person.user_id && !people.has(person.user_id)) people.set(person.user_id,person);
+    }
+    const ordered = [...people.values()].sort((a,b) => Number(b.user_id === viewer) - Number(a.user_id === viewer));
+    const shown = ordered.slice(0,4);
+    const names = shown.map(person => person.user_id === viewer ? "You" : shortName(person)).join(", ");
+    const suffix = ordered.length > shown.length ? " & " + (ordered.length - shown.length) + " more" : "";
+    const faces = shown.slice(0,3).map(person => {
+        const url = src(person.profile_picture_url,api);
+        return `<span class="pl-face">${url ? `<img src="${url}" alt="">` : esc([...shortName(person)][0])}</span>`;
+    }).join("");
+    const spots = spotsText(d.spots_left,d.picked.length,d.max_recipients);
+    return (names ? `<div class="pl-in-plan"><div aria-hidden="true">${faces}</div><p>Already in: ${esc(names + suffix)}</p></div>` : "")
+        + (spots ? `<p class="pl-spots" aria-live="polite">${esc(spots)}</p>` : "");
+}
+
+function spotsText(capacity,picked = 0,max = 50) {
+    if (capacity == null || capacity - picked > 3) return "";
+    if (!capacity) return "Full · " + max + " people";
+    if (capacity <= picked) return "That's everyone (" + max + " people)";
+    return capacity - picked === 1 ? "1 spot left" : (capacity - picked) + " spots left";
+}
+
+export function inviteButton(d) {
+    if (!d.picked.length) return "Invite friends";
+    if (d.picked.length > 1) return "Invite "+d.picked.length+" friends";
+    return "Invite "+shortName(d.people.find(p => p.user_id === d.picked[0]));
+}
+
+export function peopleView(d,api,plan,viewer) {
     const limit = selectionLimit(d);
     const blocked = d.daily_invites_left === 0 ? "You've invited a lot of people today. Try again tomorrow."
-        : limit === 0 ? "You have a few plans waiting. Wait for an answer or let one expire." : "";
-    const rows = d.people.filter(p => d.open ? p.eligible && !p.incoming_plan_id : p.eligible || p.incoming_plan_id).sort((a,b) => Number(!!b.incoming_plan_id)-Number(!!a.incoming_plan_id));
-    const who = d.open ? "Also ping" : d.planId ? "Invite friends" : "Who";
-    return `<h3>${who}</h3>${tip(d.open ? "Friends see this on Recent. Only the friends you pick get a ping." : d.planId
-        ? "They get the same invite. If they can't make it, nobody's told." : "Pick a friend, or a few, and see who's in. Then add your pics to one Hangout together.")}
-        ${tip(blocked)}${rows.length ? '<input type="search" name="search" placeholder="Search friends" aria-label="Search friends" autocomplete="off">' : tip("Add friends on Valid to make plans with them.")}
-        <div class="pl-people">${rows.map(p => {
+        : limit === 0 && !d.planId ? "You have a few plans waiting. Wait for an answer or let one expire." : "";
+    const rows = d.people.filter(p => (d.open || d.planId) ? p.eligible && !p.incoming_plan_id : p.eligible || p.incoming_plan_id)
+        .sort((a,b) => Number(!!b.incoming_plan_id)-Number(!!a.incoming_plan_id));
+    const who = d.open ? "Also ping" : "Who";
+    const intro = d.planId ? tip("They get the same invite. If they can't make it, nobody's told.") + inviteSummary(d,plan,viewer,api)
+        : heading(who) + tip(d.open ? "Friends see this on Recent. Only the friends you pick get a ping." : "Pick a friend, or a few, and see who's in. Then add your pics to one Hangout together.");
+    const picked = d.picked.length;
+    const headingRow = d.planId && rows.length ? `<div class="pl-pick-heading"><h3>Friends</h3>
+        ${picked ? `<small aria-label="${picked} picked, up to ${limit}">${picked} of ${limit}</small>` : ""}</div>` : "";
+    const empty = d.planId ? (d.cursor ? "" : tip("No more friends to invite right now.")) : tip("Add friends on Valid to make plans with them.");
+    return intro + tip(blocked) + (rows.length ? '<input type="search" name="search" placeholder="Search friends" aria-label="Search friends" autocomplete="off">' : empty)
+        + (d.planId && rows.length && !d.cursor ? '<p class="pl-tip" data-no-match hidden>No friends match.</p>' : "") + `
+        ${headingRow}<div class="pl-people">${rows.map(p => {
             const picked = d.picked.includes(p.user_id);
             const incoming = !!p.incoming_plan_id;
             const mismatch = d.unavailable.includes(p.user_id);
@@ -201,7 +241,8 @@ export function detail(p,history,api,viewer) {
     }
     if (manage) {
         if (p.chat_id) body += action("chat","Open chat","pl-primary") + (history ? action("hangout","Hangout","pl-bordered",p.id) : "");
-        if (invite) body += action("invite","Invite friends",p.chat_id ? "" : "pl-primary") + action("link","Invite with a link");
+        if (invite) body += action("invite","Invite friends",p.chat_id ? "" : "pl-primary") + tip(spotsText(p.spots_left)) + action("link","Invite with a link");
+        if (p.spots_left === 0) body += tip(spotsText(0));
         if (cancel || leave) {
             body += `<div class="pl-pair">${action("time",cancel ? "Set time" : "Suggest time","pl-bordered")}${action("where",cancel ? "Set place" : "Suggest place","pl-bordered")}</div>`;
             for (const type of ["time","where"]) {

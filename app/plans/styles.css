@@ -160,3 +160,15 @@
 .pl-answers .pl-pair button { background:#ffffff26; color:white; border:1px solid #ffffff55; }
 .pl-caption h3 { font-size:1.65rem; text-wrap:balance; }
 .pl-caption p { margin-top:5px; font-size:18px; }
+
+.pl-in-plan { display:flex; align-items:center; gap:10px; padding:12px; border:1.5px solid var(--control-border); border-radius:18px; background:var(--white); }
+.pl-in-plan > div { display:flex; flex:none; }
+.pl-in-plan .pl-face { width:32px; height:32px; border:2px solid var(--white); font-size:1rem; }
+.pl-in-plan .pl-face + .pl-face { margin-left:-10px; }
+.pl-spots { color:var(--dark-teal); }
+
+.plans-screen:has([data-plan=send-invite]):not(.hidden) { display:flex; flex-direction:column; }
+.plans-screen:has([data-plan=send-invite]) > .pl-main { flex:1 0 auto; align-content:start; }
+.pl-pick-heading { display:flex; align-items:baseline; justify-content:space-between; }
+.pl-main .pl-pick-heading h3 { margin:0; }
+.pl-main:has([data-no-match]:not([hidden])) :is(.pl-pick-heading,.pl-people,.pl-people + .pl-tip) { display:none; }
