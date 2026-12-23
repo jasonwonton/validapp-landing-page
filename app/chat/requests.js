@@ -7,7 +7,7 @@
 // (Report, Block). Loaded when Requests opens; it needs the network.
 import { reconcileKeyedElements } from "../keyed-list.js";
 import { createFlows } from "../friends/flows.js";
-import { requestRowMarkup, faceMarkup, escapeHTML } from "../friends/view.js";
+import { requestRowMarkup, faceMarkup, escapeHTML, icon } from "../friends/view.js";
 import { COPY as FRIENDS_COPY } from "../friends/model.js";
 import { createRequestFans, fansRowMarkup } from "./request-fans.js";
 import { userMessage } from "../user-message.js";
@@ -111,8 +111,8 @@ export function createChatRequests({
                 </span>
             </button>
             <div class="friends-request-actions">
-                <button class="friends-decision friends-decision-remove" type="button" data-request-ignore="${escapeHTML(entry.key)}" aria-label="${escapeHTML(`${decline} ${title}`)}" ${working ? "disabled" : ""}>${escapeHTML(decline)}</button>
-                <button class="friends-decision friends-decision-accept" type="button" data-request-accept="${escapeHTML(entry.key)}" aria-label="${escapeHTML(`${accept} ${title}`)}" ${working ? 'disabled aria-busy="true"' : ""}>${working ? '<span class="friends-spinner" aria-hidden="true"></span>' : escapeHTML(accept)}</button>
+                <button class="friends-decision friends-decision-remove" type="button" data-request-ignore="${escapeHTML(entry.key)}" aria-label="${escapeHTML(`${decline} ${title}`)}" ${working ? "disabled" : ""}>${icon("remove")}<span>${escapeHTML(decline)}</span></button>
+                <button class="friends-decision friends-decision-accept" type="button" data-request-accept="${escapeHTML(entry.key)}" aria-label="${escapeHTML(`${accept} ${title}`)}" ${working ? 'disabled aria-busy="true"' : ""}>${working ? '<span class="friends-spinner" aria-hidden="true"></span>' : `${icon("addBack")}<span>${escapeHTML(accept)}</span>`}</button>
                 ${group ? "" : `<button class="friends-more" type="button" data-request-more="${escapeHTML(entry.key)}" aria-label="${escapeHTML(FRIENDS_COPY.moreFor(title))}">${moreIcon()}</button>`}
             </div>
         </article>`;

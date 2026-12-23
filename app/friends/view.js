@@ -45,7 +45,7 @@ const ICONS = {
     clock: [0, '<path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm-1 4v6.6l4.4 2.6 1-1.7-3.4-2V6Z"/>'],
 };
 
-function icon(name) {
+export function icon(name) {
     const [width, paths] = ICONS[name];
     return `<svg class="ui-icon" data-ui-icon="friends-${name}" viewBox="0 0 24 24" fill="none" stroke="${width ? "currentColor" : "none"}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`;
 }
