@@ -264,22 +264,24 @@ export function listFrameMarkup() {
 
 // MARK: - Quick Add (QuickAddStrip)
 
+export function quickAddCard(suggestion, { faceOf, pillOf, busyOf, intro = false }) {
+    const id = attr(suggestion.user_id);
+    const [first, second] = quickAddLines(suggestion);
+    const pill = pillOf(suggestion);
+    return `<article class="quick-add-card" data-quick-add-card="${id}">
+        ${intro ? '<div class="quick-add-person">' : `<button class="quick-add-person" type="button" data-quick-add-act="open" data-person-id="${id}" aria-description="${attr(COPY.opensTheirProfile)}">`}
+            ${faceMarkup(suggestion, { url: faceOf(suggestion), size: "quick" })}
+            <strong class="friends-name">${escapeHTML(firstName(suggestion))}</strong>
+            <small>${escapeHTML(first)}</small>
+            <small class="quick-add-second">${escapeHTML(second)}</small>
+        ${intro ? "</div>" : "</button>"}
+        ${pillMarkup(pill, { personId: suggestion.user_id, act: "data-quick-add-act", busy: busyOf(suggestion) })}
+        ${intro ? "" : `<button class="quick-add-dismiss" type="button" data-quick-add-act="dismiss" data-person-id="${id}" aria-label="${attr(COPY.hideSuggestion(displayName(suggestion)))}">${uiIcon("close")}</button>`}
+    </article>`;
+}
+
 export function quickAddMarkup({ cards, limit, error, faceOf, pillOf, busyOf }) {
-    const cardMarkup = (suggestion) => {
-        const id = attr(suggestion.user_id);
-        const [first, second] = quickAddLines(suggestion);
-        const pill = pillOf(suggestion);
-        return `<article class="quick-add-card" data-quick-add-card="${id}">
-            <button class="quick-add-person" type="button" data-quick-add-act="open" data-person-id="${id}" aria-description="${attr(COPY.opensTheirProfile)}">
-                ${faceMarkup(suggestion, { url: faceOf(suggestion), size: "quick" })}
-                <strong class="friends-name">${escapeHTML(firstName(suggestion))}</strong>
-                <small>${escapeHTML(first)}</small>
-                <small class="quick-add-second">${escapeHTML(second)}</small>
-            </button>
-            ${pillMarkup(pill, { personId: suggestion.user_id, act: "data-quick-add-act", busy: busyOf(suggestion) })}
-            <button class="quick-add-dismiss" type="button" data-quick-add-act="dismiss" data-person-id="${id}" aria-label="${attr(COPY.hideSuggestion(displayName(suggestion)))}">${uiIcon("close")}</button>
-        </article>`;
-    };
+    const cardMarkup = suggestion => quickAddCard(suggestion, { faceOf, pillOf, busyOf });
     return `<header class="quick-add-header">
             <h2>${escapeHTML(COPY.quickAdd)}</h2>
             <button class="quick-add-hide" type="button" data-quick-add-act="hide" aria-label="${attr(COPY.hideQuickAdd)}" aria-description="${attr(COPY.hidesForAWeek)}">${escapeHTML(COPY.hide)}</button>

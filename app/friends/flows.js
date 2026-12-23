@@ -24,12 +24,13 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
      * Follow / Add, asking "Do you know {name}?" first when the card says so.
      * `source`: "link" | "qr" only on the profile an add link opened.
      */
-    async function follow(person, { confirmLabel = COPY.follow, source = null } = {}) {
+    async function follow(person, { confirmLabel = COPY.follow, source = null, signal, current = () => true } = {}) {
         if (store.asksBefore(person)) {
             const first = firstName(person);
-            const yes = await confirmSheet({ title: checkTitle(first), message: addCheckMessage(first), confirmLabel, cancelLabel: COPY.cancel });
+            const yes = await confirmSheet({ signal, title: checkTitle(first), message: addCheckMessage(first), confirmLabel, cancelLabel: COPY.cancel });
             if (!yes) return { ok: false, cancelled: true };
         }
+        if (!current()) return { ok: false, cancelled: true };
         return store.add(person, { source });
     }
 
@@ -48,13 +49,14 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
     }
 
     /** Follow back / Add back, asking first when their request carries a warning. */
-    async function followBack(person, { confirmLabel = COPY.followBack } = {}) {
+    async function followBack(person, { confirmLabel = COPY.followBack, signal, current = () => true } = {}) {
         const card = requestCard(person);
         const lines = warningLines(card);
         if (lines.length) {
-            const yes = await confirmSheet({ title: checkTitle(firstName(card)), message: acceptCheckMessage(lines), confirmLabel, cancelLabel: COPY.cancel });
+            const yes = await confirmSheet({ signal, title: checkTitle(firstName(card)), message: acceptCheckMessage(lines), confirmLabel, cancelLabel: COPY.cancel });
             if (!yes) return { ok: false, cancelled: true };
         }
+        if (!current()) return { ok: false, cancelled: true };
         return store.accept(card);
     }
 

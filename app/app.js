@@ -1657,7 +1657,16 @@ async function showSignedIn() {
             offerAskMePrompt();
         });
         // Friends' request count (the Chats header), read now and on each return to the app.
-        if (chatsEnabled && friendsMayShow()) void friends().then((people) => people.start()).catch(() => null);
+        if (chatsEnabled && friendsMayShow()) void friends().then(people => {
+            if (!current()) return;
+            const viewer = api.user.id;
+            return people.start({
+                current: () => current() && chatsOn() && state.config?.friends_enabled === true && !api.user?.deletion_requested_at,
+                busy: () => votesAreInWouldCover() || state.postAuthLanding === "play" || history.state?.signupPlayFor === viewer,
+                birth: () => state.profile?.user_id === viewer ? state.profile.date_of_birth : null,
+                ensureBlocks: loadBlockedPeople, blocked: repeatPartnerBlocked,
+            });
+        }).catch(() => null);
         // Every sign-in: a waiting add link opens (or, add links off, becomes this account's to drop).
         if (addLinksPromise || addLinkWaiting()) void addLinks().then((links) => links.openPending()).catch(() => null);
         // Not yet seen on this browser: load the recap after the open settles.

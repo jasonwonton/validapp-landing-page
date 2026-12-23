@@ -363,3 +363,27 @@ body.detail-screen-open .wave-toast { bottom: calc(12px + env(safe-area-inset-bo
     white-space: normal;
     overflow-wrap: anywhere;
 }
+
+/* FriendsEntryPoints: the same Quick Add cards, with one route into the list. */
+.modal.friends-intro { margin: auto auto 0; width: min(100%, 520px); max-width: 100%; border-radius: 28px 28px 0 0; background: var(--white); color: var(--ink); }
+.friends-intro-content { text-align: center; padding: 28px 20px max(16px, env(safe-area-inset-bottom)); }
+.friends-intro-content h2 { font-size: 1.65rem; line-height: 1.15; letter-spacing: -.035em; margin: 0; }
+.friends-intro-content p { margin: 8px 0 0; color: var(--muted); line-height: 1.35; }
+.friends-intro-faces { display: flex; justify-content: center; margin: 0 0 18px; }
+.friends-intro-faces .friends-face { width: clamp(36px, 13vw, 52px); height: auto; aspect-ratio: 1; border: 2px solid var(--white); }
+.friends-intro-faces .friends-face + .friends-face { margin-left: -12px; }
+.friends-intro-info { text-align: left; margin: 20px auto 0; max-width: max-content; }
+.friends-intro-content > .friends-intro-faces ~ p { color: var(--ink); font-size: 1.06rem; }
+.friends-intro-info p { display: flex; gap: 10px; font-size: .94rem; }
+.friends-intro-info svg { flex: none; width: 20px; height: 20px; color: var(--dark-teal); }
+.friends-intro .quick-add-rail { margin: 16px -20px 0; padding-inline: 20px; scroll-padding-inline: 20px; }
+.friends-intro [role=status]:not(:empty) { margin-top: 10px; color: var(--muted); }
+.friends-intro [data-see] { width: 100%; margin-top: 24px; min-height: 52px; border: 2px solid var(--outline); border-radius: 16px; font-size: 1.06rem; }
+.friends-intro div.quick-add-person { cursor: default; }
+.friends-intro [data-later] { background: transparent; border: 0; font: inherit; color: var(--muted); font-weight: 600; min-height: 44px; width: 100%; margin-top: 6px; }
+/* Reserve the same space for the explanation and the optional Wave.
+   The Follow buttons and the route into Suggested never move under a tap. */
+.friends-intro-message { margin-top: 8px; display: grid; place-items: center; min-height: 52px; }
+.friends-intro-message > p { grid-area: 1/1; margin: 0; }
+.friends-intro-message:has(.wave-toast.visible) > p { visibility: hidden; }
+.friends-intro-message .wave-toast { grid-area: 1/1; position: static; max-width: 100%; transform: none; }

@@ -16,6 +16,7 @@ import {
     quickAddPlacement, rowPill, sameId, badgeText,
 } from "./model.js";
 import { headerButtonMarkup, profileActionMarkup, quickAddMarkup } from "./view.js";
+import { scheduleIntro } from "./intro.js";
 import { createWave, sentRequest } from "./wave.js";
 
 /** Loaded with this module, on demand, so neither joins the startup shell. */
@@ -135,14 +136,20 @@ export function createFriends({
     }
 
     /** Right after sign-in: the request count. */
-    async function start() {
+    let stopIntro;
+    async function start(launch) {
         if (!getUserId() || !enabled()) return;
         if (!started) {
             started = true;
             document.addEventListener("visibilitychange", onVisibilityChange);
         }
         await ensureStylesheet();
-        void store.loadRequests({ force: true });
+        const requests = store.loadRequests({ force: true });
+        if (!launch?.current()) return;
+        stopIntro?.();
+        stopIntro = scheduleIntro({
+            ...launch, requests, request, store, flows, wave, storage, faceURL, openPage, viewer: getUserId(),
+        });
     }
 
     // MARK: - Chats header (ChatsTopBar "Add friends")
@@ -496,6 +503,8 @@ export function createFriends({
     // MARK: - Sign-out
 
     function reset() {
+        stopIntro?.();
+        stopIntro = null;
         headerObserver?.disconnect();
         headerObserver = null;
         store.reset();
