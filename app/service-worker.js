@@ -146,6 +146,7 @@ self.addEventListener("activate", (event) => {
                 .map((key) => caches.delete(key))))
             .then(() => self.clients.claim())
     );
+    event.waitUntil(dropOldStoryPictures());
 });
 
 // Background Sync (Android Chrome): when connectivity returns, ask open pages
@@ -207,6 +208,22 @@ self.addEventListener("fetch", (event) => {
 // so an app update keeps it; signing out deletes it (VALID_CLEAR_MEDIA_CACHE).
 const MEDIA_CACHE = "valid-media-v1";
 const MEDIA_CACHE_MAX_ENTRIES = 160;
+// A Story is gone after 24 hours, so its pictures are kept in caches of their
+// own, one per 12 hours: this one and the one before it are read, older ones
+// are deleted, and no picture stays longer than the Story could.
+const STORY_CACHE_PREFIX = "valid-stories-";
+const STORY_CACHE_MS = 12 * 60 * 60 * 1000;
+const STORY_CACHE_MAX_ENTRIES = 60;
+let clearedOldStories = false; // once per start of this worker, by whichever picture comes first
+const isStoryPicture = (key) => new URL(key).pathname.includes("/stories/");
+function storyCacheNames(now = Date.now()) {
+    const slot = Math.floor(now / STORY_CACHE_MS);
+    return [`${STORY_CACHE_PREFIX}${slot}`, `${STORY_CACHE_PREFIX}${slot - 1}`];
+}
+async function deleteStoryPictures(keep = []) {
+    const names = (await caches.keys()).filter((name) => name.startsWith(STORY_CACHE_PREFIX) && !keep.includes(name));
+    await Promise.all(names.map((name) => caches.delete(name)));
+}
 // Only hosts this worker's CSP connect-src allows it to fetch.
 const MEDIA_HOSTS = new Set(["9472d27fa2e1a3762bd91728bb7d9437.r2.cloudflarestorage.com", "validappcdn.com"]);
 const MEDIA_OBJECT = /\/(chat-attachments|chat-daily|stories|profile-pictures)\/[^?#]+\.(jpe?g|png|webp)$/i;
@@ -237,9 +254,37 @@ function storable(response) {
     return response.ok && !/no-store/i.test(response.headers.get("cache-control") || "");
 }
 
+// Pictures saved before Stories had caches of their own have no known age.
+async function dropOldStoryPictures() {
+    try {
+        await deleteStoryPictures(storyCacheNames());
+        if (!await caches.has(MEDIA_CACHE)) return;
+        const cache = await caches.open(MEDIA_CACHE);
+        for (const request of await cache.keys()) if (isStoryPicture(request.url)) await cache.delete(request);
+    } catch (_) { /* storage blocked: nothing was kept */ }
+}
+
+async function cachedStoryPicture(key) {
+    const names = storyCacheNames();
+    try {
+        await deleteStoryPictures(names);
+        for (const name of names) {
+            const cached = await (await caches.open(name)).match(key);
+            if (cached) return cached;
+        }
+    } catch (_) { /* storage blocked: the network has it */ }
+    return null;
+}
+
 async function cachedMedia(event, key) {
-    const cache = await caches.open(MEDIA_CACHE).catch(() => null);
-    const cached = await cache?.match(key).catch(() => null);
+    const story = isStoryPicture(key);
+    if (!story && !clearedOldStories) {
+        clearedOldStories = true;
+        event.waitUntil(deleteStoryPictures(storyCacheNames()).catch(() => null));
+    }
+    const cache = await caches.open(story ? storyCacheNames()[0] : MEDIA_CACHE).catch(() => null);
+    const cached = story ? await cachedStoryPicture(key) : await cache?.match(key).catch(() => null);
+    if (cached && story) return cached;
     if (cached) {
         // Approximate LRU: move a hit to the young end once per worker lifetime.
         if (!touchedMedia.has(key)) {
@@ -264,10 +309,12 @@ async function storeLoadedMedia(value) {
     if (!response) return;
     pendingMedia.delete(key);
     try {
-        const cache = await caches.open(MEDIA_CACHE);
+        const story = isStoryPicture(key);
+        const cache = await caches.open(story ? storyCacheNames()[0] : MEDIA_CACHE);
         await cache.put(key, response);
         const keys = await cache.keys();
-        for (const stale of keys.slice(0, Math.max(0, keys.length - MEDIA_CACHE_MAX_ENTRIES))) await cache.delete(stale);
+        const most = story ? STORY_CACHE_MAX_ENTRIES : MEDIA_CACHE_MAX_ENTRIES;
+        for (const stale of keys.slice(0, Math.max(0, keys.length - most))) await cache.delete(stale);
     } catch (_) {
         // Out of quota: showing media never depends on caching it.
     }
@@ -284,6 +331,7 @@ self.addEventListener("message", (event) => {
         pendingMedia.clear();
         touchedMedia.clear();
         event.waitUntil(caches.delete(MEDIA_CACHE).catch(() => null));
+        event.waitUntil(deleteStoryPictures().catch(() => null));
     }
 });
 
