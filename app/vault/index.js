@@ -191,8 +191,48 @@ function downloadFile(file) {
     setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+/** The items behind a Memory: a recording's segments in play order, or itself. */
+const playedItems = (item) => item.recording_segments || [item];
+
+/**
+ * VaultItem.collapsingRecordings: a recording saved as several items (one
+ * `clip_group_id`) is one Memory at the place of its first, with the first
+ * segment's picture and the whole recording's length.
+ */
+function collapseRecordings(items) {
+    const groups = new Map();
+    for (const item of items) {
+        if (!item.clip_group_id || !(Number(item.clip_count) > 1)) continue;
+        if (!groups.has(item.clip_group_id)) groups.set(item.clip_group_id, []);
+        groups.get(item.clip_group_id).push(item);
+    }
+    const shown = new Set();
+    return items.flatMap((item) => {
+        const segments = groups.get(item.clip_group_id);
+        if (!segments || segments.length < 2) return [item];
+        if (shown.has(item.clip_group_id)) return [];
+        shown.add(item.clip_group_id);
+        segments.sort((a, b) => Number(a.clip_index || 0) - Number(b.clip_index || 0));
+        // It plays here only once every part does.
+        const waiting = ["processing", "unavailable"].find((state) => segments.some((segment) => segment.video_state === state));
+        return [{
+            ...segments[0],
+            media_type: "video",
+            video_duration_ms: segments.reduce((sum, segment) => sum + Number(segment.video_duration_ms || 0), 0),
+            video_state: waiting || segments[0].video_state,
+            recording_segments: segments,
+        }];
+    });
+}
+
+// `raw` is what the server sent; `items` is what the grid and viewer show.
+function setItems(store, raw) {
+    store.raw = raw;
+    store.items = collapseRecordings(raw);
+}
+
 function createStore(scope) {
-    return { scope, items: [], total: null, cursor: null, loading: null, loaded: false, error: "", fetchedAt: 0, generation: 0, renewedAt: 0 };
+    return { scope, raw: [], items: [], total: null, cursor: null, loading: null, loaded: false, error: "", fetchedAt: 0, generation: 0, renewedAt: 0 };
 }
 
 export function createVault(context) {
@@ -227,7 +267,7 @@ export function createVault(context) {
             saves ||= createMemorySaves({
                 api: context.api, client: api, getConfig: () => context.getConfig?.(),
                 onChange: () => render(),
-                onSaved: (owner) => { if (owner === userId()) void loadPage(stores.memories, { reset: true, limit: Math.max(PAGE_SIZE, stores.memories.items.length) }); },
+                onSaved: (owner) => { if (owner === userId()) void loadPage(stores.memories, { reset: true, limit: Math.max(PAGE_SIZE, stores.memories.raw.length) }); },
             });
             await saves.add(id, file, () => id === userId());
         } catch (error) {
@@ -372,12 +412,9 @@ export function createVault(context) {
         const loading = request.then((page) => {
             if (generation !== store.generation || id !== ui.userId) return;
             const items = Array.isArray(page?.items) ? page.items.filter((item) => item?.id) : [];
-            if (reset) {
-                store.items = items;
-            } else {
-                const known = new Set(store.items.map((item) => item.id));
-                store.items.push(...items.filter((item) => !known.has(item.id)));
-            }
+            const before = reset ? [] : store.raw;
+            const known = new Set(before.map((item) => item.id));
+            setItems(store, [...before, ...items.filter((item) => !known.has(item.id))]);
             store.cursor = page?.next_cursor || null;
             if (Number.isFinite(Number(page?.total_count))) store.total = Number(page.total_count);
             store.loaded = true;
@@ -404,7 +441,7 @@ export function createVault(context) {
     function renewURLs(store) {
         if (!store.loaded || store.loading || Date.now() - store.renewedAt < URL_RENEW_COOLDOWN_MS) return;
         store.renewedAt = Date.now();
-        void loadPage(store, { reset: true, limit: Math.max(PAGE_SIZE, Math.min(MAX_PAGE_SIZE, store.items.length)) });
+        void loadPage(store, { reset: true, limit: Math.max(PAGE_SIZE, Math.min(MAX_PAGE_SIZE, store.raw.length)) });
     }
 
     function handleImageError(event) {
@@ -1022,14 +1059,15 @@ export function createVault(context) {
                     limit: MAX_PAGE_SIZE,
                     unlockToken: store.scope === "private" ? unlockToken() : null,
                 });
-                fresh = (page?.items || []).find((candidate) => candidate?.id === item.id) || null;
+                fresh = (page?.items || []).filter((candidate) => candidate?.id);
             } catch { fresh = null; }
             if (ui.viewer?.id !== item.id) return;
-            if (fresh && fresh.video_state !== "processing") {
-                const index = store.items.findIndex((candidate) => candidate.id === item.id);
-                if (index >= 0) store.items[index] = { ...store.items[index], ...fresh };
+            const ready = fresh && collapseRecordings(fresh).find((candidate) => candidate.id === item.id);
+            if (ready && ready.video_state !== "processing") {
+                const byId = new Map(fresh.map((candidate) => [candidate.id, candidate]));
+                setItems(store, store.raw.map((entry) => ({ ...entry, ...byId.get(entry.id) })));
                 const node = $(`[data-vault-page="${CSS.escape(item.id)}"]`);
-                if (node) fillPage(node, store.items[index] || fresh, true);
+                if (node) fillPage(node, store.items.find((candidate) => candidate.id === item.id) || ready, true);
                 return;
             }
             pollProcessingItem(item, attempt + 1);
@@ -1069,7 +1107,8 @@ export function createVault(context) {
     function fillPage(page, item, active) {
         const videoState = videoStateOf(item);
         if (videoState === "checking") checkMasterPlayback(item);
-        const source = `${item.media_url}|${item.thumbnail_url || ""}|${videoState || ""}`;
+        const segments = playedItems(item);
+        const source = `${segments.map((segment) => segment.media_url).join("|")}|${item.thumbnail_url || ""}|${videoState || ""}`;
         if (videoState === "processing" || videoState === "unavailable" || videoState === "checking") {
             if (page.dataset.source !== source) {
                 page.dataset.source = source;
@@ -1087,9 +1126,10 @@ export function createVault(context) {
             page.dataset.source = source;
             const overlays = (item.text_overlays || []).filter((overlay) => overlay?.text);
             page.innerHTML = `${item.media_type === "video"
-                ? `<video class="vault-page-media" src="${escapeHTML(item.media_url)}"${item.thumbnail_url ? ` poster="${escapeHTML(item.thumbnail_url)}"` : ""} playsinline loop preload="metadata"></video>`
+                ? `<video class="vault-page-media" src="${escapeHTML(item.media_url)}"${item.thumbnail_url ? ` poster="${escapeHTML(item.thumbnail_url)}"` : ""} playsinline${segments.length > 1 ? "" : " loop"} preload="metadata"></video>`
                 : mediaImageMarkup(item.media_url, { className: "vault-page-media", loading: "eager", alt: "" })}
                 ${overlays.map((overlay) => `<span class="vault-text-overlay">${escapeHTML(overlay.text)}</span>`).join("")}`;
+            if (segments.length > 1) playSegments(page.querySelector("video"), item);
             page.querySelectorAll(".vault-text-overlay").forEach((node, index) => setRuntimeStyles(node, {
                 left: `${Math.min(1, Math.max(0, Number(overlays[index].x ?? 0.5))) * 100}%`,
                 top: `${Math.min(1, Math.max(0, Number(overlays[index].y ?? 0.5))) * 100}%`,
@@ -1104,6 +1144,18 @@ export function createVault(context) {
         video.muted = ui.muted;
         if (active) playVideo(video);
         else video.pause();
+    }
+
+    // VaultRecordingPlayer: each segment follows the last, then it starts over.
+    function playSegments(video, item) {
+        const segments = playedItems(item);
+        let at = 0;
+        video.addEventListener("ended", () => {
+            at = (at + 1) % segments.length;
+            video.removeAttribute("poster");
+            video.src = segments[at].media_url;
+            if (ui.viewer?.id === item.id) playVideo(video);
+        });
     }
 
     function playVideo(video) {
@@ -1209,15 +1261,21 @@ export function createVault(context) {
 
     function removeLocally(store, itemId) {
         const before = store.items.length;
-        store.items = store.items.filter((item) => item.id !== itemId);
+        // A recording goes whole, as the server deletes or moves every segment.
+        const gone = new Set(store.items.filter((item) => item.id === itemId).flatMap(playedItems).map((item) => item.id));
+        setItems(store, store.raw.filter((item) => !gone.has(item.id)));
         if (store.items.length !== before && store.total != null) store.total = Math.max(0, store.total - 1);
     }
 
     function insertLocally(store, item) {
-        if (!store.loaded || store.items.some((entry) => entry.id === item.id)) return;
+        if (!store.loaded || store.raw.some((entry) => entry.id === item.id)) return;
+        // The server moved every segment; the other list reads them all.
+        if (item.recording_segments) return void loadPage(store, { reset: true, limit: Math.max(PAGE_SIZE, store.raw.length) });
         const time = capturedDate(item).getTime();
-        const index = store.items.findIndex((entry) => capturedDate(entry).getTime() < time);
-        store.items.splice(index < 0 ? store.items.length : index, 0, item);
+        const index = store.raw.findIndex((entry) => capturedDate(entry).getTime() < time);
+        const raw = [...store.raw];
+        raw.splice(index < 0 ? raw.length : index, 0, item);
+        setItems(store, raw);
         if (store.total != null) store.total += 1;
     }
 
@@ -1305,13 +1363,17 @@ export function createVault(context) {
         ui.saving = true;
         paintViewerChrome();
         try {
-            const blob = await mediaBlob(item.media_url);
-            const type = blob.type || (item.media_type === "video" ? "video/mp4" : "image/jpeg");
-            let file = new File([blob], `valid-${fileStamp(item)}.${extensionFor(type)}`, { type });
-            if (item.media_type === "photo") file = await withCaptions(file, item.text_overlays).catch(() => file);
-            if (navigator.share && navigator.canShare?.({ files: [file] })) {
+            // A browser can't join a recording's segments: each is saved, in order.
+            const files = [];
+            for (const [index, segment] of playedItems(item).entries()) {
+                const blob = await mediaBlob(segment.media_url);
+                const type = blob.type || (item.media_type === "video" ? "video/mp4" : "image/jpeg");
+                const file = new File([blob], `valid-${fileStamp(item)}${index ? `-${index + 1}` : ""}.${extensionFor(type)}`, { type });
+                files.push(item.media_type === "photo" ? await withCaptions(file, item.text_overlays).catch(() => file) : file);
+            }
+            if (navigator.share && navigator.canShare?.({ files })) {
                 try {
-                    await navigator.share({ files: [file] });
+                    await navigator.share({ files });
                 } catch (error) {
                     // The download took long enough that the tap no longer counts;
                     // ask for one more tap to open the share sheet.
@@ -1321,10 +1383,10 @@ export function createVault(context) {
                         confirmLabel: "Save", cancelLabel: "Not now",
                     });
                     if (!ready) return;
-                    await navigator.share({ files: [file] });
+                    await navigator.share({ files });
                 }
             } else {
-                downloadFile(file);
+                files.forEach(downloadFile);
             }
             ui.savedId = item.id;
             haptic("success");
