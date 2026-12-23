@@ -190,11 +190,12 @@ async function seedOther(page, source) {
         let drift = 0;
         Date.now = () => now() + drift;
         window.resumeReads = [];
-        window.resume = (ms, mode) => {
+        window.resume = (ms, mode, onHidden) => {
             Object.defineProperty(document, "hidden", { configurable: true, value: true });
             document.dispatchEvent(new Event("visibilitychange"));
             drift += ms;
             window.mode = mode;
+            onHidden?.();
             if (mode === "session") {
                 const client = gate.forYouScreens().getAPI();
                 client.sessionRevision = (client.sessionRevision || 0) + 1;
@@ -228,6 +229,27 @@ async function seedOther(page, source) {
     await expect(dot(inbox(page))).toBeVisible();
     await page.evaluate(() => { resumeReads.length = 0; });
 }
+
+for (const mode of ["unread", "read"]) test("active call delivers a hidden hint for another account: " + mode, async ({ page }) => {
+    await seedOther(page, "inbox");
+    const hidden = await page.evaluate(async ({ gatePath, callsPath, other, mode }) => {
+        const api = (await import(gatePath)).forYouScreens().getAPI();
+        const { calls, realtime } = (await import(callsPath)).callService({ api });
+        calls.isActive = () => true;
+        const result = {};
+        resume(5_000, mode, () => {
+            result.connected = realtime.connected;
+            for (const id of [other, "foreign", other]) stream.dispatchEvent(new MessageEvent("chat", {
+                data: JSON.stringify({ type: "for_you_chat_message", identity_id: id, for_you_chat_id: "room" }),
+            }));
+            result.reads = resumeReads.slice();
+        });
+        return result;
+    }, { gatePath: modulePath("for-you/profile-gate.js"), callsPath: modulePath("calls/service.js"), other, mode });
+    expect(hidden).toEqual({ connected: true, reads: [] });
+    await expect.poll(() => page.evaluate(() => resumeReads), { timeout: 1300 }).toEqual([other]);
+    await expect(dot(inbox(page))).toHaveCount(mode === "unread" ? 1 : 0);
+});
 
 for (const source of ["activity", "inbox", "many"]) test("foreground rechecks a stale positive from " + source + " without loading quiet profiles", async ({ page }) => {
     await seedOther(page, source);

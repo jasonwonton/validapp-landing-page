@@ -154,10 +154,10 @@ function summary(owner, host) {
         pending.delete(id);
         counts.delete(id);
         clearTimeout(timer);
-        if ([...watchers].some(visible)) {
-            if (owned.has(id)) changed.add(id);
-            timer = setTimeout(refresh, 500);
-        }
+        // An active call keeps realtime connected even in the background.
+        // Remember the owned ID, never a count from the event itself.
+        if (watchers.size && owned.has(id)) changed.add(id);
+        if ([...watchers].some(visible)) timer = setTimeout(refresh, 500);
     }
     function event(e) {
         if (!valid()) return;
