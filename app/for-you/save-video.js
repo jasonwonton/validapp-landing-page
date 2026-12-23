@@ -103,15 +103,24 @@ export async function fetchSavedVideo({ api, postId, signal }) {
 const handheld = () => /iPhone|iPod|iPad|Android/i.test(navigator.userAgent || "")
     || (/Macintosh/.test(navigator.userAgent || "") && navigator.maxTouchPoints > 1);
 
-/** Hands the file over. False when the person closed the share sheet without choosing. */
-export async function handOver(file) {
+/**
+ * Hands the file over:
+ * - "shared": the person finished the phone's share sheet;
+ * - "closed": they closed it without choosing;
+ * - "refused": the tap was too old for the browser to open the sheet, so the
+ *   file waits for another (`fresh`: this tap is that one, or as good);
+ * - "downloaded": given to the browser to download. It never says whether the
+ *   person kept it, and on an iPhone it lands in Files, not Photos.
+ */
+export async function handOver(file, { fresh = false } = {}) {
     if (handheld() && navigator.canShare?.({ files: [file] })) {
         try {
             await navigator.share({ files: [file] });
-            return true;
+            return "shared";
         } catch (error) {
-            if (error?.name === "AbortError") return false;
-            // The tap is too old for this browser to open its sheet: download it.
+            if (error?.name === "AbortError") return "closed";
+            if (error?.name === "NotAllowedError" && !fresh) return "refused";
+            // This browser won't share it at all: download it.
         }
     }
     try {
@@ -122,7 +131,7 @@ export async function handOver(file) {
         link.remove();
         // The browser may still be asking where to put it.
         setTimeout(() => URL.revokeObjectURL(url), FILE_URL_MS);
-        return true;
+        return "downloaded";
     } catch (_) {
         throw fail(SAVE_ERRORS.failed);
     }

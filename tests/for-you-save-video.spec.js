@@ -61,12 +61,58 @@ test("Save video hands the badged copy to the phone's share sheet, then says Sav
     expect(shares[0].share_token).toBeUndefined();
 });
 
-test("without a share sheet the file downloads", async ({ page }) => {
-    await openShare(page, { share: "expired" });
+test("without a share sheet the file downloads, and nothing claims it was saved", async ({ page }) => {
+    await openShare(page);
     const download = page.waitForEvent("download");
     await row(page, "Save video").click();
     expect((await download).suggestedFilename()).toMatch(/^valid-.+\.mp4$/);
+    await expect(sheet(page).getByText("Download started.")).toBeVisible();
+    await expect(row(page, "Save video")).toBeEnabled();
+    expect((await debug(page)).shares).toHaveLength(0);
+});
+
+test("a tap too old for the share sheet keeps the file for a second tap", async ({ page }) => {
+    await openShare(page, { share: "expired" });
+    let downloads = 0;
+    page.on("download", () => { downloads += 1; });
+    await row(page, "Save video").click();
+    await expect(sheet(page).getByText("Your video is ready")).toBeVisible();
+    await expect(row(page, "Save video")).toBeEnabled();
+    expect((await debug(page)).shares).toHaveLength(0);
+    const before = await asks(page);
+    // The second tap opens the sheet while the browser still counts it.
+    await page.evaluate(() => {
+        window.__shareMode = "ok";
+        const share = navigator.share;
+        navigator.share = (data) => { window.__sharedInTap = window.event?.type === "click"; return share(data); };
+    });
+    await row(page, "Save video").click();
     await expect(row(page, "Saved")).toBeVisible();
+    await expect(sheet(page).getByText("Your video is ready")).toBeHidden();
+    expect(await page.evaluate(() => window.__sharedInTap)).toBe(true);
+    expect(await asks(page)).toBe(before);
+    expect(downloads).toBe(0);
+    expect((await debug(page)).shares.map((share) => share.destination)).toEqual(["save_video"]);
+});
+
+test("a waiting file goes when the sheet closes, and a browser that never shares it downloads it", async ({ page }) => {
+    const id = await openShare(page, { share: "expired" });
+    await row(page, "Save video").click();
+    await expect(sheet(page).getByText("Your video is ready")).toBeVisible();
+    await row(page, "Close").click();
+    await expect(sheet(page)).toHaveCount(0);
+    await page.locator(`[data-fy-page="${id}"] [data-fy-action=share]`).click();
+    await expect(sheet(page).getByText("Your video is ready")).toBeHidden();
+    const before = await asks(page);
+    await row(page, "Save video").click();
+    await expect(sheet(page).getByText("Your video is ready")).toBeVisible();
+    expect(await asks(page)).toBeGreaterThan(before);
+    const download = page.waitForEvent("download");
+    await row(page, "Save video").click();
+    await download;
+    await expect(sheet(page).getByText("Download started.")).toBeVisible();
+    await expect(row(page, "Save video")).toBeEnabled();
+    expect((await debug(page)).shares).toHaveLength(0);
 });
 
 test("a closed share sheet is not a save, and the next tap reuses the file", async ({ page }) => {
