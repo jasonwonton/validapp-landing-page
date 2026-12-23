@@ -242,8 +242,9 @@
 .chat-message.mine .chat-bubble time,
 .chat-message.mine .memento-label { color: rgba(255,255,255,.76); }
 .chat-message.mine .chat-reply-preview { border-left-color: currentColor; background: rgba(255,255,255,.18); color: var(--chat-outgoing-text); }
-.chat-message.mine .chat-bubble a { color: var(--chat-outgoing-text); }
-.chat-message.theirs .chat-bubble a { color: var(--chat-appearance-color); }
+/* :not([class]) keeps these above the app-wide link color (profile-page.css). */
+.chat-message.mine .chat-bubble a:not([class]) { color: var(--chat-outgoing-text); }
+.chat-message.theirs .chat-bubble a:not([class]) { color: var(--chat-appearance-color); }
 /* Fixed native boxes (ChatMessageBubble): photo/video 218², Memento 189×252,
    Story 218×286, sticker 176². The box never resizes when its image loads. */
 .chat-message-media { position: relative; display: block; width: min(218px, 62vw); aspect-ratio: 1; margin: -9px -11px 6px; padding: 0; overflow: hidden; border: 0; background: color-mix(in srgb, var(--ink) 8%, transparent); }
