@@ -117,7 +117,7 @@ test("Story owners can inspect viewers and delete through authoritative endpoint
     await viewers.getByRole("button", { name: "Done" }).click();
     // Delete Story goes at once, as on the iPhone (no confirmation, no notice); the viewer closes.
     await viewer.getByRole("button", { name: "Story options" }).click();
-    await page.locator(".safety-action-sheet").getByRole("button", { name: "Delete Story" }).click();
+    await page.locator("dialog.story-options-sheet").getByRole("button", { name: "Delete Story" }).click();
     await expect(viewer).toBeHidden();
     await expect(page.getByRole("button", { name: "Open Your Story", exact: true })).toHaveCount(0);
     await expect(page.getByText("Story deleted", { exact: true })).toHaveCount(0);
@@ -140,16 +140,16 @@ test("Report this Story sends at once (iOS) and removes the reported Story", asy
     await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
     const viewer = page.getByRole("dialog", { name: "Story viewer" });
     await viewer.getByRole("button", { name: "Story options" }).click();
-    await expect(page.locator(".safety-action-sheet").getByRole("button", { name: "Delete Story" })).toHaveCount(0);
+    await expect(page.locator("dialog.story-options-sheet").getByRole("button", { name: "Delete Story" })).toHaveCount(0);
     // The author's own rows follow the Story's (iOS: the person sheet with the Story's rows above).
-    await expect(page.locator(".safety-action-sheet").getByRole("button", { name: "Report", exact: true })).toBeVisible();
+    await expect(page.locator("dialog.story-options-sheet").getByRole("button", { name: "Report", exact: true })).toBeVisible();
     // The Story holds still while the menu is open.
     const before = await storyProgress(viewer);
     await page.clock.runFor(6_000);
     await expect(viewer).toBeVisible();
     expect(await storyProgress(viewer)).toBeCloseTo(before, 2);
     // The author's report sheet holds the Story still too, and Cancel leaves it as it was.
-    await page.locator(".safety-action-sheet").getByRole("button", { name: "Report", exact: true }).click();
+    await page.locator("dialog.story-options-sheet").getByRole("button", { name: "Report", exact: true }).click();
     const sheet = page.locator("dialog.report-flow");
     await expect(sheet).toBeVisible();
     const held = await storyProgress(viewer);
@@ -159,7 +159,7 @@ test("Report this Story sends at once (iOS) and removes the reported Story", asy
     await sheet.getByRole("button", { name: "Cancel" }).first().click();
     await expect(sheet).toHaveCount(0);
     await viewer.getByRole("button", { name: "Story options" }).click();
-    await page.locator(".safety-action-sheet").getByRole("button", { name: "Report this Story" }).click();
+    await page.locator("dialog.story-options-sheet").getByRole("button", { name: "Report this Story" }).click();
     await expect(viewer).toBeHidden();
     await expect(page.getByText("Story reported", { exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => window.storyReports)).toEqual([{ storyId: "story-noah", reason: "inappropriate_content" }]);
@@ -308,7 +308,7 @@ test("Story progress times photos for five seconds and auto-advances to the next
     await expect(page).not.toHaveURL(/story=/);
 });
 
-test("Story tap zones go back on the left third and forward on the rest", async ({ page }) => {
+test("Story tap zones go back on the left half and forward on the right", async ({ page }) => {
     await page.clock.install();
     await signInWithStories(page);
     await freezeClock(page);
@@ -316,10 +316,10 @@ test("Story tap zones go back on the left third and forward on the rest", async 
     const viewer = page.getByRole("dialog", { name: "Story viewer" });
     const author = viewer.locator(".story-author-link strong");
     await expect(author).toHaveText("Your Story");
-    let point = await stagePoint(viewer, 0.45);
+    let point = await stagePoint(viewer, 0.55);
     await page.mouse.click(point.x, point.y);
     await expect(author).toHaveText("Noah");
-    point = await stagePoint(viewer, 0.2);
+    point = await stagePoint(viewer, 0.45);
     await page.mouse.click(point.x, point.y);
     await expect(author).toHaveText("Your Story");
     // Keyboard and assistive technology keep explicit controls.

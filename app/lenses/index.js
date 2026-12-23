@@ -68,7 +68,7 @@ function attachOverlay({ video, isMirrored, engineOptions = {} }) {
          */
         composite(context, width, height, { mirrored = false, live = false } = {}) {
             if (live && drawn && engine.covers) { context.drawImage(canvas, 0, 0, width, height); return true; }
-            return engine.render(context, width, height, { mirrored, timestamp: performance.now(), analyze: false });
+            return engine.render(context, width, height, { mirrored, timestamp: performance.now(), analyze: false, check: !live });
         },
         destroy() { destroyed = true; loop(false); engine.destroy(); canvas.remove(); },
     };

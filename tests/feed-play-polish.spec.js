@@ -6,7 +6,7 @@ for (const [width, height] of [[320, 568], [390, 844]]) {
         await page.setViewportSize({ width, height });
         await page.goto("/app/?demo=1&signin=1&recap=off");
         await page.getByRole("button", { name: /^sign in$/i }).click();
-        await expect(page.locator("[data-ask-card]")).toBeVisible();
+        await expect(page.locator("#feedList [data-feed-detail]").first()).toBeVisible();
         for (const filter of [".personal-inbox-filter-rail", "#schoolFeedControls"]) {
             if (filter === "#schoolFeedControls") await page.locator('[data-feed="school"]').click();
             const controls = page.locator(filter);

@@ -75,49 +75,8 @@
 .visitor-v4 .classmate-profile-polls:has(#classmateWeeklyPolls) { order: 1; }
 .visitor-v4 #classmateAllTimePolls.known-tiles { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
 
-.profile-ask {
-    border: 2px solid var(--outline); border-radius: 20px; background: var(--white);
-    padding: 10px 14px 14px; display: grid; gap: 9px; color: var(--ink);
-    container-type: inline-size;
-}
+/* The Ask Me card's own rules load with it (asks/styles.css). */
 .profile-ask[aria-busy] { min-height: 278px; }
-.profile-ask header { display: flex; align-items: center; min-width: 0; }
-.profile-ask h3 { margin: 0 auto 0 9px; font-size: 20px; }
-.profile-ask p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.3; }
-.profile-ask .ask-card-badge { width: 32px; height: 32px; font-size: 19px; background: var(--mint); }
-.profile-ask button { display: flex; align-items: center; justify-content: center; border: 0; background: none; color: var(--ink); padding: 0; min-height: 44px; font: inherit; cursor: pointer; }
-.profile-ask button:disabled { opacity: .42; cursor: default; }
-.profile-ask header button { flex: none; width: 45px; min-height: 45px; color: var(--dark-teal); }
-:root[data-theme="dark"] .profile-ask header button { color: var(--ink); }
-.profile-ask header svg { width: 23px; height: 23px; }
-.profile-ask header [role=switch] { width: 54px; justify-content: flex-end; }
-.profile-ask [aria-checked=true] .settings-switch { background: #00464a; }
-:root[data-theme="dark"] .profile-ask [aria-checked=true] .settings-switch { background: #109d83; }
-.profile-ask [aria-checked=true] .settings-switch > span { background: var(--white); transform: translateX(18px); }
-.profile-ask-story { display: grid; grid-template-columns: min(40%,120px) minmax(0,1fr); gap: 12px; align-items: start; }
-.profile-ask [data-ask-preview] {
-    display: grid; place-items: center; min-width: 0; aspect-ratio: 9/16; border: 2px solid var(--outline);
-    border-radius: 12px; overflow: hidden; color: var(--ink); background: var(--mint); text-align: center; font-size: 14px;
-}
-.profile-ask canvas { display: block; width: 100%; height: auto; }
-.profile-ask-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 13px 8px; align-items: start; padding: 0 2px 4px 0; }
-.profile-ask-actions button {
-    font-size: 15px; gap: 5px; min-height: 46px; color: var(--ink); background: var(--white);
-    border: 2.5px solid var(--outline); border-radius: 40px; box-shadow: 2px 3px 0 var(--outline);
-}
-.profile-ask-actions [data-profile-prompt] { grid-column: 1/-1; justify-self: center; min-height: 44px; padding: 0 14px; box-shadow: none; border-width: 2px; }
-.profile-ask-actions .ask-card-dice { width: 17px; height: 17px; color: #ef8b35; }
-.profile-ask-actions .ask-card-platform, .profile-ask-actions .ask-card-platform .share-platform-art { width: 21px; height: 21px; border-radius: 6px; display: grid; place-items: center; }
-.profile-ask-actions .snapchat { background: #fffc00; }
-.profile-ask-actions button:active { transform: translate(1px,2px); box-shadow: none; }
-@container (max-width: 290px) {
-    .profile-ask-story { gap: 8px; }
-    .profile-ask-actions { gap: 8px; grid-template-columns: 1fr; }
-    .profile-ask-actions button { min-height: 44px; font-size: 14px; }
-    .profile-ask-actions [data-profile-prompt] { width: 100%; padding: 0 4px; }
-    .profile-ask h3 { font-size: 17px; margin-left: 5px; }
-    .profile-ask .ask-card-badge { width: 26px; height: 26px; }
-}
 
 .profile-v4 .profile-stat-card strong > span { font-size: inherit; }
 .profile-v4 .profile-stat-card { min-height: 48px; display: grid; align-content: center; justify-items: center; }
@@ -185,7 +144,6 @@
 .visitor-v4 .visitor-cards :is(small,span:not(.ask-question)) { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .visitor-v4 .visitor-cards > * > span:not(.ask-question) { background: var(--white); padding: 3px 12px; border: 1px solid var(--outline); border-radius: 20px; color: var(--ink); }
 .visitor-v4 .classmate-profile-polls { margin-top: 14px; padding: 14px; background: var(--white); border-radius: 20px; border: 2px solid var(--outline); }
-.profile-ask p { font-size: 13px; text-wrap: pretty; }
 .profile-v4 .profile-bio-button { text-wrap: pretty; }
 .profile-v4 #profileInviteStatus:empty { display: none; }
 .visitor-v4 .visitor-cards:empty { display: none; }

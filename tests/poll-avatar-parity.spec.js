@@ -6,7 +6,7 @@ async function signIn(page, width, height) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/app/?demo=1&signin=1&recap=off");
     await page.getByRole("button", { name: /^sign in$/i }).click();
-    await expect(page.locator("[data-ask-card]")).toBeVisible();
+    await expect(page.locator("#feedList [data-feed-detail]").first()).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
 }
 
@@ -70,10 +70,11 @@ test("Inbox and School filters retain their outline when selected", async ({ pag
 
 test("Ask Me Story icons keep their native size and labels on one row", async ({ page }) => {
     await signIn(page, 390, 844);
+    await page.locator('[data-inbox-filter="ask_me"]').click();
     const icons = page.locator("#feedPanel .ask-card-platform");
     await expect(icons).toHaveCount(2);
     const [instagram, snapchat] = await icons.evaluateAll(items => items.map(el => el.getBoundingClientRect().toJSON()));
-    expect(instagram.width).toBe(24);
+    expect(instagram.width).toBe(22);
     expect(snapchat.y).toBe(instagram.y);
 });
 

@@ -187,3 +187,11 @@ test("the worker confirms the key only once the first range request can use it",
     await worker.get(profileVideo, { range: "bytes=0-1" });
     assert.equal(worker.keyed().length, 1);
 });
+
+test("keyed sounds load in cors mode, as videos do: Firefox sends a plain one past the worker, without the key", async () => {
+    for (const file of ["carousel-sound", "discover", "post-sound"]) {
+        const code = await readFile(new URL(`../../app/for-you/${file}.js`, import.meta.url), "utf8");
+        assert.match(code, /setVideoSource\(\w+, [^;]*request_headers: detail\.audio_request_headers \}\);/, file);
+        assert.doesNotMatch(code, /\.src = [^;]*(audio_url|\burl;\n\s+waiting)/, file);
+    }
+});

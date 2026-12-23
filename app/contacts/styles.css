@@ -74,6 +74,12 @@ button.contacts-person { min-height: 48px; cursor: pointer; }
     .contacts-row > .friends-pill .ui-icon { display: none; }
 }
 
+/* MARK: The Friends page's row */
+.contacts-find { width: 100%; min-height: 68px; display: grid; grid-template-columns: 48px minmax(0, 1fr) 16px; align-items: center; gap: 12px; padding: 8px 14px 8px 12px; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.contacts-find .contacts-face { background: var(--peach); color: var(--on-peach); }
+.contacts-find .contacts-face .ui-icon { width: 26px; height: 26px; fill: currentColor; stroke: none; }
+.contacts-find > .ui-icon { width: 14px; height: 14px; color: var(--muted); stroke-width: 3; }
+
 /* MARK: Settings > Contacts */
 .contacts-screen { display: flex; flex-direction: column; }
 .contacts-screen:not(.hidden) { overflow-y: auto; }

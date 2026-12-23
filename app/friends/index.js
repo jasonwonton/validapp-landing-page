@@ -95,12 +95,18 @@ export function createFriends({
 
     const profileDialog = () => document.getElementById("classmateProfileDialog");
 
-    /** Leaving for a chat: every screen of ours (and a profile over them) closes first. */
-    function leaveForChat(chatId) {
+    /**
+     * Leaving for a chat: every screen of ours (and a profile over them) closes first.
+     * `overFriends`: a friend's Chat opens over the Friends page, so its Back
+     * returns there (ChatsTabView.navigate, origin .friends).
+     */
+    function leaveForChat(chatId, { overFriends = false } = {}) {
         const profile = profileDialog();
         if (profile && !profile.classList.contains("hidden")) closeScreen(profile, { leaving: true });
         pages.closeAll({ leaving: true });
+        if (overFriends) history.pushState(history.state, "", location.href);
         openChat(chatId);
+        if (overFriends) history.replaceState({ ...history.state, chatId: String(chatId), fromFriends: true }, "", location.href);
     }
 
     let reviewRequest;
@@ -109,6 +115,7 @@ export function createFriends({
         openRequest: card => enabled() && reviewRequest?.(card),
         reviewOutsideChats: (card, current) => enabled() && reviewOutsideChats?.(card, () => enabled() && current()),
         store, flows, faceURL, getUserId, getAPI, openScreen, closeScreen, openProfile, leaveForChat, offerWave, postingIdentities,
+        schoolEmailBadges: () => getConfig?.()?.school_email_badge_enabled === true,
     });
 
     let started = false;
@@ -210,10 +217,10 @@ export function createFriends({
         headerObserver.observe(root, { childList: true, subtree: true });
     }
 
-    async function openPage({ opensAllSuggestions = false } = {}) {
+    async function openPage({ opensAllSuggestions = false, section = null } = {}) {
         if (!enabled() || !getUserId()) return;
         await ensureStylesheet();
-        pages.open({ opensAllSuggestions });
+        pages.open({ opensAllSuggestions, section });
     }
 
     // MARK: - Quick Add (QuickAddStrip, ChatListView placement)

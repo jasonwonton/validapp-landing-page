@@ -15,7 +15,7 @@ import { ingestEnabled, ingestSegmentCount, photoPipeline, prepareChatMedia, pre
 import { bindMessagePeople } from './reactors.js';
 import { bindPhotoPaste } from './photo-paste.js';
 import { createPhotoStickers } from './photo-stickers.js';
-import { bindVoiceGesture, createVoiceWaveform, VOICE_LOCKED_HINT } from './voice-interaction.js';
+import { bindVoiceGesture, createVoiceWaveform, voicePath, voicePlaceholder, voiceWaveMarkup, VOICE_GLYPH, VOICE_LOCKED_HINT } from './voice-interaction.js';
 import {
     CHAT_REACTIONS, chatAttentionPriority, chatInboxStatus, chatSeparatorBefore, displayMember, escapeChatHTML,
     friendInvitationOpener, invitedByDisplayName, isGroupChatSummary, KNOWN_MESSAGE_KINDS, linkifyChatText, mementoIsHidden,
@@ -134,6 +134,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     let chatMediaSendRequestId = null;
     let voiceRecorder = null;
     let voiceMode = false;
+    let voicePermissionPending = false;
     let photoStickerMode = false;
     let voiceRecordingStartedAt = 0;
     let voiceRecordingTimer = null;
@@ -374,9 +375,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                     </div>
                     <button class="chat-camera-button" type="button" data-open-chat-media aria-label="Open camera"><img src="${MEMENTO_CAMERA_ART}" alt="" width="30" height="30" decoding="async"></button>
                     <button class="chat-attachment-button" type="button" data-open-stickers aria-label="Send a sticker"><span class="native-sticker-icon" aria-hidden="true"></span></button>
-                    <div class="chat-input-wrap"><textarea rows="1" maxlength="2000" placeholder="Message" aria-label="Message" enterkeyhint="send"></textarea><button type="button" class="chat-mic-button" data-record-voice aria-label="Record voice message" aria-description="Hold to record, slide left to cancel, or slide up to lock">${uiIcon('mic')}</button></div>
+                    <div class="chat-input-wrap"><textarea rows="1" maxlength="2000" placeholder="Message" aria-label="Message" enterkeyhint="send"></textarea><button type="button" class="chat-mic-button" data-record-voice aria-label="Record voice message" aria-description="Hold to record, slide left to cancel, or slide up to lock">${VOICE_GLYPH}</button></div>
                     <button class="chat-send-button" type="submit" aria-label="Send message">${uiIcon('send')}</button>
-                    <section class="chat-voice-inline hidden" aria-label="Voice message"><button type="button" data-cancel-voice aria-label="Discard voice message">${uiIcon('trash')}</button><div class="chat-voice-body"><p class="chat-voice-status" role="status"></p><canvas class="chat-voice-waveform" width="192" height="28" aria-hidden="true"></canvas><p class="chat-voice-hint"></p><audio class="chat-inline-audio" aria-label="Voice message preview" hidden></audio><div class="chat-voice-player" hidden><button type="button" data-voice-play aria-label="Play voice preview">${uiIcon('play')}</button><input type="range" min="0" max="100" value="0" step="0.1" aria-label="Voice preview position"><small class="chat-voice-clock" aria-hidden="true">0:00</small><button type="button" class="chat-voice-speed" data-voice-speed aria-label="Playback speed 1×">1×</button></div><div class="chat-voice-preview-actions" hidden><button type="button" class="chat-voice-delete" data-delete-voice>${uiIcon('trash')}<span>Delete</span></button><button type="button" data-record-again>${uiIcon('retake')}<span>Record again</span></button><button type="button" class="chat-voice-send" data-send-voice aria-label="Send voice message">${uiIcon('send')}<span>Send</span></button></div></div><button type="button" data-stop-voice aria-label="Stop recording and preview">${uiIcon('stop')}</button></section>
+                    <section class="chat-voice-inline hidden" aria-label="Voice message"><button type="button" data-cancel-voice aria-label="Discard voice message">${uiIcon('trash')}</button><div class="chat-voice-body"><p class="chat-voice-status" role="status"></p><canvas class="chat-voice-waveform" width="476" height="72" aria-hidden="true"></canvas><p class="chat-voice-hint"></p><audio class="chat-inline-audio" aria-label="Voice message preview" hidden></audio><div class="chat-voice-player" hidden><button type="button" data-voice-play aria-label="Play voice preview">${uiIcon('play')}</button>${voiceWaveMarkup([], '<input type="range" min="0" max="100" value="0" step="0.1" aria-label="Voice preview position">')}<small class="chat-voice-clock" aria-hidden="true">0:00</small><button type="button" class="chat-voice-speed" data-voice-speed aria-label="Playback speed 1×">1×</button></div><div class="chat-voice-preview-actions" hidden><button type="button" class="chat-voice-delete" data-delete-voice>${uiIcon('trash')}<span>Delete</span></button><button type="button" data-record-again>${uiIcon('retake')}<span>Record again</span></button><button type="button" class="chat-voice-send" data-send-voice aria-label="Send voice message">${uiIcon('send')}<span>Send</span></button></div></div><button type="button" data-stop-voice aria-label="Stop recording and preview">${uiIcon('stop')}${uiIcon('mic')}</button></section>
                 </form>
             </section>
         </div>
@@ -515,7 +516,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         canStart: () => !voiceMode && !chatMediaPublishing && !requestBlocksMedia() && !chatAccessUnavailable() && !calls.isActive() && Boolean(voiceRecordingFormat(ingestEnabled(getConfig()))),
         begin: () => toggleVoiceRecording(), recording: () => Boolean(voiceRecorder),
         stop: () => stopVoiceRecorder(), discard: () => resetChatMediaComposer(),
-        hint: (value, danger = false) => { $('.chat-voice-hint').textContent = value; $('.chat-voice-hint').classList.toggle('is-danger', danger); },
+        hint: (value, danger = false) => { $('.chat-voice-hint').textContent = value; $('.chat-voice-hint').classList.toggle('is-danger', danger); $('.chat-voice-inline').classList.toggle('is-held', Boolean(value) && value !== VOICE_LOCKED_HINT); },
         haptic: feedback,
     });
     const voiceAudio = $('.chat-inline-audio');
@@ -768,7 +769,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     function loadRoomTools() {
         roomTools ||= import('./room-tools.js').then((tools) => {
             cancelTimelineGestures = tools.bindTimelineGestures($('.chat-timeline'), { width: TIME_REVEAL_WIDTH, actionsFor: messageGestures });
-            return { ...tools, voice: tools.bindVoicePlayers(root, { composerAudio: voiceAudio, showToast, onChange: () => softHaptic?.() }) };
+            roomVoice = tools.bindVoicePlayers(root, { composerAudio: voiceAudio, onChange: () => softHaptic?.(), renew: renewVoiceMessage });
+            return { ...tools, voice: roomVoice };
         }).catch(() => { roomTools = null; return null; });
         return roomTools;
     }
@@ -785,7 +787,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         $('.chat-voice-preview-actions').hidden = !ready;
         $('[data-cancel-voice]').hidden = ready;
         $('.chat-voice-inline').classList.toggle('is-preview', ready);
-        if (ready && audio.getAttribute('src') !== selectedChatMediaPreview) audio.src = selectedChatMediaPreview;
+        if (ready && audio.getAttribute('src') !== selectedChatMediaPreview) {
+            audio.src = selectedChatMediaPreview;
+            const seconds = Math.max(1, Math.round(selectedChatMedia.durationMs / 1000)), clock = $('.chat-voice-player .chat-voice-clock');
+            clock.dataset.duration = seconds;
+            clock.textContent = `0:00 · −${formatClock(seconds)}`;
+            $$('.chat-voice-player .chat-voice-wave path').forEach(path => path.setAttribute('d', voicePath(voiceWaveform.bars())));
+        }
         if (!voiceMode) { audio.pause(); audio.removeAttribute('src'); }
         $('[data-send-voice]').disabled = !ready || chatMediaPublishing;
         $('[data-cancel-voice]').disabled = chatMediaPublishing;
@@ -794,7 +802,21 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (voiceMode && !voiceRecorder) $('.chat-voice-status').textContent = $('.chat-media-status').textContent || (ready ? `${Math.max(1, Math.round(selectedChatMedia.durationMs / 1000))}s` : 'Voice message');
     }
     new MutationObserver(syncVoiceComposer).observe($('.chat-media-status'), { childList: true });
-    document.addEventListener('visibilitychange', () => { if (document.hidden && voiceMode) resetChatMediaComposer(); });
+    // Leaving the app ends a recording as its preview, and a finished one stays
+    // (ChatRoomView+Lifecycle). Only a wait for the microphone is given up.
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden || !voiceMode) return;
+        if (voicePermissionPending) return resetChatMediaComposer();
+        voiceAudio.pause();
+        if (voiceRecorder) { voiceGesture.reset(); stopVoiceRecorder(); }
+    });
+    // Notes stop for a recording, a call, and on the way out of the room.
+    let roomVoice = null;
+    function pauseRoomAudio() {
+        roomVoice?.pauseAll();
+        $$('audio').forEach(audio => audio.pause());
+    }
+    window.addEventListener('valid:call-joining', pauseRoomAudio);
     const panel = root.closest('.panel');
     if (panel) new MutationObserver(() => { if (panel.classList.contains('hidden') && voiceMode) resetChatMediaComposer(); }).observe(panel, { attributes: true, attributeFilter: ['class'] });
     function showChatMediaReview() {
@@ -1376,6 +1398,14 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                     !new URLSearchParams(location.search).has("chat") && !$(".chat-list-screen").classList.contains("hidden") });
             if (visit?.chatAccount && activation === visit) {
                 void social.restoreAccount(() => activation === visit && visit.chatAccount());
+            }
+            // A For You message push for the profile Chats shows (routes/push-links.js).
+            const push = activation === visit && visit?.forYouChat;
+            if (push) {
+                visit.forYouChat = null;
+                if (store.state.activeChatId) leaveRoom();
+                showScreen("list");
+                void social.openInbox(push.identityId, push.wanted, { ...push.target, inboxBehind: true }).then(push.opened, () => push.opened(false));
             }
             await social.sync(refresh);
         } catch { /* A failed optional module must leave ordinary chats usable. */ }
@@ -2771,10 +2801,17 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         refresh.timer = delay === null ? null : setTimeout(() => void refreshVideoMessage(key, refresh), delay);
     }
 
-    async function refreshMessageMedia(message, current = () => true) {
+    // A note's link lasts about 15 minutes, however long the room stays open. A tap
+    // on one that will not play asks for a fresh link, once for that tap.
+    async function renewVoiceMessage(id, current) {
+        const message = store.messages().find(item => String(item.id) === String(id));
+        return message ? refreshMessageMedia(message, current, { again: true }) : false;
+    }
+
+    async function refreshMessageMedia(message, current = () => true, { again = false } = {}) {
         const chatId = store.state.activeChatId;
         const key = `${chatId}:${message.id}`;
-        if (!chatId || refreshedMediaMessages.has(key) || String(message.id).startsWith("pending:") || message.view_once) return false;
+        if (!chatId || (!again && refreshedMediaMessages.has(key)) || String(message.id).startsWith("pending:") || message.view_once) return false;
         refreshedMediaMessages.add(key);
         if (refreshedMediaMessages.size > 200) refreshedMediaMessages.delete(refreshedMediaMessages.values().next().value);
         const latest = await fetchVideoMessage(chatId, message);
@@ -2933,7 +2970,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const audioURL = safeMediaURL(message.audio_url, api);
         if (!audioURL) return `<div class="chat-audio-message unavailable">Voice message unavailable</div>`;
         const seconds = Math.max(1, Math.round(Number(message.audio_duration_ms || 0) / 1000));
-        return `<div class="chat-audio-message" data-voice-message="${escapeChatHTML(message.id)}"><button type="button" class="chat-voice-toggle" data-voice-toggle aria-label="Play voice message">${uiIcon('play')}</button><input type="range" min="0" max="100" value="0" step="0.1" data-voice-seek aria-label="Voice message position"><small class="chat-voice-clock" data-voice-clock data-duration="${seconds}">0:00 · −${formatClock(seconds)}</small><button type="button" class="chat-voice-speed" data-voice-speed aria-label="Playback speed 1×">1×</button><audio src="${escapeChatHTML(audioURL)}" preload="metadata" aria-label="Voice message" hidden></audio></div>`;
+        return `<div class="chat-audio-message" data-voice-message="${escapeChatHTML(message.id)}"><button type="button" class="chat-voice-toggle" data-voice-toggle aria-label="Play voice message">${uiIcon('play')}</button>${voiceWaveMarkup(voicePlaceholder(message.id), '<input type="range" min="0" max="100" value="0" step="0.1" data-voice-seek aria-label="Voice message position">')}<small class="chat-voice-clock" data-voice-clock data-duration="${seconds}">0:00 · −${formatClock(seconds)}</small><button type="button" class="chat-voice-speed" data-voice-speed aria-label="Playback speed 1×">1×</button><audio src="${escapeChatHTML(audioURL)}" preload="metadata" aria-label="Voice message" hidden></audio></div>`;
     }
 
     // A shared link's card stands alone under the message's other words.
@@ -5271,7 +5308,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         voiceRecordingStartedAt = 0;
         voiceRecorder = null;
         const button = $("[data-record-voice]");
-        button.innerHTML = uiIcon('mic');
+        button.innerHTML = VOICE_GLYPH;
         button.setAttribute('aria-label', 'Record voice message');
         button.classList.remove("recording");
         button.disabled = false;
@@ -5294,6 +5331,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
         const format = voiceRecordingFormat(ingestEnabled(getConfig()));
         if (!format) return syncVoiceComposer(); // no recording path: the mic hides
+        pauseRoomAudio();
         resetChatMediaComposer({ keepGesture: true }); voiceMode = true; syncVoiceComposer();
         const { mimeType } = format;
         // M4A uses the direct 4 MB path; Opus goes through the ingest (10 MB).
@@ -5303,8 +5341,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const recordingGeneration = chatMediaPreparationGeneration;
         const recordingChat = store.state.activeChatId;
         $(".chat-media-status").textContent = "Requesting microphone access…";
+        let stream = null;
+        voicePermissionPending = true;
         try {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            if (recordingGeneration === chatMediaPreparationGeneration) voicePermissionPending = false;
             if (!voiceMode || requestBlocksMedia() || document.hidden || recordingGeneration !== chatMediaPreparationGeneration || recordingChat !== store.state.activeChatId) {
                 stream.getTracks().forEach((track) => track.stop());
                 return;
@@ -5362,6 +5403,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             }, 250);
             $(".chat-media-status").textContent = '';
         } catch (error) {
+            stream?.getTracks().forEach((track) => track.stop());
+            // Another attempt, or another room, has the composer now.
+            if (recordingGeneration !== chatMediaPreparationGeneration) return;
+            voicePermissionPending = false;
             clearVoiceRecordingState();
             $(".chat-media-status").textContent = error?.name === "NotAllowedError"
                 ? "Microphone access was not allowed. Allow it in your browser settings, then try again."
@@ -5601,6 +5646,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     function resetChatMediaComposer({ keepGesture = false } = {}) {
+        voicePermissionPending = false;
         if (!keepGesture) voiceGesture.reset();
         voiceWaveform.reset();
         voiceMode = false;
@@ -6851,6 +6897,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     // Every way out of a room (back button, browser Back, tab switch, account
     // change) runs this, so typing, receipts and timers always stop.
     function leaveRoom() {
+        pauseRoomAudio();
         cancelTimelineGestures?.();
         reactions.reset();
         schoolOffer?.abort();

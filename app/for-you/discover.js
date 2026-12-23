@@ -17,7 +17,7 @@ import { COPY, formatShort } from "./model.js";
 import { createSearchAccounts } from "./discover-accounts.js";
 import { ICONS, esc, onAvatarError } from "./view.js";
 import { createPostPlayer } from "./controller.js";
-import { isWebOff, linkExpiry } from "./contract.js";
+import { isWebOff, linkExpiry, setVideoSource } from "./contract.js";
 import { screenElement, whenHidden } from "./profile.js";
 import { createSoundHero, soundDuration, soundVideo } from "./sound-hero.js";
 import { supportPrompt } from "./support.js";
@@ -188,7 +188,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             const audio = request.audio = new Audio();
             if (!hero) audio.addEventListener("ended", finish, { signal });
             audio.addEventListener("error", finish, { signal });
-            audio.src = detail.audio_url;
+            setVideoSource(audio, detail.audio_url, { request_headers: detail.audio_request_headers });
             if (hero) await hero.play(audio);
             else await audio.play();
         } catch (error) {

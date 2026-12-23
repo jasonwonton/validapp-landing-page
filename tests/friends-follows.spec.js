@@ -115,13 +115,16 @@ test("search filters the tab by name or @username", async ({ page }) => {
     await expect(list).toContainText("No one matches “zzz”.");
 });
 
-test("For You profiles on: Friends | Sent only", async ({ page }) => {
-    const list = await openList(page, "&identities=1");
-    await expect(tabs(list)).toHaveText(["4 Friends", "2 Sent"]);
-    await list.locator("[data-friends-list-tab=sent]").click();
-    await expect(list.locator("[data-friends-list-explainer]")).toHaveText("Friend requests you sent that are waiting for an answer.");
-    await expect(rows(list)).toHaveCount(2);
-    await expect(rows(list).locator(".friends-pill")).toHaveText(["Requested", "Requested"]);
+test("For You profiles on: Friends and Sent are both on the one page, so its title opens nothing", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&recap=off&tab=chats&identities=1");
+    await page.getByRole("button", { name: /^sign in$/i }).first().click();
+    await page.locator("[data-open-friends]").click();
+    const screen = page.locator("#friendsScreen");
+    await expect(screen.getByRole("heading", { name: "Friends · 4" })).toBeVisible();
+    await expect(screen.locator("[data-friends-action=open-list]")).toHaveCount(0);
+    const sent = screen.locator(".friends-sent .friends-row");
+    await expect(sent).toHaveCount(2);
+    await expect(sent.locator(".friends-pill")).toHaveText(["Requested", "Requested"]);
 });
 
 test("an older server without the follows lists: friends and requests still show", async ({ page }) => {

@@ -18,7 +18,8 @@ test("initial shell parks inactive dialogs until first use", async ({ page }) =>
     // v93 adds one reconnect button to the 450-node shell; the onboarding
     // parity release parks two more sheets (add school, friends) and the
     // session recovery card replaces the sign-in card.
-    expect(shell.elements).toBeLessThanOrEqual(454);
+    // 468 since the Play, Friends and Settings screens of December 2026.
+    expect(shell.elements).toBeLessThanOrEqual(468);
     expect(shell.parked).toBeGreaterThanOrEqual(20);
 
     // The age screen is the signed-out root, so sign-up is already mounted.

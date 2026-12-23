@@ -81,7 +81,7 @@ async function safetyFlows() {
 // sheet, "resume" at a start. It borrows these startup functions from here:
 // importing them itself would split them out of the first load, which is at
 // its budget (scripts/check-performance-budgets.mjs).
-const parents = (step) => import("./parents/index.js").then((module) => module[step](api, [endWebSession, feedVoterLine, withSignOutLock]), () => 0);
+const parents = (step) => import("./parents/index.js").then((module) => module[step](api, [endWebSession, feedVoterLine, withSignOutLock, parentCodeCheck]), () => 0);
 let votesAreInPromise = null;
 function votesAreIn() {
     votesAreInPromise ||= import("./votes-are-in/index.js").then(({ createVotesAreIn }) => createVotesAreIn({
@@ -129,6 +129,7 @@ function syncForYou() {
         feedTabActive: () => state.activePanel === "feed" && document.body.classList.contains("authenticated"),
         openScreen: (screen) => openDetailScreen(screen),
         closeScreen: (screen) => closeDetailScreen(screen),
+        notifications: () => (demoMode && demoNotificationBridge()) || chatNotificationBridge,
     })).catch((error) => {
         forYouPromise = null;
         throw error;
@@ -608,6 +609,7 @@ const state = {
     personalFeedItems: [],
     personalFeedHasMore: false,
     personalFeedLoaded: false,
+    tbhLoaded: false,
     personalInboxVisible: false,
     personalInboxCutoff: null,
     tabScrollPositions: { feed: 0, play: 0, chats: 0, profile: 0 },
@@ -635,7 +637,7 @@ const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedUnread", "feedCla
     "selectedClassmateTopQuestionsAllTime", "passkeyStatus", "godModeCancellation",
     "godModeBilling", "godModeCheckoutBusy", "godModePlan", "stripeCheckout", "contactClassmateIds", "optimisticEarnedProfile", "pendingProfileInformation", "profileDraft",
     "profilePanelLoadedAt", "feedLoadedAt", "personalFeedItems", "personalFeedHasMore",
-    "personalFeedLoaded", "tabScrollPositions", "feedSearch", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
+    "personalFeedLoaded", "tbhLoaded", "tabScrollPositions", "feedSearch", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
     "pendingQuestionDraft", "questionArtworkFile", "questionArtworkSourceFile", "questionArtworkPreviewURL", "questionArtworkProcessing",
     "pendingProfilePhoto", "askStoryFile", "askStoryShareURL", "profilePrompt", "pendingAskPrompt", "askLinkBusy", "pendingAskActivation", "pendingAuraPurchase", "selectedAnonymousQuestionId", "anonymousInbox",
     "blockedPeopleRead", "blockedPeopleAccount"];
@@ -775,7 +777,7 @@ HTMLDialogElement.prototype.showModal = function showMountedModal() {
 
 // Android Back (and browser Back) closes the top sheet instead of leaving the
 // screen: each app sheet gets a history entry while it is open.
-const BACK_CLOSES_SHEET = "dialog.modal, dialog.ui-sheet, dialog.feedback-sheet, dialog.profile-photo-viewer, [data-chat-settings-dialog]";
+const BACK_CLOSES_SHEET = "dialog.modal, dialog.ui-sheet, dialog.feedback-sheet, dialog.profile-photo-viewer, dialog.story-viewer, dialog.story-sheet, [data-chat-settings-dialog]";
 const SHEET_REQUIRES_ACTION = "#askSafetyNoticeDialog, #pendingDeletionDialog";
 let sheetSerial = 0;
 
@@ -796,6 +798,7 @@ function trackSheetHistory(dialog) {
         return;
     }
     if (history.state?.sheet !== dialog.id) history.pushState({ ...history.state, validApp: true, sheet: dialog.id }, "", location.href);
+    state.unwoundSheets?.delete(dialog.id);
     dialog.addEventListener("close", () => {
         // A detail screen that closed together with this sheet already unwound
         // both history entries (closeDetailScreen).
@@ -1059,10 +1062,13 @@ function handleAppPopState(event) {
     if (!document.body.classList.contains("authenticated")) return;
     // An entry for a sheet that is no longer open (e.g. Classmates, closed when a profile opened over it,
     // then that profile left for a chat) is stale: step past it, so Back and the tabs see the screen as it is.
+    // The same when two sheets close together: only the top one's entry was popped by its own close.
     const sheetId = event.state?.sheet;
-    if (sheetId && !state.ignoreSheetPopState && !document.getElementById(sheetId)?.open
+    if (sheetId && !document.getElementById(sheetId)?.open
         && !deferredSheets.some((dialog) => dialog.id === sheetId)) {
         state.deferredSheets = deferredSheets.length ? new Set(deferredSheets) : null;
+        // Its close event may still be queued: that must not step back again, out of the app.
+        (state.unwoundSheets ||= new Set()).add(sheetId);
         historyBack();
         return;
     }
@@ -1622,16 +1628,8 @@ async function showSignedIn() {
         renderProfileHeader();
         renderFeedGate();
         // A cold notification may have arrived before this account signed in.
-        const push = new URL(location.href);
-        if (hintedBoostPush(push.searchParams)) {
-            const allowed = await matchesBoostRecipient(push.searchParams);
-            if (!current()) return;
-            if (!allowed && push.href === location.href) {
-                for (const key of ["notification", "target_user_id", "boost_type", "r"]) push.searchParams.delete(key);
-                if (push.searchParams.get("tab") === "profile") push.searchParams.delete("tab");
-                history.replaceState(history.state, "", push);
-            }
-        }
+        await checkLaunchPush();
+        if (!current()) return;
         initializeAppNavigation();
         syncForYou();
         void refreshBanner({ force: true });
@@ -1642,7 +1640,7 @@ async function showSignedIn() {
         if (!current()) return;
         if (chatsEnabled || storiesOn()) warmChatsRoute();
         await handleNotificationRoute();
-        await handleForYouLinkRoute();
+        await handleOpenLink();
         await handleGodModeManagementRoute();
         void openPendingSharedLink();
         offerChromeCard(current);
@@ -1761,19 +1759,31 @@ function openChatFromElsewhere(chatId) {
     switchPanel("chats", { historyMode: "replace", restoreScroll: false });
 }
 
-// Older pushes have no recipient. Check hinted ones before opening a
-// profile on launch or dismissing the current screen in a running app.
-function hintedBoostPush(params) {
-    return params.has("r") && ["targeted_by_boost", "aura_gifted", "boost_expired", "target_voted"].includes(params.get("notification"));
-}
+// What a tapped push's link can carry besides its tab and chat (six7 app/services/web_push.py).
+const PUSH_LINK_PARAMS = ["notification", "open", "r", "bell", "notice_id", "tbh_request_id", "tbh_response_id", "question_answer_id",
+    "submission_id", "streak_warning_id", "feedback_id", "activity_id", "comment_id", "root_comment_id", "boost_type", "target_user_id",
+    "anonymous_question_id", "anonymous_answer_id", "identity_id", "post_id", "for_you_chat_id", "plan_id"];
 
-async function matchesBoostRecipient(params) {
+// PushTapRoute.isForAnotherAccount: `r` names the account a push was for
+// (push-recipient.js). Older links have none and open as before.
+async function pushIsForThisAccount(params) {
+    if (!params.has("r")) return true;
     const current = accountScope();
-    const userId = api.user?.id;
     try {
         const { linkIsForSignedInAccount } = await import("./push-recipient.js");
-        return await linkIsForSignedInAccount(params, userId, { requireHint: true }) && current();
+        return await linkIsForSignedInAccount(params, api.user?.id) && current();
     } catch { return false; }
+}
+
+// Before the first tab shows. Another account's push only opens the app.
+async function checkLaunchPush() {
+    const url = new URL(location.href);
+    if (!url.searchParams.has("r")) return;
+    const allowed = await pushIsForThisAccount(url.searchParams);
+    if (url.href !== location.href) return;
+    if (!allowed) for (const name of [...PUSH_LINK_PARAMS, "tab", "chat", "message", "requests", "story", "viewers"]) url.searchParams.delete(name);
+    else if (!url.searchParams.has("open")) url.searchParams.delete("r");
+    history.replaceState(history.state, "", url);
 }
 
 function focusProfileNotification(target) {
@@ -1905,23 +1915,10 @@ async function handleNotificationRoute() {
             if (commentId && commentsEnabled()) await openCommentsForTarget("poll", answerId, { commentId, rootCommentId });
         }
     }
-    if (hintedBoostPush(params)) params.delete("r");
-    params.delete("notification");
-    params.delete("tbh_request_id");
-    params.delete("tbh_response_id");
-    params.delete("question_answer_id");
-    params.delete("submission_id");
-    params.delete("streak_warning_id");
-    params.delete("feedback_id");
-    params.delete("activity_id");
-    params.delete("comment_id");
-    params.delete("root_comment_id");
-    params.delete("boost_type");
-    params.delete("target_user_id");
-    params.delete("anonymous_question_id");
-    params.delete("anonymous_answer_id");
-    params.delete("open");
-    params.delete("notice_id");
+    const open = params.get("open");
+    for (const name of PUSH_LINK_PARAMS) params.delete(name);
+    // Votes are in shows over the Feed: handleOpenLink opens it next.
+    if (notification === "feed" && open) params.set("open", open);
     history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
 }
 
@@ -1963,14 +1960,27 @@ async function routeToAppURL(href) {
     const requested = target.searchParams.get("tab");
     // The Pokes list opens over the tab the person is on, and Back returns to it.
     const stay = target.searchParams.get("notification") === "pokes" && state.activePanel;
-    const panel = ["feed", "play", "chats", "profile"].includes(requested) ? requested : stay || "feed";
-    const url = `${target.pathname}${target.search}`;
+    let panel = ["feed", "play", "chats", "profile"].includes(requested) ? requested : stay || "feed";
+    let url = `${target.pathname}${target.search}`;
     if (!api?.hasSession() || !document.body.classList.contains("authenticated")) {
         // Signed-out or still starting: sign-in picks the route up from the URL.
         history.replaceState(history.state, "", url);
         return;
     }
-    if (hintedBoostPush(target.searchParams) && !await matchesBoostRecipient(target.searchParams)) return;
+    if (!await pushIsForThisAccount(target.searchParams)) return;
+    const open = target.searchParams.get("open");
+    if (!open) target.searchParams.delete("r");
+    // As on the iPhone, these cover whatever tab or chat is up, and Back returns to it.
+    const covers = /^(for_you_chat|hangout|camera)/.test(open || "") && state.activePanel;
+    if (covers) {
+        panel = covers;
+        const here = new URLSearchParams(location.search);
+        for (const name of ["tab", "chat", "requests"]) {
+            if (here.has(name)) target.searchParams.set(name, here.get(name));
+            else target.searchParams.delete(name);
+        }
+    }
+    url = `${target.pathname}${target.search}`;
     closeVisibleDetailScreens({ fromHistory: true });
     for (const dialog of $$("dialog.modal[open]")) {
         if (!dialog.matches("#pendingDeletionDialog, #askSafetyNoticeDialog")) dialog.close();
@@ -1982,36 +1992,33 @@ async function routeToAppURL(href) {
     }
     if (target.searchParams.has("notification")) {
         await handleNotificationRoute();
+        await handleOpenLink();
         return;
     }
+    if (covers) return handleOpenLink();
     // Switching (even to the current tab) re-activates the route, which reads
     // ?chat=/&message=/&call= itself.
     switchPanel(panel, { historyMode: "none", restoreScroll: false });
     if (panel === "feed" && target.searchParams.has("story")) await (await prepareFeedView()).refreshStories?.();
-    if (target.searchParams.has("open")) await handleForYouLinkRoute();
+    if (open) await handleOpenLink();
 }
 
-// For You's push destinations (?open=for_you_profile|for_you_follow_requests|
-// for_you_post&…): the one place `open` is read. Only while For You may show,
-// only for the account the push was for (push-recipient.js: `r` must be
-// there and match), then the link's parameters leave the URL. An older
-// build ignores `open` and lands on the Feed.
-const FOR_YOU_LINK_PARAMS = ["open", "identity_id", "post_id", "comment_id", "root_comment_id", "r"];
-async function handleForYouLinkRoute() {
+// A link's `open` screen (routes/push-links.js). Its parameters leave the URL
+// first. An older build ignores `open` and lands on the link's tab.
+async function handleOpenLink() {
     const url = new URL(location.href);
-    const open = url.searchParams.get("open");
-    if (!open) return;
     const params = new URLSearchParams(url.search);
-    for (const name of FOR_YOU_LINK_PARAMS) url.searchParams.delete(name);
+    if (!params.has("open")) return;
+    for (const name of PUSH_LINK_PARAMS) url.searchParams.delete(name);
     history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
-    const userId = api?.user?.id;
-    if (!["for_you_profile", "for_you_follow_requests", "for_you_post"].includes(open) || !userId || !forYouMayShow()) return;
-    const { linkIsForSignedInAccount } = await import("./push-recipient.js");
-    if (!(await linkIsForSignedInAccount(params, userId, { requireHint: true })) || api?.user?.id !== userId) return;
+    const current = accountScope();
+    if (!current()) return;
     syncForYou();
-    const forYou = await forYouPromise?.catch(() => null);
-    if (api?.user?.id !== userId) return;
-    await forYou?.openFromLink?.(open, params).catch(() => null);
+    await import("./routes/push-links.js").then(({ openPushLink }) => openPushLink(params, {
+        api, state, demoMode, current, chatsOn, showToast, switchPanel, votesAreIn, openCamera, openQuestionDialog, openChatFromElsewhere,
+        openDetailScreen, closeDetailScreen, openInbox: openProfileInbox, friends: () => friendsMayShow() ? friends() : null,
+        forYou: () => forYouMayShow() ? forYouPromise : null,
+    })).catch(() => null);
 }
 
 function handleServiceWorkerMessage(event) {
@@ -2035,8 +2042,10 @@ function handleServiceWorkerMessage(event) {
 
 // iOS shows chat pushes as an in-app banner while the app is open; the worker
 // hands them here instead of showing a second, system notification.
-function showInAppPushBanner({ title = "Valid", body = "", url = "" } = {}) {
+function showInAppPushBanner({ title = "Valid", body = "", url = "", forYouChatId } = {}) {
     if (!document.body.classList.contains("authenticated")) return;
+    // Never for the For You room on screen, which already shows the message.
+    if (forYouChatId && $$(".detail-screen:not(.hidden)").at(-1)?.dataset.forYouChat === forYouChatId) return;
     let banner = $("#inAppPushBanner");
     if (!banner) {
         banner = document.createElement("button");
@@ -4178,11 +4187,19 @@ async function openSchoolRoster({ targeted = false, targetBack = false, restore 
 // the Friends page and list, Quick Add and the profile's friend button. Loaded
 // after sign-in with /config friends_enabled (the demo's /config has no flag).
 let friendsPromise = null;
+// Find your friends, in the Friends page's place for it: loaded with the page,
+// so it is there before the page shows (contacts/row.js).
+let contactsRow = null;
+async function fillContactsRow(screen) {
+    contactsRow ||= await import("./contacts/row.js").then(async (row) => { await row.ready(); return row; });
+    contactsRow.fill(screen);
+}
 const friendsMayShow = () => Boolean(api?.user?.id) && (state.config?.friends_enabled === true || (demoMode && state.config?.friends_enabled !== false));
 function friends() {
+    if (!contactsRow && document.documentElement.hasAttribute("data-contacts-offered")) void fillContactsRow(null).catch(() => null);
     friendsPromise ||= import("./friends/index.js").then(({ createFriends }) => createFriends({
         getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getConfig: () => state.config,
-        openScreen: (screen) => openDetailScreen(screen),
+        openScreen: (screen) => { void fillContactsRow(screen).catch(() => null); openDetailScreen(screen); },
         closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
         openChat: openChatFromElsewhere, openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,
         async reviewOutsideChats(card, current) {
@@ -5020,6 +5037,7 @@ function openParentApproval() {
         getAPI: () => api,
         demoMode,
         getInstallId: deviceInstallationId,
+        botCheck: parentCodeCheck,
         onApproved: (approval) => {
             parentApproval = approval;
             renderSignupPhoneWords();
@@ -5334,6 +5352,15 @@ async function getSignupTurnstileToken(container = "#signupTurnstile") {
     const immediateToken = turnstile.getResponse(state.turnstileWidgetId);
     if (immediateToken) settleTurnstileWaiter("resolve", immediateToken);
     return tokenPromise;
+}
+
+// The same check before a parent's code is texted (six7 parent_code_guard.py).
+// `slot` is an empty element on that screen. A check that can't finish sends
+// none: a server that needs one refuses in its own words, others go on.
+async function parentCodeCheck(slot) {
+    if (demoMode || !await turnstileSiteKey().catch(() => "")) return null;
+    try { return await getSignupTurnstileToken(slot); } catch { return null; }
+    finally { resetSignupTurnstile({ remove: true }); }
 }
 
 function resetSignupSchoolPicker() {
@@ -7301,6 +7328,7 @@ function asks() {
         getInbox: () => state.anonymousInbox,
         getInboxView: () => ({
             personal: state.feedType === "personal", filter: state.personalInboxFilter, searching: Boolean(state.feedSearch.trim()),
+            loaded: Boolean(state.personalFeedLoaded && state.anonymousInbox && state.tbhLoaded),
             // Ask a classmate's School row (FeedView+SchoolFeed.swift).
             schoolAll: state.feedType === "school" && state.schoolFeedContent === "all" && !state.myVotesOnly && !state.feedSearch.trim(),
             askMeOn: state.config?.enable_ngl_link !== false, hasSchool: Boolean(state.profile?.school_id),
@@ -7322,6 +7350,7 @@ function asks() {
         // The Inbox's Ask Me card (asks/inbox-card.js).
         getConfig: () => state.config,
         shareStory: startAskStoryShare,
+        drawStory: async (prompt, scale) => (await shareCards()).askStoryCanvas("instagram", prompt, scale),
         copyText: copyShareLink,
         onLinkChange: (link) => { state.askLink = link; renderAskLink(); },
         openLinkSettings: openAskLinkSettings,
@@ -7404,6 +7433,7 @@ async function loadTbhContent() {
         state.tbhInboxItems = [];
         state.tbhSentItems = [];
         state.schoolTbhItems = [];
+        state.tbhLoaded = true;
         renderFeed();
         return;
     }
@@ -7445,6 +7475,7 @@ async function loadTbhContent() {
     }
     if (inbox.status === "fulfilled") state.tbhInboxItems = (inbox.value.items || []).map(mergePublicReaction);
     if (sent.status === "fulfilled") state.tbhSentItems = (sent.value.items || []).map(mergePublicReaction);
+    state.tbhLoaded = true;
     tbhPages.start({ pending: pending.value, inbox: inbox.value, sent: sent.value }, mergePublicReaction, current);
     renderFeed();
     return inbox;
@@ -9450,7 +9481,6 @@ function renderAskLink() {
         const draw = (module) => module.mountProfileAsk(host, {
             active: Boolean(link.is_active), busy: state.askLinkBusy, theme: state.profilePrompt,
             onTheme: (theme) => { state.profilePrompt = theme; }, shareIconMarkup,
-            preview: async (prompt) => (await shareCards()).askStoryCanvas("instagram", prompt, 0.25),
         });
         if (asksView) return draw(asksView);
         const current = accountScope();
@@ -11381,7 +11411,7 @@ async function stopCallListener() {
     await import("./calls/service.js").then(({ stopCallListener: stop }) => stop(api)).catch(() => null);
 }
 
-function switchPanel(panel, { historyMode = "push", restoreScroll = true, tabTap = false, requestReview } = {}) {
+function switchPanel(panel, { historyMode = "push", restoreScroll = true, tabTap = false, ...chats } = {}) {
     if (!["feed", "play", "chats", "profile"].includes(panel)) return;
     if (panel === "chats" && !(state.config?.enable_chats === true && state.config?.enable_web_chats === true)) return;
     const previousPanel = state.activePanel;
@@ -11408,7 +11438,7 @@ function switchPanel(panel, { historyMode = "push", restoreScroll = true, tabTap
     syncForYou();
     // A return to the Inbox starts a new visit; redraw its chip counts.
     if (panel === "feed" && previousPanel !== panel && state.feedItems.length) renderFeed();
-    void activatePanelRoute(panel, tabTap, requestReview);
+    void activatePanelRoute(panel, tabTap, chats);
 }
 
 let panelScrollRestoreGeneration = 0;
@@ -11534,7 +11564,7 @@ async function openCamera({ startsWithStory = false, day1 = null } = {}) {
 // Tabs whose route code failed to load; the next visit or reconnect retries.
 const failedPanelRoutes = new Set();
 
-function activatePanelRoute(panel, tabTap, requestReview) {
+function activatePanelRoute(panel, tabTap, chats) {
     const context = { isCurrent: () => state.activePanel === panel };
     if (panel === "feed") Object.assign(context, {
         refreshGate: refreshFeedGateStatus,
@@ -11545,7 +11575,7 @@ function activatePanelRoute(panel, tabTap, requestReview) {
     });
     if (panel === "play") context.load = loadPlay;
     if (panel === "chats") {
-        Object.assign(context, chatsRouteContext(), { requestReview });
+        Object.assign(context, chatsRouteContext(), chats);
         if (pendingPlanInvite) {
             const viewer = api.user.id;
             context.takePlanInvite = () => {
@@ -12708,6 +12738,7 @@ const chatNotificationBridge = {
     install: () => openIOSInstall(),
     enable: enableWebPushFromPrompt,
     ensureSubscribed: (source) => resubscribeWebPushQuietly(source),
+    subscribed: () => Boolean(state.webPushSubscription) && !webPushTurnedOff(api.user?.id),
     record: (action, source) => api.recordNotificationPreferencesAction(action, source),
 };
 
@@ -12726,6 +12757,7 @@ function demoNotificationBridge() {
             return new Promise((resolve) => setTimeout(() => resolve({ permission, prompted, subscribed: permission === "granted" }), 150));
         },
         ensureSubscribed: () => Promise.resolve(false),
+        subscribed: () => permission === "granted",
         record: () => Promise.resolve(null),
     };
 }
@@ -13201,7 +13233,7 @@ function bindEvents() {
     $("#profilePanel").addEventListener("click", (event) => {
         if (event.target.closest("[data-profile-settings]")) openDetailScreen($("#profileSettingsScreen"));
         if (event.target.closest("[data-close-settings]")) closeDetailScreen($("#profileSettingsScreen"));
-        if (event.target.closest("[data-profile-friends]")) void friends().then((people) => people.open());
+        if (event.target.closest("[data-profile-friends]")) void friends().then((people) => people.open({ section: "friends" }));
         if (event.target.closest("[data-open-god-mode]")) openGodModePitch();
         if (event.target.closest("[data-edit-photo]")) {
             if (state.pendingProfilePhoto?.status === "uploading") return;
@@ -13329,7 +13361,7 @@ function bindEvents() {
         try {
             const { openPrivacy } = await safety();
             await openPrivacy({
-                api, userId,
+                api, userId, parentCodeCheck,
                 showsActivityStatus: state.config?.enable_chats === true && state.config?.enable_web_chats === true,
                 presence: chatPresence,
                 openBlocked: async () => {

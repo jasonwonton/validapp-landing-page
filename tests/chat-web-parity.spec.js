@@ -246,7 +246,7 @@ test("the user event stream closes while hidden and repairs on return", async ({
         const root = document.createElement("div");
         document.body.append(root);
         const view = createChatsView({ root, api, getUser: () => ({ id: "sse-user" }), getConfig: () => ({ enable_chats: true, enable_web_chats: true }) });
-        await view.activate({});
+        await view.activate({ isCurrent: () => true });
         const openedFirst = sources.length === 1 && !sources[0].closed;
         hidden = true;
         document.dispatchEvent(new Event("visibilitychange"));

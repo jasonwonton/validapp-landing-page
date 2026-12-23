@@ -1,9 +1,23 @@
-/* Friends and Add (friends/). Tokens from app/styles.css only; the two
-   colours below are the ones the app already uses for them (iOS systemGreen
-   on Play's invite, systemOrange for warnings). */
+/* Friends and Add (friends/). Tokens from app/styles.css; the colours below
+   are the iPhone's own for these (Six7Theme positiveGreen, error, warning,
+   and iOS systemGreen, systemRed and link), light then dark. */
 .friends-screen, .chat-people-list, .chat-search-people, .chat-requests-screen, .chat-fans-screen, .quick-add, .friend-profile-slot, .friends-header-button {
     --friends-accept: #34c759;
-    --friends-warning: #ff9500;
+    --friends-warning: #ffcc00;
+    --friends-yes: #33b34d;
+    --friends-no: #ff3b30;
+    --friends-count: #ff3b30;
+    --friends-link: #007aff;
+    --friends-placeholder: rgba(60,60,67,.3);
+}
+:root[data-theme="dark"] :is(.friends-screen, .chat-people-list, .chat-search-people, .chat-requests-screen, .chat-fans-screen, .quick-add, .friends-header-button) {
+    --friends-accept: #61d98f;
+    --friends-warning: #ffd166;
+    --friends-yes: #61d98f;
+    --friends-no: #ff7a78;
+    --friends-count: #ff453a;
+    --friends-link: #73b5ff;
+    --friends-placeholder: rgba(235,235,245,.3);
 }
 
 /* MARK: Chats header */
@@ -42,20 +56,32 @@
     background: var(--white);
 }
 #friendsScreen { scroll-padding-top: calc(120px + env(safe-area-inset-top)); }
+#friendsScreen .friends-screen-header { border-bottom-color: transparent; }
 #friendsScreen .friends-search {
-    border: 1px solid color-mix(in srgb, var(--outline) 15%, transparent);
+    min-height: 42px;
+    margin-bottom: 4px;
+    padding: 0 14px;
+    border-color: transparent;
     border-radius: 999px;
+    background: none;
     font-size: 16px;
     position: sticky;
     top: calc(62px + env(safe-area-inset-top));
     z-index: 2;
-    box-shadow: 0 0 0 7px var(--aqua);
 }
+/* The bar's own background, then the capsule: rows scroll away under it. */
+#friendsScreen .friends-search::before { content: ""; position: absolute; z-index: -2; inset: -9px -17px -7px; background: var(--aqua); }
+#friendsScreen .friends-search::after { content: ""; position: absolute; z-index: -1; inset: -1px; border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 999px; background: var(--white); }
 .friends-search:focus-within { outline: 2px solid var(--dark-teal); outline-offset: 2px; }
-.friends-search .ui-icon { width: 18px; height: 18px; color: var(--muted); }
+.friends-search .ui-icon { display: block; width: 18px; height: 18px; color: var(--muted); }
+#friendsScreen .friends-search .ui-icon { stroke-width: 2.6; }
+.friends-search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
+.friends-search-clear { flex: 0 0 auto; width: 44px; height: 40px; margin-right: -14px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; }
+.friends-search-clear[hidden] { display: none; }
 .friends-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px; text-overflow: ellipsis; outline: none; }
 
 .friends-search input::placeholder { color: color-mix(in srgb, var(--muted) 78%, var(--white)); opacity: 1; }
+#friendsScreen .friends-search input::placeholder { color: var(--friends-placeholder); }
 .friends-segments { display: flex; gap: 8px; }
 .friends-segments:empty { display: none; }
 .friends-segment {
@@ -80,7 +106,7 @@
     padding: 10px 14px;
     border: 1px solid color-mix(in srgb, var(--friends-warning) 60%, transparent);
     border-radius: 14px;
-    background: color-mix(in srgb, var(--friends-warning) 12%, var(--white));
+    background: color-mix(in srgb, var(--friends-warning) 20%, transparent);
     color: var(--ink);
     font: inherit;
     font-size: 14px;
@@ -88,8 +114,8 @@
 }
 .friends-limit .ui-icon { flex: 0 0 auto; width: 18px; height: 18px; color: var(--friends-warning); }
 .friends-error span:nth-child(2) { flex: 1; }
-.friends-error .ui-icon { width: 12px; height: 12px; }
-.friends-error-mark { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--friends-warning); color: var(--on-peach); font-size: 12px; }
+.friends-error .ui-icon { width: 12px; height: 12px; stroke-width: 3.4; }
+.friends-error-mark { flex: 0 0 auto; width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; background: var(--ink); color: var(--white); font-size: 12px; }
 
 .friends-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .friends-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
@@ -102,11 +128,15 @@
     font-size: 17px;
     font-weight: 400;
 }
-.friends-inline-title { display: inline-flex; align-items: center; gap: 4px; padding: 0; min-height: 28px; border: none; background: transparent; color: inherit; font: inherit; }
-.friends-inline-title .ui-icon { width: 14px; height: 14px; color: var(--muted); }
-.friends-section + .friends-section .friends-section-title, .friends-search-results .friends-row + h2 { margin-top: 6px; }
-.friends-count-badge { position: static; }
+/* The same words as a plain title; the taller touch area takes no room. */
+.friends-inline-title { margin: -14px 0; padding: 14px 0; border: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; cursor: pointer; }
+.friends-search-results .friends-row + h2 { margin-top: 6px; }
+.friends-count-badge { position: relative; top: -3px; left: auto; right: auto; min-width: 20px; height: 20px; margin: -2px 0 -2px 4px; background: var(--friends-count); font-size: 13px; }
 .friends-count-plain { color: var(--muted); }
+#friendsScreen .friends-section-title { line-height: 1.03; }
+#friendsScreen .friends-sent .friends-section-title { margin-top: 14px; font-size: 15px; }
+.friends-contacts-slot { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.friends-contacts-slot:empty { display: none; }
 
 .friends-card {
     border: 2px solid var(--outline);
@@ -127,78 +157,90 @@
 .friends-person-text small { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .friends-content .friends-row .friends-person-text { gap: 2px; line-height: 1.05; }
 .friends-content .friends-row .friends-face { width: 48px; height: 48px; }
-.friends-content .friends-suggestion .friends-school { color: #006adc; white-space: normal; overflow-wrap: anywhere; }
-:root[data-theme="dark"] .friends-content .friends-suggestion .friends-school { color: var(--blue); }
 .friends-person-text .friends-school { font-size: 12px; }
+#friendsScreen .friends-suggestion .friends-school { color: var(--friends-link); }
 
+/* The one page's rows, and a request's in Chats → Requests: the 3 px outline. */
+#friendsScreen .friends-card, .friends-request { border: 3px solid var(--control-border); }
+#friendsScreen .friends-card .friends-person-text, .friends-request .friends-person-text { gap: 3px; line-height: 1.03; }
+#friendsScreen .friends-row { gap: 12px; padding: 7px 11px; }
+/* Tight lines, without cutting the tails off g and y. */
+:is(#friendsScreen .friends-card, .friends-request) .friends-person-text > :is(strong, small) { margin-bottom: -3px; padding-bottom: 3px; }
 
 /* Requests */
-.friends-request { display: grid; gap: 9px; padding: 10px 12px; }
+.friends-request { display: grid; gap: 10px; padding: 11px; }
 .friends-request-person { display: flex; min-width: 0; align-items: flex-start; gap: 12px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-.friends-preview { display: flex; align-items: baseline; gap: 4px; min-width: 0; margin-top: 2px; font-size: 14px; }
+.friends-request .friends-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.friends-preview { display: flex; align-items: baseline; gap: 4px; min-width: 0; font-size: 14px; }
 .friends-preview-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .friends-preview-time { flex: 0 0 auto; color: var(--muted); }
-.friends-warning { display: grid; gap: 4px; padding: 10px; border: 1px solid color-mix(in srgb, var(--friends-warning) 60%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--friends-warning) 12%, var(--white)); }
+.friends-warning { display: grid; gap: 4px; padding: 10px; border: 1px solid color-mix(in srgb, var(--friends-warning) 60%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--friends-warning) 20%, transparent); }
 .friends-warning p { margin: 0; font-size: 13px; line-height: 1.35; }
+.friends-request .friends-warning p { font-size: 12px; line-height: 1.2; }
 .friends-request-actions { display: flex; align-items: center; gap: 6px; }
+/* ValidDecisionButtons: a red Remove and a green Add back. */
 .friends-decision {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
-    flex: 1;
+    gap: 10px;
+    flex: 1 1 0;
+    min-width: 0;
     min-height: 44px;
-    border: 2px solid var(--outline);
-    border-radius: 17px;
+    padding: 0 7px;
+    border: 3px solid var(--control-border);
+    border-radius: 18px;
+    color: var(--white);
     font: inherit;
-    font-size: 15px;
+    font-size: 16px;
     white-space: nowrap;
 }
-.friends-decision .ui-icon { height: 17px; width: 17px; stroke-width: 2.5; }
-.friends-decision-remove { background: var(--white); color: var(--ink); }
-.friends-decision-accept { background: var(--friends-accept); color: var(--on-peach); }
-/* Friends uses the iPhone's white labels. Deepen the fills for legibility. */
-.friends-requests .friends-decision-remove { background: #d62c37; color: #fff; }
-.friends-requests .friends-decision-accept { background: #17833b; color: #fff; }
-.friends-more, .friends-dismiss { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--muted); }
-.friends-more .ui-icon { width: 18px; height: 18px; }
-.friends-dismiss .ui-icon { width: 13px; height: 13px; stroke-width: 3; }
-.friends-see-all { display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: transparent; min-height: 44px; padding: 0 14px; color: var(--dark-teal); font: inherit; font-size: 15px; border-radius: 14px; }
-.friends-see-all .ui-icon { width: 14px; height: 14px; }
-
-/* Contacts on the web */
-.friends-find { width: 100%; min-height: 68px; display: grid; grid-template-columns: 48px minmax(0, 1fr) 16px; align-items: center; gap: 12px; padding: 8px 14px 8px 12px; font: inherit; cursor: pointer; }
-.friends-find .friends-face { background: var(--peach); color: var(--on-peach); }
-.friends-find .friends-face .ui-icon { width: 26px; height: 26px; fill: currentColor; stroke: none; }
-.friends-find > .ui-icon { width: 14px; height: 14px; color: var(--muted); stroke-width: 3; }
+.friends-decision .ui-icon { height: 13px; width: 13px; }
+.friends-decision-remove { margin-right: 4px; background: var(--friends-no); }
+.friends-decision-accept { background: var(--friends-yes); }
+.friends-decision:disabled { opacity: .6; }
+.friends-decision:not(:disabled):active { transform: scale(.98); }
+.friends-decision .friends-spinner { border-color: color-mix(in srgb, var(--white) 35%, transparent); border-top-color: var(--white); }
+/* 44 px to touch, in the iPhone's 34, 36 and 30 px of room. */
+.friends-more, .friends-dismiss { position: relative; width: 44px; height: 44px; flex: 0 0 auto; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--muted); }
+.friends-more { margin-inline: -5px; }
+.friends-row .friends-more { margin-inline: -4px; }
+.friends-more .ui-icon { width: 17px; height: 17px; fill: currentColor; stroke-width: 2.3; }
+.friends-more-busy { width: 36px; height: 44px; display: grid; place-items: center; }
+.friends-dismiss { margin: 0 -8px 0 -6px; padding-right: 2px; }
+.friends-dismiss .ui-icon { width: 17px; height: 17px; stroke-width: 2.7; }
+.friends-see-all { display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; background: transparent; min-height: 44px; padding: 0 14px; color: var(--dark-teal); font: inherit; font-size: 15px; border-radius: 14px; }
+.friends-see-all .ui-icon { width: 13px; height: 13px; }
 
 /* Rows */
 .friends-row { display: flex; align-items: center; gap: 8px; min-height: 70px; padding: 8px 8px 8px 12px; }
 .friends-row-person { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .friends-row-trailing { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+#friendsScreen .friends-inline .friends-row-trailing, #friendsScreen .friends-search-results .friends-row-trailing { gap: 12px; }
+#friendsScreen .friends-suggestion .friends-row-trailing { gap: 6px; }
 
-
-/* Pills (FriendAddButton) */
+/* Pills (FriendPillStyle): black on peach with a black outline in both themes. */
 .friends-pill {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
-    min-width: 80px;
+    gap: 6px;
+    min-width: 76px;
     min-height: 44px;
-    padding: 0 12px;
-    border: 2px solid var(--outline);
+    padding: 0 14px;
+    border: 2px solid var(--on-peach);
     border-radius: 999px;
     font: inherit;
-    font-size: 15px;
+    font-size: 16px;
     white-space: nowrap;
 }
-.friends-pill .ui-icon { width: 15px; height: 15px; }
-.friends-pill-follow { background: var(--peach); color: var(--on-peach); }
-.friends-pill-follow:disabled { opacity: var(--button-disabled-opacity); }
-.friends-pill-accept { border-color: transparent; background: var(--friends-accept); color: var(--on-peach); }
-.friends-pill-chat { background: var(--peach); color: var(--on-peach); }
-.friends-pill-quiet { min-width: 0; border: 0; background: transparent; color: var(--muted); }
+.friends-pill .ui-icon { width: 17px; height: 17px; }
+.friends-pill-follow, .friends-pill-chat, .friends-pill-busy { background: var(--peach); color: var(--on-peach); }
+.friends-pill-chat .ui-icon { width: 22px; height: 22px; }
+.friends-pill-follow:disabled { border-color: color-mix(in srgb, var(--muted) 35%, transparent); background: color-mix(in srgb, var(--muted) 18%, transparent); color: var(--muted); }
+.friends-pill-accept { background: var(--friends-accept); color: var(--on-peach); }
+.friends-pill .friends-spinner { border-color: color-mix(in srgb, var(--on-peach) 25%, transparent); border-top-color: var(--on-peach); }
+.friends-pill-quiet { min-width: 0; border: 0; background: transparent; color: var(--muted); font-size: 15px; }
 .friends-pill-button { cursor: pointer; border: 1px solid var(--outline); }
 
 .friends-empty-card { overflow-wrap: anywhere; display: grid; justify-items: center; gap: 10px; padding: 24px; border: 2px solid var(--outline); border-radius: 20px; background: var(--white); text-align: center; }
@@ -207,13 +249,18 @@
 .friends-empty-icon { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--dark-teal) 12%, transparent); color: var(--dark-teal); }
 .friends-empty-icon .ui-icon { width: 24px; height: 24px; }
 .friends-retry { width: auto; min-height: 44px; padding: 0 22px; }
+#friendsScreen .friends-empty-card { border: 3px solid var(--control-border); }
 
 .friends-loading { display: grid; place-items: center; padding: 40px 0; }
+.friends-inline .friends-loading { padding: 10px 0; }
 .friends-spinner { width: 18px; height: 18px; border: 2px solid color-mix(in srgb, var(--ink) 25%, transparent); border-top-color: var(--ink); border-radius: 50%; animation: friends-spin .8s linear infinite; }
 @keyframes friends-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .friends-spinner { animation-duration: 2.4s; } }
 
 .friends-search-results { display: grid; gap: 10px; }
+/* People you haven't added (NewChatPersonRow): a hairline, not the heavy outline. */
+#friendsScreen .friends-search-results .friends-found { border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 19px; }
+#friendsScreen .friends-found .friends-person-text small { font-size: 12px; }
 .friends-explainer { margin: 0; color: var(--muted); font-size: 14px; text-align: center; }
 .friends-list { display: grid; gap: 10px; }
 .friends-more-failed { margin: 0; color: var(--muted); font-size: 14px; text-align: center; }
@@ -273,9 +320,12 @@
 .friend-profile-error { margin: 0; color: var(--danger-text); font-size: 14px; text-align: center; }
 
 @media (max-width: 360px) {
-    .friends-suggestion { padding-block: 6px; }
-    .friends-suggestion .friends-row-person { gap: 8px; }
-    .friends-suggestion .friends-row-trailing { flex-direction: column-reverse; align-items: flex-end; gap: 0; }
+    /* The X and … go above the pill, so names and schools keep their room. */
+    #friendsScreen .friends-row-person { gap: 8px; }
+    #friendsScreen .friends-row { gap: 6px; }
+    #friendsScreen :is(.friends-suggestion, .friends-inline .friends-row, .friends-search-results .friends-row) .friends-row-trailing { flex-direction: column-reverse; align-items: flex-end; gap: 0; }
+    #friendsScreen .friends-row :is(.friends-dismiss, .friends-more) { margin-block: -6px; }
+    .friends-decision { gap: 6px; }
     .friends-search input::placeholder { font-size: 13px; }
     .friends-suggestion .friends-person-text small { white-space: normal; overflow-wrap: anywhere; }
 }

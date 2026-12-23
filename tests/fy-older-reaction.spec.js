@@ -55,8 +55,12 @@ async function history(page, theme = "light", earlier = true) {
     }, modulePath("for-you/profile-gate.js"));
     const dm = page.locator(".fy-dm");
     await dm.locator(".dm-row").first().click();
-    if (earlier) await dm.locator(".dm-scroll").evaluate(el => { el.scrollTop = 0; });
-    await expect(dm.locator(".dm-line")).toHaveCount(earlier ? 100 : 50);
+    // The newest page draws at the bottom; reaching the top then loads the one before it.
+    await expect(dm.locator(".dm-line")).toHaveCount(50);
+    if (earlier) {
+        await dm.locator(".dm-scroll").evaluate(el => { el.scrollTop = 0; });
+        await expect(dm.locator(".dm-line")).toHaveCount(100);
+    }
     await dm.locator(".dm-scroll").evaluate(el => { el.scrollTop = 240; });
     await page.evaluate(() => { reads.length = 0; });
     return dm;
