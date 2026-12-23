@@ -71,9 +71,6 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         } else if (err.status === 404 && code === "chat_unavailable") refusalLine = readOnly;
         else if (err.status === 409 && code === "request_limit") refusalLine = requestLimit;
         else return false;
-        // A read started before the refusal can't restore permission. Keep
-        // history and safety controls available even if the next read fails.
-        version++;
         renderControls();
         refreshSoon();
         return true;
@@ -127,16 +124,13 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
                 menu.replaceChildren();
             }
         }
-        if (refusalLine) controls.textContent = refusalLine;
-        else if (received() && room.can_send === true) {
-            controls.innerHTML = `<p>Accept this message request?</p>${action("decline", "Decline")}${action("accept", "Accept")}`;
-        } else if (room.state === "request_sent" && room.requests_left === 0) {
-            controls.textContent = requestLimit;
-        } else if (room.can_send !== true) {
-            controls.textContent = readOnly;
-        } else {
-            controls.textContent = room.state === "request_sent" ? "Message request" : "";
-        }
+        if (received()) {
+            const reason = refusalLine || (room.can_send !== true && readOnly);
+            controls.innerHTML = `<p>${esc(reason || "Accept this message request?")}</p>${action("decline", "Decline")}${reason ? "" : action("accept", "Accept")}`;
+        } else if (refusalLine) controls.textContent = refusalLine;
+        else if (room.state === "request_sent" && room.requests_left === 0) controls.textContent = requestLimit;
+        else if (room.can_send !== true) controls.textContent = readOnly;
+        else controls.textContent = room.state === "request_sent" ? "Message request" : "";
     }
     function render(pin = atBottom(), prepend = false) {
         reconcileSelection();
@@ -156,7 +150,10 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
 
     async function load(older = false) {
         if (!valid() || document.hidden || loading || busy || draft.busy() || (older && !before)) return;
-        const current = version;
+        // A send refusal invalidates an older grant, but a denial of
+        // history from that same read still has to clear the room.
+        const current = version, priorRefusal = refusalLine;
+        const fresh = () => valid() && current === version && priorRefusal === refusalLine;
         loading = true;
         clearTimeout(timer);
         try {
@@ -166,7 +163,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
                 else if (!path && options.peerId) next = await write("", { peer_identity_id: options.peerId, client_request_id: openId });
                 else next = await read(path || "/" + enc(options.chatId));
             }
-            if (!valid() || document.hidden || current !== version) return;
+            if (!fresh() || document.hidden) return;
             if (!next.id || next.identity_id !== actor || (room && (room.id !== next.id || room.peer_identity_id !== next.peer_identity_id))
                 || (options.chatId && options.chatId !== next.id) || (options.peerId && options.peerId !== next.peer_identity_id)) return back();
             // A revoked room header takes effect even if history is offline.
@@ -176,7 +173,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             }
             path = "/" + enc(next.id);
             const page = await read(path + "/messages", older ? { before } : {});
-            if (!valid() || current !== version || busy || draft.busy()) return;
+            if (!fresh() || busy || draft.busy()) return;
             const initial = !room;
             room = next;
             if (!older) {
@@ -201,7 +198,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
                 messages.clear();
                 reconcileSelection();
                 room = null;
-            }
+            } else if (priorRefusal !== refusalLine) return;
             error.innerHTML = `${esc(err.detail?.message || "Couldn't load messages.")} ${action("retry", "Try again")}`;
         } finally {
             loading = false;

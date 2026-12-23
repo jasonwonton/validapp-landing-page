@@ -32,6 +32,7 @@ async function enter(page, code, status, { received = false, width = 320, theme 
         window.syncRoom = () => stream.dispatchEvent(new MessageEvent("chat", { data: JSON.stringify({ type: "resync" }) }));
         api.request = async (url, options) => {
             const route = new URL(url, location.origin).pathname;
+            if (route.endsWith("/decline") && options?.method === "POST") writes.push("decline");
             if (/\/(messages|accept|typing|reaction)$/.test(route) && options?.method) {
                 writes.push(route.split("/").pop());
                 if (route.endsWith("/typing")) return;
@@ -43,7 +44,9 @@ async function enter(page, code, status, { received = false, width = 320, theme 
                 if (mode === "offline") throw { status: 503 };
                 if (mode === "unavailable") throw { status: 404, detail: { code: "chat_unavailable", message: "Fixture unavailable" } };
                 const room = await request(url, options);
-                if (mode === "hold") await new Promise(resolve => { window.release = resolve; });
+                if (mode === "hold") await new Promise((resolve, reject) => {
+                    window.release = denial => denial ? reject({ status: denial, detail: { message: "Fixture denied" } }) : resolve();
+                });
                 return { ...room, can_send: mode !== "denied" };
             }
             return request(url, options);
@@ -126,13 +129,46 @@ test("an allowed recheck cannot reopen a room after switching profiles", async (
     expect(await page.evaluate(() => writes)).toEqual(["typing", "messages"]);
 });
 
-test("a paused incoming request cannot be accepted twice", async ({ page }) => {
-    const dm = await enter(page, "for_you_messaging_paused", 404, { received: true });
-    await button(dm, "Accept").click();
-    await expect(dm.locator("[data-controls]")).toHaveText(pauseLine, { timeout: 1500 });
-    await expect(button(dm, "Accept")).toHaveCount(0);
+for (const status of [403, 404]) test("a concurrent read denial clears history after a refused send: " + status, async ({ page }) => {
+    const dm = await enter(page, "chat_unavailable", 404);
+    await page.evaluate(() => { window.nextRead = "hold"; syncRoom(); });
+    await page.waitForFunction(() => Boolean(window.release), null, { timeout: 1800 });
+    await submit(dm);
+    await expect(dm.locator("[data-controls]")).toContainText("no longer send");
+    await expect(dm.locator(".dm-line").first()).toBeVisible();
+    await page.evaluate(status => { window.nextRead = "offline"; release(status); }, status);
     await expect(dm.locator("[data-error]")).toContainText("Couldn't load messages.");
-    expect(await page.evaluate(() => writes)).toEqual(["accept"]);
+    await expect(dm.locator("[data-messages]")).toBeEmpty({ timeout: 900 });
+    await expect(dm.locator("textarea")).toBeHidden();
+    await expect(dm.locator("[data-options]")).toBeHidden();
+});
+
+for (const mode of ["paused", "read-only"]) test("Decline still requires confirmation when a request is " + mode, async ({ page }, info) => {
+    const dm = await enter(page, "for_you_messaging_paused", 404, { received: true, theme: mode === "paused" ? "light" : "dark" });
+    if (mode === "paused") {
+        await button(dm, "Accept").click();
+        await expect(dm.locator("[data-controls]")).toContainText(pauseLine, { timeout: 1500 });
+        await expect(dm.locator("[data-error]")).toContainText("Couldn't load messages.");
+        await expect(button(dm, "Decline")).toBeVisible({ timeout: 900 });
+        await page.evaluate(() => { window.nextRead = "denied"; });
+        await button(dm, "Try again").click();
+        await expect(dm.locator("[data-error]")).toBeEmpty();
+        await expect(dm.locator("[data-controls]")).toContainText(pauseLine);
+    } else {
+        await page.evaluate(() => { window.nextRead = "denied"; syncRoom(); });
+        await expect(dm.locator("[data-controls]")).toContainText("no longer send");
+    }
+    await expect(button(dm, "Accept")).toHaveCount(0);
+    await expect(button(dm, "Decline")).toBeVisible({ timeout: 900 });
+    await page.screenshot({ path: info.outputPath("decline-" + mode + ".png"), animations: "disabled", scale: "css" });
+    await button(dm, "Decline").click();
+    const confirm = page.locator("dialog[open] .ui-sheet-confirm");
+    await expect(confirm).toBeVisible();
+    const prior = mode === "paused" ? ["accept"] : [];
+    expect(await page.evaluate(() => writes)).toEqual(prior);
+    await confirm.click();
+    await expect(dm).toContainText("No message requests");
+    expect(await page.evaluate(() => writes)).toEqual([...prior, "decline"]);
 });
 
 for (const [code, status, line] of [
