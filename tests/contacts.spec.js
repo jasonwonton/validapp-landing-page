@@ -70,6 +70,14 @@ test("Choose Friends: names at once, then Add and Invite, and everyone is in the
     await expect(screen).toBeHidden();
     const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
     expect(kept).not.toMatch(/555-?01/);
+
+    // Who was invited is remembered for this account only.
+    const invited = () => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("valid:play:suggested-invites:")).length);
+    expect(await invited()).toBe(1);
+    await page.locator("[data-profile-settings]").click();
+    await page.locator("#profileSignOutButton").click();
+    await expect(page.getByRole("button", { name: "Get Started!" })).toBeVisible();
+    expect(await invited()).toBe(0);
 });
 
 test("a failed upload keeps the picks with one Try again", async ({ page }) => {
