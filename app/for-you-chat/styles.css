@@ -19,14 +19,38 @@
 .fy-dm button[aria-pressed=true], .fy-dm .dm-input button, .fy-dm button[data-do=accept] { background: var(--peach); color: var(--on-peach); }
 .fy-dm button.dm-row { display: flex; align-items: center; width: calc(100% - 3px); text-align: left; gap: 10px; padding: 12px; }
 .fy-dm .dm-entry { display: grid; grid-template-columns: minmax(0,1fr) 44px; align-items: center; border-radius: 22px; }
-.fy-dm .dm-entry button.dm-row { width: 100%; padding-right: 0; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+/* Keep the time and safety marks visible even when a handle or preview truncates. */
+.fy-dm .dm-entry button.dm-row {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 4px 0;
+    width: 100%; padding-right: 0; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none;
+}
+.fy-dm .dm-entry .dm-row > .fy-avatar { grid-area: 1 / 1 / 3 / 2; margin-right: 10px; }
+@media (min-width: 390px) {
+    .fy-dm .dm-entry .dm-row > .fy-avatar { width: 56px; height: 56px; margin-right: 12px; }
+}
+.fy-dm .dm-peer, .fy-dm .dm-preview { display: flex; align-items: center; min-width: 0; gap: 5px; }
+.fy-dm .dm-peer { grid-area: 1 / 2; align-self: end; }
+.fy-dm .dm-peer [role=img] { display: inline-flex; flex: none; color: var(--dark-teal); }
+.fy-dm .dm-peer svg { width: 15px; height: 15px; }
+.fy-dm .dm-request-tag { padding: 1px 6px; border-radius: 12px; background: var(--mint); color: var(--dark-teal); font-size: 12px; }
+.fy-dm .dm-entry .dm-row > svg { grid-area: 1 / 3; align-self: end; color: var(--muted); width: 16px; height: 16px; margin-left: 4px; }
+.fy-dm .dm-preview { grid-area: 2 / 2 / 3 / 4; align-self: start; }
+.fy-dm .dm-preview time { flex: none; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.fy-dm .dm-row:has(em) .dm-preview small { font-weight: 700; color: var(--ink); }
+.fy-dm .dm-entry .dm-row em {
+    grid-area: 1 / 4 / 3 / 5; display: grid; place-items: center; min-width: 26px; min-height: 26px;
+    margin-left: 6px; padding: 0 7px; border: 2px solid var(--outline); border-radius: 24px;
+    background: var(--peach); color: var(--on-peach); font-size: 12px; font-style: normal;
+}
+.fy-dm .dm-scroll button[data-dm-blocks] { width: 100%; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 15px; }
+.fy-dm [data-dm-blocks] svg { width: 18px; height: 18px; }
+.fy-dm [data-dm-blocks] svg:last-child { margin-left: auto; transform: rotate(180deg); }
 .fy-dm .dm-entry button[data-row-menu] { display: grid; place-items: center; padding: 0; color: var(--muted); }
 .fy-dm .dm-entry button:active { background: var(--aqua); }
 .fy-dm .dm-entry button > svg { flex: none; width: 20px; height: 20px; }
 .fy-dm .dm-row > span:nth-child(2) { flex: 1; min-width: 0; }
 .fy-dm .dm-row :is(b,small), .fy-dm [data-reply] span { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .fy-dm .dm-row .fy-avatar { color: var(--dark-teal); flex: none; width: 46px; height: 46px; border: 2px solid var(--outline); }
-.fy-dm .dm-row em { padding: 5px 10px; border-radius: 24px; background: var(--peach); color: var(--on-peach); font-style: normal; }
 .fy-dm [data-messages] { display: flex; flex-direction: column; justify-content: flex-end; gap: 9px; min-height: 100%; }
 .fy-dm .dm-line { display: grid; align-self: flex-start; justify-items: start; max-width: 85%; }
 .fy-dm .dm-line.mine { align-self: flex-end; justify-items: end; }

@@ -1,8 +1,9 @@
 import { currentForYouSelection, forYouScreens, forYouSetupAPI, forYouUserId, profilesChanged, PROFILES_CHANGED } from "../for-you/profile-gate.js";
 import { isWebOff } from "../for-you/contract.js";
 import { screenElement, whenHidden } from "../for-you/profile.js";
-import { avatarMarkup, esc, ICONS } from "../for-you/view.js";
+import { esc, ICONS } from "../for-you/view.js";
 import { showToast } from "../toast.js";
+import { inboxRowMarkup } from "./inbox-row.js";
 import { chatActions } from "./actions.js";
 import { newMessage } from "./new-message.js";
 import { openRoom } from "./room.js";
@@ -172,8 +173,29 @@ function inbox(context, folder, select, find) {
         ${received ? "" : `<button type="button" data-new-message class="dm-find" aria-label="New message" data-haptic="selection">${ICONS.search}Search For You profiles</button>`}
         <div data-pause></div><div data-list></div>
         <p role="status"></p><button class="fy-follow-button" data-more hidden></button>
+        ${received ? "" : `<button type="button" data-dm-blocks aria-description="See and unblock For You profiles">${ICONS.hand}Blocked profiles${ICONS.back}</button>`}
     </div>`;
-    if (!received) pane.querySelector("[data-new-message]").onclick = find;
+    if (!received) {
+        pane.querySelector("[data-new-message]").onclick = find;
+        const blocks = pane.querySelector("[data-dm-blocks]");
+        blocks.onclick = async () => {
+            if (blocks.disabled || !valid()) return;
+            blocks.disabled = true;
+            try {
+                const [setupAPI, { ensureSetupStyles }, { openBlockedProfiles }] = await Promise.all([
+                    forYouSetupAPI(), import("../for-you/setup.js"), import("../for-you/profiles-manage.js"),
+                ]);
+                await ensureSetupStyles();
+                if (valid() && !document.hidden && blocks.isConnected && setupAPI) {
+                    await openBlockedProfiles({ setupAPI, screens: context.host });
+                }
+            } catch (_) {
+                if (valid()) showToast("Couldn't load blocked profiles.");
+            } finally {
+                blocks.disabled = false;
+            }
+        };
+    }
     const list = pane.querySelector("[data-list]");
     const more = pane.querySelector("[data-more]");
     const status = pane.querySelector('[role="status"]');
@@ -207,11 +229,7 @@ function inbox(context, folder, select, find) {
         menu.setAttribute("aria-describedby", screen.id + "-peer-" + seen.size);
         menu.innerHTML = ICONS.more;
         function paint() {
-            const preview = room.last_message || (received ? "Message request" : "Say hi");
-            row.innerHTML = `${avatarMarkup({ avatar_url: room.peer_avatar_url })}
-                <span><b id="${menu.getAttribute("aria-describedby")}">@${esc(room.peer_username)}</b>
-                <small>${room.last_message_from_me ? "You · " : ""}${esc(preview)}</small></span>
-                ${room.muted ? ICONS.muted : ""}${room.unread_count ? `<em>${esc(room.unread_count)}</em>` : ""}`;
+            row.innerHTML = inboxRowMarkup(room, menu.getAttribute("aria-describedby"));
         }
         async function manage() {
             if (!valid() || !entry.isConnected || acting || document.hidden) return;
