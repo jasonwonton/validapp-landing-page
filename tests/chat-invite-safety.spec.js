@@ -395,6 +395,27 @@ test("request timeline keeps adult warnings and Remove available during a slow r
     await expect(screen).not.toContainText(firstMessage);
 });
 
+test("Follow back comes back by itself after failed reads of who is blocked", async ({ page }) => {
+    const screen = await requestTimeline(page);
+    await page.evaluate(async demo => {
+        const { DemoAPI } = await import(demo);
+        const read = DemoAPI.prototype.getBlockedUsers;
+        window.blockReads = 0;
+        DemoAPI.prototype.getBlockedUsers = async function (...args) {
+            if (++window.blockReads < 3) throw new TypeError("offline");
+            return read.apply(this, args);
+        };
+        window.dispatchEvent(new CustomEvent("valid:block-change", { detail: { viewerId: "demo-user", personId: null } }));
+    }, modulePath("demo-api.js"));
+    const accept = screen.locator("[data-invite-accept]");
+    await expect(accept).toBeDisabled();
+    await expect(accept).toBeEnabled({ timeout: 15_000 });
+    await expect(timeline(page)).toContainText(firstMessage);
+    // Answered: nothing keeps asking.
+    await page.waitForTimeout(6_000);
+    expect(await page.evaluate(() => window.blockReads)).toBe(3);
+});
+
 test("request timeline stays closed on a failed block check and recovers online", async ({ page }) => {
     const screen = await requestTimeline(page);
     await expect(timeline(page)).toContainText(firstMessage);

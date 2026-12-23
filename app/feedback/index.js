@@ -4,6 +4,7 @@
 
 import { uiIcon } from "../ui-icons.js";
 import { userMessage } from "../user-message.js";
+import { markRepliesSeen } from "./seen.js";
 
 const CHECKED_IN_KEY = "valid:feedback:checked-in";
 const PHOTO_MAX_SIDE = 1600;
@@ -11,20 +12,23 @@ const HISTORY_CARDS = 20;
 const HISTORY_REPLIES = 5;
 const BAD_PHOTO = "We couldn't use that photo. Please choose another one.";
 
-const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
+export const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 const chevron = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>';
 const spinner = '<span class="play-spinner" aria-hidden="true"></span>';
 
-function ensureStylesheet() {
-    if (document.querySelector("link[data-feedback-styles]")) return;
+let stylesheet = null;
+export function ensureStylesheet() {
+    if (stylesheet) return stylesheet;
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href = new URL("./styles.css", import.meta.url).href;
     link.dataset.feedbackStyles = "";
+    stylesheet = new Promise((resolve) => { link.onload = link.onerror = resolve; });
     document.head.append(link);
+    return stylesheet;
 }
 
-function shortDate(value) {
+export function shortDate(value) {
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
@@ -131,6 +135,8 @@ export function openFeedbackSheet({ getAPI, current, feedbackId = null }) {
             if (target && !shown.includes(target)) shown[shown.length - 1] = target;
             list.innerHTML = shown.length ? shown.map((item) => historyCard(item, feedbackId)).join("")
                 : `<p class="feedback-history-note">Nothing here yet. Your notes and our replies will stay here.</p>`;
+            // Read here: no "We got back to you" card for these.
+            markRepliesSeen(getAPI().user?.id, shown.flatMap((item) => (item.responses || []).slice(-HISTORY_REPLIES).map((reply) => reply.id)));
             const card = target && list.querySelector(".notification-target");
             if (card) requestAnimationFrame(() => {
                 card.scrollIntoView({ block: "nearest" });

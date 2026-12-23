@@ -25,7 +25,7 @@ for (const [theme, main] of [["dark", true], ["light", false]]) {
     test(`read-only heart denial explains the rollback in ${theme} without exposing details`, async ({page}, info) => {
         await page.emulateMedia({colorScheme: theme});
         const calls = [];
-        await page.route("**/api/v1/users/**/like", route => {
+        await page.route("**/api/v1/users/**/like?*", route => {
             calls.push([route.request().method(), route.request().url().includes("/posting-identities/")]);
             return calls.length !== 2
                 ? route.fulfill({status:403, headers:{[header]:"read_only"}, json:{detail:"private details @hidden"}})
@@ -54,7 +54,7 @@ for (const [theme, main] of [["dark", true], ["light", false]]) {
 test("only the exact read-only 403 header qualifies, never matching text in a body", async ({page}) => {
     const responses = [[403,null],[403,"full"],[403,"read_only_extra"],[400,"read_only"]];
     let calls = 0;
-    await page.route("**/api/v1/users/**/like", route => {
+    await page.route("**/api/v1/users/**/like?*", route => {
         const [status, mode] = responses[calls++];
         return route.fulfill({status, headers:mode ? {[header]:mode} : {}, json:{detail:title + " @hidden"}});
     });

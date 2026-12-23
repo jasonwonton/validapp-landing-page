@@ -838,6 +838,7 @@ test("completing a poll set celebrates earned aura before cooldown", async ({ pa
     await expect(page.getByText("you just earned 20 aura")).toBeVisible();
     await expect(page.locator("#auraCount")).toHaveText("1,300");
     await page.getByRole("button", { name: "w aura" }).click();
+    await page.locator("#contactsSheet").getByRole("button", { name: "Not now" }).click();
     await expect(page.getByRole("heading", { name: "Next Poll Set Locked" })).toBeVisible();
     await expect(page.locator("#playLockMessage")).toContainText(/Unlocks in (\d+s|1m)$/);
 });

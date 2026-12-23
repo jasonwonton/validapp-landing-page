@@ -178,11 +178,15 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         try {
             const setupAPI = await forYouSetupAPI();
             const list = await setupAPI?.profiles();
-            const acting = (Array.isArray(list) ? list : list?.identities || []).find((item) => item.id === mine.identity_id);
+            const profiles = Array.isArray(list) ? list : list?.identities || [];
+            const acting = profiles.find((item) => item.id === mine.identity_id);
             if (!acting || !open.has(visit) || visit.isMine || selection()?.identity_id !== acting.id) return;
             visit.actingHandle = acting.username;
             visit.actingIdentityId = acting.id;
+            visit.canSwitch = profiles.length > 1;
             // A header rebuild between pointerdown and click discards the Message press.
+            const link = visit.screen.querySelector("[data-fy-switch-profile]");
+            if (link) link.hidden = !visit.canSwitch;
             const follow = visit.screen.querySelector('.fy-profile-header [data-fy-follow-action="follow"]');
             if (!follow || !visit.profile) return;
             const { title, label } = followButton(visit);
@@ -211,7 +215,26 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const { title, label, button, disabled } = followButton(visit);
         const hint = { follow: visit.profile.follows_you ? "Follow this profile back" : "Follow this profile", unfollow: "Unfollow", cancel: "Cancel your follow request" }[button.action];
         return `<button class="fy-follow-button${button.primary ? " is-primary" : ""}" type="button" data-fy-follow-action="${button.action}" aria-label="${esc(label)}" aria-description="${esc(hint)}"${disabled ? " disabled" : ""}>${esc(title)}</button>
+            <button class="fy-switch-profile" type="button" data-fy-switch-profile${visit.canSwitch ? "" : " hidden"}>Switch profile</button>
             ${disabled ? `<p class="fy-profile-note">${COPY.followUnavailable}</p>` : ""}`;
+    }
+
+    /** Switch profile under Follow: pick another of your profiles to follow it as. */
+    async function switchProfile(visit) {
+        if (visit.switching) return;
+        visit.switching = true;
+        const before = selection()?.identity_id;
+        try {
+            const { openManageProfiles } = await import("./profiles-manage.js");
+            if (!open.has(visit)) return;
+            await openManageProfiles();
+            if (!open.has(visit)) return;
+            // Whether it is followed is the active profile's answer.
+            if (selection()?.identity_id !== before) await loadProfile(visit);
+            else await loadActing(visit);
+        } catch {
+            if (open.has(visit)) await alertSheet({ title: "Couldn’t load this. Try again.", confirmLabel: COPY.ok });
+        } finally { visit.switching = false; }
     }
 
     function canImport(visit) {
@@ -701,6 +724,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (follow) return followAction(visit, follow);
             const list = event.target.closest("[data-fy-follow-list]");
             if (list) return openLists(visit, list.dataset.fyFollowList);
+            if (event.target.closest("[data-fy-switch-profile]")) return switchProfile(visit);
             if (event.target.closest("[data-fy-import]")) return importVideos(visit);
             if (event.target.closest("[data-fy-edit-profile]")) {
                 if (visit.editing || visit.switching) return;

@@ -22,6 +22,7 @@ import { errorCode, hasForYouProfile } from "./setup-model.js";
 const TICK_MS = 250;
 const DOUBLE_TAP_MS = 350;
 const REFRESH_BEFORE_MS = 60_000;
+const PHOTOS_AHEAD = 2;
 
 /**
  * @param {object} options
@@ -128,6 +129,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (post.owner?.is_mine) void import("./post-insight.js").then(m => m.showInsight({ api, post, page: () => pager.page(post.id) })).catch(() => null);
         void refreshFollow(post);
         void refreshHearts(post);
+        void loadPhotos(post.id);
         measures.get(post.id)?.discontinuity();
         const video = pager.videoFor(post.id);
         if (video && !video.paused && video.readyState >= 2) markFirstFrame(post.id, video);
@@ -298,13 +300,14 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         setPill(pager.page(postId), COPY.couldntPlay);
     }
 
+    function expiring(post) {
+        const expiry = linkExpiry(post.media?.[0]?.url || post.media?.[0]?.thumbnail_url);
+        return Boolean(expiry) && expiry - Date.now() < REFRESH_BEFORE_MS;
+    }
+
     function refreshExpiring(index) {
         const soon = [posts[index], posts[index + 1]]
-            .filter((post) => post && needsMediaKey(post))
-            .filter((post) => {
-                const expiry = linkExpiry(post.media?.[0]?.url || post.media?.[0]?.thumbnail_url);
-                return expiry && expiry - Date.now() < REFRESH_BEFORE_MS;
-            })
+            .filter((post) => post && needsMediaKey(post) && expiring(post))
             .map((post) => post.id);
         if (!soon.length) return;
         void refreshPosts(soon).then((ids) => ids.forEach((id) => {
@@ -324,6 +327,35 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     function carouselIndex(page) {
         const carousel = page?.querySelector("[data-fy-carousel]");
         return carousel ? Number(carousel.dataset.index || 0) : 0;
+    }
+
+    /**
+     * The photos up to two past the one on screen (view.js leaves the rest
+     * unloaded). Their links can have run out since the page was built: read
+     * the post again first, and once more if a photo still fails.
+     */
+    async function loadPhotos(postId) {
+        const post = posts.find(item => item.id === postId);
+        const strip = pager.page(postId)?.querySelector("[data-fy-carousel]");
+        if (!post || !strip?.querySelector("[data-fy-later]")) return;
+        const last = Math.ceil(strip.scrollLeft / (strip.clientWidth || 1) - .02) + PHOTOS_AHEAD;
+        const due = [...strip.querySelectorAll("[data-fy-later]")].filter(image => Number(image.dataset.fyPhoto) <= last);
+        if (!due.length) return;
+        for (const image of due) image.removeAttribute("data-fy-later");
+        const load = image => {
+            const photo = post.media?.[image.dataset.fyPhoto];
+            const url = photo?.url || photo?.thumbnail_url;
+            if (url) image.src = url;
+        };
+        for (const image of due) image.addEventListener("error", async () => {
+            await refreshPosts([postId], true);
+            if (!image.isConnected) return;
+            // Still nothing: the next swipe asks again.
+            image.addEventListener("error", () => { image.dataset.fyLater = ""; }, { once: true });
+            load(image);
+        }, { once: true });
+        if (expiring(post)) await refreshPosts([postId]);
+        due.forEach(load);
     }
 
     // Observe the native pan without taking it over. A swipe *to* the last
@@ -402,6 +434,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const carousel = event.target;
         if (!(carousel instanceof HTMLElement) || !carousel.matches("[data-fy-carousel]")) return;
         cancelTapPair();
+        void loadPhotos(carousel.closest("[data-fy-page]")?.dataset.fyPage);
         clearTimeout(carouselTimer);
         carouselTimer = setTimeout(() => settleCarousel(carousel), 90);
     }, { capture: true, passive: true, signal });

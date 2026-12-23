@@ -61,6 +61,9 @@ function photoMedia(start, count) {
 // ?fyschool=1: the second creator holds the school email badge.
 const schoolMark = (id) => id === CREATORS[1].id && /[?&]fyschool=1/.test(location.search);
 
+// ?fyphotos=8: every carousel has eight photos, each with its own address.
+const LONG_CAROUSEL = Number(new URLSearchParams(globalThis.location?.search).get("fyphotos")) || 0;
+
 function makePosts() {
     const posts = [];
     for (let n = 1; n <= 22; n += 1) {
@@ -76,12 +79,14 @@ function makePosts() {
         posts.push({
             id: uuid(n),
             kind: carousel ? "carousel" : "video",
+            audience: "everyone",
             caption: CAPTIONS[n % CAPTIONS.length],
             hashtags: (CAPTIONS[n % CAPTIONS.length].match(/#\w+/g) || []).map((tag) => tag.slice(1)),
             caption_mentions: CAPTIONS[n % CAPTIONS.length].includes("@maya.makes") ? [{ username: "maya.makes", identity_id: "a1000000-0000-4000-8000-000000000001" }] : [],
             created_at: new Date(Date.now() - n * 3_600_000).toISOString(),
             owner,
-            media: carousel ? photoMedia(n, n % 3 === 0 ? 1 : 3) : videoMedia((n % 5) + 1),
+            media: carousel && LONG_CAROUSEL ? photoMedia(n, LONG_CAROUSEL).map((photo, at) => ({ ...photo, url: `${photo.url}?photo=${n}-${at}` }))
+                : carousel ? photoMedia(n, n % 3 === 0 ? 1 : 3) : videoMedia((n % 5) + 1),
             counts: { views: 1200 * n + 37, likes: n * 41 + (n === 2 ? 1180 : 0), comments: n % 3 === 0 ? 0 : n * 2, shares: n, tries: 0, saves: 0 },
             liked_by_me: n === 4,
             saved_by_me: false,
@@ -140,6 +145,14 @@ export function createDemoBackend({ getUserId }) {
     const savedSounds = new Set();
     const removedSaves = new Set();
     let failSave = params.get("fysave") === "fail";
+    // ?fysuggest=1 | empty | none: People to follow (the server names people once a session); ?fysuggestfollow=fail | gone.
+    const suggested = [
+        { username: CREATORS[1].username, private_profile: false, ticket: "demo-ticket-1", profile_id: CREATORS[1].id },
+        { username: "a.much.longer.handle.for.wraps", private_profile: true, ticket: "demo-ticket-2", profile_id: CREATORS[3].id },
+    ];
+    let failFollow = params.get("fysuggestfollow") === "fail";
+    // ?fysavevideo=1 | slow | failed | gone | private: the badged copy, made on the first ask.
+    const savedCopies = new Map();
     let searchFailed = false;
     let watchCleared = false;
     const feedSettings = { enabled: true, available: true, locked_by_parent: state === "parentlocked" };
@@ -151,9 +164,13 @@ export function createDemoBackend({ getUserId }) {
 
     async function request(path, { method = "GET", body, headers = {} } = {}) {
         const url = new URL(path, location.origin);
-        requests.push({ method, path, body: body ?? null, version: headers["X-Client-Version"] || null });
+        // The profile a like or public repost names is logged beside its path.
+        const acting = url.searchParams.get("acting_identity_id");
+        requests.push({ method, path: acting ? path.replace(/[?&]acting_identity_id=[^&]*/, "") : path, body: body ?? null, version: headers["X-Client-Version"] || null, ...(acting ? { acting } : {}) });
         await delay(Number(params.get("foryoudelay") || 60));
         const p = url.pathname;
+        // ?fyacting=1: the server that checks it, once it is live.
+        if (acting && params.has("fyacting") && acting !== selection.identity_id) throw error(409, { code: "for_you_profile_changed", message: "This profile isn't available." });
         if (p.endsWith("/activity/for-you")) return { enabled: true, profiles: [], groups: [] };
         if (p.endsWith("/for-you-profiles/search") || p.includes("/for-you-chats") || p.includes("/for-you-messaging-pause")) {
             // As the server: any of this account's own profiles may act, not only the selected one.
@@ -234,6 +251,26 @@ export function createDemoBackend({ getUserId }) {
         if (p.endsWith("/post-shares")) {
             shares.push(...(body?.shares || []));
             return { accepted: body?.shares?.length || 0, results: [] };
+        }
+        if ((match = p.match(/\/posts\/([^/]+)\/saved-video$/)) && params.has("fysavevideo")) {
+            const mode = params.get("fysavevideo");
+            const post = posts.find((item) => item.id === match[1]);
+            if (mode === "gone" || !post) throw error(404, { code: "video_unavailable", message: "This video is no longer available." });
+            if (mode === "private") throw error(403, { code: "video_private", message: "Only public videos can be downloaded by others." });
+            const asks = (savedCopies.get(post.id) || 0) + 1;
+            savedCopies.set(post.id, asks);
+            if (mode === "slow" || asks === 1) return { state: "processing", retry_after_ms: 500 };
+            if (mode === "failed") return { state: "failed" };
+            return { state: "ready", url: post.media[0].variants[0].url, request_headers: { "x-valid-media-key": "demo" }, filename: `valid-${post.owner.username}.mp4` };
+        }
+        if ((match = p.match(/\/for-you-follow-suggest\/(card|follow|dismiss)$/)) && params.has("fysuggest")) {
+            const mode = params.get("fysuggest");
+            if (match[1] === "dismiss") return null;
+            if (match[1] === "card") return { ready: mode !== "none", profiles: body.show && mode === "1" ? structuredClone(suggested) : [] };
+            if (failFollow) { failFollow = false; throw error(503, "Unavailable"); }
+            const person = suggested.find((item) => item.ticket === body.ticket);
+            if (params.get("fysuggestfollow") === "gone" || !person) throw error(404, "Unavailable");
+            return { following: !person.private_profile, requested: person.private_profile };
         }
         if (p.endsWith("/post-events")) {
             sent.push(...(body?.events || []));

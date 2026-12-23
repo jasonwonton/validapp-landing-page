@@ -120,6 +120,8 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     if (singlePhoto) $('[data-camera-library]').setAttribute('aria-label', 'Photo library');
     let stream = null, previewStart = null, generation = 0, pending = null, busy = false, opened = false;
     let facing = initialFacing, firstFacing = initialFacing, photos = [], insetURL = null, permissionTimer = null;
+    // The camera each photo came from, as the browser reports it (null: it doesn't say).
+    let side = null, sides = [];
     let mirrored = false, capabilities = {}, zoom = 1, frameHook = null, overlayFrame = 0;
     let flashMode = memento ? 'off' : 'auto', lowLight = false, lightTimer = null, screenFlashTimer = null;
     let lastTap = null, pinch = null;
@@ -432,6 +434,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
             }
             // A webcam that does not report its facing is treated as the one asked for.
             mirrored = actualFacing ? actualFacing === 'user' : facing === 'user';
+            side = actualFacing || null;
             video.classList.toggle('mirrored', mirrored);
             previewStart = new AbortController();
             await startCameraPreview(video, stream, previewStart.signal);
@@ -535,7 +538,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         try {
             if (!bitmap) return;
             if (captureGeneration !== generation || !opened) { bitmap.close(); return; }
-            photos.push(bitmap);
+            sides[photos.push(bitmap) - 1] = side;
             if (singlePhoto || photos.length === 2) return finish();
             const preview = await insetPreview(photos[0]);
             if (captureGeneration !== generation || !opened) {
@@ -902,10 +905,10 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     function close() { opened = false; stop(); clearPhotos(); detachLenses(); container.hidden = true; container.classList.remove('is-pressing'); }
     function finish() {
         if (!photos.length) return;
-        const result = photos.slice(0, 2);
+        const result = photos.slice(0, 2), from = sides.slice(0, result.length);
         photos = [];
         close();
-        onCapture(result);
+        onCapture(result, from);
     }
     function fallback() {
         if ($('[data-camera-library]').hidden) return;

@@ -940,10 +940,10 @@ export class ValidAPI {
     // A completed share (the share sheet resolved, or the link was copied).
     // The server credits a signup to an invite only once its send is
     // recorded; the same sendEventId makes a retry a no-op.
-    recordInviteSent(userId, inviteId, { sendEventId = crypto.randomUUID(), recipientCount = 1 } = {}) {
+    recordInviteSent(userId, inviteId, { sendEventId = crypto.randomUUID(), recipients = [] } = {}) {
         return this.request(`/users/${userId}/invites/${inviteId}/sent`, {
             method: "POST", keepalive: true,
-            body: JSON.stringify({ send_event_id: sendEventId, recipient_count: recipientCount, recipient_phone_numbers: [] }),
+            body: JSON.stringify({ send_event_id: sendEventId, recipient_count: Math.max(1, recipients.length), recipient_phone_numbers: recipients }),
         });
     }
 
@@ -1446,6 +1446,14 @@ export class ValidAPI {
         });
     }
 
+    // 2 to 8 finalized photos as one block (chat_photo_groups_enabled).
+    sendChatPhotos(userId, chatId, payload) {
+        return this.request(`/users/${userId}/chats/${chatId}/photo-messages`, {
+            method: "POST",
+            body: JSON.stringify({ ...payload, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }),
+        });
+    }
+
     createChatMediaUpload(userId, { contentType, sizeBytes, thumbnailSizeBytes = null, durationMs = null, previewHash = null, viewOnce = false, clientRequestId = crypto.randomUUID() }) {
         const payload = {
             content_type: contentType,
@@ -1621,13 +1629,14 @@ export class ValidAPI {
         });
     }
 
-    createDailyHighlightUpload(userId, sizeBytes, clientRequestId = crypto.randomUUID(), secondarySizeBytes = null, signal) {
+    createDailyHighlightUpload(userId, sizeBytes, clientRequestId = crypto.randomUUID(), secondarySizeBytes = null, signal, frontIsPrimary = null) {
         const body = {
             content_type: "image/jpeg",
             size_bytes: sizeBytes,
             client_request_id: clientRequestId,
         };
         if (secondarySizeBytes !== null && secondarySizeBytes !== undefined) body.secondary_size_bytes = secondarySizeBytes;
+        if (frontIsPrimary !== null) body.front_is_primary = frontIsPrimary;
         // Direct to storage; each part also gets a same-origin relay URL
         // (proxy_*) that putDirectUpload falls back to when R2 is unreachable.
         return this.request(`/users/${userId}/daily-highlight-uploads`, {

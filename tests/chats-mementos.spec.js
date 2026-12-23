@@ -507,10 +507,8 @@ test("chat media sends a prepared photo through upload, finalize, and message cr
     await expect(caption).toBeVisible();
     await caption.press("ArrowUp");
     for (let step = 0; step < 14; step++) await caption.press("ArrowUp");
-    // Chat camera sends start as View once; keep this one in the chat.
+    // A photo from the library stays in the chat.
     const delivery = dialog.getByRole("switch", { name: "View once" });
-    await expect(delivery).toHaveAttribute("aria-checked", "true");
-    await delivery.click();
     await expect(delivery).toHaveAttribute("aria-checked", "false");
     await expect(dialog.locator(".send-pill-subtitle")).toHaveText("Keep in chat");
     await dialog.getByRole("button", { name: "Send", exact: true }).click();

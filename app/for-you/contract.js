@@ -41,6 +41,11 @@ export function isWebOff(error) {
         || (code === "post_unavailable" && error?.detail?.reason === "for_you_parent_off");
 }
 
+/** A like or public repost named a profile that is no longer the selected one (409); nothing was written. */
+export function profileChanged(error) {
+    return error?.status === 409 && (error.detail?.code || error.detail?.detail?.code) === "for_you_profile_changed";
+}
+
 /** A For You page read answered "off" for this account: hide For You (§1). */
 export function isOffAnswer(error) {
     if (!error) return false;
