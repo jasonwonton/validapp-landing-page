@@ -15,7 +15,8 @@ test.beforeEach(async ({ page }) => {
         const owner = "demo-user";
         const api = { baseURL: "/api/v1", user: { id: owner } };
         window.viewer = true;
-        window.media = createActivityMedia({ owner, api, current: () => window.viewer });
+        window.blocked = new Set();
+        window.media = createActivityMedia({ owner, api, current: () => window.viewer, canOpen: id => !window.blocked.has(id) });
         window.reads = [];
         window.hold = [];
         window.revoked = [];
@@ -25,6 +26,7 @@ test.beforeEach(async ({ page }) => {
             const { headers, signal, credentials, redirect } = options;
             reads.push({ url, headers: Object.fromEntries(new Headers(headers)), credentials, redirect, signal });
             if (url.includes("slow")) await new Promise(resolve => hold.push(resolve));
+            if (url.includes("reject") && window.denied) return new Response(null, { status: window.denied });
             if (url.includes("gone")) return new Response(null, { status: 403 });
             return new Response(fixture);
         };
@@ -154,4 +156,54 @@ test("local demo images stay on fixture paths, without requiring the real API", 
     });
     await expect(page.locator("img")).toHaveCount(2);
     expect(await count(page)).toBe(0);
+});
+
+test("missing, blocked and malformed photos do not trigger lookups, and a late block prevents paint", async ({ page }) => {
+    await page.evaluate(() => {
+        blocked.add("forbidden");
+        add({ actors: [{ ...actor, user_id: "forbidden", avatar_url: edge("blocked"), avatar_request_headers: grant }] });
+        add({ actors: [{ ...actor, user_id: "missing", has_avatar: null }, { ...actor, user_id: "bad", has_avatar: undefined, avatar_url: "https://other.example/u" }] });
+        add({ actors: [{ ...actor, user_id: "slow" }] });
+    });
+    await expect.poll(() => count(page)).toBe(1);
+    expect(await page.evaluate(() => reads[0].url)).toContain("/slow/public/avatar");
+    await page.evaluate(() => { blocked.add("slow"); hold[0](); });
+    await expect.poll(() => page.evaluate(() => revoked.length)).toBe(1);
+    await expect(page.locator("img")).toHaveCount(0);
+});
+
+test("a block while a signed request is pending prevents its fallback request", async ({ page }) => {
+    await page.evaluate(() => add({ actors: [{ ...actor, avatar_url: edge("slow-gone"), avatar_request_headers: grant }] }));
+    await expect.poll(() => count(page)).toBe(1);
+    await page.evaluate(() => { blocked.add(actor.user_id); hold[0](); add({ thumbnail: { url: edge("ok"), request_headers: grant } }); });
+    await expect(page.locator("[data-activity-thumbnail] img")).toHaveCount(1);
+    expect(await count(page)).toBe(2);
+    await expect(page.locator("[data-activity-avatar] img")).toHaveCount(0);
+});
+
+for (const status of [401, 403, 429]) test("a " + status + " pauses only public reads until the next visit", async ({ page }) => {
+    await page.evaluate(code => { window.denied = code; add({ actors: [{ ...actor, user_id: "reject" }] }); }, status);
+    await expect.poll(() => count(page)).toBe(1);
+    await page.evaluate(() => {
+        media.clearRows();
+        add({ actors: [actor, { ...actor, user_id: "granted", has_avatar: null, avatar_url: edge("ok"), avatar_request_headers: grant }] });
+    });
+    await expect(page.locator('[data-activity-avatar="1"] img')).toHaveCount(1);
+    expect(await count(page)).toBe(2);
+    await page.evaluate(() => { media.reset(); add({ actors: [actor] }); });
+    await expect(page.locator('[data-activity-avatar="0"] img')).toHaveCount(1);
+    expect(await count(page)).toBe(3);
+});
+
+test("a missing public photo is not retried on redraw, but a new version loads", async ({ page }) => {
+    await page.evaluate(() => { window.denied = 404; add({ actors: [{ ...actor, user_id: "reject" }] }); });
+    await expect.poll(() => count(page)).toBe(1);
+    await page.evaluate(() => {
+        media.clearRows();
+        window.denied = null;
+        add({ actors: [{ ...actor, user_id: "reject" }, { ...actor, user_id: "reject", avatar_version: "b" }] });
+    });
+    await expect(page.locator('[data-activity-avatar="1"] img')).toHaveCount(1);
+    expect(await count(page)).toBe(2);
+    await expect(page.locator('[data-activity-avatar="0"] img')).toHaveCount(0);
 });

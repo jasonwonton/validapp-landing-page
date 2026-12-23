@@ -7,6 +7,7 @@ const EDGE = "https://stories.validappcdn.com";
 const ORIGINS = new Set([EDGE, ...PUBLIC_MEDIA_HOSTS.map(host => "https://" + host),
     "https://staging.validappcdn.com", "https://9472d27fa2e1a3762bd91728bb7d9437.r2.cloudflarestorage.com"]);
 const MAX_READS = 4;
+const MAX_MISSES = 30;
 
 function source(value, headers, demo) {
     if (typeof value !== "string" || !value) return;
@@ -27,15 +28,19 @@ function source(value, headers, demo) {
     }
 }
 
-export function createActivityMedia({ api, owner, request, current }) {
+export function createActivityMedia({ api, owner, request, current, canOpen = () => true }) {
     const demo = typeof api?.demoLogin === "function";
     let slots = new WeakMap();
     const jobs = new Map();
     const waiting = new Set();
-    let reads = 0, keys, profiles;
+    const misses = new Set();
+    let reads = 0, keys, profiles, paused = false;
 
-    async function load(src, actor, signal) {
-        const active = () => !signal.aborted && current();
+    const allowed = actor => current() && (!actor || canOpen(actor.user_id));
+
+    async function load({ id, src, actor }, signal) {
+        const active = () => !signal.aborted && allowed(actor);
+        if (!active()) return;
         if (src && !src.headers) return src.url;
         if (src) {
             try {
@@ -55,16 +60,26 @@ export function createActivityMedia({ api, owner, request, current }) {
                 if (result.ok) return URL.createObjectURL(await result.blob());
             } catch { /* An expired edge photo can still use the viewer's public profile route. */ }
         }
-        if (!actor || !active()) return;
+        // Follow list policy: a denied or throttled API request stops
+        // fallback for this visit. Valid edge grants remain independent.
+        if (!actor || paused || misses.has(id) || !active()) return;
         const { createSetupAPI } = await import("../for-you/setup-api.js");
-        if (!active()) return;
+        if (paused || !active()) return;
         profiles ||= createSetupAPI({ getAPI: () => api, getUserId: () => owner, forYouAPI: { raw: request } });
-        const url = await profiles.avatar(actor.user_id, { publicProfile: true, signal });
-        return demo ? source(url, null, true)?.url : url;
+        try {
+            const url = await profiles.avatar(actor.user_id, { publicProfile: true, signal });
+            if (url) return demo ? source(url, null, true)?.url : url;
+        } catch (error) {
+            if (active() && [401, 403, 429].includes(error.status)) paused = true;
+        }
+        if (active()) {
+            misses.add(id);
+            if (misses.size > MAX_MISSES) misses.delete(misses.values().next().value);
+        }
     }
 
     function show(job, slot) {
-        if (current() && slot.isConnected && jobs.get(job.id) === job) slot.replaceChildren(job.image.cloneNode());
+        if (allowed(job.actor) && slot.isConnected && jobs.get(job.id) === job) slot.replaceChildren(job.image.cloneNode());
     }
 
     async function read(job) {
@@ -72,15 +87,15 @@ export function createActivityMedia({ api, owner, request, current }) {
         const timeout = setTimeout(() => controller.abort(), 10_000);
         let url;
         try {
-            url = await load(job.src, job.actor, controller.signal);
-            if (!url || controller.signal.aborted || !current()) return;
+            url = await load(job, controller.signal);
+            if (!url || controller.signal.aborted || !allowed(job.actor)) return;
             const image = new Image();
             image.alt = "";
             image.referrerPolicy = "no-referrer";
             controller.signal.onabort = () => image.removeAttribute("src");
             image.src = url;
             await image.decode();
-            if (controller.signal.aborted || !current()) return;
+            if (controller.signal.aborted || !allowed(job.actor)) return;
             job.url = url;
             job.image = image;
             for (const slot of job.targets.keys()) show(job, slot);
@@ -102,7 +117,7 @@ export function createActivityMedia({ api, owner, request, current }) {
 
     function enter(slot) {
         const info = slots.get(slot);
-        if (!info || !slot.isConnected || !current()) return;
+        if (!info || !slot.isConnected || !allowed(info.actor)) return;
         let job = jobs.get(info.id);
         if (!job) {
             job = { ...info, targets: new Map() };
@@ -137,6 +152,12 @@ export function createActivityMedia({ api, owner, request, current }) {
         else enter(slot);
     }
 
+    function clearRows() {
+        observer?.disconnect();
+        for (const job of jobs.values()) for (const slot of job.targets.keys()) leave(slot);
+        slots = new WeakMap();
+    }
+
     return {
         mount(row, item) {
             for (const slot of row.querySelectorAll("[data-activity-avatar], [data-activity-thumbnail]")) {
@@ -150,16 +171,18 @@ export function createActivityMedia({ api, owner, request, current }) {
                 const actor = item.actors?.[Number(slot.dataset.activityAvatar)];
                 if (!isForYouProfile(actor) || actor.has_avatar === false || !/^[\w-]+$/.test(actor.user_id || "")) continue;
                 const src = source(actor.avatar_url, actor.avatar_request_headers, demo);
+                if (actor.has_avatar !== true && !src) continue;
                 observe(slot, { id: "face:" + actor.user_id + ":" + (actor.avatar_version || ""), actor, src });
             }
             const tile = row.querySelector("[data-activity-thumbnail]");
             const src = tile && source(item.thumbnail?.url, item.thumbnail?.request_headers, demo);
             if (src) observe(tile, { id: src.url, src });
         },
+        clearRows,
         reset() {
-            observer?.disconnect();
-            for (const job of jobs.values()) for (const slot of job.targets.keys()) leave(slot);
-            slots = new WeakMap();
+            clearRows();
+            paused = false;
+            misses.clear();
             keys?.reset();
         },
     };
