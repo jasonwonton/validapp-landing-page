@@ -3359,13 +3359,16 @@ async function shareGodModeInvite(button, channel) {
     const status = $("#earnGodModeStatus");
     actions.inert = true;
     button.setAttribute("aria-busy", "true");
+    status.classList.add("is-neutral");
     status.textContent = "Opening…";
     try {
         const receipt = await shareRewardLink(channel, "god_mode_earn", current, visible);
         if (current() && visible()) status.textContent = receipt || "";
     } catch (error) {
-        if (current() && visible()) status.textContent = error.name === "AbortError" ? ""
-            : userMessage(error, "Could not create an invite.");
+        if (current() && visible()) {
+            status.classList.remove("is-neutral");
+            status.textContent = error.name === "AbortError" ? "" : userMessage(error, "Could not create an invite.");
+        }
     } finally {
         if (visit === earnVisit) {
             actions.inert = false;

@@ -65,6 +65,16 @@ for (const theme of ["light","dark"]) test("copy a qualifying link without openi
     expect(log.copies).toEqual([expect.stringContaining("/invite/demo-")]);
     expect(log.sent).toHaveLength(1);
     expect(await sheet.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+    await expect(sheet.getByRole("status")).toHaveClass(/is-neutral/);
+    await page.evaluate(()=>document.fonts.ready.then(()=>true));
+    const spacing = await sheet.evaluate(node=>{
+        const title = node.querySelector("h2").getBoundingClientRect();
+        return node.querySelector("[data-close-dialog]").getBoundingClientRect().left-title.right;
+    });
+    expect(spacing).toBeGreaterThanOrEqual(4);
+    for (const label of [".earn-invite-card small",".earn-message-button strong",".earn-message-button small"]) {
+        await expect(sheet.locator(label)).toHaveCSS("color","rgb(0, 0, 0)");
+    }
     await page.screenshot({path:info.outputPath("god-mode-copy-"+theme+".png"),scale:"css"});
 });
 
