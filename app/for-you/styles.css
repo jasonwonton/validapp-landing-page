@@ -519,8 +519,8 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-discover-loading { justify-self: center; margin-top: 48px; }
 .fy-discover-message { padding: 32px 16px; text-align: center; }
 .fy-discover-message strong { font-size: 18px; font-weight: 400; }
-.fy-search-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
-.fy-search-tabs button, .fy-segments button { flex: none; min-height: 40px; padding: 0 14px; border: 1.5px solid var(--outline); border-radius: 999px; background: var(--white); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
+.fy-search-tabs { position: sticky; top: calc(env(safe-area-inset-top) + 52px); z-index: 1; background: var(--aqua); display: flex; gap: 6px; min-width: 0; padding-bottom: 8px; margin-bottom: -8px; overflow-x: auto; scrollbar-width: none; }
+.fy-search-tabs button, .fy-segments button { flex: none; min-height: 44px; padding: 0 14px; border: 1.5px solid var(--outline); border-radius: 999px; background: var(--white); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
 .fy-search-tabs button[aria-selected="true"], .fy-segments button[aria-pressed="true"] { border-width: 2.5px; background: var(--peach); color: var(--on-peach); }
 .fy-segments { display: flex; gap: 8px; }
 .fy-segments button { flex: 1; min-height: 44px; }

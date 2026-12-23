@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
 
 // Discover, tag pages and sound pages (DiscoverScreen, PostListScreens,
 // SoundPageScreen), built on the feed's web contract. Localhost demo.
@@ -238,4 +239,97 @@ test("video pages close the active search player if its next page returns suppor
     await expect(page.locator("dialog.fy-support-sheet[open]")).toBeVisible();
     await expect(page.locator(".fy-list-screen:not(.hidden)")).toHaveCount(0);
     await expect(screen.locator(".fy-tile")).toHaveCount(0);
+});
+
+// The demo's tiny catalog normally fits into Top. Keep its transport and
+// profile routes but represent the full lists that v2 serves for one tab.
+async function openSections(page, scenario) {
+    await openForYou(page);
+    await page.evaluate(async ({ path, scenario }) => {
+        const { api } = (await import(path)).forYouScreens();
+        const search = api.search;
+        let failed = false;
+        api.search = async (text, options) => {
+            const answer = await search(text, options);
+            const scope = options.scope;
+            if (scope === "all") {
+                if (text === "leo") {
+                    const [owner] = answer.top.accounts;
+                    answer.top.accounts = Array.from({ length: 5 }, (_, index) => ({ ...owner, username: "leo" + index }));
+                }
+                return answer;
+            }
+            if (scenario === "retry" && !failed) { failed = true; throw { status: 503 }; }
+            if (scenario === "delay") await new Promise(resolve => { window.finishSection = resolve; });
+            if (scenario === "support" || scenario === "delay") return { support: { kind: "self_harm" } };
+            const rows = answer.top[scope];
+            if (scope === "accounts" && text === "leo") {
+                const [owner] = rows;
+                rows.unshift(...Array.from({ length: 7 }, (_, index) => ({
+                    ...owner, id: "demo-" + index, username: "leo" + index,
+                })));
+            }
+            return { search_id: "full-" + scope, top: { [scope]: rows } };
+        };
+        void window.__validForYou.openDiscover();
+    }, { path: modulePath("for-you/profile-gate.js"), scenario });
+    const screen = discover(page);
+    await screen.getByRole("searchbox").fill("leo");
+    await expect(screen.getByRole("button", { name: "See all accounts" })).toBeVisible();
+    return screen;
+}
+
+const searchScopes = async page => (await searchRequests(page)).map(r => new URL(r.path, "http://localhost").searchParams.get("scope"));
+
+for (const theme of ["light", "dark"]) test("See all fetches the complete account list once and attributes the tap in " + theme, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.setViewportSize({width: 320, height: 568});
+    const screen = await openSections(page);
+    const accounts = screen.locator("[data-fy-open-account]");
+    await expect(accounts).toHaveCount(5);
+    await screen.getByRole("button", { name: "See all accounts" }).click();
+    await expect(accounts).toHaveCount(8);
+    await screen.getByRole("tab", {name: "Sounds"}).click();
+    await expect(screen.locator("[data-fy-open-sound]")).toHaveCount(1);
+    await screen.getByRole("tab", {name: "Accounts"}).click();
+    await expect(accounts).toHaveCount(8);
+    await accounts.last().scrollIntoViewIfNeeded();
+    await expect(screen.getByRole("tab", {name:"Accounts"})).toBeInViewport();
+    await page.screenshot({path: info.outputPath("discover-accounts-" + theme + ".png"), scale:"css"});
+    expect(await searchScopes(page)).toEqual(["all", "accounts", "sounds"]);
+    await accounts.last().click();
+    await expect(page.locator(".fy-profile-screen:not(.hidden) .fy-profile-handle")).toContainText("@leo_on_keys");
+    const tap = (await debug(page)).requests.find(item => item.path.endsWith("/discover/search/tap"));
+    expect(tap.body).toMatchObject({ search_id: "full-accounts", section: "account", rank: 7 });
+});
+
+test("Discover retry loads only the failed section and clearing resets to Top", async ({page}) => {
+    const screen = await openSections(page, "retry");
+    await screen.getByRole("tab", {name: "Tags"}).click();
+    await screen.getByRole("button", {name:"Try again"}).click({timeout: 3000});
+    await expect(screen.getByText("No tags for “leo”")).toBeVisible();
+    expect(await searchScopes(page)).toEqual(["all", "tags", "tags"]);
+    await screen.getByRole("button", {name:"Clear search"}).click();
+    await screen.getByRole("searchbox").fill("piano");
+    await expect(screen.getByRole("tab", {name:"Top"})).toHaveAttribute("aria-selected", "true");
+    await expect(screen.locator("[data-fy-open-tag]")).toHaveCount(1);
+});
+
+test("Discover a support response on a section clears the entire search", async ({page}) => {
+    const screen = await openSections(page, "support");
+    await screen.getByRole("tab", {name:"Accounts"}).click();
+    await expect(page.locator("dialog.fy-support-sheet[open]")).toBeVisible();
+    await expect(screen.locator("[data-fy-open-account], [data-fy-open-sound], .fy-tile")).toHaveCount(0);
+});
+
+test("Discover ignores a late section response after a query change", async ({page}) => {
+    const screen = await openSections(page, "delay");
+    await screen.getByRole("tab", {name:"Accounts"}).click();
+    await page.waitForFunction(() => !!window.finishSection, null, {timeout:3000});
+    await screen.getByRole("tab", {name:"Top"}).click();
+    await screen.getByRole("searchbox").fill("piano");
+    await expect(screen.locator("[data-fy-open-tag]")).toHaveCount(1);
+    await page.evaluate(() => window.finishSection());
+    await expect(screen.locator("[data-fy-open-tag]")).toHaveCount(1);
+    await expect(page.locator("dialog.fy-support-sheet[open]")).toHaveCount(0);
 });
