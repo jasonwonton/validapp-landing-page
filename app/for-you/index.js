@@ -70,7 +70,7 @@ export async function createForYou(context) {
     const settings = createForYouSettings({
         host: document.getElementById("forYouSettings"), api, getUserId,
         onFeedChanged: (on) => { if (on) { off = false; renderSwitch(); sync(); } else turnOff(); },
-        onRefreshed: () => { list = new FeedList(); if (shown) void loadFirst("feed"); },
+        onRefreshed: () => { if (shown) void loadFirst("feed"); else resetFeed(); },
         openWatchHistory: historyOn() ? () => void openWatchHistory() : null,
     });
     const mediaKeys = createMediaKeys();
@@ -411,6 +411,13 @@ export async function createForYou(context) {
         discover?.selectionChanged();
         reposts.sync();
         for (const player of players()) player.selectionChanged(previous);
+        // Already rendered hearts are rechecked above. A page still in
+        // flight belongs to the former profile and must be read again.
+        if (loading && previous) {
+            cancelFeedRead();
+            if (shown && !document.hidden && !document.body.classList.contains("detail-screen-open")) retryFeed();
+            else if (list.loadedOnce) render();
+        }
         return true;
     }
 
@@ -512,8 +519,16 @@ export async function createForYou(context) {
         else void loadFirst("feed");
     }
 
-    function loadFirst(entry) {
+    function cancelFeedRead() {
         loading?.abort();
+        loading = null;
+        pagerRoot.setAttribute("aria-busy", "false");
+    }
+
+    function resetFeed() {
+        cancelFeedRead();
+        loadFailed = false;
+        pausedAtEmptyPages = false;
         list = new FeedList();
         feed.reset();
         // A fast replacement can arrive before WebKit or Firefox lays out
@@ -521,6 +536,10 @@ export async function createForYou(context) {
         pagerRoot.scrollTop = 0;
         failures = 0;
         retryAt = 0;
+    }
+
+    function loadFirst(entry) {
+        resetFeed();
         return loadPages({ entry });
     }
 
@@ -893,18 +912,12 @@ export async function createForYou(context) {
             // Follow lists and requests opened from a push have no profile screen under them.
             for (const screen of document.querySelectorAll(".fy-screen:not(.hidden)")) context.closeScreen(screen);
             // Stop the old account's reads before the next one can start.
-            loading?.abort();
-            loading = null;
-            loadFailed = false;
-            failures = 0;
-            retryAt = 0;
+            resetFeed();
             // Its queued events go with it: never sent under another account.
             hearts.reset();
             reposts.reset();
             outbox?.clear();
             outbox = null;
-            list = new FeedList();
-            feed.reset();
             selectionRead = null;
             selection = undefined;
             selectionDirty = false;
