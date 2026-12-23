@@ -122,6 +122,41 @@ test("with the switch off only the picks show, everyone with it on, nobody after
     await expect(screen.getByRole("tab", { name: "Not on Valid (61)" })).toBeVisible();
 });
 
+test("a saved switch stays saved when the list can't be read after it", async ({ page }) => {
+    await signIn(page, "iphone-on");
+    const screen = await openContacts(page);
+    const toggle = screen.getByRole("switch", { name: "Show all my contacts" });
+    await expect(screen.getByRole("tab", { name: "Not on Valid (61)" })).toBeVisible();
+    await page.evaluate(() => {
+        window.__demoContactsReadError = true;
+        window.addEventListener("valid:contacts-changed", () => { window.contactsChanged = true; });
+    });
+    await toggle.click();
+    await page.getByRole("button", { name: "Turn Off" }).click();
+    // Everybody goes at once, here and in Play, invites, New Chat and Send To.
+    await expect(screen.getByRole("tab")).toHaveCount(0);
+    await expect(screen.getByRole("button", { name: "Choose Friends" })).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await expect(screen).not.toContainText("save your change");
+    expect(await page.evaluate(() => window.contactsChanged)).toBe(true);
+
+    await toggle.click();
+    await expect(screen.getByText("Couldn't load your contacts.")).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(screen).not.toContainText("save your change");
+    await page.evaluate(() => { window.__demoContactsReadError = false; });
+    await screen.getByRole("button", { name: "Try again" }).click();
+    await expect(screen.getByRole("tab", { name: "Not on Valid (61)" })).toBeVisible();
+
+    // A save that fails says so, and nothing moves.
+    await page.evaluate(() => { window.__demoContactSettingsError = true; });
+    await toggle.click();
+    await page.getByRole("button", { name: "Turn Off" }).click();
+    await expect(screen).toContainText("save your change");
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(screen.getByRole("tab", { name: "Not on Valid (61)" })).toBeVisible();
+});
+
 test("Samsung: a card under sign-in that keeps the invite, and stays away after Not now", async ({ page }) => {
     await page.goto("/app/?demo=1&signup=1&webcontacts=samsung&invite=demo-invite-token");
     const card = page.getByRole("region", { name: "Valid works best in Chrome" });

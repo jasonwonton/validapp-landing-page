@@ -63,7 +63,11 @@ export function install(api, mode) {
             return this.read();
         },
     };
-    api.getContacts = async (_userId, { limit = 250, offset = 0 } = {}) => clone(visible().slice(offset, offset + limit).map(({ fromBrowser, ...item }) => item));
+    // `__demoContactsReadError` stands in for a connection that drops before the list is read.
+    api.getContacts = async (_userId, { limit = 250, offset = 0 } = {}) => {
+        if (window.__demoContactsReadError) throw demoError(0, "Offline");
+        return clone(visible().slice(offset, offset + limit).map(({ fromBrowser, ...item }) => item));
+    };
     api.addContacts = async (_userId, contacts) => {
         if (mode === "slow") await new Promise((resolve) => setTimeout(resolve, 5000));
         if (mode === "limit") throw demoError(429, { code: "contacts_rate_limited", message: "Too many contacts uploaded today. Try again tomorrow." });

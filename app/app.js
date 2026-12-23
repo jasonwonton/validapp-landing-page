@@ -11124,6 +11124,7 @@ const contactsHost = {
         state.mementoInviteNumbers = null;
         state.contactClassmateIds.clear();
         writeAppCache("contact-classmates", []);
+        contactsHost.arrived([]);
     },
     // Play, invites, New Chat and Send To have the new friends at once. A card
     // being answered keeps its four people.

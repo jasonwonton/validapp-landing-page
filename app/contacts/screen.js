@@ -17,6 +17,7 @@ const PAGE = 50;
 export function createContactsScreen(host, { settings, invite, isBlocked, reward, replaceTrailing }) {
     let screen = null, adds = null, visit = null;
     let view = fresh();
+    let changes = 0; // of the switch: a list read before one is out of date
 
     function fresh() {
         return { tab: "not-on", limit: PAGE, loading: true, failed: false, settings: null, switchUsed: false, saving: false, switchFailed: false, invited: new Set() };
@@ -65,16 +66,17 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
     }
 
     async function load(own = visit, current = host.scope()) {
-        const live = () => current() && visit === own;
+        const live = () => current() && visit === own, since = changes;
         view.loading = true;
         view.failed = false;
         render();
         const [rows, answer] = await Promise.allSettled([host.getAPI().getAllContacts(host.userId()), settings.read(), host.loadBlocks()]);
         if (!live()) return;
+        if (since !== changes) return load(own, current);
         view.loading = false;
         view.failed = rows.status === "rejected";
         // A server without the setting answers 404: no switch.
-        view.settings = answer.status === "fulfilled" ? answer.value : null;
+        if (answer.status === "fulfilled") view.settings = answer.value;
         if (!view.failed) host.arrived(rows.value);
         render();
     }
@@ -104,19 +106,21 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         view.switchFailed = false;
         view.settings = { ...before, enabled };
         render();
-        try {
-            const saved = await settings.write(enabled);
-            if (!current()) return;
-            if (!enabled) host.forgetContacts();
-            const rows = await host.getAPI().getAllContacts(host.userId());
-            if (!current()) return;
-            host.arrived(rows);
-            if (visit === own) view.settings = saved || view.settings;
-        } catch {
-            if (current() && visit === own) { view.settings = before; view.switchFailed = true; }
-        } finally {
-            if (current() && visit === own) { view.saving = false; render(); }
+        let saved = null, failed = false;
+        try { saved = await settings.write(enabled); } catch { failed = true; }
+        if (!current()) return;
+        if (visit === own) {
+            view.settings = failed ? before : saved || view.settings;
+            view.switchFailed = failed;
         }
+        if (!failed) {
+            changes += 1;
+            // Off: everybody goes now. The server has nobody left to read.
+            if (!enabled) { view.failed = false; host.forgetContacts(); }
+        }
+        if (visit === own) { view.saving = false; render(); }
+        // Saved, whether or not the list can be read now.
+        if (!failed && enabled) await load();
     }
 
     function onClick(event) {
@@ -190,16 +194,18 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         return total > view.limit ? buttonMarkup.action("more", "secondary-button contacts-more", COPY.showMore) : "";
     }
 
+    /** The whole list is here, so "All Contacts on Valid!" is true. */
+    const complete = () => view.settings?.enabled && !view.loading && !view.saving && !view.failed;
+
     function notOnValidTab(others) {
-        // "All Contacts on Valid!" only when the whole list is here.
-        if (!others.length) return view.settings?.enabled ? emptyMarkup({ icon: "check", title: COPY.allOnValid, detail: COPY.allOnValidDetail }) : emptyMarkup({ detail: COPY.morePeople });
+        if (!others.length) return complete() ? emptyMarkup({ icon: "check", title: COPY.allOnValid, detail: COPY.allOnValidDetail }) : emptyMarkup({ detail: COPY.morePeople });
         return reward() + sectionMarkup("", others.slice(0, view.limit).map((contact) => inviteRowMarkup({
             id: rowKey(contact), name: contact.name, invited: view.invited.has(rowKey(contact)), lines: [countsLine(rowCounts(contact))],
         }))) + more(others.length);
     }
 
     function onValidTab(friends) {
-        if (!friends.length) return view.settings?.enabled ? emptyMarkup({ title: COPY.noneOnValid, detail: COPY.noneOnValidDetail }) : emptyMarkup({ detail: COPY.morePeople });
+        if (!friends.length) return complete() ? emptyMarkup({ title: COPY.noneOnValid, detail: COPY.noneOnValidDetail }) : emptyMarkup({ detail: COPY.morePeople });
         return sectionMarkup("", friends.slice(0, view.limit).map((friend) => friendRowMarkup(friend, {
             avatar: host.assetURL(friend.avatar), pill: adds?.markup(friend) || "", opens: true,
         }))) + more(friends.length);
