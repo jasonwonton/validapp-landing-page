@@ -40,7 +40,7 @@ test("Start fresh from Settings discards a delayed next page while Feed is hidde
     const first = (await debug(page)).posts[0];
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await page.locator("[data-profile-settings]").click();
-    await page.locator("#forYouSettings").getByRole("button", { name: /Refresh your For You/ }).click();
+    await page.locator("#forYouActivity").getByRole("button", { name: /Refresh your For You/ }).click();
     await page.getByRole("button", { name: "Start fresh", exact: true }).last().click();
     await expect(page.getByText("Your For You is fresh")).toBeVisible();
     await release(page);
