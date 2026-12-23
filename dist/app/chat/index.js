@@ -731,6 +731,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         $('.chat-search-form input').focus();
     });
     $('[data-focus-chat-search]').addEventListener('click', () => {
+        social?.cancelRecent();
         $('.chat-search-form').classList.remove('hidden');
         $('[data-focus-chat-search]').setAttribute('aria-expanded', 'true');
         $('.chat-search-form input').focus();
@@ -1196,6 +1197,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
 
     async function activate(context) {
         if ((userId() ? String(userId()) : null) !== viewUserId) resetForUser();
+        social?.cancelRecent();
         ensureHistoryReceipts();
         activation = context;
         const inviteToken = context.takePlanInvite?.();

@@ -37,19 +37,23 @@ function matches(item, actor, group) {
 }
 const endpoint = owner => "/users/" + encodeURIComponent(owner) + "/activity";
 
-export function activityGroups({ owner, actor, valid, host, request }, card, open) {
+export function activityGroups({ owner, actor, valid, host, request, beginActivity }, card, open) {
     const enabled = () => valid() && host.activityEnabled?.() === true;
     let loading, dirty, loadedAt = 0;
     async function load() {
         if (!enabled() || document.hidden) return;
         if (loading) { dirty = true; return; }
         loading = true;
+        const publish = beginActivity?.();
+        let profiles;
         try {
             const data = await request(endpoint(owner) + "/for-you?" + new URLSearchParams({ identity_id: actor }));
             if (!enabled() || dirty) return;
             card.replaceChildren();
+            if (data?.enabled === false) profiles = [];
             if (data?.enabled !== true || !Array.isArray(data.groups) || !data.groups.some(row => Object.hasOwn(groups, row?.group))) return;
             loadedAt = Date.now();
+            profiles = data.profiles;
             for (const [key, group] of Object.entries(groups)) {
                 const summary = data.groups.find(item => item?.group === key);
                 const latest = matches(summary?.latest, actor, group) ? summary.latest.text : null;
@@ -69,6 +73,7 @@ export function activityGroups({ owner, actor, valid, host, request }, card, ope
         finally {
             loading = false;
             if (dirty) { dirty = false; void load(); }
+            else if (enabled()) publish?.(profiles);
         }
     }
     function refresh() {

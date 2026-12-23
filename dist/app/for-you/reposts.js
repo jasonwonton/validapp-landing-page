@@ -70,9 +70,10 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
         const saved = retry ? retry.saved : !(entry.preview?.saved ?? entry.saved);
         if (retry && saved === entry.saved) entry.uncertain = true;
         if (failure?.id === id) failure = null;
-        // null means a confirmed private save. An unresolved selection must
-        // not turn a public tap into a bookmark, including on a retry.
-        let profile = retry ? retry.profile : !saved || !config()?.for_you_reposts_public
+        // A cached watch-only or empty selection may be refreshing. Check
+        // fresh taps too, but never promote a confirmed private retry.
+        const verifyActor = retry ? retry.profile !== null : saved && config()?.for_you_reposts_public;
+        let profile = retry ? retry.profile : !verifyActor
             ? null : selection() == null ? undefined : publicProfile();
         const count = () => Math.max(0, entry.count + Number(saved) - Number(entry.saved));
         entry.read?.abort();
@@ -97,11 +98,11 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
                     if (!selection() || !config()?.for_you_reposts_public) throw new Error("Repost unavailable");
                     profile = publicProfile();
                 }
-                const check = profile && actorCheck?.();
+                const check = verifyActor && actorCheck?.();
                 if (check && !await check) throw new Error("Repost unavailable");
                 if (!current()) return;
                 // A queued tap must never publish under a different profile.
-                if (!enabled() || (profile && profile !== publicProfile())) throw new Error("Repost unavailable");
+                if (!enabled() || (verifyActor && profile !== publicProfile())) throw new Error("Repost unavailable");
                 writing = true;
                 await api.setRepost(id, saved, Boolean(profile));
             } catch (error) {
@@ -131,7 +132,11 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
                         entry.read = null;
                     }
                 }
-                notice = reactionNotice(error);
+                // No private save was confirmed. Require a fresh tap instead
+                // of offering a private retry under a newly active profile.
+                notice = !writing && verifyActor && profile === null
+                    ? (publicProfile() ? COPY.repostProfileChanged : COPY.repostFailed)
+                    : reactionNotice(error);
                 // A temporary write restriction says nothing about the lost
                 // PUT. Preserve the explicit Undo even when showing a notice.
                 retryRemoval = !saved && entry.uncertain && (status === 429 || readOnly(error));
@@ -167,6 +172,7 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
             }
             for (const copy of entry.copies) apply(copy, state);
             publish(id, state);
+            return state.retry;
         });
         return entry.tail;
     }
