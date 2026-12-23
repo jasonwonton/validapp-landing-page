@@ -1135,7 +1135,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         social?.reset();
         social = null;
     }
-    async function syncSocial(refresh = false) {
+    async function syncSocial(refresh = false, visit) {
         const config = getConfig();
         if (!userId() || !activation || !config?.enable_chats || !config.enable_web_chats ||
             !(config.for_you_chat_enabled || config.plans_enabled || config.repeat_pick_connect_enabled)) {
@@ -1151,6 +1151,9 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
                 refreshRecent: renderRecentConversations, renderChatList,
                 listVisible: () => activation?.isCurrent?.() && !store.state.activeChatId &&
                     !new URLSearchParams(location.search).has("chat") && !$(".chat-list-screen").classList.contains("hidden") });
+            if (visit?.chatAccount && activation === visit) {
+                void social.restoreAccount(() => activation === visit && visit.chatAccount());
+            }
             await social.sync(refresh);
         } catch { /* A failed optional module must leave ordinary chats usable. */ }
     }
@@ -1200,7 +1203,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         activation = context;
         const inviteToken = context.takePlanInvite?.();
         if (inviteToken) void openPlanInvite(inviteToken, context);
-        else void syncSocial();
+        else void syncSocial(false, context);
         if (!(getConfig()?.enable_chats === true && getConfig()?.enable_web_chats === true)) {
             $(".chat-list-status").textContent = "Chats are not available yet.";
             return;
