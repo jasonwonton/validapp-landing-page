@@ -15,6 +15,12 @@ async function room(page, mode = "ok") {
         const { DemoAPI } = await import(path);
         const api = DemoAPI.prototype;
         const detail = api.getChat;
+        const messages = api.getChatMessages;
+        if (mode === "latest") api.getChatMessages = function (...args) {
+            const last = this.chatMessages["chat-noah"].find(item => item.id === "msg-n5");
+            Object.assign(last, { view_once: false, kind: "text", body: "Are you coming?" });
+            return messages.apply(this, args);
+        };
         window.reads = [];
         api.getBlockedUsers = async () => {
             if (mode === "offline") throw new Error("offline");
@@ -30,6 +36,9 @@ async function room(page, mode = "ok") {
                 { user_id: "local", first_name: "Roomblocked", status: "accepted", last_read_sequence: 3, is_blocked_by_viewer: true },
                 { user_id: "unread", first_name: "Unseen", status: "accepted", last_read_sequence: 2 },
             );
+            if (mode === "latest") for (const member of result.members) {
+                if (member.last_read_sequence >= 3) member.last_read_sequence = 5;
+            }
             if (mode === "many") result.members.push(...Array.from({ length: 35 }, (_, index) => ({
                 user_id: "classmate-extra-" + index, first_name: "Reader " + index, status: "accepted", last_read_sequence: 3,
             })));
@@ -156,4 +165,23 @@ test("the last reader in a large group stays reachable on a short phone", async 
     await expect(reader).toBeInViewport();
     await done(page);
     await expect(sheet(page)).toHaveCount(0);
+});
+
+for (const theme of ["light", "dark"]) test("inline reader count and list exclude the same blocks in " + theme, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await room(page, "latest");
+    const count = page.locator('[data-view-readers="msg-n5"]');
+    await count.click();
+    await expect(sheet(page)).toContainText("Seen by 2");
+    await done(page);
+    await expect.soft(count).toHaveText("Read by 2", { timeout: 1100 });
+    await page.evaluate(() => dispatchEvent(new CustomEvent("valid:block-change", {
+        detail: { viewerId: "demo-user", personId: "classmate-1", blocked: true },
+    })));
+    await expect(count).toHaveText("Read by 1", { timeout: 1100 });
+    await count.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath("inline-" + theme + ".png"), scale: "css" });
+    await count.click();
+    await expect(sheet(page)).toContainText("Seen by 1");
+    await expect(sheet(page)).not.toContainText("Maya");
 });

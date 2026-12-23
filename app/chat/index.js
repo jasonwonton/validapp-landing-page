@@ -2909,8 +2909,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     function readReceiptMembers(message) {
+        const viewer = userId();
         return (store.state.detail?.members || []).filter((member) => member.status === "accepted"
-            && !member.is_blocked_by_viewer && String(member.user_id) !== String(userId())
+            && member.user_id && String(member.user_id) !== String(viewer)
+            && !member.is_blocked_by_viewer && !isBlocked(viewer, member.user_id)
             && Number(member.last_read_sequence || 0) >= Number(message.room_sequence || 0));
     }
 
@@ -3912,7 +3914,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             || isBlocked?.(item.viewer, item.chat.owner_user_id));
     }
     window.addEventListener("valid:blocked-people-updated", () => {
-        if (activation?.isCurrent() && store.state.activeChatId && store.messages().some(m => m.plan_message_role === "card")) {
+        // A block can change the latest receipt before chat membership syncs.
+        if (activation?.isCurrent() && store.state.activeChatId && store.messages().some(m =>
+            m.plan_message_role === "card" || m.viewer_is_sender || m.sender_user_id === userId())) {
             renderMessages(false, { preservePosition: true });
         }
         if (!sameInvitation(invitation) || !invitationIsFriendRequest(invitation.chat)) return;
