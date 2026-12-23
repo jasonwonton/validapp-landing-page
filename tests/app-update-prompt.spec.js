@@ -77,10 +77,10 @@ async function signIn(page, origin) {
 }
 
 async function waitForController(page) {
-    await page.waitForFunction(async () => {
+    await expect.poll(() => page.evaluate(async () => {
         const registration = await navigator.serviceWorker.getRegistration();
         return Boolean(registration?.active && navigator.serviceWorker.controller);
-    });
+    }), { timeout: 20_000 }).toBe(true);
 }
 
 async function installWaiting(page) {

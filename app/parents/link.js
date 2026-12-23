@@ -93,7 +93,7 @@ async function openLinking(context) {
     const attempts = h("p", { class: "parents-muted" });
 
     const heading = (title, subtitle) => h("div", { class: "parents-link-heading" }, h("h2", { tabindex: -1, text: title }), h("p", { text: subtitle }));
-    const logo = () => h("img", { class: "parents-logo", src: "../assets/valid_logo.png", alt: "", width: 964, height: 372, decoding: "async" });
+    const logo = () => h("img", { class: "parents-logo", src: "../assets/valid_logo.webp", alt: "", width: 964, height: 372, decoding: "async" });
     const steps = {
         explain: () => [
             logo(), heading(COPY.explainerTitle, COPY.phoneSubtitle(scope)),

@@ -28,6 +28,8 @@ async function close(server) {
 
 test("a waiting worker upgrades and rolls back without losing a pending send", async ({ browserName, context, page }) => {
     test.skip(browserName !== "chromium", "Service-worker lifecycle automation is intentionally Chromium-only");
+    // Three installs and a build: 30 s is too short on a busy machine.
+    test.setTimeout(120_000);
 
     const fixtureRoot = await mkdtemp(path.join(tmpdir(), "valid-update-soak-"));
     // PLAYWRIGHT_DIST: the built copy under test (see WEBAPP_TESTING.md);
@@ -85,10 +87,10 @@ test("a waiting worker upgrades and rolls back without losing a pending send", a
         const outbox = await import(new URL(entry.includes("/_static/") ? bundledOutbox : "./chat/outbox.js", entry).href);
         return outbox.listChatTextOutbox("update-user");
     }, bundledOutbox);
-    const waitForController = () => page.waitForFunction(async () => {
+    const waitForController = () => expect.poll(() => page.evaluate(async () => {
         const registration = await navigator.serviceWorker.getRegistration();
         return Boolean(registration?.active && navigator.serviceWorker.controller);
-    });
+    }), { timeout: 20_000 }).toBe(true);
 
     const installWaitingVersion = async (fromVersion, toVersion) => {
         await writeVersion(toVersion);

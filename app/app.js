@@ -1566,6 +1566,10 @@ async function showSignedIn() {
     // The first Feed page is read together with the profile/config group
     // (a plain read); loadFeed uses it once if nothing has changed since.
     startFirstFeedPage();
+    // Their code comes down while the account's answers do, so neither holds the first Feed back.
+    void preloadRoute("feed").catch(() => null);
+    const presenceCode = chatPresence ? null : import("./chat/presence.js");
+    presenceCode?.catch(() => null);
     const deferredAccountState = Promise.all([
         api.getAnonymousAskAccess(api.user.id).catch(() => null),
         api.getAnonymousAskSafetyNotices(api.user.id).catch(() => []),
@@ -1601,7 +1605,7 @@ async function showSignedIn() {
         void feedView?.refreshStories?.();
         const chatsEnabled = config.enable_chats === true && config.enable_web_chats === true;
         if (chatsEnabled && !chatPresence) {
-            const { createChatPresence, bindPresenceLifecycle } = await import('./chat/presence.js');
+            const { createChatPresence, bindPresenceLifecycle } = await (presenceCode || import("./chat/presence.js"));
             chatPresence = createChatPresence({ api });
             presenceLifecycle = bindPresenceLifecycle(chatPresence);
         }
@@ -11962,6 +11966,7 @@ const APP_UPDATE_AUTO_COOLDOWN_MS = 10 * 60_000;
 // worker (it waits for the old one's in-flight requests), so the next page
 // keeps asking for it and reloads once it takes over.
 const APP_UPDATE_PENDING_KEY = "valid:app-update-pending";
+const FIRST_WORKER_DELAY_MS = 2_500;
 const APP_UPDATE_PENDING_MS = 60_000;
 const APP_UPDATE_GIVE_UP_MS = 15_000;
 // Browsers re-check the worker only on a navigation, so an installed app that
@@ -12247,6 +12252,29 @@ function maybeApplyAppUpdateAtLaunch(registration) {
     state.waitingServiceWorker = registration.waiting;
     void applyAppUpdate({ automatic: true });
     return true;
+}
+
+// The first visit's worker downloads the whole offline copy. It waits until the
+// first screen is done with the connection, or until something needs a worker
+// (For You media). Later starts register at once: their files are on the device.
+function registerWorkerWhenQuiet() {
+    let updating = false;
+    try { updating = Boolean(sessionStorage.getItem(APP_UPDATE_PENDING_KEY)); } catch (_) { /* No storage, no update to resume. */ }
+    if (updating || navigator.serviceWorker.controller) return registerAppServiceWorker();
+    let timer = null;
+    const start = () => {
+        clearTimeout(timer);
+        removeEventListener("load", settle);
+        removeEventListener("valid:worker-needed", start);
+        registerAppServiceWorker();
+    };
+    const settle = () => { clearTimeout(timer); timer = setTimeout(start, FIRST_WORKER_DELAY_MS); };
+    addEventListener("valid:worker-needed", start);
+    if (document.readyState === "complete") settle();
+    else {
+        addEventListener("load", settle);
+        timer = setTimeout(start, 4 * FIRST_WORKER_DELAY_MS);
+    }
 }
 
 function registerAppServiceWorker() {
@@ -13668,7 +13696,7 @@ function startApp() {
     initializeParkedUI();
     if (!navigator.onLine) updateNetworkStatus();
     if ("serviceWorker" in navigator) {
-        if (!demoMode) registerAppServiceWorker();
+        if (!demoMode) registerWorkerWhenQuiet();
         navigator.serviceWorker.addEventListener("message", handleServiceWorkerMessage);
         addEventListener("valid:active-chat", reportActiveChat);
         document.addEventListener("visibilitychange", reportActiveChat);
