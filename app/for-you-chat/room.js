@@ -39,7 +39,7 @@ function requestPanel(room, actor, reason) {
     </fieldset>`;
 }
 
-export function openRoom({ actor, host, valid, screen, read, write, block, back }, options, preview) {
+export function openRoom({ actor, host, valid, screen, read, write, block, drafts, back }, options, preview) {
     const pane = screen.querySelector(".dm-pane");
     pane.innerHTML = `<div class="dm-timeline"><div class="dm-scroll" tabindex="0" aria-label="Messages">
         <div data-messages></div></div>
@@ -55,7 +55,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
     const form = $("form");
     const error = $("[data-error]");
     const more = screen.querySelector("[data-options]");
-    const title = peerTitle({ host, screen, actor, valid, back });
+    const title = peerTitle({ host, screen, actor, valid, back, forgetPeer: drafts.forgetPeer });
     const messages = new Map();
     const revealed = new Set();
     const reactionsDue = new Map();
@@ -73,6 +73,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
     const hidden = msg => Boolean(msg.notice || msg.notice_kind) && !revealed.has(msg.id);
     const draft = composer({
         form, valid, mine, room: () => room,
+        remember: text => drafts.keep(room, text),
         onDelivery(next) {
             delivery = next;
             if (valid() && room) render(Boolean(next) || atBottom());
@@ -228,6 +229,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             reconcileKeyedElements(list, [{ key: "empty", html: title.intro(introPrompt()) }]);
         }
         if (form.hidden) {
+            drafts.forget(room.id);
             typing.hidden = true;
             list.querySelector(".dm-pending")?.remove();
             if (menu.querySelector("[data-do=reply], [data-do=react]")) {
@@ -328,8 +330,12 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             }
             if (!fresh() || document.hidden) return;
             if (!next.id || next.identity_id !== actor || (room && (room.id !== next.id || room.peer_identity_id !== next.peer_identity_id))
-                || (options.chatId && options.chatId !== next.id) || (options.peerId && options.peerId !== next.peer_identity_id)) return back();
+                || (options.chatId && options.chatId !== next.id) || (options.peerId && options.peerId !== next.peer_identity_id)) {
+                drafts.forget(room?.id || options.chatId);
+                return back();
+            }
             // A revoked room header takes effect even if history is offline.
+            if (next.can_send !== true || next.state === "request_received") drafts.forget(next.id);
             if (room && !older && next.can_send === false && room.can_send) {
                 room = next;
                 renderControls();
@@ -360,10 +366,16 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             if (pagingHints?.size && reactionsDue.size) refreshSoon(false);
             if (older || initial || !page.next_before || page.next_before <= before) before = page.next_before;
             error.replaceChildren();
+            // Wait for both room authorization and history. Later page
+            // refreshes must never overwrite what the user is typing.
+            if (initial && writable()) draft.restore(drafts.read(room));
             render(initial || atBottom(), older);
         } catch (err) {
             if (!valid() || current !== version) return;
             if (err.status === 403 || err.status === 404) {
+                drafts.forget(room?.id || options.chatId);
+                if (options.peerId) drafts.forgetPeer(options.peerId);
+                draft.clear();
                 form.hidden = true;
                 controls.replaceChildren();
                 menu.hidden = true;

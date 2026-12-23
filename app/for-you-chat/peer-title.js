@@ -6,7 +6,7 @@ import { showToast } from "../toast.js";
 
 // A room names an alternate identity, never a main account. Only make the
 // title actionable once the room has verified the peer for this visit.
-export function peerTitle({ host, screen, actor, valid, back }) {
+export function peerTitle({ host, screen, actor, valid, back, forgetPeer }) {
     const title = screen.querySelector("header strong");
     const acting = "For You · " + title.querySelector("small").textContent;
     const button = document.createElement("button");
@@ -58,7 +58,10 @@ export function peerTitle({ host, screen, actor, valid, back }) {
                     child = profile;
                     screen.inert = true;
                 },
-                blocked() { if (valid()) back(); },
+                blocked() {
+                    forgetPeer(owner.user_id);
+                    if (valid()) back();
+                },
             });
         } catch (_) {
             if (current()) showToast(PROFILE_MORE_COPY.loadFailedTitle);

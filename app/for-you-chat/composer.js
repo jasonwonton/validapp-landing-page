@@ -1,7 +1,7 @@
 import { esc } from "../for-you/view.js";
 import { warningKind } from "./safety.js";
 
-export function composer({ form, valid, send, sentCount, room, onMessage, onRefusal, onDelivery, mine }) {
+export function composer({ form, valid, remember, send, sentCount, room, onMessage, onRefusal, onDelivery, mine }) {
     form.innerHTML = `<div data-reply hidden></div><div role="status" hidden></div>
         <div class="dm-input"><textarea aria-label="Message" placeholder="Message" rows="1" maxlength="2000"></textarea>
         <button aria-label="Send" type="submit" disabled>
@@ -30,6 +30,11 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
         setDelivery(null);
         if (!body()) warned = nudged = null;
         update();
+    }
+    function clear() {
+        text.value = "";
+        clearReply();
+        resetWarning();
     }
     function clearReply() {
         target = null;
@@ -67,6 +72,9 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
     async function deliver() {
         if (!valid() || sending || form.hidden || !pending) return;
         const payload = pending;
+        // A lost acknowledgement can mean it was sent. Only the original
+        // retry key may resend this body, never a restored text draft.
+        remember("");
         sending = true;
         status.hidden = true;
         setDelivery({ body: payload.body, replyId: payload.reply_to_message_id,
@@ -79,6 +87,7 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
             if (!valid() || !room()) return;
             const detail = error?.detail;
             const retryable = !error.status || error.status >= 500 || error.status === 408;
+            if (!retryable && ![401, 403, 404].includes(error.status)) remember(text.value);
             setDelivery(retryable ? { ...delivery, sending: false } : null);
             if (error.status === 409 && detail?.code === "dm_putdown_nudge") {
                 nudged = true;
@@ -119,14 +128,16 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
         // turn a delivered message into a second send.
         if (!valid() || !room()) return;
         delivery = null;
-        text.value = "";
-        clearReply();
-        resetWarning();
+        clear();
         onMessage(message);
         window.ValidPreferences?.haptic?.("success");
     }
 
-    text.oninput = resetWarning;
+    text.oninput = () => {
+        if (!valid() || form.hidden || sending) return;
+        remember(text.value);
+        resetWarning();
+    };
     text.onkeydown = event => {
         if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
         event.preventDefault();
@@ -149,12 +160,13 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
     };
     return {
         replyTo, reconcileReply, busy: () => sending,
-        retry() { if (delivery && !delivery.sending) return deliver(); },
-        discard() {
-            if (!delivery || sending) return;
-            text.value = "";
-            clearReply();
-            resetWarning();
+        restore(value) {
+            if (!value || text.value) return;
+            text.value = value;
+            update();
         },
+        clear,
+        retry() { if (delivery && !delivery.sending) return deliver(); },
+        discard() { if (delivery && !sending) clear(); },
     };
 }

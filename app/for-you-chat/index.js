@@ -27,12 +27,46 @@ function ensureStyles() {
     });
 }
 
-export function resetForYouChat() {
+// Like ForYouChatSignals, text lives only for this sign-in. A confirmed
+// profile switch keeps each profile's own rooms, never a pending send.
+let draftSession;
+function roomDrafts(account, owner, actor) {
+    const revision = account.sessionRevision;
+    if (!draftSession || draftSession.account !== account || draftSession.owner !== owner || draftSession.revision !== revision) {
+        draftSession = { account, owner, revision, texts: new Map() };
+    }
+    const { texts } = draftSession;
+    const key = id => actor + ":" + id;
+    function forget(id) { texts.delete(key(id)); }
+    return {
+        forget,
+        forgetPeer(peer) {
+            for (const [id, saved] of texts) if (saved.peer === peer) texts.delete(id);
+        },
+        keep(room, text) {
+            const peer = room.peer_identity_id;
+            if (!peer || peer === actor || !text.trim()) return forget(room.id);
+            texts.set(key(room.id), { peer, text });
+        },
+        read(room) {
+            const saved = texts.get(key(room.id));
+            if (saved && saved.peer !== room.peer_identity_id) return forget(room.id);
+            return saved?.text;
+        },
+    };
+}
+
+export function resetForYouChat(event) {
+    if (!event?.detail?.switchedTo) {
+        draftSession?.texts.clear();
+        draftSession = null;
+    }
     generation++;
     profileGeneration++;
     active?.close();
 }
 window.addEventListener(PROFILES_CHANGED, resetForYouChat);
+for (const event of ["valid:signed-out", "valid:session-expired"]) window.addEventListener(event, resetForYouChat);
 
 export async function openForYouChat({ stillOpen, ...options } = {}) {
     const host = forYouScreens();
@@ -71,6 +105,7 @@ function start(host, owner, profile, options, ids) {
         && account === host.getAPI() && account.sessionRevision === revision && host.chatEnabled();
     const sameProfile = () => epoch === profileGeneration && sameSession();
     const base = `/users/${enc(owner)}/for-you-chats`;
+    const drafts = roomDrafts(account, owner, actor);
     const stack = [];
     const session = { close };
     let dispose, visit = 0;
@@ -129,6 +164,10 @@ function start(host, owner, profile, options, ids) {
                 if (options?.method && sameSession()) {
                     if (path.endsWith("/activity/read")) invalidateUnread(actor, "activity");
                     else if (/\/(read|unread|accept|decline|block|for-me)([?]|$)/.test(path)) invalidateUnread(actor);
+                    // Only a whole-room deletion retires a draft. Deleting
+                    // one message also ends in /for-me.
+                    const removed = path.startsWith(base + "/") && path.slice(base.length).match(/^\/([^/]+)\/(?:for-me|decline|block)(?:\?|$)/);
+                    if (removed) drafts.forget(decodeURIComponent(removed[1]));
                     if (sameProfile()) onCommit?.();
                 }
                 if (!valid()) throw new Error("Stale chat");
@@ -146,7 +185,10 @@ function start(host, owner, profile, options, ids) {
             ? request(base + path + "?identity_id=" + enc(actor), { method })
             : request(base + path, { method, signal, body: { ...data, identity_id: actor } });
         const block = room => request(base + "/" + enc(room.id) + "/block",
-            { method:"PUT", body:{ identity_id:actor } }, () => host.blockOwner(room.peer_identity_id));
+            { method:"PUT", body:{ identity_id:actor } }, () => {
+                drafts.forgetPeer(room.peer_identity_id);
+                host.blockOwner(room.peer_identity_id);
+            });
         const find = () => { if (valid()) push({ searching: true }); };
         const show = (room, initial) => { if (valid()) push({ chat: room, preview: initial }); };
         const back = () => host.closeScreen(screen);
@@ -162,7 +204,7 @@ function start(host, owner, profile, options, ids) {
             title.innerHTML = `<button type="button" data-dm-accounts data-haptic="selection" aria-haspopup="dialog" aria-description="Switches accounts"><span>For You</span><b>@${esc(profile.username)}</b></button>`;
             title.firstChild.onclick = () => void options.chooseAccount(actor, back, valid);
         }
-        const context = { actor, owner, screen, host, valid, read, write, block, back, show, request, base };
+        const context = { actor, owner, screen, host, valid, read, write, block, drafts, back, show, request, base };
         if (searching) dispose = newMessage(context, search, profile.username);
         else if (group) dispose = activityList(context, group, profile.username);
         else if (chat) dispose = openRoom(context, chat, preview);
