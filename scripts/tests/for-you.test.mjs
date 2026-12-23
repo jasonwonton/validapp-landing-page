@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    COPY, FeedList, REPORT_REASONS, canFollow, commentsTitle, compactTime, followBadge, formatShort, formatStat, likedByLine,
+    COPY, FeedList, REPORT_REASONS, canFollow, commentsTitle, compactTime, followBadge, formatShort, formatStat, friendsLiked, likedByLine,
     profileFollowButton, profileStats, refusalText, repliesToggle, watchOnlyLine,
 } from "../../app/for-you/model.js";
 import { ProfileDwell, VideoMeasure, Visits, WatchSession, isQuickSkip } from "../../app/for-you/measure.js";
@@ -67,6 +67,22 @@ test("comment titles, times and reply toggles", () => {
     assert.equal(repliesToggle(1), "View 1 reply");
     assert.equal(repliesToggle(5), "View 5 replies");
     assert.equal(repliesToggle(5, 2), "View 3 more");
+});
+
+test("friends liked never joins an alt, viewer, owner, duplicate or blocked person", () => {
+    const row = post("p", { liked_by_friends: [{ user_id: "friend", username: " leo " }] });
+    const likes = () => friendsLiked(row, "me", id => id === "blocked");
+    assert.equal(likes(), null);
+    row.owner.identity_kind = "main";
+    for (const user_id of ["me", "owner-p", "friend", "blocked", ""]) {
+        row.liked_by_friends[1] = { user_id, first_name: "Hidden" };
+        row.liked_by_friends_count = 2;
+        const { friends, total } = likes();
+        assert.equal(likedByLine(friends, total), "Liked by leo");
+        assert.deepEqual(friends.map(item => item.user_id), ["friend"]);
+    }
+    row.liked_by_friends = [{ user_id: "blocked" }];
+    assert.equal(likes(), null);
 });
 
 test("liked-by, refusal and watch-only lines are the iPhone's", () => {

@@ -127,12 +127,18 @@ function mediaMarkup(post) {
     </div>`;
 }
 
+export function friendsLikedMarkup(likes) {
+    if (!likes) return "";
+    const { friends, total } = likes;
+    return `<button class="fy-liked-by" type="button" data-fy-action="friends-liked" data-haptic="light" aria-haspopup="dialog"
+        aria-label="${esc(likedByLine(friends, total, true))}" aria-description="Shows the friends who liked it"><span class="fy-liker-faces">${friends.map(friend => avatarMarkup(friend, { size: "liker" })).join("")}</span>${ICONS.heart}<span>${esc(likedByLine(friends, total))}</span></button>`;
+}
+
 /** One post page. `watchOnlyLine`: the iOS watch-only line, when the viewer can't interact. */
-export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, discover = true } = {}) {
+export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, discover = true, likes = null } = {}) {
     const owner = post.owner || {};
     const handle = ownerLine(owner);
     const tag = owner.is_mine ? null : relationTag(post.feed_source);
-    const likedBy = likedByLine(post.liked_by_friends || [], post.liked_by_friends_count);
     const photos = post.kind === "carousel" ? (post.media || []).length : 0;
     const dots = photos > 1 && photos <= 10
         ? `<span class="fy-dots" data-fy-dots aria-hidden="true">${post.media.map((_, index) => `<i${index === 0 ? ' class="is-current"' : ""}></i>`).join("")}</span>` : "";
@@ -147,7 +153,7 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, d
         <div class="fy-info">
             <button class="fy-repost-retry" type="button" data-fy-action="retry-repost" hidden><span role="alert"></span> <strong>${COPY.retryRepost}</strong></button>
             ${dots}
-            ${likedBy ? `<p class="fy-liked-by">${ICONS.heart}<span>${esc(likedBy)}</span></p>` : ""}
+            ${friendsLikedMarkup(likes)}
             <div class="fy-owner-row">
                 <button class="fy-owner" type="button" data-fy-action="profile">${esc(handle)}</button>
                 ${owner.identity_kind === "alt" && owner.creator_badge ? CREATOR_MARK : ""}

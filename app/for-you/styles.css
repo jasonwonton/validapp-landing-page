@@ -102,7 +102,22 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-dots i.is-current { width: 18px; opacity: 1; }
 .fy-liked-by, .fy-watch-only { display: flex; gap: 6px; align-items: flex-start; margin: 0; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
 .fy-liked-by .fy-icon, .fy-watch-only .fy-icon { flex: none; width: 16px; height: 16px; }
-.fy-liked-by .fy-icon { color: var(--heart-pink); }
+.fy-info button.fy-liked-by {
+    min-height: 44px; padding: 0; margin-block: -4px; align-items: center; text-align: left;
+    border: 0; color: white; background: none; text-shadow: inherit; cursor: pointer;
+}
+.fy-liked-by > .fy-icon { color: var(--heart-pink); width: 13px; height: 13px; }
+.fy-liker-faces { display: flex; flex: none; isolation: isolate; }
+.fy-avatar-liker { width: 44px; height: 44px; background: var(--dark-teal); flex: none; }
+.fy-liker-faces .fy-avatar { width: 22px; height: 22px; border: 1.5px solid white; }
+.fy-liker-faces .fy-avatar + .fy-avatar { margin-left: -7px; }
+.fy-liker-faces .fy-avatar:first-child { z-index: 2; }
+.fy-liker-faces .fy-avatar:nth-child(2) { z-index: 1; }
+.fy-friends-liked .fy-report-heading { align-items: center; padding: 0; }
+.fy-friends-liked small { display: block; margin-top: 3px; color: var(--muted); font-size: 14px; }
+.fy-friends-liked .fy-sheet-row { padding: 4px 0; }
+.fy-friends-liked .fy-sheet-row > span:last-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fy-friends-liked .fy-sheet-row > .fy-icon { color: var(--heart-pink); width: 16px; height: 16px; }
 .fy-owner-row { display: flex; gap: 8px; align-items: center; min-width: 0; margin-block: -5px; }
 .fy-owner {
     min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: #fff;
@@ -420,10 +435,13 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 @media (max-width: 300px) {
     .fy-profile-stats { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 10px; }
 }
-/* Short layouts: the caption block and the rail stay below the switch. The block drops "Liked by" and shows two caption lines
-   before "more"; the rail tightens its gaps. */
+/* The friend list remains reachable in landscape. Reserve room for its
+   touch target even when the portrait video itself is narrow. */
 @media (max-height: 520px) {
-    .fy-liked-by { display: none; }
+    .fy-pager, .fy-header, .fy-list-bar, .fy-state { width: min(100%, 420px); margin-inline: auto; }
+    .fy-info:has(.fy-liked-by) { gap: 3px; align-content: start; overflow-y: auto; scrollbar-width: none; }
+    .fy-info button.fy-liked-by { margin: 0; }
+    .fy-liked-by > span:last-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
     .fy-caption-text { -webkit-line-clamp: 2; }
     .fy-rail { gap: 0; }
     .fy-rail-button .fy-icon { width: 28px; height: 28px; }

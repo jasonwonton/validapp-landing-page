@@ -117,6 +117,8 @@ function syncForYou() {
         getUserId: () => api?.user?.id || null,
         getConfig: () => state.config,
         getSchoolName: () => state.profile?.school_name || null,
+        openFriend: (userId, friend) => classmateOnTop(() => openFeedRowProfile(userId, friend)),
+        friendBlocked: id => state.blockedPeopleAccount === api?.user?.id && state.playBlockedUserIds.includes(id),
         switchHost: $("#feedPanel"),
         feedTabActive: () => state.activePanel === "feed" && document.body.classList.contains("authenticated"),
         openScreen: (screen) => openDetailScreen(screen),
@@ -2732,19 +2734,7 @@ function pokes() {
         getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getConfig: () => state.config,
         openScreen: (screen) => openDetailScreen(screen),
         closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
-        // Over the list: the profile screen draws last while it is open, then goes back to its place.
-        openProfile: (person) => {
-            const dialog = $("#classmateProfileDialog");
-            const [parent, next] = [dialog.parentNode, dialog.nextSibling];
-            document.body.append(dialog);
-            const back = new MutationObserver(() => {
-                if (!dialog.classList.contains("hidden")) return;
-                back.disconnect();
-                parent.insertBefore(dialog, next?.parentNode === parent ? next : null);
-            });
-            back.observe(dialog, { attributes: true, attributeFilter: ["class"] });
-            void openClassmateProfile(person.user_id, person);
-        },
+        openProfile: person => void classmateOnTop(() => openClassmateProfile(person.user_id, person)),
     })).catch((error) => {
         pokesPromise = null;
         throw error;
@@ -4170,6 +4160,24 @@ async function getProfileRetryingBusy(userId, isCurrent) {
             if (!isCurrent()) throw error;
         }
     }
+}
+
+// Pokes and For You lists are appended after the profile. Draw it last
+// while open and release the underlying screen on dismissal, not data load.
+function classmateOnTop(open) {
+    const dialog = $("#classmateProfileDialog");
+    const [parent, next] = [dialog.parentNode, dialog.nextSibling];
+    document.body.append(dialog);
+    return new Promise(resolve => {
+        const back = new MutationObserver(() => {
+            if (!dialog.classList.contains("hidden")) return;
+            back.disconnect();
+            parent.insertBefore(dialog, next?.parentNode === parent ? next : null);
+            resolve();
+        });
+        back.observe(dialog, { attributes: true, attributeFilter: ["class"] });
+        void open();
+    });
 }
 
 async function openClassmateProfile(userId, fallbackPreview = null, { unavailableToast = false, fromDirectory = false } = {}) {

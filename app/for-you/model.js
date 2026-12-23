@@ -177,14 +177,39 @@ export function relationTag(feedSource) {
     return { friends: "Friend", following: "Following" }[feedSource] || null;
 }
 
+// Only the viewer-specific list can associate friends with a post. Never
+// infer names from the total, or connect a main identity to an alt post.
+export function friendsLiked(post, viewer, blocked) {
+    const source = post.liked_by_friends;
+    if (!viewer || post.owner?.identity_kind !== "main" || !Array.isArray(source) || !source.length) return null;
+    const friends = [];
+    const shown = source.slice(0, 3);
+    for (const friend of shown) {
+        const id = friend?.user_id;
+        if (typeof id !== "string" || !id || id === viewer || id === post.owner.user_id || blocked(id)
+            || friends.some(person => person.user_id === id)) continue;
+        friends.push({
+            user_id: id,
+            first_name: typeof friend.first_name === "string" ? friend.first_name.trim() : "",
+            username: typeof friend.username === "string" ? friend.username.trim() : "",
+            profile_picture_url: typeof friend.profile_picture_url === "string" ? friend.profile_picture_url : null,
+        });
+    }
+    if (!friends.length) return null;
+    const count = post.liked_by_friends_count;
+    const total = Number.isSafeInteger(count) ? Math.max(count - (shown.length - friends.length), friends.length) : friends.length;
+    return { friends, total };
+}
+
 /** ForYouFriendsLiked: "Liked by Maya", "… and Leo", "… and 3 others". */
-export function likedByLine(friends = [], total = friends.length) {
+export function likedByLine(friends = [], total = friends.length, spoken = false) {
     if (!friends.length) return null;
     const name = (friend) => friend.first_name || friend.username || "A friend";
     const count = Math.max(total || 0, friends.length);
     if (count === 1) return `Liked by ${name(friends[0])}`;
     if (count === 2 && friends.length >= 2) return `Liked by ${name(friends[0])} and ${name(friends[1])}`;
     const others = count - 1;
+    if (spoken) return `Liked by ${name(friends[0])} and ${others} other ${others === 1 ? "friend" : "friends"}`;
     return `Liked by ${name(friends[0])} and ${others} ${others === 1 ? "other" : "others"}`;
 }
 

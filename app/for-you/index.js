@@ -187,6 +187,8 @@ export async function createForYou(context) {
         report,
         turnOff,
         openProfile: (post) => openProfile(post, feed),
+        openFriend: context.openFriend,
+        friendBlocked: id => list.blockedAccounts.has(id) || context.friendBlocked?.(id),
         openProfileById: (options) => openProfileById(options),
         // While Discover is off, tags and sounds draw as plain text and these resolve at once.
         discoverOn: discoverOn(),
@@ -323,7 +325,8 @@ export async function createForYou(context) {
         const resumed = players().filter(player => player.wasShown);
         for (const player of resumed) {
             player.wasShown = false;
-            if (player !== feed) player.show();
+            // A friend's profile keeps the pager paused until it closes.
+            if (player !== feed || player.viewingFriend()) player.show();
         }
         if (shown && !profiles?.isOpen() && !document.body.classList.contains("detail-screen-open")) {
             visits.playing(now(), "other");
@@ -342,7 +345,8 @@ export async function createForYou(context) {
     // Another screen of the app over For You (a detail screen, the recap):
     // the video pauses and nothing is counted until it closes.
     new MutationObserver(() => {
-        if (!shown || document.hidden || profiles?.isOpen()) return;
+        // The friends list owns this pause and preserves a manual pause on Back.
+        if (!shown || document.hidden || profiles?.isOpen() || feed.viewingFriend()) return;
         const covered = document.body.classList.contains("detail-screen-open");
         if (covered && feed.isShown()) feed.hide();
         else if (!covered && !feed.isShown()) {
@@ -358,6 +362,9 @@ export async function createForYou(context) {
     addEventListener(BLOCK_CHANGE_EVENT, (event) => {
         const { viewerId, personId, blocked } = event.detail || {};
         if (blocked && personId && viewerId && viewerId === String(getUserId())) blockOwner(personId, { alt: false });
+    });
+    addEventListener("valid:blocked-people-updated", () => {
+        for (const player of players()) player.filterFriends();
     });
     document.addEventListener("visibilitychange", onVisibility);
     addEventListener("pagehide", onPageHide);
@@ -676,7 +683,10 @@ export async function createForYou(context) {
         postRoute?.recheckReplies();
         discover?.applyRemovals();
         const owned = (post) => post.owner?.user_id === ownerId && (alt ? isAltOwner(post) : !isAltOwner(post));
-        for (const player of players()) player.remove(owned);
+        for (const player of players()) {
+            player.remove(owned);
+            if (!alt) player.filterFriends();
+        }
         watchHistory?.applyRemovals();
         profiles?.ownerBlocked(ownerId);
         rows.render();

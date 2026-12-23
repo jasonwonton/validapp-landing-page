@@ -7,13 +7,13 @@ import { confirmSheet, alertSheet } from "../ui-dialogs.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
 import { isWebOff, linkExpiry, needsMediaKey } from "./contract.js";
 import { VideoMeasure, WatchSession } from "./measure.js";
-import { COPY, canFollow, followBadge, formatShort, isAltOwner, isVideoPost, likeCount, ownerLine, spokenCount, watchOnlyLine } from "./model.js";
+import { COPY, canFollow, followBadge, formatShort, friendsLiked, isAltOwner, isVideoPost, likeCount, ownerLine, spokenCount, watchOnlyLine } from "./model.js";
 import { playbackControls } from "./playback-controls.js";
 import { createPager } from "./player.js";
 import { shareSheet } from "./share.js";
-import { followersOnlySheet } from "./sheets.js";
+import { followersOnlySheet, friendsLikedSheet } from "./sheets.js";
 import { reactionNotice } from "./reposts.js";
-import { endPageMarkup, followBadgeMarkup, onAvatarError } from "./view.js";
+import { endPageMarkup, followBadgeMarkup, friendsLikedMarkup, onAvatarError } from "./view.js";
 import { profileRequired, requireForYouProfile } from "./profile-gate.js";
 import { showToast } from "../toast.js";
 import { errorCode, hasForYouProfile } from "./setup-model.js";
@@ -47,16 +47,18 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     let readingHearts = new WeakMap();
     const retried = new Set();
     let sheetsOpen = 0;
+    let friendProfileOpen = false;
     const lifetime = new AbortController();
     const { signal } = lifetime;
     let reads = new AbortController();
 
     root.addEventListener("error", onAvatarError, { capture: true, signal });
+    const likers = post => friendsLiked(post, api.userId(), hooks.friendBlocked);
     const pager = createPager({
         root, feedCards,
         soundOn: () => sound.on,
-        isShown: () => shown && !document.hidden,
-        pageOptions: () => ({ watchOnlyLine: watchOnlyLine(selection()), canFollow: canFollow(selection()), discover: hooks.discoverOn === true }),
+        isShown: () => shown && !friendProfileOpen && !document.hidden,
+        pageOptions: post => ({ likes: likers(post), watchOnlyLine: watchOnlyLine(selection()), canFollow: canFollow(selection()), discover: hooks.discoverOn === true }),
         onActive: ({ post, previous }) => {
             if (!shown) return;
             if (previous && previous.id !== post?.id) endShowing({ pagedAway: true });
@@ -123,6 +125,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         playback.cancel();
         const { session } = current;
         current.followersSheet?.close();
+        current.friendsSheet?.close();
         sample();
         current = null;
         if (!session) return;
@@ -589,6 +592,29 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         try { return await open(); } finally { sheetsOpen--; }
     }
 
+    async function openLikers(post) {
+        const showing = current, viewer = api.userId();
+        // Returning from the background starts a new showing of the same post.
+        const active = () => shown && !document.hidden && current?.post.id === post.id
+            && viewer === api.userId() && posts.includes(post);
+        if (!active() || sheetsOpen) return;
+        const likes = likers(post);
+        if (!likes) return;
+        const playing = pager.activeVideo()?.paused === false;
+        if (playing) pager.pause();
+        try {
+            const friend = await withSheet(() => friendsLikedSheet(showing, likes));
+            if (friend && current === showing && active() && likers(post)?.friends.some(item => item.user_id === friend.user_id)) {
+                friendProfileOpen = true;
+                await withSheet(() => hooks.openFriend(friend.user_id, friend));
+            }
+        } finally {
+            friendProfileOpen = false;
+            showing.friendsSheet = null;
+            if (playing && active()) pager.resume();
+        }
+    }
+
     // The comments (comments.js, its own lazy chunk), as on the iPhone. Sign-out
     // closes them with every For You sheet (index.js reset).
     function openComments(post, focus = null) {
@@ -754,6 +780,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             return void toggleRepost(post, retry, event.isTrusted);
         }
         if (action === "follow") return void followFromPost(post);
+        if (action === "friends-liked") return void openLikers(post);
         if (action === "comments") return void openComments(post);
         if (action === "share") return void openShare(post);
         if (action === "options") return void openPostOptions(post);
@@ -794,6 +821,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         },
         renderEnd: (end) => pager.renderEnd(end),
         isShown: () => shown,
+        viewingFriend: () => friendProfileOpen,
         current: () => current?.post || null,
         hasMeasured: id => sessions.has(id),
         /** Starts (or resumes) playing and measuring. */
@@ -826,6 +854,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         selectionChanged(previous) {
             playback.cancel({ resume: true });
             current?.followersSheet?.close();
+            current?.friendsSheet?.close();
             cancelTapPair();
             readingHearts = new WeakMap();
             // Leaving watch-only or choosing a profile can restore an old
@@ -846,6 +875,16 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 const slot = pager.page(current.post.id)?.querySelector("[data-fy-follow-slot]");
                 if (slot) slot.innerHTML = canFollow(selection()) ? followBadgeMarkup(current.post) : "";
             } else if (current) void refreshFollow(current.post);
+        },
+        filterFriends() {
+            // Only hydrated pages have names or portraits in the DOM.
+            for (const row of root.querySelectorAll("[data-fy-action=friends-liked]")) {
+                const id = row.closest("[data-fy-page]").dataset.fyPage;
+                const post = posts.find(item => item.id === id);
+                if (!post?.liked_by_friends?.some(person => person && hooks.friendBlocked(person.user_id))) continue;
+                if (current?.post.id === id) current.friendsSheet?.close();
+                row.outerHTML = friendsLikedMarkup(likers(post));
+            }
         },
         /** A follow changed for this profile: redraw the rail badges. */
         followChanged(identityId, state) {
