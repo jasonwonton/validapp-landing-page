@@ -284,6 +284,9 @@
 .fy-follows-action::before { content: ""; position: absolute; inset: -6px -2px; }
 .fy-follows-you { flex: none; min-width: 96px; padding: 0 14px; color: var(--muted); font-size: 14px; text-align: center; }
 .fy-follows-more, .fy-follows-more-space { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin: 0 -8px 0 -6px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
+/* Include the pill's border in a 44px hit target and keep it clear of More. */
+.fy-follows-row [data-follows-action="message"]::before { inset-block: -7px; }
+.fy-follows-row [data-follows-action="message"] + .fy-follows-more { margin-left: -2px; }
 .fy-follows-more .fy-icon { width: 18px; height: 18px; }
 .fy-follows-empty { margin: 24px 0 0; color: var(--muted); font-size: 14px; text-align: center; }
 .fy-follows-closed { justify-items: center; gap: 10px; padding: 24px 16px; text-align: center; }

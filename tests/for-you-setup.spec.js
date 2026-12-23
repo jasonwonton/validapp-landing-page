@@ -191,6 +191,106 @@ test("under 13 (watch only): no Follow and no setup; an age refusal at Create re
     await expect(sheet.getByRole("alert")).toHaveText("For You profiles are for 13 and up. Your posts go to your friends.");
 });
 
+// Give the real follow-list screen the selected profile's pair verdicts.
+// Leo is a demo chat peer, so tapping his row exercises the real room flow.
+async function messageList(page, { own = true, chat = true } = {}) {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await signIn(page, "foryou=1&fysetup=two", {
+        enable_web_for_you: true, for_you_enabled: true, for_you_chat_enabled: chat, for_you_follow_lists_enabled: true,
+    });
+    if (own) await page.locator(".fy-layer [data-fy-header-profile]").click();
+    else await pageOf(page, await currentId(page)).locator(".fy-avatar-button").click();
+    await page.evaluate(async path => {
+        const { forYouSetupAPI } = await import(path);
+        const setup = await forYouSetupAPI();
+        const rows = [
+            { id: "a1000000-0000-4000-8000-000000000002", username: "leo_on_keys", is_following: true, is_mutual: true, can_message: true },
+            { id: "a1000000-0000-4000-8000-000000000004", username: "private.priya", is_following: true, can_message: true, message_request: true },
+            { id: "a1000000-0000-4000-8000-000000000003", username: "sunny.days", is_following: true, can_message: false },
+        ];
+        setup.publicFollowPage = setup.ownFollowPage = async (_, list) => ({ [list]: structuredClone(rows) });
+    }, modulePath("for-you/profile-gate.js"));
+    const profile = page.locator(".fy-profile-screen:not(.hidden)");
+    await profile.locator("[data-fy-follow-list=following]").click();
+    const list = page.locator(".fy-follows-screen:not(.hidden)");
+    await expect(list.locator("[data-follows-row]")).toHaveCount(3);
+    return list;
+}
+
+const chatOpens = page => requestsTo(page, r => r.method === "POST" && r.path.endsWith("/for-you-chats"));
+
+test("follow list Message opens one room as the selected profile and keeps Unfollow in More", async ({ page }, info) => {
+    const list = await messageList(page);
+    const message = list.getByRole("button", { name: "Message @leo_on_keys" });
+    await expect(message).toHaveText("Message");
+    await expect(list.getByRole("button", { name: "Send @private.priya a message request" })).toHaveText("Message");
+    await expect(list.getByRole("button", { name: "Following @sunny.days" })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    for (const colorScheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+        expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        expect(await message.evaluate(button => {
+            const bounds = button.getBoundingClientRect();
+            const more = button.nextElementSibling.getBoundingClientRect();
+            const center = bounds.x + bounds.width / 2;
+            return bounds.right <= more.left && button.scrollWidth <= button.clientWidth &&
+                [-21, 21].every(dy => document.elementFromPoint(center, bounds.y + bounds.height / 2 + dy)?.closest("button") === button);
+        })).toBe(true);
+        await page.screenshot({ path: info.outputPath(`follow-list-message-320-${colorScheme}.png`), animations: "disabled", scale: "css" });
+    }
+    expect(await chatOpens(page)).toEqual([]);
+    await message.evaluate(button => { button.click(); button.click(); });
+    const room = page.locator(".fy-dm");
+    await expect(room.locator("textarea")).toBeVisible();
+    await expect(room).toContainText("As @jules.fy");
+    const writes = await chatOpens(page);
+    expect(writes).toHaveLength(1);
+    expect(writes[0].body).toMatchObject({ identity_id: (await debug(page)).selection.identity_id,
+        peer_identity_id: "a1000000-0000-4000-8000-000000000002", client_request_id: expect.any(String) });
+    await room.locator("[data-dm-back]").click();
+    await list.getByRole("button", { name: "More for @leo_on_keys" }).click();
+    await page.getByRole("button", { name: "Unfollow", exact: true }).click();
+    await expect(page.getByText("Unfollow @leo_on_keys?")).toBeVisible();
+});
+
+test("follow list Message respects the server's request limit on another profile's list", async ({ page }) => {
+    const list = await messageList(page, { own: false });
+    await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        const request = api.request;
+        api.request = async (url, options) => {
+            const result = await request(url, options);
+            return url.endsWith("/for-you-chats") && options?.method === "POST"
+                ? { ...result, state: "request_sent", requests_left: 0 } : result;
+        };
+    }, modulePath("for-you/profile-gate.js"));
+    await list.getByRole("button", { name: "Send @private.priya a message request" }).click();
+    await expect(page.locator(".fy-dm")).toContainText("Wait for a reply to send more.");
+    await expect(page.locator(".fy-dm textarea")).toBeHidden();
+    expect(await chatOpens(page)).toHaveLength(1);
+});
+
+test("follow list Message disappears when a different profile becomes active", async ({ page }) => {
+    const list = await messageList(page);
+    await expect(list.locator("[data-follows-action=message]")).toHaveCount(2);
+    await page.evaluate(async path => {
+        const { forYouSetupAPI, profilesChanged } = await import(path);
+        const setup = await forYouSetupAPI();
+        profilesChanged({ selection: await setup.select((await setup.profiles())[1].id) });
+    }, modulePath("for-you/profile-gate.js"));
+    await expect(list.locator("[data-follows-action=message]")).toHaveCount(0);
+    await expect(list.getByRole("button", { name: "Following @leo_on_keys" })).toBeVisible();
+    expect(await chatOpens(page)).toEqual([]);
+});
+
+test("follow list Message stays off when chat is disabled", async ({ page }) => {
+    const list = await messageList(page, { chat: false });
+    await expect(list.locator("[data-follows-action=message]")).toHaveCount(0);
+    await expect(list.getByRole("button", { name: "Following @leo_on_keys" })).toBeVisible();
+    expect(await chatOpens(page)).toEqual([]);
+});
+
 test("a profile's Followers and Following: Followed by, People you know, follow a row as your profile, search, sort", async ({ page }) => {
     await signIn(page, "foryou=1", { enable_web_for_you: true, for_you_enabled: true, for_you_follow_lists_enabled: true });
     const id = await currentId(page);
