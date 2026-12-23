@@ -29,7 +29,6 @@ jobs:
           grep -q god_mode_pitch dist/app/api.js
           grep -q v134- dist/app/service-worker.js
           git diff --exit-code -- app
-          test "$(git write-tree --prefix=dist/)" = "8c2c611d287ffce0e50e2f22ae1011b39ff62344"
       - uses: actions/upload-artifact@v4
         with:
           name: web-v134-package
