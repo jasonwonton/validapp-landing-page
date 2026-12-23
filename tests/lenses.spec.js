@@ -200,6 +200,97 @@ test('smooth skin runs on selfies, evens the skin and not the eyes, and stops un
     expect(result).toMatchObject({ at30: true, at20: false, again: false });
 });
 
+/** In the page: an engine on the fixture face, its drawing context at hand, and the change a lens made. */
+async function effectBench(page) {
+    await syntheticFaceWorker(page);
+    await page.goto('/app/?signin=1');
+    await page.evaluate(async fixture => {
+        const { createLensEngine } = await import('/app/lenses/index.js');
+        const image = new Image(); image.src = '/tests/fixtures/lenses/solo.jpg'; await image.decode();
+        const contexts = [], getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+            const made = getContext.call(this, type, ...rest);
+            if (type === 'webgl' && made) contexts.push(made);
+            return made;
+        };
+        const make = () => { const canvas = document.createElement('canvas'); canvas.width = 720; canvas.height = 960; canvas.getContext('2d', { willReadFrequently: true }).drawImage(image, 0, 0, 720, 960); return canvas; };
+        const video = Object.assign(make(), { videoWidth: 720, videoHeight: 960, readyState: 2, paused: true });
+        const plain = make().getContext('2d').getImageData(0, 0, 720, 960).data;
+        const engine = createLensEngine({ video });
+        await engine.ready;
+        // Mean change over the whole picture: a photo already on the canvas, or a preview frame.
+        const change = (options) => {
+            const ctx = make().getContext('2d');
+            engine.observe({ width: fixture.width, height: fixture.height, faces: fixture.faces }, 1000);
+            engine.render(ctx, 720, 960, { timestamp: 1050, ...options });
+            const { data } = ctx.getImageData(0, 0, 720, 960);
+            let sum = 0;
+            for (let i = 0; i < data.length; i++) sum += Math.abs(data[i] - plain[i]);
+            return sum / data.length;
+        };
+        window.bench = { engine, contexts, photo: () => change({ analyze: false }), preview: () => change({}) };
+    }, landmarks.solo);
+}
+
+test('a photo stays plain when the graphics chip reports an error, and the preview never asks it', async ({ page }) => {
+    await effectBench(page);
+    const result = await page.evaluate(async () => {
+        const { engine, contexts, photo, preview } = window.bench;
+        await engine.setLens('gigachad');
+        const out = { good: photo() };
+        const gl = contexts.at(-1), upload = gl.texImage2D, getError = gl.getError;
+        let asked = 0;
+        gl.getError = function () { asked++; return getError.call(this); };
+        // As out of memory does: nothing throws, the picture is not there, and only getError knows.
+        gl.texImage2D = function (target) { upload.call(this, target, 0, this.RGB, 1, 1, 0, this.RGB, this.UNSIGNED_BYTE, null); this.enable(0xdead); };
+        preview();
+        out.askedByPreview = asked;
+        out.failed = photo();
+        gl.texImage2D = upload;
+        // An error left over from the preview does not cost the next photo its lens.
+        gl.enable(0xdead);
+        out.after = photo();
+        return out;
+    });
+    expect(result.good).toBeGreaterThan(3);
+    expect(result).toMatchObject({ askedByPreview: 0, failed: 0 });
+    expect(result.after).toBeCloseTo(result.good, 1);
+});
+
+test('a lost drawing context leaves the photo plain, and the lenses work again without reopening the camera', async ({ page }) => {
+    await effectBench(page);
+    const result = await page.evaluate(async () => {
+        const { engine, contexts, photo, preview } = window.bench;
+        const lose = () => contexts.at(-1).getExtension('WEBGL_lose_context').loseContext();
+        const settle = () => new Promise(resolve => setTimeout(resolve, 100));
+        await engine.setLens('gigachad');
+        const out = { good: photo() };
+        lose();
+        out.atLoss = photo();
+        await settle();
+        out.recovered = photo();
+        // Lost while no lens was on: the next pick builds a new one.
+        await engine.setLens('original');
+        lose(); await settle();
+        out.picked = await engine.setLens('bug-eyes');
+        out.bugEyes = preview();
+        out.contexts = contexts.length;
+        // A phone that keeps losing it stops being asked: the lenses that need it go.
+        lose(); preview(); await settle();
+        out.selected = engine.selectedLens;
+        out.again = await engine.setLens('gigachad');
+        out.lenses = engine.lenses.map(lens => lens.id);
+        return out;
+    });
+    expect(result.good).toBeGreaterThan(3);
+    expect(result.atLoss).toBe(0);
+    expect(result.recovered).toBeCloseTo(result.good, 1);
+    expect(result).toMatchObject({ picked: true, contexts: 3, selected: 'original', again: false });
+    expect(result.bugEyes).toBeGreaterThan(0.5);
+    expect(result.lenses).not.toContain('gigachad');
+    expect(result.lenses).toContain('john-pork');
+});
+
 test('unsupported browsers and a failed model fall back to the plain camera', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Synthetic camera device is Chromium-only.');
     await syntheticFaceWorker(page, { fail: true });

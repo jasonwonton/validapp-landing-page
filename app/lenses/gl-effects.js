@@ -234,9 +234,17 @@ const CONTEXT = { alpha: false, antialias: false, depth: false, stencil: false, 
 export function createPictureEffects({ gpuOnly = false } = {}) {
     const canvas = document.createElement('canvas');
     const gl = canvas.getContext('webgl', { ...CONTEXT, failIfMajorPerformanceCaveat: gpuOnly });
-    if (!gl) return null;
+    if (!gl || gl.isContextLost()) return null;
     let lost = false;
     canvas.addEventListener('webglcontextlost', () => { lost = true; });
+    // The browser's own flag, set before the event arrives: asking it does not wait for the graphics chip.
+    const isLost = () => lost || (lost = gl.isContextLost());
+    // Reads every error held so far. Each read waits for the graphics chip: never for the preview.
+    function takeErrors() {
+        let found = false;
+        for (let i = 0; i < 8 && gl.getError() !== gl.NO_ERROR; i++) found = true;
+        return found;
+    }
     const programs = new Map();
     const texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -265,14 +273,20 @@ export function createPictureEffects({ gpuOnly = false } = {}) {
 
     return {
         canvas,
+        /** The drawing context is gone for good: build new effects. */
+        get lost() { return isLost(); },
         /**
          * Draws `source` (a video or a canvas) with the effect, `width` x `height`.
          * `crop` is the part of it shown, 0 to 1, from the top left.
+         * `check`: for a picture that is kept, also asks the graphics chip
+         * whether it worked (running out of memory does not throw).
          * Returns the canvas, or null when it could not be drawn.
          */
-        draw(kind, source, width, height, { crop = { x: 0, y: 0, width: 1, height: 1 }, mirrored = false, faces = [] } = {}) {
-            const recipe = RECIPES[kind], entry = recipe && !lost && program(recipe.mode);
+        draw(kind, source, width, height, { crop = { x: 0, y: 0, width: 1, height: 1 }, mirrored = false, faces = [], check = false } = {}) {
+            const recipe = RECIPES[kind], entry = recipe && !isLost() && program(recipe.mode);
             if (!entry) return null;
+            // Whatever the preview left behind is not this picture's.
+            if (check) takeErrors();
             if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
             gl.viewport(0, 0, width, height);
             gl.useProgram(entry.made);
@@ -308,7 +322,9 @@ export function createPictureEffects({ gpuOnly = false } = {}) {
             }
             gl.uniform1i(at('count'), shown.length);
             gl.drawArrays(gl.TRIANGLES, 0, 3);
-            return lost ? null : canvas;
+            // Short of memory, the browser may also hand out a smaller canvas than asked.
+            if (check && (takeErrors() || gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height)) return null;
+            return isLost() ? null : canvas;
         },
         /** Waits for the graphics chip, so a test can time the drawing itself. */
         finish() { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); },
