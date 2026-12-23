@@ -45,6 +45,7 @@ import {
     removeChatTextOutbox,
     holdChatTextOutbox,
 } from "./outbox.js";
+import { createDrafts } from "./unsent.js";
 import { callService } from "../calls/service.js";
 import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
@@ -108,6 +109,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     });
     const store = createChatStore();
     const hiddenChats = createHiddenChats();
+    const drafts = createDrafts();
     const messageWindow = createMessageWindow();
     const callsService = callService({ api, getUser, getConfig, showToast });
     const calls = callsService.calls;
@@ -1143,7 +1145,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     mediaViewer.addEventListener('pointercancel', () => { ephemeralPointer = null; setEphemeralPaused(false); });
     $('.chat-timeline').addEventListener('scroll', () => scheduleVisibleHistory(), { passive: true });
     document.addEventListener('visibilitychange', () => {
-        if (document.hidden) { roomCall?.clear(); void historyReceipts?.leave(store.state.activeChatId); closeMediaViewer(); closeMessageActions(); stopTyping(); }
+        if (document.hidden) { keepDraft(); roomCall?.clear(); void historyReceipts?.leave(store.state.activeChatId); closeMediaViewer(); closeMessageActions(); stopTyping(); }
         else if (activation) {
             if (sayHiActive()) { renderSayHi(); void loadSayHi(); }
             void showRoomCall();
@@ -1154,7 +1156,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         scheduleHistorySweep();
         reportActiveChat();
     });
-    addEventListener('pagehide', () => { void historyReceipts?.leave(); closeMediaViewer(); closeMessageActions(); stopTyping(); reportActiveChat(); });
+    addEventListener('pagehide', () => { keepDraft(); void historyReceipts?.leave(); closeMediaViewer(); closeMessageActions(); stopTyping(); reportActiveChat(); });
     addEventListener('online', () => { void historyReceipts?.retry({ immediately: true }); void refreshSharedHistory(); });
     if (panel) new MutationObserver(() => {
         if (panel.classList.contains('hidden')) {
@@ -1450,6 +1452,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         closePhoneNumberWarning();
         clearTyping();
         if (store.state.activeChatId) leaveRoom();
+        // Opening the new account's drafts removes anyone else's.
+        drafts.get(userId(), "");
         viewUserId = userId() ? String(userId()) : null;
         store.replaceChats([]);
         store.state.messagesByChat.clear();
@@ -2249,8 +2253,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             $('[data-chat-media-dialog]').close();
             stopTyping();
             clearSharedMementoDraft();
-            store.state.replyToMessageId = null;
-            renderReplyDraft();
+            openDraft(String(chatId));
             store.state.detail = null;
             store.state.dailyRow = null;
             store.state.displayedDailyRow = null;
@@ -2275,6 +2278,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         applyChatAppearance();
         store.state.typingUserIds.clear();
         showScreen("room");
+        // A draft can only be measured once the room is on screen.
+        resizeComposer();
         notificationNudge.roomShown();
         $(".chat-room-status").textContent = "";
         renderRoomHeader(chat || { display_name: "Chat", accepted_count: 0 });
@@ -2330,6 +2335,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
         await restorePendingMessages(chatId, delivery);
         if (!delivery.current() || generation !== roomGeneration || store.state.activeChatId !== String(chatId)) return;
+        restoreDraftReply(chatId, { loaded: messagesResult.status === "fulfilled" });
         store.state.loadingRoom = false;
         void refreshSharedHistory();
         renderDailyRow();
@@ -3194,6 +3200,34 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         setRuntimeStyles(textarea, { height: `${Math.min(textarea.scrollHeight, limit)}px`, "overflow-y": textarea.scrollHeight > limit ? "auto" : "hidden" });
     }
 
+    // The composer belongs to the room it was typed in, and to that account.
+    let draftRoom = null;
+    function keepDraft() {
+        if (!draftRoom || draftRoom.owner !== userId()) return;
+        drafts.set(draftRoom.owner, draftRoom.chatId, { text: $(".chat-composer textarea").value, replyId: store.state.replyToMessageId || draftRoom.replyId });
+    }
+
+    // Leaving a room (`chatId` null) empties the composer; opening one fills it.
+    function openDraft(chatId) {
+        keepDraft();
+        const owner = userId(), draft = chatId ? drafts.get(owner, chatId) : null;
+        draftRoom = chatId && owner ? { owner, chatId, replyId: draft?.replyId || null } : null;
+        $(".chat-composer textarea").value = draft?.text || "";
+        resizeComposer();
+        store.state.replyToMessageId = null;
+        restoreDraftReply(chatId);
+        renderReplyDraft();
+    }
+
+    // A reply is only kept while the message it answers can be shown.
+    function restoreDraftReply(chatId, { loaded = false } = {}) {
+        const replyId = draftRoom?.chatId === String(chatId) ? draftRoom.replyId : null;
+        if (!replyId) return;
+        const found = store.messages(chatId).some((message) => message.id === replyId);
+        if (found && !store.state.replyToMessageId) store.state.replyToMessageId = replyId;
+        if (found || loaded) draftRoom.replyId = null;
+    }
+
     async function sendMessage(event, retryRequestId = null, { automatic = false, sendAnyway = null, session = textSession() } = {}) {
         event?.preventDefault?.();
         const { owner, current } = session;
@@ -3203,6 +3237,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!retryRequestId && !automatic && !sendAnyway && textarea.value.trim().toLowerCase() === '/play') {
             // Match iOS: a local command never enters the outbox or clears replies/media.
             textarea.value = '';
+            keepDraft();
             textarea.blur();
             stopTyping();
             closeMessageActions();
@@ -3227,6 +3262,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                     store.state.replyToMessageId = null;
                     renderReplyDraft();
                 }
+                keepDraft();
             }
         } else if (!retryRequestId) {
             // Capture and clear the composer before the first await, so a second
@@ -3242,6 +3278,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             textarea.value = "";
             resizeComposer();
             store.state.replyToMessageId = null;
+            if (draftRoom) draftRoom.replyId = null;
+            keepDraft();
             clearSharedMementoDraft();
             renderReplyDraft();
             stopTyping();
@@ -6916,7 +6954,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         store.state.displayedDailyRow = null;
         store.state.dailyRowsByDate.clear();
         store.state.typingUserIds.clear();
-        store.state.replyToMessageId = null;
+        openDraft(null);
         $(".chat-typing").classList.add("hidden");
         clearTimeout(historySweepTimer); historySweepTimer = null;
         $('[data-memento-gallery-dialog]').close();
@@ -7248,6 +7286,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         closeDraft();
         stopTyping();
         if (store.state.activeChatId) leaveRoom();
+        drafts.clear();
         realtime.stop();
         activation = null;
         reactions.reset(); closeMessageActions(); await historyReceipts?.close(); historyReceipts = null; receiptUser = null; closeMediaViewer(); roomGeneration++; historyLoading = null; pendingRealtimeEvent = null; timelineScroll.reset(); mementoCamera?.close(); resetChatMediaComposer(); $('[data-chat-media-dialog]').close();
