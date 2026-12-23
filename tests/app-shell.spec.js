@@ -455,3 +455,30 @@ test("the chat room and composer fill the real screen while the layout viewport 
     await expect.poll(async () => Math.abs(await room.evaluate((element) => element.getBoundingClientRect().bottom) - healthy) <= 4).toBe(true);
     await expect.poll(async () => nearBottom(height)(await navBottom(page))).toBe(true);
 });
+
+test("Tab stays inside a full-page screen, and goes back to where it was", async ({ page }) => {
+    await signInToDemo(page, "&recap=off");
+    const card = page.getByRole("button", { name: /^Open poll details:/ }).first();
+    await card.focus();
+    await page.keyboard.press("Enter");
+    const screen = page.locator("#feedDetailDialog");
+    await expect(screen).toBeVisible();
+    const focus = () => page.evaluate(() => ({
+        inside: document.querySelector("#feedDetailDialog").contains(document.activeElement),
+        name: document.activeElement.id || document.activeElement.getAttribute("aria-label") || document.activeElement.textContent.trim(),
+    }));
+    const seen = [];
+    for (let press = 0; press < 25; press++) {
+        await page.keyboard.press("Tab");
+        const now = await focus();
+        expect(now.inside, now.name).toBe(true);
+        seen.push(now.name);
+    }
+    // It goes round every control, not back and forth over one.
+    expect(new Set(seen).size).toBeGreaterThan(2);
+    await page.keyboard.press("Shift+Tab");
+    expect((await focus()).inside).toBe(true);
+    await page.goBack();
+    await expect(screen).toBeHidden();
+    await expect(card).toBeFocused();
+});

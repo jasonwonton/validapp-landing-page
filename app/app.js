@@ -1419,6 +1419,20 @@ function closeDetailScreen(screen, { fromHistory = false } = {}) {
     }
 }
 
+// A full-page screen covers the page behind it, so Tab stays inside, as in a dialog.
+document.addEventListener("keydown", (event) => {
+    if (event.key !== "Tab" || event.defaultPrevented || $("dialog[open]")) return;
+    const open = $$(".detail-screen:not(.hidden)");
+    const screen = open.find((item) => item.id === history.state?.detail) || open.at(-1);
+    if (!screen) return;
+    const stops = [...screen.querySelectorAll("a[href], button, input, textarea, select, [tabindex]")]
+        .filter((item) => item.tabIndex >= 0 && !item.disabled && item.getClientRects().length && !item.closest("[inert]"));
+    const edge = event.shiftKey ? stops[0] : stops.at(-1);
+    if (!stops.length || (screen.contains(document.activeElement) && document.activeElement !== edge)) return;
+    event.preventDefault();
+    stops.at(event.shiftKey ? -1 : 0).focus();
+});
+
 function closeDetailActionMenus() {
     $$(".detail-overflow-menu").forEach((menu) => menu.classList.add("hidden"));
     $$(".detail-overflow-button").forEach((button) => button.setAttribute("aria-expanded", "false"));
