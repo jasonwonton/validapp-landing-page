@@ -73,6 +73,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["notification-soft-prompt.js", "the notification ask ends in a Web Push subscription, which needs the network"],
     ["media-delivery.js", "delivers queued media; runs only online"],
     ["settings/notification-controls.js", "the fine notification controls load with the server's /notification-preferences answer and save through it; offline the sheet keeps the switches it last drew"],
+    ["chat/link-cards.js", "a shared link's picture and words come from the server; offline the plain link row stays"],
     ["chat/details.js", "Chat details reads the members and saves every change on the server"],
     ["play-extras/end-card.js", "the end of a round shows the school's own For You posts, which play from the network"],
     ["play-extras/midround-invite.js", "the mid-round invite reads the account's invite progress from the server"],
