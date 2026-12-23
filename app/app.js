@@ -2357,7 +2357,7 @@ function renderMemoriesEntry() {
         $("#schoolCard").after(entry);
     }
     vaultPromise ||= import("./vault/index.js").then(({ createVault }) => createVault({
-        api, getUser: () => api.user, openDetailScreen, closeDetailScreen, haptic, mount: $("#commentsRoot").parentElement,
+        api, getUser: () => api.user, getConfig: () => state.config, openDetailScreen, closeDetailScreen, haptic, mount: $("#commentsRoot").parentElement,
     }));
     vaultPromise.then((vault) => vault.renderEntry(entry)).catch(() => { vaultPromise = null; });
 }

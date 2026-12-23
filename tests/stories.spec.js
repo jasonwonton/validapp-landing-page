@@ -117,7 +117,7 @@ test("Story owners can inspect viewers and delete through authoritative endpoint
     await viewers.getByRole("button", { name: "Done" }).click();
     // Delete Story goes at once, as on the iPhone (no confirmation, no notice); the viewer closes.
     await viewer.getByRole("button", { name: "Story options" }).click();
-    await viewer.getByRole("menuitem", { name: "Delete Story" }).click();
+    await page.locator(".safety-action-sheet").getByRole("button", { name: "Delete Story" }).click();
     await expect(viewer).toBeHidden();
     await expect(page.getByRole("button", { name: "Open Your Story", exact: true })).toHaveCount(0);
     await expect(page.getByText("Story deleted", { exact: true })).toHaveCount(0);
@@ -140,16 +140,16 @@ test("Report this Story sends at once (iOS) and removes the reported Story", asy
     await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
     const viewer = page.getByRole("dialog", { name: "Story viewer" });
     await viewer.getByRole("button", { name: "Story options" }).click();
-    await expect(viewer.getByRole("menuitem", { name: "Delete Story" })).toHaveCount(0);
+    await expect(page.locator(".safety-action-sheet").getByRole("button", { name: "Delete Story" })).toHaveCount(0);
     // The author's own rows follow the Story's (iOS: the person sheet with the Story's rows above).
-    await expect(viewer.getByRole("menuitem", { name: "Report", exact: true })).toBeVisible();
+    await expect(page.locator(".safety-action-sheet").getByRole("button", { name: "Report", exact: true })).toBeVisible();
     // The Story holds still while the menu is open.
     const before = await storyProgress(viewer);
     await page.clock.runFor(6_000);
     await expect(viewer).toBeVisible();
     expect(await storyProgress(viewer)).toBeCloseTo(before, 2);
     // The author's report sheet holds the Story still too, and Cancel leaves it as it was.
-    await viewer.getByRole("menuitem", { name: "Report", exact: true }).click();
+    await page.locator(".safety-action-sheet").getByRole("button", { name: "Report", exact: true }).click();
     const sheet = page.locator("dialog.report-flow");
     await expect(sheet).toBeVisible();
     const held = await storyProgress(viewer);
@@ -159,7 +159,7 @@ test("Report this Story sends at once (iOS) and removes the reported Story", asy
     await sheet.getByRole("button", { name: "Cancel" }).first().click();
     await expect(sheet).toHaveCount(0);
     await viewer.getByRole("button", { name: "Story options" }).click();
-    await viewer.getByRole("menuitem", { name: "Report this Story" }).click();
+    await page.locator(".safety-action-sheet").getByRole("button", { name: "Report this Story" }).click();
     await expect(viewer).toBeHidden();
     await expect(page.getByText("Story reported", { exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => window.storyReports)).toEqual([{ storyId: "story-noah", reason: "inappropriate_content" }]);
@@ -297,7 +297,7 @@ test("Story progress times photos for five seconds and auto-advances to the next
         .toBeCloseTo(start + 0.5, 1);
     await expect(viewer.locator(".story-author-link strong")).toHaveText("Your Story");
     await page.clock.runFor(2_700);
-    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah Williams");
+    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah");
     await expect(page).toHaveURL(/story=story-noah/);
     await expect(viewer.getByRole("img", { name: "Noah Williams's Story" })).toBeVisible();
     // A new person starts a fresh bar (the fake clock may have run on past the switch).
@@ -318,14 +318,14 @@ test("Story tap zones go back on the left third and forward on the rest", async 
     await expect(author).toHaveText("Your Story");
     let point = await stagePoint(viewer, 0.45);
     await page.mouse.click(point.x, point.y);
-    await expect(author).toHaveText("Noah Williams");
+    await expect(author).toHaveText("Noah");
     point = await stagePoint(viewer, 0.2);
     await page.mouse.click(point.x, point.y);
     await expect(author).toHaveText("Your Story");
     // Keyboard and assistive technology keep explicit controls.
     await viewer.getByRole("button", { name: "Next Story" }).focus();
     await page.keyboard.press("Enter");
-    await expect(author).toHaveText("Noah Williams");
+    await expect(author).toHaveText("Noah");
     await page.keyboard.press("ArrowLeft");
     await expect(author).toHaveText("Your Story");
 });
@@ -347,7 +347,7 @@ test("press and hold pauses a Story without navigating; release resumes", async 
     await expect(viewer).toHaveClass(/paused/);
     await page.mouse.up();
     await expect(viewer).not.toHaveClass(/paused/);
-    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah Williams");
+    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah");
     await expect(viewer).toBeVisible();
     await page.clock.runFor(1_000);
     expect(await storyProgress(viewer)).toBeGreaterThan(held + 0.15);
@@ -366,7 +366,7 @@ test("swiping down follows the finger, springs back when short, and dismisses wh
     await page.mouse.up();
     await expect.poll(async () => (await stageOffset(viewer)).y).toBeCloseTo(0, 0);
     await expect(viewer).toBeVisible();
-    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah Williams");
+    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah");
     await drag(page, from, { x: from.x, y: from.y + 180 });
     await page.mouse.up();
     await page.clock.runFor(200);
@@ -392,7 +392,7 @@ test("swiping sideways changes person with a rubber band at the ends", async ({ 
     await drag(page, from, { x: from.x - 110, y: from.y + 10 });
     expect((await stageOffset(viewer)).x).toBeCloseTo(-110, -1);
     await page.mouse.up();
-    await expect(author).toHaveText("Noah Williams");
+    await expect(author).toHaveText("Noah");
     await expect(viewer).toBeVisible();
     await expect.poll(async () => (await stageOffset(viewer)).x).toBeCloseTo(0, 0);
 });
@@ -431,7 +431,7 @@ test("Story videos autoplay inline without controls and advance when they end", 
     for (const sample of log.samples) expect(Math.abs(sample.played - sample.bar)).toBeLessThan(0.25);
     // Sound is tried first; a browser that refuses it falls back to muted with a pill.
     if (log.played.muted) await expect(viewer.getByRole("button", { name: "Unmute Story" })).toHaveCount(1);
-    await expect(viewer.locator(".story-author-link strong")).toHaveText("Maya Chen");
+    await expect(viewer.locator(".story-author-link strong")).toHaveText("Maya");
 });
 
 test("a processing Story video shows its poster, polls, and plays the web rendition when ready", async ({ page }) => {

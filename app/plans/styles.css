@@ -174,7 +174,7 @@
 .pl-viewer[data-album-item] :is(img,video) { max-height:calc(100dvh - 160px - var(--safe-bottom) - env(safe-area-inset-top)); border-radius:0; }
 /* A finger swipes. These stay for the keyboard and a screen reader. */
 .plans-screen .pl-key:not(:focus-visible) { position:absolute; width:1px; height:1px; min-height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-.plans-screen .pl-key { width:auto; color:white; background:#262626; border-radius:22px; padding:0 14px; }
+.plans-screen .pl-key { position:absolute; z-index:3; top:calc(64px + env(safe-area-inset-top)); left:50%; translate:-50%; width:auto; color:white; background:#262626; border-radius:22px; padding:0 14px; }
 .plans-screen [data-album-swap] { background:#262626; color:white; min-height:44px; }
 .plans-screen [data-album-swap][aria-busy] { opacity:.65; }
 
@@ -228,6 +228,13 @@
 .pl-art { width:48px; height:64px; border-radius:12px; font-size:26px; }
 .pl-ring .pl-art { width:60px; height:60px; border-radius:50%; font-size:28px; }
 .pl-art img,.pl-friend-photo img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+/* A short phone draws the whole rail smaller (chat/styles.css). */
+@media (max-height: 640px) {
+    .pl-bubble > span:nth-child(2) { margin-top:4px; }
+    .pl-ring { width:56px; height:56px; }
+    .pl-more > span { width:46px; height:46px; }
+    .pl-ring .pl-art { width:46px; height:46px; font-size:22px; }
+}
 .pl-inbox:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:12px; align-items:center; background:var(--white); border:1.5px solid color-mix(in srgb,var(--streak) 70%,transparent); border-radius:18px; margin:10px 0 12px; padding:12px; }
 .pl-inbox button:first-child { display:grid; grid-template-columns:48px minmax(0,1fr); gap:12px; text-align:left; align-items:center; font-size:16px; line-height:1.2; }
 .pl-inbox .pl-headline { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }

@@ -188,39 +188,66 @@ export async function uploadMemento(api, userId, record, { onProgress, signal } 
     return session.media_asset_id;
 }
 
+// A photo or a short MP4 through the Story upload; resolves to its asset id.
+async function uploadSmallStory(api, userId, record, save, { onProgress, signal }) {
+    let mediaAssetId = record.finalized_asset_id;
+    // Only a video Story has a poster and a duration; the API refuses a
+    // photo Story that sends either (a camera photo carries a chat preview).
+    const isVideo = record.content_type === "video/mp4";
+    const thumbnail = isVideo ? record.thumbnail : null;
+    if (!mediaAssetId) {
+        const session = await api.createStoryUpload(userId, {
+            contentType: record.content_type,
+            sizeBytes: record.file.size,
+            thumbnailSizeBytes: thumbnail?.size ?? null,
+            durationMs: isVideo ? record.duration_ms : null,
+            clientRequestId: record.upload_request_id,
+        });
+        if (record.media_asset_id !== session.media_asset_id) await save({ media_asset_id: session.media_asset_id, file_uploaded: false, thumbnail_uploaded: false });
+        if (!record.file_uploaded) {
+            await api.putDirectUpload(record.file, session, { onProgress: (progress) => onProgress?.(progress * 0.88), signal });
+            if (!session.already_finalized) await save({ file_uploaded: true });
+        }
+        if (thumbnail && !session.already_finalized && !record.thumbnail_uploaded) {
+            await api.putDirectUpload(thumbnail, {
+                upload_url: session.thumbnail_upload_url,
+                upload_method: session.upload_method,
+                required_headers: session.thumbnail_required_headers,
+            }, { onProgress: (progress) => onProgress?.(0.88 + progress * 0.1), signal });
+            await save({ thumbnail_uploaded: true });
+        }
+        await api.finalizeStoryUpload(userId, session.media_asset_id);
+        mediaAssetId = session.media_asset_id;
+        await save({ finalized_asset_id: mediaAssetId });
+    }
+    return mediaAssetId;
+}
+
+// Kept in Memories instead of published (iOS VaultSaver). A long video's
+// clips are one recording, which Memories shows as one item.
+export async function deliverMemory(api, vault, userId, record, { signal } = {}) {
+    const save = saver(record);
+    const segments = record.ingest
+        ? (await readyIngest(api, userId, record, save, { purpose: "story", signal })).segments
+        : [{ media_asset_id: await uploadSmallStory(api, userId, record, save, { signal }) }];
+    const requestIds = segmentRequestIds(record, segments.length, record.save_request_id);
+    if (requestIds !== record.segment_request_ids) await save({ segment_request_ids: requestIds });
+    for (let index = Number(record.sent_segments || 0); index < segments.length; index++) {
+        signal?.throwIfAborted();
+        await vault.createVaultItem(userId, {
+            media_asset_id: segments[index].media_asset_id,
+            client_request_id: requestIds[index],
+            captured_at: record.captured_at,
+            ...(segments.length > 1 ? { clip_group_id: record.save_request_id, clip_index: index, clip_count: segments.length } : {}),
+        });
+        await save({ sent_segments: index + 1 });
+    }
+}
+
 export async function deliverStory(api, userId, record, { onProgress, onStatus, signal } = {}) {
     const save = saver(record);
     if (!record.ingest) {
-        let mediaAssetId = record.finalized_asset_id;
-        // Only a video Story has a poster and a duration; the API refuses a
-        // photo Story that sends either (a camera photo carries a chat preview).
-        const isVideo = record.content_type === "video/mp4";
-        const thumbnail = isVideo ? record.thumbnail : null;
-        if (!mediaAssetId) {
-            const session = await api.createStoryUpload(userId, {
-                contentType: record.content_type,
-                sizeBytes: record.file.size,
-                thumbnailSizeBytes: thumbnail?.size ?? null,
-                durationMs: isVideo ? record.duration_ms : null,
-                clientRequestId: record.upload_request_id,
-            });
-            if (record.media_asset_id !== session.media_asset_id) await save({ media_asset_id: session.media_asset_id, file_uploaded: false, thumbnail_uploaded: false });
-            if (!record.file_uploaded) {
-                await api.putDirectUpload(record.file, session, { onProgress: (progress) => onProgress?.(progress * 0.88), signal });
-                if (!session.already_finalized) await save({ file_uploaded: true });
-            }
-            if (thumbnail && !session.already_finalized && !record.thumbnail_uploaded) {
-                await api.putDirectUpload(thumbnail, {
-                    upload_url: session.thumbnail_upload_url,
-                    upload_method: session.upload_method,
-                    required_headers: session.thumbnail_required_headers,
-                }, { onProgress: (progress) => onProgress?.(0.88 + progress * 0.1), signal });
-                await save({ thumbnail_uploaded: true });
-            }
-            await api.finalizeStoryUpload(userId, session.media_asset_id);
-            mediaAssetId = session.media_asset_id;
-            await save({ finalized_asset_id: mediaAssetId });
-        }
+        const mediaAssetId = await uploadSmallStory(api, userId, record, save, { onProgress, signal });
         return api.publishStory(userId, mediaAssetId, {
             caption: record.caption,
             overlay: record.overlay,
