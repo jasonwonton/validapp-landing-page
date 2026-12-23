@@ -112,7 +112,10 @@ export function createStickerReactions({ api, userId, enabled, message, emptyIco
         const picture = { loading: true };
         pictures.set(id, picture);
         try {
-            const response = await fetch(url, { credentials: "omit", signal: AbortSignal.timeout(15_000) });
+            const signal = AbortSignal.timeout(15_000);
+            const read = (cache) => fetch(url, { credentials: "omit", cache, signal });
+            // The copy My Stickers' <img> left in the cache can be one a fetch may not read.
+            const response = await read("default").catch(() => read("reload"));
             const blob = response.ok ? await response.blob() : null;
             if (!blob?.type.startsWith("image/") || blob.size > MAX_BYTES) throw new Error();
             if (from !== session() || pictures.get(id) !== picture) return;

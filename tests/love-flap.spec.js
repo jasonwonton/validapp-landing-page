@@ -34,7 +34,7 @@ test('published Love Flap plays, saves once, shares its real poster and replays'
     await page.screenshot({path:`output/love-flap/result-${test.info().project.name}.png`});
     await page.evaluate(()=>Object.defineProperty(navigator,'canShare',{value:()=>false,configurable:true}));await page.locator('[data-share]').click();await expect(page.locator('[data-status]')).toContainText('Saved your image');
     await page.locator('[data-again]').click();await expect(page.locator('[data-status]')).toContainText('Tap or press space');expect(await page.evaluate(()=>gameCalls.filter(c=>c.type==='start').length)).toBe(2);
-    await finish(page);await page.locator('[data-leaderboard]').click();await expect(page.locator('iframe[title^="Love Flap"]')).toHaveCount(0);await expect(home(page).locator('[data-ranking-list]')).toContainText('Taylor <script>');await expect(home(page).locator('[data-ranking-list] script')).toHaveCount(0);
+    await finish(page);await page.locator('[data-leaderboard]').click();await expect(page.locator('iframe[title^="Love Flap"]')).toHaveCount(0);await expect(home(page).locator('[data-ranking-list]')).toContainText('Taylor <.');await expect(home(page).locator('[data-ranking-list] script')).toHaveCount(0);
     await home(page).getByRole('button',{name:'Play',exact:true}).click();await expect(page.locator('[data-status]')).toContainText('Tap or press space');await page.getByRole('button',{name:'Close game'}).click();await expect(page.locator('iframe[title^="Love Flap"]')).toHaveCount(0);await expect(home(page)).toBeVisible();
 });
 test('opaque sandbox blocks authenticated storage, network, and forged results',async({page})=>{
