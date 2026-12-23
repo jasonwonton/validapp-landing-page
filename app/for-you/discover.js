@@ -119,7 +119,7 @@ function tileMarkup(post, index) {
  */
 export function createDiscover({ api, getUserId, getSchoolName = () => null, selection, sound, mediaKeys, outbox, hooks, playable, openScreen, closeScreen, profilesEnabled = () => true, denies = () => false, blocked = () => false }) {
     const players = new Set();
-    const grids = new Set();
+    const grids = new Map();
     const searches = new Set();
     const audio = new Audio();
     let playingSound = null;
@@ -216,12 +216,15 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             render();
             try {
                 const owner = getUserId();
+                const actor = selection();
                 const page = await fetchPage(state.cursor);
                 if (getUserId() !== owner || mine !== generation) return null;
                 const keep = await playable(page);
                 if (mine !== generation) return null;
                 const seen = new Set(state.posts.map((post) => post.id));
-                state.posts.push(...(page?.posts || []).filter(keep).filter((post) => !denies(post) && !seen.has(post.id)));
+                const fresh = (page?.posts || []).filter(keep).filter((post) => !denies(post) && !seen.has(post.id));
+                if (actor !== selection()) fresh.forEach(hooks.hearts.invalidate);
+                state.posts.push(...fresh);
                 state.cursor = page?.next_cursor || null;
                 state.loaded = true;
                 state.failed = false;
@@ -255,7 +258,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             state.posts = state.posts.filter(post => !denies(post));
             render();
         }
-        grids.add(prune);
+        grids.set(prune, () => state.posts);
         return { more, dispose() { generation++; grids.delete(prune); }, reset() { generation += 1; Object.assign(state, { posts: [], cursor: null, loading: false, failed: false, loaded: false }); render(); } };
     }
 
@@ -629,7 +632,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             if (!results.videos.length && results.playerScreen) closeScreen(results.playerScreen);
             renderResults();
         }
-        grids.add(prune);
+        grids.set(prune, () => results?.videos || []);
         const searchObserver = {
             changed: (id, state) => results?.accounts?.changed(id, state),
             reset() {
@@ -706,8 +709,11 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         open, openTag, openSound,
         players: () => [...players],
         followChanged(id, state) { for (const search of searches) search.changed(id, state); },
-        selectionChanged() { for (const search of searches) search.reset(); },
-        applyRemovals: () => { for (const prune of grids) prune(); },
+        selectionChanged() {
+            for (const posts of grids.values()) posts().forEach(hooks.hearts.invalidate);
+            for (const search of searches) search.reset();
+        },
+        applyRemovals: () => { for (const prune of grids.keys()) prune(); },
         /** Search in the For You header (FeedModeSwitch: the right-hand pair's last). */
         searchButtonMarkup: () => `<button class="fy-header-button" type="button" data-fy-discover aria-label="${DISCOVER_COPY.search}">${ICONS.search}</button>`,
         reset() { audio.pause(); playingSound = null; },

@@ -453,6 +453,7 @@ export async function createForYou(context) {
         postRoute?.recheckReplies();
         profiles?.selectionChanged();
         discover?.selectionChanged();
+        watchHistory?.selectionChanged();
         reposts.sync();
         for (const player of players()) player.selectionChanged(previous);
         // Already rendered hearts are rechecked above. A page still in

@@ -615,3 +615,40 @@ for (const action of ["like", "repost"]) test("a held " + action + " cannot land
     await expect(button).toHaveAttribute("aria-pressed", "true");
     await expect.poll(async () => (await writes(page)).map(r => r.method)).toEqual(["PUT"]);
 });
+
+for (const surface of ["tag", "sound", "watch"]) for (const timing of ["retained", "late"]) {
+    test(`a ${timing} ${surface} tile cannot use the previous profile's like`, async ({ page }) => {
+        await open(page, "&foryouwatch=1&foryoudiscover=on");
+        await page.evaluate(async ({path, surface, timing}) => {
+            const { api } = (await import(path)).forYouScreens();
+            const like = api.like;
+            api.like = post => window.liked = like(post);
+            if (timing !== "late") return;
+            const key = { tag: "tagPosts", sound: "soundPosts", watch: "watchedPosts" }[surface];
+            const read = api[key];
+            api[key] = async (...args) => {
+                const data = await read(...args);
+                await new Promise(resolve => window.releaseTiles = resolve);
+                return data;
+            };
+        }, {path: modulePath("for-you/profile-gate.js"), surface, timing});
+        await activate(feedHeart(page));
+        await page.evaluate(() => window.liked);
+        await page.evaluate(surface => {
+            if (surface === "tag") void window.__validForYou.openTag("piano");
+            if (surface === "sound") void window.__validForYou.openSound("e1000000-0000-4000-8000-000000000001");
+            if (surface === "watch") void window.__validForYou.openWatchHistory();
+        }, surface);
+        const tile = page.locator(`.fy-${surface}-screen .fy-tile`).first();
+        if (timing === "late") await page.waitForFunction(() => Boolean(window.releaseTiles));
+        else await expect(tile).toBeVisible();
+        const next = await switchOnServer(page, true);
+        await expect.poll(async () => (await state(page)).selection.identity_id).toBe(next);
+        if (timing === "late") await page.evaluate(() => window.releaseTiles());
+        await tile.click();
+        await pressed(gridHeart(page), false);
+        await activate(gridHeart(page));
+        await expect.poll(async () => (await writes(page)).map(r => r.method)).toEqual(["PUT", "PUT"]);
+        await pressed(gridHeart(page), true);
+    });
+}

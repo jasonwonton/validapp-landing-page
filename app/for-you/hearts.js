@@ -108,17 +108,23 @@ export function createHearts({ api, selection, actorCheck, enabled, onChange }) 
         return entry.tail;
     }
 
+    // A grid can outlive its player. Forget the former profile's hearts
+    // now, then let the player recheck only the visible window on open.
+    function invalidate(post) {
+        post.liked_by_me = false;
+        stale.add(post);
+    }
+
     function reset() {
         for (const entry of pending.values()) {
             entry.read?.abort();
             for (const copy of entry.copies) {
-                copy.liked_by_me = false;
+                invalidate(copy);
                 copy.counts.likes = entry.likes;
-                stale.add(copy);
             }
         }
         pending.clear();
     }
 
-    return { apply, toggle, stale, reset };
+    return { apply, toggle, stale, invalidate, reset };
 }
