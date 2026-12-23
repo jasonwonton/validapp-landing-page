@@ -1333,6 +1333,7 @@ body.play-active .play-actions { margin: 0; }
 .signup-flow-controls .signup-back-button.hidden { display: grid !important; visibility: hidden; }
 .signup-flow input:not([type="file"]):not([type="checkbox"]), .signup-flow select { width: 100%; min-height: 56px; padding: 12px 14px; border: var(--line); border-radius: 14px; background: var(--white); font-size: 16px; }
 .signup-flow .status-message { align-self: end; }
+#signupStatus:has(+ #signupCopyInvite:not(.hidden)) { color: var(--dark-teal); }
 .check-row { display: flex; align-items: center; gap: 8px; }
 .question-page { overflow: hidden; grid-template-rows: auto auto minmax(0, 1fr); }
 .question-page:not(.hidden) { display: grid; }
