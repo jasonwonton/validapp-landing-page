@@ -61,6 +61,8 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         return `/users/${u()}${profile}/posts/${enc(post.id)}`;
     }
 
+    const acting = (joiner, actor) => (actor ? `${joiner}acting_identity_id=${enc(actor)}` : "");
+
     return {
         /** A call on this API's terms (comments-api.js). */
         request: call,
@@ -86,10 +88,14 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         postEvents(body, { keepalive = false } = {}) {
             return call(`/users/${u()}/post-events`, { method: "POST", body, keepalive });
         },
-        like(post) { return call(`${actionPath(post)}/like`, { method: "PUT" }); },
-        unlike(post) { return call(`${actionPath(post)}/like`, { method: "DELETE" }); },
-        setRepost(postId, saved, publicRepost) {
-            const query = saved && publicRepost ? "?public=true" : "";
+        // A like and a public repost name the profile this page shows. When
+        // another device has since picked a different one, the server writes
+        // nothing and answers 409 `for_you_profile_changed`.
+        like(post, actor) { return call(`${actionPath(post)}/like${acting("?", actor)}`, { method: "PUT" }); },
+        unlike(post, actor) { return call(`${actionPath(post)}/like${acting("?", actor)}`, { method: "DELETE" }); },
+        /** `profile`: whose public repost it is; none keeps the save private. */
+        setRepost(postId, saved, profile) {
+            const query = saved && profile ? `?public=true${acting("&", profile)}` : "";
             return call(`/users/${u()}/posts/${enc(postId)}/save${query}`, { method: saved ? "PUT" : "DELETE" });
         },
         report(post, reason, details = "") {

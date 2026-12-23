@@ -154,9 +154,13 @@ export function createDemoBackend({ getUserId }) {
 
     async function request(path, { method = "GET", body, headers = {} } = {}) {
         const url = new URL(path, location.origin);
-        requests.push({ method, path, body: body ?? null, version: headers["X-Client-Version"] || null });
+        // The profile a like or public repost names is logged beside its path.
+        const acting = url.searchParams.get("acting_identity_id");
+        requests.push({ method, path: acting ? path.replace(/[?&]acting_identity_id=[^&]*/, "") : path, body: body ?? null, version: headers["X-Client-Version"] || null, ...(acting ? { acting } : {}) });
         await delay(Number(params.get("foryoudelay") || 60));
         const p = url.pathname;
+        // ?fyacting=1: the server that checks it, once it is live.
+        if (acting && params.has("fyacting") && acting !== selection.identity_id) throw error(409, { code: "for_you_profile_changed", message: "This profile isn't available." });
         if (p.endsWith("/activity/for-you")) return { enabled: true, profiles: [], groups: [] };
         if (p.endsWith("/for-you-profiles/search") || p.includes("/for-you-chats") || p.includes("/for-you-messaging-pause")) return chatDemo(url, method, body, selection.identity_id);
         if (p === "/for-you/chats/opener-rules") return null;
