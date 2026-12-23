@@ -1,0 +1,167 @@
+import { test, expect } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
+
+const card = page => page.locator("#profileInviteCard");
+const share = page => card(page).locator('[data-profile-invite="imessage"]');
+const links = page => page.evaluate(() => sentLinks);
+
+async function open(page, mode, slowProfile = false) {
+    await page.goto("/app/?demo=1&signin=1&recap=off");
+    await page.evaluate(async ({ path, api, mode }) => {
+        const { DemoAPI } = await import(path);
+        const { ValidAPI } = await import(api);
+        const read = DemoAPI.prototype.getInviteStatus;
+        window.inviteMode = mode;
+        window.reads = 0;
+        window.sentLinks = [];
+        window.shares = 0;
+        window.receipts = 0;
+        DemoAPI.prototype.getInviteStatus = async function (...args) {
+            window.client = this;
+            reads++;
+            if (inviteMode === "delay") await new Promise(resolve => { window.releaseRead = resolve; });
+            if (inviteMode === "fail") throw new Error("Offline");
+            const status = await read.apply(this, args);
+            if (inviteMode === "ordinary") return { limit: 3, remaining: 1 };
+            if (inviteMode === "reached") return { ...status, god_mode_invite_goal_reached: true };
+            return status;
+        };
+        DemoAPI.prototype.createInvite = function (...args) {
+            return ValidAPI.prototype.createInvite.call({
+                request: async (_, { body }) => {
+                    sentLinks.push(JSON.parse(body));
+                    return { id: "demo", share_url: "https://example.invalid/invite/demo" };
+                },
+            }, ...args);
+        };
+        DemoAPI.prototype.recordInviteSent = async () => { receipts++; };
+        Object.defineProperty(navigator, "share", { value: async () => { shares++; } });
+    }, { path: modulePath("demo-api.js"), api: modulePath("api.js"), mode });
+    await page.getByRole("button", { name: /^sign in$/i }).first().click();
+    if (slowProfile) await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const read = DemoAPI.prototype.getProfile;
+        DemoAPI.prototype.getProfile = async function (...args) {
+            await new Promise(resolve => { window.releaseProfile = resolve; });
+            return read.apply(this, args);
+        };
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await expect(share(page)).toBeVisible();
+}
+
+const reward = () => ({
+    share_channel: test.info().project.name === "android" ? "other" : "imessage",
+    invite_origin: "god_mode_pitch",
+    invite_surface: "profile_invite",
+});
+
+test("a tap before progress arrives waits for the qualifying link", async ({ page }) => {
+    await open(page, "delay");
+    await page.waitForFunction(() => !!window.releaseRead);
+    await share(page).click();
+    await expect(card(page)).toHaveJSProperty("inert", true);
+    expect(await links(page)).toEqual([]);
+    expect(await page.evaluate(() => reads)).toBe(1);
+    await page.evaluate(() => { window.inviteMode = "ready"; window.releaseRead(); });
+    await expect.poll(() => links(page), { timeout: 2000 }).toEqual([reward()]);
+    await expect.poll(() => page.evaluate(() => [shares, receipts])).toEqual([1, 1]);
+    await expect(card(page)).toContainText(/1 of 5|1 \/ 5/);
+});
+
+test("a slow profile detail cannot hold the share behind unrelated requests", async ({ page }) => {
+    await open(page, "ready", true);
+    await page.waitForFunction(() => !!window.releaseProfile);
+    await share(page).click();
+    await expect.poll(() => links(page), { timeout: 2000 }).toEqual([reward()]);
+    await expect.poll(() => page.evaluate(() => [shares, receipts])).toEqual([1, 1]);
+});
+
+test("a late Profile render keeps the invitation retry prompt", async ({ page }) => {
+    await open(page, "delay", true);
+    await page.waitForFunction(() => !!window.releaseProfile && !!window.releaseRead);
+    await share(page).click();
+    await page.evaluate(() => { window.inviteMode = "fail"; window.releaseRead(); });
+    await expect(card(page)).toHaveJSProperty("inert", false);
+    await page.evaluate(() => window.releaseProfile());
+    await expect(page.locator("#profileStatus")).toBeEmpty();
+    await expect(page.locator("#toast")).toBeVisible();
+    await expect(page.locator("#toast")).toContainText("Try again");
+    expect(await links(page)).toEqual([]);
+});
+
+for (const theme of ["light", "dark"]) test("a failed progress lookup never creates an ordinary link in " + theme, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await open(page, "fail");
+    await expect(page.locator("#profileStatus")).not.toContainText("Loading");
+    await share(page).click();
+    await expect(card(page)).toHaveJSProperty("inert", false);
+    expect(await links(page)).toEqual([]);
+    expect(await page.evaluate(() => [shares, receipts, reads])).toEqual([0, 0, 2]);
+    await expect(page.locator("#toast")).toContainText("Try again");
+    await page.screenshot({ path: info.outputPath("lookup-" + theme + ".png"), animations: "disabled", scale: "css" });
+    await page.evaluate(() => { window.inviteMode = "ready"; });
+    await share(page).click();
+    await expect.poll(() => links(page)).toEqual([reward()]);
+    await expect.poll(() => page.evaluate(() => [shares, receipts])).toEqual([1, 1]);
+});
+
+for (const mode of ["ordinary", "reached"]) test("a confirmed " + mode + " profile keeps its ordinary share", async ({ page }) => {
+    await open(page, mode);
+    await expect(page.locator("#profileStatus")).toBeEmpty();
+    await share(page).click();
+    await expect.poll(() => links(page)).toEqual([{ share_channel: "imessage" }]);
+    await expect.poll(() => page.evaluate(() => [shares, receipts])).toEqual([1, 1]);
+});
+
+test("an expired gesture requests another tap before creating any link", async ({ page }) => {
+    await open(page, "delay");
+    await page.waitForFunction(() => !!window.releaseRead);
+    await share(page).click();
+    await page.evaluate(() => {
+        Object.defineProperty(navigator, "userActivation", { value: { isActive: false }, configurable: true });
+        window.inviteMode = "ready";
+        window.releaseRead();
+    });
+    await expect(card(page)).toHaveJSProperty("inert", false);
+    expect(await links(page)).toEqual([]);
+    await expect(page.locator("#toast")).toContainText("Tap again");
+    await page.evaluate(() => { delete navigator.userActivation; });
+    await share(page).click();
+    await expect.poll(() => links(page)).toEqual([reward()]);
+    await expect.poll(() => page.evaluate(() => [shares, receipts])).toEqual([1, 1]);
+});
+
+test("a late invite lookup does not share after leaving Profile", async ({ page }) => {
+    await open(page, "delay");
+    await page.waitForFunction(() => !!window.releaseRead);
+    await share(page).click();
+    await page.locator('[data-panel="feed"].nav-item').click();
+    await page.evaluate(() => { window.inviteMode = "ready"; window.releaseRead(); });
+    await expect(card(page)).toHaveJSProperty("inert", false);
+    expect(await links(page)).toEqual([]);
+    expect(await page.evaluate(() => [shares, receipts])).toEqual([0, 0]);
+});
+
+test("a previous session cannot block or unlock the next share", async ({ page }) => {
+    await open(page, "delay");
+    await page.waitForFunction(() => !!window.releaseRead);
+    await share(page).click();
+    await page.evaluate(() => {
+        window.releaseFirst = window.releaseRead;
+        window.releaseRead = null;
+        client.sessionRevision = (client.sessionRevision || 0) + 1;
+        window.dispatchEvent(new Event("valid:session-expired"));
+    });
+    await page.getByRole("button", { name: /^sign in$/i }).first().click();
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.waitForFunction(() => !!window.releaseRead);
+    await expect(card(page)).toHaveJSProperty("inert", false, { timeout: 1000 });
+    await share(page).click();
+    await page.evaluate(() => window.releaseFirst());
+    await expect(card(page)).toHaveJSProperty("inert", true);
+    expect(await links(page)).toEqual([]);
+    await page.evaluate(() => { window.inviteMode = "ready"; window.releaseRead(); });
+    await expect.poll(() => links(page)).toEqual([reward()]);
+    await expect.poll(() => page.evaluate(() => [shares, receipts])).toEqual([1, 1]);
+});
