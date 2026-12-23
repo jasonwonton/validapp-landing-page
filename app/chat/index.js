@@ -14,7 +14,7 @@ import { ingestEnabled, ingestSegmentCount, photoPipeline, prepareChatMedia, pre
 import { bindMessagePeople } from './reactors.js';
 import { bindPhotoPaste } from './photo-paste.js';
 import { createPhotoStickers } from './photo-stickers.js';
-import { bindVoiceGesture, createVoiceWaveform, VOICE_LOCKED_HINT } from './voice-interaction.js';
+import { bindVoiceGesture, createVoiceWaveform, voicePath, voicePlaceholder, voiceWaveMarkup, VOICE_GLYPH, VOICE_LOCKED_HINT } from './voice-interaction.js';
 import {
     CHAT_REACTIONS, chatAttentionPriority, chatInboxStatus, chatSeparatorBefore, displayMember, escapeChatHTML,
     friendInvitationOpener, invitedByDisplayName, isGroupChatSummary, KNOWN_MESSAGE_KINDS, linkifyChatText, mementoIsHidden,
@@ -375,9 +375,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                     </div>
                     <button class="chat-camera-button" type="button" data-open-chat-media aria-label="Open camera"><img src="${MEMENTO_CAMERA_ART}" alt="" width="30" height="30" decoding="async"></button>
                     <button class="chat-attachment-button" type="button" data-open-stickers aria-label="Send a sticker"><span class="native-sticker-icon" aria-hidden="true"></span></button>
-                    <div class="chat-input-wrap"><textarea rows="1" maxlength="2000" placeholder="Message" aria-label="Message" enterkeyhint="send"></textarea><button type="button" class="chat-mic-button" data-record-voice aria-label="Record voice message" aria-description="Hold to record, slide left to cancel, or slide up to lock">${uiIcon('mic')}</button></div>
+                    <div class="chat-input-wrap"><textarea rows="1" maxlength="2000" placeholder="Message" aria-label="Message" enterkeyhint="send"></textarea><button type="button" class="chat-mic-button" data-record-voice aria-label="Record voice message" aria-description="Hold to record, slide left to cancel, or slide up to lock">${VOICE_GLYPH}</button></div>
                     <button class="chat-send-button" type="submit" aria-label="Send message">${uiIcon('send')}</button>
-                    <section class="chat-voice-inline hidden" aria-label="Voice message"><button type="button" data-cancel-voice aria-label="Discard voice message">${uiIcon('trash')}</button><div class="chat-voice-body"><p class="chat-voice-status" role="status"></p><canvas class="chat-voice-waveform" width="192" height="28" aria-hidden="true"></canvas><p class="chat-voice-hint"></p><audio class="chat-inline-audio" aria-label="Voice message preview" hidden></audio><div class="chat-voice-player" hidden><button type="button" data-voice-play aria-label="Play voice preview">${uiIcon('play')}</button><input type="range" min="0" max="100" value="0" step="0.1" aria-label="Voice preview position"><small class="chat-voice-clock" aria-hidden="true">0:00</small><button type="button" class="chat-voice-speed" data-voice-speed aria-label="Playback speed 1×">1×</button></div><div class="chat-voice-preview-actions" hidden><button type="button" class="chat-voice-delete" data-delete-voice>${uiIcon('trash')}<span>Delete</span></button><button type="button" data-record-again>${uiIcon('retake')}<span>Record again</span></button><button type="button" class="chat-voice-send" data-send-voice aria-label="Send voice message">${uiIcon('send')}<span>Send</span></button></div></div><button type="button" data-stop-voice aria-label="Stop recording and preview">${uiIcon('stop')}</button></section>
+                    <section class="chat-voice-inline hidden" aria-label="Voice message"><button type="button" data-cancel-voice aria-label="Discard voice message">${uiIcon('trash')}</button><div class="chat-voice-body"><p class="chat-voice-status" role="status"></p><canvas class="chat-voice-waveform" width="476" height="72" aria-hidden="true"></canvas><p class="chat-voice-hint"></p><audio class="chat-inline-audio" aria-label="Voice message preview" hidden></audio><div class="chat-voice-player" hidden><button type="button" data-voice-play aria-label="Play voice preview">${uiIcon('play')}</button>${voiceWaveMarkup([], '<input type="range" min="0" max="100" value="0" step="0.1" aria-label="Voice preview position">')}<small class="chat-voice-clock" aria-hidden="true">0:00</small><button type="button" class="chat-voice-speed" data-voice-speed aria-label="Playback speed 1×">1×</button></div><div class="chat-voice-preview-actions" hidden><button type="button" class="chat-voice-delete" data-delete-voice>${uiIcon('trash')}<span>Delete</span></button><button type="button" data-record-again>${uiIcon('retake')}<span>Record again</span></button><button type="button" class="chat-voice-send" data-send-voice aria-label="Send voice message">${uiIcon('send')}<span>Send</span></button></div></div><button type="button" data-stop-voice aria-label="Stop recording and preview">${uiIcon('stop')}${uiIcon('mic')}</button></section>
                 </form>
             </section>
         </div>
@@ -516,7 +516,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         canStart: () => !voiceMode && !chatMediaPublishing && !requestBlocksMedia() && !chatAccessUnavailable() && !calls.isActive() && Boolean(voiceRecordingFormat(ingestEnabled(getConfig()))),
         begin: () => toggleVoiceRecording(), recording: () => Boolean(voiceRecorder),
         stop: () => stopVoiceRecorder(), discard: () => resetChatMediaComposer(),
-        hint: (value, danger = false) => { $('.chat-voice-hint').textContent = value; $('.chat-voice-hint').classList.toggle('is-danger', danger); },
+        hint: (value, danger = false) => { $('.chat-voice-hint').textContent = value; $('.chat-voice-hint').classList.toggle('is-danger', danger); $('.chat-voice-inline').classList.toggle('is-held', Boolean(value) && value !== VOICE_LOCKED_HINT); },
         haptic: feedback,
     });
     const voiceAudio = $('.chat-inline-audio');
@@ -786,7 +786,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         $('.chat-voice-preview-actions').hidden = !ready;
         $('[data-cancel-voice]').hidden = ready;
         $('.chat-voice-inline').classList.toggle('is-preview', ready);
-        if (ready && audio.getAttribute('src') !== selectedChatMediaPreview) audio.src = selectedChatMediaPreview;
+        if (ready && audio.getAttribute('src') !== selectedChatMediaPreview) {
+            audio.src = selectedChatMediaPreview;
+            const seconds = Math.max(1, Math.round(selectedChatMedia.durationMs / 1000)), clock = $('.chat-voice-player .chat-voice-clock');
+            clock.dataset.duration = seconds;
+            clock.textContent = `0:00 · −${formatClock(seconds)}`;
+            $$('.chat-voice-player .chat-voice-wave path').forEach(path => path.setAttribute('d', voicePath(voiceWaveform.bars())));
+        }
         if (!voiceMode) { audio.pause(); audio.removeAttribute('src'); }
         $('[data-send-voice]').disabled = !ready || chatMediaPublishing;
         $('[data-cancel-voice]').disabled = chatMediaPublishing;
@@ -2904,7 +2910,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const audioURL = safeMediaURL(message.audio_url, api);
         if (!audioURL) return `<div class="chat-audio-message unavailable">Voice message unavailable</div>`;
         const seconds = Math.max(1, Math.round(Number(message.audio_duration_ms || 0) / 1000));
-        return `<div class="chat-audio-message" data-voice-message="${escapeChatHTML(message.id)}"><button type="button" class="chat-voice-toggle" data-voice-toggle aria-label="Play voice message">${uiIcon('play')}</button><input type="range" min="0" max="100" value="0" step="0.1" data-voice-seek aria-label="Voice message position"><small class="chat-voice-clock" data-voice-clock data-duration="${seconds}">0:00 · −${formatClock(seconds)}</small><button type="button" class="chat-voice-speed" data-voice-speed aria-label="Playback speed 1×">1×</button><audio src="${escapeChatHTML(audioURL)}" preload="metadata" aria-label="Voice message" hidden></audio></div>`;
+        return `<div class="chat-audio-message" data-voice-message="${escapeChatHTML(message.id)}"><button type="button" class="chat-voice-toggle" data-voice-toggle aria-label="Play voice message">${uiIcon('play')}</button>${voiceWaveMarkup(voicePlaceholder(message.id), '<input type="range" min="0" max="100" value="0" step="0.1" data-voice-seek aria-label="Voice message position">')}<small class="chat-voice-clock" data-voice-clock data-duration="${seconds}">0:00 · −${formatClock(seconds)}</small><button type="button" class="chat-voice-speed" data-voice-speed aria-label="Playback speed 1×">1×</button><audio src="${escapeChatHTML(audioURL)}" preload="metadata" aria-label="Voice message" hidden></audio></div>`;
     }
 
     function messageMarkup(message, reply, previous, next, index = 0, total = 1, context = {}) {
@@ -5218,7 +5224,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         voiceRecordingStartedAt = 0;
         voiceRecorder = null;
         const button = $("[data-record-voice]");
-        button.innerHTML = uiIcon('mic');
+        button.innerHTML = VOICE_GLYPH;
         button.setAttribute('aria-label', 'Record voice message');
         button.classList.remove("recording");
         button.disabled = false;
