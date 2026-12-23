@@ -412,7 +412,12 @@ export async function createForYou(context) {
     }
 
     function actorCheck(fresh = false) {
-        if (fresh) selectionDirty = true;
+        // A foreground read begun before the returned card can still
+        // describe the previous profile. Only a newer read can confirm it.
+        if (fresh) {
+            selectionRead = null;
+            selectionDirty = true;
+        }
         if (!selectionDirty) return;
         const before = selection;
         return ensureSelection().then(next => Boolean(next && next === before && !selectionDirty));
