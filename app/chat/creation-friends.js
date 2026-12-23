@@ -5,11 +5,25 @@ import { BLOCK_CHANGE_EVENT } from "../api.js";
 import { COPY, rowPill, sameId } from "../friends/model.js";
 import { pillMarkup } from "../friends/view.js";
 
-function personCard(person) {
+export function personCard(person) {
     return {
         user_id: person.id, first_name: person.first, last_name: person.name.slice(person.first.length).trim(),
         username: person.username, profile_picture_url: person.avatar, school_name: person.school, grade: person.grade,
     };
+}
+
+// Use the same recipient rules for the daily-limit hint and actual send.
+export function writablePairs(chats, owner) {
+    const rooms = new Map();
+    for (const chat of chats) {
+        if (isGroupChatSummary(chat) || chat.membership_status !== "accepted" || !chat.id) continue;
+        const others = (chat.member_previews || []).filter(member => !sameId(member.user_id, owner));
+        if (others.length !== 1 || !others[0].user_id) continue;
+        const id = String(others[0].user_id).toLowerCase();
+        if (!rooms.has(id)) rooms.set(id, chat.has_viewer_blocked_member || chat.read_only || chat.friendship === "ended" || chat.people_request_messages_held
+            ? null : chat.id);
+    }
+    return rooms;
 }
 
 export async function connectFriends(creation, friends, { current, isBlocked, ensureBlocks, render, renderSelection, showToast, openProfile, feedback }) {
@@ -90,14 +104,9 @@ export async function connectFriends(creation, friends, { current, isBlocked, en
             .filter(id => available(id) && store.relation(id) !== "added")
             .map(id => id.toLowerCase()));
         if (!needsAdd.size) return null;
-        for (const chat of chats) {
-            if (isGroupChatSummary(chat) || chat.membership_status !== "accepted" || chat.read_only
-                || chat.friendship === "ended" || chat.people_request_messages_held) continue;
-            const others = (chat.member_previews || []).filter(member => !sameId(member.user_id, creation.owner));
-            if (others.length === 1) needsAdd.delete(String(others[0].user_id).toLowerCase());
-            if (!needsAdd.size) return null;
-        }
-        return message;
+        const rooms = writablePairs(chats, creation.owner);
+        for (const id of needsAdd) if (!rooms.get(id)) return message;
+        return null;
     }
 
     function markup(person) {

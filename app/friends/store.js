@@ -28,6 +28,7 @@ function freshState() {
         quickAddPool: null,
         quickAddAt: 0,
         addLimitResetsAt: null,
+        addsRemaining: null,
         // Per person: the server's lookup card (or { notFound: true } / { failed: true }).
         cards: new Map(),
         // Per person: what this session's own actions made the relation.
@@ -392,6 +393,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         try {
             const quota = await API.getAddQuota(request, userId);
             if (!alive(userId, epoch)) return;
+            state.addsRemaining = quota?.remaining_today ?? null;
             if (Number(quota?.remaining_today) > 0) noteAddLimit(null);
             else if (quota?.resets_at) noteAddLimit(quota.resets_at);
             emit({ kind: "limit" });
@@ -593,13 +595,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
             if (outcome?.relation === "added") {
                 markFriends(person, outcome.chat_id);
             } else if (outcome?.relation === "requested") {
-                state.relations.set(id, "requested");
-                if (!find(outgoing(), person.user_id)) {
-                    state.requests ||= { can_add_people: true, incoming: [], outgoing: [] };
-                    state.requests.outgoing = [{ ...person, is_public: outcome.relationship === "following", chat_id: outcome.chat_id || null }, ...outgoing()];
-                }
-                state.relations.delete(id);
-                if (outcome.chat_id) state.chatIds.set(id, outcome.chat_id);
+                markRequested(person, outcome);
             } else {
                 // Nothing was asked: never "Requested".
                 state.relations.set(id, "none");
@@ -619,6 +615,33 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         } finally {
             end(id);
         }
+    }
+
+    function markRequested(person, outcome) {
+        const id = String(person.user_id).toLowerCase();
+        state.relations.set(id, "requested");
+        if (!find(outgoing(), person.user_id)) {
+            state.requests ||= { can_add_people: true, incoming: [], outgoing: [] };
+            state.requests.outgoing = [{ ...person, is_public: outcome.relationship === "following", chat_id: outcome.chat_id || null }, ...outgoing()];
+        }
+        state.relations.delete(id);
+        if (outcome.chat_id) state.chatIds.set(id, outcome.chat_id);
+    }
+
+    // The chat endpoint already wrote the relationship. Apply the same local
+    // update as an Add without issuing another request or showing Wave.
+    function noteChatSend(person, outcome) {
+        const id = String(person.user_id).toLowerCase();
+        if (!sameId(state.userId, getUserId()) || state.forgotten.has(id) || state.busy.has(id)) return;
+        if (outcome.relation === "added") markFriends(person, outcome.chat_id);
+        else if (outcome.relation === "requested" && relation(id) !== "added") markRequested(person, outcome);
+        else return;
+        emit({ kind: "relation", personId: person.user_id, changed: true });
+    }
+
+    function requestFromChat(userId, personId) {
+        if (!sameId(userId, getUserId()) || !sameId(userId, state.userId) || !canAddPeople()) return null;
+        return API.sendRequest(request, userId, personId);
     }
 
     function markFriends(person, roomId) {
@@ -858,6 +881,6 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         incoming, outgoing, friendItems, groupKnown, addGroupFriends,
         loadRequests, loadFriends, loadMoreFriends, loadAllFriends, loadSuggestions, loadQuickAdd, loadAddQuota, loadPage, lookup, resolveLink, myLink,
         loadFollows, loadFans, dropFan, dropFollowing, noteFollowerGone,
-        add, accept, ignore, cancel, unfriend, dismiss, forget, noteRequestAnswer, reset,
+        add, accept, ignore, cancel, unfriend, dismiss, forget, noteRequestAnswer, noteChatSend, requestFromChat, reset,
     };
 }

@@ -38,6 +38,7 @@ import {
     markChatTextOutboxAttempt,
     putChatMediaOutbox,
     putChatTextOutbox,
+    queueSeparateText,
     removeChatMediaOutbox,
     removeChatTextOutbox,
     holdChatTextOutbox,
@@ -1779,6 +1780,15 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     function renderChatList() {
+        if (creation?.groups.length && currentCreation(creation)) {
+            const available = new Set(creationGroups().map(chat => chat.id));
+            const retained = creation.groups.filter(id => available.has(id));
+            if (retained.length !== creation.groups.length) {
+                creation.groups = retained;
+                if (creation.message && creationRecipientCount()) creation.messagingEach = true;
+                renderCreation();
+            }
+        }
         renderRecentConversations();
         renderSayHi();
         const list = $(".chat-list");
@@ -3410,7 +3420,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             renderCreation();
             if (!addToCurrent && getFriends) {
                 const active = () => currentCreation(current) && activation?.isCurrent() && chatsEnabled();
-                void Promise.all([import("./creation-friends.js"), getFriends()])
+                current.friendsReady = Promise.all([import("./creation-friends.js"), getFriends()])
                     .then(([{ connectFriends }, friends]) => connectFriends(current, friends, {
                         current: active, isBlocked, ensureBlocks, render: () => { renderCreationPeople(); renderCreationQuota(); }, renderSelection: renderCreation,
                         showToast, openProfile, feedback,
@@ -3426,7 +3436,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     const retryPeopleButton = () => `<button type="button" class="secondary-button" data-create-reload>${uiIcon('flip')}<span>Check again</span></button>`;
 
     function creationGroups() {
-        return store.state.chats.filter(chat => isGroupChatSummary(chat) && chat.membership_status === 'accepted' && chat.has_viewer_blocked_member !== true);
+        return store.state.chats.filter(chat => isGroupChatSummary(chat) && chat.membership_status === 'accepted' && !chat.read_only && !chat.has_viewer_blocked_member);
     }
 
     function directPartnerIds() {
@@ -3445,7 +3455,16 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     function creationRecipientCount() { return creation.selected.length + creation.groups.length; }
-    function creationSendsSeparately() { return creation.mode === 'direct' && creationRecipientCount() > 1; }
+    function creationSendsSeparately() {
+        const count = creationRecipientCount();
+        return creation.mode === "direct" && (count > 1 || (creation.messagingEach && count > 0));
+    }
+
+    function clearSendSummary() {
+        creation.results = null;
+        creation.expanded = false;
+        if (!creationRecipientCount()) creation.messagingEach = false;
+    }
 
     // ChatCreationModel.localExistingChat: the chat with exactly these people.
     function existingCreationChat() {
@@ -3526,7 +3545,16 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!button) bar.insertAdjacentHTML("beforeend", '<button type="button" class="chat-make-group" data-make-group>Make a group instead</button>');
         bar.querySelector("[data-make-group]").disabled = creation.working;
     }
-    window.addEventListener("valid:config-refreshed", renderMakeGroup);
+    window.addEventListener("valid:config-refreshed", () => {
+        // An unfinished delivery has IDs tied to one protocol. Do not let
+        // a config refresh replay accepted recipients through the other.
+        if (creation?.sendProtocol != null && creation.sendProtocol !== friendsDraftsOn()) {
+            closeCreation();
+            showChatList();
+            return;
+        }
+        renderMakeGroup();
+    });
 
     function enterGroupMode() {
         if (!currentCreation(creation) || creation.mode !== "direct" || creation.working || creation.step !== "people"
@@ -3534,6 +3562,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         feedback("selection");
         $(".chat-person-search input").blur();
         $("[data-separate-message]")?.blur();
+        clearSendSummary();
         creation.mode = "group";
         creation.groups = [];
         renderCreation();
@@ -3543,7 +3572,14 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const bar = $('.chat-create-bar');
         const count = creationRecipientCount();
         const { mode, step, working } = creation;
-        if (step === 'people' && !count) { bar.classList.add('hidden'); bar.innerHTML = ''; return; }
+        if (mode === "direct" && !count) creation.messagingEach = false;
+        const results = mode === "direct" && creation.results
+            ? creation.delivery.resultsMarkup(creation.results, { done: !count, expanded: creation.expanded }) : "";
+        if (step === "people" && !count) {
+            bar.classList.toggle("hidden", !results);
+            bar.innerHTML = results;
+            return;
+        }
         bar.classList.remove('hidden');
         const people = selectedCreationPeople();
         const names = [...selectedCreationGroups().map(chat => chat.display_name), ...people.map(person =>
@@ -3557,7 +3593,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
         if (step === 'people' && creationSendsSeparately()) {
             const draft = bar.querySelector('[data-separate-message]')?.value ?? creation.message;
-            bar.innerHTML = `${summary}<label class="chat-separate-message"><span class="visually-hidden">Message each of them</span><textarea rows="1" maxlength="2000" placeholder="${escapeChatHTML(SEPARATE_MESSAGE_PLACEHOLDER)}" data-separate-message>${escapeChatHTML(draft)}</textarea></label><button type="button" class="send-pill chat-create-start" data-create-send ${working ? 'disabled' : ''}><span class="send-pill-title">${working ? 'Sending…' : names.length === 1 ? `Send to ${escapeChatHTML(names[0])}` : `Send to ${names.length}`}</span>${uiIcon('send')}</button>`;
+            bar.innerHTML = `${results}${summary}<label class="chat-separate-message"><span class="visually-hidden">Message each of them</span><textarea rows="1" maxlength="2000" placeholder="${escapeChatHTML(SEPARATE_MESSAGE_PLACEHOLDER)}" data-separate-message ${working ? "readonly" : ""}>${escapeChatHTML(draft)}</textarea></label><button type="button" class="send-pill chat-create-start" data-create-send ${working ? 'disabled' : ''}><span class="send-pill-title">${working ? 'Sending…' : names.length === 1 ? `Send to ${escapeChatHTML(names[0])}` : `Send to ${names.length}`}</span>${uiIcon('send')}</button>`;
             renderCreationQuota();
             renderMakeGroup();
             return;
@@ -3580,6 +3616,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (index >= 0) creation.selected.splice(index, 1);
         else if (creation.selected.length < inviteLimit()) creation.selected.push(id);
         feedback('selection');
+        clearSendSummary();
         renderCreationPeople();
         renderCreationBar();
     }
@@ -3589,6 +3626,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const index = creation.groups.indexOf(id);
         if (index >= 0) creation.groups.splice(index, 1); else creation.groups.push(id);
         feedback('selection');
+        clearSendSummary();
         renderCreationPeople();
         renderCreationBar();
     }
@@ -3776,12 +3814,84 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     // One message to each, in their own chats (ChatCreationModel.sendSeparately).
     async function sendCreationSeparately() {
         const current = creation;
-        if (!currentCreation(current) || current.working || !creationSendsSeparately()) return;
-        creation.message = $('[data-separate-message]')?.value || '';
-        const body = creation.message.trim() || SAY_HI_WAVE;
-        if (!await reviewCreationPeople(current) || !currentCreation(current)) return;
+        if (!currentCreation(current) || current.working || current.reviewing || !creationSendsSeparately()) return;
+        current.reviewing = true;
+        const friendsOn = friendsDraftsOn();
+        const selection = [...current.selected];
+        const groups = [...current.groups];
+        current.message = $('[data-separate-message]')?.value || '';
+        const body = current.message.trim() || SAY_HI_WAVE;
+        try {
+            if (!await reviewCreationPeople(current) || !currentCreation(current) || !creationSendsSeparately()
+                || friendsOn !== friendsDraftsOn() || !activation?.isCurrent() || !chatsEnabled()
+                || selection.length !== current.selected.length || !selection.every(id => current.selected.includes(id))
+                || groups.length !== current.groups.length || !groups.every(id => current.groups.includes(id))) return;
+        } finally { current.reviewing = false; }
+        clearSendSummary();
         current.working = true;
+        current.messagingEach = true;
+        current.sendProtocol = friendsOn;
         renderCreationBar();
+        if (friendsOn) return sendEachWithFriends(current, body);
+        return sendLegacySeparately(current, body);
+    }
+
+    async function sendEachWithFriends(current, body) {
+        const visit = activation;
+        const sameSession = () => current.owner === userId() && current.revision === api.sessionRevision
+            && visit === activation && visit?.isCurrent() && chatsEnabled() && friendsDraftsOn();
+        const active = () => sameSession() && currentCreation(current) && current.mode === "direct";
+        try {
+            const [delivery, friends, ready] = await Promise.all([
+                import("./creation-delivery.js"), getFriends(), ensureBlocks({ feed: true }), current.friendsReady,
+            ]);
+            if (!active() || !ready || !friends?.enabled()) throw new Error();
+            current.delivery = delivery;
+            const graph = friends.store;
+            const eligible = target => {
+                if (!active() || !friends.enabled()) return false;
+                if (target.group) return current.groups.includes(target.id) && creationGroups().some(row => row.id === target.id);
+                return current.selected.includes(target.id) && !current.blocked.has(target.id)
+                    && !isBlocked(current.owner, target.id) && !graph.isForgotten(target.id);
+            };
+            const people = selectedCreationPeople();
+            const groups = selectedCreationGroups();
+            if (people.length !== current.selected.length || groups.length !== current.groups.length) throw new Error();
+            const results = await delivery.sendEach({
+                people, groups, liveChats: () => store.state.chats, owner: current.owner, body, api, store: graph,
+                eligible, attempts: current.attempts ??= new Map(), queue: queueSeparateText,
+            });
+            if (!sameSession()) return;
+            void retryPendingMessages(null);
+            void loadChats({ quiet: true });
+            if (people.length && graph.canAddPeople()) void graph.loadAddQuota();
+            if (!active()) {
+                const notice = delivery.noticeAfterClose(results);
+                if (notice && !creation) showToast?.(notice);
+                return;
+            }
+            const visible = results.filter(result => (result.group ? current.groups : current.selected).includes(result.id));
+            const retry = new Set(visible.filter(row => row.retryable).map(row => row.id));
+            current.selected = current.selected.filter(id => retry.has(id));
+            current.groups = current.groups.filter(id => retry.has(id));
+            if (visible.length && visible.every(row => row.outcome === "sent")) {
+                successHaptic?.();
+                closeCreation();
+                showChatList();
+                return;
+            }
+            current.results = visible;
+            if (!creationRecipientCount()) current.message = "";
+            feedback("warning");
+        } catch {
+            if (sameSession() && (!creation || active())) showToast?.("Couldn't send. Try again.");
+        } finally {
+            current.working = false;
+            if (currentCreation(current)) renderCreation();
+        }
+    }
+
+    async function sendLegacySeparately(current, body) {
         const started = new Map();
         await Promise.all(current.selected.map(async personId => {
             const requestId = current.requestIds.get(personId) || crypto.randomUUID();
@@ -6697,6 +6807,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (target.dataset.pickPerson) return togglePerson(target.dataset.pickPerson);
         if (target.dataset.pickGroup) return toggleGroup(target.dataset.pickGroup);
         if (target.matches("[data-create-start]")) return startCreation();
+        if (target.matches("[data-create-results]") && creation?.results) {
+            creation.expanded = !creation.expanded;
+            renderCreationBar();
+            $("[data-create-results]")?.focus({ preventScroll: true });
+            return;
+        }
+        if (target.matches("[data-create-results-done]") && creation?.results) return creationBack();
         if (target.matches("[data-create-send]")) return sendCreationSeparately();
         if (target.matches("[data-create-reload]")) return openCreateChat({ addToCurrent: inviteMode });
         if (target.matches("[data-create-more]") && currentCreation(creation)) {
