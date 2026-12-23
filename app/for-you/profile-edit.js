@@ -463,6 +463,9 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null, c
 // Edit and Find friends share one opt-in control. A lost response must
 // never be displayed as a confirmed change.
 export function suggestionConsentCard(identity, setupAPI, current) {
+    // The editor can open before a signed-in For You session is attached.
+    // Keep the draft available without offering an unbound privacy control.
+    if (!forYouUserId() || !forYouScreens()?.api) return document.createDocumentFragment();
     const card = document.createElement("div");
     card.className = "fy-setup-card fy-edit-setting";
     const state = { suggest: null, suggestWorking: false, suggestError: null };
