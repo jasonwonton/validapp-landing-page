@@ -7,20 +7,27 @@ const text = page => page.locator("#tbhResponseText");
 const send = page => page.locator("#sendTbhResponse");
 const response = "You always look out for people at practice.";
 
-async function inbox(page, theme = "light") {
+async function inbox(page, theme = "light", count = 2) {
     await page.setViewportSize(theme === "light" ? { width: 320, height: 568 } : { width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed");
-    await page.evaluate(async path => {
+    await page.evaluate(async ({ path, count }) => {
         const { DemoAPI } = await import(path);
         const api = DemoAPI.prototype;
         const pending = api.getPendingTbhRequests;
-        api.getPendingTbhRequests = function (...args) {
+        window.cursors = [];
+        api.getPendingTbhRequests = async function (...args) {
             if (!window.fixture) {
                 window.fixture = this;
                 this.tbhPending.push({ ...this.tbhPending[0], id: "tbh-request-2", requester_user_id: "classmate-2", requester_first_name: "Noah" });
+                for (let i = 3; i <= count; ++i) this.tbhPending.push({ ...this.tbhPending[0],
+                    id: "tbh-request-" + i, requester_user_id: "classmate-" + i, requester_first_name: "Peer " + i });
             }
-            return pending.apply(this, args);
+            const result = await pending.apply(this, args);
+            const offset = Number(args[1] || 0);
+            if (args[1]) window.cursors.push(args[1]);
+            return { ...result, items: result.items.slice(offset, offset + 20),
+                next_cursor: offset + 20 < result.items.length ? String(offset + 20) : null };
         };
         window.sends = [];
         window.reads = 0;
@@ -34,7 +41,7 @@ async function inbox(page, theme = "light") {
             });
             return respond.apply(this, args);
         };
-    }, modulePath("demo-api.js"));
+    }, { path: modulePath("demo-api.js"), count });
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await expect(request(page, 2)).toBeVisible();
 }
@@ -226,4 +233,150 @@ test("a lost dismissal acknowledgement reconciles with the latest server list", 
     await expect.poll(() => page.evaluate(() => window.reads)).toBeGreaterThan(before);
     await expect(request(page, 2)).toHaveCount(0);
     await expect(request(page, 1)).toHaveCount(1);
+});
+
+for (const theme of ["light", "dark"]) test("TBH preservation keeps a later page composer sendable after the previous reply in " + theme, async ({ page }, info) => {
+    await inbox(page, theme, 25);
+    await sendFirst(page);
+    await page.goBack();
+    await page.locator("[data-give-tbh]").click();
+    const sheet = page.locator("#giveTbhDialog");
+    await sheet.getByRole("button", { name: "Show more requests" }).click();
+    await sheet.locator('[data-give-tbh-request="tbh-request-25"]').click();
+    const body = "You made our first practice so much fun.";
+    await text(page).fill(body);
+    const reads = await page.evaluate(() => window.reads);
+    await finish(page, true);
+    await expect(composer(page)).toContainText("TBH for Peer 25");
+    await expect(text(page)).toHaveValue(body);
+    await page.screenshot({ path: info.outputPath("tbh-preserve-" + theme + ".png"), animations: "disabled", scale: "css" });
+    await send(page).click();
+    await expect.poll(() => page.evaluate(() => window.sends.length), { timeout: 1200 }).toBe(2);
+    expect(await page.evaluate(() => window.sends[1].slice(1, 3))).toEqual(["tbh-request-25", body]);
+    await expect(composer(page)).toBeHidden();
+    expect(await page.evaluate(() => window.reads)).toBe(reads);
+    await expect(request(page, 25)).toHaveCount(0);
+    await expect(request(page, 24)).toHaveCount(1);
+});
+
+test("TBH preservation continues at the right offset after replying then dismissing during a slow overview", async ({ page }) => {
+    await inbox(page, "dark", 25);
+    await sendFirst(page);
+    await page.evaluate(() => {
+        const api = window.fixture, overview = api.getTbhOverview;
+        api.getTbhOverview = async (...args) => {
+            const snapshot = await overview.apply(api, args);
+            await new Promise(resolve => { window.releaseOverview = resolve; });
+            return snapshot;
+        };
+    });
+    await finish(page, true);
+    await expect(composer(page)).toBeHidden();
+    await remove(page, 2);
+    await page.evaluate(() => window.releaseOverview?.());
+    await page.locator("[data-give-tbh]").click();
+    const sheet = page.locator("#giveTbhDialog");
+    const more = sheet.getByRole("button", { name: "Show more requests" });
+    await expect(more).toBeEnabled({ timeout: 1200 });
+    await more.click();
+    await expect(sheet.locator('[data-give-tbh-request="tbh-request-21"]')).toHaveCount(1);
+    await expect(sheet.locator("[data-give-tbh-request]")).toHaveCount(23);
+    expect(await page.evaluate(() => window.cursors)).toEqual(["18"]);
+});
+
+test("TBH preservation removes a revoked later request and keeps other replies available", async ({ page }) => {
+    await inbox(page, "light", 25);
+    await page.locator("[data-give-tbh]").click();
+    const sheet = page.locator("#giveTbhDialog");
+    await sheet.getByRole("button", { name: "Show more requests" }).click();
+    await sheet.locator('[data-give-tbh-request="tbh-request-25"]').click();
+    await page.evaluate(() => {
+        window.fixture.respondToTbhRequest = async () => {
+            throw Object.assign(new Error("Unavailable"), { status: 404, detail: { code: "tbh_request_unavailable" } });
+        };
+    });
+    await text(page).fill(response);
+    await send(page).click();
+    await expect(composer(page)).toBeHidden({ timeout: 1200 });
+    await expect(request(page, 25)).toHaveCount(0);
+    await expect(request(page, 24)).toHaveCount(1);
+});
+
+test("TBH preservation keeps a pending send from racing a dismissal of the same request", async ({ page }) => {
+    await inbox(page, "dark", 25);
+    await page.evaluate(() => {
+        window.dismissals = 0;
+        window.fixture.dismissTbhRequest = async () => { window.dismissals++; };
+    });
+    await sendFirst(page);
+    await page.goBack();
+    const row = request(page, 1).locator("..");
+    await row.locator("summary").click();
+    await row.locator("[data-tbh-dismiss]").click();
+    expect(await page.evaluate(() => window.dismissals)).toBe(0);
+    await finish(page, true);
+    await expect(request(page, 1)).toHaveCount(0);
+});
+
+test("TBH preservation a late revoked open cannot close another composer", async ({ page }) => {
+    await inbox(page, "dark", 25);
+    await page.evaluate(() => {
+        window.fixture.openTbhRequest = async (_, id) => {
+            if (id === "tbh-request-1") await new Promise((_, reject) => {
+                window.revokeOpen = () => reject(Object.assign(new Error("Unavailable"), {
+                    status: 404, detail: { code: "tbh_request_unavailable" },
+                }));
+            });
+        };
+    });
+    await request(page, 1).click();
+    await expect(composer(page)).toBeVisible();
+    await page.goBack();
+    await request(page, 2).click();
+    await text(page).fill(response);
+    await page.evaluate(() => window.revokeOpen());
+    await expect(request(page, 1)).toHaveCount(0);
+    await expect(composer(page)).toContainText("TBH for Noah");
+    await expect(text(page)).toHaveValue(response);
+    await expect(send(page)).toBeEnabled();
+});
+
+test("TBH preservation a confirmed unavailable dismissal does not restore an old request", async ({ page }) => {
+    await inbox(page, "dark", 25);
+    await page.evaluate(() => {
+        window.fixture.dismissTbhRequest = async () => {
+            throw Object.assign(new Error("Unavailable"), { status: 404, detail: { code: "tbh_request_unavailable" } });
+        };
+    });
+    await remove(page, 2);
+    await expect(request(page, 2)).toHaveCount(0);
+    await expect(request(page, 1)).toHaveCount(1);
+});
+
+for (const changedSort of [false, true]) test("TBH school refresh after a late reply " + (changedSort ? "respects newer sorting" : "updates visible rows only"), async ({ page }) => {
+    await inbox(page, "dark", 25);
+    await sendFirst(page);
+    await page.goBack();
+    await page.locator('[data-feed="school"]').click();
+    await expect(page.locator(".tbh-school").first()).toBeVisible();
+    const before = await page.evaluate(() => {
+        window.schoolReads = [];
+        const api = window.fixture;
+        api.getTbhSchoolFeed = async (uid, sort) => {
+            window.schoolReads.push([uid, sort]);
+            if (sort === "recent") await new Promise(resolve => { window.resumeSchool = resolve; });
+            return { items: [{ ...api.tbhSchool[0], id: sort + "-new", created_at: new Date().toISOString() }] };
+        };
+        return window.reads;
+    });
+    await finish(page, true);
+    await expect.poll(() => page.evaluate(() => window.schoolReads), { timeout: 1200 }).toEqual([["demo-user", "recent"]]);
+    expect(await page.evaluate(() => window.reads)).toBe(before);
+    if (changedSort) {
+        await page.locator('[data-school-sort="hottest"]').click();
+        await expect(page.locator('[data-tbh-detail="school:hottest-new"]')).toBeVisible();
+    }
+    await page.evaluate(async () => { window.resumeSchool(); await new Promise(requestAnimationFrame); });
+    await expect(page.locator('[data-tbh-detail="school:recent-new"]')).toHaveCount(changedSort ? 0 : 1);
+    if (changedSort) await expect(page.locator('[data-tbh-detail="school:hottest-new"]')).toBeVisible();
 });

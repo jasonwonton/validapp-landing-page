@@ -61,14 +61,20 @@ export function createTbhPages({ $, state, api, enabled, locked, render, renderG
     }
 
     function removed(requests, suppress) {
-        if (!fresh(active) || !active.next.pending) return;
-        // The queue shrank ahead of our offset. Don't skip the next request,
-        // or resurrect dismissed requests if the pages overlap.
-        active.next.pending = String(Math.max(0, Number(active.next.pending) - requests.length));
-        for (const request of requests) {
-            active.dismissed.add(request.id);
-            if (suppress) active.suppressed.add(request.requester_user_id);
+        // A mutation can supersede a pending overview. Only that case needs
+        // another snapshot. Otherwise keep all pages and the live composer.
+        if (!fresh(active)) return false;
+        if (active.next.pending) {
+            // The queue shrank ahead of our offset. Don't skip the next request,
+            // or resurrect answered/dismissed requests if the pages overlap.
+            active.next.pending = String(Math.max(0, Number(active.next.pending) - requests.length));
+            for (const request of requests) {
+                active.dismissed.add(request.id);
+                if (suppress) active.suppressed.add(request.requester_user_id);
+            }
         }
+        if (give.open) renderGive();
+        return true;
     }
 
     async function append(page, keys, generation) {

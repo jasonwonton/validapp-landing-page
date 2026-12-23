@@ -3705,8 +3705,40 @@ function openTbhComposer(requestId) {
     if (!request.opened_at) {
         request.opened_at = new Date().toISOString();
         renderFeed();
-        api.openTbhRequest(api.user.id, request.id).catch(() => { request.opened_at = null; renderFeed(); });
+        const current = accountScope();
+        api.openTbhRequest(api.user.id, request.id).catch(error => {
+            if (!current() || !tbhRequestsEnabled()) return;
+            if (tbhUnavailable(error)) retireTbhRequest(request, error);
+            else request.opened_at = null;
+            renderFeed();
+        });
     }
+}
+
+const tbhUnavailable = error => error?.status === 404 && error.detail?.code === "tbh_request_unavailable";
+
+function retireTbhRequest(request, error = null) {
+    const index = state.tbhPendingRequests.findIndex(item => item.id === request.id);
+    if (index < 0 && error) return;
+    ++state.tbhGeneration;
+    const removed = index < 0 ? [] : state.tbhPendingRequests.splice(index, 1);
+    if (!tbhPages.removed(removed)) void loadTbhContent();
+    else if (!error && state.feedType === "school") void refreshSchoolAfterTbhReply();
+    if (error && state.selectedTbhRequestId === request.id && !$("#tbhComposerDialog").classList.contains("hidden")) {
+        closeDetailScreen($("#tbhComposerDialog"));
+        showToast(userMessage(error, "This TBH request is no longer available."));
+    }
+}
+
+// Entering School already reloads its feed. A send completing after that
+// switch needs only the public rows for the current viewer and sort.
+async function refreshSchoolAfterTbhReply() {
+    const current = accountScope(), generation = state.tbhGeneration, sort = state.schoolFeedSort;
+    const result = await api.getTbhSchoolFeed(api.user.id, sort).catch(() => null);
+    if (!current() || !tbhRequestsEnabled() || generation !== state.tbhGeneration
+        || state.feedType !== "school" || state.schoolFeedSort !== sort || !Array.isArray(result?.items)) return;
+    state.schoolTbhItems = result.items;
+    renderFeed();
 }
 
 async function submitTbhResponse(event) {
@@ -3726,14 +3758,17 @@ async function submitTbhResponse(event) {
     try {
         response = await api.respondToTbhRequest(api.user.id, request.id, body, key);
     } catch (error) {
-        if (sameComposer()) $("#tbhComposerStatus").textContent = userMessage(error, "Couldn't send TBH.");
+        if (sameSession() && tbhUnavailable(error)) {
+            retireTbhRequest(request, error);
+            renderFeed();
+        } else if (sameComposer()) $("#tbhComposerStatus").textContent = userMessage(error, "Couldn't send TBH.");
         return;
     } finally {
         sending.delete(request.id);
         if (sameComposer()) setTbhSending(false);
     }
     if (!sameSession()) return;
-    state.tbhPendingRequests = state.tbhPendingRequests.filter((item) => String(item.id) !== String(request.id));
+    retireTbhRequest(request);
     if (!state.tbhSentItems.some(item => item.id === response.id)) {
         state.tbhSentItems.unshift({ ...response,
             subject_user_id: request.requester_user_id,
@@ -3748,34 +3783,36 @@ async function submitTbhResponse(event) {
         showToast("TBH sent ✓");
     }
     renderFeed();
-    void loadTbhContent();
 }
 
 async function removeTbhRequests(id, suppress = false) {
     const current = accountScope(), removing = state.tbhRemoving;
     const removed = state.tbhPendingRequests.filter(item => String(suppress ? item.requester_user_id : item.id) === String(id));
     if (!current() || !tbhRequestsEnabled() || !removed.length) return;
+    if (removed.some(request => state.tbhSending.has(request.id))) return showToast("Sending…");
     for (const request of removed) removing.add(request.id);
     ++state.tbhGeneration;
     state.tbhPendingRequests = state.tbhPendingRequests.filter(item => !removing.has(item.id));
     renderFeed();
+    let reconcile = false;
     try {
         if (suppress) await api.suppressTbhRequester(api.user.id, id);
         else await api.dismissTbhRequest(api.user.id, id);
-        if (current()) tbhPages.removed(removed, suppress);
-        return;
     } catch (error) {
         if (!current() || removing !== state.tbhRemoving || !tbhRequestsEnabled()) return;
-        // Only roll back this action while offline. The server may already
-        // have committed it, so reload rather than restoring an old inbox.
-        state.tbhPendingRequests.push(...removed);
-        renderFeed();
-        showToast(userMessage(error, suppress ? "Couldn't update requests." : "Couldn't dismiss request."));
+        if (!tbhUnavailable(error)) {
+            // A lost acknowledgement is ambiguous. Reconcile with the server.
+            state.tbhPendingRequests.push(...removed);
+            renderFeed();
+            showToast(userMessage(error, suppress ? "Couldn't update requests." : "Couldn't dismiss request."));
+            reconcile = true;
+        }
     } finally {
         for (const request of removed) removing.delete(request.id);
         if (current()) tbhPages.sync();
     }
-    void loadTbhContent();
+    if (!current() || removing !== state.tbhRemoving || !tbhRequestsEnabled()) return;
+    if (reconcile || !tbhPages.removed(removed, suppress)) void loadTbhContent();
 }
 
 async function openTbhDetail(value) {
