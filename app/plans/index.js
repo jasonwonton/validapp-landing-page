@@ -96,6 +96,8 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             if (!valid(s) || s.busy !== taskState) return;
             if (s.cardReview && taskState.reviewingPlan &&
                 ([403,404,410].includes(error?.status) || error?.detail?.code === "plan_unavailable")) return s.cardReview.unavailable();
+            // A refused send keeps everything the person made, as the iPhone's composer does.
+            if (taskState.sending && (s.attachment || (s.draft && !s.draft.planId))) return await keepUnsent(s,error);
             const message = userMessage(error,"Couldn't load. Try again.");
             if (s.loading || [403,404,409,410].includes(error?.status)) {
                 if (s.fromStrip || s.down) {
@@ -570,7 +572,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         if (!valid(s) || !canAdd(s.album,getConfig())) return;
         const record = s.attachment;
         notice(s,"Sending…");
-        s.writing = true;
+        s.writing = s.busy.sending = true;
         try {
             await sendAttachment(s.api,s.user,record,s.abort.signal,message => notice(s,message));
             if (!valid(s)) return;
@@ -891,6 +893,34 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             return s.loading();
         }
     }
+    // PlanComposerModel.perform: nothing was sent, so only the reason shows.
+    // Someone who can't be asked is read again and unpicked; the rest stays.
+    async function keepUnsent(s,error) {
+        const d = s.draft, unavailable = !s.attachment && error?.detail?.code === "plan_recipient_unavailable";
+        if (unavailable) {
+            try { await readPicks(s,d); } catch { /* Send asks the server again. */ }
+            if (!valid(s) || s.draft !== d) return;
+            if (d.open) edit(s,true);
+            else step(s,d.picked.length ? "when" : "who");
+        }
+        // Each composer's own words (PlansCopy, WhosDownReviewModel.failureMessage).
+        notice(s,unavailable && !d.open ? "You can't invite them right now. Nothing was sent."
+            : userMessage(error,s.attachment ? "That didn't go through. Try again." : d.open ? "It didn't send. Try again." : "Your plan wasn't sent. Try again."));
+    }
+    async function readPicks(s,d) {
+        const ids = d.people.map(p => p.user_id), found = [];
+        for (let i = 0; i < ids.length; i += 50) {
+            const data = await request(s,"plans/eligibility","POST",{user_ids:ids.slice(i,i+50)});
+            if (!valid(s) || s.draft !== d) return;
+            found.push(...data.people);
+            const {people,spots_left,...limits} = data;
+            Object.assign(d,limits);
+        }
+        // Someone the server no longer names can't stay picked either.
+        const now = new Map(found.map(p => [p.user_id,p]));
+        d.people = d.people.map(p => now.get(p.user_id) || {...p,eligible:false});
+        await fit(s,d,d.picked.filter(id => now.get(id)?.eligible));
+    }
     async function send(s) {
         const d = s.draft;
         if (d.planId) return invite(s,d);
@@ -900,7 +930,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         if (d.open && !getConfig().plans_whos_down_enabled) return;
         const form = screen.querySelector(".pl-main");
         const buttons = screen.querySelectorAll(".pl-top button,.pl-dock button");
-        s.writing = true;
+        s.writing = s.busy.sending = true;
         form.inert = true;
         for (const button of buttons) button.disabled = true;
         notice(s,"Sending…");
