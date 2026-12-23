@@ -1,31 +1,34 @@
 # Six7 iOS → PWA parity and release matrix
 
-Last audited: September 7, 2026
+Last audited: September 7, 2026, at web-v88. Much has shipped since, so a row
+marked Partial or Missing may be done: check the code and its tests (the table in
+[AGENTS.md](AGENTS.md)) before you rely on one.
+
 Upload configuration follow-up: [production and staging R2 CORS verified](PRODUCTION_STAGING_UPLOAD_CORS_2026-09-07.md). Both exact origins now pass signed-PUT preflight; untrusted origins and DELETE remain denied. This resolves the v88 storage-policy blocker, not the separate production hosting or real-account upload acceptance gates.
 Photo controls and call history: [web-v88 fixes and historical storage upload blocker](PHOTO_UPLOAD_CALL_HISTORY_2026-09-07.md). Filters removed at user request; retention icons aligned; call history uses authoritative backend rows. Direct browser uploads remain **Partial / Not yet tested** end to end: CSP and live storage preflight are now corrected, but a real signed upload/finalize/send still needs verification. Do not treat fixture upload tests as real storage validation.
-Call feedback: [web-v87 native outgoing ringback and explicit outcomes](CALL_RINGBACK_2026-09-07.md). Physical audio routing and real-account staging-to-iOS acceptance remain unverified.
-Calls, voice and stickers: [web-v85 private call initiation and native-style interactions](CALLS_VOICE_STICKERS_2026-09-07.md). Calls are enabled only for private staging smoke testing when the backend master flag is on; public readiness remains gated.
-Chat composer: [web-v84 keyboard, inline microphone, photo review and sticker placement](CHAT_COMPOSER_POLISH_2026-09-07.md).
+Call feedback: [web-v87 native outgoing ringback and explicit outcomes](docs/archive/CALL_RINGBACK_2026-09-07.md). Physical audio routing and real-account staging-to-iOS acceptance remain unverified.
+Calls, voice and stickers: [web-v85 private call initiation and native-style interactions](docs/archive/CALLS_VOICE_STICKERS_2026-09-07.md). Calls are enabled only for private staging smoke testing when the backend master flag is on; public readiness remains gated.
+Chat composer: [web-v84 keyboard, inline microphone, photo review and sticker placement](docs/archive/CHAT_COMPOSER_POLISH_2026-09-07.md).
 Screen-level parity remains Partial; physical keyboard/camera/recording acceptance is still required.
 Staging auth smoke test: [web-v83 opt-in signup and rejection diagnostics](STAGING_AUTH_SMOKE_2026-09-07.md).
 Public rollout, real-device acceptance and the cause of historical HTTP 400 rejections remain open.
-Android passkeys: [domain compatibility and interrupted signup](ANDROID_PASSKEY_RELIABILITY_2026-09-07.md)
+Android passkeys: [domain compatibility and interrupted signup](docs/archive/ANDROID_PASSKEY_RELIABILITY_2026-09-07.md)
 tracks the frontend-only `web-v82` mitigations. Browser/device acceptance and public rollout remain open.
-Feed sender labels: [native grade / gender product emoji](FEED_SENDER_PARITY_2026-09-07.md)
+Feed sender labels: [native grade / gender product emoji](docs/archive/FEED_SENDER_PARITY_2026-09-07.md)
 tracks private `web-v81`, including compact typography and grade-privacy fallbacks.
-Chat scrolling: [automatic history and reading-position repair](CHAT_SCROLLING_2026-09-07.md)
+Chat scrolling: [automatic history and reading-position repair](docs/archive/CHAT_SCROLLING_2026-09-07.md)
 tracks private `web-v80`: no normal pagination buttons, pixel-preserving history,
 bounded rolling pages and a deliberate Latest shortcut. Physical touch acceptance remains open.
-Memento: [native gate and quieter capture](MEMENTO_GATE_POLISH_2026-09-07.md)
+Memento: [native gate and quieter capture](docs/archive/MEMENTO_GATE_POLISH_2026-09-07.md)
 tracks the camera-highlight fix, direct Skip and removal of sequencing narration
 for private `web-v79`; access remains server-owned and physical acceptance open.
-Classmates / Stories: [screenshot correction and Add Story diagnosis](CLASSMATES_STORIES_AUDIT_2026-09-07.md)
+Classmates / Stories: [screenshot correction and Add Story diagnosis](docs/archive/CLASSMATES_STORIES_AUDIT_2026-09-07.md)
 tracks readable shared pickers and the empty-feed creation fix in `web-v78`.
 Stories remains disabled in the private gateway pending its release gates.
-Poll detail: [screenshot-driven appearance correction](POLL_DETAIL_APPEARANCE_2026-09-07.md)
+Poll detail: [screenshot-driven appearance correction](docs/archive/POLL_DETAIL_APPEARANCE_2026-09-07.md)
 fixes dark-mode contrast, oversized artwork and selection overlap for private
 `web-v77`; physical-device visual acceptance remains open.
-Latest frontend follow-up: [chat camera / inbox / profile audit](CHAT_CAMERA_PROFILE_AUDIT_2026-09-07.md)
+Latest frontend follow-up: [chat camera / inbox / profile audit](docs/archive/CHAT_CAMERA_PROFILE_AUDIT_2026-09-07.md)
 tracks camera-first message capture, native inbox priorities and tint, peach
 Memento/sticker controls, and profile affordance fixes for private `web-v76`.
 Physical-device acceptance and public readiness remain open.
@@ -40,7 +43,7 @@ September 7 Memento send correction: the additive secondary-upload API patch
 and simplified `web-v72` capture/review are now live on private staging.
 Real-origin contract, file-hash and synthetic camera checks pass; intended-account
 physical-device sending remains an acceptance gate. See
-[MEMENTO_SEND_FIX_2026-09-07.md](MEMENTO_SEND_FIX_2026-09-07.md).
+[MEMENTO_SEND_FIX_2026-09-07.md](docs/archive/MEMENTO_SEND_FIX_2026-09-07.md).
 
 ## Status contract
 
@@ -62,7 +65,7 @@ implementation evidence, not a claim that the whole screen feels like iOS.
 
 ## Chats and Mementos
 
-September 7 chat hierarchy correction: [CHAT_IOS_FLOW_AUDIT_2026-09-07.md](CHAT_IOS_FLOW_AUDIT_2026-09-07.md)
+September 7 chat hierarchy correction: [CHAT_IOS_FLOW_AUDIT_2026-09-07.md](docs/archive/CHAT_IOS_FLOW_AUDIT_2026-09-07.md)
 tracks the post-capture cleanup, header progress/streaks, dedicated history and
 sticker picker. Screen-level parity is still Partial; the narrower functional
 rows do not imply native-quality or physical-device sign-off.
@@ -275,7 +278,7 @@ preserving visible pixels rather than recentering a message. List-position metad
 describes the loaded buffer (not a fabricated total for the entire server history).
 Replies and exact links to loaded targets still materialize without DOM growth.
 Four-project automation traverses both ends of a 750-message history; see
-[the scrolling audit](CHAT_SCROLLING_2026-09-07.md) for limitations and release evidence.
+[the scrolling audit](docs/archive/CHAT_SCROLLING_2026-09-07.md) for limitations and release evidence.
 The update lifecycle now runs against a private ephemeral production-style
 origin rather than a mocked registration. Chromium keeps v66 active while v67
 waits, shows the user-controlled update action, activates exactly one complete

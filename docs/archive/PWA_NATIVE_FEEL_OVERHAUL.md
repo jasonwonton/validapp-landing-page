@@ -2,6 +2,9 @@
 
 Date: August 27, 2026
 
+Archived. The app stayed plain JavaScript modules, bundled by esbuild; it did not
+move to Vite, TypeScript or Preact.
+
 ## Executive decision
 
 Keep the PWA and overhaul its rendering architecture before considering an Android-native rewrite.
