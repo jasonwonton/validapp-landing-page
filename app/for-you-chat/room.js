@@ -5,6 +5,7 @@ import { confirmSheet } from "../ui-dialogs.js";
 import { chatActions } from "./actions.js";
 import { showToast } from "../toast.js";
 import { listen } from "./signals.js";
+import { peerTitle } from "./peer-title.js";
 import { composer } from "./composer.js";
 
 const notices = {
@@ -33,6 +34,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
     const form = $("form");
     const error = $("[data-error]");
     const more = screen.querySelector("[data-options]");
+    const title = peerTitle({ host, screen, actor, valid, back });
     const messages = new Map();
     const revealed = new Set();
     const actions = chatActions({ actor, valid, write, block });
@@ -182,7 +184,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         const oldHeight = scroll.scrollHeight;
         const oldTop = scroll.scrollTop;
         more.hidden = false;
-        screen.querySelector("[data-title]").textContent = "@" + room.peer_username;
+        title.update(room);
         const sorted = [...messages.values()].sort((a, b) => a.sequence - b.sequence);
         newest = sorted.at(-1)?.id;
         const seen = sorted.findLast(m => mine(m) && m.sequence <= room.peer_read_sequence);
@@ -241,6 +243,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
                 controls.replaceChildren();
                 menu.hidden = true;
                 more.hidden = true;
+                title.clear();
                 list.replaceChildren();
                 messages.clear();
                 reconcileSelection();
@@ -339,6 +342,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
                 else await load();
             } else if (result.name === "mute") {
                 room = result.updated;
+                title.update(room);
                 showToast(room.muted ? "Muted" : "Unmuted");
             } else back();
         }
@@ -371,6 +375,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
     document.addEventListener("visibilitychange", onVisibility);
     void load();
     return () => {
+        title.clear();
         actions.close();
         stop();
         clearTimeout(timer);

@@ -116,3 +116,13 @@
     content: ""; flex: none; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0;
     transform: translateY(-2px) rotate(45deg);
 }
+
+.fy-dm .fy-screen-bar button.dm-peer-title {
+    display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; padding: 0 4px;
+}
+.fy-dm .dm-peer-title .fy-avatar { width: 32px; height: 32px; flex: none; }
+.fy-dm .dm-peer-title strong { text-align: left; min-width: 0; }
+.fy-dm .dm-peer-title strong > span { display: flex; align-items: center; gap: 4px; }
+.fy-dm .dm-peer-title [data-title] { overflow: hidden; text-overflow: ellipsis; }
+.fy-dm .dm-peer-title strong svg { flex: none; width: 15px; height: 15px; color: var(--dark-teal); }
+.fy-dm .dm-peer-title small { font-size: 12px; }

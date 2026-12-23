@@ -79,14 +79,15 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
      * (from a comment's author: with `onReportComment`, ⋯ has "Report
      * comment"), else public.
      */
-    async function openProfile({ owner, sourcePost, sourceComment = null, sourceCommentId = null, onReportComment = null, dwell }) {
+    async function openProfile({ owner, sourcePost, sourceComment = null, sourceCommentId = null, onReportComment = null, dwell, fromChat }) {
+        if (fromChat && !fromChat.current()) return;
         const identityId = owner.user_id;
         // A push names only the profile: its handle shows once it loads.
         const handle = owner.username ? `@${owner.username}` : "";
         const screen = screenElement("fy-profile-screen", handle);
         const commentId = sourcePost ? null : sourceCommentId || sourceComment?.id || null;
         const visit = {
-            screen, identityId, profile: null, posts: [], cursor: null, loadingPosts: null, loaded: false, dwell,
+            screen, identityId, fromChat, profile: null, posts: [], cursor: null, loadingPosts: null, loaded: false, dwell,
             removed: new Set(), blocked: new Set(),
             sourcePostId: sourcePost?.id || null, sourceCommentId: commentId, onReportComment,
             tab: "posts", byTab: {}, privateRepostIds: new Set(), own: null, bellNotice: null, isMine: Boolean(owner.is_mine), actingHandle: null, fromHeader: Boolean(owner.fromHeader),
@@ -106,7 +107,9 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                 <div class="fy-profile-grid-host" data-fy-grid-host><span class="fy-spinner fy-spinner-dark" role="status" aria-label="${COPY.loadingProfile}"></span></div>
             </div>`;
         bindProfile(visit);
+        if (fromChat) screen.querySelector("[data-fy-close]").dataset.focusOnOpen = "";
         openScreen(screen);
+        fromChat?.opened(screen);
         const closed = whenHidden(screen);
         let importsEnabled = config()?.for_you_tiktok_import_enabled === true;
         const syncImport = () => {
@@ -642,6 +645,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (event.target.closest("[data-fy-retry-grid]")) return loadPosts(visit, true);
             const message = event.target.closest("[data-fy-message]");
             if (message) {
+                // The room below already owns the draft and this profile’s conversation.
+                if (visit.fromChat) return closeScreen(screen);
                 message.disabled = true;
                 try {
                     await forYouScreens()?.openChat({ identityId: message.dataset.fyMessage, peerId: visit.identityId,
@@ -794,6 +799,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             dialog.tabIndex = -1;
             dialog.focus({ preventScroll: true });
         });
+        if (visit.fromChat && !open.has(visit)) return;
         if (choice === "report-comment") return void visit.onReportComment?.();
         if (choice !== "block") return;
         const hasProfile = Boolean(selection()?.identity_id);
@@ -802,13 +808,17 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             message: `${COPY.blockProfileMessage}${hasProfile ? " You can undo this in For You profiles." : ""}`,
             confirmLabel: COPY.block, cancelLabel: COPY.cancel, destructive: true,
         });
-        if (!ok) return;
+        if (!ok || (visit.fromChat && !open.has(visit))) return;
         try {
             await api.blockProfile(visit.identityId, { sourcePostId: visit.sourcePostId, sourceCommentId: visit.sourceCommentId });
         } catch (error) {
+            if (visit.fromChat && !open.has(visit)) return;
             if (isOffAnswer(error) && error?.status === 403) return hooks.turnOff();
             return alertSheet({ title: COPY.blockFailed, confirmLabel: COPY.ok });
         }
+        // Back can remove this profile from ownerBlocked's open visits
+        // while the confirmed block is in flight. Its room still needs to close.
+        if (!open.has(visit)) visit.fromChat?.blocked();
         hooks.blockOwner(visit.identityId, { alt: true });
     }
 
@@ -923,6 +933,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                 if (visit.identityId === identityId) {
                     for (const player of listPlayers) if (player.visit === visit) closeScreen(player.screen);
                     closeScreen(visit.screen);
+                    visit.fromChat?.blocked();
                 } else {
                     visit.blocked.add(identityId);
                     purgeGrid(visit);

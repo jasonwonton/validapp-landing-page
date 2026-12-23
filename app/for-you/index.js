@@ -383,7 +383,7 @@ export async function createForYou(context) {
                 const { importTikTok } = await import("./tiktok-import.js");
                 if (current()) return importTikTok({ api, identity, current });
             },
-            openProfile: async (owner) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null }),
+            openProfile: async (owner, fromChat) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null, fromChat }),
             openScreen: context.openScreen, closeScreen: context.closeScreen, mediaKeys,
         },
     });
