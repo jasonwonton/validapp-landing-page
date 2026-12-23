@@ -394,12 +394,23 @@ export async function listChatMediaOutbox(userId) {
         .map(hydrateMediaRecord);
 }
 
+// One transaction, so a record removed meanwhile is never written back.
+function updateMediaRecord(id, change) {
+    return withNamedStore(MEDIA_STORE_NAME, "readwrite", async (store) => {
+        const record = await requestResult(store.get(String(id)));
+        if (!record) return null;
+        const updated = change(record);
+        await requestResult(store.put(updated));
+        return updated;
+    });
+}
+
 export async function markChatMediaOutboxAttempt(id, now = Date.now()) {
-    const record = await withNamedStore(MEDIA_STORE_NAME, "readonly", (store) => requestResult(store.get(String(id))));
-    if (!record) return null;
-    const attempts = Number(record.attempts || 0) + 1;
-    const updated = { ...record, attempts, next_attempt_at: now + Math.min(5 * 60_000, 2_000 * (2 ** Math.min(attempts, 7))) };
-    await withNamedStore(MEDIA_STORE_NAME, "readwrite", (store) => requestResult(store.put(updated)));
+    const updated = await updateMediaRecord(id, (record) => {
+        const attempts = Number(record.attempts || 0) + 1;
+        return { ...record, attempts, next_attempt_at: now + Math.min(5 * 60_000, 2_000 * (2 ** Math.min(attempts, 7))) };
+    });
+    if (!updated) return null;
     requestMediaOutboxSync();
     return hydrateMediaRecord(updated);
 }
@@ -408,12 +419,8 @@ export async function markChatMediaOutboxAttempt(id, now = Date.now()) {
 // sent) so a retry resumes instead of uploading everything again.
 export async function patchChatMediaOutbox(id, patch) {
     if (!id || !patch) return null;
-    const record = await withNamedStore(MEDIA_STORE_NAME, "readonly", (store) => requestResult(store.get(String(id))));
-    if (!record) return null;
     const { file, thumbnail, secondary, id: _id, user_id: _user, ...metadata } = patch;
-    const updated = { ...record, ...metadata };
-    await withNamedStore(MEDIA_STORE_NAME, "readwrite", (store) => requestResult(store.put(updated)));
-    return updated;
+    return updateMediaRecord(id, (record) => ({ ...record, ...metadata }));
 }
 
 // Background Sync (Android Chrome): the service worker asks open pages to

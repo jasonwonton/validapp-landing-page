@@ -45,7 +45,7 @@ import {
     removeChatTextOutbox,
     holdChatTextOutbox,
 } from "./outbox.js";
-import { createDrafts } from "./unsent.js";
+import { createDrafts, pendingMediaId } from "./unsent.js";
 import { callService } from "../calls/service.js";
 import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
@@ -69,9 +69,9 @@ const SEPARATE_MESSAGE_PLACEHOLDER = `Add a message, or we\u2019ll send ${SAY_HI
 const MAX_VOICE_RECORDING_MS = 300_000;
 const TIME_REVEAL_WIDTH = 86;
 
-export async function deliverMementoRecord(api, userId, record, { onProgress } = {}) {
+export async function deliverMementoRecord(api, userId, record, { onProgress, signal } = {}) {
     const { deliverMemento } = await import("../media-delivery.js");
-    return deliverMemento(api, userId, record, { onProgress });
+    return deliverMemento(api, userId, record, { onProgress, signal });
 }
 
 // Camera, review editing and uploads load on first use (outside the app shell).
@@ -3133,9 +3133,25 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         );
     }
 
-    async function deliverMediaRecord(record, { onProgress, onStatus, signal } = {}) {
+    // Delete takes an unsent photo, voice note or Memento back for good: its
+    // running upload stops, and a retry holding a copy never starts.
+    const mediaDeliveries = new Map();
+    const discardedMedia = new Set();
+    async function deliverMediaRecord(record, options) {
+        const id = pendingMediaId(record), stop = new AbortController();
+        if (discardedMedia.has(id)) stop.abort();
+        mediaDeliveries.set(id, stop);
+        try {
+            stop.signal.throwIfAborted();
+            return await deliverSavedMedia(record, { ...options, signal: stop.signal });
+        } finally {
+            if (mediaDeliveries.get(id) === stop) mediaDeliveries.delete(id);
+        }
+    }
+
+    async function deliverSavedMedia(record, { onProgress, onStatus, signal } = {}) {
         if (record.kind === "memento") {
-            return deliverMementoRecord(api, userId(), record, { onProgress });
+            return deliverMementoRecord(api, userId(), record, { onProgress, signal });
         }
         if (record.kind !== "chat_media") throw new Error("This saved upload is not supported.");
         const owner = userId(), revision = api.sessionRevision;
@@ -4792,7 +4808,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             return;
         }
         const previewURL = URL.createObjectURL(selectedMementoFile);
-        const pendingId = `pending:memento:${requestId}`;
+        const pendingId = pendingMediaId(record);
         const latest = Math.max(0, ...store.messages(chatId).map((message) => message.room_sequence));
         store.updateMessage(chatId, normalizeMessage({
             id: pendingId, chat_id: chatId, room_sequence: latest + 0.5, sender_user_id: userId(), sender_first_name: getUser()?.first_name,
@@ -4959,6 +4975,18 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         store.replaceMessages(chatId, kept, store.state.messagePageByChat.get(String(chatId)) || {});
         // Keeps following the latest message when the room was there.
         if (store.state.activeChatId === chatId) renderMessages(false);
+    }
+
+    async function discardPendingMedia(chatId, pendingId) {
+        const owner = userId();
+        discardedMedia.add(pendingId);
+        mediaDeliveries.get(pendingId)?.abort();
+        // Nothing was posted, so today's Memento can be taken again.
+        if (pendingId.startsWith("pending:memento:")) { mementoSentToday.delete(chatId); renderDailyRow(); }
+        dropPendingMessage(chatId, pendingId);
+        for (const record of await listChatMediaOutbox(owner).catch(() => [])) {
+            if (pendingMediaId(record) === pendingId) await removeChatMediaOutbox(record.id).catch(() => null);
+        }
     }
 
     function markPendingFailed(chatId, pendingId, text) {
@@ -5628,7 +5656,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const revision = api.sessionRevision;
         const sameAccount = () => userId() === senderId && api.sessionRevision === revision;
         const previewURL = URL.createObjectURL(record.thumbnail || record.file);
-        const pendingId = `pending:${sendRequestId}`;
+        const pendingId = pendingMediaId(record);
         const latest = Math.max(0, ...store.messages(chatId).map((message) => message.room_sequence));
         store.updateMessage(chatId, normalizeMessage({
             id: pendingId, client_request_id: sendRequestId, chat_id: chatId, room_sequence: latest + 0.5,
@@ -7213,7 +7241,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (target.dataset.unsendMessage) return unsendMessage(target.dataset.unsendMessage);
         if (target.dataset.retryMessage) return sendMessage(null, target.dataset.retryMessage);
         if (target.dataset.discardMessage) return discardFailedMessage(target.dataset.discardMessage);
-        if (target.dataset.discardPending) return dropPendingMessage(store.state.activeChatId, target.dataset.discardPending);
+        if (target.dataset.discardPending) return discardPendingMedia(store.state.activeChatId, target.dataset.discardPending);
         if (target.dataset.scrollMessage) return revealMessageWithinTimeline(target.dataset.scrollMessage, "smooth");
         if (target.matches("[data-report-current-chat]")) return reportCurrentChat();
         if (target.dataset.notificationLevel) return updateNotificationLevel(target.dataset.notificationLevel);
