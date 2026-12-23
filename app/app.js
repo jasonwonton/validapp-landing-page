@@ -11233,7 +11233,7 @@ function chatsRouteContext() {
         isBlocked: repeatPartnerBlocked, ensureBlocks: loadBlockedPeople,
         // Chats → Requests: the Friends store's add requests beside the invitations.
         getFriends: () => (friendsMayShow() ? friends() : null),
-        openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,
+        openProfile: (person, options) => openClassmateProfile(person.user_id, person, options), safety: safetyFlows,
         onPlay: async () => {
             if (!state.profile?.school_id) return showToast('Join a school to play the Game of the Week.');
             await openWeeklyGame({ launch: true });

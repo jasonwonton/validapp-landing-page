@@ -288,7 +288,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 <div class="chat-invite-body"></div>
             </section>
             <section class="chat-room-screen hidden" data-chat-screen="room">
-                <header class="chat-room-header"><button class="chat-back" type="button" data-chat-list aria-label="Back to chats">${uiIcon("back")}</button><button class="chat-room-title" type="button" data-chat-settings><strong>Chat</strong><small>Loading…</small></button><div class="chat-room-tools"><span class="chat-call-actions hidden"><button class="chat-icon-button" type="button" data-start-call="audio" aria-label="Start voice call">${uiIcon("phone")}</button></span><button class="chat-memento-toolbar hidden" type="button" data-open-memento-gallery aria-label="Mementos"></button><button class="chat-icon-button" type="button" data-chat-settings aria-label="Chat details">${uiIcon("ellipsis-circle")}</button></div></header>
+                <header class="chat-room-header"><button class="chat-back" type="button" data-chat-list aria-label="Back to chats">${uiIcon("back")}</button><button class="chat-room-title" type="button" data-room-title><strong>Chat</strong><small>Loading…</small></button><div class="chat-room-tools"><span class="chat-call-actions hidden"><button class="chat-icon-button" type="button" data-start-call="audio" aria-label="Start voice call">${uiIcon("phone")}</button></span><button class="chat-memento-toolbar hidden" type="button" data-open-memento-gallery aria-label="Mementos"></button><button class="chat-icon-button" type="button" data-chat-settings aria-label="Chat details">${uiIcon("ellipsis-circle")}</button></div></header>
                 <div class="chat-invite-reminder hidden"></div>
                 <div class="group-friends-slot" hidden aria-live="polite"></div>
                 <div class="chat-room-status" role="status"></div>
@@ -2061,12 +2061,49 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
     window.addEventListener("valid:config-refreshed", syncGroupFriends);
 
+    // ChatRoomView.profileTitleAction uses the pair preview, never the
+    // inviter, the room owner or a guessed member from a partial group list.
+    function titlePeer(chat) {
+        if (!openProfile || !friendsEnabled() || chat?.status !== "active" || chat.membership_status !== "accepted"
+            || chat.has_viewer_blocked_member || chat.id !== store.state.activeChatId) return null;
+        const person = rowMenuPerson(chat);
+        if (!person || person.is_blocked_by_viewer) return null;
+        return {
+            ...person,
+            first_name: person.first_name?.trim() || chat.pair_first_name || displayMember(person),
+            profile_picture_url: person.profile_picture_url || chat.pair_profile_picture_url,
+        };
+    }
+
+    const titleChat = () => store.state.detail?.chat || store.state.chats.find(chat => chat.id === store.state.activeChatId);
+    function updateTitleHint(chat) {
+        const button = $(".chat-room-title");
+        const peer = titlePeer(chat);
+        button.setAttribute("aria-description", peer ? "Opens their profile" : "Opens chat details and members");
+        button.dataset.haptic = peer ? "selection" : "light";
+    }
+    window.addEventListener("valid:config-refreshed", () => updateTitleHint(titleChat()));
+
+    async function openRoomPeer(person) {
+        const visit = activation, generation = roomGeneration, viewer = userId(), revision = api.sessionRevision;
+        const ready = await ensureBlocks({ feed: true });
+        if (!visit?.isCurrent() || visit !== activation || generation !== roomGeneration || viewer !== userId()
+            || revision !== api.sessionRevision || !chatsEnabled() || document.hidden
+            || document.querySelector("dialog[open], .detail-screen:not(.hidden)")) return;
+        const current = titlePeer(titleChat());
+        if (current?.user_id !== person.user_id) return;
+        if (!ready) return showToast("Couldn’t load the profile. Try again.");
+        if (isBlocked(viewer, person.user_id)) return showToast("Profile unavailable");
+        return openProfile(current, { unavailableToast: true });
+    }
+
     function renderRoomHeader(chat) {
         recap?.sync();
         syncGroupFriends();
         renderFriendshipState();
         renderRoomTyping();
         $(".chat-room-title strong").textContent = chat?.display_name || "Chat";
+        updateTitleHint(chat);
         const acceptedCount = Number(chat?.accepted_count || 0);
         renderRoomPresence(chat);
         const callsAvailable = calls.enabled()
@@ -6295,7 +6332,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (target.matches("[data-reply-viewed-media]")) return replyToViewedMedia();
         if (target.matches("[data-react-viewed-media]")) return reactToViewedMedia();
         if (target.matches("[data-close-media]")) return closeMediaViewer();
-        if (target.matches("[data-chat-settings]")) { void refreshSharedHistory(); renderSettings(); return $("[data-chat-settings-dialog]").showModal(); }
+        if (target.matches("[data-room-title], [data-chat-settings]")) {
+            const person = target.hasAttribute("data-room-title") && titlePeer(titleChat());
+            if (person) return openRoomPeer(person);
+            void refreshSharedHistory();
+            renderSettings();
+            return $("[data-chat-settings-dialog]").showModal();
+        }
         if (target.dataset.chatAppearanceColor) return updateChatAppearance({ color: target.dataset.chatAppearanceColor });
         if (target.dataset.planRecap) return openPlanRecap(target);
         if (target.dataset.openPlan) {
