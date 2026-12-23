@@ -141,6 +141,12 @@ export function createDemoBackend({ getUserId }) {
     const savedSounds = new Set();
     const removedSaves = new Set();
     let failSave = params.get("fysave") === "fail";
+    // ?fysuggest=1 | empty | none: People to follow (the server names people once a session); ?fysuggestfollow=fail | gone.
+    const suggested = [
+        { username: CREATORS[1].username, private_profile: false, ticket: "demo-ticket-1", profile_id: CREATORS[1].id },
+        { username: "a.much.longer.handle.for.wraps", private_profile: true, ticket: "demo-ticket-2", profile_id: CREATORS[3].id },
+    ];
+    let failFollow = params.get("fysuggestfollow") === "fail";
     // ?fysavevideo=1 | slow | failed | gone | private: the badged copy, made on the first ask.
     const savedCopies = new Map();
     let searchFailed = false;
@@ -248,6 +254,15 @@ export function createDemoBackend({ getUserId }) {
             if (mode === "slow" || asks === 1) return { state: "processing", retry_after_ms: 500 };
             if (mode === "failed") return { state: "failed" };
             return { state: "ready", url: post.media[0].variants[0].url, request_headers: { "x-valid-media-key": "demo" }, filename: `valid-${post.owner.username}.mp4` };
+        }
+        if ((match = p.match(/\/for-you-follow-suggest\/(card|follow|dismiss)$/)) && params.has("fysuggest")) {
+            const mode = params.get("fysuggest");
+            if (match[1] === "dismiss") return null;
+            if (match[1] === "card") return { ready: mode !== "none", profiles: body.show && mode === "1" ? structuredClone(suggested) : [] };
+            if (failFollow) { failFollow = false; throw error(503, "Unavailable"); }
+            const person = suggested.find((item) => item.ticket === body.ticket);
+            if (params.get("fysuggestfollow") === "gone" || !person) throw error(404, "Unavailable");
+            return { following: !person.private_profile, requested: person.private_profile };
         }
         if (p.endsWith("/post-events")) {
             sent.push(...(body?.events || []));

@@ -224,9 +224,23 @@ export async function createForYou(context) {
         retryEnd: retryFeed,
     };
     const feed = createPostPlayer({
-        root: pagerRoot, feedCards: () => list.cards, api, mediaKeys, outbox: () => outbox, selection: () => selection, visits, hooks, sound,
+        root: pagerRoot, feedCards: () => suggest?.cards(list.cards) || list.cards, api, mediaKeys, outbox: () => outbox, selection: () => selection, visits, hooks, sound,
         openFeed: () => setMode("feed"),
     });
+    // People to follow after the first post (follow-suggest.js), loaded only
+    // once /config offers it and For You is on screen.
+    let suggest = null, suggestLoad = null;
+    const suggestOn = () => shown && enabled() && getConfig()?.for_you_follow_suggest_enabled === true;
+    function syncSuggest() {
+        if (suggest) return suggest.sync();
+        if (suggestLoad || !suggestOn()) return;
+        suggestLoad = import("./follow-suggest.js").then(({ createFollowSuggest }) => {
+            suggest = createFollowSuggest({
+                api, player: feed, root: pagerRoot, posts: () => list.posts, selection: () => selection, on: suggestOn, followed: followChanged,
+            });
+            suggest.sync();
+        }).catch(() => { suggestLoad = null; });
+    }
     let pickedFromFeed, pickedEntry;
     const rows = createFeedRows({
         player: feed, viewer: getUserId, config: getConfig,
@@ -349,10 +363,12 @@ export async function createForYou(context) {
         if (!list.loadedOnce || (fresh && !list.posts.length && !loading)) void loadFirst("feed");
         else feed.show();
         pagerRoot.focus({ preventScroll: true });
+        syncSuggest();
     }
 
     function hide() {
         feed.hide();
+        suggest?.leave();
         visits.stopped(now());
         shown = false;
         layer.hidden = true;
@@ -372,6 +388,7 @@ export async function createForYou(context) {
     }
 
     function onVisibility() {
+        suggest?.visibility(document.hidden);
         rows.render();
         recheckSelection(document.hidden);
         if (document.hidden) {
@@ -394,6 +411,7 @@ export async function createForYou(context) {
         }
         profiles?.resume();
         sync();
+        syncSuggest();
     }
 
     function onPageHide() {
@@ -514,6 +532,7 @@ export async function createForYou(context) {
         watchHistory?.selectionChanged();
         reposts.sync();
         for (const player of players()) player.selectionChanged(previous);
+        syncSuggest();
         // Already rendered hearts are rechecked above. A page still in
         // flight belongs to the former profile and must be read again.
         if (loading && previous) {
@@ -637,6 +656,7 @@ export async function createForYou(context) {
         pausedAtEmptyPages = false;
         list = new FeedList();
         rows.reset();
+        suggest?.leave();
         feed.reset();
         // A fast replacement can arrive before WebKit or Firefox lays out
         // the empty pager, leaving the old end card's scroll position intact.
@@ -708,6 +728,7 @@ export async function createForYou(context) {
         render();
         if (empty && shown && !document.hidden && !document.body.classList.contains("detail-screen-open")) feed.show();
         if (empty && list.posts.length && !mediaKeys.controlled() && list.posts.every(needsMediaKey)) turnOff();
+        syncSuggest();
     }
 
     function render() {
