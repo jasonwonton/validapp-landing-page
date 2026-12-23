@@ -45,7 +45,8 @@ export function createContacts(host) {
 
     function noPicks() {
         // hashes: number → the server's hash ("" for one it didn't keep). sorted: null until the server answers.
-        return { people: [], hashes: new Map(), sorted: null, placed: new Set(), invited: new Set(), running: false, error: null };
+        // sending: the upload request on its way.
+        return { people: [], hashes: new Map(), sorted: null, placed: new Set(), invited: new Set(), running: false, sending: null, error: null };
     }
 
     const isBlocked = (id) => host.blockedIds().includes(String(id));
@@ -172,7 +173,9 @@ export function createContacts(host) {
 
     /** Uploads whatever the server doesn't have yet (picks made meanwhile too), then asks it who is on Valid. */
     async function upload() {
-        const mine = picks, userId = host.userId(), current = host.scope(), api = host.getAPI();
+        const mine = picks, userId = host.userId(), signedIn = host.scope(), api = host.getAPI();
+        // Over, too, once these picks are let go: the switch went off.
+        const current = () => signedIn() && mine === picks;
         if (mine.running) return render();
         mine.running = true;
         mine.error = null;
@@ -180,7 +183,8 @@ export function createContacts(host) {
         try {
             let sent = 0;
             for (let rows; (rows = pendingRows(mine.people, mine.hashes)).length;) {
-                const { hashes, error } = await uploadContacts(api, userId, rows, { current, wait: host.demoMode ? 0 : 1000 });
+                mine.sending = uploadContacts(api, userId, rows, { current, wait: host.demoMode ? 0 : 1000 });
+                const { hashes, error } = await mine.sending;
                 if (!current()) return;
                 for (const [phone, hash] of hashes) mine.hashes.set(phone, hash);
                 host.rememberNumbers(hashes.map(([phone, hash]) => [hash, phone]));
@@ -198,7 +202,7 @@ export function createContacts(host) {
             if (current()) mine.error = error;
         } finally {
             mine.running = false;
-            if (current() && mine === picks) {
+            if (current()) {
                 render();
                 // Picked while the list was being read.
                 if (!mine.error && pendingRows(mine.people, mine.hashes).length) void upload();
@@ -291,11 +295,34 @@ export function createContacts(host) {
     const settings = {
         async read() { return readSettings(await request(`/users/${encodeURIComponent(host.userId())}/contact-settings`)); },
         async write(enabled) {
-            return readSettings(await request(`/users/${encodeURIComponent(host.userId())}/contact-settings`, {
+            const save = async () => readSettings(await request(`/users/${encodeURIComponent(host.userId())}/contact-settings`, {
                 method: "PUT", body: JSON.stringify({ web_contacts_enabled: enabled }),
             }));
+            return enabled ? save() : letGo(save);
         },
     };
+
+    /**
+     * The switch goes off. Nothing more is uploaded, and the request already on
+     * its way ends first: the server marks its people as picked, so it has to
+     * hear "off" after them.
+     */
+    async function letGo(save) {
+        const before = picks, running = before.running, current = host.scope();
+        picks = noPicks();
+        await before.sending;
+        try {
+            return await save();
+        } catch (error) {
+            // Still on: what was uploading goes on.
+            if (current() && !picks.people.length) {
+                picks = before;
+                if (running) void upload();
+            }
+            throw error;
+        }
+    }
+
     const screen = createContactsScreen(host, { settings, invite, isBlocked, reward, replaceTrailing });
 
     /** The account left (signed out or switched): nothing of it stays. */

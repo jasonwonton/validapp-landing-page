@@ -65,6 +65,13 @@ test("an upload tries a busy server once more, and stops for an account that lef
     assert.equal(calls, 2);
     assert.equal(failed.error.status, 503);
     calls = 0;
+    // Stopped while it waits to try again: nothing more is sent.
+    let on = true;
+    const stopping = uploadContacts(busy, "me", rows, { current: () => on, wait: 5 });
+    on = false;
+    assert.equal((await stopping).error.status, 503);
+    assert.equal(calls, 1);
+    calls = 0;
     // The server echoes the number as it was sent; the key is its last ten digits.
     const echo = { addContacts: async () => [{ phone_number: "+1 (415) 555-0120", hashed_phone_number: "AB" }] };
     assert.deepEqual((await uploadContacts(echo, "me", rows.slice(0, 1), { wait: 0 })).hashes, [["4155550120", "ab"]]);

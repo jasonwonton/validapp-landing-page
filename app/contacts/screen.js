@@ -168,7 +168,8 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         put("[data-contacts-tabs]", any ? tabsMarkup({ tab: view.tab, notOnValid: others.length, onValid: friends.length }) : "");
         const bar = screen.querySelector("[data-contacts-bar]");
         bar.hidden = !(any && offersPicker());
-        put("[data-contacts-bar]", bar.hidden ? "" : buttonMarkup.action("choose", "secondary-button", COPY.chooseMore));
+        // Friends chosen while everybody is being let go would go with them.
+        put("[data-contacts-bar]", bar.hidden ? "" : buttonMarkup.action("choose", "secondary-button", COPY.chooseMore, view.saving && !view.settings.enabled));
         put("[data-contacts-content]", loading ? loadingMarkup()
             : view.failed && !any ? emptyMarkup({ detail: COPY.loadFailed, buttons: buttonMarkup.action("reload", "primary-button", COPY.tryAgain) })
                 : !any ? nobody()

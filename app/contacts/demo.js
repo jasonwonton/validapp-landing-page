@@ -71,6 +71,8 @@ export function install(api, mode) {
         return clone(visible().slice(offset, offset + limit).map(({ fromBrowser, ...item }) => item));
     };
     api.addContacts = async (_userId, contacts) => {
+        // `__demoContactsUpload` holds an upload open, for tests.
+        await window.__demoContactsUpload?.(contacts);
         if (mode === "slow") await new Promise((resolve) => setTimeout(resolve, 5000));
         if (mode === "limit") throw demoError(429, { code: "contacts_rate_limited", message: "Too many contacts uploaded today. Try again tomorrow." });
         if (failures-- > 0) throw demoError(503, "Unavailable");

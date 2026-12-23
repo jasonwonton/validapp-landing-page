@@ -23,7 +23,7 @@ export function noteMarkup(note) {
     return `${escapeHTML(String(note || "").trim() || COPY.note)} <a href="../privacy-policy.html" target="_blank">Privacy Policy</a>`;
 }
 
-const action = (name, className, label) => `<button class="${className}" type="button" data-contacts-action="${name}">${escapeHTML(label)}</button>`;
+const action = (name, className, label, disabled = false) => `<button class="${className}" type="button" data-contacts-action="${name}"${disabled ? " disabled" : ""}>${escapeHTML(label)}</button>`;
 
 /** The link stays a link, so Chrome opens straight from the tap. */
 const chromeButton = (href) => `<a class="primary-button contacts-chrome-link" href="${escapeHTML(href)}">${escapeHTML(COPY.openInChrome)}</a>`;

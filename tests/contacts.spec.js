@@ -180,6 +180,42 @@ test("a saved switch stays saved when the list can't be read after it", async ({
     await expect(screen.getByRole("tab", { name: "Not on Valid (61)" })).toBeVisible();
 });
 
+test("turning the switch off stops an upload, and nobody in it comes back as picked", async ({ page }) => {
+    await signIn(page, "iphone-on");
+    const screen = await openContacts(page);
+    // 300 people: two requests. The first is held open while the switch goes off.
+    await page.evaluate(() => {
+        window.uploads = 0;
+        const held = new Promise((resolve) => { window.finishUpload = resolve; });
+        window.__demoContactsUpload = () => { window.uploads += 1; return held; };
+        window.__demoPickedContacts = ["415", "510", "650"].flatMap((area) => Array.from({ length: 100 }, (_, index) => ({ name: ["Riley Demo"], tel: [`${area}55501${String(index).padStart(2, "0")}`] })));
+    });
+    await screen.getByRole("button", { name: "Choose More Friends" }).click();
+    const sheet = page.locator("#contactsSheet");
+    await sheet.getByRole("button", { name: "Choose Friends" }).click();
+    await expect.poll(() => page.evaluate(() => window.uploads)).toBe(1);
+    await sheet.getByRole("button", { name: "Done" }).click();
+    await screen.getByRole("switch").click();
+    await page.getByRole("button", { name: "Turn Off" }).click();
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.finishUpload());
+
+    const empty = async () => {
+        await expect(screen.getByRole("button", { name: "Choose Friends" })).toBeVisible();
+        await expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+        await expect(screen.getByRole("tab")).toHaveCount(0);
+    };
+    await empty();
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.uploads)).toBe(1);
+    // The server has nobody marked as picked either.
+    await page.goBack();
+    await expect(screen).toBeHidden();
+    await page.locator("#findContactsButton").click();
+    await page.waitForTimeout(300);
+    await empty();
+});
+
 test("Samsung: a card under sign-in that keeps the invite, and stays away after Not now", async ({ page }) => {
     await page.goto("/app/?demo=1&signup=1&webcontacts=samsung&invite=demo-invite-token");
     const card = page.getByRole("region", { name: "Valid works best in Chrome" });
