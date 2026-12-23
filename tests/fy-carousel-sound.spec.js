@@ -306,8 +306,8 @@ async function sourcePage(page, kind = "from") {
         from.sound.start_ms = 1200;
         const sound = api.sound;
         api.sound = async (...args) => ({
-            ...await sound(...args), origin_post_id: kind === "protected" ? null : origin.id,
-            title: "Late night keys", owner_username: "maya.makes", posts_count: kind === "missing" ? 0 : 2,
+            ...await sound(...args), origin_post_id: kind === "protected" ? null : kind === "opener" ? from.id : origin.id,
+            title: "Late night keys", owner_username: "maya.makes", owner_identity_id: "credited-owner", posts_count: kind === "missing" ? 0 : 2,
         });
         if (kind === "protected") {
             from.requires_online_access = true;
@@ -335,7 +335,14 @@ async function sourcePage(page, kind = "from") {
                 return { ...await sound(id, options), title: "Late night keys" };
             };
         }
-        api.soundPosts = async () => ({ posts: kind === "missing" ? [] : [origin, from] });
+        if (["save", "pending", "full"].includes(kind)) {
+            api.saveSound = async () => { throw Object.assign(new Error(), { status: kind === "full" ? 409 : 404 }); };
+        }
+        api.soundPosts = async (id, { cursor }) => {
+            if (kind === "pending") await new Promise(resolve => { window.finishList = resolve; });
+            if (cursor) throw Object.assign(new Error(), { status: 404 });
+            return { posts: kind === "missing" ? [] : [origin, from], next_cursor: kind === "more" ? "next" : null };
+        };
     }, [modulePath("for-you/profile-gate.js"), kind]);
     await openDisc(first);
     const screen = soundPage(page);
@@ -406,3 +413,72 @@ for (const reason of ["blocking", "expires", "sign-out", "revoked"]) {
         expect(await activeSounds(page)).toBe(0);
     });
 }
+
+test("sound source retires a deleted original from preview and grid while keeping the authorized track", async ({ page }) => {
+    const screen = await sourcePage(page, "origin");
+    await screen.locator("video").evaluate(v => { window.heroClip = v; });
+    await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        const read = api.sound;
+        api.sound = async (...args) => ({ ...await read(...args), origin_post_id: null });
+    }, modulePath("for-you/profile-gate.js"));
+    await screen.locator("[data-fy-sound-play]").tap();
+    await playing(page);
+    await expect(screen.locator("video")).toHaveCount(0, { timeout: 1200 });
+    await expect(screen.locator(".fy-sound-artwork")).toBeVisible();
+    await expect(screen.locator("[data-fy-list-tile]")).toHaveCount(1);
+    expect(await page.evaluate(() => heroClip.paused && !heroClip.hasAttribute("src") && track.loop)).toBe(true);
+});
+
+for (const mode of ["save", "more", "pending", "full"]) {
+    test("sound source respects access on " + mode, async ({ page }) => {
+        const screen = await sourcePage(page, mode);
+        const play = screen.locator("[data-fy-sound-play]");
+        if (mode !== "pending") {
+            await screen.locator("video").evaluate(v => { window.heroClip = v; });
+            await play.tap();
+            await playing(page);
+        }
+        await screen.locator(mode === "more" ? "[data-fy-grid-more]" : "[data-fy-save-sound]").tap();
+        if (mode === "pending") await page.evaluate(() => window.finishList());
+        if (mode === "full") {
+            await expect(screen.locator("[data-fy-save-sound]")).toBeEnabled();
+            await expect(screen.locator("video")).toBeVisible();
+            await playing(page);
+            return;
+        }
+        await expect(play).toHaveCount(0, { timeout: 1200 });
+        await expect(screen.locator("[data-fy-list-tile], video")).toHaveCount(0);
+        if (mode !== "pending") expect(await page.evaluate(() => heroClip.paused && !heroClip.hasAttribute("src"))).toBe(true);
+        expect(await activeSounds(page)).toBe(0);
+        await back(screen);
+    });
+}
+
+test("sound source stops a reused clip after blocking the credited owner", async ({ page }) => {
+    const screen = await sourcePage(page);
+    await screen.locator("video").evaluate(v => { window.heroClip = v; });
+    await screen.locator("[data-fy-sound-play]").tap();
+    await playing(page);
+    await page.evaluate(async path => {
+        (await import(path)).forYouScreens().blockOwner("credited-owner");
+    }, modulePath("for-you/profile-gate.js"));
+    await expect(screen.locator("video, [data-fy-sound-owner]")).toHaveCount(0, { timeout: 1200 });
+    expect(await page.evaluate(() => heroClip.paused && !heroClip.hasAttribute("src") && track.paused)).toBe(true);
+});
+
+test("sound source returns to the next playable post if the opener was deleted", async ({ page }) => {
+    const screen = await sourcePage(page, "opener");
+    const posts = page.locator(".fy-layer [data-fy-page]");
+    const next = await posts.nth(1).getAttribute("data-fy-page");
+    await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        const read = api.sound;
+        api.sound = async (...args) => ({ ...await read(...args), origin_post_id: null });
+    }, modulePath("for-you/profile-gate.js"));
+    await screen.locator("[data-fy-sound-play]").tap();
+    await playing(page);
+    await back(screen);
+    await expect.poll(() => page.evaluate(() => window.__validForYou.debug().current), {timeout: 1800}).toBe(next);
+    await expect(posts.first().locator("video")).toHaveJSProperty("paused", false, {timeout: 1800});
+});

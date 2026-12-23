@@ -149,6 +149,8 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         screen.querySelectorAll("[data-fy-sound-play]").forEach(paintPlay);
     }
 
+    const accessLost = error => [401, 403, 404, 410].includes(error?.status);
+
     async function togglePreview(screen, id) {
         const cancelling = preview?.screen === screen && preview.id === id;
         stopPreview();
@@ -168,6 +170,8 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                 hero?.revoke();
                 return finish();
             }
+            hero?.refreshOrigin(detail.origin_post_id);
+            if (!current()) return finish();
             if (!mediaKeys.handHeaders(detail.audio_url, detail.audio_request_headers)) return finish();
             await mediaKeys.ready();
             if (!current()) return finish();
@@ -182,7 +186,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             else await audio.play();
         } catch (error) {
             if (current() && isWebOff(error)) { closeScreen(screen); hooks.turnOff(); }
-            else if (current() && [401, 403, 404, 410].includes(error.status)) hero?.revoke();
+            else if (current() && accessLost(error)) hero?.revoke();
             finish();
         }
     }
@@ -367,11 +371,24 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             <div class="fy-discover-body"><div data-fy-sound-header><span class="fy-spinner fy-spinner-dark fy-more-spinner" role="status"></span></div><div data-fy-sound-grid></div></div>`;
         let detail = null;
         const grid = gridController(screen.querySelector("[data-fy-sound-grid]"), DISCOVER_COPY.sound, async cursor => {
-            const page = await api.soundPosts(soundId, { cursor, signal: request.signal });
+            let page;
+            try { page = await api.soundPosts(soundId, { cursor, signal: request.signal }); }
+            catch (error) {
+                if (current() && accessLost(error) && !isWebOff(error)) revoke();
+                throw error;
+            }
             if (!current()) return null;
             if (page?.for_you_off) { closeScreen(screen); hooks.turnOff(); return null; }
             return page;
         }, () => DISCOVER_COPY.noSoundPosts);
+        function revoke() {
+            // Discard the entire granted view, including any in-flight source
+            // lookup. A fresh visit must ask the server for access again.
+            request.abort();
+            heroes.delete(screen);
+            grid.dispose();
+            screen.querySelector(".fy-discover-body").innerHTML = `<div class="fy-notice"><p>${DISCOVER_COPY.soundGone}</p></div>`;
+        }
         function renderHeader() {
             const host = screen.querySelector("[data-fy-sound-header]");
             const title = soundTitle(detail);
@@ -394,15 +411,31 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             const button = host.querySelector("[data-fy-sound-play]");
             paintPlay(button);
             const hero = createSoundHero({ button, detail, signal: request.signal, current, denies, stopPreview: () => stopPreview(screen) });
-            heroes.set(screen, hero);
+            heroes.set(screen, {
+                ...hero, revoke,
+                recheck() {
+                    if (blocked(detail.owner_identity_id)) revoke();
+                    else hero.recheck();
+                },
+                refreshOrigin(id) {
+                    const original = detail.origin_post_id;
+                    if (!original || original === id) return;
+                    // The sound outlives a deleted post. Keep the newly
+                    // authorized track, but retire every copy of the clip.
+                    detail.origin_post_id = null;
+                    hero.dropOrigin(original);
+                    hooks.removePost(original);
+                },
+            });
             return hero;
         }
         screen.addEventListener("click", async (event) => {
-            if (!current() || event.target.closest("[data-fy-close]")) return closeScreen(screen);
+            if (event.target.closest("[data-fy-close]")) return closeScreen(screen);
+            if (!current()) return;
             const play = event.target.closest("[data-fy-sound-play]");
             if (play) return void togglePreview(screen, play.dataset.fySoundPlay);
             if (event.target.closest("[data-fy-sound-owner]") && detail?.owner_identity_id) {
-                return void heroes.get(screen)?.cover(() => hooks.openProfileById?.({ identityId: detail.owner_identity_id }));
+                return void heroes.get(screen)?.cover(() => hooks.openProfileById?.({ identityId: detail.owner_identity_id, current }));
             }
             if (event.target.closest("[data-fy-save-sound]") && detail) {
                 const next = !detail.saved;
@@ -414,8 +447,10 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                     detail.saved = next;
                     save.textContent = next ? DISCOVER_COPY.saved : DISCOVER_COPY.saveSound;
                     save.setAttribute("aria-pressed", String(next));
-                } catch (_) { /* stays as it was */ }
-                finally { save.disabled = false; }
+                } catch (error) {
+                    if (current() && isWebOff(error)) { closeScreen(screen); hooks.turnOff(); }
+                    else if (current() && accessLost(error)) revoke();
+                } finally { save.disabled = false; }
             }
         });
         openScreen(screen);
@@ -426,6 +461,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         void api.sound(soundId, { signal: request.signal }).then(async answer => {
             if (!current()) return;
             if (answer?.id !== soundId) return closeScreen(screen);
+            if (blocked(answer.owner_identity_id)) return revoke();
             detail = answer;
             const hero = renderHeader();
             const posts = await grid.more();

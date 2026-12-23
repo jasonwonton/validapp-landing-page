@@ -707,6 +707,12 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         }
     }
 
+    function resumePage() {
+        pager.resume();
+        const post = pager.activePost();
+        if (post && current?.post.id !== post.id) beginShowing(post);
+    }
+
     // Any grid can open a Sound page. Let only the originating player
     // resume on Back, preserving a viewer's manual pause.
     async function openSound(post) {
@@ -716,7 +722,13 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const playing = pager.activeVideo()?.paused === false;
         if (playing) pager.pause();
         try { await withCover(() => hooks.openSound?.(post, active), active); }
-        finally { if (playing && active()) pager.resume(); }
+        finally {
+            // While covered the pager may have replaced a deleted original
+            // without starting its successor. Leave a paused survivor alone.
+            if (playing && active()) pager.resume();
+            else if (shown && !document.hidden && !signal.aborted && sameSession()
+                && !current && !posts.includes(post)) resumePage();
+        }
     }
 
     // The main-author shortcut and the friends list use the same classmate
@@ -980,9 +992,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (document.hidden) { this.wasShown = true; return; }
             shown = true;
             startTicks();
-            pager.resume();
-            const post = pager.activePost();
-            if (post && current?.post.id !== post.id) beginShowing(post);
+            resumePage();
         },
         /** Stops; the current showing sends its final checkpoint. */
         hide({ leftApp = false } = {}) {

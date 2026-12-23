@@ -143,7 +143,12 @@ export function createSoundHero({ button, detail, signal, current, denies, stopP
             button.disabled = detail.status !== "live" || !detail.audio_url;
             show();
         },
-        revoke() { fallback(); button.disabled = true; },
+        dropOrigin(id) {
+            if (post?.id !== id) return;
+            release();
+            post = null;
+            position = 0;
+        },
         recheck() { if (post && !eligible(post, detail, denies)) fallback(); },
         async cover(open) {
             covered = true;
