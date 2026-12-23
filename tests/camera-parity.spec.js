@@ -179,7 +179,36 @@ test.describe("chat camera capture", () => {
         expect(isRed(rearPixels.colors[0]) && isBlue(rearPixels.colors[1])).toBe(true);
     });
 
-    test("captures crop to the full-screen preview at the stream's resolution, never upscale, and encode once with a 640 preview and ThumbHash", async ({ page }) => {
+    for (const [width, height, theme] of [[360, 820, "light"], [390, 844, "dark"], [360, 600, "light"]]) {
+        test("camera picture matches the iOS window at " + width + "x" + height, async ({ page }, info) => {
+            await page.setViewportSize({ width, height });
+            await page.emulateMedia({ colorScheme: theme });
+            await syntheticCamera(page, { width: 1080, height: 1440, capabilities: { pointsOfInterest: true } });
+            const dialog = await openChatCamera(page);
+            const shutter = dialog.locator("[data-camera-shutter]");
+            await expect(shutter).toBeEnabled();
+            const video = dialog.locator(".live-camera-stage video");
+            const box = await video.boundingBox();
+            const expectedHeight = Math.min(height, width * 16 / 9);
+            await page.screenshot({ path: info.outputPath("frame-" + height + "-" + theme + ".png"), animations: "disabled", scale: "css" });
+            expect(box.width).toBe(width);
+            expect(box.height).toBeCloseTo(expectedHeight, 0);
+            expect(box.y).toBe(0);
+            await expect(shutter).toBeInViewport();
+            await page.mouse.click(width / 2, expectedHeight / 2);
+            await expect.poll(() => page.evaluate(() => cameraLog.constraints.flatMap(c => c.advanced?.[0]?.pointsOfInterest || []).at(-1)?.y)).toBeCloseTo(0.5, 2);
+            await shutter.click();
+            await expect(dialog.locator(".chat-media-publish")).toBeEnabled();
+            const review = await dialog.locator(".review-stage").boundingBox();
+            expect(review.width / review.height).toBeCloseTo(width / expectedHeight, 2);
+            await dialog.locator(".chat-media-publish").click();
+            const photo = await uploadedPixel(page, 0, [[0.25, 0.5], [0.75, 0.5]]);
+            expect(photo.width / photo.height).toBeCloseTo(width / expectedHeight, 2);
+            expect(isBlue(photo.colors[0]) && isRed(photo.colors[1])).toBe(true);
+        });
+    }
+
+    test("captures crop to the framed preview at the stream's resolution, never upscale, and encode once with a 640 preview and ThumbHash", async ({ page }) => {
         await page.addInitScript(() => {
             window.encodeLog = []; window.decodeLog = [];
             const toBlob = HTMLCanvasElement.prototype.toBlob;
@@ -196,9 +225,8 @@ test.describe("chat camera capture", () => {
         await syntheticCamera(page, { width: 1920, height: 1440 });
         const dialog = await openChatCamera(page);
         await expect(dialog.getByRole("button", { name: "Take photo", exact: true })).toBeEnabled();
-        // The preview fills the sheet edge to edge (iOS), and the photo is exactly that shape.
-        const sheet = await dialog.boundingBox(), stage = await dialog.locator(".live-camera-stage").boundingBox();
-        expect(stage).toEqual(sheet);
+        // Capture and thumbnail use the picture window, independent of chrome.
+        const stage = await dialog.locator(".live-camera-stage video").boundingBox();
         const width = Math.round(1440 * stage.width / stage.height), previewWidth = Math.round(640 * stage.width / stage.height);
         await dialog.getByRole("button", { name: "Take photo", exact: true }).click();
         await expect(dialog.locator(".chat-media-publish")).toBeEnabled();

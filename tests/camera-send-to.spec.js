@@ -82,6 +82,38 @@ test.describe("Camera tab and Send to", () => {
         await syntheticCamera(page);
     });
 
+    test("the camera tab uses a 9:16 picture and keeps Memento and chrome independent", async ({ page }, info) => {
+        await page.setViewportSize({ width: 360, height: 820 });
+        await signIn(page);
+        await page.getByRole("button", { name: "Camera", exact: true }).click();
+        const memento = page.getByRole("dialog", { name: "Today's Memento" });
+        await expect(memento.getByRole("button", { name: "Take the back photo" })).toBeEnabled();
+        const old = await memento.locator(".live-camera-stage video").boundingBox();
+        await memento.getByRole("button", { name: "Camera", exact: true }).click();
+        const camera = page.getByRole("dialog", { name: "Send media" });
+        const shutter = camera.locator("[data-camera-shutter]");
+        await expect(shutter).toBeEnabled();
+        const preview = camera.locator(".live-camera-stage video");
+        const picture = await preview.boundingBox();
+        expect(picture.height).toBe(640);
+        expect((await shutter.boundingBox()).y).toBeGreaterThan(640);
+        const overlay = camera.locator(".lens-overlay");
+        await expect(overlay).toBeAttached();
+        expect(await overlay.boundingBox()).toEqual(picture);
+        for (const colorScheme of ["light", "dark"]) {
+            await page.emulateMedia({ colorScheme });
+            await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+            await page.screenshot({ path: info.outputPath("tab-frame-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
+        }
+        await page.setViewportSize({ width: 360, height: 600 });
+        await expect.poll(async () => (await preview.boundingBox()).height).toBe(600);
+        await page.setViewportSize({ width: 360, height: 820 });
+        await expect.poll(async () => (await preview.boundingBox()).height).toBe(640);
+        await camera.getByRole("button", { name: "Memento", exact: true }).click();
+        await expect(memento.getByRole("button", { name: "Take the back photo" })).toBeEnabled();
+        expect(await memento.locator(".live-camera-stage video").boundingBox()).toEqual(old);
+    });
+
     test("late in the evening an at-risk group moves to Save your streaks", async ({ page }) => {
         // 22:00: inside the last 4 hours before midnight (send-to.js streak sections).
         const evening = new Date();

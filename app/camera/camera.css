@@ -101,13 +101,27 @@
 .chat-media-editor [data-cancel-chat-upload] { position: absolute; z-index: 6; left: 50%; bottom: 96px; transform: translateX(-50%); min-height: 44px; padding: 0 18px; border: 2px solid #fff; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: 15px; }
 .chat-media-editor [data-cancel-chat-upload][hidden] { display: none; }
 
-/* Full-screen camera (iOS ChatMediaCaptureView / DailyMomentCameraView): the
-   preview fills the sheet edge to edge, under the status bar and home
-   indicator, and every control floats over it. */
+/* CameraCaptureWindow: chrome spans the full sheet. The 9:16 picture
+   below the safe area never grows taller than the available screen. */
 .chat-sheet.is-capturing .live-camera { position: absolute; inset: 0; z-index: 1; display: block; padding: 0; }
 .chat-sheet.is-capturing .live-camera[hidden] { display: none; }
 .chat-sheet.is-capturing .live-camera-stage { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; place-self: stretch; margin: 0; border-radius: 0; background: #000; }
-.chat-sheet.is-capturing .live-camera-stage::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; background: linear-gradient(to bottom, rgba(0,0,0,.58), transparent 18%, transparent 64%, rgba(0,0,0,.72)); }
+.chat-sheet.is-capturing [data-chat-camera] .live-camera-stage { container: camera-window / size; }
+.live-camera-frame { position: absolute; inset: 0; overflow: hidden; }
+@container camera-window (aspect-ratio < 9 / 16) {
+    .live-camera-frame {
+        top: min(env(safe-area-inset-top, 0px), calc(100cqh - 100cqw * 16 / 9));
+        bottom: auto;
+        width: 100%;
+        aspect-ratio: 9 / 16;
+        border-radius: 22px;
+    }
+}
+.chat-sheet.is-capturing .live-camera-stage:not(:has(.live-camera-frame))::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; background: linear-gradient(to bottom, rgba(0,0,0,.58), transparent 18%, transparent 64%, rgba(0,0,0,.72)); }
+.chat-sheet.is-capturing .live-camera-frame::after {
+    content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+    background: linear-gradient(to bottom, rgba(0,0,0,.35), transparent 15%, transparent 85%, rgba(0,0,0,.35));
+}
 /* CameraChrome.swift keeps the close button on one line with the flip
    button and review tools. Preserve the safe-area inset on tall phones. */
 .chat-sheet.is-capturing :is(.chat-media-form, .memento-form) > header {
