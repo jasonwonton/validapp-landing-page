@@ -154,7 +154,7 @@ export async function deliverMemento(api, userId, record, options) {
 // the plan. Publishing a separate daily entry would share it twice.
 export async function uploadMemento(api, userId, record, { onProgress, signal } = {}) {
     const save = saver(record);
-    const session = await api.createDailyHighlightUpload(userId, record.file.size, record.request_id, record.secondary?.size ?? null, signal);
+    const session = await api.createDailyHighlightUpload(userId, record.file.size, record.request_id, record.secondary?.size ?? null, signal, record.front_is_primary ?? null);
     if (record.media_asset_id !== session.media_asset_id) {
         await save({ media_asset_id: session.media_asset_id, primary_uploaded: false, secondary_uploaded: false });
     }
