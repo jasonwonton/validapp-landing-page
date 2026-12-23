@@ -48,6 +48,35 @@ test("Chat details is a full screen: photo, count, people with one menu each, an
     await expect(page.locator(".chat-composer textarea")).toBeVisible();
 });
 
+test("Back closes the person menu, then details, and only then the room", async ({ page }) => {
+    const dialog = await openDetails(page);
+    const composer = page.locator(".chat-composer textarea"), list = page.locator('[data-chat-screen="list"]');
+    await dialog.getByRole("button", { name: "Actions for Maya Chen" }).click();
+    const sheet = page.getByRole("dialog", { name: "Maya Chen", exact: true });
+    await expect(sheet).toBeVisible();
+    await page.goBack();
+    await expect(sheet).toBeHidden();
+    await expect(dialog).toBeVisible();
+    // A profile opened from here comes back here, and Back still means details.
+    await dialog.locator(".chat-details-person").filter({ hasText: "Maya Chen" }).click();
+    await expect(page.locator("#classmateProfileDialog")).toBeVisible();
+    await page.locator("#classmateProfileDialog").getByRole("button", { name: /^(Close|Back)/ }).first().click();
+    await expect(dialog).toBeVisible();
+    await page.goBack();
+    await expect(dialog).toBeHidden();
+    await expect(composer).toBeVisible();
+    await page.goBack();
+    await expect(list).toBeVisible();
+    // Leaving from details lands on the list, and Back doesn't bring the room back.
+    await page.getByRole("button", { name: /Weekend Crew/ }).click();
+    await page.locator(".chat-room-header [data-chat-settings]").last().click();
+    await dialog.locator("[data-leave-current-chat]").click();
+    await page.getByRole("button", { name: /^Leave/ }).last().click();
+    await expect(list).toBeVisible();
+    await expect(dialog).toBeHidden();
+    expect(await page.evaluate(() => [history.state?.sheet, history.state?.chatId])).toEqual([undefined, undefined]);
+});
+
 test("a refused removal puts the person back and says so", async ({ page }) => {
     const dialog = await openDetails(page);
     await page.evaluate(async () => {

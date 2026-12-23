@@ -774,7 +774,7 @@ HTMLDialogElement.prototype.showModal = function showMountedModal() {
 
 // Android Back (and browser Back) closes the top sheet instead of leaving the
 // screen: each app sheet gets a history entry while it is open.
-const BACK_CLOSES_SHEET = "dialog.modal, dialog.ui-sheet";
+const BACK_CLOSES_SHEET = "dialog.modal, dialog.ui-sheet, [data-chat-settings-dialog]";
 const SHEET_REQUIRES_ACTION = "#askSafetyNoticeDialog, #pendingDeletionDialog";
 let sheetSerial = 0;
 

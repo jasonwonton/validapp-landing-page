@@ -220,7 +220,7 @@ export function createChatDetails(room) {
     }
     function close() {
         view = null;
-        if (dialog.open) dialog.close();
+        void room.closeDialog();
     }
 
     // loadPairSafety: whether you're friends, for a 1:1's Add, Accept or Remove friend.
@@ -243,12 +243,13 @@ export function createChatDetails(room) {
     }
 
     // The member's profile covers this screen; closing it comes back here.
-    function openProfile(member) {
+    async function openProfile(member) {
         const screen = document.getElementById("classmateProfileDialog");
         const current = visitCheck();
         const kept = view, top = content.querySelector(".chat-details-body").scrollTop;
         feedback("selection");
-        dialog.close();
+        await room.closeDialog();
+        if (!current()) return;
         void room.openProfile({
             user_id: member.user_id, first_name: member.first_name, last_name: member.last_name, username: member.username,
             profile_picture_url: safeMediaURL(member.profile_picture_url, api), profile_picture_url_thumb: safeMediaURL(member.profile_picture_url_thumb, api),
@@ -258,10 +259,12 @@ export function createChatDetails(room) {
         let chatting = false;
         const leaves = event => { chatting ||= Boolean(event.target.closest("[data-friend-profile-act=chat]")); };
         screen.addEventListener("click", leaves, true);
-        const back = new MutationObserver(() => {
+        const back = new MutationObserver(async () => {
             if (!screen.classList.contains("hidden")) return;
             back.disconnect();
             screen.removeEventListener("click", leaves, true);
+            // Its own Back button is still stepping off its history entry.
+            if (history.state?.detail === screen.id) await new Promise(resolve => window.addEventListener("popstate", resolve, { once: true }));
             if (chatting || !current() || !room.isShown() || dialog.open) return;
             view = kept;
             render();

@@ -2174,7 +2174,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             setTimeout(() => { void loadLiveCamera().then((module) => module.ensureCameraStyles()).catch(() => { cameraWarmed = false; }); }, 600);
         }
         // A push or a profile's Chat over Chat details goes to the room itself.
-        if (store.state.activeChatId !== String(chatId)) $("[data-chat-settings-dialog]").close();
+        if (store.state.activeChatId !== String(chatId)) detailsDialog.close();
         const chat = store.state.chats.find((item) => item.id === String(chatId));
         // A hidden chat opened again (search, a push) is back in the list.
         if (hiddenChats.isHidden(userId(), chatId)) { hiddenChats.unhide(userId(), chatId); renderChatList(); }
@@ -6321,6 +6321,22 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     // Chat details (details.js) loads the first time it opens; until then, and
     // while it is closed, there is nothing to redraw.
     let details, detailsOpening = false;
+    const detailsDialog = $("[data-chat-settings-dialog]");
+    // Details own a history entry while open (app.js trackSheetHistory), above
+    // the room's. Back is asynchronous: whatever leaves the room or opens
+    // another screen waits for the entry, and a confirmation's above it, to go.
+    async function closeDetails() {
+        if (!detailsDialog.open) return;
+        const settle = async (done) => {
+            for (let turn = 0; turn < 5 && !done(); turn++) await new Promise((resolve) => {
+                const timer = setTimeout(resolve, 100);
+                window.addEventListener("popstate", () => { clearTimeout(timer); resolve(); }, { once: true });
+            });
+        };
+        await settle(() => !history.state?.sheet || history.state.sheet === detailsDialog.id);
+        detailsDialog.close();
+        await settle(() => !history.state?.sheet);
+    }
     const renderSettings = () => details?.render();
     async function openDetails() {
         if (detailsOpening || !titleChat()) return;
@@ -6331,7 +6347,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             await module.prepareDetails();
             if (generation !== roomGeneration || !activation?.isCurrent()) return;
             details ||= module.createChatDetails({
-                dialog: $("[data-chat-settings-dialog]"), api, store, userId, getConfig, presence, showToast, feedback,
+                dialog: detailsDialog, closeDialog: closeDetails, api, store, userId, getConfig, presence, showToast, feedback,
                 isGroupChat, friends: () => friendsInstance, friendsEnabled, openProfile, blockInSheet,
                 isShown: () => activation?.isCurrent() && !roomScreen.classList.contains("hidden"),
                 notificationSaving: () => notificationSaving, canPlan: chat => getConfig()?.plans_enabled && eligibleForPresence(chat),
@@ -6405,7 +6421,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (chatId !== store.state.activeChatId || uid !== userId()) return;
         const through = Math.floor(Math.max(0, Number(store.state.detail?.chat?.last_room_sequence || 0), ...store.messages(chatId).map((message) => Number(message.room_sequence) || 0)));
         if (!hiddenChats.hide(uid, chatId, through)) return void showToast?.("Couldn't hide chat. Try again.");
-        $("[data-chat-settings-dialog]").close();
+        await closeDetails();
+        if (chatId !== store.state.activeChatId || uid !== userId()) return;
         showChatList({ forgetRoom: true });
         renderChatList();
     }
@@ -6809,6 +6826,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         schoolOffer?.abort();
         closeGroupFriends();
         const chatId = store.state.activeChatId;
+        detailsDialog.close();
         closeRowMenus();
         closePhoneNumberWarning();
         closeMessageActions();
@@ -6863,6 +6881,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     function showChatList({ forgetRoom = false } = {}) {
+        if (detailsDialog.open) {
+            const leaving = store.state.activeChatId;
+            return void closeDetails().then(() => { if (leaving === store.state.activeChatId) showChatList({ forgetRoom }); });
+        }
         // Only this view pushes entries with a chatId: pop that entry instead of
         // stacking a second list entry on top of it.
         // The confirmation may still own the top entry when its close
@@ -7067,12 +7089,12 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             return;
         }
         if (target.matches("[data-chat-plan]")) {
-            $("[data-chat-settings-dialog]").close();
+            await closeDetails();
             return social?.openPlans({ chatId: store.state.activeChatId });
         }
-        if (target.matches("[data-close-settings]")) return $("[data-chat-settings-dialog]").close();
+        if (target.matches("[data-close-settings]")) return closeDetails();
         if (target.matches("[data-add-current-chat]")) {
-            $("[data-chat-settings-dialog]").close();
+            await closeDetails();
             return openCreateChat({ addToCurrent: true });
         }
         if (target.matches("[data-cancel-reply]")) { store.state.replyToMessageId = null; return renderReplyDraft(); }
@@ -7120,7 +7142,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             // Nothing more is recorded or sent for a room this account has left.
             historyReceipts?.forget(chatId);
             presence?.invalidate();
-            $("[data-chat-settings-dialog]").close();
+            await closeDetails();
             await loadChats({ quiet: true });
             if (store.state.activeChatId === chatId) showChatList();
         }).catch((error) => showToast?.(userMessage(error, "Could not leave this chat.")));
