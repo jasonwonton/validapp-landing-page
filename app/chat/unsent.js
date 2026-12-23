@@ -3,6 +3,14 @@
 /** The bubble of a saved photo, video, voice note or Memento (its outbox record). */
 export const pendingMediaId = (record) => record.kind === "memento" ? `pending:memento:${record.request_id}` : `pending:${record.send_request_id}`;
 
+const isUnsent = (message) => String(message?.id || "").startsWith("pending:");
+
+/** The newest sequence the server gave this room. An unsent bubble's own is only its place on screen. */
+export const latestSequence = (messages) => messages.reduce((latest, message) => isUnsent(message) ? latest : Math.max(latest, Number(message.room_sequence) || 0), 0);
+
+/** Where the next unsent bubble goes: after every other one, and before the server's next message. */
+export const unsentPlace = (messages) => messages.reduce((place, message) => isUnsent(message) ? Math.max(place, message.room_sequence + 0.001) : place, latestSequence(messages) + 0.5);
+
 const DRAFTS_KEY = "valid:chat-drafts";
 const MAX_DRAFTS = 30;
 

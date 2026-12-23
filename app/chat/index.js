@@ -45,7 +45,7 @@ import {
     removeChatTextOutbox,
     holdChatTextOutbox,
 } from "./outbox.js";
-import { createDrafts, pendingMediaId } from "./unsent.js";
+import { createDrafts, latestSequence, pendingMediaId, unsentPlace } from "./unsent.js";
 import { callService } from "../calls/service.js";
 import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
@@ -3057,15 +3057,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     async function restorePendingMessages(chatId, { owner, current }) {
         const records = await listChatTextOutbox(owner).catch(() => []);
         if (!current()) return;
-        let sequence = Math.max(0, ...store.messages(chatId).map((message) => message.room_sequence));
         for (const record of records.filter((item) => item.chat_id === String(chatId))) {
             if (store.messages(chatId).some((message) => message.client_request_id === record.client_request_id)) continue;
-            sequence += 0.001;
             store.mergeMessages(chatId, [normalizeMessage({
                 id: `pending:${record.client_request_id}`,
                 client_request_id: record.client_request_id,
                 chat_id: record.chat_id,
-                room_sequence: sequence,
+                room_sequence: unsentPlace(store.messages(chatId)),
                 sender_user_id: owner,
                 sender_first_name: getUser()?.first_name,
                 kind: record.daily_entry_id ? "memento" : "text",
@@ -3323,10 +3321,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             body, replyToMessageId, dailyEntryId, phoneNumberConfirmed,
         }).catch(() => null);
         if (!current()) return;
-        const latest = Math.max(0, ...store.messages(chatId).map((message) => message.room_sequence));
         const optimistic = normalizeMessage({
             id: `pending:${clientRequestId}`, client_request_id: clientRequestId,
-            chat_id: chatId, room_sequence: latest + 0.5,
+            chat_id: chatId, room_sequence: unsentPlace(store.messages(chatId)),
             sender_user_id: owner, sender_first_name: getUser()?.first_name,
             kind: dailyEntryId ? "memento" : "text", body,
             daily_entry_id: dailyEntryId,
@@ -3464,7 +3461,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
 
     async function markRoomRead() {
         if (chatAccessUnavailable()) return;
-        const latest = Math.max(0, ...store.messages().map((message) => message.room_sequence));
+        const latest = latestSequence(store.messages());
         if (!latest || !store.state.activeChatId || document.visibilityState === "hidden") return;
         const chatId = store.state.activeChatId;
         const sequence = Math.floor(latest);
@@ -3480,7 +3477,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const chatId = store.state.activeChatId;
         const page = store.state.messagePageByChat.get(String(chatId)) || {};
         const older = direction === 'older';
-        const cursor = older ? page.next_before_sequence : Math.floor(Math.max(0, ...store.messages().map(item => item.room_sequence)));
+        const cursor = older ? page.next_before_sequence : latestSequence(store.messages());
         if (older ? !cursor : !historyHasNewer) return;
         const token = { direction, generation: roomGeneration, revision: messagesRevision };
         historyLoading = token;
@@ -4809,9 +4806,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
         const previewURL = URL.createObjectURL(selectedMementoFile);
         const pendingId = pendingMediaId(record);
-        const latest = Math.max(0, ...store.messages(chatId).map((message) => message.room_sequence));
         store.updateMessage(chatId, normalizeMessage({
-            id: pendingId, chat_id: chatId, room_sequence: latest + 0.5, sender_user_id: userId(), sender_first_name: getUser()?.first_name,
+            id: pendingId, chat_id: chatId, room_sequence: unsentPlace(store.messages(chatId)), sender_user_id: userId(), sender_first_name: getUser()?.first_name,
             kind: "memento", body: null, memento_image_url: previewURL, memento_ledger_date: localLedgerDate(),
             status: "active", viewer_is_sender: true, created_at: new Date().toISOString(), delivery_state: "sending",
         }));
@@ -5657,9 +5653,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const sameAccount = () => userId() === senderId && api.sessionRevision === revision;
         const previewURL = URL.createObjectURL(record.thumbnail || record.file);
         const pendingId = pendingMediaId(record);
-        const latest = Math.max(0, ...store.messages(chatId).map((message) => message.room_sequence));
         store.updateMessage(chatId, normalizeMessage({
-            id: pendingId, client_request_id: sendRequestId, chat_id: chatId, room_sequence: latest + 0.5,
+            id: pendingId, client_request_id: sendRequestId, chat_id: chatId, room_sequence: unsentPlace(store.messages(chatId)),
             sender_user_id: senderId, sender_first_name: getUser()?.first_name, kind, body: null,
             photo_image_url: kind === 'photo' && !viewOnce ? previewURL : null,
             video_thumbnail_url: kind === 'video' && !viewOnce && record.thumbnail ? previewURL : null,
@@ -6533,7 +6528,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!chatId || sharedHistorySaving) return;
         if (!await confirmSheet({ title: "Clear chat history?", message: "Unsaved messages clear for everyone and can't be restored. Saved messages and Mementos stay.", confirmLabel: "Clear for everyone", destructive: true })) return;
         if (chatId !== store.state.activeChatId || uid !== userId()) return;
-        const through = Math.floor(Math.max(0, Number(store.state.detail?.chat?.last_room_sequence || 0), ...store.messages(chatId).map((message) => Number(message.room_sequence) || 0)));
+        const through = Math.max(Number(store.state.detail?.chat?.last_room_sequence || 0), latestSequence(store.messages(chatId)));
         sharedHistorySaving = true; renderHistorySettings();
         try {
             await api.request(`/users/${encodeURIComponent(uid)}/chats/${encodeURIComponent(chatId)}/history/clear`, { method: "POST", body: JSON.stringify({ through_sequence: through }) });
@@ -6550,7 +6545,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!chatId) return;
         if (!await confirmSheet({ title: "Hide this chat?", message: "You'll stay in the chat. Search to bring it back.", confirmLabel: "Hide chat", destructive: true })) return;
         if (chatId !== store.state.activeChatId || uid !== userId()) return;
-        const through = Math.floor(Math.max(0, Number(store.state.detail?.chat?.last_room_sequence || 0), ...store.messages(chatId).map((message) => Number(message.room_sequence) || 0)));
+        const through = Math.max(Number(store.state.detail?.chat?.last_room_sequence || 0), latestSequence(store.messages(chatId)));
         if (!hiddenChats.hide(uid, chatId, through)) return void showToast?.("Couldn't hide chat. Try again.");
         await closeDetails();
         if (chatId !== store.state.activeChatId || uid !== userId()) return;
@@ -6847,13 +6842,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             realtimeRefreshing = true;
             const generation = roomGeneration;
             const revision = messagesRevision;
-            const latest = Math.max(0, ...store.messages(chatId).map((message) => message.room_sequence));
+            const latest = latestSequence(store.messages(chatId));
             const position = timelineScroll.capture();
             const away = historyHasNewer || messageWindow.range(chatId, store.messages()).hiddenAfter > 0 || !position.bottom;
             const anchor = away ? position.anchors.map(item => store.messages().find(message => message.id === item.key)).find(Boolean) : null;
             const needsFullResync = !!anchor || callHistoryChanged || ["resync", "ready", "message_updated", "message_deleted", "chat_history_changed"].includes(event.type);
             try {
-                const response = await api.getChatMessages(userId(), chatId, { limit: 100, afterSequence: anchor ? Math.max(0, Math.floor(anchor.room_sequence) - 1) : needsFullResync ? null : Math.floor(latest) });
+                const response = await api.getChatMessages(userId(), chatId, { limit: 100, afterSequence: anchor ? Math.max(0, Math.floor(anchor.room_sequence) - 1) : needsFullResync ? null : latest });
                 if (generation !== roomGeneration || chatId !== store.state.activeChatId) return;
                 const current = timelineScroll.capture();
                 if (revision !== messagesRevision || (anchor && current.anchors[0]?.key !== position.anchors[0]?.key) || (!away && !current.bottom)) {
@@ -6864,7 +6859,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                     // Replace, never merge a safety repair: hidden/deleted content
                     // outside the authoritative response must not survive reconnect.
                     store.replaceMessages(chatId, response.items || [], response);
-                    historyHasNewer = !!anchor && ((response.items || []).length === 100 || latest > Math.max(0, ...store.messages().map(item => item.room_sequence)));
+                    historyHasNewer = !!anchor && ((response.items || []).length === 100 || latest > latestSequence(store.messages()));
                     if (anchor) store.state.messagePageByChat.set(chatId, { next_before_sequence: store.messages()[0]?.room_sequence > 1 ? store.messages()[0].room_sequence : null });
                 } else {
                     const oldest = store.messages()[0]?.id;
