@@ -9,7 +9,7 @@ import { labelledOptics, selectedStopIndex, zoomControl, zoomLabel, zoomRangeOf 
 // ChatCameraController). Loaded on demand; its styles live in camera/camera.css.
 //
 // Captures are handed over as ImageBitmaps that already look like the preview:
-// cropped to what the full-screen preview shows (or to a fixed `aspect`, e.g.
+// cropped to what the picture window shows (or to a fixed `aspect`, e.g.
 // 3:4 Mementos, as iOS does) and mirrored for the front camera (iOS mirrors the
 // preview, photos and videos alike). Nothing is JPEG-encoded here; the photo
 // pipeline encodes exactly once when the photo is sent.
@@ -103,6 +103,14 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     if (memento) container.classList.add('is-memento');
     const $ = selector => container.querySelector(selector);
     const video = $('video'), message = $('.live-camera-message'), stage = $('.live-camera-stage');
+    // Only the picture is inset on tall phones. Keep the controls and lens
+    // carousel on the full-screen stage. Mementos retain their 3:4 capture.
+    const frame = aspect === 'fill' ? document.createElement('div') : stage;
+    if (frame !== stage) {
+        frame.className = 'live-camera-frame';
+        stage.prepend(frame);
+        frame.append(video, $('.live-camera-overlay'), $('.live-camera-focus'));
+    }
     const shutter = $('[data-camera-shutter]'), flashButton = $('[data-camera-flash]'), zoomButton = $('[data-camera-zoom]');
     if (singlePhoto) $('[data-camera-library]').setAttribute('aria-label', 'Photo library');
     let stream = null, previewStart = null, generation = 0, pending = null, busy = false, opened = false;
@@ -118,12 +126,12 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     const feedback = (kind) => { try { haptic?.(kind); } catch (_) { /* optional */ } };
 
     function track() { return stream?.getVideoTracks()[0] || null; }
-    // The preview fills the stage (object-fit: cover). aspect 'fill' captures
+    // The preview fills the picture window (object-fit: cover). aspect 'fill' captures
     // exactly that; a number captures a centred crop of that shape (iOS
     // Mementos preview full screen and keep a 3:4 photo).
-    function stageAspect() { return stage.clientWidth && stage.clientHeight ? stage.clientWidth / stage.clientHeight : 3 / 4; }
-    function captureAspect() { return aspect === 'fill' ? stageAspect() : aspect; }
-    function previewCrop() { return centerCrop(video.videoWidth, video.videoHeight, stageAspect()); }
+    function pictureAspect() { return frame.clientWidth && frame.clientHeight ? frame.clientWidth / frame.clientHeight : 3 / 4; }
+    function captureAspect() { return aspect === 'fill' ? pictureAspect() : aspect; }
+    function previewCrop() { return centerCrop(video.videoWidth, video.videoHeight, pictureAspect()); }
     function captureCrop() { return centerCrop(video.videoWidth, video.videoHeight, captureAspect()); }
     function mapper(crop, width, height) {
         return (x, y) => {
@@ -149,7 +157,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         if (!frameHook || !stream) { canvas.hidden = true; return; }
         canvas.hidden = false;
         const ratio = Math.min(2, devicePixelRatio || 1);
-        const width = Math.round(stage.clientWidth * ratio), height = Math.round(stage.clientHeight * ratio);
+        const width = Math.round(frame.clientWidth * ratio), height = Math.round(frame.clientHeight * ratio);
         if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
         const context = canvas.getContext('2d');
         context.clearRect(0, 0, width, height);
@@ -184,7 +192,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     function attachLenses() {
         if (lensesLoad) return;
         const load = lensesLoad = import('./lenses/index.js').then(({ attachCameraLenses }) => {
-            if (lensesLoad === load && opened) lenses = attachCameraLenses({ stage: $('.live-camera-stage'), video });
+            if (lensesLoad === load && opened) lenses = attachCameraLenses({ stage, video });
         }).catch(() => {});
     }
     function detachLenses() { lensesLoad = null; lenses?.destroy(); lenses = null; }
@@ -768,7 +776,8 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     // Preview gestures: tap to focus, double-tap to flip, pinch to zoom.
     function showFocus(x, y) {
         const indicator = $('.live-camera-focus');
-        const bounds = stage.getBoundingClientRect();
+        const bounds = frame.getBoundingClientRect();
+        if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return;
         setRuntimeStyles(indicator, { left: `${x - bounds.left}px`, top: `${y - bounds.top}px` });
         indicator.hidden = false;
         indicator.classList.remove('active');

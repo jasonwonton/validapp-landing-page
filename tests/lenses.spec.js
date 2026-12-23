@@ -206,10 +206,10 @@ test('live camera: real tracking draws Dog on the preview and into the captured 
         await live.evaluate(`(() => { const c = ${controller}; const original = c.composite; window.lensComposites = []; c.composite = (...args) => { const drew = original(...args); window.lensComposites.push({ drew, width: args[1], height: args[2], mirrored: args[3]?.mirrored }); return drew; }; })()`);
         await expect.poll(() => live.evaluate(`${controller}.engine.stats().samples`)).toBeGreaterThan(3);
         const stats = await live.evaluate(`${controller}.engine.stats()`);
-        const stage = await live.locator('[data-chat-camera] .live-camera-stage').boundingBox();
+        const stage = await live.locator('[data-chat-camera] .live-camera-stage video').boundingBox();
         await camera.getByRole('button', { name: 'Take photo', exact: true }).click();
         await expect(live.locator('[data-chat-media-dialog]').getByRole('img', { name: 'Photo preview' })).toBeVisible();
-        // The photo is exactly the full-screen preview's crop (never upscaled) and, for the
+        // The photo is exactly the picture window's crop (never upscaled) and, for the
         // front camera, mirrored like the preview (iOS behaviour); the lens follows.
         const composites = await live.evaluate(() => window.lensComposites);
         expect(composites).toHaveLength(1);
