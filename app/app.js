@@ -938,6 +938,7 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     state.playLoading = null;
     state.profilePanelLoading = null;
     profileInviteRead = null;
+    rewardReturn = null;
     $("#profileInviteCard").inert = false;
     feedView?.resetStories?.();
     lockedUnreadRefreshedAt = 0;
@@ -2446,6 +2447,7 @@ async function createTrackedInvite(...args) {
 
 // A sent link only becomes eligible for credit after a verified signup.
 // A cancelled native share must never fall through to copying the link.
+let rewardReturn;
 async function shareRewardLink(channel, surface, current, visible) {
     const share = channel !== "web" && typeof navigator.share === "function";
     const source = channel === "imessage" && isAndroidDevice() ? "other" : channel;
@@ -2458,6 +2460,9 @@ async function shareRewardLink(channel, surface, current, visible) {
     }
     if (!current()) return;
     void invite.sent();
+    // Copy and Android Share may finish before the inviter leaves for
+    // Messages. Recheck once on return if the same tracker is still open.
+    if (visible()) rewardReturn = { current, visible };
     return share ? "" : "Invite link copied.";
 }
 
@@ -13333,6 +13338,9 @@ function bindEvents() {
         }
         if (document.visibilityState === "visible") {
             resumeReceipts();
+            const invite = rewardReturn;
+            rewardReturn = null;
+            if (invite?.current() && invite.visible()) void refreshInviteStatus(invite.visible);
             refreshWebPushStatus();
             refreshAskSafetyState();
             refreshFeedIfStale(FEED_FOREGROUND_REFRESH_MS);

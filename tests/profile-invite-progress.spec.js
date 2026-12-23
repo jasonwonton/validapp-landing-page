@@ -164,3 +164,67 @@ for (const source of ["pitch", "Contacts", "Play"]) test(`a delayed ${source} co
     await returnToProfile(page, 10_000);
     await expect(tracker(page)).toContainText("3 of 5 friends", { timeout: 1000 });
 });
+
+// A share receipt can finish before the friend signs up. They join while
+// the inviter is in Messages, without navigating away inside the PWA.
+async function returnFromMessages(page, joined) {
+    return page.evaluate(count => {
+        const before = invites.reads;
+        for (const hidden of [true, false]) {
+            Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+            Object.defineProperty(document, "visibilityState", { configurable: true, value: hidden ? "hidden" : "visible" });
+            if (hidden) invites.joined = count;
+            document.dispatchEvent(new Event("visibilitychange"));
+        }
+        return before;
+    }, joined);
+}
+
+for (const [surface, theme] of [["Profile", "light"], ["Earn", "dark"]]) test(`returning from Messages refreshes ${surface} once after a completed invite`, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await setup(page);
+    await page.evaluate(() => {
+        invites.shares = 0;
+        Object.defineProperty(navigator, "share", { value: async () => { invites.shares++; } });
+        Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => { invites.shares++; } } });
+    });
+    const earn = page.locator("#earnGodModeDialog");
+    if (surface === "Earn") {
+        await page.locator("#godModeCard button").click();
+        await page.locator("[data-earn-god-mode]").click();
+        await page.locator('[data-earn-option="invite"]').click();
+        await earn.getByRole("button", { name: "Copy link", exact: true }).click();
+        await expect(earn.getByRole("status")).toHaveText("Invite link copied.");
+    } else {
+        await tracker(page).locator('[data-profile-invite="imessage"]').last().click();
+    }
+    await expect.poll(() => page.evaluate(() => window.__validDemoInviteSends?.length)).toBe(1);
+    await expect(tracker(page)).toContainText("1 of 5 friends");
+    const before = await returnFromMessages(page, 5);
+    await expect(tracker(page)).toContainText("5 of 5 friends", { timeout: 2000 });
+    if (surface === "Earn") await expect(earn).toContainText("Invites: 5/5");
+    else await tracker(page).scrollIntoViewIfNeeded();
+    await expect(page.locator("#godModeCard button")).toContainText("Start God Mode");
+    await page.screenshot({ path: info.outputPath(`invite-return-${theme}.png`), animations: "disabled", scale: "css" });
+    await returnFromMessages(page, 4);
+    expect(await page.evaluate(() => [invites.reads, invites.shares, window.__validDemoInviteSends.length])).toEqual([before + 1, 1, 1]);
+});
+
+for (const change of ["cancel", "leave", "new session"]) test(`returning from Messages ignores an obsolete invite after ${change}`, async ({ page }) => {
+    await setup(page);
+    await page.evaluate(cancel => {
+        Object.defineProperty(navigator, "share", { value: async () => {
+            if (cancel) throw new DOMException("Cancelled", "AbortError");
+        } });
+    }, change === "cancel");
+    const before = await page.evaluate(() => invites.reads);
+    await tracker(page).locator('[data-profile-invite="imessage"]').last().click();
+    await expect.poll(() => page.evaluate(() => invites.reads)).toBe(before + 1);
+    if (change === "leave") await page.locator('[data-panel="feed"].nav-item').click();
+    if (change === "new session") await page.evaluate(() => {
+        invites.client.sessionRevision = (invites.client.sessionRevision || 0) + 1;
+    });
+    const initial = await returnFromMessages(page, 3);
+    expect(await page.evaluate(() => invites.reads)).toBe(initial);
+    await expect(tracker(page)).toContainText("1 of 5 friends");
+});
