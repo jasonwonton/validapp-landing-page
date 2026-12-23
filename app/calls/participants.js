@@ -6,7 +6,7 @@ import { confirmBlock, PERSON_SAFETY_COPY, SAFETY_FLOWS_UNAVAILABLE } from "../s
 // or invitation alone must never identify the target of a safety action.
 const userIdentity = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 
-export function openConnectedPeople({ api, viewer, callId, room, current, getConfig, canRemove, leave, removed, onClose }) {
+export function openConnectedPeople({ api, viewer, callId, room, current, getConfig, faces, canRemove, leave, removed, onClose }) {
     const sheet = document.createElement("dialog");
     sheet.className = "ui-sheet call-roster";
     sheet.setAttribute("aria-label", "Connected people");
@@ -87,11 +87,10 @@ export function openConnectedPeople({ api, viewer, callId, room, current, getCon
             <div class="call-roster-actions" hidden></div>`;
         const name = person === room.localParticipant ? "You" : person.name?.trim() || "Student";
         row.querySelector("strong").textContent = name;
-        row.querySelector("b").textContent = Array.from(name)[0].toUpperCase();
         const more = row.querySelector("button");
         if (!actionable(person)) {
             more.remove();
-            return { row, state: row.querySelector("small") };
+            return { row, state: row.querySelector("small"), face: row.querySelector("b"), name };
         }
         more.setAttribute("aria-label", "More actions for " + name);
         const actions = row.lastElementChild;
@@ -115,7 +114,7 @@ export function openConnectedPeople({ api, viewer, callId, room, current, getCon
             });
             actions.append(button);
         }
-        return { row, more, expand, state: row.querySelector("small") };
+        return { row, more, expand, state: row.querySelector("small"), face: row.querySelector("b"), name };
     }
 
     function refresh() {
@@ -135,6 +134,7 @@ export function openConnectedPeople({ api, viewer, callId, room, current, getCon
             }
             const item = rows.get(person);
             if (item.more) item.more.disabled = !!pending;
+            faces.paint(item.face, person === room.localParticipant ? viewer : person.identity, item.name);
             const mic = person.isMicrophoneEnabled ? "Mic on" : "Muted";
             const camera = person.isCameraEnabled ? "Camera on" : "Camera off";
             const label = person.isSpeaking ? "Speaking" : mic + " · " + camera;

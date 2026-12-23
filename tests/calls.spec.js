@@ -23,7 +23,7 @@ async function installToneProbe(page) {
 test('outgoing native ringback loops once, stops on answer and never restarts',async({page})=>{
     await installCallHarness(page);await installToneProbe(page);
     await page.evaluate(()=>__calls.start('audio',{id:'chat-1',accepted_count:2}));
-    await expect(page.locator('[data-call-status]')).toHaveText('Waiting for an answer…');
+    await expect(page.locator('[data-call-status]')).toHaveText('Calling…');
     await page.evaluate(()=>__fakeRoom.handlers.get('localTrackPublished')());
     expect(await page.evaluate(()=>__toneLog.filter(v=>v==='start').length)).toBe(1);
     await page.evaluate(async()=>{
@@ -899,7 +899,7 @@ test('the caller on a clock 47 s fast hears ringback until the server deadline',
     });
     await page.clock.runFor(30_000);
     expect(await page.evaluate(() => __toneLog)).toEqual(['prepare', 'start']);
-    await expect(page.locator('[data-call-status]')).toHaveText('Waiting for an answer…');
+    await expect(page.locator('[data-call-status]')).toHaveText('Calling…');
     await page.clock.runFor(16_000);
     expect(await page.evaluate(() => __toneLog)).toEqual(['prepare', 'start', 'stop']);
     await page.locator('[data-call-hangup]').click();
@@ -1228,7 +1228,7 @@ for (const [how, leave] of [
 test('a caller closing the tab while the call still rings cancels it', async ({ page }) => {
     await installCallHarness(page);
     await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 2 }));
-    await expect(page.locator('[data-call-status]')).toHaveText('Waiting for an answer…');
+    await expect(page.locator('[data-call-status]')).toHaveText('Calling…');
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
     await expect.poll(() => page.evaluate(() => __callLog.some(([name]) => name === 'end'))).toBe(true);
     expect(await page.evaluate(() => __callLog.some(([name]) => name === 'decline'))).toBe(false);
@@ -1296,7 +1296,7 @@ test('the Accept tap readies the element that plays the other person\'s voice', 
 test('the Call tap readies the voice element too', async ({ page }) => {
     await installCallHarness(page);
     await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 2 }));
-    await expect(page.locator('[data-call-status]')).toHaveText('Waiting for an answer…');
+    await expect(page.locator('[data-call-status]')).toHaveText('Calling…');
     await addRemoteAudio(page);
     expect(await page.evaluate(() => __callLog.find(([name]) => name === 'attachAudio')[1])).toBe('ready');
     await page.locator('[data-call-hangup]').click();
@@ -1432,7 +1432,7 @@ test('a mute tap during an automatic mic restart is applied when it finishes', a
 test('more than four voices all play through elements readied by the tap, and elements are reused', async ({ page }) => {
     await installCallHarness(page);
     await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 8 }));
-    await expect(page.locator('[data-call-status]')).toHaveText('Waiting for an answer…');
+    await expect(page.locator('[data-call-status]')).toHaveText('Calling…');
     const join = (count, prefix) => page.evaluate(({ count, prefix }) => {
         for (let index = 0; index < count; index++) {
             const track = new __FakeTrack('audio');
@@ -1729,7 +1729,7 @@ for (const colorScheme of ["light", "dark"]) test("mute safety during delayed ca
     await expect(compact).toHaveAttribute("aria-label", "Unmute");
     await page.evaluate(async () => { finishCamera(); await starting; });
     await page.screenshot({ path: test.info().outputPath("call-mute-compact-" + colorScheme + ".png"), animations: "disabled", scale: "css" });
-    await page.locator("[data-call-restore]:visible").click();
+    await page.locator(".call-float").click();
     await expect(mute).toHaveAttribute("aria-label", "Unmute");
     expect(await micChanges(page)).toEqual([true, false, true, false]);
 });
@@ -2272,4 +2272,69 @@ for (const result of ["removed", "denied", "transient", "superseded"]) test("act
     expect(actions.filter(name => name === "deadline")).toHaveLength(result === "transient" ? 2 : 1);
     expect(actions).not.toContain("end");
     expect(actions).not.toContain("leave");
+});
+
+test("a voice call shows the other person's photo, then shrinks to the bar and goes away when it ends", async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(async () => {
+        const photo = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>";
+        __callAPI.request = async (path, { body }) => { __callLog.push([path, JSON.parse(body).user_ids]); return { profiles: [{ user_id: "user-2", profile_picture_url_medium: photo }] }; };
+        const start = __callAPI.startCall;
+        __callAPI.startCall = async (...args) => Object.assign(await start(...args), { participant_user_ids: ["user-1", "user-2"] });
+        await __calls.start("audio", { id: "chat-1", display_name: "Maya", accepted_count: 2 });
+    });
+    await expect(page.locator(".call-identity img")).toBeVisible();
+    await expect(page.locator("[data-call-status]")).toHaveText("Calling…");
+    expect(await page.evaluate(() => __callLog.find(([name]) => name === "/users/profiles/lookup")[1])).toEqual(["user-1", "user-2"]);
+    await page.evaluate(() => { __fakeRoom.remoteParticipants.set("user-2", { identity: "user-2", name: "Maya", trackPublications: new Map() }); __fakeRoom.handlers.get("participantConnected")(); });
+    await expect(page.locator("[data-call-count]")).toHaveText("2 connected");
+    await expect(page.locator(".call-media-grid")).toBeHidden();
+    await page.locator("[data-call-minimize]").click();
+    await expect(page.locator(".call-compact-bar img")).toBeVisible();
+    await page.evaluate(async () => { __callAPI.getCall = async () => ({ id: "call-1", chat_id: "chat-1", state: "ended", viewer_invitation_state: "accepted" }); await __calls.handleRealtimeEvent({ type: "call_ended", call_id: "call-1" }); });
+    await expect(page.locator(".call-compact-bar")).toBeHidden();
+    await expect(page.locator(".call-overlay")).toBeHidden();
+});
+
+test("a video call floats over the app, follows a drag to a corner and returns on a tap", async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(async () => {
+        document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
+        await __calls.start("video", { id: "chat-1", display_name: "Maya", accepted_count: 2 });
+        __fakeRoom.remoteParticipants.set("user-2", { identity: "user-2", name: "Maya", trackPublications: new Map([["camera", { source: "camera", track: new __FakeTrack("video") }]]) });
+        __fakeRoom.handlers.get("participantConnected")();
+    });
+    await page.locator("[data-call-minimize]").click();
+    const float = page.locator(".call-float");
+    await expect(float.locator("video")).toBeVisible();
+    await expect(page.locator(".call-compact-bar")).toBeHidden();
+    const box = await float.boundingBox();
+    await page.mouse.move(box.x + 40, box.y + 40); await page.mouse.down();
+    await page.mouse.move(60, 120, { steps: 5 }); await page.mouse.up();
+    await expect(float).toHaveClass(/at-left/); await expect(float).toHaveClass(/at-top/);
+    await expect(page.locator(".call-overlay")).toBeHidden();
+    // The last camera turns off: the picture becomes the bar.
+    await page.evaluate(() => { __fakeRoom.localParticipant.trackPublications.delete("camera"); __fakeRoom.remoteParticipants.get("user-2").trackPublications.delete("camera"); __fakeRoom.handlers.get("trackUnsubscribed")(); });
+    await expect(float).toBeHidden();
+    await page.locator("[data-call-restore]").click();
+    await expect(page.locator(".call-overlay")).toBeVisible();
+    await page.locator("[data-call-hangup]").click();
+});
+
+test("a phone whose clock is days ahead keeps its call: only the server ends it", async ({ page }) => {
+    await installCallHarness(page);
+    await page.clock.install();
+    await page.evaluate(async () => {
+        const start = __callAPI.startCall;
+        __callAPI.startCall = async (...args) => Object.assign(await start(...args), { state: "active", max_ends_at: new Date(Date.now() - 2 * 86_400_000).toISOString() });
+        await __calls.start("audio", { id: "chat-1", display_name: "Maya", accepted_count: 2 });
+    });
+    await page.clock.runFor(50_000);
+    await expect(page.locator(".call-overlay")).toBeVisible();
+    await expect(page.locator("[data-call-deadline]")).toBeHidden();
+    await page.evaluate(() => { const get = __callAPI.getCall; __callAPI.getCall = async (...args) => ({ ...await get(...args), state: "ended" }); });
+    await page.clock.runFor(15_000);
+    await expect(page.locator("[data-call-status]")).toHaveText("Call ended");
+    await page.clock.runFor(3000);
+    await expect(page.locator(".call-overlay")).toBeHidden();
 });
